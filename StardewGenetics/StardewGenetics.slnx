@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../StardewGenetics.Tests/StardewGenetics.Tests.csproj" />
+  <Project Path="StardewGenetics.csproj" />
+</Solution>

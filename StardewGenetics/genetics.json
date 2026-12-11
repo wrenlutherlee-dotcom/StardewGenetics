@@ -1,0 +1,87 @@
+﻿{
+  "global": {
+    "ploidy": 2,
+    "genes": {
+      "GrowthRate": [ "A", "a" ],
+      "Yield": [ "B", "B" ]
+    }
+  },
+  "crops": {
+    "O123": {
+      "name": "草莓",
+      "ploidy": 2,
+      "genes": {
+        "GrowthRate": [ "A", "a" ],
+        "Yield": [ "B", "B" ]
+      }
+    },
+    "O124": {
+      "name": "防风草",
+      "ploidy": 2,
+      "genes": {
+        "GrowthRate": [ "a", "a" ],
+        "Yield": [ "B", "b" ]
+      }
+    }
+  },
+  "loci": {
+    "GrowthRate": {
+      "alleles": [
+        {
+          "id": "A",
+          "name": "快速生长",
+          "description": "缩短作物生长周期",
+          "dominance": 10
+        },
+        {
+          "id": "a",
+          "name": "普通生长",
+          "description": "保持正常生长周期",
+          "dominance": 0,
+          "mutationChance": 0.005
+        }
+      ],
+      "mutations": [
+        {
+          "from": "A",
+          "to": "a",
+          "chance": 0.005
+        },
+        {
+          "from": "a",
+          "to": "A",
+          "chance": 0.0001
+        }
+      ]
+    },
+    "Yield": {
+      "alleles": [
+        {
+          "id": "B",
+          "name": "高产",
+          "description": "增加作物产量",
+          "dominance": 10
+        },
+        {
+          "id": "b",
+          "name": "普通产量",
+          "description": "保持正常产量",
+          "dominance": 0,
+          "mutationChance": 0.005
+        }
+      ],
+      "mutations": [
+        {
+          "from": "B",
+          "to": "b",
+          "chance": 0.005
+        },
+        {
+          "from": "b",
+          "to": "B",
+          "chance": 0.0001
+        }
+      ]
+    }
+  }
+}
