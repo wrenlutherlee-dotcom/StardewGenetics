@@ -12,10 +12,12 @@ namespace StardewGenetics.Core.Data
         Segregation     // 无放回随机分离
     }
 
-    public enum GameteType
+    /// <summary>种子的生存判定，未知来源与异常种子分开处理。</summary>
+    public enum SeedStatus
     {
-        Normal,         // 普通配子
-        Universal     // 万能配子
+        Normal,
+        Abnormal,
+        UnknownSource
     }
 
     [Flags]
@@ -26,13 +28,13 @@ namespace StardewGenetics.Core.Data
         // 解除来源限制
         IgnoreSourceRestriction = 1 << 0,
 
-        // 允许修改基因位点
-        AllowLocusModification = 1 << 1,
+        // 已修改基因位点
+        LocusModified = 1 << 1,
 
-        // 允许跨遗传配置转换
-        AllowSchemaConversion = 1 << 2,
+        // 已跨遗传配置转换
+        SchemaConverted = 1 << 2,
 
-        // 允许修改配子倍性
-        AllowPloidyModification = 1 << 3
+        // 已修改配子倍性
+        PloidyModified = 1 << 3
     }
 }

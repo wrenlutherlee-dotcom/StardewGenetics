@@ -1,9 +1,14 @@
 ﻿{
+  "abnormalSegregationChance": 0.001,
+  "abnormalSeedChance": 0.001,
+  "baseMutationChance": 0.001,
   "global": {
+    "requiredLoci": [],
     "ploidy": 2,
     "genes": {
       "GrowthRate": [ "A", "a" ],
-      "Yield": [ "B", "B" ]
+      "Yield": [ "B", "B" ],
+      "Stability": [ "S", "s" ]
     }
   },
   "crops": {
@@ -12,7 +17,8 @@
       "ploidy": 2,
       "genes": {
         "GrowthRate": [ "A", "a" ],
-        "Yield": [ "B", "B" ]
+        "Yield": [ "B", "B" ],
+        "Stability": [ "S", "s" ]
       }
     },
     "O124": {
@@ -20,12 +26,15 @@
       "ploidy": 2,
       "genes": {
         "GrowthRate": [ "a", "a" ],
-        "Yield": [ "B", "b" ]
+        "Yield": [ "B", "b" ],
+        "Stability": [ "S", "s" ]
       }
     }
   },
   "loci": {
     "GrowthRate": {
+      "id": "GrowthRate",
+      "mutationChance": 0.2,
       "alleles": [
         {
           "id": "A",
@@ -37,24 +46,25 @@
           "id": "a",
           "name": "普通生长",
           "description": "保持正常生长周期",
-          "dominance": 0,
-          "mutationChance": 0.005
+          "dominance": 0
         }
       ],
       "mutations": [
         {
           "from": "A",
           "to": "a",
-          "chance": 0.005
+          "chance": 1
         },
         {
           "from": "a",
           "to": "A",
-          "chance": 0.0001
+          "chance": 2
         }
       ]
     },
     "Yield": {
+      "id": "Yield",
+      "mutationChance": 0.2,
       "alleles": [
         {
           "id": "B",
@@ -66,21 +76,32 @@
           "id": "b",
           "name": "普通产量",
           "description": "保持正常产量",
-          "dominance": 0,
-          "mutationChance": 0.005
+          "dominance": 0
         }
       ],
       "mutations": [
         {
           "from": "B",
           "to": "b",
-          "chance": 0.005
+          "chance": 1
         },
         {
           "from": "b",
           "to": "B",
-          "chance": 0.0001
+          "chance": 2
         }
+      ]
+    },
+    "Stability": {
+      "id": "Stability",
+      "mutationChance": 0.2,
+      "alleles": [
+        { "id": "S", "name": "遗传稳定", "dominance": 10 },
+        { "id": "s", "name": "普通稳定性", "dominance": 0 }
+      ],
+      "mutations": [
+        { "from": "S", "to": "s", "chance": 1 },
+        { "from": "s", "to": "S", "chance": 1 }
       ]
     }
   }

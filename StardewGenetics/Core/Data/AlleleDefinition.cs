@@ -10,24 +10,24 @@ namespace StardewGenetics.Core.Data;
 /// 基因位点的等位基因定义
 /// </summary>
 
-public sealed class AlleleDefinition
+public sealed record AlleleDefinition
 {
-    public string Id { get; set; } = string.Empty;
+    public string Id { get; init; } = string.Empty;
 
     /// <summary>
     /// 等位基因名称。
     /// </summary>
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
 
     /// <summary>
     /// 等位基因描述。
     /// </summary>
-    public string Description { get; set; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
 
     /// <summary>
     /// 显性等级。
     /// 数值越大，显性程度越高。
     /// </summary>
-    public int Dominance { get; set; }
+    public int Dominance { get; init; }
 
 }

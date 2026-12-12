@@ -8,32 +8,46 @@ using System.Text;
 
 namespace StardewGenetics.Core;
 
-public sealed class GeneticsService
+/// <summary>按固定遗传配置处理个体、配子和突变。</summary>
+public sealed partial class GeneticsService
 {
     private readonly GeneticsConfig config;
     private readonly Random random;
+    private readonly bool allowStabilityMutation;
+
+    private static bool IsProbability(double value) => value >= 0 && value <= 1;
+
+    private bool Roll(double chance) => chance >= 1 || (chance > 0 && random.NextDouble() < chance);
 
     /// <summary>当前遗传规则的稳定指纹。</summary>
     public string SchemaId { get; }
 
-    public GeneticsService(GeneticsConfig config, Random? random = null)
+    /// <summary>校验配置并保存独立的规则快照。</summary>
+    public GeneticsService(GeneticsConfig config, Random? random = null, bool allowStabilityMutation = false)
     {
         this.config = config ?? throw new ArgumentNullException(nameof(config));
         this.random = random ?? new Random();
+        this.allowStabilityMutation = allowStabilityMutation;
 
-        ValidateConfiguration();
+        if (!ValidateConfiguration())
+            throw new ArgumentException("遗传配置无效，请检查位点、突变概率和作物模板（至少二倍体）。", nameof(config));
 
+        this.config = config.Snapshot();
         SchemaId = ComputeSchemaId();
     }
 
     private string ComputeSchemaId()
     {
         var builder = new StringBuilder();
+        foreach (double chance in new[] { config.AbnormalSegregationChance, config.AbnormalSeedChance, config.BaseMutationChance })
+            AppendSchemaToken(builder, chance.ToString("R", CultureInfo.InvariantCulture));
+        AppendSchemaToken(builder, allowStabilityMutation.ToString());
 
         foreach (var locusEntry in config.Loci.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             GeneLocus locus = locusEntry.Value;
             AppendSchemaToken(builder, locus.Id);
+            AppendSchemaToken(builder, locus.MutationChance.ToString("R", CultureInfo.InvariantCulture));
 
             foreach (var allele in locus.Alleles.OrderBy(item => item.Id, StringComparer.Ordinal))
             {
@@ -68,7 +82,9 @@ public sealed class GeneticsService
     /// </summary>
     public bool ValidateConfiguration()
     {
-        if (config == null)
+        if (!IsProbability(config.AbnormalSegregationChance) ||
+            !IsProbability(config.AbnormalSeedChance) ||
+            !IsProbability(config.BaseMutationChance))
             return false;
 
         if (config.Loci == null || config.Loci.Count == 0)
@@ -84,7 +100,7 @@ public sealed class GeneticsService
                 return false;
 
             // 位点 ID 必须与字典 Key 一致。
-            if (locus.Id != locusId)
+            if (locus.Id != locusId || !IsProbability(locus.MutationChance))
                 return false;
 
             if (locus.Alleles == null || locus.Alleles.Count == 0)
@@ -104,6 +120,10 @@ public sealed class GeneticsService
                     return false;
             }
 
+            // 稳定性计算只定义了 S 和 s，避免其他 ID 被误判为完全稳定。
+            if (locusId == StabilityLocus && alleleIds.Any(id => id != "S" && id != "s"))
+                return false;
+
             // 检查突变规则。
             if (locus.Mutations == null)
                 return false;
@@ -122,21 +142,7 @@ public sealed class GeneticsService
                     !alleleIds.Contains(rule.To))
                     return false;
 
-                // 概率必须在 0~1 之间。
-                if (double.IsNaN(rule.Chance) ||
-                    double.IsInfinity(rule.Chance) ||
-                    rule.Chance < 0 ||
-                    rule.Chance > 1)
-                    return false;
-            }
-
-            // 同一个来源等位基因的突变概率总和不能超过 1。
-            var mutationGroups = locus.Mutations
-                .GroupBy(rule => rule.From);
-
-            foreach (var group in mutationGroups)
-            {
-                if (group.Sum(rule => rule.Chance) > 1.0)
+                if (!double.IsFinite(rule.Chance) || rule.Chance < 0 || rule.From == rule.To)
                     return false;
             }
         }
@@ -169,10 +175,15 @@ public sealed class GeneticsService
         if (definition == null)
             return false;
 
-        if (definition.Ploidy <= 0)
+        if (definition.Ploidy < 2)
             return false;
 
         if (definition.Genes == null || definition.Genes.Count == 0)
+            return false;
+
+        var required = definition.RequiredLoci ?? config.Global.RequiredLoci;
+        if (required != null && required.Any(id =>
+                string.IsNullOrWhiteSpace(id) || !definition.Genes.ContainsKey(id)))
             return false;
 
         foreach (var entry in definition.Genes)
@@ -227,7 +238,7 @@ public sealed class GeneticsService
         if (definition == null)
             throw new InvalidOperationException("基因组配置不存在。");
 
-        if (definition.Genes == null || definition.Ploidy <= 0)
+        if (definition.Genes == null || definition.Ploidy < 2)
             throw new InvalidOperationException(
                 $"作物 {cropId} 的基因组配置无效。");
 
@@ -269,7 +280,7 @@ public sealed class GeneticsService
                         $"作物 {cropId} 的位点 {locusId} 存在空等位基因 ID。");
                 }
 
-                AlleleDefinition allele = locus.Alleles
+                AlleleDefinition? allele = locus.Alleles
                     .FirstOrDefault(a => a.Id == alleleId);
 
                 if (allele == null)
@@ -293,74 +304,64 @@ public sealed class GeneticsService
         return genome;
     }
 
-    /// <summary>
-    /// 从基因组中随机提取一个配子。
-    /// 每个位点随机继承一个等位基因。
-    /// </summary>
-    private bool CanCombineGametes(
-    GameteData first,
-    GameteData second)
+    private static bool CanCombineGametes(GameteData first, GameteData second)
     {
-        // 必须使用相同遗传配置
-        if (first.SchemaId != second.SchemaId)
-            return false;
-
-        // 普通配子必须来自相同作物
-        if (first.Type == GameteType.Normal &&
-            second.Type == GameteType.Normal)
-        {
-            if (first.SourceId != second.SourceId)
-                return false;
-        }
-        else
-        {
-            // 非普通配子必须拥有解除来源限制的权限
-            bool firstUniversal =
-                first.Type == GameteType.Universal;
-
-            bool secondUniversal =
-                second.Type == GameteType.Universal;
-
-            bool firstModified =
-                first.Modifications.HasFlag(
-                    GameteModification.IgnoreSourceRestriction);
-
-            bool secondModified =
-                second.Modifications.HasFlag(
-                    GameteModification.IgnoreSourceRestriction);
-
-            if (!firstUniversal && !secondUniversal &&
-                !firstModified && !secondModified)
-                return false;
-        }
-
-        return true;
+        return first.IsSourceUnrestricted || second.IsSourceUnrestricted ||
+               first.SourceId == second.SourceId;
     }
 
-    /// <summary>
-    /// 从基因组中随机提取一个配子。
-    /// 每个位点随机继承一个等位基因。
-    /// </summary>
-    public GameteData ExtractGamete(GenomeData genome)
+    private void ValidateParent(GenomeData genome)
     {
         if (!ValidateGenome(genome))
-            throw new ArgumentException("基因组数据无效。", nameof(genome));
+            throw new ArgumentException("亲本必须为有效的二倍体或多倍体。", nameof(genome));
+
+        if (!CanSeedGerminate(genome))
+            throw new InvalidOperationException("异常种子或未知来源不能作为亲本。");
+    }
+
+    private int GetNormalGametePloidy(int n) => n / 2 + (n % 2 == 0 ? 0 : random.Next(2));
+
+    private int GetGametePloidy(int n)
+    {
+        if (!Roll(config.AbnormalSegregationChance))
+            return GetNormalGametePloidy(n);
+
+        // 条件二项分布：两侧对称，先选一侧，再从靠近中间处向外递推组合数比值。
+        // 避免大倍性下阶乘溢出，也避免极端随机源导致无限拒绝采样。
+        int edge = n / 2 - 1;
+        double total = 1, weight = 1;
+        for (int i = edge; i > 0; i--)
+        {
+            weight *= (double)i / (n - i + 1);
+            total += weight;
+        }
+
+        double pick = random.NextDouble() * total;
+        int k = edge;
+        weight = 1;
+        while (k > 0 && pick >= weight)
+        {
+            pick -= weight;
+            weight *= (double)k / (n - k + 1);
+            k--;
+        }
+        return random.Next(2) == 0 ? k : n - k;
+    }
+
+    /// <summary>从至少为二倍体的可存活亲本中有放回抽取配子。</summary>
+    public GameteData ExtractGamete(GenomeData genome)
+    {
+        ValidateParent(genome);
 
         var gamete = new GameteData
         {
             SchemaId = genome.SchemaId,
             SourceId = genome.SourceId,
-            Ploidy = 1
+            Ploidy = GetGametePloidy(genome.Ploidy)
         };
-        int ploidy = 1;
-        if (genome.Ploidy % 2 != 0)
-        {
-            ploidy = random.Next(1, genome.Ploidy - 1);
-        }
-        else
-        {
-            ploidy = genome.Ploidy / 2;
-        }
+
+        if (gamete.Ploidy == 0)
+            return gamete;
 
         foreach (var geneEntry in genome.Genes)
         {
@@ -370,7 +371,7 @@ public sealed class GeneticsService
 
             var gameteAlleles = new List<AlleleDefinition>();
             // 有放回随机提取
-            for (int i = 0; i < ploidy; i++)
+            for (int i = 0; i < gamete.Ploidy; i++)
             {
                 int index = random.Next(alleles.Count);
                 gameteAlleles.Add(alleles[index]);
@@ -379,17 +380,14 @@ public sealed class GeneticsService
             gamete.Genes.Add(geneEntry.Key, gameteAlleles);
         }
 
-        gamete.Ploidy = ploidy;
-
         return gamete;
     }
     /// <summary>
     /// 从基因组中有放回提取指定数量配子。
-    /// 每个位点随机继承一个等位基因。
     /// </summary>
     public List<GameteData> ExtractGametes(
-    GenomeData genome,
-    int count)
+        GenomeData genome,
+        int count)
     {
         if (count <= 0)
             throw new ArgumentOutOfRangeException(nameof(count));
@@ -403,10 +401,6 @@ public sealed class GeneticsService
 
         return gametes;
     }
-    /// <summary>
-    /// 从基因组中无放回提取配子，完全分离得到两个配子。
-    /// 每个位点随机继承一个等位基因。
-    /// </summary>
 
     /// <summary>
     /// 从基因组中无放回提取配子，完全分离得到两个配子。
@@ -414,28 +408,13 @@ public sealed class GeneticsService
     /// </summary>
     public List<GameteData> ExtractGametesSegregation(GenomeData genome)
     {
-        if (!ValidateGenome(genome))
-            throw new ArgumentException("基因组数据无效。", nameof(genome));
-
-        if (genome.Ploidy < 2)
-            throw new InvalidOperationException("亲本倍性必须至少为二倍体。");
-
-        int ploidy;
-
-        // 奇倍体：随机决定两个配子的倍性。
-        if (genome.Ploidy % 2 != 0)
-        {
-            ploidy = random.Next(1, genome.Ploidy);
-        }
-        else
-        {
-            ploidy = genome.Ploidy / 2;
-        }
+        ValidateParent(genome);
+        int ploidy = GetNormalGametePloidy(genome.Ploidy);
 
         var gamete1 = new GameteData
         {
             SchemaId = genome.SchemaId,
-            SourceId=genome.SourceId,
+            SourceId = genome.SourceId,
             Ploidy = ploidy
         };
 
@@ -452,8 +431,12 @@ public sealed class GeneticsService
                 geneEntry.Value.Alleles;
 
             // 随机打乱所有等位基因副本。
-            List<AlleleDefinition> shuffled =
-                sourceAlleles.OrderBy(_ => random.Next()).ToList();
+            var shuffled = sourceAlleles.ToList();
+            for (int i = shuffled.Count - 1; i > 0; i--)
+            {
+                int j = random.Next(i + 1);
+                (shuffled[i], shuffled[j]) = (shuffled[j], shuffled[i]);
+            }
 
             // 按倍性分配到两个配子。
             gamete1.Genes.Add(
@@ -467,14 +450,14 @@ public sealed class GeneticsService
 
         return new List<GameteData>
     {
-        gamete1,
-        gamete2
+            gamete1,
+            gamete2
     };
     }
 
     /// <summary>
     /// 尝试组合两个配子，生成新的基因组。
-    /// 两个配子在每个位点携带的等位基因数量必须满足特定条件=》和为后代的倍性。
+    /// 组合成功后另行调用 GetSeedStatus 判断种子能否存活。
     /// </summary>
     public bool TryCombineGametes(
         GameteData first,
@@ -491,15 +474,7 @@ public sealed class GeneticsService
         if (!CanCombineGametes(first, second))
             return false;
 
-        // 只有普通配子同源结合时，子代才具有明确的单一作物来源。
-        // 万能配子参与的组合暂记为未知来源，后续由种子类型/杂交来源规则处理。
-        string offspringSourceId =
-            first.Type == GameteType.Normal && second.Type == GameteType.Normal
-                ? first.SourceId
-                : string.Empty;
-
         genome.SchemaId = SchemaId;
-        genome.SourceId = offspringSourceId;
 
         // 两个配子必须拥有相同的基因位点集合。
         if (first.Genes.Count != second.Genes.Count)
@@ -546,7 +521,18 @@ public sealed class GeneticsService
             genome.Genes.Add(locusId, genotype);
         }
 
-        return ValidateGenome(genome);
+        if (!ValidateGenome(genome))
+            return false;
+
+        bool both = first.IsSourceUnrestricted && second.IsSourceUnrestricted;
+        bool same = first.SourceId == second.SourceId;
+        double factor = both && same ? 0.5
+            : first.IsSourceUnrestricted || second.IsSourceUnrestricted ? 0.75 : 1;
+        genome.IsAbnormalSeed = Roll(config.AbnormalSeedChance * factor);
+        genome.SourceId = !first.IsSourceUnrestricted ? first.SourceId
+            : !second.IsSourceUnrestricted ? second.SourceId
+            : same || random.Next(2) == 0 ? first.SourceId : second.SourceId;
+        return true;
     }
     /// <summary>
     /// 获取作物的原始倍性。
@@ -558,46 +544,27 @@ public sealed class GeneticsService
 
         return GetDefinition(cropId).Ploidy;
     }
-    /// <summary>
-    /// 验证种子是否能够正常萌发。
-    /// 只验证基因组实际包含的基因位点，不要求拥有全部全局位点。
-    /// </summary>
-    /// <summary>
-    /// 验证种子是否能够正常萌发。
-    /// 子代倍性允许在原始作物倍性的 ±1 范围内。
-    /// 单倍体无法正常萌发。
-    /// </summary>
-    public bool CanSeedGerminate(GenomeData genome)
+
+    /// <summary>区分正常种子、异常种子与尚无确定作物来源的组合结果。</summary>
+    public SeedStatus GetSeedStatus(GenomeData genome)
     {
-        if (!ValidateGenome(genome))
-            return false;
-
+        if (!ValidateGenome(genome) || genome.IsAbnormalSeed)
+            return SeedStatus.Abnormal;
         if (string.IsNullOrWhiteSpace(genome.SourceId))
-            return false;
+            return SeedStatus.UnknownSource;
 
-        int originalPloidy = GetOriginalPloidy(genome.SourceId);
+        var definition = GetDefinition(genome.SourceId);
+        var required = definition.RequiredLoci ?? config.Global.RequiredLoci;
+        if (Math.Abs(genome.Ploidy - definition.Ploidy) > 1 ||
+            (required != null && !required.All(genome.Genes.ContainsKey)))
+            return SeedStatus.Abnormal;
 
-        // 单倍体必然死亡
-        if (genome.Ploidy <= 1)
-            return false;
-
-        // 子代倍性不能超出原始倍性的 ±1
-        int minPloidy = Math.Max(2, originalPloidy - 1);
-        int maxPloidy = originalPloidy + 1;
-
-        if (genome.Ploidy < minPloidy ||
-            genome.Ploidy > maxPloidy)
-            return false;
-
-        // 每个位点的等位基因数量必须与基因组倍性一致
-        foreach (var geneEntry in genome.Genes)
-        {
-            if (geneEntry.Value.Alleles.Count != genome.Ploidy)
-                return false;
-        }
-
-        return true;
+        return SeedStatus.Normal;
     }
+
+    /// <summary>仅允许来源确定且符合原始倍性窗口及生存位点要求的种子萌发。</summary>
+    public bool CanSeedGerminate(GenomeData genome) => GetSeedStatus(genome) == SeedStatus.Normal;
+
     /// <summary>
     /// 验证基因组是否合法。
     /// 只验证基因组实际包含的基因位点，不要求拥有全部全局位点。
@@ -610,7 +577,7 @@ public sealed class GeneticsService
         if (genome.Genes.Count == 0)
             return false;
 
-        if (genome.Ploidy <= 0)
+        if (genome.Ploidy < 2 || genome.SchemaId != SchemaId)
             return false;
 
         foreach (var geneEntry in genome.Genes)
@@ -630,7 +597,7 @@ public sealed class GeneticsService
                 return false;
 
             // 验证基因型及其等位基因。
-            if (!ValidateGenotype(genotype, locus))
+            if (!ValidateGenotype(genotype, locus) || genotype.Alleles.Count != genome.Ploidy)
                 return false;
         }
 
@@ -645,28 +612,34 @@ public sealed class GeneticsService
         return config.Global;
     }
 
-    /// <summary>
-    /// 验证配子自身是否合法。
-    /// 不限制配子的倍性，只检查等位基因是否合法且不重复。
-    /// </summary>
-    /// <summary>
-    /// 验证配子自身是否合法。
-    /// 允许多倍体和重复等位基因。
-    /// </summary>
+    /// <summary>按保留的来源和初代倍性动态判断配子能否参与受精。</summary>
     public bool ValidateGamete(GameteData gamete)
     {
-        if (gamete == null || gamete.Genes == null || gamete.Genes.Count == 0)
+        if (!ValidateGameteStructure(gamete))
             return false;
 
-        if (string.IsNullOrWhiteSpace(gamete.SchemaId) ||
-            gamete.SchemaId != SchemaId ||
-            gamete.Ploidy <= 0 ||
-            !Enum.IsDefined(typeof(GameteType), gamete.Type))
-            return false;
+        int p = GetOriginalPloidy(gamete.SourceId);
+        return gamete.Ploidy >= p / 2 && gamete.Ploidy <= p / 2 + p % 2;
+    }
 
-        if (gamete.Type == GameteType.Normal &&
+    // 编辑数据只提供 ID，属性一律取自当前配置快照。
+    internal AlleleDefinition? ResolveAllele(string locusId, string id)
+    {
+        return config.Loci.TryGetValue(locusId, out var locus)
+            ? locus.Alleles.FirstOrDefault(a => a.Id == id)
+            : null;
+    }
+
+    /// <summary>检查可供编辑的配子数据，允许倍性异常，不允许丢失来源。</summary>
+    public bool ValidateGameteStructure(GameteData gamete)
+    {
+        if (gamete == null || gamete.Genes == null ||
+            gamete.SchemaId != SchemaId || gamete.Ploidy < 0 ||
             string.IsNullOrWhiteSpace(gamete.SourceId))
             return false;
+
+        if (gamete.Ploidy == 0 || gamete.Genes.Count == 0)
+            return gamete.Ploidy == 0 && gamete.Genes.Count == 0;
 
         foreach (var geneEntry in gamete.Genes)
         {
@@ -693,65 +666,8 @@ public sealed class GeneticsService
 
         return true;
     }
-    /// <summary>
-    /// 作物成熟时执行突变。
-    /// 对每个等位基因独立进行突变判定。
-    /// </summary>
-    public void ApplyMaturityMutation(GenomeData genome)
-    {
-        if (!ValidateGenome(genome))
-            throw new ArgumentException("基因组数据无效。", nameof(genome));
 
-        foreach (var geneEntry in genome.Genes)
-        {
-            string locusId = geneEntry.Key;
-            Genotype genotype = geneEntry.Value;
-            GeneLocus locus = config.Loci[locusId];
-
-            for (int i = 0; i < genotype.Alleles.Count; i++)
-            {
-                AlleleDefinition currentAllele = genotype.Alleles[i];
-
-                // 找到当前等位基因对应的所有突变规则。
-                var rules = locus.Mutations
-                    .Where(rule =>
-                        rule.From == currentAllele.Id &&
-                        rule.Chance > 0)
-                    .ToList();
-
-                if (rules.Count == 0)
-                    continue;
-
-                double totalChance = rules.Sum(rule => rule.Chance);
-
-                // 判定是否发生突变。
-                if (random.NextDouble() >= totalChance)
-                    continue;
-
-                // 按突变概率权重选择目标等位基因。
-                double selection = random.NextDouble() * totalChance;
-                double cumulative = 0;
-
-                foreach (var rule in rules)
-                {
-                    cumulative += rule.Chance;
-
-                    if (selection < cumulative)
-                    {
-                        // 从当前位点的等位基因库中获取目标定义。
-                        AlleleDefinition targetAllele = locus.Alleles
-                            .First(a => a.Id == rule.To);
-
-                        genotype.Alleles[i] = targetAllele;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    /// <summary>
-    /// 验证基因型是否合法。
-    /// </summary>
+    /// <summary>验证基因型是否合法。</summary>
     private bool ValidateGenotype(Genotype genotype, GeneLocus locus)
     {
         if (genotype == null || locus == null)

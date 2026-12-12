@@ -9,21 +9,20 @@ namespace StardewGenetics.Core.Data;
 /// <summary>
 /// 等位基因突变规则。
 /// </summary>
-public sealed class MutationRule
+public sealed record MutationRule
 {
     /// <summary>
     /// 原始等位基因 ID。
     /// </summary>
-    public string From { get; set; } = string.Empty;
+    public string From { get; init; } = string.Empty;
 
     /// <summary>
     /// 目标等位基因 ID。
     /// </summary>
-    public string To { get; set; } = string.Empty;
+    public string To { get; init; } = string.Empty;
 
     /// <summary>
-    /// 突变概率，范围 0.0 ~ 1.0。
-    /// 例如 0.01 表示 1%。
+    /// 突变方向的非负相对权重，按来源副本数加权。
     /// </summary>
-    public double Chance { get; set; }
+    public double Chance { get; init; }
 }

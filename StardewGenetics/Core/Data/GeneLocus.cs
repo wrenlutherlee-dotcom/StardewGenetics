@@ -11,6 +11,9 @@ namespace StardewGenetics.Core.Data;
 /// 
 public sealed class GeneLocus
 {
+    /// <summary>通过整体稳定性判定后，该位点发生自然突变的条件概率。</summary>
+    public double MutationChance { get; set; }
+
     public string Id { get; set; } = string.Empty;
     /// <summary>
     /// 这个基因位点允许出现的所有等位基因。

@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\StardewGenetics\genetics.json" Link="genetics.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\StardewGenetics\StardewGenetics.csproj" />
   </ItemGroup>
 

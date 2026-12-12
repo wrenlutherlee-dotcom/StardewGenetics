@@ -20,15 +20,14 @@ public sealed class GameteData
     public string SourceId { get; set; } = string.Empty;
 
     /// <summary>   
-    /// 配子类型
+    /// 是否已通过基因工程解除来源限制，原始来源仍用于倍性判定。
     /// </summary>
-    public GameteType Type { get; set; } = GameteType.Normal;
+    public bool IsSourceUnrestricted => Modifications.HasFlag(GameteModification.IgnoreSourceRestriction);
 
-
-    /// <summary>   
-    /// 配子权限
+    /// <summary>
+    /// 特殊处理记录，不豁免遗传数据校验。
     /// </summary>
-    public GameteModification Modifications { get; set; } = GameteModification.None;
+    public GameteModification Modifications { get; internal set; } = GameteModification.None;
 
     /// <summary>
     /// 倍性

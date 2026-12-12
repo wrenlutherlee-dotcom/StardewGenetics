@@ -13,8 +13,8 @@ public sealed class PloidyDefinition
 
     public void Validate()
     {
-        if (Level < 1)
+        if (Level < 2)
             throw new InvalidOperationException(
-                "Ploidy level must be at least 1.");
+                "作物个体至少为二倍体。");
     }
 }

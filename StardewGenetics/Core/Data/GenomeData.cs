@@ -10,6 +10,9 @@ namespace StardewGenetics.Core.Data;
 
 public sealed class GenomeData
 {
+    /// <summary>组合时一次性判定的异常结果，复制和读档时保留。</summary>
+    public bool IsAbnormalSeed { get; set; }
+
     public string SchemaId { get; set; } = string.Empty;
 
     /// <summary>   
@@ -59,27 +62,37 @@ public sealed class GenomeData
         return Genes.Remove(locusId);
     }
 
+    /// <summary>复制个体元数据和各位点的副本列表。</summary>
     public GenomeData Clone()
     {
         var clone = new GenomeData
         {
-            SchemaId = SchemaId
+            SchemaId = SchemaId,
+            IsAbnormalSeed = IsAbnormalSeed,
+            SourceId = SourceId,
+            Ploidy = Ploidy
         };
 
         foreach (var gene in Genes)
         {
             clone.Genes.Add(
                 gene.Key,
-                new Genotype{ LocusId = gene.Value.LocusId, Alleles = gene.Value.Alleles });
+                new Genotype
+                {
+                    LocusId = gene.Value.LocusId,
+                    Alleles = gene.Value.Alleles.ToList()
+                });
         }
 
         return clone;
     }
 
+    /// <summary>逐位点比较等位基因 ID 及副本数，忽略排列顺序。</summary>
     public bool IsSameGenotype(GenomeData? other)
     {
         if (other == null ||
             SchemaId != other.SchemaId ||
+            Ploidy != other.Ploidy ||
             Genes.Count != other.Genes.Count)
         {
             return false;
@@ -93,8 +106,8 @@ public sealed class GenomeData
                 return false;
             }
 
-            if (!gene.Value.Alleles.SequenceEqual(
-                    otherLocus.Alleles))
+            if (!gene.Value.Alleles.Select(a => a.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(
+                    otherLocus.Alleles.Select(a => a.Id).OrderBy(id => id, StringComparer.Ordinal)))
             {
                 return false;
             }
