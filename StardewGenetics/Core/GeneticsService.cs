@@ -21,6 +21,9 @@ public sealed partial class GeneticsService
 
     /// <summary>当前遗传规则的稳定指纹。</summary>
     public string SchemaId { get; }
+    internal string? BeforeRegrowthSchemaId { get; }
+    internal string Version1SchemaId { get; }
+    internal string? Version1BeforeRegrowthSchemaId { get; }
 
     /// <summary>校验配置并保存独立的规则快照。</summary>
     public GeneticsService(GeneticsConfig config, Random? random = null, bool allowStabilityMutation = false)
@@ -34,35 +37,78 @@ public sealed partial class GeneticsService
 
         this.config = config.Snapshot();
         SchemaId = ComputeSchemaId();
+        Version1SchemaId = ComputeSchemaId(version1: true);
+        BeforeTraitsSchemaId = ComputeSchemaId(beforeTraits: true);
+        BeforeVariantsSchemaId = ComputeSchemaId(beforeVariants: true, beforeTraits: true);
+        if (ResolveAllele("RegrowthRate", "r") != null)
+        {
+            BeforeRegrowthSchemaId = ComputeSchemaId(excludeRegrowth: true);
+            BeforeBothSchemaId = ComputeSchemaId(excludeRegrowth: true, beforeVariants: true, beforeTraits: true);
+            Version1BeforeRegrowthSchemaId = ComputeSchemaId(excludeRegrowth: true, version1: true);
+        }
     }
 
-    private string ComputeSchemaId()
+    // 仅排除对应历史版本尚未加入的位点和变体，其他结构仍须精确匹配。
+    private string BeforeTraitsSchemaId { get; }
+    private string BeforeVariantsSchemaId { get; }
+    private string? BeforeBothSchemaId { get; }
+    internal bool MatchesSchema(string? schema) =>
+        schema == SchemaId || schema == BeforeTraitsSchemaId || schema == BeforeVariantsSchemaId;
+    internal bool NeedsRegrowth(string? schema) =>
+        schema != null && (schema == BeforeRegrowthSchemaId || schema == BeforeBothSchemaId);
+
+    private static bool IsVariant(string locus, string id) => locus switch
+    {
+        "GrowthRate" => id is "A+" or "A-",
+        "Yield" => id is "B+" or "B-",
+        "RegrowthRate" => id is "R+" or "R-",
+        _ => false
+    };
+
+    private string ComputeSchemaId(bool excludeRegrowth = false, bool version1 = false, bool beforeVariants = false, bool beforeTraits = false)
     {
         var builder = new StringBuilder();
-        foreach (double chance in new[] { config.AbnormalSegregationChance, config.AbnormalSeedChance, config.BaseMutationChance })
-            AppendSchemaToken(builder, chance.ToString("R", CultureInfo.InvariantCulture));
-        AppendSchemaToken(builder, allowStabilityMutation.ToString());
+        // 仅为核验旧存档保留原来的参数和顺序。
+        if (version1)
+        {
+            foreach (double chance in new[] { config.AbnormalSegregationChance, config.AbnormalSeedChance, config.BaseMutationChance })
+                AppendSchemaToken(builder, chance.ToString("R", CultureInfo.InvariantCulture));
+            AppendSchemaToken(builder, allowStabilityMutation.ToString());
+        }
+        else
+            AppendSchemaToken(builder, "sg-v2");
 
         foreach (var locusEntry in config.Loci.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             GeneLocus locus = locusEntry.Value;
+            if (beforeTraits && locus.Id is "Quality" or "Value" or "Nutrition" or "Healing")
+                continue;
+            if (excludeRegrowth && locus.Id == "RegrowthRate")
+                continue;
+            var alleles = locus.Alleles.Where(a => !beforeVariants || !IsVariant(locus.Id, a.Id)).ToList();
+            var directions = locus.Mutations.Where(r => !beforeVariants ||
+                (!IsVariant(locus.Id, r.From) && !IsVariant(locus.Id, r.To))).ToList();
             AppendSchemaToken(builder, locus.Id);
-            AppendSchemaToken(builder, locus.MutationChance.ToString("R", CultureInfo.InvariantCulture));
+            AppendSchemaToken(builder, version1 ? locus.MutationChance.ToString("R", CultureInfo.InvariantCulture)
+                : alleles.Count.ToString(CultureInfo.InvariantCulture));
 
-            foreach (var allele in locus.Alleles.OrderBy(item => item.Id, StringComparer.Ordinal))
+            foreach (var allele in alleles.OrderBy(item => item.Id, StringComparer.Ordinal))
             {
                 AppendSchemaToken(builder, allele.Id);
                 AppendSchemaToken(builder, allele.Dominance.ToString(CultureInfo.InvariantCulture));
             }
 
-            foreach (var mutation in locus.Mutations
+            if (!version1)
+                AppendSchemaToken(builder, directions.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (var mutation in directions
                          .OrderBy(item => item.From, StringComparer.Ordinal)
                          .ThenBy(item => item.To, StringComparer.Ordinal)
                          .ThenBy(item => item.Chance))
             {
                 AppendSchemaToken(builder, mutation.From);
                 AppendSchemaToken(builder, mutation.To);
-                AppendSchemaToken(builder, mutation.Chance.ToString("R", CultureInfo.InvariantCulture));
+                if (version1)
+                    AppendSchemaToken(builder, mutation.Chance.ToString("R", CultureInfo.InvariantCulture));
             }
         }
 
@@ -100,10 +146,19 @@ public sealed partial class GeneticsService
                 return false;
 
             // 位点 ID 必须与字典 Key 一致。
-            if (locus.Id != locusId || !IsProbability(locus.MutationChance))
+            if (locus.Id != locusId || !IsProbability(locus.MutationChance) ||
+                !double.IsFinite(locus.ExtraDominantBonus) || locus.ExtraDominantBonus < 0)
                 return false;
 
             if (locus.Alleles == null || locus.Alleles.Count == 0)
+                return false;
+
+            if (locus.Effect is { } effect &&
+                (!double.IsFinite(effect.BaseValue) || effect.BaseValue < 0 ||
+                 !double.IsFinite(effect.MaxValue) || effect.MaxValue < 0 ||
+                 (locusId is "GrowthRate" or "RegrowthRate" && effect.MaxValue > 1) ||
+                 (locusId == "Quality" && effect.MaxValue > 3) ||
+                 (locusId == "Yield" && effect.MaxValue > int.MaxValue)))
                 return false;
 
             // 检查等位基因定义。
@@ -304,10 +359,63 @@ public sealed partial class GeneticsService
         return genome;
     }
 
-    private static bool CanCombineGametes(GameteData first, GameteData second)
+    /// <summary>判断指定副本是否存在有效的人工诱导方向。</summary>
+    public bool CanInduce(string locus, string allele) =>
+        config.Loci.TryGetValue(locus, out var definition) &&
+        definition.Mutations.Any(r => r.From == allele && r.To != allele && r.Chance > 0);
+
+    internal AlleleDefinition Induce(string locus, string allele)
     {
-        return first.IsSourceUnrestricted || second.IsSourceUnrestricted ||
-               first.SourceId == second.SourceId;
+        var rules = config.Loci[locus].Mutations
+            .Where(r => r.From == allele && r.To != allele && r.Chance > 0).ToList();
+        double scale = rules.Max(r => r.Chance);
+        double pick = random.NextDouble() * rules.Sum(r => r.Chance / scale);
+        foreach (var rule in rules)
+        {
+            pick -= rule.Chance / scale;
+            if (pick < 0)
+                return ResolveAllele(locus, rule.To)!;
+        }
+        return ResolveAllele(locus, rules[^1].To)!;
+    }
+
+    internal int SplitCount(int count) => GetNormalGametePloidy(count);
+
+    internal List<AlleleDefinition> ShuffleCopies(List<AlleleDefinition> source)
+    {
+        var shuffled = source.ToList();
+        for (int i = shuffled.Count - 1; i > 0; i--)
+        {
+            int j = random.Next(i + 1);
+            (shuffled[i], shuffled[j]) = (shuffled[j], shuffled[i]);
+        }
+        return shuffled;
+    }
+
+    /// <summary>只检查配子组合资格，不抽取异常结果或子代来源。</summary>
+    public bool CanCombineGametes(GameteData first, GameteData second) =>
+        TryGetCombinedPloidy(first, second, out _);
+
+    /// <summary>逐位点合计实际副本，返回互补子代的唯一倍性。</summary>
+    public bool TryGetCombinedPloidy(GameteData first, GameteData second, out int ploidy)
+    {
+        ploidy = 0;
+        if (!ValidateGameteStructure(first) || !ValidateGameteStructure(second)
+            || (!first.IsSourceUnrestricted && !second.IsSourceUnrestricted && first.SourceId != second.SourceId)
+            || (first.IsEmpty && !first.IsSourceUnrestricted) || (second.IsEmpty && !second.IsSourceUnrestricted))
+            return false;
+
+        int expected = 0;
+        foreach (var id in first.Genes.Keys.Union(second.Genes.Keys))
+        {
+            int count = (first.Genes.GetValueOrDefault(id)?.Count ?? 0)
+                + (second.Genes.GetValueOrDefault(id)?.Count ?? 0);
+            if (expected != 0 && count != expected)
+                return false;
+            expected = count;
+        }
+        ploidy = expected;
+        return expected > 0;
     }
 
     private void ValidateParent(GenomeData genome)
@@ -380,6 +488,7 @@ public sealed partial class GeneticsService
             gamete.Genes.Add(geneEntry.Key, gameteAlleles);
         }
 
+        gamete.Ploidy = gamete.ResolvePloidy(genome.Ploidy / 2);
         return gamete;
     }
     /// <summary>
@@ -431,12 +540,7 @@ public sealed partial class GeneticsService
                 geneEntry.Value.Alleles;
 
             // 随机打乱所有等位基因副本。
-            var shuffled = sourceAlleles.ToList();
-            for (int i = shuffled.Count - 1; i > 0; i--)
-            {
-                int j = random.Next(i + 1);
-                (shuffled[i], shuffled[j]) = (shuffled[j], shuffled[i]);
-            }
+            var shuffled = ShuffleCopies(sourceAlleles);
 
             // 按倍性分配到两个配子。
             gamete1.Genes.Add(
@@ -448,11 +552,9 @@ public sealed partial class GeneticsService
                 shuffled.Skip(ploidy).ToList());
         }
 
-        return new List<GameteData>
-    {
-            gamete1,
-            gamete2
-    };
+        gamete1.Ploidy = gamete1.ResolvePloidy(genome.Ploidy / 2);
+        gamete2.Ploidy = gamete2.ResolvePloidy(genome.Ploidy / 2);
+        return new List<GameteData> { gamete1, gamete2 };
     }
 
     /// <summary>
@@ -467,68 +569,23 @@ public sealed partial class GeneticsService
 
         genome = new GenomeData();
 
-        if (!ValidateGamete(first) || !ValidateGamete(second))
+        if (!TryGetCombinedPloidy(first, second, out int ploidy))
             return false;
-
-        // 校验遗传配置兼容性和配子来源规则。
-        if (!CanCombineGametes(first, second))
-            return false;
-
         genome.SchemaId = SchemaId;
-
-        // 两个配子必须拥有相同的基因位点集合。
-        if (first.Genes.Count != second.Genes.Count)
-            return false;
-
-        int offspringPloidy = first.Ploidy + second.Ploidy;
-
-        if (offspringPloidy <= 0)
-            return false;
-
-        genome.Ploidy = offspringPloidy;
-
-        foreach (var geneEntry in first.Genes)
+        genome.Ploidy = ploidy;
+        foreach (string id in first.Genes.Keys.Union(second.Genes.Keys))
         {
-            string locusId = geneEntry.Key;
-            List<AlleleDefinition> firstAlleles = geneEntry.Value;
-
-            if (!second.Genes.TryGetValue(locusId, out var secondAlleles))
-                return false;
-
-            if (!config.Loci.TryGetValue(locusId, out var locus))
-                return false;
-
-            // 合并两个配子的全部等位基因。
-            var combinedAlleles = new List<AlleleDefinition>(
-                firstAlleles.Count + secondAlleles.Count);
-
-            combinedAlleles.AddRange(firstAlleles);
-            combinedAlleles.AddRange(secondAlleles);
-
-            // 检查合并后的等位基因数量是否符合后代倍性。
-            if (combinedAlleles.Count != offspringPloidy)
-                return false;
-
-            var genotype = new Genotype
-            {
-                LocusId = locusId,
-                Alleles = combinedAlleles
-            };
-
-            if (!ValidateGenotype(genotype, locus))
-                return false;
-
-            genome.Genes.Add(locusId, genotype);
+            var gene = new Genotype { LocusId = id, Alleles = new() };
+            if (first.Genes.TryGetValue(id, out var a)) gene.Alleles.AddRange(a);
+            if (second.Genes.TryGetValue(id, out var b)) gene.Alleles.AddRange(b);
+            genome.Genes.Add(id, gene);
         }
-
-        if (!ValidateGenome(genome))
-            return false;
 
         bool both = first.IsSourceUnrestricted && second.IsSourceUnrestricted;
         bool same = first.SourceId == second.SourceId;
         double factor = both && same ? 0.5
             : first.IsSourceUnrestricted || second.IsSourceUnrestricted ? 0.75 : 1;
-        genome.IsAbnormalSeed = Roll(config.AbnormalSeedChance * factor);
+        genome.IsAbnormalSeed = Roll(config.AbnormalSeedChance * factor) || ploidy == 1;
         genome.SourceId = !first.IsSourceUnrestricted ? first.SourceId
             : !second.IsSourceUnrestricted ? second.SourceId
             : same || random.Next(2) == 0 ? first.SourceId : second.SourceId;
@@ -569,7 +626,11 @@ public sealed partial class GeneticsService
     /// 验证基因组是否合法。
     /// 只验证基因组实际包含的基因位点，不要求拥有全部全局位点。
     /// </summary>
-    public bool ValidateGenome(GenomeData genome)
+    public bool ValidateGenome(GenomeData genome) =>
+        genome is { Ploidy: >= 2 } && ValidateSeedData(genome);
+
+    // 单倍体异常种子允许存档，但不得作为植株或亲本。
+    internal bool ValidateSeedData(GenomeData genome)
     {
         if (genome == null || genome.Genes == null)
             return false;
@@ -577,7 +638,7 @@ public sealed partial class GeneticsService
         if (genome.Genes.Count == 0)
             return false;
 
-        if (genome.Ploidy < 2 || genome.SchemaId != SchemaId)
+        if (genome.Ploidy < 1 || (genome.Ploidy == 1 && !genome.IsAbnormalSeed) || genome.SchemaId != SchemaId)
             return false;
 
         foreach (var geneEntry in genome.Genes)
@@ -612,10 +673,10 @@ public sealed partial class GeneticsService
         return config.Global;
     }
 
-    /// <summary>按保留的来源和初代倍性动态判断配子能否参与受精。</summary>
+    /// <summary>判断是否处于自然受精窗口。互补资格另按双方实际副本判断。</summary>
     public bool ValidateGamete(GameteData gamete)
     {
-        if (!ValidateGameteStructure(gamete))
+        if (!ValidateGameteStructure(gamete) || !gamete.IsBalanced)
             return false;
 
         int p = GetOriginalPloidy(gamete.SourceId);
@@ -649,7 +710,7 @@ public sealed partial class GeneticsService
             if (!config.Loci.TryGetValue(locusId, out var locus))
                 return false;
 
-            if (alleles == null || alleles.Count != gamete.Ploidy)
+            if (alleles == null || alleles.Count == 0)
                 return false;
 
             foreach (var allele in alleles)
@@ -664,7 +725,7 @@ public sealed partial class GeneticsService
             }
         }
 
-        return true;
+        return !gamete.IsBalanced || gamete.Genes.First().Value.Count == gamete.Ploidy;
     }
 
     /// <summary>验证基因型是否合法。</summary>

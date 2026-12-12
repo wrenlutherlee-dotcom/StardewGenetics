@@ -4,12 +4,14 @@
     <TargetFramework>net6.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <EnableHarmony>true</EnableHarmony>
     <Version>0.1.0</Version>
     <AssemblyName>StardewGenetics</AssemblyName>
     <RootNamespace>StardewGenetics</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="genetics.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
   </ItemGroup>
 </Project>

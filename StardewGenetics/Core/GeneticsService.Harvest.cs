@@ -31,9 +31,17 @@ public sealed partial class GeneticsService
         if (!mother.Genes.TryGetValue(locusId, out var gene))
             return 0;
 
-        double contribution = gene.Alleles.Sum(a =>
-            Math.Max(0d, ResolveAllele(locusId, a.Id)!.Dominance));
-        return contribution > 0 ? 1 + contribution / 100 : 0;
+        double contribution = 0;
+        int positive = 0;
+        foreach (var copy in gene.Alleles)
+        {
+            int dominance = ResolveAllele(locusId, copy.Id)!.Dominance;
+            if (dominance <= 0) continue;
+            positive++;
+            contribution += dominance;
+        }
+        return positive == 0 ? 0 : 1 + contribution / 100
+            + (positive - 1) * config.Loci[locusId].ExtraDominantBonus;
     }
 
     /// <summary>从母株复制一份常规收获物。每轮只调用一次，始终保留母株原状。</summary>

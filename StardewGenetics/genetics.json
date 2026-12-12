@@ -1,39 +1,213 @@
 ﻿{
-  "abnormalSegregationChance": 0.001,
-  "abnormalSeedChance": 0.001,
-  "baseMutationChance": 0.001,
+  //异常分离概率
+  "abnormalSegregationChance": 0.05,
+  //异常种子概率
+  "abnormalSeedChance": 0.05,
+  //基础突变概率
+  "baseMutationChance": 0.5,
   "global": {
     "requiredLoci": [],
     "ploidy": 2,
     "genes": {
-      "GrowthRate": [ "A", "a" ],
-      "Yield": [ "B", "B" ],
+      "GrowthRate": [ "a", "a" ],
+      "Yield": [ "b", "b" ],
       "Stability": [ "S", "s" ]
     }
   },
   "crops": {
-    "O123": {
-      "name": "草莓",
-      "ploidy": 2,
-      "genes": {
-        "GrowthRate": [ "A", "a" ],
-        "Yield": [ "B", "B" ],
-        "Stability": [ "S", "s" ]
-      }
+    "472": {
+      "name": "防风草", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
-    "O124": {
-      "name": "防风草",
-      "ploidy": 2,
-      "genes": {
-        "GrowthRate": [ "a", "a" ],
-        "Yield": [ "B", "b" ],
-        "Stability": [ "S", "s" ]
-      }
+    "473": {
+      "name": "青豆", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["B+", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+    },
+    "474": {
+      "name": "花椰菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "475": {
+      "name": "土豆", "ploidy": 2,
+      "genes": { "GrowthRate": ["A+", "a"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+    },
+    "476": {
+      "name": "大蒜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+    },
+    "273": {
+      "name": "未碾米", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "831": {
+      "name": "芋头", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+    },
+    "477": {
+      "name": "甘蓝菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
+    },
+    "478": {
+      "name": "大黄", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Value": ["v", "v"], "Stability": ["s", "s"] }
+    },
+    "745": {
+      "name": "草莓", "ploidy": 2,
+      "genes": { "GrowthRate": ["A", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+    },
+    "479": {
+      "name": "甜瓜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "480": {
+      "name": "西红柿", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "481": {
+      "name": "蓝莓", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+    },
+    "482": {
+      "name": "辣椒", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+    },
+    "483": {
+      "name": "小麦", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+    },
+    "484": {
+      "name": "萝卜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "485": {
+      "name": "红叶卷心菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["Q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "486": {
+      "name": "杨桃", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["V+", "v"], "Stability": ["S", "s"] }
+    },
+    "833": {
+      "name": "菠萝", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R+", "r"], "Stability": ["S", "s"] }
+    },
+    "433": {
+      "name": "咖啡豆", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+    },
+    "802": {
+      "name": "仙人掌果", "ploidy": 2,
+      "genes": { "RegrowthRate": ["r", "r"], "Nutrition": ["E", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+    },
+    "487": {
+      "name": "玉米", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "302": {
+      "name": "啤酒花", "ploidy": 2,
+      "genes": { "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+    },
+    "301": {
+      "name": "葡萄", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "299": {
+      "name": "苋菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "488": {
+      "name": "茄子", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+    },
+    "489": {
+      "name": "洋蓟", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "490": {
+      "name": "南瓜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "491": {
+      "name": "小白菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "492": {
+      "name": "山药", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+    },
+    "493": {
+      "name": "蔓越莓", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["B-", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+    },
+    "494": {
+      "name": "甜菜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "499": {
+      "name": "远古水果", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "S"] }
+    },
+    "427": {
+      "name": "郁金香", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
+    },
+    "429": {
+      "name": "蓝爵", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "453": {
+      "name": "虞美人", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Healing": ["H", "h"], "Stability": ["s", "s"] }
+    },
+    "455": {
+      "name": "夏季亮片", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "431": {
+      "name": "向日葵", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
+    },
+    "425": {
+      "name": "玫瑰仙子", "ploidy": 2,
+      "genes": { "Quality": ["q", "q"], "Healing": ["H+", "h"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+    },
+    "347": {
+      "name": "宝石甜莓", "ploidy": 2,
+      "genes": { "Quality": ["Q+", "q"], "Value": ["v", "v"], "Stability": ["s", "s"] }
+    },
+    "885": {
+      "name": "纤维", "ploidy": 2,
+      "genes": { "Yield": ["b", "b"], "Stability": ["S", "s"] }
+    },
+    "890": {
+      "name": "齐瓜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Stability": ["s", "s"] }
+    },
+    "CarrotSeeds": {
+      "name": "胡萝卜", "ploidy": 2,
+      "genes": { "GrowthRate": ["A-", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "SummerSquashSeeds": {
+      "name": "夏季南瓜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R-", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+    },
+    "BroccoliSeeds": {
+      "name": "西兰花", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Nutrition": ["E+", "e"], "Stability": ["S", "s"] }
+    },
+    "PowdermelonSeeds": {
+      "name": "霜瓜", "ploidy": 2,
+      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "S"] }
     }
   },
   "loci": {
     "GrowthRate": {
       "id": "GrowthRate",
+      "extraDominantBonus": 0.6,
+      "effect": {
+        "baseValue": 0.2,
+        "maxValue": 0.8
+      },
       "mutationChance": 0.2,
       "alleles": [
         {
@@ -47,7 +221,9 @@
           "name": "普通生长",
           "description": "保持正常生长周期",
           "dominance": 0
-        }
+        },
+        { "id": "A+", "name": "极速生长", "description": "大幅缩短首次成熟所需天数", "dominance": 60 },
+        { "id": "A-", "name": "轻度早熟", "description": "小幅缩短首次成熟所需天数", "dominance": 5 }
       ],
       "mutations": [
         {
@@ -64,6 +240,11 @@
     },
     "Yield": {
       "id": "Yield",
+      "extraDominantBonus": 0.5,
+      "effect": {
+        "baseValue": 1,
+        "maxValue": 10
+      },
       "mutationChance": 0.2,
       "alleles": [
         {
@@ -77,7 +258,9 @@
           "name": "普通产量",
           "description": "保持正常产量",
           "dominance": 0
-        }
+        },
+        { "id": "B+", "name": "丰产", "description": "大幅提高每轮收获的额外产量", "dominance": 60 },
+        { "id": "B-", "name": "略增产", "description": "小幅提高每轮收获的额外产量", "dominance": 5 }
       ],
       "mutations": [
         {
@@ -92,16 +275,135 @@
         }
       ]
     },
+    "RegrowthRate": {
+      "id": "RegrowthRate",
+      "extraDominantBonus": 0.6,
+      "effect": {
+        "baseValue": 0.2,
+        "maxValue": 0.8
+      },
+      "mutationChance": 0.2,
+      "alleles": [
+        {
+          "id": "R",
+          "name": "快速再生",
+          "dominance": 10
+        },
+        {
+          "id": "r",
+          "name": "普通再生",
+          "dominance": 0
+        },
+        { "id": "R+", "name": "极速再生", "description": "大幅缩短可再生作物的收获间隔", "dominance": 60 },
+        { "id": "R-", "name": "轻度再生加速", "description": "小幅缩短可再生作物的收获间隔", "dominance": 5 }
+      ],
+      "mutations": [
+        {
+          "from": "R",
+          "to": "r",
+          "chance": 1
+        },
+        {
+          "from": "r",
+          "to": "R",
+          "chance": 2
+        }
+      ]
+    },
+    "Quality": {
+      "id": "Quality",
+      "extraDominantBonus": 0.85,
+      "effect": { "baseValue": 1, "maxValue": 3 },
+      "mutationChance": 0.2,
+      "alleles": [
+        { "id": "Q", "name": "外观优选", "dominance": 10 },
+        { "id": "q", "name": "普通外观", "dominance": 0 },
+        { "id": "Q+", "name": "精品果实", "dominance": 100 }
+      ],
+      "mutations": [
+        { "from": "q", "to": "Q", "chance": 2 },
+        { "from": "Q", "to": "q", "chance": 1 },
+        { "from": "Q", "to": "Q+", "chance": 0.25 },
+        { "from": "Q+", "to": "Q", "chance": 1 }
+      ]
+    },
+    "Value": {
+      "id": "Value",
+      "extraDominantBonus": 0.5,
+      "effect": { "baseValue": 0.2, "maxValue": 0.8 },
+      "mutationChance": 0.2,
+      "alleles": [
+        { "id": "V", "name": "优价", "dominance": 10 },
+        { "id": "v", "name": "普通售价", "dominance": 0 },
+        { "id": "V+", "name": "珍品", "dominance": 60 }
+      ],
+      "mutations": [
+        { "from": "v", "to": "V", "chance": 2 },
+        { "from": "V", "to": "v", "chance": 1 },
+        { "from": "V", "to": "V+", "chance": 0.25 },
+        { "from": "V+", "to": "V", "chance": 1 }
+      ]
+    },
+    "Nutrition": {
+      "id": "Nutrition",
+      "extraDominantBonus": 0.5,
+      "effect": { "baseValue": 0.4, "maxValue": 1.5 },
+      "mutationChance": 0.2,
+      "alleles": [
+        { "id": "E", "name": "高能", "dominance": 10 },
+        { "id": "e", "name": "普通能量", "dominance": 0 },
+        { "id": "E+", "name": "能量充沛", "dominance": 60 }
+      ],
+      "mutations": [
+        { "from": "e", "to": "E", "chance": 2 },
+        { "from": "E", "to": "e", "chance": 1 },
+        { "from": "E", "to": "E+", "chance": 0.25 },
+        { "from": "E+", "to": "E", "chance": 1 }
+      ]
+    },
+    "Healing": {
+      "id": "Healing",
+      "extraDominantBonus": 0.5,
+      "effect": { "baseValue": 0.5, "maxValue": 2 },
+      "mutationChance": 0.2,
+      "alleles": [
+        { "id": "H", "name": "滋养", "dominance": 10 },
+        { "id": "h", "name": "普通滋养", "dominance": 0 },
+        { "id": "H+", "name": "强效滋养", "dominance": 60 }
+      ],
+      "mutations": [
+        { "from": "h", "to": "H", "chance": 2 },
+        { "from": "H", "to": "h", "chance": 1 },
+        { "from": "H", "to": "H+", "chance": 0.25 },
+        { "from": "H+", "to": "H", "chance": 1 }
+      ]
+    },
     "Stability": {
       "id": "Stability",
       "mutationChance": 0.2,
       "alleles": [
-        { "id": "S", "name": "遗传稳定", "dominance": 10 },
-        { "id": "s", "name": "普通稳定性", "dominance": 0 }
+        {
+          "id": "S",
+          "name": "遗传稳定",
+          "dominance": 10
+        },
+        {
+          "id": "s",
+          "name": "普通稳定性",
+          "dominance": 0
+        }
       ],
       "mutations": [
-        { "from": "S", "to": "s", "chance": 1 },
-        { "from": "s", "to": "S", "chance": 1 }
+        {
+          "from": "S",
+          "to": "s",
+          "chance": 1
+        },
+        {
+          "from": "s",
+          "to": "S",
+          "chance": 1
+        }
       ]
     }
   }

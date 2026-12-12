@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>育种工作台 · 交互草案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#412918;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif;background:#203e37;background-image:linear-gradient(45deg,#ffffff04 25%,transparent 25%,transparent 75%,#ffffff04 75%),linear-gradient(45deg,#ffffff04 25%,transparent 25%,transparent 75%,#ffffff04 75%);background-size:32px 32px;background-position:0 0,16px 16px}
+main{max-width:980px;margin:5vh auto;padding:0 18px}header,footer,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,footer{color:#fff3cd;justify-content:space-between}h1{font:700 30px Georgia,serif;letter-spacing:3px;margin:0}small,footer{font-size:14px}header span{color:#b8d6b8}
+article{background:#f6d59b;border:5px solid #512f1d;box-shadow:inset 0 0 0 4px #ffebaf,0 6px #152b24;outline:4px solid #b46b36;border-radius:10px;margin:24px 4px;padding:24px}
+button,select{font:inherit;color:inherit;border:2px solid #704321;border-radius:6px;background:#ffe9b9;cursor:pointer;padding:7px 14px;box-shadow:0 3px #a06335}button:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}button:focus-visible,select:focus-visible{outline:3px solid #3390ac;outline-offset:2px}button:disabled{opacity:.6;cursor:default}button.active,#go:not(:disabled){background:#32614a;border-color:#254735;color:#fff7d7;box-shadow:0 3px #183b2c}nav{padding-bottom:19px;border-bottom:2px solid #b57843}nav small{margin-left:auto}
+section{display:grid;grid-template-columns:1.15fr 1fr;gap:24px}h2{font-size:18px;margin:20px 0 12px}.bag{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.bag button{padding:8px 2px;font-size:14px;min-height:103px;position:relative}.bag .picked{border-color:#366245;background:#dce9ae;box-shadow:0 3px #48704b}.bag .empty{background:#e2b775;border:2px dashed #b88045;box-shadow:none}
+svg{display:block;width:42px;height:42px;margin:auto;shape-rendering:crispEdges}b{display:block}i{position:absolute;right:6px;top:2px;font-weight:bold;font-style:normal}.slots{display:flex;gap:10px}.slots button{flex:1;min-height:100px;background:#fff2ce;border-style:dashed}.detail{background:#ffebbd;border:2px solid #c3894f;border-radius:6px;margin:15px 0;padding:14px;min-height:105px}.warn{color:#922f1d}.line{justify-content:space-between}#go{flex:1;font-weight:bold}#result{background:#e8e9b9;border-left:5px solid #507546;margin:20px 0 0;padding:12px}footer select,footer button{font-size:14px;color:#422918;padding:4px 8px}footer label{display:flex;gap:8px;align-items:center}
+@media(max-width:740px){section{grid-template-columns:1fr;gap:0}main{margin:18px auto}article{padding:15px}nav small{margin:0}.bag button{min-height:90px}nav{gap:7px}}
+</style>
+<main>
+<header><h1>育种工作台</h1><span>交互草案 · 仅使用示例背包</span></header>
+<article>
+<nav><button id="extract">独立提取</button><button id="combine">配子组合</button><button disabled>完整分离</button><button disabled>基因工程</button><small>后两页待解锁</small></nav>
+<section>
+<div><h2>背包 <small>　点击选择材料</small></h2><div class="bag" id="bag"></div></div>
+<div><h2 id="title"></h2><div class="slots" id="slots"></div>
+<div class="detail" id="detail" aria-live="polite"></div>
+<div class="line"><button id="clear">清空选择</button><button id="go"></button></div>
+<p id="result" role="status">选择一件成熟收获物。确认前，材料仍留在背包中。</p></div>
+</section></article>
+<footer><label>演示结果<select id="outcome"><option>普通种子</option><option>异常种子</option></select></label><small>只演示交互，不模拟概率或修改存档。</small><button id="reset">重置示例</button></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let bag, selected, pair;
+function reset(){
+ bag=[['防风草','收获物',3],['草莓','收获物',2],['防风草','配子',2,'a B r S'],['防风草','配子',1,'a b r s'],['草莓','配子',1,'A B R s'],['防风草','异常配子',1,'零倍体'],null,null,null];
+ mode(false);
+}
+function mode(p){
+ pair=p;selected=[];
+ $('extract').className=p?'':'active';$('combine').className=p?'active':'';
+ $('title').textContent=p?'配子 A ＋ 配子 B':'亲本收获物';
+ $('go').textContent=p?'组合 1 粒种子':'提取 1 枚配子';
+ render(p?'选择两枚正常配子。同一堆有两枚时，可以连续点击两次。':'选择一件成熟收获物。确认前，材料仍留在背包中。');
+}
+function icon([src,type]){
+ const fruit=type==='收获物', red=src==='草莓', seed=type.endsWith('种子');
+ const fill=type.startsWith('异常')?'#a978aa':seed?'#c99045':fruit?(red?'#dd5043':'#f8cc70'):(red?'#e88779':'#6dbdb4');
+ const path=seed?'M4 3h8v2h-1v1h2v8H3V6h2V5H4z':fruit?'M3 5h10v5h-2v2H9v2H6v-2H5v-2H3z':'M6 2h4v2h2v2h2v5h-2v2H4v-2H2V6h2V4h2z';
+ return '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="'+fill+'" stroke="#593522" d="'+path+'"/><path fill="#fff6c5" d="M5 7h2v2H5zM9 10h2v1H9z"/>'+(fruit?'<path fill="#407446" d="M7 5V1h2v3h1V2h3v2h-2v2H5V4H3V2h3v3z"/>':'')+'</svg>';
+}
+function button(parent,html,fn,cls=''){
+ const b=document.createElement('button');b.innerHTML=html;b.className=cls;b.onclick=fn;parent.append(b);return b;
+}
+function label(item){return icon(item)+'<b>'+item[0]+(item[1]==='收获物'?'':item[1])+'</b><small>'+(item[3]||'成熟')+'</small>'}
+function failure(){
+ if(selected.length!==(pair?2:1))return pair?'请放入两枚配子。':'请放入一件成熟收获物。';
+ if(pair&&bag[selected[0]][0]!==bag[selected[1]][0])return '普通配子来源不同。请更换一枚配子。';
+ if(output()<0)return '没有可用的产物格。请先腾出一格。';
+ return '';
+}
+function output(){
+ const used=selected.find(i=>bag[i][2]===selected.filter(j=>i===j).length);
+ return used??bag.indexOf(null);
+}
+function pick(i){
+ const a=bag[i];
+ if(a[1]!== (pair?'配子':'收获物'))return render(a[1]==='异常配子'?'异常配子可以保留，修复前无法组合。':a[1].endsWith('种子')?'种子不能用于提取或组合。':'请切换到对应的操作页。');
+ if(selected.length===(pair?2:1))return render('点击已选材料即可移除，再选择替代材料。');
+ if(selected.filter(j=>j===i).length>=a[2])return render('同堆自交需要两枚配子。');
+ selected.push(i);render('点击任一已选材料可移除。');
+}
+function render(msg){
+ $('bag').replaceChildren();$('slots').replaceChildren();
+ bag.forEach((a,i)=>{
+  if(!a){button($('bag'),'空格',null,'empty').disabled=true;return}
+  const n=selected.filter(j=>i===j).length;
+  button($('bag'),label(a)+'<i>×'+a[2]+'</i>'+(n?'<b>已选 '+n+'</b>':''),()=>pick(i),n?'picked':'');
+ });
+ for(let j=0;j<(pair?2:1);j++){
+  const a=bag[selected[j]];
+  button($('slots'),a?label(a):pair?'配子 '+(j?'B':'A'):'收获物',()=>{selected.splice(j,1);render('已取消选择，未扣料。')}).disabled=!a;
+ }
+ const error=failure();
+ $('go').disabled=!!error;
+ $('detail').className='detail'+(error&&selected.length===(pair?2:1)?' warn':'');
+ $('detail').innerHTML=error||(pair?'<b>可组合 · '+bag[selected[0]][0]+' · 子代 2 倍体</b>消耗 2 枚配子。可能得到异常种子，无法播种。':'<b>消耗 1 件，获得 1 枚配子</b>可能产生异常配子。确认后才决定结果。');
+ $('result').textContent=msg;
+}
+function submit(){
+ if(failure())return;
+ const index=output(),a=bag[selected[0]],kind=pair?$('outcome').value:'配子';
+ const made=[a[0],kind,1,pair?'2 倍体':a[0]==='草莓'?'a B r s':'a B r S'];
+ for(const i of selected)if(--bag[i][2]===0)bag[i]=null;
+ bag[index]=made;selected=[];
+ render('第 '+(index+1)+' 格获得'+a[0]+kind+'。'+(kind==='异常种子'?'组合已完成，材料已消耗。该种子无法播种。':pair?'可用于播种。':'可切换到配子组合页。'));
+}
+$('go').onclick=submit;$('extract').onclick=()=>mode(false);$('combine').onclick=()=>mode(true);
+$('clear').onclick=()=>mode(pair);$('reset').onclick=()=>{$('outcome').selectedIndex=0;reset()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')mode(pair)});
+reset();
+</script></html>

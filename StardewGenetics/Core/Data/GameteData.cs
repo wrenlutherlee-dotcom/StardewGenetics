@@ -30,11 +30,18 @@ public sealed class GameteData
     public GameteModification Modifications { get; internal set; } = GameteModification.None;
 
     /// <summary>
-    /// 倍性
-    /// 配子携带的染色体组数。
-    /// 简化模型中，各基因位点的等位基因数量相同。
+    /// 记录倍性。均衡时按副本数，不均衡时继承亲代。
     /// </summary>
     public int Ploidy { get; set; }
+
+    /// <summary>没有任何位点副本。</summary>
+    public bool IsEmpty => Genes.Count == 0;
+
+    /// <summary>所有非空位点具有相同副本数。</summary>
+    public bool IsBalanced => !IsEmpty && Genes.Values.All(c => c.Count == Genes.First().Value.Count);
+
+    internal int ResolvePloidy(int inherited) =>
+        IsEmpty ? 0 : IsBalanced ? Genes.First().Value.Count : inherited;
 
     /// <summary>
     /// 基因位点 ID -> 该配子携带的等位基因。

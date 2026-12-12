@@ -79,6 +79,8 @@ public sealed class GeneticsConfig
             Loci = Loci.ToDictionary(p => p.Key, p => new GeneLocus
             {
                 Id = p.Value.Id,
+                Effect = p.Value.Effect,
+                ExtraDominantBonus = p.Value.ExtraDominantBonus,
                 MutationChance = p.Value.MutationChance,
                 Alleles = p.Value.Alleles.ToList(),
                 Mutations = p.Value.Mutations.ToList()

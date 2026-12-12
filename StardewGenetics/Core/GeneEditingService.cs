@@ -3,7 +3,7 @@
 namespace StardewGenetics.Core;
 
 /// <summary>只对配子执行基因工程操作，解锁和物品消耗由游戏层负责。</summary>
-public sealed class GeneEditingService
+public sealed partial class GeneEditingService
 {
     private readonly GeneticsService genetics;
 
@@ -53,12 +53,12 @@ public sealed class GeneEditingService
             candidate.Genes.Add(entry.Key, copies);
         }
 
-        if (!genetics.ValidateGamete(candidate))
+        if (!genetics.ValidateGameteStructure(candidate) || candidate.ResolvePloidy(gamete.Ploidy) != ploidy)
             return false;
 
         if (ploidy != gamete.Ploidy)
             gamete.Modifications |= GameteModification.PloidyModified;
-        gamete.Modifications |= GameteModification.LocusModified;
+        gamete.Modifications |= GameteModification.LocusModified | GameteModification.IgnoreSourceRestriction;
         gamete.Ploidy = ploidy;
         gamete.Genes = candidate.Genes;
         return true;

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Text.Json;
@@ -17,7 +17,7 @@ public sealed class GeneticsServiceTests
         string json = File.ReadAllText(path);
         GeneticsConfig? config = JsonSerializer.Deserialize<GeneticsConfig>(
             json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip });
 
         Assert.NotNull(config);
         var service = new GeneticsService(config!);
@@ -383,7 +383,9 @@ public sealed class GeneticsServiceTests
         Assert.Equal(5, pair.Sum(g => g.Ploidy));
         Assert.All(pair, g => Assert.True(service.ValidateGameteStructure(g)));
         Assert.Contains(pair, g => !service.ValidateGamete(g));
-        Assert.False(service.TryCombineGametes(pair[0], pair[1], out _));
+        Assert.True(service.TryCombineGametes(pair[0], pair[1], out var restored));
+        Assert.Equal(parent.Ploidy, restored.Ploidy);
+        Assert.Equal(parent.SourceId, restored.SourceId);
         foreach (var gene in parent.Genes)
             Assert.Equal(gene.Value.Alleles.Select(a => a.Id).OrderBy(x => x),
                 pair.SelectMany(g => g.Genes[gene.Key]).Select(a => a.Id).OrderBy(x => x));
@@ -405,7 +407,10 @@ public sealed class GeneticsServiceTests
         Assert.True(editor.TryRemoveSourceRestriction(gamete));
         Assert.Equal("O123", gamete.SourceId);
         Assert.False(service.ValidateGamete(gamete));
-        Assert.False(service.TryCombineGametes(gamete, normal, out _));
+        Assert.True(service.TryCombineGametes(gamete, normal, out var uncorrected));
+        Assert.Equal(5 + normal.Ploidy, uncorrected.Ploidy);
+        Assert.Equal("O124", uncorrected.SourceId);
+        Assert.False(service.CanSeedGerminate(uncorrected));
         Assert.False(editor.TryApplyEdit(gamete, 3, gamete.Genes));
         Assert.Equal(5, gamete.Ploidy);
         var genes = gamete.Genes.ToDictionary(e => e.Key, e => e.Value.Take(3).ToList());
