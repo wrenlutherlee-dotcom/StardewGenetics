@@ -1,0 +1,26 @@
+name: Core Tests
+on:
+  push:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.428'
+      - name: Run all existing core tests
+        run: dotnet test StardewGenetics.Tests/StardewGenetics.Tests.csproj -c Release -p:CoreTestsOnly=true --logger "trx;LogFileName=core-tests.trx"
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-test-results
+          path: StardewGenetics.Tests/TestResults/*.trx
+          if-no-files-found: warn
