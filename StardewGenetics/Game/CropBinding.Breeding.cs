@@ -1,3 +1,4 @@
+using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Persistence;
 using StardewModdingAPI;
@@ -23,27 +24,22 @@ internal static partial class CropBinding
             e.Edit(asset =>
             {
                 var objects = asset.AsDictionary<string, ObjectData>().Data;
-                var gamete = Material(GameteId, "配子", "在育种工作台组合或改名。同源或一方万能时，可按副本互补组合。", 0);
+                objects.Add(SeedlingId, Material(SeedlingId, L.T("ui.experimental-seedling"), L.T("ui.self-or-cross-at-a-breeding"), 831));
+                var gamete = Material(GameteId, L.T("ui.gamete"), L.T("ui.pair-or-rename-at-a-genetics"), 0);
                 gamete.Texture = GameteTexture;
                 objects.Add(GameteId, gamete);
-                var carrier = Material(CarrierId, "基因承载物", "基因工程专用耗材，不能直接组合成种子。", 0);
+                var carrier = Material(CarrierId, L.T("ui.gene-carrier"), L.T("ui.used-in-genetic-engineering-cannot-be"), 0);
                 carrier.Texture = CarrierTexture;
                 objects.Add(CarrierId, carrier);
-                objects.Add(AbnormalId, Material(AbnormalId, "异常种子", "无法种植或用于育种。", 770));
+                objects.Add(AbnormalId, Material(AbnormalId, L.T("ui.abnormal-seed"), L.T("ui.cannot-be-planted-or-bred"), 770));
             });
         };
-        mod.Helper.ConsoleCommands.Add("sg_carrier", "测试用：领取一件基因承载物。", (_, _) =>
+        mod.Helper.ConsoleCommands.Add("sg_carrier", L.T("ui.debug-receive-one-gene-carrier"), (_, _) =>
         {
             if (Context.IsPlayerFree && settings.EnableGeneEngineering)
                 Game1.player.addItemByMenuIfNecessary(ItemRegistry.Create("(O)" + CarrierId));
         });
-        mod.Helper.ConsoleCommands.Add("sg_breed", "打开育种工作台。", (_, _) => OpenBreeding(false));
-        mod.Helper.ConsoleCommands.Add("sg_guide", "打开工作台图鉴。", (_, _) => OpenBreeding(true));
-        mod.Helper.Events.Input.ButtonPressed += (_, e) =>
-        {
-            if (e.Button is SButton.F8 or SButton.F9 && !mod.Helper.Input.IsSuppressed(e.Button))
-                OpenBreeding(e.Button == SButton.F9);
-        };
+
     }
 
     private static ObjectData Material(string id, string name, string description, int sprite) => new()
@@ -61,13 +57,15 @@ internal static partial class CropBinding
 
     private static string DescribeGamete(Item item, bool debug = false)
     {
+        if (!debug && ViewLevel < settings.Required("Extract")) return "";
         if (!ReadGamete(item, out var g))
-            return "配子数据缺失、损坏或结构不兼容。";
-        string genes = settings.ShowGenotype || debug
+            return L.T("ui.missing-damaged-or-incompatible-gamete-data");
+        string genes = settings.ShowGenotype && ViewLevel >= settings.Required("Genotype") || debug
             ? string.Join(" ", g.Genes.Select(p => string.Join("/", p.Value.Select(a => a.Id)))) : "";
         string source = ItemRegistry.GetData("(O)" + g.SourceId)?.DisplayName ?? g.SourceId;
-        string state = g.IsEmpty ? "空" : !g.IsBalanced ? "不均衡" : genetics.ValidateGamete(g) ? "正常" : "异常";
-        return $"{source} · {g.Ploidy} 倍 · {(g.IsSourceUnrestricted ? "万能" : "普通")} · {state} {genes}";
+        if (!debug && ViewLevel < settings.Required("Ploidy")) return $"{source} · {genes}";
+        string state = g.IsEmpty ? L.T("ui.empty") : !g.IsBalanced ? L.T("ui.unbalanced") : genetics.ValidateGamete(g) ? L.T("ui.normal") : L.T("ui.abnormal");
+        return L.T("ui.x", source, g.Ploidy, (g.IsSourceUnrestricted ? L.T("ui.universal") : L.T("ui.standard")), state, genes);
     }
 
     private static bool ReadHarvest(Item item, out GenomeData parent)
@@ -79,12 +77,12 @@ internal static partial class CropBinding
             && (item.ItemId == crop.HarvestItemId || item.QualifiedItemId == crop.HarvestItemId);
     }
 
-    private static GeneticDisplay.Chapter[] guidePages = Array.Empty<GeneticDisplay.Chapter>();
+    private static GeneticsConfig guideConfig = null!;
 
-    private static void OpenBreeding(bool guide, StardewValley.Object? station = null)
+    private static void OpenBreeding(StardewValley.Object station)
     {
-        if (Context.IsWorldReady && Game1.activeClickableMenu == null && (station != null || Context.IsPlayerFree))
-            Game1.activeClickableMenu = new BenchMenu(guide, station);
+        if (Context.IsWorldReady && Game1.activeClickableMenu == null)
+            Game1.activeClickableMenu = new BenchMenu(station);
     }
 
     private static bool CanRename(Item item) => item.ItemId != AbnormalId &&
@@ -94,14 +92,18 @@ internal static partial class CropBinding
     private static string Rename(Item item, string text)
     {
         if (!CanRename(item))
-            return "仅配子与可种植的普通种子可以改名。";
+            return L.T("ui.only-gametes-and-viable-seeds-can");
         if (!BreedingSlots.TryLabel(text, out string name))
-            return "名称限 16 字，请移除换行和特殊标记。";
+            return L.T("ui.use-at-most-16-characters-without");
+        item.modData.TryGetValue(LabelKey, out string current);
+        if ((current ?? "") == name) return L.T("ui.name-unchanged");
+        string source = FamilyOf(item);
         if (name.Length == 0)
             item.modData.Remove(LabelKey);
         else
             item.modData[LabelKey] = name;
-        return $"已更新整堆名称：{item.DisplayName}";
+        Link(item, "改名", source);
+        return L.T("ui.stack-renamed-to", item.DisplayName);
     }
 
     private static Item? GameteItem(GameteData gamete)
@@ -112,65 +114,179 @@ internal static partial class CropBinding
         return item;
     }
 
-    private static string Breed(int slot, Item first, int? second, Item? other, bool separate)
+    private static string Breed(string? stationId, int slot, Item first, int? second, Item? other, Page mode, int times,
+        ResearchProgress research, Action<string> record, Action<string?, string> discover)
     {
+        bool separate = mode == Page.Separate;
+        bool nursery = mode == Page.Nursery;
+        bool traditional = mode is Page.Self or Page.Cross;
+        if (stationId != (traditional || nursery ? StationId : LabId)) return L.T("ui.use-the-correct-workbench");
+        int cost = mode == Page.Self ? settings.SelfUnits : 1;
+        int level = settings.Required(separate ? "Split" : mode.ToString());
+        if (research.Level < level) return L.T("ui.requires-research-level", level);
+        if ((mode is Page.Cross or Page.Combine) != (other != null) || (other != null) != second.HasValue)
+            return L.T("ui.select-materials-again");
+        if (separate && !research.CanSplit(settings)) return L.T("ui.parent-separation-requires-the-breeder-profession");
         var items = Game1.player.Items;
-        var stacks = items.Select(i => i?.Stack ?? 0).ToArray();
-        int extra = -1;
-        BreedingSlots plan = default;
-        bool space = separate
-            ? settings.EnableGeneEngineering && BreedingSlots.TrySeparate(stacks, slot, out plan, out extra)
-            : BreedingSlots.TryPlan(stacks, slot, second, out plan);
-        if (!space || !ReferenceEquals(items[slot], first) || second is int index && !ReferenceEquals(items[index], other))
-            return "背包已变化或空间不足，未消耗材料。";
+        if (times < 1 || !ReferenceEquals(items[slot], first) ||
+            second is int index && !ReferenceEquals(items[index], other) ||
+            times > first.Stack / cost || times > BreedingSlots.BatchCount(first.Stack, other?.Stack, slot == second))
+            return L.T("ui.materials-changed-select-again");
 
-        Item? output;
-        Item? partner = null;
-        if (other == null && ReadHarvest(first, out var parent))
+        long fee = nursery ? settings.NurseryTotal(times) : 0;
+        bool twice = !separate && other == null && research.Specialty == "双份取样";
+        var findings = new Dictionary<string, string>();
+        var groups = new Dictionary<(string Id, string Data), int>();
+        int abnormal = 0;
+        var reasons = new HashSet<string>();
+        void Add(string id, string data) => groups[(id, data)] = groups.GetValueOrDefault((id, data)) + 1;
+        int empty = 0, failed = 0;
+        bool segregated = false;
+        if (nursery)
         {
-            if (separate)
-            {
-                var pair = genetics.ExtractGametesSegregation(parent);
-                output = GameteItem(pair[0]);
-                partner = GameteItem(pair[1]);
-            }
-            else
-                output = GameteItem(genetics.ExtractGamete(parent));
+            if (!ReadHarvest(first, out var plant) || genetics.IsAsexual(plant.SourceId)) return L.T("ui.nursery-produce-only");
+            if (fee > Game1.player.Money) return L.T("ui.nursery-short", fee, Game1.player.Money);
+            groups[(SeedlingId, binding.Encode(plant))] = times;
         }
-        else if (other != null && ReadGamete(first, out var a) && ReadGamete(other, out var b)
-            && genetics.TryCombineGametes(a, b, out var child) && Crop.TryGetData(child.SourceId, out _))
+        else if (traditional)
         {
-            string id = genetics.CanSeedGerminate(child) ? child.SourceId : AbnormalId;
-            output = ItemRegistry.Create("(O)" + id, allowNull: true);
-            if (output != null)
+            if (slot == second || !ReadSeedling(first, out var p) || !ReadSeedling(other ?? first, out var q)
+                || !genetics.CanBreed(p, q) || !Crop.TryGetData(p.SourceId, out _))
+                return L.T("ui.incompatible-parents-nothing-consumed");
+            for (int i = 0; i < times; i++)
             {
-                output.modData[GenomeKey] = binding.Encode(child);
-                output.modData[OriginKey] = "fixed";
+                var result = genetics.TryBreed(p, q, out var seed);
+                if (result == BreedingResult.NoGamete) { empty++; continue; }
+                if (seed == null) { failed++; continue; }
+                if (mode == Page.Self && result == BreedingResult.Viable && seed.Ploidy == p.Ploidy &&
+                    p.Genes.Any(pair => seed.Genes.TryGetValue(pair.Key, out var gene) &&
+                        !gene.Alleles.Select(v => v.Id).OrderBy(v => v).SequenceEqual(pair.Value.Alleles.Select(v => v.Id).OrderBy(v => v))))
+                    segregated = true;
+                if (result == BreedingResult.Nonviable)
+                {
+                    abnormal++;
+                    if (research.Level >= settings.Required("Ploidy")) reasons.Add(display.SeedFailure(seed));
+                }
+                Add(result == BreedingResult.Viable ? seed.SourceId : AbnormalId, binding.Encode(seed));
             }
         }
-        else
-            return "遗传材料无效或不兼容，未消耗材料。";
-        if (output == null || separate && partner == null)
-            return "无法创建产物，未消耗材料。";
+        else if (other == null && ReadHarvest(first, out var parent) && !genetics.IsAsexual(parent.SourceId))
+        {
+            for (int i = 0; i < times; i++)
+            {
+                if (separate)
+                {
+                    foreach (var g in genetics.ExtractGametesSegregation(parent))
+                        Add(GameteId, gametes.Encode(g));
+                    continue;
+                }
+                for (int n = 0; n < (twice ? 2 : 1); n++)
+                {
+                    var sample = genetics.ExtractGamete(parent);
+                    if (research.Level >= settings.Required("Ploidy") && GeneticDiscovery.Extraction(parent.Ploidy, sample.Ploidy) is string id)
+                        findings.TryAdd(id, L.T("ui.parent-x-gamete-x", first.DisplayName, parent.Ploidy, sample.Ploidy));
+                    Add(GameteId, gametes.Encode(sample));
+                }
+            }
+        }
+        else if (other != null && ReadGamete(first, out var a) && ReadGamete(other, out var b))
+        {
+            if (!research.CanPair(a, b, settings)) return L.T("ui.cross-source-pairing-requires-research-level", settings.Required("Universal"));
+            string? discovery = GeneticDiscovery.Combination(genetics, a, b);
+            for (int i = 0; i < times; i++)
+            {
+                if (!genetics.TryCombineGametes(a, b, out var child) || !Crop.TryGetData(child.SourceId, out _))
+                    return L.T("ui.incompatible-gametes-or-unknown-source-nothing");
+                bool viable = genetics.CanSeedGerminate(child);
+                if (!viable)
+                {
+                    abnormal++;
+                    if (research.Level >= settings.Required("Ploidy")) reasons.Add(display.SeedFailure(child));
+                }
+                if (research.Level >= settings.Required("Ploidy") && discovery != null && i == 0)
+                    findings.Add(discovery, L.T("ui.gametes-x-and-x-x", a.Ploidy, b.Ploidy, child.Ploidy, (viable ? L.T("ui.viable") : L.T("ui.abnormal-seed"))));
+                Add(viable ? child.SourceId : AbnormalId, binding.Encode(child));
+            }
+        }
+        else return L.T("ui.invalid-materials-nothing-consumed");
 
-        // 产物全部编码完成后才提交。直接覆盖耗尽的材料格，避免出现零数量物品。
-        if (slot != plan.Output)
-            first.Stack -= plan.FirstCost;
-        if (second is int j && plan.SecondCost > 0 && j != plan.Output)
+        // 每组只创建一个原型。确认全部放得下后才写家系、扣料和记录科研成果。
+        var products = new List<Item>();
+        var quantities = new List<int>();
+        foreach (var ((id, data), count) in groups)
         {
-            if (other!.Stack == plan.SecondCost)
-                items[j] = null;
-            else
-                other.Stack -= plan.SecondCost;
+            var item = ItemRegistry.Create("(O)" + id, allowNull: true);
+            if (item == null) return L.T("ui.could-not-create-output-nothing-consumed");
+            item.modData[id == GameteId ? GameteKey : GenomeKey] = data;
+            if (id != GameteId) item.modData[OriginKey] = "fixed";
+            if (nursery)
+            {
+                if (Protected(first)) item.modData[ProtectionKey] = "1";
+                SetLine(item, Line(first));
+            }
+            products.Add(item);
+            quantities.Add(count);
         }
-        items[plan.Output] = output;
-        if (partner != null)
+        int Capacity(int group, int target)
         {
-            items[extra] = partner;
-            return $"完整分离成功，两枚配子位于第 {plan.Output + 1}、{extra + 1} 格。";
+            if (target < 0) return products[group].maximumStackSize();
+            var stack = items[target];
+            return stack.canStackWith(products[group]) ? stack.maximumStackSize() - stack.Stack : 0;
         }
-        string info = output.ItemId == AbnormalId ? "，无法种植" :
-            ReadGamete(output, out var g) && !genetics.ValidateGamete(g) ? "（自然倍性异常，可尝试互补）" : "";
-        return $"第 {plan.Output + 1} 格获得{output.DisplayName}{info}。";
+        if (!BreedingSlots.TryBatch(items.Select(i => i?.Stack ?? 0).ToArray(), slot, second, times,
+                quantities, Capacity, out var placements, cost))
+            return L.T("ui.not-enough-room-free-slots-or");
+
+        string method = traditional ? mode == Page.Self ? "自交" : "杂交" : other != null ? "组合" : separate ? "完整分离" : "独立提取";
+        string[] parents = other == null && !traditional ? new[] { FamilyOf(first) } : new[] { FamilyOf(first), FamilyOf(other ?? first) };
+        foreach (var product in products)
+        {
+            if (!nursery) { Link(product, method, parents); continue; }
+            SetLine(product, parents[0]);
+        }
+        void Consume(int position, int cost)
+        {
+            if (items[position].Stack == cost) items[position] = null;
+            else items[position].Stack -= cost;
+        }
+        var pieces = new List<(int Target, Item Piece, bool Merge)>();
+        foreach (var (group, target, count, merge) in placements)
+        {
+            var piece = products[group].getOne();
+            piece.Stack = count;
+            pieces.Add((target, piece, merge));
+        }
+        if (nursery) Game1.player.Money -= (int)fee;
+        Consume(slot, slot == second ? times * 2 : times * cost);
+        if (second is int j && j != slot) Consume(j, times);
+        foreach (var (target, piece, merge) in pieces)
+        {
+            if (merge) items[target].addToStack(piece);
+            else items[target] = piece;
+        }
+        if (nursery) return L.T("ui.nursery-raised", times, fee);
+        foreach (var (id, evidence) in findings) discover(id, evidence);
+        if (traditional)
+        {
+            int success = times - empty - failed - abnormal;
+            research.Offspring += success + abnormal;
+            research.Nonviable += abnormal;
+            if (success > 0) record(mode.ToString());
+            if (segregated && research.Level >= settings.Required("Statistics")) record("Segregation");
+            if (success + abnormal > 0) SaveResearch(research);
+            return L.T("ui.viable-no-gamete-failed-fertilization-nonviable", L.Label(method), times, success, empty, failed, abnormal) + string.Join(" / ", reasons);
+        }
+        if (other == null && research.Level >= settings.Required("Ploidy") && products.Any(item =>
+            ReadGamete(item, out var sample) && !genetics.ValidateGamete(sample))) record("Abnormal");
+        if (other == null) record(separate ? "Split" : "Extract");
+        else if (abnormal < times) record("Combine");
+        string where = times == 1 ? L.T("ui.slot", string.Join("、", placements.Select(p => p.Slot + 1))) : "";
+        if (other != null)
+            return where + L.T("ui.paired-times-viable-abnormal", times, times - abnormal, abnormal) +
+                (abnormal == 0 ? "" : string.Join(" / ", reasons));
+        int unusual = products.Select((item, i) => ReadGamete(item, out var g) && !genetics.ValidateGamete(g)
+            ? quantities[i] : 0).Sum();
+        return where + L.T("ui.yielded-gametes", (twice ? L.T("ui.double-sampling") : L.Label(method)), times, quantities.Sum()) +
+            (unusual > 0 && research.Level >= settings.Required("Ploidy") ? L.T("ui.abnormal-gametes-try-complementary-pairing", unusual) : "");
     }
 }

@@ -14,10 +14,11 @@ public sealed record EngineeringPlan(Dictionary<int, int> Costs, int[] Outputs)
     };
 
     /// <summary>先预留产物格，再由游戏层提交。复制时保留源配子。</summary>
-    public static bool TryPlan(EngineeringAction action, int[] slots, int[] stacks, out EngineeringPlan plan)
+    public static bool TryPlan(EngineeringAction action, int[] slots, int[] stacks, out EngineeringPlan plan, bool freeCarrier = false)
     {
         plan = null!;
-        if (slots.Length != Inputs(action) || slots.Any(i => i < 0 || i >= stacks.Length))
+        if (freeCarrier && action is not (EngineeringAction.Copy or EngineeringAction.Induce)) return false;
+        if (slots.Length != (freeCarrier ? 1 : Inputs(action)) || slots.Any(i => i < 0 || i >= stacks.Length))
             return false;
         var costs = slots.GroupBy(i => i).ToDictionary(g => g.Key, g => g.Count());
         if (costs.Any(p => stacks[p.Key] < p.Value)) return false;

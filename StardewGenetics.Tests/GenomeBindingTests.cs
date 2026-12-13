@@ -7,21 +7,17 @@ namespace StardewGenetics.Tests;
 
 public sealed class GenomeBindingTests
 {
-    private static GeneticsConfig LoadConfig() =>
-        JsonSerializer.Deserialize<GeneticsConfig>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     [Theory]
     [InlineData("472", "aa")]
     [InlineData("745", "Aa")]
     [InlineData("Example.CustomSeed", "aa")]
     public void Seed_RestoresUsingTemplateAndRetainsSource(string id, string copies)
     {
-        var service = new GeneticsService(LoadConfig());
+        var service = new GeneticsService(TestConfig.Load());
         var binding = new GenomeBinding(service);
         var text = binding.Initial(id);
         Assert.DoesNotContain("Dominance", text);
-        var reloaded = new GenomeBinding(new GeneticsService(LoadConfig()));
+        var reloaded = new GenomeBinding(new GeneticsService(TestConfig.Load()));
         Assert.True(reloaded.TryDecode(text, out var genome));
         Assert.Equal(id, genome.SourceId);
         Assert.Equal(copies, string.Concat(genome.Genes["GrowthRate"].Alleles.Select(a => a.Id)));
@@ -33,7 +29,7 @@ public sealed class GenomeBindingTests
     [Fact]
     public void Stack_IgnoresOrderButProtectsSourceStatusAndCopyCounts()
     {
-        var genetics = new GeneticsService(LoadConfig());
+        var genetics = new GeneticsService(TestConfig.Load());
         var binding = new GenomeBinding(genetics);
         var seed = genetics.CreateInitialGenome("745");
         var text = binding.Encode(seed);
@@ -52,9 +48,9 @@ public sealed class GenomeBindingTests
     }
 
     [Fact]
-    public void CorruptionAndOldRules_AreRejectedWithoutReinitializing()
+    public void CorruptionIsRejectedButChangedDirectionsRemainReadable()
     {
-        var config = LoadConfig();
+        var config = TestConfig.Load();
         var binding = new GenomeBinding(new GeneticsService(config));
         var text = binding.Initial("745");
         foreach (var invalid in new[] { "", "null", "{", "{}", text.Replace("\"Version\":2", "\"Version\":3"),
@@ -69,14 +65,15 @@ public sealed class GenomeBindingTests
         var changed = new GenomeBinding(new GeneticsService(config));
         Assert.True(changed.CanPlant("745", text));
         config.Loci["Yield"].Mutations.RemoveAt(0);
-        Assert.False(new GenomeBinding(new GeneticsService(config)).CanPlant("745", text));
+        Assert.True(new GenomeBinding(new GeneticsService(config)).CanPlant("745", text));
     }
 
     [Fact]
     public void BalanceChanges_PreservePendingAndAbnormalButUseNewRatesNextRound()
     {
-        var config = LoadConfig();
+        var config = TestConfig.Load();
         config.BaseMutationChance = 1;
+        config.Crops["745"].Genes["Stability"] = new() { "s", "s" };
         config.Loci["GrowthRate"].MutationChance = 1;
         var service = new GeneticsService(config);
         var before = new GenomeBinding(service);
@@ -109,7 +106,7 @@ public sealed class GenomeBindingTests
     [Theory]
     [InlineData("B720A35620ACE7EA5711959C2721DDD1E68EA7F4062F2C48BB7AA15DDCA0BD05", false)]
     [InlineData("69E550EC2A7D801537E7A7062E894C6ACEDE5AD6FE51992BD765B2A44CBDCB73", true)]
-    public void Version1_DefaultSchemasSurviveTuningAndRejectUnknownHistory(string fingerprint, bool hasRegrowth)
+    public void Version1_OnlyKnownHistoryAddsNeutralRegrowth(string fingerprint, bool hasRegrowth)
     {
         var old = new { Version = 1, SchemaId = fingerprint, SourceId = "745", Ploidy = 2,
             IsAbnormalSeed = false, Genes = new Dictionary<string, string[]> {
@@ -118,7 +115,7 @@ public sealed class GenomeBindingTests
         if (hasRegrowth)
             old.Genes["RegrowthRate"] = new[] { "R", "r" };
         string text = JsonSerializer.Serialize(old);
-        var config = LoadConfig();
+        var config = TestConfig.Load();
         config.BaseMutationChance = 0.91;
         var binding = new GenomeBinding(new GeneticsService(config));
         Assert.True(binding.TryDecode(text, out var genome));
@@ -128,19 +125,22 @@ public sealed class GenomeBindingTests
         Assert.Equal(binding.Encode(genome), upgraded);
         Assert.Same(upgraded, binding.Upgrade(upgraded));
         var unknown = text.Replace(fingerprint, new string('0', 64));
-        Assert.Same(unknown, binding.Upgrade(unknown));
+        Assert.True(binding.TryDecode(unknown, out var custom));
+        Assert.Equal(hasRegrowth, custom.Genes.ContainsKey("RegrowthRate"));
+        Assert.Equal(binding.Encode(custom), binding.Upgrade(unknown));
         Assert.Contains("\"Version\":2", upgraded);
         Assert.True(binding.CanStack(text, upgraded));
-        Assert.False(binding.TryDecode(unknown, out _));
         config.Loci["Yield"].Mutations.RemoveAt(0);
-        Assert.False(new GenomeBinding(new GeneticsService(config)).TryDecode(text, out _));
+        Assert.True(new GenomeBinding(new GeneticsService(config)).TryDecode(text, out var after));
+        Assert.Equal(hasRegrowth ? "Rr" : "rr", string.Concat(after.Genes["RegrowthRate"].Alleles.Select(a => a.Id)));
     }
 
     [Fact]
     public void MatureCrop_ReloadAndRetryDoNotRerollOrChangeMother()
     {
-        var config = LoadConfig();
+        var config = TestConfig.Load();
         config.BaseMutationChance = 1;
+        config.Crops["745"].Genes["Stability"] = new() { "s", "s" };
         config.Loci["GrowthRate"].MutationChance = 1;
         var random = new CountingRandom();
         var binding = new GenomeBinding(new GeneticsService(config, random));

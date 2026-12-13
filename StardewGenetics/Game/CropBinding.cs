@@ -8,6 +8,7 @@ using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Characters;
 using StardewValley.GameData.Crops;
+using StardewValley.Menus;
 using StardewValley.Objects;
 using StardewValley.TerrainFeatures;
 using SObject = StardewValley.Object;
@@ -21,6 +22,10 @@ internal static partial class CropBinding
     private const string GenomeKey = "StardewGenetics.Core/Genome";
     private const string PendingKey = "StardewGenetics.Core/PendingHarvest";
     private static GenomeBinding binding = null!;
+    private static CropItemTemplates? itemTemplates;
+    private static CropItemTemplates ItemTemplates => itemTemplates ??= new CropItemTemplates(binding,
+        Game1.cropData.Select(pair => (pair.Key, (string?)pair.Value.HarvestItemId))
+            .Concat(guideConfig.AsexualProducts.Select(id => (id, (string?)id))));
     private static GeneticsService genetics = null!;
     private static IMonitor log = null!;
 
@@ -28,10 +33,14 @@ internal static partial class CropBinding
     {
         genetics = mod.Genetics;
         settings = mod.Settings;
+        SetResearchKey(mod);
+        LoadOrders(mod);
         display = new GeneticDisplay(genetics, settings);
         binding = new GenomeBinding(genetics);
+        shopVariants = new ShopVariants(config, genetics, binding, settings.AllowStabilityMutation);
+        itemTemplates = null;
         gametes = new GameteBinding(genetics);
-        guidePages = display.BuildGuide(config).ToArray();
+        guideConfig = config;
         TooltipPatch.ClearCache();
     }
 
@@ -51,6 +60,27 @@ internal static partial class CropBinding
         }
 
         mod.Helper.Events.Content.AssetRequested += StationAssets;
+        mod.Helper.Events.Content.AssetsInvalidated += (_, e) =>
+        {
+            if (e.NamesWithoutLocale.Any(name => name.IsEquivalentTo("Data/Crops")))
+                itemTemplates = null;
+        };
+        mod.Helper.Events.World.ChestInventoryChanged += (_, e) =>
+        {
+            if (Context.IsWorldReady && Context.IsMainPlayer)
+            {
+                BindItems(e.Added, reward: true);
+                BindItems(e.QuantityChanged.Where(c => c.NewSize > c.OldSize).Select(c => c.Item));
+            }
+        };
+        // 钓鱼宝箱、礼物和奖励菜单可能先拆分再入包，打开时即确定每堆的基因。
+        mod.Helper.Events.Display.MenuChanged += (_, e) =>
+        {
+            if (Context.IsWorldReady && e.NewMenu is ItemGrabMenu menu &&
+                menu.ItemsToGrabMenu?.actualInventory is { } loot)
+                foreach (var item in loot)
+                    BindNewDrop(item);
+        };
         mod.Helper.Events.GameLoop.SaveLoaded += (_, _) =>
         {
             try
@@ -59,29 +89,41 @@ internal static partial class CropBinding
             }
             catch (Exception error)
             {
-                log.Log($"重新加载遗传设置失败，保留上次有效设置：{error.Message}", LogLevel.Error);
+                log.Log(L.T("ui.could-not-reload-settings-keeping-previous", error.Message), LogLevel.Error);
             }
             EnterSave();
+            TrackItems(Game1.player.Items, true);
+            SyncEngineeringRecipes(LoadResearch(Game1.player));
         };
-        mod.Helper.Events.GameLoop.DayStarted += (_, _) => GiveStation();
+        RegisterPollination(mod);
+        mod.Helper.Events.GameLoop.DayStarted += (_, _) =>
+        {
+            GiveStation();
+            SyncEngineeringRecipes(LoadResearch(Game1.player));
+        };
         mod.Helper.Events.Player.InventoryChanged += (_, e) =>
         {
             if (e.IsLocalPlayer && Context.IsWorldReady)
             {
-                BindSeeds(e.Added);
+                var increased = e.QuantityChanged.Where(c => c.NewSize > c.OldSize).Select(c => c.Item).ToArray();
+                BindItems(e.Added, reward: true);
+                BindItems(increased);
+                TrackItems(e.Added.Concat(increased));
                 if (e.Removed.Any() && Context.IsPlayerFree)
                     GiveStation();
             }
         };
-        mod.Helper.ConsoleCommands.Add("sg_inspect", "检查手持物及脚下作物的遗传数据，不修改存档。", Inspect);
+        mod.Helper.ConsoleCommands.Add("sg_inspect", L.T("ui.inspect-held-item-and-crop-without"), Inspect);
         RegisterBreeding(mod);
+        RegisterResearch(mod);
     }
 
     private static void Inspect(string command, string[] args)
     {
+        if (!settings.DeveloperMode) { log.Log(L.T("ui.enable-developermode-first"), LogLevel.Info); return; }
         if (!Context.IsWorldReady)
         {
-            log.Log("请先进入存档。", LogLevel.Info);
+            log.Log(L.T("ui.load-a-save-first"), LogLevel.Info);
             return;
         }
 
@@ -94,16 +136,16 @@ internal static partial class CropBinding
             {
                 byte[] bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { item.QualifiedItemId, item.Quality, metadata });
                 string code = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
-                log.Log($"手持物 {item.DisplayName}，遗传数据校验码 {code}", LogLevel.Info);
+                log.Log(L.T("ui.held-genetic-checksum", item.DisplayName, code), LogLevel.Info);
             }
             item.modData.TryGetValue(GenomeKey, out string value);
             if (item.ItemId == GameteId)
                 log.Log(DescribeGamete(item, debug: true), LogLevel.Info);
             else
-                Describe(item.ItemId == AbnormalId ? "异常种子（不可种植）" : $"手持物 {item.QualifiedItemId}", value);
+                Describe(item.ItemId == AbnormalId ? L.T("ui.abnormal-seed-unplantable") : L.T("ui.held", item.QualifiedItemId), value);
         }
         else
-            log.Log("当前没有手持物。", LogLevel.Info);
+            log.Log(L.T("ui.no-item-held"), LogLevel.Info);
 
         var tile = Game1.player.Tile;
         if (Game1.currentLocation.terrainFeatures.TryGetValue(tile, out var feature) &&
@@ -111,19 +153,19 @@ internal static partial class CropBinding
         {
             crop.modData.TryGetValue(GenomeKey, out string mother);
             crop.modData.TryGetValue(PendingKey, out string pending);
-            Describe("脚下作物", mother);
+            Describe(L.T("ui.crop-underfoot"), mother);
             if (crop.GetData() is { } data && crop.phaseDays.Count == data.DaysInPhase.Count + 1)
             {
                 int days = crop.phaseDays.Take(data.DaysInPhase.Count).Sum();
                 string regrowth = crop.fullyGrown.Value && data.RegrowDays > 0
-                    ? $"，再生剩余 {Math.Max(0, crop.dayOfCurrentPhase.Value)} 天" : "";
-                log.Log($"首次生长周期：基础 {data.DaysInPhase.Sum()} 天，当前 {days} 天{regrowth}。", LogLevel.Info);
+                    ? L.T("ui.days-until-regrowth", Math.Max(0, crop.dayOfCurrentPhase.Value)) : "";
+                log.Log(L.T("ui.first-growth-base-days-current-days", data.DaysInPhase.Sum(), days, regrowth), LogLevel.Info);
             }
             if (pending != null)
-                Describe("本轮收获物", pending);
+                Describe(L.T("ui.current-harvest"), pending);
         }
         else
-            log.Log("脚下没有耕地作物。", LogLevel.Info);
+            log.Log(L.T("ui.no-crop-underfoot"), LogLevel.Info);
     }
 
     private static void Describe(string label, string? value)
@@ -135,11 +177,11 @@ internal static partial class CropBinding
         }
         string genes = string.Join("，", genome.Genes.Select(p =>
             $"{p.Key}=[{string.Join(",", p.Value.Alleles.Select(a => a.Id))}]"));
-        log.Log($"{label}：来源 {genome.SourceId}，{genome.Ploidy} 倍体，组合异常 {genome.IsAbnormalSeed}，{genes}", LogLevel.Info);
+        log.Log(L.T("ui.source-x-abnormal", label, genome.SourceId, genome.Ploidy, genome.IsAbnormalSeed, genes), LogLevel.Info);
         if (genetics.CanSeedGerminate(genome))
         {
             var traits = genetics.GetCropTraits(genome);
-            log.Log($"该基因型的性状：首次生长缩短 {traits.Growth:P1}，再生缩短 {traits.Regrowth:P1}，期望额外产量 {traits.ExtraYield:0.##}，品质保底档 {traits.QualityRank}，售价 +{traits.Value:P0}，体力 +{traits.Nutrition:P0}，生命 +{traits.Healing:P0}。", LogLevel.Info);
+            log.Log(L.T("ui.growth-regrowth-extra-yield-quality-floor", traits.Growth, traits.Regrowth, traits.ExtraYield, traits.QualityRank, traits.Value, traits.Nutrition, traits.Healing), LogLevel.Info);
         }
     }
 
@@ -147,13 +189,38 @@ internal static partial class CropBinding
         item is SObject obj && !obj.bigCraftable.Value && item.ItemId is not ("770" or "MixedFlowerSeeds") &&
         Crop.TryGetData(item.ItemId, out _);
 
-    private static void BindSeeds(IEnumerable<Item> items)
+    private static string? InitialFor(Item item) =>
+        Context.IsWorldReady && item is SObject obj && !obj.bigCraftable.Value &&
+        item.ItemId is not (GameteId or CarrierId or AbnormalId or "770" or "MixedFlowerSeeds")
+            ? ItemTemplates.Initial(item.ItemId, IsSeed(item), HasIdentity(item) || item.modData.ContainsKey(GenomeKey))
+            : null;
+
+    // 怪物掉落和锄地掉落有时直到拾取才创建物品，先于原版合堆补齐数据。
+    [HarmonyPatch]
+    private static class PickupPatch
     {
-        foreach (var item in items)
-            BindSeed(item);
+        private static IEnumerable<MethodBase> TargetMethods() =>
+            AccessTools.GetDeclaredMethods(typeof(Farmer)).Where(m =>
+                (m.Name is nameof(Farmer.addItemToInventoryBool) or nameof(Farmer.addItemToInventory))
+                && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(Item))
+            .Append(AccessTools.Method(typeof(Chest), nameof(Chest.addItem), new[] { typeof(Item) }));
+
+        private static void Prefix(Item? __0) => BindNewDrop(__0);
     }
 
-    private static void BindSeed(Item? item)
+    private static void BindNewDrop(Item? item)
+    {
+        if (item != null && item.ItemId != GameteId && !item.modData.ContainsKey(GenomeKey))
+            BindItem(item, reward: true);
+    }
+
+    private static void BindItems(IEnumerable<Item> items, bool reward = false)
+    {
+        foreach (var item in items)
+            BindItem(item, reward);
+    }
+
+    private static void BindItem(Item? item, bool reward = false, bool fromSave = false)
     {
         if (item == null)
             return;
@@ -163,6 +230,7 @@ internal static partial class CropBinding
             {
                 string encoded = gametes.Encode(gamete);
                 if (encoded != item.modData[GameteKey]) item.modData[GameteKey] = encoded;
+                FamilyOf(item);
             }
             return;
         }
@@ -170,21 +238,34 @@ internal static partial class CropBinding
         {
             if (!binding.TryDecode(value, out var genome)) return;
             string source = genome.SourceId;
-            bool matchingItem = IsSeed(item) && item.ItemId == source ||
+            bool matchingItem = (IsSeed(item) || genetics.IsAsexualProduct(source)) && item.ItemId == source ||
                 Crop.TryGetData(source, out var crop) &&
                 (item.ItemId == crop.HarvestItemId || item.QualifiedItemId == crop.HarvestItemId);
             bool? follows = item.modData.TryGetValue(OriginKey, out string origin) ? origin == "initial" : null;
+            // 旧模板可按基因型升级，但相同基因型不能证明历史来源。
+            if (origin == null && Line(item) == null)
+                SetLine(item, FamilyStack.Unknown);
             if (!matchingItem || item.modData.ContainsKey(LabelKey) || item.ItemId == AbnormalId)
                 follows = false;
             string updated = binding.SyncTemplate(value, source, follows, out bool useTemplate);
-            if (updated != value) item.modData[GenomeKey] = updated;
+            if (updated != value)
+            {
+                item.modData[GenomeKey] = updated;
+                if (useTemplate && Line(item) is string prior && !binding.CanStack(value, updated))
+                    Link(item, "模板同步", prior);
+            }
             string marker = useTemplate ? "initial" : "fixed";
             if (origin != marker) item.modData[OriginKey] = marker;
+            FamilyOf(item);
         }
-        else if (IsSeed(item) && !item.modData.ContainsKey(LabelKey) && !item.modData.ContainsKey(HarvestKey))
+        else if (InitialFor(item) is string initial)
         {
-            item.modData[GenomeKey] = binding.Initial(item.ItemId);
-            item.modData[OriginKey] = "initial";
+            string? variant = shopVariants.RollReward(initial, reward && IsSeed(item),
+                settings.RewardSeedVariantChance.GetValueOrDefault(), Random.Shared);
+            item.modData[GenomeKey] = variant ?? initial;
+            item.modData[OriginKey] = variant == null ? "initial" : "fixed";
+            if (variant != null) SetLine(item, Archive("掉落与奖励变异", variant, false, ""));
+            else SetLine(item, fromSave ? FamilyStack.Unknown : InitialFamily(initial));
         }
     }
 
@@ -200,7 +281,9 @@ internal static partial class CropBinding
                 return;
             __instance.modData.TryGetValue(LabelKey, out string left);
             other.modData.TryGetValue(LabelKey, out string right);
-            if (left != right || IsFixed(__instance) != IsFixed(other) || __instance.modData.ContainsKey(HarvestKey) != other.modData.ContainsKey(HarvestKey))
+            if (!FamilyStack.Allows(Line(__instance), Protected(__instance), Line(other), Protected(other))
+                || left != right || IsFixed(__instance) != IsFixed(other)
+                || __instance.modData.ContainsKey(HarvestKey) != other.modData.ContainsKey(HarvestKey))
             {
                 __result = false;
                 return;
@@ -208,20 +291,22 @@ internal static partial class CropBinding
             if (__instance.ItemId == GameteId)
             {
                 __result = __instance.modData.TryGetValue(GameteKey, out var a)
-                    && other.modData.TryGetValue(GameteKey, out var b) && a == b;
+                    && other.modData.TryGetValue(GameteKey, out var b) && gametes.CanStack(a, b);
                 return;
             }
             __instance.modData.TryGetValue(GenomeKey, out var first);
             other.modData.TryGetValue(GenomeKey, out var second);
-            if (first == second)
+            if (first == null && HasIdentity(__instance) || second == null && HasIdentity(other))
+            {
+                __result = false;
+                return;
+            }
+            if (first == null && second == null)
                 return;
 
-            // 新购买的种子可能尚未进入背包，比较时不修改商店原型。
-            if ((first == null || second == null) && IsSeed(__instance))
-            {
-                first ??= binding.Initial(__instance.ItemId);
-                second ??= binding.Initial(other.ItemId);
-            }
+            // 商店和掉落物可能尚未入包，比较时不修改原型。
+            first ??= InitialFor(__instance);
+            second ??= InitialFor(other);
             __result = binding.CanStack(first, second);
         }
     }
@@ -255,32 +340,48 @@ internal static partial class CropBinding
                 yield return CodeInstruction.Call(typeof(PlantPatch), nameof(Plant));
             }
             if (!matched)
-                throw new InvalidOperationException($"未找到种植调用点：{original.Name}");
+                throw new InvalidOperationException(L.T("ui.planting-call-not-found", original.Name));
         }
 
-        private static bool Plant(HoeDirt dirt, string id, Farmer who, bool fertilizer, Item seed)
+        internal static bool Plant(HoeDirt dirt, string id, Farmer who, bool fertilizer, Item seed)
         {
             if (fertilizer)
                 return dirt.plant(id, who, true);
 
             seed.modData.TryGetValue(GenomeKey, out var data);
-            if (data == null && (seed.modData.ContainsKey(LabelKey) || seed.modData.ContainsKey(HarvestKey)))
+            if (data == null && HasIdentity(seed))
             {
-                Game1.showRedMessage("遗传数据缺失，无法种植。");
+                Game1.showRedMessage(L.T("ui.cannot-plant-without-genetic-data"));
                 return false;
             }
-            if (data != null && (id != seed.ItemId || !binding.CanPlant(seed.ItemId, data)))
+            bool experimental = seed.ItemId == SeedlingId;
+            if (experimental && data == null || data != null && ((!experimental && id != seed.ItemId) || !binding.CanPlant(id, data)))
             {
-                Game1.showRedMessage("种子异常、来源不符或遗传规则不兼容，无法种植。");
+                Game1.showRedMessage(L.T("ui.abnormal-seed-mismatched-source-or-incompatible"));
                 return false;
             }
 
-            bool planted = dirt.plant(id, who, false);
+            bool planted;
+            var previous = plantingItem;
+            plantingItem = seed;
+            try { planted = dirt.plant(id, who, false); }
+            finally { plantingItem = previous; }
             if (planted && dirt.crop is Crop crop && TryGetSeedId(crop, out string resolved))
             {
                 // 混合种子由游戏先解析为实际作物。
-                crop.modData[GenomeKey] = data ?? binding.Initial(resolved);
-                crop.modData[OriginKey] = IsFixed(seed) || seed.modData.ContainsKey(LabelKey) ? "fixed" : "initial";
+                string initial = data ?? binding.Initial(resolved);
+                string? variant = shopVariants.RollReward(initial,
+                    data == null && (id is "770" or "MixedFlowerSeeds"),
+                    settings.RewardSeedVariantChance.GetValueOrDefault(), Random.Shared);
+                crop.modData[GenomeKey] = variant ?? initial;
+                if (data != null) crop.modData[FamilyKey] = FamilyOf(seed);
+                else if (variant != null) crop.modData[FamilyKey] = Archive("混合种子变异", variant, false, "");
+                else crop.modData[FamilyKey] = InitialFamily(initial);
+                if (experimental) crop.modData[SeedlingKey] = LoadResearch(who)?.Path == "育种" ? "breeder" : "normal";
+                if (Protected(seed)) crop.modData[ProtectionKey] = "1";
+                crop.modData[OriginKey] = variant != null || IsFixed(seed) || seed.modData.ContainsKey(LabelKey)
+                    ? "fixed" : "initial";
+                if (TryGetMother(crop, out var plantedGenome)) Tint(crop, plantedGenome);
                 ApplyGrowth(dirt, who);
             }
             return planted;
@@ -310,7 +411,8 @@ internal static partial class CropBinding
             return;
 
         double growth = genetics.GetCropTraits(mother).Growth;
-        if (growth <= 0)
+        bool experimental = crop.modData.TryGetValue(SeedlingKey, out var transplant);
+        if (growth <= 0 && !experimental)
             return;
         int baseDays = original.Sum();
         if (baseDays <= 0)
@@ -322,6 +424,7 @@ internal static partial class CropBinding
             vanilla += 0.1;
 
         int target = CropTraits.CalculateDays(baseDays, growth, vanilla);
+        if (experimental) target = settings.TransplantDays(target, transplant == "breeder");
         int[] phases = crop.phaseDays.Take(original.Count).ToArray();
         CropTraits.ShortenPhases(phases, target);
         for (int i = 0; i < phases.Length; i++)
@@ -367,7 +470,7 @@ internal static partial class CropBinding
         if (result == null)
         {
             // 不拿默认模板覆盖旧规则数据。收获时原样转移以便后续迁移。
-            log.LogOnce($"作物 {id} 的遗传数据损坏或不兼容，跳过突变并保留原始数据。", LogLevel.Warn);
+            log.LogOnce(L.T("ui.damaged-or-incompatible-data-for-mutation", id), LogLevel.Warn);
             return pending ?? mother;
         }
         if (pending == null)
@@ -425,7 +528,7 @@ internal static partial class CropBinding
                 }
             }
             if (!matched || completions != 1)
-                throw new InvalidOperationException("未能唯一定位正常收获流程。");
+                throw new InvalidOperationException(L.T("ui.could-not-locate-the-unique-harvest"));
         }
 
         private static string CropOrigin(Crop crop, string data) =>
@@ -439,8 +542,13 @@ internal static partial class CropBinding
             {
                 if (TryGetMother(crop, out var mother))
                     item.Quality = genetics.GetCropTraits(mother).ApplyQuality(item.Quality);
+                if (item is StardewValley.Objects.ColoredObject colored && binding.TryDecode(result, out var product)
+                    && GeneticsService.BlueFraction(product) is double blue)
+                    colored.color.Value = Pigment(blue);
                 item.modData[GenomeKey] = result;
                 item.modData[OriginKey] = CropOrigin(crop, result);
+                HarvestFamily(item, crop, result);
+                if (crop.modData.ContainsKey(ProtectionKey)) item.modData[ProtectionKey] = "1";
                 if (IsSeed(item))
                     item.modData[HarvestKey] = "1";
                 first ??= item;
@@ -453,12 +561,14 @@ internal static partial class CropBinding
             if (first == null || !TryGetMother(crop, out var mother))
                 return regrowDays;
 
+            DeliverSeed(crop, x, y, junimo);
             int count = genetics.RollExtraYield(mother);
             for (int i = 0; i < count; i++)
             {
                 var bonus = first.getOne();
                 bonus.Quality = first.Quality;
                 bonus.modData[GenomeKey] = crop.modData[GenomeKey];
+                SetLine(bonus, CropFamily(crop));
                 bonus.modData[OriginKey] = CropOrigin(crop, crop.modData[GenomeKey]);
                 if (junimo != null)
                     junimo.tryToAddItemToHut(bonus);

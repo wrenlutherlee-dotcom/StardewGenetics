@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using HarmonyLib;
+using StardewGenetics.Persistence;
 using StardewValley;
 using StardewValley.Menus;
 
@@ -10,6 +11,22 @@ internal static partial class CropBinding
 {
     private static ModConfig settings = null!;
     private static GeneticDisplay display = null!;
+
+    private static string? cachedProgress;
+    private static int cachedLevel;
+    private static int ViewLevel
+    {
+        get
+        {
+            if (!StardewModdingAPI.Context.IsWorldReady || !Game1.player.modData.TryGetValue(ResearchKey, out var raw)) return 0;
+            if (raw != cachedProgress)
+            {
+                cachedLevel = LoadResearch(Game1.player)?.Level ?? 0;
+                cachedProgress = raw;
+            }
+            return cachedLevel;
+        }
+    }
 
     // 两个原版入口最终都调用 StringBuilder 重载。替换本次参数，避免污染原版缓存。
     [HarmonyPatch]
@@ -21,21 +38,34 @@ internal static partial class CropBinding
                 && m.GetParameters().Any(p => p.Name == "hoveredItem"));
 
         private static string? lastData;
+        private static int lastLevel;
         private static bool lastGamete;
+        private static bool lastAbnormal;
         private static string lastInfo = "";
 
-        internal static void ClearCache() => lastData = null;
+        private static string? lastFamily, lastRecord;
+        private static string familyInfo = "";
+
+        internal static void ClearCache() => lastData = lastFamily = lastRecord = null;
 
         private static void Prefix(ref StringBuilder text, Item? hoveredItem)
         {
             if (hoveredItem == null || (!settings.ShowGenotype && !settings.ShowPhenotype))
                 return;
-
-            bool isGamete = hoveredItem.ItemId == GameteId;
-            if (!hoveredItem.modData.TryGetValue(isGamete ? GameteKey : GenomeKey, out string data))
+            // 只隐藏货架上的商品，保留玩家背包和成交后手持物的信息。
+            if (Game1.activeClickableMenu is ShopMenu shop &&
+                shop.forSale.Any(stock => ReferenceEquals(stock, hoveredItem)))
                 return;
 
-            if (data != lastData || isGamete != lastGamete)
+            bool isGamete = hoveredItem.ItemId == GameteId;
+            string? data = hoveredItem.modData.TryGetValue(isGamete ? GameteKey : GenomeKey, out string stored)
+                ? stored : InitialFor(hoveredItem);
+            if (data == null) return;
+
+            bool abnormal = hoveredItem.ItemId == AbnormalId;
+            int level = ViewLevel;
+            if (isGamete && level < settings.Required("Extract")) return;
+            if (lastLevel != level || data != lastData || isGamete != lastGamete || abnormal != lastAbnormal)
             {
                 lastInfo = "";
                 if (isGamete)
@@ -43,12 +73,31 @@ internal static partial class CropBinding
                     lastInfo = DescribeGamete(hoveredItem);
                 }
                 else if (binding.TryDecode(data, out var genome))
-                    lastInfo = display.Describe(genome, Crop.TryGetData(genome.SourceId, out var crop) && crop.RegrowDays > 0);
+                {
+                    lastInfo = display.Describe(genome, Crop.TryGetData(genome.SourceId, out var crop) && crop.RegrowDays > 0, level);
+                    if (abnormal && genetics.CanSeedGerminate(genome))
+                        lastInfo = (settings.ShowGenotype && level >= settings.Required("Genotype") ? lastInfo.Split('\n')[0] + "\n" : "") +
+                            L.T("ui.nonviable-seed-original-cause-unavailable-under");
+                }
+                lastLevel = level;
                 lastData = data;
                 lastGamete = isGamete;
+                lastAbnormal = abnormal;
             }
             if (lastInfo.Length > 0)
                 text = new StringBuilder().Append(text).Append('\n').Append(lastInfo);
+            if (level >= settings.Required("Family") && Line(hoveredItem) is string id && StardewModdingAPI.Context.IsWorldReady)
+            {
+                Game1.getFarm().modData.TryGetValue(NodePrefix + id, out var record);
+                if (id != lastFamily || record != lastRecord)
+                {
+                    familyInfo = FamilyNode.Describe(id, record);
+                    lastFamily = id;
+                    lastRecord = record;
+                }
+                text = new StringBuilder().Append(text).Append(L.T("ui.npedigree")).Append(familyInfo);
+                if (Protected(hoveredItem)) text.Append(L.T("ui.protected"));
+            }
         }
     }
 }

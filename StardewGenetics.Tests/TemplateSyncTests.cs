@@ -9,10 +9,6 @@ namespace StardewGenetics.Tests;
 /// <summary>覆盖扩展等位基因、剂量、旧存档和模板刷新。</summary>
 public sealed class TemplateSyncTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     /// <summary>一个显性副本保持原值，从第二个起增加剂量效果。</summary>
     [Theory]
     [InlineData("a", "a", 0)]
@@ -23,7 +19,7 @@ public sealed class TemplateSyncTests
     [InlineData("A+", "A+", .56)]
     public void Growth(string first, string second, double expected)
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.Global.Genes["GrowthRate"] = new() { first, second };
         var genetics = new GeneticsService(config);
         Assert.Equal(expected, genetics.GetCropTraits(genetics.CreateInitialGenome("example")).Growth, 8);
@@ -33,7 +29,7 @@ public sealed class TemplateSyncTests
     [Fact]
     public void DoseAndGuide()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         var service = new GeneticsService(config);
         var tabs = new GeneticDisplay(service, new ModConfig()).Guide(config).ToList();
         Assert.Contains("A+/A+    缩短 56%", tabs[0]);
@@ -56,7 +52,7 @@ public sealed class TemplateSyncTests
     public void TemplatesFollowOnlyInitialItems()
     {
         const string id = "Example.Seed";
-        var config = Load();
+        var config = TestConfig.Load();
         var service = new GeneticsService(config);
         var previous = new GenomeBinding(service);
         string global = previous.Initial(id);
@@ -84,13 +80,13 @@ public sealed class TemplateSyncTests
         Assert.Equal(next.Initial(id), next.SyncTemplate(refreshed, id, follows, out _));
     }
 
-    /// <summary>旧版配子及种子按原结构迁移，原有方向变化时拒绝迁移。</summary>
+    /// <summary>旧版配子及种子保留原结构，突变方向变化不影响恢复。</summary>
     [Fact]
     public void ExpandWithoutLosingOldData()
     {
-        var old = Load();
+        var old = TestConfig.Load();
         old.Crops.Clear();
-        foreach (string id in new[] { "Quality", "Value", "Nutrition", "Healing" }) old.Loci.Remove(id);
+        foreach (string id in new[] { "Quality", "Value", "Nutrition", "Healing", "FlowerColor", "Cold", "Heat", "Drought" }) old.Loci.Remove(id);
         old.Global.Genes["GrowthRate"] = new() { "A", "a" };
         old.Global.Genes["Yield"] = new() { "B", "B" };
         old.Global.Genes["RegrowthRate"] = new() { "r", "r" };
@@ -100,7 +96,7 @@ public sealed class TemplateSyncTests
         var harvest = service.CreateInitialGenome("475");
         var seed = new GenomeBinding(service).Initial("475");
         var gamete = new GameteBinding(service).Encode(service.ExtractGamete(harvest));
-        var current = Load();
+        var current = TestConfig.Load();
         var next = new GeneticsService(current);
         var binding = new GenomeBinding(next);
         Assert.NotEqual(service.SchemaId, next.SchemaId);
@@ -111,8 +107,11 @@ public sealed class TemplateSyncTests
         Assert.True(new GameteBinding(next).TryDecode(gamete, out var g));
         Assert.Equal(next.SchemaId, g.SchemaId);
         current.Loci["Yield"].Mutations.RemoveAt(0);
-        var incompatible = new GeneticsService(current);
-        Assert.False(new GenomeBinding(incompatible).TryDecode(seed, out _));
-        Assert.False(new GameteBinding(incompatible).TryDecode(gamete, out _));
+        var changed = new GeneticsService(current);
+        Assert.True(new GenomeBinding(changed).TryDecode(seed, out var restored));
+        Assert.True(new GameteBinding(changed).TryDecode(gamete, out var restoredGamete));
+        Assert.Equal(changed.SchemaId, restored.SchemaId);
+        Assert.Equal(changed.SchemaId, restoredGamete.SchemaId);
+        Assert.Equal(g.Genes.Keys, restoredGamete.Genes.Keys);
     }
 }

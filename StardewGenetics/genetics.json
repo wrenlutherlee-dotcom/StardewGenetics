@@ -1,4 +1,65 @@
 ﻿{
+  "asexualSources": [],
+  "asexualProducts": ["404", "420", "422", "257", "281", "851"],
+  "cloneMutationChance": 0.001,
+  "ignoreCoordinates": false,
+  "maxMissingChromosomes": 0,
+  "recombinationPer100": 0.1,
+  "requireSameCopy": false,
+  "interactions": {},
+  "positions": {
+    "GrowthRate": {
+      "chromosome": 1,
+      "position": 100
+    },
+    "Drought": {
+      "chromosome": 1,
+      "position": 300
+    },
+    "RegrowthRate": {
+      "chromosome": 1,
+      "position": 500
+    },
+    "Quality": {
+      "chromosome": 1,
+      "position": 700
+    },
+    "Nutrition": {
+      "chromosome": 1,
+      "position": 900
+    },
+    "Cold": {
+      "chromosome": 1,
+      "position": 1100
+    },
+    "Yield": {
+      "chromosome": 2,
+      "position": 100
+    },
+    "Stability": {
+      "chromosome": 2,
+      "position": 300
+    },
+    "Heat": {
+      "chromosome": 2,
+      "position": 500
+    },
+    "Value": {
+      "chromosome": 2,
+      "position": 700
+    },
+    "Healing": {
+      "chromosome": 2,
+      "position": 900
+    },
+    "FlowerColor": {
+      "chromosome": 2,
+      "position": 1100
+    }
+  },
+  "survivalThreshold": 0.5,
+  "plantingThreshold": 0.75,
+  "droughtGrowthBonus": 0.1,
   //异常分离概率
   "abnormalSegregationChance": 0.05,
   //异常种子概率
@@ -52,60 +113,68 @@
       "genes": { "GrowthRate": ["a", "a"], "Value": ["v", "v"], "Stability": ["s", "s"] }
     },
     "745": {
+      "chromosomeCount": 4,
+      "positions": { "RegrowthRate": { "chromosome": 4, "position": 100 } },
       "name": "草莓", "ploidy": 2,
       "genes": { "GrowthRate": ["A", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
     },
     "479": {
       "name": "甜瓜", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "480": {
       "name": "西红柿", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "481": {
+      "chromosomeCount": 3,
+      "positions": { "Heat": { "chromosome": 3, "position": 100 } },
       "name": "蓝莓", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
     },
     "482": {
       "name": "辣椒", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
     },
     "483": {
       "name": "小麦", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
     },
     "484": {
       "name": "萝卜", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "485": {
       "name": "红叶卷心菜", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Quality": ["Q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "Quality": ["Q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
     },
     "486": {
+      "chromosomeCount": 4,
+      "positions": { "Value": { "chromosome": 4, "position": 100 } },
       "name": "杨桃", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["V+", "v"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["V+", "v"], "Stability": ["S", "s"] }
     },
     "833": {
+      "chromosomeCount": 3,
+      "positions": { "RegrowthRate": { "chromosome": 3, "position": 100 } },
       "name": "菠萝", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R+", "r"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "T"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R+", "r"], "Stability": ["S", "s"] }
     },
     "433": {
       "name": "咖啡豆", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "RegrowthRate": ["r", "r"], "Yield": ["b", "b"], "Stability": ["S", "s"] }
     },
     "802": {
       "name": "仙人掌果", "ploidy": 2,
-      "genes": { "RegrowthRate": ["r", "r"], "Nutrition": ["E", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
+      "genes": { "Drought": ["D", "D"], "RegrowthRate": ["r", "r"], "Nutrition": ["E", "e"], "Healing": ["h", "h"], "Stability": ["S", "s"] }
     },
     "487": {
       "name": "玉米", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "302": {
       "name": "啤酒花", "ploidy": 2,
-      "genes": { "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "s"] }
     },
     "301": {
       "name": "葡萄", "ploidy": 2,
@@ -144,34 +213,40 @@
       "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Value": ["v", "v"], "Stability": ["S", "s"] }
     },
     "499": {
+      "chromosomeCount": 5,
+      "positions": { "RegrowthRate": { "chromosome": 5, "position": 100 } },
       "name": "远古水果", "ploidy": 2,
       "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["r", "r"], "Stability": ["S", "S"] }
     },
     "427": {
       "name": "郁金香", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
+      "genes": { "FlowerColor": ["F+", "F+"], "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
     },
     "429": {
       "name": "蓝爵", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+      "genes": { "FlowerColor": ["F-", "F-"], "GrowthRate": ["a", "a"], "Value": ["v", "v"], "Stability": ["S", "s"] }
     },
     "453": {
       "name": "虞美人", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Healing": ["H", "h"], "Stability": ["s", "s"] }
+      "genes": { "FlowerColor": ["F+", "F+"], "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Healing": ["H", "h"], "Stability": ["s", "s"] }
     },
     "455": {
       "name": "夏季亮片", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+      "genes": { "FlowerColor": ["F+", "F-"], "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Value": ["v", "v"], "Stability": ["S", "s"] }
     },
     "431": {
       "name": "向日葵", "ploidy": 2,
       "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "Quality": ["q", "q"], "Stability": ["S", "s"] }
     },
     "425": {
+      "chromosomeCount": 3,
+      "positions": { "FlowerColor": { "chromosome": 3, "position": 100 } },
       "name": "玫瑰仙子", "ploidy": 2,
-      "genes": { "Quality": ["q", "q"], "Healing": ["H+", "h"], "Value": ["v", "v"], "Stability": ["S", "s"] }
+      "genes": { "FlowerColor": ["F+", "F-"], "Quality": ["q", "q"], "Healing": ["H+", "h"], "Value": ["v", "v"], "Stability": ["S", "s"] }
     },
     "347": {
+      "chromosomeCount": 5,
+      "positions": { "Value": { "chromosome": 5, "position": 100 } },
       "name": "宝石甜莓", "ploidy": 2,
       "genes": { "Quality": ["Q+", "q"], "Value": ["v", "v"], "Stability": ["s", "s"] }
     },
@@ -180,16 +255,18 @@
       "genes": { "Yield": ["b", "b"], "Stability": ["S", "s"] }
     },
     "890": {
+      "chromosomeCount": 6,
+      "positions": { "Stability": { "chromosome": 6, "position": 100 } },
       "name": "齐瓜", "ploidy": 2,
       "genes": { "GrowthRate": ["a", "a"], "Stability": ["s", "s"] }
     },
     "CarrotSeeds": {
       "name": "胡萝卜", "ploidy": 2,
-      "genes": { "GrowthRate": ["A-", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Cold": ["C", "c"], "Drought": ["d", "D"], "GrowthRate": ["A-", "a"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "SummerSquashSeeds": {
       "name": "夏季南瓜", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R-", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
+      "genes": { "Heat": ["T", "t"], "Drought": ["d", "D"], "GrowthRate": ["a", "a"], "Yield": ["b", "b"], "RegrowthRate": ["R-", "r"], "Nutrition": ["e", "e"], "Stability": ["S", "s"] }
     },
     "BroccoliSeeds": {
       "name": "西兰花", "ploidy": 2,
@@ -197,10 +274,54 @@
     },
     "PowdermelonSeeds": {
       "name": "霜瓜", "ploidy": 2,
-      "genes": { "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "S"] }
+      "genes": { "Cold": ["C", "C"], "GrowthRate": ["a", "a"], "Quality": ["q", "q"], "Nutrition": ["e", "e"], "Stability": ["S", "S"] }
     }
   },
   "loci": {
+    "Cold": {
+      "id": "Cold", "mutationChance": 0.02,
+      "alleles": [
+        { "id": "C", "name": "耐寒", "dominance": 10 },
+        { "id": "c", "name": "不耐寒", "dominance": 0 }
+      ],
+      "mutations": [
+        { "from": "C", "to": "c", "chance": 1 },
+        { "from": "c", "to": "C", "chance": 1 }
+      ]
+    },
+    "Drought": {
+      "id": "Drought", "mutationChance": 0.02,
+      "alleles": [
+        { "id": "D", "name": "抗旱", "dominance": 10 },
+        { "id": "d", "name": "不抗旱", "dominance": 0 }
+      ],
+      "mutations": [
+        { "from": "D", "to": "d", "chance": 1 },
+        { "from": "d", "to": "D", "chance": 1 }
+      ]
+    },
+    "Heat": {
+      "id": "Heat", "mutationChance": 0.02,
+      "alleles": [
+        { "id": "T", "name": "耐暑", "dominance": 10 },
+        { "id": "t", "name": "不耐暑", "dominance": 0 }
+      ],
+      "mutations": [
+        { "from": "T", "to": "t", "chance": 1 },
+        { "from": "t", "to": "T", "chance": 1 }
+      ]
+    },
+    "FlowerColor": {
+      "id": "FlowerColor", "mutationChance": 0.02,
+      "alleles": [
+        { "id": "F+", "name": "红色素", "dominance": 10 },
+        { "id": "F-", "name": "蓝色素", "dominance": 10 }
+      ],
+      "mutations": [
+        { "from": "F+", "to": "F-", "chance": 1 },
+        { "from": "F-", "to": "F+", "chance": 1 }
+      ]
+    },
     "GrowthRate": {
       "id": "GrowthRate",
       "extraDominantBonus": 0.6,

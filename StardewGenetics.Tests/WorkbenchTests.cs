@@ -9,16 +9,12 @@ namespace StardewGenetics.Tests;
 /// <summary>覆盖工作台材料、命名及在已有存档中新增作物模板的行为。</summary>
 public sealed class WorkbenchTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     /// <summary>仅新增使用已有位点的作物时不影响已保存个体和配子。</summary>
     [Fact]
     public void AddingCropPreservesExistingDataAndUsesNewTemplate()
     {
         const string id = "Example.CustomSeed";
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSegregationChance = 0;
         var previous = new GeneticsService(config);
         var stored = new GenomeBinding(previous);
@@ -44,14 +40,14 @@ public sealed class WorkbenchTests
     [Fact]
     public void RetainedMetadataSurvivesReinitialization()
     {
-        var service = new GeneticsService(Load());
+        var service = new GeneticsService(TestConfig.Load());
         var binding = new GenomeBinding(service);
         var mother = binding.Initial("472");
         var pending = binding.PrepareHarvest("472", mother, null)!;
         var data = new Dictionary<string, string> { ["Genome"] = mother, ["PendingHarvest"] = pending,
             ["Label"] = "春一号", ["Gamete"] = new GameteBinding(service).Encode(service.ExtractGamete(service.CreateInitialGenome("472"))) };
         var after = JsonSerializer.Deserialize<Dictionary<string, string>>(JsonSerializer.Serialize(data))!;
-        var reloaded = new GeneticsService(Load(), new NoRoll());
+        var reloaded = new GeneticsService(TestConfig.Load(), new NoRoll());
         var restored = new GenomeBinding(reloaded);
         Assert.Equal(pending, restored.PrepareHarvest("472", after["Genome"], after["PendingHarvest"]));
         Assert.Equal("春一号", after["Label"]);
@@ -62,7 +58,7 @@ public sealed class WorkbenchTests
     [Fact]
     public void PreviewHasNoRandomSideEffects()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSegregationChance = 0;
         var source = new GeneticsService(config);
         var service = new GeneticsService(config, new NoRoll());

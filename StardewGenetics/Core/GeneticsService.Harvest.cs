@@ -16,10 +16,11 @@ public sealed partial class GeneticsService
             return 0.75;
 
         int recessive = stability.Alleles.Count(a => a.Id == "s");
-        if (recessive == mother.Ploidy)
-            return 0.5;
-        return Math.Min(1, recessive * config.BaseMutationChance);
+        return config.BaseMutationChance * ((double)recessive / mother.Ploidy);
     }
+
+    /// <summary>按整体突变概率判断遗传稳定性是否至少为 99%。</summary>
+    public bool IsStableVariety(GenomeData mother) => 1 - GetMaturityMutationChance(mother) >= 0.99;
 
     /// <summary>计算普通显性性状的表达倍率。稳定性使用独立的整体判定。</summary>
     public double GetExpressionMultiplier(GenomeData mother, string locusId)
@@ -61,32 +62,37 @@ public sealed partial class GeneticsService
             if (locus.MutationChance == 0 || locus.Mutations.Count == 0)
                 continue;
 
-            var counts = gene.Alleles.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Count());
-            var rules = locus.Mutations.Where(r => r.Chance > 0 && counts.ContainsKey(r.From)).ToList();
-            if (rules.Count == 0 || !Roll(locus.MutationChance))
-                continue;
-
-            // 按最大权重缩放，避免极大但有限的权重与副本数相乘后溢出。
-            double scale = rules.Max(r => r.Chance);
-            double Weight(MutationRule rule) => rule.Chance / scale * counts[rule.From];
-            double pick = random.NextDouble() * rules.Sum(Weight);
-            var selected = rules[^1];
-            foreach (var rule in rules)
-            {
-                pick -= Weight(rule);
-                if (pick < 0)
-                {
-                    selected = rule;
-                    break;
-                }
-            }
-
-            // 同 ID 副本等价，一次只替换其中一个，不再对替换结果判定。
-            int index = gene.Alleles.FindIndex(a => a.Id == selected.From);
-            gene.Alleles[index] = locus.Alleles.First(a => a.Id == selected.To);
+            MutateCopy(gene, locus, locus.MutationChance);
         }
 
         return product;
+    }
+
+    private void MutateCopy(Genotype gene, GeneLocus locus, double chance)
+    {
+        var counts = gene.Alleles.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Count());
+        var rules = locus.Mutations.Where(r => r.Chance > 0 && counts.ContainsKey(r.From)).ToList();
+        if (rules.Count == 0 || !Roll(chance))
+            return;
+
+        // 按最大权重缩放，避免极大但有限的权重与副本数相乘后溢出。
+        double scale = rules.Max(r => r.Chance);
+        double Weight(MutationRule rule) => rule.Chance / scale * counts[rule.From];
+        double pick = random.NextDouble() * rules.Sum(Weight);
+        var selected = rules[^1];
+        foreach (var rule in rules)
+        {
+            pick -= Weight(rule);
+            if (pick < 0)
+            {
+                selected = rule;
+                break;
+            }
+        }
+
+        // 同 ID 副本等价，一次只替换其中一个，不再对替换结果判定。
+        int index = gene.Alleles.FindIndex(a => a.Id == selected.From);
+        gene.Alleles[index] = locus.Alleles.First(a => a.Id == selected.To);
     }
 
     /// <summary>生成一轮收获物。常规产物共享突变结果，随后追加未突变的高产奖励。</summary>

@@ -10,6 +10,9 @@ namespace StardewGenetics.Core.Data;
 
 public sealed class GenomeData
 {
+    /// <summary>按染色体编号记录实际份数，空表按来源与倍性推导。</summary>
+    public Dictionary<int, int> Chromosomes { get; set; } = new();
+
     /// <summary>组合时一次性判定的异常结果，复制和读档时保留。</summary>
     public bool IsAbnormalSeed { get; set; }
 
@@ -67,6 +70,8 @@ public sealed class GenomeData
     {
         var clone = new GenomeData
         {
+            Chromosomes = new(Chromosomes),
+            Layout = Layout,
             SchemaId = SchemaId,
             IsAbnormalSeed = IsAbnormalSeed,
             SourceId = SourceId,
@@ -87,32 +92,23 @@ public sealed class GenomeData
         return clone;
     }
 
-    /// <summary>逐位点比较等位基因 ID 及副本数，忽略排列顺序。</summary>
+    internal IReadOnlyDictionary<string, LocusAddress>? Layout { get; set; }
+
+    /// <summary>整条同源副本可以交换，连锁排列不同则不可互换。</summary>
     public bool IsSameGenotype(GenomeData? other)
     {
         if (other == null ||
             SchemaId != other.SchemaId ||
             Ploidy != other.Ploidy ||
-            Genes.Count != other.Genes.Count)
+            Genes.Count != other.Genes.Count ||
+            !Chromosomes.OrderBy(p => p.Key).SequenceEqual(other.Chromosomes.OrderBy(p => p.Key)))
         {
             return false;
         }
 
-        foreach (var gene in Genes)
-        {
-            if (!other.Genes.TryGetValue(
-                    gene.Key, out Genotype? otherLocus))
-            {
-                return false;
-            }
-
-            if (!gene.Value.Alleles.Select(a => a.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(
-                    otherLocus.Alleles.Select(a => a.Id).OrderBy(id => id, StringComparer.Ordinal)))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        var layout = Layout ?? other.Layout;
+        var a = ChromosomeOrder.Sort(Genes.ToDictionary(p => p.Key, p => p.Value.Alleles), layout);
+        var b = ChromosomeOrder.Sort(other.Genes.ToDictionary(p => p.Key, p => p.Value.Alleles), layout);
+        return a.All(p => b.TryGetValue(p.Key, out var ids) && p.Value.SequenceEqual(ids));
     }
 }

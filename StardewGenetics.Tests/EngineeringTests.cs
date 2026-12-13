@@ -1,4 +1,3 @@
-﻿using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Game;
@@ -18,9 +17,7 @@ public sealed class EngineeringTests
     /// <summary>用真实配置，关闭随机异常以隔离结构判定。</summary>
     public EngineeringTests()
     {
-        var config = JsonSerializer.Deserialize<GeneticsConfig>(
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
+        var config = TestConfig.Load();
         config.AbnormalSeedChance = 0;
         service = new GeneticsService(config, new Random(17));
         editor = new GeneEditingService(service);

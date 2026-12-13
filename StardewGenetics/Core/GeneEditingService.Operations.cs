@@ -16,7 +16,7 @@ public sealed partial class GeneEditingService
         GameteData? donor, out GameteData[] products)
     {
         products = Array.Empty<GameteData>();
-        if (!genetics.ValidateGameteStructure(source) || selection == null ||
+        if (!genetics.ValidateGameteStructure(source) || genetics.IsAsexual(source.SourceId) || selection == null ||
             (action == EngineeringAction.Insert) != (donor != null))
             return false;
         var selected = selection.ToHashSet();
@@ -27,6 +27,8 @@ public sealed partial class GeneEditingService
             return false;
 
         var result = NewProduct(source);
+        if (action is not EngineeringAction.Separate)
+            result.Chromosomes = new(source.Chromosomes);
         foreach (var (id, copies) in source.Genes)
             result.Genes[id] = copies.ToList();
         GameteData? other = null;
@@ -44,10 +46,11 @@ public sealed partial class GeneEditingService
                 if (source.IsSourceUnrestricted) return false;
                 break;
             case EngineeringAction.Insert:
-                if (donor == null || !genetics.ValidateGameteStructure(donor) || !donor.IsSourceUnrestricted)
+                if (donor == null || !genetics.ValidateGameteStructure(donor) || genetics.IsAsexual(donor.SourceId) || !donor.IsSourceUnrestricted)
                     return false;
                 foreach (var (id, copies) in donor.Genes)
                 {
+                    if (!genetics.CompatibleAddress(source.SourceId, donor.SourceId, id)) return false;
                     if (!result.Genes.TryGetValue(id, out var target))
                         result.Genes[id] = target = new();
                     target.AddRange(copies);
@@ -79,7 +82,8 @@ public sealed partial class GeneEditingService
         {
             foreach (var id in product.Genes.Where(p => p.Value.Count == 0).Select(p => p.Key).ToList())
                 product.Genes.Remove(id);
-            product.Ploidy = product.ResolvePloidy(source.Ploidy);
+            if (product.IsEmpty) product.Chromosomes.Clear();
+            product.Ploidy = product.Chromosomes.Count == 0 ? product.ResolvePloidy(source.Ploidy) : source.Ploidy;
             if (action is not (EngineeringAction.Purify or EngineeringAction.Copy))
                 product.Modifications |= GameteModification.LocusModified;
             if (product.Ploidy != source.Ploidy)

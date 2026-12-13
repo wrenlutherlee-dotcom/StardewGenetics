@@ -1,4 +1,3 @@
-using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Persistence;
@@ -7,10 +6,6 @@ namespace StardewGenetics.Tests;
 
 public sealed class CropTraitTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     [Theory]
     [InlineData(10, 0.2, 0.1, 7)]
     [InlineData(100, 0.2, 0.1, 72)]
@@ -41,7 +36,7 @@ public sealed class CropTraitTests
     [Fact]
     public void FirstGrowthAndRegrowth_AreIndependent()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.Crops["745"].Genes["RegrowthRate"] = new() { "R", "r" };
         config.Global.Genes["GrowthRate"] = new() { "A", "a" };
         var service = new GeneticsService(config);
@@ -62,7 +57,7 @@ public sealed class CropTraitTests
     public void Yield_FractionRollsOnce(double roll, int expected)
     {
         var rng = new FixedRandom(roll);
-        var config = Load();
+        var config = TestConfig.Load();
         config.Crops["472"].Genes["Yield"] = new() { "B", "b" };
         var service = new GeneticsService(config, rng);
         var seed = service.CreateInitialGenome("472");
@@ -77,7 +72,7 @@ public sealed class CropTraitTests
     [Fact]
     public void InvalidEffectsAreRejectedAndValidEffectsCapped()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.Loci["Yield"].Effect = new TraitEffect(-1, 10);
         Assert.Throws<ArgumentException>(() => new GeneticsService(config));
         config.Crops["745"].Genes["Yield"] = new() { "B", "B" };
@@ -92,7 +87,7 @@ public sealed class CropTraitTests
     [Fact]
     public void LegacyGenome_OnlyAddsNeutralRegrowthIfOtherRulesMatch()
     {
-        var old = Load();
+        var old = TestConfig.Load();
         old.Loci.Remove("RegrowthRate");
         old.Global.Genes.Remove("RegrowthRate");
         foreach (var template in old.Crops.Values)
@@ -101,7 +96,7 @@ public sealed class CropTraitTests
         var berry = prior.CreateInitialGenome("745");
         berry.IsAbnormalSeed = true;
         var stored = new GenomeBinding(prior).Encode(berry);
-        var current = new GeneticsService(Load());
+        var current = new GeneticsService(TestConfig.Load());
         var binding = new GenomeBinding(current);
         Assert.True(binding.TryDecode(stored, out var restored));
         Assert.Equal(current.SchemaId, restored.SchemaId);
@@ -111,7 +106,8 @@ public sealed class CropTraitTests
         old.BaseMutationChance = 0.73;
         Assert.True(binding.TryDecode(new GenomeBinding(new GeneticsService(old)).Initial("745"), out _));
         old.Loci["GrowthRate"].Mutations.RemoveAt(0);
-        Assert.False(binding.TryDecode(new GenomeBinding(new GeneticsService(old)).Initial("745"), out _));
+        Assert.True(binding.TryDecode(new GenomeBinding(new GeneticsService(old)).Initial("745"), out var custom));
+        Assert.False(custom.Genes.ContainsKey("RegrowthRate"));
     }
 
     private sealed class FixedRandom : Random

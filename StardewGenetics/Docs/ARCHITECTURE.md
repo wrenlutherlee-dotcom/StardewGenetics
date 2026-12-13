@@ -13,10 +13,10 @@
 | `ModEntry.cs` | SMAPI 入口，负责读取配置、构造服务、记录日志。 |
 | [ModConfig.cs](../ModConfig.cs) | 合并 config.json 中的独立开关和平衡参数，补齐模板新增的配置项。 |
 | [Game/GeneticDisplay.cs](../Game/GeneticDisplay.cs) | 复用遗传服务生成物品提示和二倍体图鉴文字，无游戏依赖。 |
-| [Game/CropBinding.Tooltips.cs](../Game/CropBinding.Tooltips.cs) | 在原版悬浮框测量前追加文字，通过 F9 和 sg_guide 打开图鉴。 |
+| [Game/CropBinding.Tooltips.cs](../Game/CropBinding.Tooltips.cs) | 在原版悬浮框测量前追加文字，图鉴入口位于科研中心。 |
 | [Game/CropBinding.cs](../Game/CropBinding.cs) | 注册背包事件、种植、成熟、收获和堆叠补丁，以及只读控制台命令 sg_inspect。 |
 | [Game/CropBinding.SeedMaker.cs](../Game/CropBinding.SeedMaker.cs) | 接入制种委托、机器产物和直接投料路径，保留机器处理参数。 |
-| [Game/SeedProduction.cs](../Game/SeedProduction.cs) | 校验收获来源、复制可种植基因组并识别不同 ID 的制种机，无游戏依赖。 |
+| [Game/SeedProduction.cs](../Game/SeedProduction.cs) | 校验收获来源、解析制种亲本并识别不同 ID 的制种机，无游戏依赖。 |
 | [Game/CropBinding.Breeding.cs](../Game/CropBinding.Breeding.cs) | 注册配子、基因承载物和异常种子，核对收获物和配子并提交背包变更。 |
 | [Game/BreedingSlots.cs](../Game/BreedingSlots.cs) | 按背包数量计算扣料与产物位置，不依赖游戏程序集。 |
 | [Persistence/GameteBinding.cs](../Persistence/GameteBinding.cs) | 保存配子来源、结构指纹、倍性、副本与修改标记，恢复时校验结构。 |
@@ -36,22 +36,36 @@
 
 依赖方向为游戏入口 → 遗传服务 → 数据模型。核心源码没有引用 SMAPI 或 StardewValley。按项目约束，游戏交互应留在核心之外。测试直接构造服务，构建时仍依赖主项目。
 
+### 染色体与连锁
+
+- `GeneticsService.Chromosomes` 缓存每个模板的固定地址，按编号分组分离，汇总组合后的实际条数。预览列举可能来源，不消耗随机数。游戏权限和材料扣减仍由游戏层处理。
+- 位点列表的同一索引对应同源副本。基因组及配子的 `Chromosomes` 是与默认数量不同的编号到实际条数的稀疏表，0 表示整号缺失。空表代表标准套数。保留原 JSON 版本，旧数据缺少该字段时按 ID 确定性对齐并迁移环境和花色。旧档无法恢复历史相位。
+- `ChromosomeOrder` 对等长的同号列表整体排序。不等长工程片段保留输入顺序。家系不参与遗传比较。
+- `GeneEditingService.Chromosomes` 接收整条选择，高级入口仍使用 GeneCopy。InteractionRule 按实际位置及等位基因判断，科研按规则 ID 去重。
+
 ### 游戏绑定与存档边界
 
-悬浮补丁只读物品 modData，替换当前绘制调用的文本，不修改物品描述。性状按该物品的基因组计算，额外产量显示固定件数及小数概率，不触发随机判定。图鉴对当前八个位点枚举无序二倍体组合，用独立模板副本计算结果。图鉴是通用示例，调试命令 sg_inspect 仍可读取完整数据。
+悬浮补丁只读物品 modData，替换当前绘制调用的文本，不修改物品描述。性状按该物品的基因组计算，额外产量显示固定件数及小数概率，不触发随机判定。图鉴对当前十二个位点枚举无序二倍体组合，用独立模板副本计算结果。图鉴是通用示例，调试命令 sg_inspect 仍可读取完整数据。
 
-- SourceId 使用 Data/Crops 的种子键，即不含物品类型前缀的 ItemId。混合种子在游戏解析出实际作物后初始化。耕地与花盆的种植调用保留输入物品，验证来源及可种植状态。旧作物首次日更新或收获时补齐缺失数据。
+- GeneticsService 按来源限制有性入口，PropagateAsexually 复用单副本突变。独立无性产物直接以物品 ID 为来源，制种机探测不抽取变异。
+- CropBinding.Environment 在播种预览和提交时仅扩展原版季节列表判断。换季读取母株，日更新按植株 modData 的 DrySince 计算缺水额度，不写地块湿度。花色分别绑定田间植株和彩色产物。
+- 普通作物 SourceId 使用 Data/Crops 的种子键，即不含物品类型前缀的 ItemId。混合种子在游戏解析出实际作物后初始化。耕地与花盆的种植调用保留输入物品，验证来源及可种植状态。旧作物首次日更新或收获时补齐缺失数据。
 - 物品和在地作物均以 modData 的 `StardewGenetics.Core/Genome` 存放版本 2 的 JSON。保存结构指纹、来源、倍性、异常判定和位点到副本 ID 的映射。解析时从服务快照恢复定义。无法验证的数据不自动重建，种植时拒绝，旧作物收获时保留原文并告警。
 - 主机在日更新或快速成熟后生成 `StardewGenetics.Core/PendingHarvest`。收获时可补算，并在原版复制产物后、堆叠前写入。未收获成功保留缓存，再生阶段清空本轮缓存，母株不变。主机和客户端并发及非标准收获路径仍需实机验证。
-- `StardewGenetics.Core/Origin` 区分跟随模板的 initial 与保留个体数据的 fixed。种植、组合和收获时传递标记。GenomeBinding.SyncTemplate 处理初始物品同步，独立于仅迁移结构的 Upgrade。旧物品无标记时对比完整模板，已知旧结构须与移除新增变体后的指纹一致。
-- 跟随模板的物品与固定品系分堆，避免后续同步覆盖个体。只在原版 canStackWith 通过后附加遗传约束。刚购买、尚未绑定的常规种子按初始模板参与比较。原版 getOne 复制物品附加数据。
+- `StardewGenetics.Core/Origin` 区分跟随模板的 initial 与保留个体数据的 fixed。种植、组合和收获时传递标记。GenomeBinding.SyncTemplate 处理初始物品同步，独立于仅迁移结构的 Upgrade。旧物品无标记时对比完整模板。
+- 跟随模板的物品与固定品系分堆，避免后续同步覆盖个体。只在原版 canStackWith 通过后附加遗传约束。原版 getOne 复制物品附加数据。
+- [CropItemTemplates](../Game/CropItemTemplates.cs) 按 Data/Crops 的收获物反查种子模板，多个来源沿用制种机的首个匹配规则。种子身份优先。堆叠比较只读模板，读档、掉落拾取、背包或箱子收到物品、合堆目标实际增量时补齐无记录的普通作物。已有来源或损坏记录禁止回退到默认模板。作物表失效或遗传配置刷新时重建索引。
+- [商店绑定](../Game/CropBinding.Shop.cs) 对原版 ShopMenu 货架隐藏遗传提示，按成交后手持数量的增量调用 [ShopVariants](../Game/ShopVariants.cs)。仅新生成的商品逐件判定，回购、存储和已有来源跳过。按有效位点及突变方向权重替换一个副本，结果固定并记录为商店变异。商店概率独立于遗传指纹和成熟事件。
+- 非商店掉落和奖励在拾取、领取菜单或入库时为无记录的普通种子按堆抽取一次，复用相同的变异方向选择。成功与未命中都写入基因组。读档补录和已有堆数量增长不触发抽取。混合种子在成功种植后按实际作物判定。
 - Harmony 针对本机游戏程序集的种植和产物复制调用点。游戏升级后需复查补丁匹配和收获路径，不能匹配时撤销本模组补丁并报告错误。
 
 ### 育种入口与物品
 
-[工作台注册](../Game/CropBinding.Station.cs)负责可放置设备、配方及纹理。[工作台菜单](../Game/CropBinding.Menu.cs)由设备、F8 或 `sg_breed` 打开，按当前分页和已选配子判断材料资格。提取要求物品 ID 匹配来源作物的收获物，并通过基因组和生存校验。配子共用一个物品 ID，以 `StardewGenetics.Core/Gamete` 保存配子 JSON，均衡及空配子沿用版本 1，不均衡配子专用版本 2。结构有效的异常配子可保存，组合时重新判断资格。规范化后的配子数据相同才允许原版堆叠。
+[工作台注册](../Game/CropBinding.Station.cs)负责可放置设备、配方及纹理。[工作台菜单](../Game/CropBinding.Menu.cs)由两台实体设备或科研中心快捷键按职责打开，育种台选择育苗材料与实验植株，工程台处理提取、组合、亲本完整分离和配子工程。F8 只负责科研与查阅。提取要求物品 ID 匹配来源作物的收获物，并通过基因组和生存校验。配子共用一个物品 ID，以 `StardewGenetics.Core/Gamete` 保存配子 JSON，均衡及空配子沿用版本 1，不均衡配子专用版本 2。结构有效的异常配子可保存，组合时重新判断资格。规范化后的配子数据相同才允许原版堆叠。
 
-操作时重新核对背包引用与数量。先预留空格或本次用尽的格子，再生成产物并扣料。组合成功后按子代来源生成原版种子，无法萌发的子代使用独立异常种子物品。两者沿用 GenomeBinding。亲本完整分离和[基因工程](../Game/CropBinding.Engineering.cs)共用 EnableGeneEngineering 开关。[EngineeringPlan](../Game/EngineeringPlan.cs)汇总同堆成本并预留输出位置。专用承载物没有配子数据，只用于工程耗材。
+工作台重新核对背包引用、数量和权限。单次与批量育种共用提交路径，逐次生成并按物品 ID 与规范化遗传数据归组。[BreedingSlots](../Game/BreedingSlots.cs) 预留可合堆容量、空格及本次用尽的材料格。育苗在提交前核验收获物与整批费用。整批放得下才写家系、扣料、扣费、发放和记录科研发现。提交后按原格物品引用、剩余数量和权限刷新选材，不复用回填产物。组合成功后按子代来源生成原版种子，无法萌发的子代使用独立异常种子物品。两者沿用 GenomeBinding。组合预览和实际抽取共用 CombinationRisk，提示根据已保存的异常标记及当前生存条件解释原因，不重新抽取。
+
+亲本完整分离与[基因工程](../Game/CropBinding.Engineering.cs)分别按科研等级与职业核验，EnableGeneEngineering 仅对配子工程调试放行。[EngineeringPlan](../Game/EngineeringPlan.cs)汇总同堆成本并预留输出位置。专用承载物没有配子数据，只用于工程耗材。
 
 ## 数据模型
 
@@ -75,9 +89,23 @@
 - SetGene 和 AddGene 直接更新字典，运行遗传操作前由服务统一校验。ValidateGamete 判断自然窗口。互补预览和提交共用 TryGetCombinedPloidy，按双方位点并集检查实际总副本数。组合成功后调用 GetSeedStatus 判断能否种植。
 - 基因工程只处理配子。调用方将编辑中间态保存在独立列表，TryApplyEdit 通过校验后一次提交。游戏层负责成熟、消耗、解锁和物品保存。
 
+### 本地化与游戏内设置
+
+[L.cs](../L.cs) 在显示时查找 SMAPI 翻译。英文为默认语言，中文资源也嵌入程序集供无游戏环境的测试使用。家系操作、职业、科研步骤及物品标识保持稳定。更换语言时刷新提示缓存和物品、设备、配方数据。
+
+[ConfigMenu.cs](../ConfigMenu.cs) 在 GameLaunched 时通过可选 GMCM 接口注册常用设置。回调访问当前存档加载后的配置实例。保存时写入玩家配置，重新解析按键并清理提示缓存，不重建遗传服务或重抽成熟、授粉结果。
+
+### 传统繁殖和授粉
+
+[TryBreed](../Core/GeneticsService.Reproduction.cs) 只接收两个亲本，复用现有随机源、配子与萌发规则。工作台、田间和自交制种共用五种结果。权限、扣料、落物、家系与经验留在玩法层。
+
+[实验植株](../Game/CropBinding.Seedlings.cs) 使用单一物品 ID 和现有基因组、家系及保护字段。田间提取由主机在入包成功后移除原株。移栽以来源种子 ID 执行原版种植检查，Crop.modData 的 Experimental 标记保存隔离状态和移栽时的职业加成，施肥重算不重复扣天数。
+
+[授粉适配](../Game/CropBinding.Pollination.cs) 在主机遍历耕地与花盆，按 [作物设置](../PollinationRule.cs) 查找附近供粉株。Crop.modData 的 `StardewGenetics.Core/Pollination` 存储[版本 1 周期记录](../Persistence/Pollination.cs)，包括方式、双亲家系、结果和已编码子代。缺字段即新周期，损坏或未来版本不重抽。母株、成熟收获缓存与授粉结果各自独立。成功收获时才登记子代并交付。
+
 ### 制种与机器兼容
 
-- 原版和复用 OutputSeedMaker 的升级机器直接生成对应种子。MachineDataUtility.GetOutputItem 在规则确定产物后绑定遗传数据，覆盖独立输出方法；直接投料路径只处理非预览、原本为空的机器新生成的 heldObject。
+- 原版和复用 OutputSeedMaker 的机器默认克隆，保留按作物配置自交。预览跳过抽取，同一产物引用用弱表去重。MachineDataUtility.GetOutputItem 在规则确定产物后绑定遗传数据，覆盖独立输出方法；直接投料路径只处理非预览、原本为空的机器新生成的 heldObject。
 - CanApplyOutput 只在可验证的收获物上对本次制种匹配移除 seedmaker_banned 排除条件，不改共享配方。成品在进入背包前标为 fixed，沿用 GenomeBinding 的指纹升级、可萌发检查和堆叠规则。
 - 自定义机器按制种委托、机器标识和投入产出对应关系判断。AdditionalSeedMakerIds 可补充非标准机器 ID。完全绕过上述调用的自定义生产系统需要单独适配。
 
@@ -86,12 +114,38 @@
 - 首次种植绑定完成后应用生长缩短。HoeDirt.applySpeedIncreases 处理施肥后再按原始天数计算目标，只减去剩余差额，保留首阶段至少一天及成熟占位阶段。读档不额外执行缩减。
 - Crop.harvest 每次调用独立记录首件常规产物。在原版确认收获成功后处理额外产量和再生间隔。奖励复制首件品质、写入母株数据，玩家收获时掉落到作物处，祝尼魔收获时送入小屋。原版产物在入包或掉落前按母株品质保底提升，已有较高品质不降低。
 - [原产物性状](../Game/CropBinding.ProductTraits.cs) 挂接原版售价、体力及生命恢复，按来源和收获 ID 过滤，再读取实际产物的基因组。只有原版正值生效。
-- 八位点扩容仍保留四位点及更早版本的结构投影。读取匹配的旧个体及配子时只升级指纹，不补齐新性状。跟随初始模板的物品再由 SyncTemplate 按当前品种更新。
-- 新增 RegrowthRate 改变规则指纹。仅当旧指纹与去掉该位点后的指纹完全相同时，读取旧个体按倍性补齐 r。不会给旧草莓免费加速，也不覆盖新规则下刻意删除的位点。效果基础值与上限不参与指纹。
+- GenomeBinding 和 GameteBinding 按格式版本及实际位点、副本恢复当前定义。旧指纹无需预先登记。运行时数据统一携带当前指纹，核心仍校验输入属于当前规则。收藏与家系快照按需读取，原文和节点编号保持不变。
+- 仅为明确识别的再生位点引入前的基因组按倍性补齐 r。其他缺失位点保持原样，配子不补位点。跟随模板的物品再由 SyncTemplate 按当前品种更新。
 
 - ApplyMaturityMutation 返回新的常规收获物，调用方必须接收返回值。CreateHarvest 处理整批产物，额外产物排在常规产物后。GetExpressionMultiplier 读取母株基因组。
 - IsAbnormalSeed 保存组合时的异常结果。单倍体强制标记异常，允许由 GenomeBinding 保存，ValidateGenome 仍拒绝单倍体亲本。GetSeedStatus 查询时另行检查生存条件，不重抽随机数。
-- 版本 2 将平衡参数排除在结构指纹之外。GenomeBinding 通过当前配置重算版本 1 指纹，或映射再生位点引入前后的两个历史默认指纹，核验对应结构后再恢复副本。背包加载、入包及主机处理作物和成熟缓存时逐条升级。sg_inspect 只读并报告具体解码错误。
+- 版本 2 将平衡参数排除在结构指纹之外。背包加载、入包及主机处理作物和成熟缓存时逐条升级。sg_inspect 只读并报告具体解码错误。
+
+## 科研成长
+
+[ResearchProgress](../Game/ResearchProgress.cs) 独立于游戏 API，按唯一发现、实验和职业推导经验及权限。遗传核心仅提供稳定性和性状等判定。[科研入口](../Game/CropBinding.Research.cs) 通过玩家 modData 的 `StardewGenetics.Core/Research1` 保存记录，按个人旧收藏补录。打开科研中心时汇总农场成员已鉴定的二倍体位点组合，个人经验和权限独立。
+
+实体设备及科研中心快捷键入口复用菜单的布局和选择校验，按入口限制分页。物品入包记录接触，登记完成观察与鉴定，育种和工程在成功写入产物后记录教程步骤。界面更新不触发奖励。
+
+[特殊发现分类](../Game/GeneticDiscovery.cs) 复用已有配子合法性和组合判定，按实际提取及组合结果归类。仅在全部产物写入后保存至个人科研档案的 Discoveries；旧档无该字段时按空记录处理。
+
+[工作台配方同步](../Game/CropBinding.Station.cs) 在读档、每日开始和科研记录更新后按玩家等级核对配方。两张工程配方不走默认授予。旧档低于门槛时将原制作次数暂存到玩家 modData，解锁时恢复，保留已有设备和材料。
+
+## 家系与来源
+
+普通种子和成熟作物首次获得时就写入家系引用。同一模板的普通商店、掉落和奖励材料共享 F0 初始节点。连续购买时只读计算货架原型的预期编号，成交后只为实际获得的品系建档。变异商品与野生变异另建 F0，商店名称不参与编号。旧物品保留已有引用，缺少编号时依据明确的初始标记补档，无法确认历史的标记为未知。悬浮提示只读校验对应节点，混合、未知和断链均不推断世代。
+
+[FamilyTree](../Persistence/FamilyTree.cs) 使用扁平节点和双亲引用。农场 modData 在 `StardewGenetics.Core/Family1/` 下按 SHA-256 标识存储不可变样本快照，物品和作物仅携带 `StardewGenetics.Core/Family1` 引用。首次日期不参与身份判定。打开[家系页](../Game/CropBinding.FamilyMenu.cs)时建立反向索引，按层遍历并合并重复祖先。
+
+[家系绑定](../Game/CropBinding.Family.cs) 接入种植、收获、提取、组合、改名和工程产物，仅克隆制种直接传递来源，自交记录两个相同亲本。收藏使用可选 Family 字段，旧档保留原文。遗传核心、指纹与经验去重均独立于家系。
+
+[堆叠](../Game/CropBinding.Stacking.cs) 在原版允许的基础上校验遗传身份和物品属性。`FamilyProtected` 仅允许双方均受保护且同家系时合堆。普通堆实际转入后才更新目标的 `Family1`，保留原堆余量的引用。`mixed` 和 `unknown` 为混合和未知来源的保留值，不创建共同祖先，代次向后传递为空。种植、收获和制种传递保护标记。部分直接修改数量的原版菜单保留同来源限制。第三方直接改数量的路径不保证追溯准确。
+
+## 品系收藏与委托
+
+[工作台记录页](../Game/CropBinding.Journal.cs) 负责物品复核、背包扣料和金币发放。[BreedingJournal](../Persistence/BreedingJournal.cs) 在玩家 `modData` 的 `StardewGenetics.Core/Journal1` 中保存首次登记的名称、日期、基因组及已完成委托 ID。收藏复用 GenomeBinding 判等，展示和委托使用当前性状参数。
+
+[BreedingOrder](../Persistence/BreedingOrder.cs) 解析独立的 [breeding-orders.json](../breeding-orders.json)。默认表嵌入程序集，模组目录缺失时生成，读档重新加载。工作台按世界日期筛选，交付时复核季节、作物与全部条件。个人完成记录沿用 Journal1 的 Completed，一次性使用原 Id，季节和每周委托追加周期标识。无法读取的记录保留原文。
 
 ## 单元测试
 

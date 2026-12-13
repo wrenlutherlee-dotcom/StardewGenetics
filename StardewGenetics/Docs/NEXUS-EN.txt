@@ -15,8 +15,8 @@ The mod's menus, item descriptions, and messages are primarily in Simplified Chi
 
 [b]From a test plot to a full field[/b]
 [list]
-[*]Inspect your crops. Hover over seeds and produce to see their genes and bonuses. Press F9 to compare examples for each trait in the genetics guide.
-[*]Choose the parents. Press F8 to extract gametes from harvested produce and pair them at the breeding workbench. Check the result before planting. Some combinations produce nonviable seeds.
+[*]Inspect your crops. Hover over seeds and produce to see their genes and bonuses. Open the Research Center with F8 (configurable) to compare examples for each trait in the genetics guide.
+[*]Choose the parents. Right-click the breeding workbench to extract gametes from harvested produce and pair them at the breeding workbench. Check the result before planting. Some combinations produce nonviable seeds.
 [*]Watch for surprises. Natural mutations can appear at harvest. Check the actual produce before selling it. You might find a trait worth keeping.
 [*]Multiply a favorite. The vanilla Seed Maker gives 1–3 seeds with the exact genes and ploidy of the produce you put in. No random Mixed Seeds or Ancient Seeds from ordinary crops. Ancient Fruit still produces Ancient Seeds.
 [/list]
@@ -29,15 +29,15 @@ Each crop starts with a selection of genes. Green Beans are a useful source of e
 
 [b]Optional gene engineering[/b]
 
-Want wheat that inherits a potato's fast growth? Set EnableGeneEngineering to true in config.json and reload your save. Purify a potato gamete carrying A+ and pair it with a compatible ordinary wheat gamete. The offspring will still be wheat.
+Want wheat that inherits a potato's fast growth? Choose a profession at research level 5 and craft the engineering bench. Purify a potato gamete carrying A+ and pair it with a compatible ordinary wheat gamete. The offspring will still be wheat.
 
-This option unlocks whole-crop separation and seven operations on gametes. Cut, copy, delete, or combine genetic material, split a gamete into two, induce a mutation, or remove a crop restriction. Some operations require craftable gene carriers. Standard breeding and seed production work with engineering turned off.
+Both engineering recipes unlock at research level 5. Whole-crop separation requires the breeding path and level 7. Cut, copy, delete, or combine genetic material, split a gamete into two, induce a mutation, or remove a crop restriction. Some operations require craftable gene carriers. Standard breeding and seed production work with engineering turned off.
 
 [b]Installation and first steps[/b]
 [list=1]
 [*]For Stardew Valley 1.6, install a compatible version of SMAPI 4.0 or later. No other mods are required.
 [*]Extract the StardewGenetics folder into Mods. Check that manifest.json and StardewGenetics.dll are directly inside that folder. Launch through SMAPI. Back up your save and custom settings before updating.
-[*]While free to move, press F8 or craft a workbench with 25 Wood and 10 Fiber, place it, and right-click. Bring two harvested items of the same crop. Extract once from each, then pair the gametes to make your first seed.
+[*]Craft a workbench with 25 Wood and 10 Fiber, place it, and right-click. Bring two harvested items of the same crop. Extract once from each, then pair the gametes to make your first seed.
 [/list]
 
 [b]Compatibility and feedback · 0.1.0[/b]

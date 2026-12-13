@@ -21,9 +21,9 @@ public sealed partial class GeneticsService
 
     /// <summary>当前遗传规则的稳定指纹。</summary>
     public string SchemaId { get; }
-    internal string? BeforeRegrowthSchemaId { get; }
-    internal string Version1SchemaId { get; }
-    internal string? Version1BeforeRegrowthSchemaId { get; }
+    private string? beforeRegrowthSchemaId;
+    private string? version1BeforeRegrowthSchemaId;
+    private string? beforeBothSchemaId;
 
     /// <summary>校验配置并保存独立的规则快照。</summary>
     public GeneticsService(GeneticsConfig config, Random? random = null, bool allowStabilityMutation = false)
@@ -36,26 +36,22 @@ public sealed partial class GeneticsService
             throw new ArgumentException("遗传配置无效，请检查位点、突变概率和作物模板（至少二倍体）。", nameof(config));
 
         this.config = config.Snapshot();
+        foreach (var definition in this.config.Crops.Values.Append(this.config.Global))
+            layouts[definition] = BuildLayout(definition);
         SchemaId = ComputeSchemaId();
-        Version1SchemaId = ComputeSchemaId(version1: true);
-        BeforeTraitsSchemaId = ComputeSchemaId(beforeTraits: true);
-        BeforeVariantsSchemaId = ComputeSchemaId(beforeVariants: true, beforeTraits: true);
-        if (ResolveAllele("RegrowthRate", "r") != null)
-        {
-            BeforeRegrowthSchemaId = ComputeSchemaId(excludeRegrowth: true);
-            BeforeBothSchemaId = ComputeSchemaId(excludeRegrowth: true, beforeVariants: true, beforeTraits: true);
-            Version1BeforeRegrowthSchemaId = ComputeSchemaId(excludeRegrowth: true, version1: true);
-        }
     }
 
-    // 仅排除对应历史版本尚未加入的位点和变体，其他结构仍须精确匹配。
-    private string BeforeTraitsSchemaId { get; }
-    private string BeforeVariantsSchemaId { get; }
-    private string? BeforeBothSchemaId { get; }
-    internal bool MatchesSchema(string? schema) =>
-        schema == SchemaId || schema == BeforeTraitsSchemaId || schema == BeforeVariantsSchemaId;
-    internal bool NeedsRegrowth(string? schema) =>
-        schema != null && (schema == BeforeRegrowthSchemaId || schema == BeforeBothSchemaId);
+    // 仅在缺少再生位点的旧基因组上识别历史迁移，不据此决定存档可读性。
+    internal bool NeedsRegrowth(int version, string schema)
+    {
+        if (schema == SchemaId || ResolveAllele("RegrowthRate", "r") == null) return false;
+        if (version == 1)
+            return schema == "B720A35620ACE7EA5711959C2721DDD1E68EA7F4062F2C48BB7AA15DDCA0BD05" ||
+                schema == (version1BeforeRegrowthSchemaId ??= ComputeSchemaId(excludeRegrowth: true, version1: true));
+        return schema == "D581F2AD2D4711ED51FB2D6E834525A4F69AF9B43102366A3039CC79815EE9F5" ||
+            schema == (beforeRegrowthSchemaId ??= ComputeSchemaId(excludeRegrowth: true)) ||
+            schema == (beforeBothSchemaId ??= ComputeSchemaId(excludeRegrowth: true, beforeVariants: true, beforeTraits: true));
+    }
 
     private static bool IsVariant(string locus, string id) => locus switch
     {
@@ -128,12 +124,17 @@ public sealed partial class GeneticsService
     /// </summary>
     public bool ValidateConfiguration()
     {
-        if (!IsProbability(config.AbnormalSegregationChance) ||
+        if (config.AsexualProducts == null || config.AsexualSources == null ||
+            config.AsexualProducts.Concat(config.AsexualSources).Any(string.IsNullOrWhiteSpace) ||
+            !IsProbability(config.SurvivalThreshold) || !IsProbability(config.PlantingThreshold) ||
+            config.SurvivalThreshold > config.PlantingThreshold || !IsProbability(config.DroughtGrowthBonus) ||
+            !IsProbability(config.CloneMutationChance) || !IsProbability(config.AbnormalSegregationChance) ||
             !IsProbability(config.AbnormalSeedChance) ||
             !IsProbability(config.BaseMutationChance))
             return false;
 
-        if (config.Loci == null || config.Loci.Count == 0)
+        if (config.Positions == null || config.MaxMissingChromosomes < 0 ||
+            !IsProbability(config.RecombinationPer100) || config.Loci == null || config.Loci.Count == 0)
             return false;
 
         // 验证全局基因位点库。
@@ -202,6 +203,20 @@ public sealed partial class GeneticsService
             }
         }
 
+        if (config.Interactions == null) return false;
+        foreach (var (key, rule) in config.Interactions)
+        {
+            if (string.IsNullOrWhiteSpace(key) || rule == null ||
+                rule.Scope is not ("SameLocus" or "SameCopy" or "SameChromosome" or "DifferentChromosomes") ||
+                (rule.First == rule.Second) != (rule.Scope == "SameLocus") ||
+                string.IsNullOrEmpty(rule.First) || string.IsNullOrEmpty(rule.Second) ||
+                !config.Loci.TryGetValue(rule.First, out var a) || !a.Alleles.Any(x => x.Id == rule.FirstAllele) ||
+                !config.Loci.TryGetValue(rule.Second, out var b) || !b.Alleles.Any(x => x.Id == rule.SecondAllele) ||
+                !double.IsFinite(rule.Factor) || rule.Factor < 0 || !double.IsFinite(rule.Add) ||
+                !rule.Lethal && (string.IsNullOrEmpty(rule.Target) || config.Loci.GetValueOrDefault(rule.Target)?.Effect == null))
+                return false;
+        }
+
         // 验证全局默认基因组。
         if (!ValidateGenomeDefinition(config.Global))
             return false;
@@ -230,12 +245,17 @@ public sealed partial class GeneticsService
         if (definition == null)
             return false;
 
+        if (definition.Positions == null || definition.ChromosomeCount is < 1 or > 1024) return false;
+        var layout = BuildLayout(definition);
+        if (layout.Values.Distinct().Count() != layout.Count ||
+            layout.Values.Any(p => p.Position < 0 || p.Chromosome is < 1 or > 1024)) return false;
         if (definition.Ploidy < 2)
             return false;
 
         if (definition.Genes == null || definition.Genes.Count == 0)
             return false;
 
+        if (definition.Genes.Keys.Any(id => layout.GetValueOrDefault(id).Chromosome > definition.ChromosomeCount)) return false;
         var required = definition.RequiredLoci ?? config.Global.RequiredLoci;
         if (required != null && required.Any(id =>
                 string.IsNullOrWhiteSpace(id) || !definition.Genes.ContainsKey(id)))
@@ -356,6 +376,7 @@ public sealed partial class GeneticsService
             genome.Genes.Add(locusId, genotype);
         }
 
+        genome.Layout = LayoutFor(cropId);
         return genome;
     }
 
@@ -401,15 +422,38 @@ public sealed partial class GeneticsService
     {
         ploidy = 0;
         if (!ValidateGameteStructure(first) || !ValidateGameteStructure(second)
+            || IsAsexual(first.SourceId) || IsAsexual(second.SourceId)
             || (!first.IsSourceUnrestricted && !second.IsSourceUnrestricted && first.SourceId != second.SourceId)
             || (first.IsEmpty && !first.IsSourceUnrestricted) || (second.IsEmpty && !second.IsSourceUnrestricted))
             return false;
 
+        bool structural = first.Chromosomes.Count > 0 || second.Chromosomes.Count > 0 ||
+            ChromosomeCount(first.SourceId) != ChromosomeCount(second.SourceId) &&
+            first.Genes.Keys.Intersect(second.Genes.Keys).Any();
+        long nominal = (long)first.Ploidy + second.Ploidy;
+        if (nominal > int.MaxValue) return false;
         int expected = 0;
         foreach (var id in first.Genes.Keys.Union(second.Genes.Keys))
         {
             int count = (first.Genes.GetValueOrDefault(id)?.Count ?? 0)
                 + (second.Genes.GetValueOrDefault(id)?.Count ?? 0);
+            if (!first.IsEmpty && !second.IsEmpty && !CompatibleAddress(first.SourceId, second.SourceId, id))
+                return false;
+            if (structural && !first.IsEmpty && !second.IsEmpty)
+            {
+                int number = Address(first.SourceId, id).Chromosome;
+                long actual = (long)Copies(first.SourceId, first.Ploidy, first.Chromosomes, number)
+                    + Copies(second.SourceId, second.Ploidy, second.Chromosomes, number);
+                if (actual != count) return false;
+                if (config.IgnoreCoordinates && number != Address(second.SourceId,id).Chromosome)
+                {
+                    int other = Address(second.SourceId,id).Chromosome;
+                    if ((long)Copies(first.SourceId,first.Ploidy,first.Chromosomes,other) +
+                        Copies(second.SourceId,second.Ploidy,second.Chromosomes,other) != count) return false;
+                }
+                expected = (int)nominal;
+                continue;
+            }
             if (expected != 0 && count != expected)
                 return false;
             expected = count;
@@ -420,6 +464,8 @@ public sealed partial class GeneticsService
 
     private void ValidateParent(GenomeData genome)
     {
+        if (genome is { } parent && IsAsexual(parent.SourceId))
+            throw new InvalidOperationException("无性来源不能产生配子。");
         if (!ValidateGenome(genome))
             throw new ArgumentException("亲本必须为有效的二倍体或多倍体。", nameof(genome));
 
@@ -471,24 +517,8 @@ public sealed partial class GeneticsService
         if (gamete.Ploidy == 0)
             return gamete;
 
-        foreach (var geneEntry in genome.Genes)
-        {
-            Genotype genotype = geneEntry.Value;
-
-            List<AlleleDefinition> alleles = genotype.Alleles;
-
-            var gameteAlleles = new List<AlleleDefinition>();
-            // 有放回随机提取
-            for (int i = 0; i < gamete.Ploidy; i++)
-            {
-                int index = random.Next(alleles.Count);
-                gameteAlleles.Add(alleles[index]);
-            }
-
-            gamete.Genes.Add(geneEntry.Key, gameteAlleles);
-        }
-
-        gamete.Ploidy = gamete.ResolvePloidy(genome.Ploidy / 2);
+        Distribute(genome, gamete, null);
+        if (gamete.IsEmpty) gamete.Ploidy = 0;
         return gamete;
     }
     /// <summary>
@@ -513,7 +543,7 @@ public sealed partial class GeneticsService
 
     /// <summary>
     /// 从基因组中无放回提取配子，完全分离得到两个配子。
-    /// 每个位点随机分配等位基因副本，两个配子互为补集。
+    /// 整条染色体无放回分配，两个配子互为补集。
     /// </summary>
     public List<GameteData> ExtractGametesSegregation(GenomeData genome)
     {
@@ -534,26 +564,9 @@ public sealed partial class GeneticsService
             Ploidy = genome.Ploidy - ploidy
         };
 
-        foreach (var geneEntry in genome.Genes)
-        {
-            List<AlleleDefinition> sourceAlleles =
-                geneEntry.Value.Alleles;
-
-            // 随机打乱所有等位基因副本。
-            var shuffled = ShuffleCopies(sourceAlleles);
-
-            // 按倍性分配到两个配子。
-            gamete1.Genes.Add(
-                geneEntry.Key,
-                shuffled.Take(ploidy).ToList());
-
-            gamete2.Genes.Add(
-                geneEntry.Key,
-                shuffled.Skip(ploidy).ToList());
-        }
-
-        gamete1.Ploidy = gamete1.ResolvePloidy(genome.Ploidy / 2);
-        gamete2.Ploidy = gamete2.ResolvePloidy(genome.Ploidy / 2);
+        Distribute(genome, gamete1, gamete2);
+        if (gamete1.IsEmpty) gamete1.Ploidy = 0;
+        if (gamete2.IsEmpty) gamete2.Ploidy = 0;
         return new List<GameteData> { gamete1, gamete2 };
     }
 
@@ -581,16 +594,23 @@ public sealed partial class GeneticsService
             genome.Genes.Add(id, gene);
         }
 
-        bool both = first.IsSourceUnrestricted && second.IsSourceUnrestricted;
         bool same = first.SourceId == second.SourceId;
-        double factor = both && same ? 0.5
-            : first.IsSourceUnrestricted || second.IsSourceUnrestricted ? 0.75 : 1;
-        genome.IsAbnormalSeed = Roll(config.AbnormalSeedChance * factor) || ploidy == 1;
+        genome.IsAbnormalSeed = Roll(CombinationRisk(first, second)) || ploidy == 1;
         genome.SourceId = !first.IsSourceUnrestricted ? first.SourceId
             : !second.IsSourceUnrestricted ? second.SourceId
             : same || random.Next(2) == 0 ? first.SourceId : second.SourceId;
-        return true;
+        InheritCounts(first, second, genome);
+        return ValidateSeedData(genome);
     }
+    /// <summary>组合成功后的独立异常概率，不含倍性及生存位点判定，不消耗随机数。</summary>
+    public double CombinationRisk(GameteData first, GameteData second)
+    {
+        bool both = first.IsSourceUnrestricted && second.IsSourceUnrestricted;
+        double factor = both && first.SourceId == second.SourceId ? 0.5
+            : first.IsSourceUnrestricted || second.IsSourceUnrestricted ? 0.75 : 1;
+        return config.AbnormalSeedChance * factor;
+    }
+
     /// <summary>
     /// 获取作物的原始倍性。
     /// </summary>
@@ -610,13 +630,19 @@ public sealed partial class GeneticsService
         if (string.IsNullOrWhiteSpace(genome.SourceId))
             return SeedStatus.UnknownSource;
 
-        var definition = GetDefinition(genome.SourceId);
-        var required = definition.RequiredLoci ?? config.Global.RequiredLoci;
-        if (Math.Abs(genome.Ploidy - definition.Ploidy) > 1 ||
-            (required != null && !required.All(genome.Genes.ContainsKey)))
+        if (!ChromosomesViable(genome) || HasLethalInteraction(genome) || OutsidePloidyWindow(genome) || MissingRequiredLoci(genome).Any())
             return SeedStatus.Abnormal;
 
         return SeedStatus.Normal;
+    }
+
+    internal bool OutsidePloidyWindow(GenomeData genome) =>
+        Math.Abs(genome.Ploidy - GetDefinition(genome.SourceId).Ploidy) > 1;
+
+    internal IEnumerable<string> MissingRequiredLoci(GenomeData genome)
+    {
+        var required = GetDefinition(genome.SourceId).RequiredLoci ?? config.Global.RequiredLoci;
+        return required == null ? Array.Empty<string>() : required.Where(id => !genome.Genes.ContainsKey(id));
     }
 
     /// <summary>仅允许来源确定且符合原始倍性窗口及生存位点要求的种子萌发。</summary>
@@ -632,7 +658,7 @@ public sealed partial class GeneticsService
     // 单倍体异常种子允许存档，但不得作为植株或亲本。
     internal bool ValidateSeedData(GenomeData genome)
     {
-        if (genome == null || genome.Genes == null)
+        if (genome == null || genome.Genes == null || !ValidCounts(genome.Chromosomes))
             return false;
 
         if (genome.Genes.Count == 0)
@@ -658,7 +684,8 @@ public sealed partial class GeneticsService
                 return false;
 
             // 验证基因型及其等位基因。
-            if (!ValidateGenotype(genotype, locus) || genotype.Alleles.Count != genome.Ploidy)
+            if (!ValidateGenotype(genotype, locus) || genotype.Alleles.Count !=
+                Copies(genome.SourceId, genome.Ploidy, genome.Chromosomes, Address(genome.SourceId, locusId).Chromosome))
                 return false;
         }
 
@@ -676,12 +703,14 @@ public sealed partial class GeneticsService
     /// <summary>判断是否处于自然受精窗口。互补资格另按双方实际副本判断。</summary>
     public bool ValidateGamete(GameteData gamete)
     {
-        if (!ValidateGameteStructure(gamete) || !gamete.IsBalanced)
+        if (!ValidateGameteStructure(gamete) || !gamete.IsBalanced || gamete.Chromosomes.Count > 0)
             return false;
 
         int p = GetOriginalPloidy(gamete.SourceId);
         return gamete.Ploidy >= p / 2 && gamete.Ploidy <= p / 2 + p % 2;
     }
+
+    internal bool HasLocus(string id) => config.Loci.ContainsKey(id);
 
     // 编辑数据只提供 ID，属性一律取自当前配置快照。
     internal AlleleDefinition? ResolveAllele(string locusId, string id)
@@ -694,7 +723,7 @@ public sealed partial class GeneticsService
     /// <summary>检查可供编辑的配子数据，允许倍性异常，不允许丢失来源。</summary>
     public bool ValidateGameteStructure(GameteData gamete)
     {
-        if (gamete == null || gamete.Genes == null ||
+        if (gamete == null || gamete.Genes == null || !ValidCounts(gamete.Chromosomes) ||
             gamete.SchemaId != SchemaId || gamete.Ploidy < 0 ||
             string.IsNullOrWhiteSpace(gamete.SourceId))
             return false;
@@ -725,7 +754,9 @@ public sealed partial class GeneticsService
             }
         }
 
-        return !gamete.IsBalanced || gamete.Genes.First().Value.Count == gamete.Ploidy;
+        return !gamete.IsBalanced || gamete.Genes.First().Value.Count == gamete.Ploidy ||
+            gamete.Chromosomes.Count > 0 && gamete.Genes.All(p => p.Value.Count ==
+                Copies(gamete.SourceId, gamete.Ploidy, gamete.Chromosomes, Address(gamete.SourceId,p.Key).Chromosome));
     }
 
     /// <summary>验证基因型是否合法。</summary>

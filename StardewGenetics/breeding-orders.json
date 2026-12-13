@@ -1,0 +1,102 @@
+[
+  {
+    "Id": "spring", "Source": "472", "Client": "皮埃尔", "Crop": "防风草",
+    "Gold": 800, "Seasons": [], "Repeat": "Once",
+    "Requirements": { "GrowthRate": 0.3 }
+  },
+  {
+    "Id": "summer", "Source": "487", "Client": "玛妮", "Crop": "玉米",
+    "Gold": 1000, "Seasons": [], "Repeat": "Once",
+    "Requirements": { "Yield": 1 }
+  },
+  {
+    "Id": "fall", "Source": "479", "Client": "哈维", "Crop": "甜瓜",
+    "Gold": 900, "Seasons": [], "Repeat": "Once",
+    "Requirements": { "Nutrition": 0.2 }
+  },
+  {
+    "Id": "berry", "Source": "745", "Client": "德米特里厄斯", "Crop": "草莓",
+    "Gold": 1500, "Seasons": [], "Repeat": "Once",
+    "Requirements": { "GrowthRate": 0, "RegrowthRate": 0 }
+  },
+  {
+    "Id": "spring_beans", "Source": "473", "Client": "刘易斯", "Crop": "青豆",
+    "Gold": 950, "Seasons": ["spring"], "Repeat": "Season",
+    "Requirements": { "RegrowthRate": 0.2 }
+  },
+  {
+    "Id": "spring_potato", "Source": "475", "Client": "山姆", "Crop": "土豆",
+    "Gold": 1200, "Seasons": ["spring"], "Repeat": "Season",
+    "Requirements": { "GrowthRate": 0.3, "Yield": 1 }
+  },
+  {
+    "Id": "spring_flower", "Source": "474", "Client": "玛鲁", "Crop": "花椰菜",
+    "Gold": 1100, "Seasons": ["spring"], "Repeat": "Season",
+    "Requirements": { "Quality": 2 }
+  },
+  {
+    "Id": "spring_carrot", "Source": "CarrotSeeds", "Client": "玛妮", "Crop": "胡萝卜",
+    "Gold": 850, "Seasons": ["spring"], "Repeat": "Season",
+    "Requirements": { "Nutrition": 0.4 }
+  },
+  {
+    "Id": "summer_blueberry", "Source": "481", "Client": "格斯", "Crop": "蓝莓",
+    "Gold": 1450, "Seasons": ["summer"], "Repeat": "Season",
+    "Requirements": { "RegrowthRate": 0.2, "Yield": 1 }
+  },
+  {
+    "Id": "summer_tomato", "Source": "480", "Client": "罗宾", "Crop": "西红柿",
+    "Gold": 900, "Seasons": ["summer"], "Repeat": "Season",
+    "Requirements": { "GrowthRate": 0.2 }
+  },
+  {
+    "Id": "summer_pepper", "Source": "482", "Client": "哈维", "Crop": "辣椒",
+    "Gold": 1100, "Seasons": ["summer"], "Repeat": "Season",
+    "Requirements": { "Healing": 0.5 }
+  },
+  {
+    "Id": "summer_starfruit", "Source": "486", "Client": "皮埃尔", "Crop": "杨桃",
+    "Gold": 1750, "Seasons": ["summer"], "Repeat": "Season",
+    "Requirements": { "Value": 0.3, "Quality": 1 }
+  },
+  {
+    "Id": "fall_pumpkin", "Source": "490", "Client": "阿比盖尔", "Crop": "南瓜",
+    "Gold": 1600, "Seasons": ["fall"], "Repeat": "Season",
+    "Requirements": { "Quality": 1, "Value": 0.2 }
+  },
+  {
+    "Id": "fall_grape", "Source": "301", "Client": "文森特", "Crop": "葡萄",
+    "Gold": 1050, "Seasons": ["fall"], "Repeat": "Season",
+    "Requirements": { "RegrowthRate": 0.2 }
+  },
+  {
+    "Id": "fall_yam", "Source": "492", "Client": "哈维", "Crop": "山药",
+    "Gold": 1200, "Seasons": ["fall"], "Repeat": "Season",
+    "Requirements": { "Nutrition": 0.4 }
+  },
+  {
+    "Id": "fall_broccoli", "Source": "BroccoliSeeds", "Client": "玛鲁", "Crop": "西兰花",
+    "Gold": 1300, "Seasons": ["fall"], "Repeat": "Season",
+    "Requirements": { "Nutrition": 0.6, "GrowthRate": 0.2 }
+  },
+  {
+    "Id": "winter_powder", "Source": "PowdermelonSeeds", "Client": "莱纳斯", "Crop": "霜瓜",
+    "Gold": 1000, "Seasons": ["winter"], "Repeat": "Season",
+    "Requirements": { "Nutrition": 0.4 }
+  },
+  {
+    "Id": "winter_snow", "Source": "PowdermelonSeeds", "Client": "艾芙琳", "Crop": "霜瓜",
+    "Gold": 1400, "Seasons": ["winter"], "Repeat": "Season",
+    "Requirements": { "Quality": 2, "Stability": 0.99 }
+  },
+  {
+    "Id": "winter_fiber", "Source": "885", "Client": "艾米丽", "Crop": "纤维",
+    "Gold": 900, "Seasons": ["winter"], "Repeat": "Season",
+    "Requirements": { "Yield": 1 }
+  },
+  {
+    "Id": "winter_ancient", "Source": "499", "Client": "德米特里厄斯", "Crop": "远古水果",
+    "Gold": 2200, "Seasons": ["winter"], "Repeat": "Season",
+    "Requirements": { "RegrowthRate": 0.2, "Stability": 0.99 }
+  }
+]

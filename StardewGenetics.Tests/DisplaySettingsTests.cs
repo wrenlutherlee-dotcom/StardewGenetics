@@ -9,21 +9,19 @@ namespace StardewGenetics.Tests;
 /// <summary>验证玩家配置、悬浮信息和图鉴的只读计算。</summary>
 public sealed class DisplaySettingsTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     /// <summary>升级原配置时继承原有数值，玩家显式设置的零值也应保留。</summary>
     [Fact]
     public void SettingsRoundTripAndPreserveFingerprint()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         var before = new GeneticsService(config);
         string original = new GenomeBinding(before).Initial("745");
         var options = JsonSerializer.Deserialize<ModConfig>("{\"AllowStabilityMutation\":true}")!;
         Assert.True(options.ApplyTo(config));
         Assert.Equal(config.AbnormalSeedChance, options.AbnormalSeedChance);
         Assert.True(options.AllowStabilityMutation);
+        Assert.Equal("F8", options.ResearchCenterKey);
+        options.ResearchCenterKey = "F10";
         Assert.True(options.ShowPhenotype && options.ShowGenotype);
         Assert.False(options.EnableGeneEngineering);
         options.EnableGeneEngineering = true;
@@ -33,8 +31,9 @@ public sealed class DisplaySettingsTests
         options.MutationWeights["GrowthRate"]["A→a"] = 8;
         options.TraitEffects["GrowthRate"] = new TraitEffect(0.1, 0.8);
         var restored = JsonSerializer.Deserialize<ModConfig>(JsonSerializer.Serialize(options))!;
-        var fresh = Load();
+        var fresh = TestConfig.Load();
         Assert.False(restored.ApplyTo(fresh));
+        Assert.Equal("F10", restored.ResearchCenterKey);
         Assert.Equal(0, fresh.AbnormalSeedChance);
         Assert.Equal(0, fresh.AbnormalSegregationChance);
         Assert.Equal(0, fresh.Loci["Yield"].MutationChance);
@@ -52,7 +51,7 @@ public sealed class DisplaySettingsTests
     [Fact]
     public void RejectsBadProbability()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         new ModConfig { AbnormalSeedChance = 1.01 }.ApplyTo(config);
         Assert.Throws<ArgumentException>(() => new GeneticsService(config));
     }
@@ -65,7 +64,7 @@ public sealed class DisplaySettingsTests
     [InlineData(false, false)]
     public void IndependentVisibility(bool phenotype, bool genotype)
     {
-        var svc = new GeneticsService(Load(), new NoRoll());
+        var svc = new GeneticsService(TestConfig.Load(), new NoRoll());
         var ui = new GeneticDisplay(svc, new ModConfig { ShowPhenotype = phenotype, ShowGenotype = genotype });
         var seed = svc.CreateInitialGenome("745");
         var stored = new GenomeBinding(svc);
@@ -91,13 +90,17 @@ public sealed class DisplaySettingsTests
     [Fact]
     public void GuideMatchesCurrentEffects()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.BaseMutationChance = 0.3;
         config.Loci["GrowthRate"].Effect = new TraitEffect(0.1, 0.8);
         var svc = new GeneticsService(config, new NoRoll());
         var ui = new GeneticDisplay(svc, new ModConfig());
         var pages = ui.Guide(config).ToList();
-        Assert.Equal(8, pages.Count);
+        Assert.Equal(12, pages.Count);
+        Assert.Contains("耐寒（Cold）", pages[8]);
+        Assert.Contains("耐暑（Heat）", pages[9]);
+        Assert.Contains("抗旱（Drought）", pages[10]);
+        Assert.Contains("花色（FlowerColor）", pages[11]);
         Assert.Contains("品质保底（Quality）", pages[4]);
         Assert.Contains("售价（Value）", pages[5]);
         Assert.Contains("体力恢复（Nutrition）", pages[6]);
@@ -110,7 +113,8 @@ public sealed class DisplaySettingsTests
         Assert.Contains("遗传稳定性（Stability）", pages[3]);
         Assert.Contains("Aa    缩短 11%", pages[0]);
         Assert.Contains("Bb    1 件，另有 10% 多 1 件", pages[2]);
-        Assert.Contains("Ss    70%", pages[3]);
+        Assert.Contains("Ss    85%", pages[3]);
+        Assert.Contains("ss    70%", pages[3]);
         Assert.Contains("首次生长缩短 11%", ui.Describe(svc.CreateInitialGenome("745"), true));
     }
 

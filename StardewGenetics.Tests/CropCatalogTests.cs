@@ -1,4 +1,3 @@
-﻿using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Game;
@@ -9,18 +8,17 @@ namespace StardewGenetics.Tests;
 /// <summary>检验原版作物模板分布、缺失位点、特殊性状及扩容前存档。</summary>
 public sealed class CropCatalogTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     /// <summary>常规作物允许部分位点，速生、高产和再生优势只在指定品系出现。</summary>
     [Fact]
     public void CatalogRestrictsAdvantages()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         var service = new GeneticsService(config);
         Assert.Equal(46, config.Crops.Count);
-        Assert.Equal(8, config.Loci.Count);
+        Assert.Equal(12, config.Loci.Count);
+        foreach (var locus in new[] { "Cold", "Heat", "Drought" })
+            Assert.Equal(2, config.Loci[locus].Alleles.Count);
+        Assert.Equal(2, config.Loci["FlowerColor"].Alleles.Count);
         var grades = config.Crops.Keys.ToDictionary(id => id, id =>
         {
             var g = service.CreateInitialGenome(id);
@@ -47,7 +45,7 @@ public sealed class CropCatalogTests
     [InlineData("BroccoliSeeds")]
     public void PartialLociRoundTrip(string id)
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSeedChance = 0;
         var service = new GeneticsService(config, new Random(19));
         var seed = service.CreateInitialGenome(id);
@@ -64,7 +62,7 @@ public sealed class CropCatalogTests
     [Fact]
     public void QualityFloors()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         var service = new GeneticsService(config);
         var silver = service.GetCropTraits(service.CreateInitialGenome("485"));
         var gold = service.GetCropTraits(service.CreateInitialGenome("347"));
@@ -80,7 +78,7 @@ public sealed class CropCatalogTests
     [Fact]
     public void ProductBonuses()
     {
-        var service = new GeneticsService(Load());
+        var service = new GeneticsService(TestConfig.Load());
         CropTraits Traits(string id) => service.GetCropTraits(service.CreateInitialGenome(id));
         Assert.Equal(132, CropTraits.Boost(100, Traits("486").Value));
         Assert.Equal(103, CropTraits.Boost(63, Traits("BroccoliSeeds").Nutrition));
@@ -98,7 +96,7 @@ public sealed class CropCatalogTests
     [Fact]
     public void UpgradeFourLocusSave()
     {
-        var old = Load();
+        var old = TestConfig.Load();
         foreach (string id in new[] { "Quality", "Value", "Nutrition", "Healing" }) old.Loci.Remove(id);
         old.Crops.Clear();
         old.Crops["481"] = new GenomeDefinition { Ploidy = 2, Genes = new()
@@ -110,7 +108,7 @@ public sealed class CropCatalogTests
         var original = previous.CreateInitialGenome("481");
         string saved = new GenomeBinding(previous).Encode(original);
         string gamete = new GameteBinding(previous).Encode(previous.ExtractGametesSegregation(original)[0]);
-        var current = new GeneticsService(Load());
+        var current = new GeneticsService(TestConfig.Load());
         var binding = new GenomeBinding(current);
         Assert.True(new GameteBinding(current).TryDecode(gamete, out var restored));
         Assert.Equal(4, restored.Genes.Count);

@@ -56,13 +56,70 @@ public sealed partial class GeneticsService
         {
             if (!config.Loci.TryGetValue(id, out var locus) || locus.Effect is not { } effect)
                 return 0;
-            return Math.Min(effect.MaxValue, effect.BaseValue * GetExpressionMultiplier(mother, id));
+            double value = effect.BaseValue * GetExpressionMultiplier(mother, id);
+            if (id == "GrowthRate" && value > 0 && GrowthPartner(mother))
+                value *= 1 + config.DroughtGrowthBonus;
+            foreach (var rule in config.Interactions.Values)
+                if (!rule.Lethal && rule.Target == id && rule.Matches(mother, LayoutFor(mother.SourceId)))
+                    value = Math.Clamp(value * rule.Factor + rule.Add, 0, effect.MaxValue);
+            return Math.Min(effect.MaxValue, value);
         }
 
         return new CropTraits(Math.Min(0.8, Effect("GrowthRate")),
             Math.Min(0.8, Effect("RegrowthRate")), Effect("Yield"),
             (int)Math.Floor(Effect("Quality")), Effect("Value"), Effect("Nutrition"), Effect("Healing"));
     }
+
+    /// <summary>返回满足条件的规则 ID，供科研记录去重。</summary>
+    public IEnumerable<string> InteractionsOf(GenomeData genome) =>
+        config.Interactions.Where(p => p.Value.Matches(genome, LayoutFor(genome.SourceId))).Select(p => p.Key);
+
+    internal bool HasLethalInteraction(GenomeData genome) => config.Interactions.Values.Any(r =>
+        r.Lethal && r.Matches(genome, LayoutFor(genome.SourceId)));
+
+    /// <summary>仅实际提高首次生长效果时触发互作发现。</summary>
+    public bool HasGrowthSynergy(GenomeData genome) =>
+        config.DroughtGrowthBonus > 0 && GrowthPartner(genome) && config.Loci.TryGetValue("GrowthRate", out var locus)
+        && locus.Effect is { } effect && GetExpressionMultiplier(genome, "GrowthRate") > 0
+        && GetCropTraits(genome).Growth > effect.BaseValue * GetExpressionMultiplier(genome, "GrowthRate");
+
+    /// <summary>各类抗性独立累计，每份提供六成，最多百分之百。</summary>
+    public static (double Cold, double Heat, double Drought) EnvironmentOf(GenomeData genome)
+    {
+        double Dose(string locus, string id) => genome.Genes.TryGetValue(locus, out var gene)
+            ? Math.Min(1, .6 * gene.Alleles.Count(a => a.Id == id)) : 0;
+        return (Dose("Cold","C"), Dose("Heat","T"), Dose("Drought","D"));
+    }
+
+    private bool GrowthPartner(GenomeData genome)
+    {
+        if (EnvironmentOf(genome).Drought == 0) return false;
+        if (!config.RequireSameCopy) return true;
+        return Address(genome.SourceId,"GrowthRate").Chromosome == Address(genome.SourceId,"Drought").Chromosome
+            && genome.Genes.TryGetValue("GrowthRate", out var growth)
+            && growth.Alleles.Zip(genome.Genes["Drought"].Alleles).Any(p =>
+                p.Second.Id == "D" && ResolveAllele("GrowthRate",p.First.Id)?.Dominance > 0);
+    }
+
+    /// <summary>返回花色中蓝色成分的占比，无花色时保留原色。</summary>
+    public static double? BlueFraction(GenomeData genome)
+    {
+        if (!genome.Genes.TryGetValue("FlowerColor", out var gene)) return null;
+        int blue = gene.Alleles.Count(a => a.Id == "F-");
+        int total = blue + gene.Alleles.Count(a => a.Id == "F+");
+        return total == 0 ? null : (double)blue / total;
+    }
+
+    /// <summary>反季时分别检查生存与播种门槛。</summary>
+    public bool ResistsSeason(GenomeData genome, bool cold, bool planting)
+    {
+        var resistance = EnvironmentOf(genome);
+        return (cold ? resistance.Cold : resistance.Heat) >
+            (planting ? config.PlantingThreshold : config.SurvivalThreshold);
+    }
+
+    /// <summary>返回还能抵御的连续缺水天数上限。</summary>
+    public static int DryDays(GenomeData genome) => (int)Math.Ceiling(EnvironmentOf(genome).Drought * 1.5);
 
     /// <summary>整数部分固定产出，小数部分在本次成功收获时只抽取一次。</summary>
     public int RollExtraYield(GenomeData mother)

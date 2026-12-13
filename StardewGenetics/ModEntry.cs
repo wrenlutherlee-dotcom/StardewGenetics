@@ -17,6 +17,14 @@ public sealed class ModEntry : Mod
     {
         try
         {
+            L.Lookup = key => helper.Translation.Get(key).ToString();
+            helper.Events.GameLoop.GameLaunched += (_, _) => ConfigMenu.Register(this);
+            helper.Events.Content.LocaleChanged += (_, _) =>
+            {
+                Game.CropBinding.RefreshOptions(this);
+                foreach (string asset in new[] { "Data/Objects", "Data/BigCraftables", "Data/CraftingRecipes" })
+                    helper.GameContent.InvalidateCache(asset);
+            };
             Game.CropBinding.Register(this, LoadRules());
 
             Monitor.Log(

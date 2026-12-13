@@ -1,4 +1,4 @@
-﻿
+
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
@@ -11,7 +11,27 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="i18n/zh.json" LogicalName="translations.zh" />
+    <None Update="i18n/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="breeding-orders.json" LogicalName="breeding-orders.json" />
     <None Update="genetics.json" CopyToOutputDirectory="PreserveNewest" />
+    <PlayerGuide Include="Docs/WIKI.md;Docs/SETTINGS.md;Docs/CROPS.md" />
+    <UpToDateCheckInput Include="@(PlayerGuide);manifest.json;genetics.json;breeding-orders.json;i18n/*.json" />
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
   </ItemGroup>
+
+  <!-- 运行包由 ModBuildConfig 生成。帮助文档单独暂存，避免进入 Mods 目录。 -->
+  <Target Name="PackagePlayerGuide" AfterTargets="AfterBuild"
+          Condition="'$(EnableModZip)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_GuideStage>$(IntermediateOutputPath)PlayerGuide</_GuideStage>
+      <_GuideFolder>$(_GuideStage)/$(TargetName)-Guide</_GuideFolder>
+      <_GuideZip>$([System.IO.Path]::Combine('$(ModZipPath)', '$(TargetName)-Guide $(Version).zip'))</_GuideZip>
+    </PropertyGroup>
+    <Copy SourceFiles="@(PlayerGuide)" DestinationFolder="$(_GuideFolder)" />
+    <ZipDirectory SourceDirectory="$(_GuideStage)" DestinationFile="$(_GuideZip)" Overwrite="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_GuideZip);@(PlayerGuide->'$(_GuideFolder)/%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
 </Project>

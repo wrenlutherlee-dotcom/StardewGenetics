@@ -13,9 +13,10 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
+    private const string LabId = "StardewGenetics.Core_GeneLab";
     private const string StationId = "StardewGenetics.Core_BreedingBench";
-    private const string Recipe = "388 25 771 10/Home/" + StationId + " 1/true/default/育种工作台";
-    private const string CarrierRecipe = "338 1 766 5 92 2/Home/" + CarrierId + " 1/false/default/基因承载物";
+    private static string Recipe => "388 25 771 10/Home/" + StationId + " 1/true/default/" + L.T("ui.breeding-bench");
+    private static string CarrierRecipe => "338 1 766 5 92 2/Home/" + CarrierId + " 1/false/null/" + L.T("ui.gene-carrier");
     private const string StationTexture = "Mods/StardewGenetics.Core/Bench";
     private const string CarrierTexture = "Mods/StardewGenetics.Core/Carrier";
     private const string GameteTexture = "Mods/StardewGenetics.Core/Gamete";
@@ -25,23 +26,35 @@ internal static partial class CropBinding
 
     private static void StationAssets(object? sender, AssetRequestedEventArgs e)
     {
-        if (e.NameWithoutLocale.IsEquivalentTo(StationTexture))
-            e.LoadFrom(CreateStationTexture, AssetLoadPriority.Exclusive);
+        if (e.NameWithoutLocale.IsEquivalentTo(StationTexture + "Lab"))
+            e.LoadFrom(() => CreateStationTexture(true), AssetLoadPriority.Exclusive);
+        else if (e.NameWithoutLocale.IsEquivalentTo(StationTexture))
+            e.LoadFrom(() => CreateStationTexture(false), AssetLoadPriority.Exclusive);
         else if (e.NameWithoutLocale.IsEquivalentTo(GameteTexture))
             e.LoadFrom(CreateGameteTexture, AssetLoadPriority.Exclusive);
         else if (e.NameWithoutLocale.IsEquivalentTo(CarrierTexture))
             e.LoadFrom(CreateCarrierTexture, AssetLoadPriority.Exclusive);
         else if (e.NameWithoutLocale.IsEquivalentTo("Data/BigCraftables"))
-            e.Edit(asset => asset.AsDictionary<string, BigCraftableData>().Data[StationId] = new()
+            e.Edit(asset =>
             {
-                Name = StationId, DisplayName = "育种工作台", Description = "放置后右键使用。提取配子、组合种子、命名或查阅遗传图鉴。",
-                Texture = StationTexture, SpriteIndex = 0, CanBePlacedIndoors = true, CanBePlacedOutdoors = true
+                var data = asset.AsDictionary<string, BigCraftableData>().Data;
+                data[LabId] = new()
+                {
+                    Name = LabId, DisplayName = L.T("ui.genetics-bench"), Description = L.T("ui.right-click-to-handle-gametes-edits"),
+                    Texture = StationTexture + "Lab", SpriteIndex = 0, CanBePlacedIndoors = true, CanBePlacedOutdoors = true
+                };
+                data[StationId] = new()
+                {
+                    Name = StationId, DisplayName = L.T("ui.breeding-bench"), Description = L.T("ui.right-click-to-raise-seedlings-breed"),
+                    Texture = StationTexture, SpriteIndex = 0, CanBePlacedIndoors = true, CanBePlacedOutdoors = true
+                };
             });
         else if (e.NameWithoutLocale.IsEquivalentTo("Data/CraftingRecipes"))
             e.Edit(asset =>
             {
                 var recipes = asset.AsDictionary<string, string>().Data;
                 recipes[StationId] = Recipe;
+                recipes[LabId] = "388 30 335 2 338 1/Home/" + LabId + " 1/true/null/" + L.T("ui.genetics-bench");
                 recipes[CarrierId] = CarrierRecipe;
             });
     }
@@ -65,7 +78,7 @@ internal static partial class CropBinding
         "...kshhhhhhsk...", "...kppvvvvppk...", "....kssssspk....", ".....kkkkkk....."
     }, 16);
 
-    private static Texture2D CreateStationTexture()
+    private static Texture2D CreateStationTexture(bool lab)
     {
         string[] rows =
         {
@@ -77,6 +90,14 @@ internal static partial class CropBinding
             "kkkkkkkkkkkkkkkk", ".khk........khk.", ".kck........kck.", ".kck........kck.",
             ".kkkkkkkkkkkkkk.", ".khhhhhhhhhhhck.", ".kkkkkkkkkkkkkk.", ".kck........kck.", ".kkk........kkk."
         };
+        if (lab)
+        {
+            string[] top = { "....kk....kk....", "....pp....pp....", "....ww....ww....",
+                "...kwak..kwak...", "..kwvvvk.kaak...", "..kvvvvk.kaak...", "...kkkk..kkkk..." };
+            top.CopyTo(rows, 0);
+            for (int i = top.Length; i < rows.Length; i++)
+                rows[i] = rows[i].Replace('c', 's').Replace('h', 'v');
+        }
         return PixelTexture(rows, 32);
     }
 
@@ -99,23 +120,46 @@ internal static partial class CropBinding
         return texture;
     }
 
+    // 旧版无条件发放配方。暂存制作次数，重新解锁时恢复，不动已有物品。
+    private static void SyncEngineeringRecipes(ResearchProgress? research)
+    {
+        if (research == null) return;
+        var player = Game1.player;
+        bool unlocked = research.EngineeringRecipesUnlocked;
+        foreach (string id in new[] { LabId, CarrierId })
+        {
+            string key = "StardewGenetics.Core/Crafted/" + id;
+            bool known = player.craftingRecipes.TryGetValue(id, out int count);
+            if (!unlocked && known)
+            {
+                if (count > 0) player.modData[key] = count.ToString();
+                player.craftingRecipes.Remove(id);
+            }
+            else if (unlocked && !known)
+            {
+                int previous = player.modData.TryGetValue(key, out string raw) && int.TryParse(raw, out int saved)
+                    ? Math.Max(0, saved) : 0;
+                player.craftingRecipes.Add(id, previous);
+                player.modData.Remove(key);
+            }
+        }
+    }
+
     private static void EnterSave()
     {
         var player = Game1.player;
         if (!player.craftingRecipes.ContainsKey(StationId))
             player.craftingRecipes.Add(StationId, 0);
-        if (!player.craftingRecipes.ContainsKey(CarrierId))
-            player.craftingRecipes.Add(CarrierId, 0);
         GiveStation();
         if (!Context.IsMainPlayer)
         {
-            BindSeeds(player.Items);
+            foreach (var item in player.Items) BindItem(item, fromSave: true);
             return;
         }
         // 仅补齐缺失数据，旧母株不重算周期或提前抽取成熟结果。
         Utility.ForEachItem(item =>
         {
-            BindSeed(item);
+            BindItem(item, fromSave: true);
             if (item is IndoorPot pot)
                 BindExisting(pot.hoeDirt.Value?.crop);
             return true;
@@ -130,8 +174,11 @@ internal static partial class CropBinding
 
     private static void BindExisting(Crop? crop)
     {
-        if (crop != null && TryGetSeedId(crop, out var id) && !crop.modData.ContainsKey(GenomeKey))
+        if (crop == null || !TryGetSeedId(crop, out var id)) return;
+        if (!crop.modData.TryGetValue(GenomeKey, out var data))
             crop.modData[GenomeKey] = binding.Initial(id);
+        else if (crop.modData.ContainsKey(FamilyKey) || !binding.TryDecode(data, out _)) return;
+        CropFamily(crop);
     }
 
     private static void GiveStation()
@@ -148,10 +195,10 @@ internal static partial class CropBinding
                 return;
             player.Items[i] = station;
             player.modData[ReceivedKey] = "1";
-            log.Log($"育种工作台已放入背包第 {i + 1} 格。放置后右键打开。", LogLevel.Info);
+            log.Log(L.T("ui.breeding-bench-placed-in-slot-place", i + 1), LogLevel.Info);
             return;
         }
-        log.LogOnce("背包已满，腾出空格后会补发育种工作台。", LogLevel.Info);
+        log.LogOnce(L.T("ui.inventory-full-free-a-slot-for"), LogLevel.Info);
     }
 
     [HarmonyPatch(typeof(SObject), nameof(SObject.checkForAction), typeof(Farmer), typeof(bool))]
@@ -159,11 +206,11 @@ internal static partial class CropBinding
     {
         private static bool Prefix(SObject __instance, Farmer __0, bool __1, ref bool __result)
         {
-            if (!__instance.bigCraftable.Value || __instance.ItemId != StationId)
+            if (!__instance.bigCraftable.Value || __instance.ItemId is not (StationId or LabId))
                 return true;
             __result = true;
             if (!__1 && __0.IsLocalPlayer && Game1.activeClickableMenu == null)
-                OpenBreeding(false, __instance);
+                OpenBreeding(__instance);
             return false;
         }
     }
@@ -173,6 +220,8 @@ internal static partial class CropBinding
     {
         private static void Postfix(SObject __instance, ref string __result)
         {
+            if (__instance.ItemId == SeedlingId && ReadSeedling(__instance, out var plant))
+                __result += $"（{ItemRegistry.GetData("(O)" + plant.SourceId)?.DisplayName ?? plant.SourceId}）";
             if (__instance.ItemId != AbnormalId && __instance.modData.TryGetValue(LabelKey, out string label))
                 __result = $"{label}（{__result}）";
         }

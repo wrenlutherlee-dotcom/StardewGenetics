@@ -11,36 +11,41 @@ internal static partial class CropBinding
     private sealed partial class BenchMenu
     {
         private static readonly string[] Actions = { "剪切", "复制", "删除", "新增", "完全分离", "人工诱导", "纯化" };
-        private static readonly string[] Instructions =
+        private readonly string[] Instructions =
         {
-            "选择源配子和承载物。仅保留点选的副本，其余丢弃。",
-            "保留源配子，消耗一个承载物，复制全部副本。",
-            "消耗源配子和承载物，删除点选的副本。可全部删除。",
-            "先选目标，再选万能供体。消耗双方，保留目标来源。",
-            "消耗非空配子和两个承载物，随机分成两枚万能配子。",
-            "选择源配子、承载物及一个可突变副本，按方向权重诱导一次。",
-            "将一枚普通配子转成万能配子，保留原来源和全部副本。"
+            L.T("ui.select-a-gamete-and-carrier-keep"),
+            L.T("ui.use-one-carrier-to-copy-all"),
+            L.T("ui.use-a-gamete-and-carrier-to"),
+            L.T("ui.choose-a-target-and-universal-donor"),
+            L.T("ui.use-a-nonempty-gamete-and-two"),
+            L.T("ui.select-a-gamete-carrier-and-mutable"),
+            L.T("ui.convert-a-standard-gamete-to-universal")
         };
         private EngineeringAction action;
+        private bool basicMode;
+        private bool GeneMode => progress.CanEditGenes(settings) && (!basicMode || action == EngineeringAction.Induce);
+        private Rectangle TierButton => new(X + 30 + 7 * (W - 60) / 8, Y + 111, (W - 60) / 8 - 3, 32);
         private readonly HashSet<GeneCopy> selectedCopies = new();
         private readonly List<(GeneCopy Copy, string Label, bool Enabled)> copies = new();
         private int copyStart;
-        private int InputCount => EngineeringPlan.Inputs(action);
+        private bool FreeCarrier => action == EngineeringAction.Copy && progress.Specialty == "高效复制"
+            || action == EngineeringAction.Induce && progress.Specialty == "高效诱导";
+        private int InputCount => FreeCarrier ? 1 : EngineeringPlan.Inputs(action);
         private bool NeedsCopies => action is EngineeringAction.Cut or EngineeringAction.Delete or EngineeringAction.Induce;
         private bool EngineeringReady => chosen.Count == InputCount && (!NeedsCopies || selectedCopies.Count > 0);
         private int RowWidth => W - 254;
-        private int VisibleCopies => Math.Max(1, (RowWidth - 80) / 66);
-        private Rectangle ActionTab(int i) => new(X + 30 + i * (W - 60) / Actions.Length, Y + 111, (W - 60) / Actions.Length - 3, 32);
+        private int VisibleCopies => Math.Max(1, (RowWidth - 80) / 114);
+        private Rectangle ActionTab(int i) => new(X + 30 + i * (W - 60) / 8, Y + 111, (W - 60) / 8 - 3, 32);
         private Rectangle MaterialSlot(int i) => new(X + 32 + i * RowWidth / InputCount, Y + 147, RowWidth / InputCount - 3, 46);
-        private Rectangle CopySlot(int i) => new(X + 72 + i * (RowWidth - 80) / VisibleCopies, Y + 197, (RowWidth - 80) / VisibleCopies - 3, 41);
+        private Rectangle CopySlot(int i) => new(X + 72 + i * (RowWidth - 80) / VisibleCopies,  Y + 197, (RowWidth - 80) / VisibleCopies - 3, 41);
         private Rectangle Back => new(X + 32, Y + 197, 36, 41);
         private Rectangle Forward => new(X + RowWidth - 6, Y + 197, 36, 41);
 
         private bool IsMaterial(int index, Item item)
         {
             if (index > 0 && action != EngineeringAction.Insert)
-                return item.ItemId == CarrierId || ReadGamete(item, out var empty) && empty.IsSourceUnrestricted && empty.IsEmpty;
-            if (!ReadGamete(item, out var g)) return false;
+                return item.ItemId == CarrierId || ReadGamete(item, out var empty) && !genetics.IsAsexual(empty.SourceId) && empty.IsSourceUnrestricted && empty.IsEmpty;
+            if (!ReadGamete(item, out var g) || genetics.IsAsexual(g.SourceId)) return false;
             if (index > 0)
                 return g.IsSourceUnrestricted && ReadGamete(chosen[0].Item, out var target)
                     && (!target.IsEmpty || g.IsEmpty || g.IsBalanced);
@@ -60,20 +65,34 @@ internal static partial class CropBinding
         {
             if (!ReadGamete(item, out var g)) return;
             if (action == EngineeringAction.Insert && g.IsEmpty)
-                message = "空目标无法为不均衡产物提供正倍性，请选均衡万能供体。";
+                message = L.T("ui.an-empty-target-needs-a-balanced");
             if (!NeedsCopies) return;
+            if (!GeneMode)
+            {
+                foreach (int n in Enumerable.Range(1,genetics.ChromosomeCount(g.SourceId)).Union(g.Chromosomes.Keys))
+                for (int j = 0; j < genetics.Copies(g.SourceId, g.Ploidy, g.Chromosomes, n); j++)
+                    copies.Add((new(n.ToString(), j), $"Chr{n} · {j + 1}", true));
+                return;
+            }
             foreach (var (id, alleles) in g.Genes)
             for (int i = 0; i < alleles.Count; i++)
             {
                 string allele = alleles[i].Id;
-                string label = settings.ShowGenotype ? allele : id;
-                copies.Add((new(id, i), $"{label} · {i + 1}",
+                string label = settings.ShowGenotype && progress.Level >= settings.Required("Genotype") ? allele : id;
+                var pos = genetics.Address(g.SourceId,id);
+                copies.Add((new(id, i), $"{pos.Chromosome}:{pos.Position} {label}·{i + 1}",
                     action != EngineeringAction.Induce || genetics.CanInduce(id, allele)));
             }
         }
 
         private bool HandleEngineeringClick(int x, int y)
         {
+            if (TierButton.Contains(x,y) && progress.CanEditGenes(settings) && action != EngineeringAction.Induce)
+            {
+                basicMode = !basicMode;
+                Change(page);
+                return true;
+            }
             for (int i = 0; i < Actions.Length; i++)
                 if (ActionTab(i).Contains(x, y))
                 {
@@ -111,17 +130,19 @@ internal static partial class CropBinding
 
         private void DrawEngineering(SpriteBatch b)
         {
+            Box(b, TierButton, GeneMode ? L.T("ui.tier-gene") : L.T("ui.tier-chr"), GeneMode,
+                progress.CanEditGenes(settings) && action != EngineeringAction.Induce);
             for (int i = 0; i < Actions.Length; i++)
-                Box(b, ActionTab(i), Actions[i], i == (int)action);
+                Box(b, ActionTab(i), L.Label(Actions[i]), i == (int)action, CanEdit((EngineeringAction)i));
             for (int i = 0; i < InputCount; i++)
             {
-                string prompt = i == 0 ? "源配子" : action == EngineeringAction.Insert ? "万能供体" : "承载物 " + i;
+                string prompt = i == 0 ? L.T("ui.source-gamete") : action == EngineeringAction.Insert ? L.T("ui.universal-donor") : L.T("ui.carrier") + i;
                 var item = chosen.ElementAtOrDefault(i)?.Item;
                 Box(b, MaterialSlot(i), item == null ? prompt : item.ItemId == GameteId ? DescribeGamete(item) : item.DisplayName, item != null);
             }
             if (copies.Count == 0)
             {
-                Text(b, NeedsCopies ? "选择源配子后，点击要操作的副本" : "产物为万能配子 · 保留原始来源",
+                Text(b, NeedsCopies ? L.T("ui.select-a-source-then-click-copies") : L.T("ui.universal-output-original-source-retained"),
                     new Rectangle(X + 32, Y + 197, RowWidth, 41), Green);
                 return;
             }
@@ -137,22 +158,32 @@ internal static partial class CropBinding
         private string Engineer()
         {
             var items = Game1.player.Items;
-            if (!settings.EnableGeneEngineering || !ReadGamete(chosen[0].Item, out var source)
+            if (!CanEdit(action) || station?.ItemId != LabId || !ReadGamete(chosen[0].Item, out var source)
                 || chosen.Where((c, i) => !IsMaterial(i, c.Item)).Any())
-                return "工程材料无效，未扣料。";
+                return L.T("ui.invalid-engineering-materials-nothing-consumed");
             if (!EngineeringPlan.TryPlan(action, chosen.Select(c => c.Slot).ToArray(),
-                items.Select(i => i?.Stack ?? 0).ToArray(), out var plan))
-                return "材料或背包空间不足，未扣料。";
+                items.Select(i => i?.Stack ?? 0).ToArray(), out var plan, FreeCarrier))
+                return L.T("ui.insufficient-materials-or-space-nothing-consumed");
             GameteData? donor = null;
             if (action == EngineeringAction.Insert && !ReadGamete(chosen[1].Item, out donor))
-                return "请选择万能供体。";
-            if (!new GeneEditingService(genetics).TryEngineer(action, source, selectedCopies, donor, out var products))
-                return "副本选择无效，未扣料。";
+                return L.T("ui.select-a-universal-donor");
+            var editor = new GeneEditingService(genetics);
+            GameteData[] products;
+            bool ok = GeneMode
+                ? editor.TryEngineer(action, source, selectedCopies, donor, out products)
+                : editor.TryEngineerChromosomes(action, source, selectedCopies.Select(c =>
+                    new ChromosomeCopy(int.TryParse(c.Locus, out int n) ? n : 0,c.Index)).ToArray(), donor, out products);
+            if (!ok)
+                return L.T("ui.invalid-copy-selection-nothing-consumed");
             var outputs = products.Select(GameteItem).ToArray();
             if (outputs.Length != plan.Outputs.Length || outputs.Any(i => i == null))
-                return "无法生成产物，未扣料。";
+                return L.T("ui.output-failed-nothing-consumed");
             if (action == EngineeringAction.Purify && chosen[0].Label is string label)
                 outputs[0]!.modData[LabelKey] = label;
+            string[] parents = action == EngineeringAction.Insert
+                ? new[] { FamilyOf(chosen[0].Item), FamilyOf(chosen[1].Item) }
+                : new[] { FamilyOf(chosen[0].Item) };
+            foreach (var output in outputs) Link(output!, Actions[(int)action], parents);
             foreach (var (slot, cost) in plan.Costs)
             {
                 if (items[slot].Stack == cost) items[slot] = null;
@@ -160,7 +191,8 @@ internal static partial class CropBinding
             }
             for (int i = 0; i < outputs.Length; i++)
                 items[plan.Outputs[i]] = outputs[i];
-            return Actions[(int)action] + "成功，万能配子位于第 " + string.Join("、", plan.Outputs.Select(i => i + 1)) + " 格。";
+            Record(action.ToString());
+            return L.Label(Actions[(int)action]) + L.T("ui.succeeded-universal-gametes-in-slots") + string.Join("、", plan.Outputs.Select(i => i + 1)) + L.T("ui.result");
         }
     }
 }

@@ -2,7 +2,7 @@
 
 **0.1.0** · Stardew Valley 1.6 · SMAPI 4.0+ · [English guide](#english-guide)
 
-想培育新品种，用 **F8 育种工作台**。想把一件好收成变成更多同基因种子，用 **种子制造机**。想知道基因有什么用，按 **F9**。
+想培育新品种，用 **育种工作台**。想完整复制收获物的基因留种，用 **种子制造机**。想知道基因有什么用，按 **F8** 打开科研中心。
 
 ## 中文指南
 
@@ -10,23 +10,40 @@
 
 ### 安装和入口
 
-1. 安装与游戏匹配的 SMAPI。将模组解压到游戏目录，检查 `Mods/StardewGenetics/manifest.json`、`StardewGenetics.dll` 和 `genetics.json` 位于同一个文件夹。用 SMAPI 启动游戏。
-2. 进入存档，关闭其他菜单。自由行动时按 **F8** 打开工作台，按 **F9** 查看图鉴。也可以制作工作台，放置后右键使用。
-3. 更新前备份存档和自定义配置。以下范例使用随包默认值，改过配置时以自己的图鉴和物品提示为准。
+安装时只需解压 **StardewGenetics** 运行包。**StardewGenetics-Guide** 是独立帮助包，可解压到任意阅读目录。从本页开始，另见[设置指南](SETTINGS.md)和[作物对照表](CROPS.md)。
+
+1. 安装与游戏匹配的 SMAPI，将运行包解压到游戏的 `Mods` 目录。确认 `Mods/StardewGenetics/` 内有 `manifest.json`、`StardewGenetics.dll`、`genetics.json` 和包含 `default.json`、`zh.json` 的 `i18n` 文件夹。用 SMAPI 启动游戏。
+2. 进入存档，放置工作台后右键使用。自由行动时按 **F8** 打开科研中心查看等级、实验、职业和图鉴。在 `config.json` 修改 `ResearchCenterKey` 后重新读档即可改键。
+3. 更新前备份存档和自定义配置。首次启动生成 `config.json`，首次进入存档生成 `breeding-orders.json`。更新时保留这两份个人设置。以下范例使用随包默认值，改过配置时以自己的图鉴和物品提示为准。
 
 | 制作物 | 每件材料 | 用途 |
 |---|---|---|
-| 育种工作台 | 木材 ×25、纤维 ×10 | 放置在农场，和 F8 使用同一套菜单 |
+| 育种工作台 | 木材 ×25、纤维 ×10 | 放置后右键育种 |
+| 基因工程工作台 | 木材 ×30、铁锭 ×2、精炼石英 ×1 | 5 级选职业后使用 |
 | 基因承载物 | 精炼石英 ×1、史莱姆泥 ×5、树液 ×2 | 基因工程耗材，不能直接组合成种子 |
+
+### 科研入门
+
+| 默认等级 | 新能力 |
+|---|---|
+| 0～2 | 0 级观察性状与自然授粉，1 级育苗、取苗与工作台授粉，2 级查看家系和后代统计 |
+| 3～4 | 3 级部分检测，4 级完整基因型和分离概率预测 |
+| 5～7 | 5 级提取，6 级配子组合，7 级倍性与异常检测，传统路线可用亲本完整分离 |
+| 8～10 | 8 级剪切、复制与完全分离，9 级删除和新增，10 级诱导、纯化和跨来源组合 |
+
+1. 在育种台登记不同作物的种子或收获物，不消耗材料。科研 1 级后先育苗，再用实验植株自交获得可种植种子，给种子改名并登记。实验页可逐项检查。
+2. 累计 2150 经验且完成育种实验，达到 5 级时自动学习工程台和承载物配方，再到科研中心选择职业。传统育种可预览组合基因型，纯化、复制不限次，其他工程操作各能实习成功一次。工程路线可重复全部操作。选择后暂不能重选。
+3. 基因工程工作台 5 级可提取，6 级用同源配子组合出可种植种子。工程台 8 级练习复制、剪切和完全分离，9 级练习删除和新增。复制产物可作万能供体。直接纯化、诱导和跨来源结合默认 10 级开放。
+4. 完成工程实验且累计 15000 经验后，传统路线选双份取样或不限次诱导，工程路线选复制或诱导免承载物。科研委托自动结算，可以跳过部分目标。稳定性至少 99% 即可完成稳定品种发现。
 
 ### 第一次育种
 
-**目标：培育带两份速生基因的土豆。** 准备几颗收获的土豆，留出背包空位。先留一颗备用，提取会消耗收获物。
+**目标：培育带两份速生基因的土豆。** 准备几颗收获的土豆，留出背包空位。先留一颗备用，自交和杂交会消耗实验植株。
 
-1. 悬停查看土豆。默认初始基因是 `A+/a bb Ss`。其中 `A+` 是一个完整的基因符号，斜线分隔同一位点的两个副本。
-2. 按 F8，在「独立提取」中点一颗土豆，按「提取配子」。每次消耗一件，得到一枚配子。再提取一次或多次。
-3. 找两枚都带 `A+` 的正常单倍配子，例如 `A+ b S` 和 `A+ b s`。每次独立抽取，两次不保证刚好凑齐。没抽到目标时可先保存其他配子。
-4. 进入「配子组合」，选好两枚后按「组合种子」。同一堆有足够数量时可选两次。上例合并得到 `A+/A+ bb Ss`。即使基因齐全，也有小概率得到不能种的异常种子。
+1. 让作物自然授粉，收获时可能额外掉落种子。默认授粉范围为自身和周围八格。科研 1 级后在育种台用成熟收获物「育苗」，每株默认消耗一件收获物和 20 金。普通种子需先种下。农场主也可以指向相邻的未成熟作物按 F7 取苗。默认至少已生长一天，成功取苗后原株消失。按键和最低天数可在 GMCM 中修改。
+2. 在育种台选「自交」，选择一堆土豆实验植株。也可以选「杂交」，从两个格子各选一株。手持实验植株右键空耕地可移栽，默认少长一天，传统职业再省一天。移栽后不参与自然授粉。
+3. 选择单次或整批，工作台随机受精。没有配子或受精失败时不结籽，异常种子不能种植。
+4. 先比较实际表现，再用科研 4 级完整检测筛选 `A+/A+`。若亲本都是 `A+/a`，正常分离时该位点有四分之一机会获得两份 `A+`。
 5. 在「改名」中选择正常种子，输入品系名，例如“春早一号”，按「保存名称」。改名作用于整堆，留空保存可恢复原名。配子也能改名。
 6. 在适宜季节试种。收获后再次核对基因，把满意的土豆送去制种。想比较两个品系，可在同一天用相同肥料并排种下，记录首次收获日期。
 
@@ -45,23 +62,69 @@
 | E | 体力恢复 | 增强原本为正的食用体力恢复 |
 | H | 生命恢复 | 增强原本为正的食用生命恢复 |
 
-**F9 图鉴**可点击位点标签，或用滚轮、左右键切换。图鉴展示当前配置下的二倍体示例。查看自己手里的多倍体时，以物品提示为准。显性副本数量和基因版本都会影响加成，效果有上限。
+**科研中心图鉴**可点击位点标签，或用滚轮、左右键切换。图鉴展示农场成员登记过的二倍体位点组合。查看自己手里的多倍体时，以物品提示为准。显性副本数量和基因版本都会影响加成，效果有上限。
 
 生长、再生、产量和品质看母株。售价和食用效果看收获物本身。配子只是遗传材料，没有成株表现。随包有 46 种原版作物模板，完整清单见随包的 `CROPS.md`。
+
+打怪、锄地、开宝箱和完成任务获得的新种子，默认每堆有 5% 的机会变异。已有基因随物品传递。无记录时以作物专属初始模板为基础，缺少专属配置时使用全局模板。混合种子和混合花种在成功种下后逐株判定。咖啡豆等兼作种子的物品仍需实际收获后才能作为收获物用于育种。
+
+商店货架不显示商品的遗传信息，买到后再查看。每件新商品独立抽取，旅行商人默认有 25% 的变异机会。批量购买时，普通品留在手上，变异品按基因型分组入包。全部变异时第一组留在手上。背包放不下的部分掉落在脚边，请及时拾取。回购不会重抽。概率见 [商店变异设置](SETTINGS.md#商店变异)。
+
+### 品系收藏与委托
+
+右键育种工作台，在「登记」选正常种子或收获物，点击「登记品系」。登记不消耗物品。想保留品系名，请先给种子改名。同一家系、同基因型保留首次登记的名称和日期。在「收藏」用滚轮、左右键或按钮翻页，性状按当前设置计算。
+
+在「委托」点击目标切换任务。选择一件达标收获物，确认后按「交付一件」。检查的是收获物自身的遗传效果，肥料、职业和星级不能代替。默认有 4 份全年一次性委托，每季另有 4 份当季委托，次年同季可再次完成。使用世界季节判断交付时间，冬季可交库存或温室作物。自定义见[委托设置](SETTINGS.md#自定义育种委托)。珍贵品系建议先制种，收藏不能取回实物。
+
+### 批量育种与一键登记
+
+育苗、自交、杂交、提取、分离和组合后，原格剩余的可用材料继续选中，可直接再点一次。某一亲本用完时，另一堆仍可继续使用。工程操作保留可用的源配子和对应副本选择，源配子耗尽时重新选材。新产物不会自动填入操作栏。
+
+批量育苗会显示本批费用。金币不足或背包放不下时整批取消，不收钱也不扣收获物。按默认设置培育 10 株需要 10 件成熟收获物和 200 金。
+
+在基因工程工作台选择收获物后，点击「全部提取」或已解锁的「全部分离」处理选中的整堆。选择两堆配子后，「全部组合」按较少一堆的数量执行。同堆选两次则每次扣两枚，奇数堆会剩一枚。把鼠标移到批量按钮上滚动可调次数，按住 Shift 每格调 10 次。原单次按钮仍然可用。
+
+每次独立计算结果，产物按堆叠规则入包。跨家系合并会混合来源，重要材料请提前保护。整批放不下时不扣料，可减少次数后重试。「登记」页的「一键登记背包」扫描所有正常种子和成熟收获物，不消耗材料，同品系重复登记不重复计分。
+
+普通配子组合默认有 5% 的独立随机异常概率，基因型正常也可能无法萌发。可在 `config.json` 调整 `AbnormalSeedChance`。设为 0 后仍须满足倍性和必需位点要求。组合前可查看当前随机概率，完成后看结果提示或开启性状显示并悬浮异常种子查看原因。
+
+### 家系追踪
+
+在两台工作台或科研中心打开「家系」，也可以从「收藏」点击「查看家系」。物品悬浮提示中的六位编号对应档案里的短编号。选择记录后，点击上方来源追踪亲本，下方列表查看直接衍生材料，点击「查看祖先」可展开所有上游记录。右键或 Esc 返回上一步。
+
+买到普通种子或成熟作物后，悬浮提示会显示「家系 · 六位编号 · F0 · 初始品系」。不同商店和奖励的同模板普通品共享编号。变异品会显示「商店变异」或「野生变异」。购买前货架仍隐藏这些信息。
+
+F0 表示这份档案能追溯到的起点。授粉、自交、杂交及配子组合产生子代时增加一代，克隆不增加代数。工程「新增」能查到目标与供体。旧物品有初始标记时会自动补档，缺少来源证据时显示「历史来源未知」。旧收藏没有记录过的亲本无法还原。
+
+普通同型材料可以跨家系合堆。合堆后显示「混合来源」，拆分也无法还原原亲本或代次。想保留来源，请在合堆前到工作台操作页右键背包格保护整堆，再次右键解除。带「保」的材料只与同家系且同样受保护的材料合堆。种植、收获、制种会传递保护，新提取的配子和组合产物需要另行保护。
+
+### 怎样看染色体
+
+解锁完整基因型和倍性检测后，可查看每套条数、实际条数及各条的排列。Chr1 表示一号染色体，斜线分隔同源副本。AD/ad 和 Ad/aD 都是 AaDd，常见后代却不同。默认相距 200 的两个标记有 20% 重组机会。保留你想要的排列，同一条上的优势组合更容易共同传递。
+
+基础工程选择整条染色体，剪切会保留选中的整条，删除则去掉选中的整条。科研 10 级后可点工程台的「基础／高级」切换，按具体位点和副本选基因。原有职业限制仍生效。跨来源先看组合预览，缺失条数超限或额外增加染色体都会产生不能种植的异常种子。旧存档没有记录原始排列，升级后按固定顺序分配。
+
+### 蘑菇、抗性和花色
+
+普通蘑菇、红蘑菇、紫蘑菇、羊肚菌、鸡油菌和熔岩菇可登记，放入种子制造机得到同种蘑菇。每批默认有 0.1% 机会发生单份变异。它们不能授粉、育苗或提供配子。
+
+三个独立位点中，每份 C 耐寒、T 耐暑、D 抗旱。默认一份 C 或 T 可以让已有植株在冬季或夏季存活，两份才额外允许播种。春秋仍看原季节。D 和 DD 可分别少浇一天或两天，补水重置。胡萝卜的 D 还会增强速生。花色 F+ 偏红、F- 偏蓝，F+F- 混色，不影响品质。
 
 ### 留种扩繁
 
 1. 先核对要投入的**收获物**。成熟时可能突变，母株和收获物的基因可能不同。
-2. 放进种子制造机。原版每次产出 1–3 粒，整批复制投入物的作物来源、倍性、各位点副本和已发生的突变。缺失的位点仍然缺失。制种不重抽基因，也不随机产出混合种子或上古种子。远古水果仍制成上古种子。
-3. 留一些种子作备份，再种其余的。制种固定了这一批种子，下一轮成熟仍可能突变。**想长期稳定复制，优先保留全 S 品系。**
+2. 放进种子制造机。默认按原产量完整复制收获物基因和家系。
+3. 留一些种子作备份，再种其余的。制种固定了这一批种子，下一轮成熟仍可能突变。**全 S 能防止成熟突变，杂合位点自交仍会分离。**
 
 咖啡豆和纤维需要能核验种植收获来源。刚制出的咖啡种子要先种下再收获，不能直接反复回投。
 
-**突变概率怎么看？** 默认全 S 不进入自然突变判定，Ss 和 ss 各有 50% 机会进入，缺少稳定性位点时为 75%。进入后各可变位点再独立判定，默认每个位点 20%。例如 Ss 母株的一个可变位点走到这一步的概率为 50% × 20% = 10%，还需要有可用的突变方向。稳定性位点自身默认不自然突变。
+**突变概率怎么看？** 默认全 S 不进入自然突变判定，Ss 有 25%、ss 有 50% 机会进入，缺少稳定性位点时为 75%。进入后各可变位点再独立判定，默认每个位点 20%。例如 Ss 母株的一个可变位点走到这一步的概率为 25% × 20% = 5%，还需要有可用的突变方向。稳定性位点自身默认不自然突变。
 
 ### 跨作物育种
 
-先退出到标题画面，打开模组目录的 `config.json`，把 `EnableGeneEngineering` 改成 `true`，保存后重新读档。此时 F8 多出「完整分离」和「基因工程」。
+默认需要科研 10 级。在基因工程工作台组合配子。传统杂交仅允许相同作物来源。
+
+完成 5 级突破并选择职业后，右键基因工程工作台。两条路线均可重复纯化。
 
 **实例：让小麦继承土豆的 A+。** 默认土豆和小麦都有 A、B、S 位点，适合第一次尝试。
 
@@ -79,9 +142,9 @@
 
 ### 基因工程
 
-「完整分离」直接消耗一件成熟收获物，得到两枚互补配子。**「基因工程」里的「完全分离」处理已有配子**，需要两件承载物。
+「完整分离」仅限传统育种路线科研 7 级及以上，直接消耗一件成熟收获物，得到两枚互补配子。**「基因工程」里的「完全分离」处理已有配子**，需要两件承载物。
 
-进入工程页，先选操作，再按槽位选择原配子和材料。剪切、删除、人工诱导还要点选具体副本，最后按执行按钮。珍贵配子建议先复制。下表的承载物都会消耗，所有工程产物都是万能配子。
+进入工程页，先选操作，再按槽位选择原配子和材料。剪切、删除、人工诱导还要点选具体副本，最后按执行按钮。珍贵配子建议先复制。下表按普通成本列出，10 级工程专精可免除对应操作的承载物，所有工程产物都是万能配子。
 
 | 操作 | 额外材料 | 原配子和结果 |
 |---|---|---|
@@ -97,6 +160,8 @@
 
 ### 配子互补与萌发
 
+按 F8 打开「科研中心 → 特殊发现」。独立提取和配子组合各有三类发现，首次达成会保留实例并奖励最多 150 经验。空万能配子或副本互补得到异常种子，也能记录互补现象。完整分离、操作预览和重复尝试同一现象不额外计分。
+
 - 正常独立提取时，偶数倍亲本通常给一半倍性，奇数倍向上或向下取整的机会相等。默认有 5% 概率发生异常分离。异常配子有时仍能互补，别急着丢。
 - 来源相同或至少一方万能时，把双方所有出现的位点分别相加，缺失算零。每个位点最终副本数必须相同且大于零。这个数就是子代倍性。双方都空无法组合。
 - 例如 `ABB + AAB`，A 有 1 + 2 = 3 份，B 有 2 + 1 = 3 份，能组成三倍体。换成 `ABB + AB`，A 有 2 份而 B 有 3 份，无法组合。还存在其他位点时也要逐一检查。
@@ -108,13 +173,13 @@
 
 | 遇到的问题 | 检查方法 |
 |---|---|
-| F8、F9 被占用 | 自由行动时在 SMAPI 控制台输入 `sg_breed` 或 `sg_guide` |
+| 找不到入口 | 右键两台设备，或按 F8 打开科研中心 |
 | 材料是灰色 | 检查当前分页、已经选中的第一枚配子和剩余数量。提取需要成熟收获物，组合需要配子，工程承载物不能用于组合 |
-| 只有四页 | `EnableGeneEngineering` 默认关闭。能制作承载物不表示工程页已开启 |
+| 工程操作被锁定 | 检查职业、实习次数和材料。EnableGeneEngineering 是调试放行开关 |
 | 想隐藏基因字母 | `ShowGenotype` 设为 `false`，`ShowPhenotype` 保持 `true`，只看性状 |
 | 想修改初始作物 | 在 `InitialCrops` 中按种子 ID 填完整模板。已固定的育种和制种品系不会跟随模板重置 |
-| 同种物品不能堆叠 | 先核对名称、品质、基因和倍性。手持物品，在 SMAPI 控制台输入 `sg_inspect` 查看详细记录 |
-| 升级制种机还会出混合种子 | 在 `AdditionalSeedMakerIds` 中加入实际机器 ID，例如 `["(BC)ExampleMod.IridiumMachine"]`，示例须替换。不要填显示名称。完全绕过原版加工流程的机器可能需要独立适配 |
+| 同种物品不能堆叠 | 核对品系保护、名称、品质、基因、倍性和固定状态。手持物品，开启 DeveloperMode 后在 SMAPI 控制台输入 `sg_inspect` 查看详细记录 |
+| 升级制种机还会出混合种子 | 请先检查是否单独配置了 Self 模式。如果机器无法识别，在 `AdditionalSeedMakerIds` 中加入实际机器 ID，例如 `["(BC)ExampleMod.IridiumMachine"]`，示例须替换。不要填显示名称。完全绕过原版加工流程的机器可能需要独立适配 |
 
 升级机器沿用其产量和耗时。联机、分屏和第三方机器尚未全面验证。反馈时请附游戏、SMAPI 和模组版本、复现步骤、日志及相关机器名称和 ID。
 
@@ -124,29 +189,48 @@
 
 [中文指南](#中文指南) · [First cross](#first-cross) · [Traits](#traits) · [Seed production](#seed-production) · [Crossing crops](#crossing-crops) · [Engineering](#engineering) · [Compatibility and viability](#compatibility-and-viability) · [Troubleshooting](#troubleshooting)
 
-Use **F8** to breed a new variety, **F9** to compare traits, and the **Seed Maker** to multiply a harvest you already like. The interface is primarily in Simplified Chinese. The labels below match the buttons in the game.
+After genotype and ploidy testing unlock, Chr1 shows homologous copies separated by a slash. AD/ad and Ad/aD have different inheritance patterns and stack separately. Markers 200 units apart have a default 20% recombination chance. Older saves receive a deterministic arrangement because they stored no phase.
+
+Basic engineering handles whole chromosomes. At research level 10, toggle Advanced to select genes by chromosome, coordinate and copy. Profession restrictions still apply. Check the pairing preview for missing or extra chromosomes. GMCM changes to coordinate matching and missing-copy tolerance apply after reloading the save.
+
+The Seed Maker propagates common, red and purple mushrooms, morels, chanterelles and magma caps as the same item. Each batch has a 0.1% mutation chance. These items cannot pollinate or supply gametes.
+
+One C or T copy allows winter or summer survival respectively. Two allow planting too. D and DD cover one and two dry days after watering. D also boosts existing fast growth. FlowerColor mixes red (F+) and blue (F-) independently of quality.
+
+Use the breeding bench to breed a new variety, the research center (default F8, configurable via `ResearchCenterKey`) to compare traits, and the **Seed Maker** for cloning harvested crops. The interface follows the game language, with English and Simplified Chinese available. Install Generic Mod Config Menu to change controls and gameplay settings in-game.
 
 ### Installation and crafting
 
-Install a compatible version of SMAPI 4.0 or later. Extract the mod so that `Mods/StardewGenetics/manifest.json`, `StardewGenetics.dll`, and `genetics.json` are together in the same folder. Launch through SMAPI. Back up your saves and custom settings before updating.
+Install SMAPI 4.0 or later. Extract the **StardewGenetics** runtime ZIP into `Mods`. Check that `Mods/StardewGenetics/` contains the DLL, `manifest.json`, `genetics.json`, and both language files in `i18n/`. Launch through SMAPI. Keep your saves, `config.json`, and `breeding-orders.json` when updating.
 
-Close other menus and press F8 while free to move. You can also place a workbench and right-click it. These examples use the default crop profiles.
+The **StardewGenetics-Guide** ZIP is optional. Extract it anywhere outside Mods and open `WIKI.md`. The Chinese settings reference and crop tables are in `SETTINGS.md` and `CROPS.md`.
+
+Place a workbench and right-click it. These examples use the default crop profiles.
 
 | Craftable item | Materials per item | Use |
 |---|---|---|
-| 育种工作台 · Breeding workbench | 25 Wood, 10 Fiber | Opens the same menu as F8 |
+| 育种工作台 · Breeding workbench | 25 Wood, 10 Fiber | Right-click to breed |
+| 基因工程工作台 · Engineering bench | 30 Wood, 2 Iron Bars, 1 Refined Quartz | Choose a profession at level 5 |
 | 基因承载物 · Gene carrier | 1 Refined Quartz, 5 Slime, 2 Sap | Consumed by engineering operations. Cannot be paired to make seeds |
+
+### Research progression
+
+Register crops on the breeding bench for XP. Both engineering recipes unlock at level 5. Finish the breeding checklist (self-pollinate for viable seed, name and register) and earn 2,150 XP to choose a career in 科研中心 (F8). Choices are permanent in this build.
+
+Breeders preview gene combinations and can repeatedly purify and copy. Each other operation gets one successful training use. Engineers can repeat all seven. Complete extraction, viable pairing, copying, cutting, separation, deletion and insertion and reach 15,000 XP for a specialization. Breeders choose double sampling or unlimited induction. Engineers waive the carrier cost for copying or induction. Research objectives award XP automatically and are separate from gold orders.
 
 ### First cross
 
 **Goal: breed a potato with two copies of the fast-growth allele.** Bring several harvested potatoes and leave some space in your inventory. Keep one potato in reserve. Extraction consumes the produce.
 
-1. Hover over a potato. The starting profile is `A+/a bb Ss`. The plus sign belongs to the allele name. The slash separates two copies at the same locus.
-2. Press F8. Under **独立提取** (independent extraction), select a potato and click **提取配子** (extract). Each attempt consumes one potato and gives one gamete. Repeat with another potato.
-3. Look for two normal haploid gametes carrying `A+`, such as `A+ b S` and `A+ b s`. Each draw is independent. You might need several tries.
-4. Under **配子组合** (pair gametes), select both and click **组合种子** (combine). You can select the same stack twice if it contains at least two. This example gives `A+/A+ bb Ss`. A compatible pair can still produce a nonviable seed.
+1. Collect seeds from natural pollination. At level 1, use Nursery to raise experimental seedlings. Each costs one harvested crop and 20g by default. Plant ordinary seeds first. The host can also point at an adjacent immature crop and press F7 to uproot it after at least one day of growth. Both the key and the minimum age are configurable.
+2. Select 自交 for selfing or 杂交 for two separate stacks of experimental seedlings from the same crop.
+3. Breed once or in bulk. Failed attempts consume produce.
+4. Select offspring by growth, then inspect full genotypes at level 4. Use the engineering bench for extraction at level 5 and pairing at level 6.
 5. Under **改名** (rename), select a viable seed or gamete and click **保存名称** (save name) after typing a name. The entire stack is renamed. Save a blank name to restore the default.
 6. Plant in season. To compare varieties, plant them on the same day with the same fertilizer and record the first harvest date. Check the harvested potatoes before choosing one for the Seed Maker.
+
+Remaining eligible inputs stay selected after breeding or processing. Nursery batches require enough gold and inventory space for the entire batch. Use 全部提取, 全部分离 or 全部组合 to process the selected stacks. Scroll over the batch button to change the count, or hold Shift to adjust by ten. Selecting one stack twice uses two gametes per pair. If the whole batch cannot fit, no materials are consumed. In 登记, 一键登记背包 registers all eligible seeds and produce without consuming them.
 
 ### Traits
 
@@ -163,23 +247,33 @@ A locus is a position in the genetic profile. An allele is a particular version 
 | E | Energy | Boosts positive energy recovery when eaten |
 | H | Health | Boosts positive health recovery when eaten |
 
-Press F9 for **育种图鉴**. Click a tab, scroll, or use the left and right arrows. The guide shows diploid examples under your settings. Check the tooltip for your actual plant or item. Allele variants and the number of dominant copies affect bonuses, up to their caps.
+Press F8 to open the research center for **育种图鉴**. Click a tab, scroll, or use the left and right arrows. The guide shows registered diploid combinations from your farm. Check the tooltip for your actual plant or item. Allele variants and the number of dominant copies affect bonuses, up to their caps.
 
 Growth, regrowth, yield, and quality depend on the parent plant. Price and food bonuses use the harvested item's own genes. Gametes carry genes but have no mature plant traits. The bundled Chinese reference `CROPS.md` lists all 46 starting profiles by seed ID.
+
+### Collection and orders
+
+Right-click the breeding bench and use 登记 to record a viable seed or harvest without consuming it. Rename seeds first. 收藏 keeps the first name and date for each lineage and genotype. Browse with the wheel or arrow keys. Effects reflect current settings.
+
+In 委托, click the target to cycle through orders. Select a qualifying harvest and click 交付一件 to trade one item for gold. Only inherited traits count. The four original orders are available once per player year-round. Four more are active per season and return next year. Stored or greenhouse produce counts. Edit `breeding-orders.json` and reload your save to customize orders. Multiply rare varieties first. The collection stores records only.
+
+### Lineage
+
+Open 家系 on either bench or in the research center. Use 查看家系 in the collection to jump to a registered line. Click the source cards to trace parents or donors, 查看祖先 to list all ancestors, or a derived sample to follow its branch. Right-click or press Esc to go back. F0 is the earliest recorded origin. Fertilization advances the generation, including selfing in the Seed Maker. Cloning preserves it. Merging equivalent items across lines permanently mixes their origins. Before merging, right-click a backpack slot on a workbench operation page to toggle protection. Protected stacks only merge with protected stacks of the same line. Old saves cannot reconstruct missing parents.
 
 ### Seed production
 
 1. Pick the **harvested item** whose genes you want. Mutations can make its profile different from the parent plant.
-2. Put it in the Seed Maker. The vanilla machine produces 1–3 seeds matching the input crop, ploidy, allele copies, missing loci, and existing mutations. There is no new mutation roll or random substitution with Mixed Seeds or Ancient Seeds. Ancient Fruit still makes Ancient Seeds.
+2. The Seed Maker defaults to cloning the harvested crop.
 3. Save a few seeds as a backup. The next harvest may mutate again. Select an all-S variety for long-term stability.
 
 Coffee Beans and Fiber need a verifiable crop harvest record. Plant and harvest newly made coffee seeds before putting them back into the machine.
 
-**How likely is mutation?** By default, an all-S plant skips the check. Both Ss and ss have a 50% chance to enter the next stage. A plant without the stability locus has a 75% chance. Each eligible locus then rolls independently at 20%. For Ss, a particular eligible locus passes both rolls 10% of the time. A valid mutation direction must also exist. The stability locus itself is protected from natural mutation by default.
+**How likely is mutation?** By default, an all-S plant skips the check. Ss has a 25% chance to enter the next stage and ss has a 50% chance. A plant without the stability locus has a 75% chance. Each eligible locus then rolls independently at 20%. For Ss, a particular eligible locus passes both rolls 5% of the time. A valid mutation direction must also exist. The stability locus itself is protected from natural mutation by default.
 
 ### Crossing crops
 
-Return to the title screen. In the mod's `config.json`, set `EnableGeneEngineering` to `true`, save, and reload your farm. F8 now has two more tabs.
+Choose a profession at level 5, then right-click the engineering bench. Both paths unlock copying at level 8 and purification at level 10. Cross-source pairing requires level 10.
 
 **Example: give wheat the potato's fast-growth allele.** Both crops start with the A, B, and S loci.
 
@@ -197,7 +291,7 @@ Universal gametes retain their origin. Only the crop restriction is removed. To 
 
 ### Engineering
 
-**完整分离** on the main workbench consumes one harvested item and returns two complementary gametes. **完全分离** inside the engineering tab splits an existing gamete and costs two carriers.
+**完整分离** requires the breeding path and research level 7. It consumes one harvested item and returns two complementary gametes. **完全分离** inside the engineering tab splits an existing gamete and costs two carriers.
 
 Choose an operation, the original gamete, and any materials in slot order. For cut, delete, or induce, also select the individual copies to affect. Click the execute button. Copy valuable material first. All engineering outputs are universal gametes. All extra materials listed below are consumed.
 
@@ -215,6 +309,8 @@ Splitting a haploid gamete is allowed and can produce an empty gamete. A zero-pl
 
 ### Compatibility and viability
 
+Open 科研中心 → 特殊发现 with F8 to review six discoveries from independent extraction and pairing. Each first example earns up to 150 XP. Successful complementary pairing can count even when the resulting seed cannot germinate.
+
 - Independent extraction normally halves even ploidy. For odd ploidy, rounding up and down are equally likely. The default abnormal segregation chance is 5%. An unusual gamete may still be useful.
 - If the crops match or at least one gamete is universal, count the combined copies at every locus present in either gamete. Missing copies count as zero. Every resulting locus must have the same positive count. That count determines offspring ploidy. Two empty gametes cannot combine.
 - For `ABB + AAB`, A has 1 + 2 copies and B has 2 + 1. The result is triploid. For `ABB + AB`, A has two copies and B has three, so the pair fails. Check any other loci too.
@@ -226,12 +322,12 @@ After the first launch, return to the title screen, edit `config.json`, save, an
 
 | Problem | What to check |
 |---|---|
-| F8 or F9 conflicts with another mod | While free to move, enter `sg_breed` or `sg_guide` in the SMAPI console |
+| Missing menu | Right-click the benches or press F8 to open the research center |
 | An item is grayed out | Check the active tab, first gamete, and remaining stack count. Extract from harvested produce and pair gametes only |
-| Only four tabs appear | `EnableGeneEngineering` defaults to `false`. Having the carrier recipe does not unlock engineering |
+| Locked action | Check your profession and training attempts. EnableGeneEngineering bypasses research restrictions for debugging |
 | I only want trait bonuses | Set `ShowGenotype` to `false` and leave `ShowPhenotype` on |
 | I want different starting genes | Add complete profiles under `InitialCrops` by seed ID. Established bred and Seed Maker lines keep their genes. See the JSON example in `SETTINGS.md` |
-| Items will not stack | Compare names, quality, genes, and ploidy. Hold an item and run `sg_inspect` in the SMAPI console |
-| My upgraded machine still gives Mixed Seeds | In `AdditionalSeedMakerIds`, enter the actual ID, for example `["(BC)ExampleMod.IridiumMachine"]`. Replace the example with the machine ID, not its display name |
+| Items will not stack | Compare protection, names, quality, genes, ploidy, and template status. Enable DeveloperMode, hold an item and run `sg_inspect` in the SMAPI console |
+| My upgraded machine still gives Mixed Seeds | Check for a Self override. For an unrecognized machine, in `AdditionalSeedMakerIds`, enter the actual ID, for example `["(BC)ExampleMod.IridiumMachine"]`. Replace the example with the machine ID, not its display name |
 
 Compatible upgraded machines retain their own yield and processing time. Machines that bypass the game's processing system may need a dedicated patch. Multiplayer, split-screen, and third-party machines have limited testing. For bug reports, include versions, reproduction steps, the SMAPI log, and the relevant machine name and ID.

@@ -8,23 +8,33 @@ namespace StardewGenetics.Persistence;
 public sealed class GameteBinding
 {
     private readonly GeneticsService genetics;
+    private string? lastValidStack;
     private sealed record Stored(int Version, string SchemaId, string SourceId, int? Ploidy,
-        GameteModification? Modifications, Dictionary<string, string[]> Genes);
+        GameteModification? Modifications, Dictionary<string, string[]> Genes, SortedDictionary<int,int>? Chromosomes = null);
 
     /// <summary>使用当前遗传配置校验配子物品。</summary>
     public GameteBinding(GeneticsService genetics) => this.genetics = genetics;
+
+    /// <summary>按有效的规范化配子比较，保留来源、倍性、异常结构和工程标记。</summary>
+    public bool CanStack(string? first, string? second)
+    {
+        if (first == null || second == null) return false;
+        if (first == second && first == lastValidStack) return true;
+        if (!TryDecode(first, out var a)) return false;
+        lastValidStack = first;
+        return first == second || TryDecode(second, out var b) && Encode(a) == Encode(b);
+    }
 
     /// <summary>按位点和副本排序，等价配子使用相同的物品数据。</summary>
     public string Encode(GameteData gamete)
     {
         if (!genetics.ValidateGameteStructure(gamete))
             throw new ArgumentException("配子结构无效。", nameof(gamete));
-        var genes = gamete.Genes.OrderBy(p => p.Key, StringComparer.Ordinal)
-            .ToDictionary(p => p.Key, p => p.Value.Select(a => a.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray());
+        var genes = ChromosomeOrder.Sort(gamete.Genes, genetics.LayoutFor(gamete.SourceId));
         // 保持原有配子的堆叠键，只有不均衡数据使用新版本。
         int version = gamete.IsEmpty || gamete.IsBalanced ? 1 : 2;
         return JsonSerializer.Serialize(new Stored(version, gamete.SchemaId, gamete.SourceId,
-            gamete.Ploidy, gamete.Modifications, genes));
+            gamete.Ploidy, gamete.Modifications, genes, new(gamete.Chromosomes)));
     }
 
     /// <summary>仅恢复有效结构，组合资格仍由遗传服务动态判定。</summary>
@@ -40,13 +50,14 @@ public sealed class GameteBinding
         const GameteModification known = GameteModification.IgnoreSourceRestriction |
             GameteModification.LocusModified | GameteModification.SchemaConverted | GameteModification.PloidyModified;
         if (data is not { Version: 1 or 2, Ploidy: >= 0, Genes: not null } ||
-            !genetics.MatchesSchema(data.SchemaId) || data.Modifications is not { } flags || (flags & ~known) != 0)
+            string.IsNullOrWhiteSpace(data.SchemaId) || data.Modifications is not { } flags || (flags & ~known) != 0)
             return false;
-        var candidate = new GameteData { SchemaId = genetics.SchemaId, SourceId = data.SourceId,
+        if (data.Chromosomes == null && !GenomeBinding.Migrate(data.Genes)) return false;
+        var candidate = new GameteData { Chromosomes = data.Chromosomes == null ? new() : new(data.Chromosomes), SchemaId = genetics.SchemaId, SourceId = data.SourceId,
             Ploidy = data.Ploidy.Value, Modifications = flags };
         foreach (var (id, copies) in data.Genes)
         {
-            if (copies == null || copies.Length == 0 || (data.Version == 1 && copies.Length != candidate.Ploidy))
+            if (copies == null || copies.Length == 0 || (data.Version == 1 && candidate.Chromosomes.Count == 0 && copies.Length != candidate.Ploidy))
                 return false;
             var alleles = new List<AlleleDefinition>();
             foreach (string copy in copies)

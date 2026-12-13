@@ -8,9 +8,10 @@ namespace StardewGenetics.Persistence;
 public sealed class GenomeBinding
 {
     private readonly GeneticsService genetics;
+    private string? lastValidStack;
 
     private sealed record StoredGenome(int Version, string SchemaId, string SourceId,
-        int Ploidy, bool IsAbnormalSeed, Dictionary<string, string[]> Genes);
+        int Ploidy, bool IsAbnormalSeed, Dictionary<string, string[]> Genes, SortedDictionary<int,int>? Chromosomes = null);
 
     /// <summary>使用当前存档的遗传规则恢复副本。</summary>
     public GenomeBinding(GeneticsService genetics)
@@ -27,37 +28,19 @@ public sealed class GenomeBinding
         if (!genetics.ValidateSeedData(genome) || string.IsNullOrWhiteSpace(genome.SourceId))
             throw new ArgumentException("无法保存无效或未知来源的个体。", nameof(genome));
 
-        var genes = genome.Genes.OrderBy(p => p.Key, StringComparer.Ordinal)
-            .ToDictionary(p => p.Key, p => p.Value.Alleles.Select(a => a.Id)
-                .OrderBy(id => id, StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+        var genes = ChromosomeOrder.Sort(genome.Genes.ToDictionary(p => p.Key, p => p.Value.Alleles),
+            genetics.LayoutFor(genome.SourceId));
         return JsonSerializer.Serialize(new StoredGenome(2, genome.SchemaId, genome.SourceId,
-            genome.Ploidy, genome.IsAbnormalSeed, genes));
+            genome.Ploidy, genome.IsAbnormalSeed, genes, new(genome.Chromosomes)));
     }
 
     /// <summary>拒绝损坏或不兼容的数据。调用方须保留原文，不能回退为新个体。</summary>
     public bool TryDecode(string? value, out GenomeData genome) => TryDecode(value, out genome, out _);
 
-    // 默认配置在加入再生位点前后的历史指纹。仅映射到对应结构，仍须校验当前定义。
-    private string? ResolveVersion1(string id)
-    {
-        if (id == genetics.Version1SchemaId)
-            return genetics.SchemaId;
-        if (id == genetics.Version1BeforeRegrowthSchemaId)
-            return genetics.BeforeRegrowthSchemaId;
-        return id switch
-        {
-            "B720A35620ACE7EA5711959C2721DDD1E68EA7F4062F2C48BB7AA15DDCA0BD05" =>
-                "D581F2AD2D4711ED51FB2D6E834525A4F69AF9B43102366A3039CC79815EE9F5",
-            "69E550EC2A7D801537E7A7062E894C6ACEDE5AD6FE51992BD765B2A44CBDCB73" =>
-                "1DA90FE016964685A69C9EAD614B7469942B7518AA8F2BEA7B8BE07667206427",
-            _ => null
-        };
-    }
-
     internal bool TryDecode(string? value, out GenomeData genome, out string error)
         => TryDecode(value, out genome, out error, out _);
 
-    /// <summary>仅升级已验证的旧记录，保留未知或无效数据原文。</summary>
+    /// <summary>按当前定义恢复并升级可读记录，保留未知版本或无效数据原文。</summary>
     public string Upgrade(string value) =>
         TryDecode(value, out var genome, out _, out bool upgrade) && upgrade ? Encode(genome) : value;
 
@@ -90,22 +73,22 @@ public sealed class GenomeBinding
             error = $"不支持的遗传数据版本 {saved.Version}";
             return false;
         }
-        string? schema = saved.Version == 1 ? ResolveVersion1(saved.SchemaId) : saved.SchemaId;
-        bool legacy = genetics.NeedsRegrowth(schema);
-        if (!genetics.MatchesSchema(schema) && (!legacy || saved.Genes.ContainsKey("RegrowthRate")))
-        {
-            error = $"遗传规则不兼容，存档 v{saved.Version} {saved.SchemaId}，当前 v2 {genetics.SchemaId}";
-            return false;
-        }
-
+        if (saved.Chromosomes == null && !Migrate(saved.Genes)) return false;
         var result = new GenomeData
         {
+            Layout = genetics.LayoutFor(saved.SourceId),
+            Chromosomes = saved.Chromosomes == null ? new() : new(saved.Chromosomes),
             SchemaId = genetics.SchemaId, SourceId = saved.SourceId,
             Ploidy = saved.Ploidy, IsAbnormalSeed = saved.IsAbnormalSeed
         };
         foreach (var (id, copies) in saved.Genes)
         {
-            if (copies == null || copies.Length != saved.Ploidy)
+            if (!genetics.HasLocus(id))
+            {
+                error = $"无法识别基因位点 {id}";
+                return false;
+            }
+            if (copies == null || copies.Length != genetics.Copies(saved.SourceId, saved.Ploidy, result.Chromosomes, genetics.Address(saved.SourceId, id).Chromosome))
             {
                 error = $"位点 {id} 的副本数与倍性不符";
                 return false;
@@ -124,7 +107,7 @@ public sealed class GenomeBinding
             result.Genes.Add(id, gene);
         }
         // 仅补齐准确匹配上一版规则的存档，旧个体不凭空获得再生加速。
-        if (legacy)
+        if (!result.Genes.ContainsKey("RegrowthRate") && genetics.NeedsRegrowth(saved.Version, saved.SchemaId))
             result.Genes.Add("RegrowthRate", new Genotype
             {
                 LocusId = "RegrowthRate",
@@ -134,7 +117,7 @@ public sealed class GenomeBinding
         if (!genetics.ValidateSeedData(result))
             return false;
         error = string.Empty;
-        upgrade = saved.Version == 1 || schema != genetics.SchemaId;
+        upgrade = saved.Chromosomes == null || saved.Version == 1 || saved.SchemaId != genetics.SchemaId;
         genome = result;
         return true;
     }
@@ -153,6 +136,28 @@ public sealed class GenomeBinding
                 return Encode(initial);
         }
         return upgrade ? Encode(saved) : value;
+    }
+
+    // 旧档没有相位。按原始 ID 确定性对齐，不能声称恢复了历史连锁关系。
+    internal static bool Migrate(Dictionary<string,string[]> genes, bool sort = true)
+    {
+        foreach (var copies in genes.Values)
+        {
+            if (copies == null || copies.Any(string.IsNullOrWhiteSpace)) return false;
+            if (sort) Array.Sort(copies, StringComparer.Ordinal);
+        }
+        if (genes.Remove("Environment", out var env))
+        {
+            if (env.Length == 0 || env.Any(a => a is not ("C" or "D" or "T"))) return false;
+            foreach (string id in env.Distinct())
+            {
+                string locus = id == "C" ? "Cold" : id == "T" ? "Heat" : "Drought";
+                if (!genes.TryAdd(locus, env.Select(a => a == id ? id : id.ToLowerInvariant()).ToArray())) return false;
+            }
+        }
+        if (genes.TryGetValue("FlowerColor", out var pigment))
+            genes["FlowerColor"] = pigment.Select(a => a switch { "a" => "F+", "b" => "F-", _ => a }).ToArray();
+        return true;
     }
 
     private static bool MatchesPreviousDefault(GenomeData genome)
@@ -193,7 +198,12 @@ public sealed class GenomeBinding
     public bool CanStack(string? first, string? second)
     {
         if (first == second)
+        {
+            if (first == null || first == lastValidStack) return true;
+            if (!TryDecode(first, out _)) return false;
+            lastValidStack = first;
             return true;
+        }
         return TryDecode(first, out var a) && TryDecode(second, out var b)
             && a.SourceId == b.SourceId && a.IsAbnormalSeed == b.IsAbnormalSeed && a.IsSameGenotype(b);
     }

@@ -2,7 +2,7 @@ using StardewGenetics.Persistence;
 
 namespace StardewGenetics.Game;
 
-/// <summary>制种只复制实际收获物的基因，不执行提取、组合或突变。</summary>
+/// <summary>核验收获物及来源，返回制种亲本，繁殖方式由机器适配层决定。</summary>
 public sealed record SeedProduction(string SeedId, string Genome)
 {
     /// <summary>由种子来源反查产物。只有完全没有绑定数据时才采用作物初始模板。</summary>

@@ -9,6 +9,9 @@ namespace StardewGenetics.Core.Data;
 /// </summary>
 public sealed class GameteData
 {
+    /// <summary>按染色体编号记录实际份数，空表按来源与倍性推导。</summary>
+    public Dictionary<int, int> Chromosomes { get; set; } = new();
+
     /// <summary>  
     /// 获取或设置配子所属的基因组定义 ID。
     /// </summary>

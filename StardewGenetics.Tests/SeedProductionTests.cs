@@ -1,4 +1,3 @@
-﻿using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Game;
@@ -9,10 +8,6 @@ namespace StardewGenetics.Tests;
 /// <summary>验证制种机的无性扩繁、来源识别以及非制种机器隔离。</summary>
 public sealed class SeedProductionTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     private sealed class NoRoll : Random
     {
         public override int Next(int maxValue) => throw new InvalidOperationException();
@@ -23,7 +18,7 @@ public sealed class SeedProductionTests
     [Fact]
     public void CloneSelectedLineAcrossGenerations()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSeedChance = config.AbnormalSegregationChance = config.BaseMutationChance = 1;
         var service = new GeneticsService(config, new NoRoll());
         var binding = new GenomeBinding(service);
@@ -63,7 +58,7 @@ public sealed class SeedProductionTests
     [InlineData("Mod.Blue", "Mod.Fruit")]
     public void SourceWinsOverFallback(string source, string fruit)
     {
-        var binding = new GenomeBinding(new GeneticsService(Load(), new NoRoll()));
+        var binding = new GenomeBinding(new GeneticsService(TestConfig.Load(), new NoRoll()));
         var saved = binding.Initial(source);
         var output = SeedProduction.FromHarvest(binding, fruit, saved, "Other.Seed", _ => fruit);
         Assert.Equal(new SeedProduction(source, saved), output);
@@ -73,7 +68,7 @@ public sealed class SeedProductionTests
     [Fact]
     public void OnlyUnboundProduceUsesDefaults()
     {
-        var service = new GeneticsService(Load(), new NoRoll());
+        var service = new GeneticsService(TestConfig.Load(), new NoRoll());
         var binding = new GenomeBinding(service);
         SeedProduction? Run(string? data) =>
             SeedProduction.FromHarvest(binding, "24", data, "472", id => id == "472" ? "24" : "400");
@@ -81,7 +76,8 @@ public sealed class SeedProductionTests
         Assert.Null(Run(""));
         Assert.Null(Run("broken"));
         Assert.Null(Run(binding.Initial("745")));
-        Assert.Null(Run(binding.Initial("472").Replace(service.SchemaId, "unknown")));
+        Assert.Equal(binding.Initial("472"), Run(binding.Initial("472").Replace(service.SchemaId, "unknown"))!.Genome);
+        Assert.Null(Run(binding.Initial("472").Replace(service.SchemaId, "")));
         var abnormal = service.CreateInitialGenome("472");
         abnormal.IsAbnormalSeed = true;
         Assert.Null(Run(binding.Encode(abnormal)));

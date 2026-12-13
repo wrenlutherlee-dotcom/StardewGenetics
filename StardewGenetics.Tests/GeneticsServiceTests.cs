@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
-using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using Xunit;
@@ -13,11 +12,7 @@ public sealed class GeneticsServiceTests
     [Fact]
     public void GeneticsJson_LoadsAndPassesConfigurationValidation()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "genetics.json");
-        string json = File.ReadAllText(path);
-        GeneticsConfig? config = JsonSerializer.Deserialize<GeneticsConfig>(
-            json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip });
+        var config = TestConfig.Load();
 
         Assert.NotNull(config);
         var service = new GeneticsService(config!);
@@ -521,10 +516,10 @@ public sealed class GeneticsServiceTests
 
     [Theory]
     [InlineData("SSSS", 0)]
-    [InlineData("SSSs", 0.1)]
-    [InlineData("SSss", 0.2)]
-    [InlineData("Ssss", 0.3)]
-    [InlineData("ssss", 0.5)]
+    [InlineData("SSSs", 0.025)]
+    [InlineData("SSss", 0.05)]
+    [InlineData("Ssss", 0.075)]
+    [InlineData("ssss", 0.1)]
     public void Stability_UsesRecessiveCopies(string genotype, double expected)
     {
         var service = new GeneticsService(WithStability(genotype));
@@ -588,7 +583,7 @@ public sealed class GeneticsServiceTests
             new() { From = "a", To = "A", Chance = 2 }
         };
         config.Loci["Yield"].MutationChance = 0.2;
-        var rng = new ScriptedRandom(0.1, 0.19, pick, 0.2);
+        var rng = new ScriptedRandom(0.05, 0.19, pick, 0.2);
         var service = new GeneticsService(config, rng);
         var mother = service.CreateInitialGenome("O123");
         Assert.Equal(1.1, service.GetExpressionMultiplier(mother, "GrowthRate"), 10);

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using StardewGenetics.Core;
 using StardewGenetics.Core.Data;
 using StardewGenetics.Game;
@@ -9,17 +8,13 @@ namespace StardewGenetics.Tests;
 /// <summary>验证游戏育种流程的配子存储、组合结果与背包扣料。</summary>
 public sealed class BreedingTests
 {
-    private static GeneticsConfig Load() => JsonSerializer.Deserialize<GeneticsConfig>(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "genetics.json")),
-        new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip })!;
-
     /// <summary>提取、换配置重载和组合后，普通种子可种植，异常种子始终被拦截。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void HarvestToSeed(bool abnormal)
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSegregationChance = 0;
         var service = new GeneticsService(config, new Random(31));
         var storage = new GameteBinding(service);
@@ -48,7 +43,7 @@ public sealed class BreedingTests
     [InlineData(2)]
     public void AbnormalGameteIsPreserved(int ploidy)
     {
-        var service = new GeneticsService(Load());
+        var service = new GeneticsService(TestConfig.Load());
         var storage = new GameteBinding(service);
         var gamete = new GameteData { SchemaId = service.SchemaId, SourceId = "745", Ploidy = ploidy };
         if (ploidy > 0)
@@ -68,11 +63,11 @@ public sealed class BreedingTests
         Assert.Equal(text, storage.Encode(restored));
     }
 
-    /// <summary>异源组合失败不改变输入，拒绝损坏数据和错误指纹。</summary>
+    /// <summary>异源组合失败不改变输入，旧指纹可恢复，损坏或缺字段的数据仍拒绝。</summary>
     [Fact]
     public void RejectsCorruptionAndIncompatiblePair()
     {
-        var config = Load();
+        var config = TestConfig.Load();
         config.AbnormalSegregationChance = 0;
         var service = new GeneticsService(config);
         var storage = new GameteBinding(service);
@@ -82,7 +77,9 @@ public sealed class BreedingTests
         Assert.False(service.TryCombineGametes(a, b, out _));
         Assert.Equal(first, storage.Encode(a));
         Assert.Equal(second, storage.Encode(b));
-        foreach (var invalid in new[] { "{}", "{", first.Replace(service.SchemaId, "bad"),
+        Assert.True(storage.TryDecode(first.Replace(service.SchemaId, "bad"), out var recovered));
+        Assert.Equal(first, storage.Encode(recovered));
+        foreach (var invalid in new[] { "{}", "{", first.Replace(service.SchemaId, ""),
             first.Replace("GrowthRate", "missing"), first.Replace("\"Ploidy\":1", "\"Ploidy\":2"),
             first.Replace("\"Modifications\":0", "\"Modifications\":16") })
             Assert.False(storage.TryDecode(invalid, out _));
