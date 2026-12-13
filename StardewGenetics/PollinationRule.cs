@@ -5,6 +5,21 @@ public sealed class PollinationRule
 {
     /// <summary>允许自交。</summary>
     public bool Self { get; set; } = true;
+
+    /// <summary>作物覆盖优先，旧的自交和异交禁用项始终有效。</summary>
+    public PollinationRule Restrict(string? mode)
+    {
+        var rule = (PollinationRule)MemberwiseClone();
+        rule.Self &= mode is not ("CrossOnly" or "Sterile");
+        rule.Cross &= mode is not ("SelfOnly" or "Sterile");
+        return rule;
+    }
+
+    /// <summary>自然授粉双方都要允许异交，自交只检查自身。</summary>
+    public bool Accepts(PollinationRule? donor, bool samePlant) => samePlant ? Self : Cross && donor?.Cross == true;
+
+    /// <summary>返回实际允许的自然繁殖方式。</summary>
+    public string Mode() => Self ? Cross ? "Both" : "SelfOnly" : Cross ? "CrossOnly" : "Sterile";
     /// <summary>允许异交。</summary>
     public bool Cross { get; set; } = true;
     /// <summary>授粉半径，单位为格。</summary>

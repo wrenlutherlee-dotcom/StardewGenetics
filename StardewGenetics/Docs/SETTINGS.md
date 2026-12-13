@@ -1,10 +1,60 @@
 # 玩家设置与遗传图鉴
 
+## 难度与自定义规则
+
+在 GMCM 选择难度，或编辑模组目录下的 `config.json`。保存后返回标题画面再读档。未设置难度时使用 Normal。旧档第一次使用新版前建议备份。联机建议全员采用相同配置。
+
+基础参数来自 `genetics.json` 和原有玩家设置。`difficulty.json` 包含四套可修改预设。仅选择 Custom 时才从 CustomBase 指定的预设继承，再应用 CustomOverrides。Information 和 UnlockLevels 逐键合并。不要把修改后的倍率再乘回基础概率。下面是合并到个人配置的片段，保留你已有的其他设置。
+
+```json
+{
+  "Difficulty": "Custom",
+  "CustomBase": "Hardcore",
+  "CustomOverrides": {
+    "Information": {
+      "Genotype": "Visible",
+      "Ploidy": "Visible",
+      "OffspringPrediction": "Hidden"
+    },
+    "ExperienceRate": 1.25,
+    "BeneficialWeight": 1.5,
+    "CarrierUnits": 1,
+    "UnlockLevels": { "Extract": 4 }
+  }
+}
+```
+
+| 规则 | 含义 |
+|---|---|
+| MutationRate | 成熟时总突变概率倍率，0～10 |
+| BeneficialWeight / HarmfulWeight | 有益、有害突变方向权重倍率，0～10。按显性等级判定，花色中性，稳定性以 S 为优 |
+| AllowHarmful / AllowStabilityMutation | 是否允许有害方向、稳定性位点自然突变。未填稳定性开关时沿用个人设置 |
+| AllowAbnormalGametes | 是否允许独立提取时抽中异常分离。遗留和工程异常材料保留 |
+| OddSegregation | Random、Lower、Upper，正常奇倍体独立提取随机、向下或向上取整 |
+| Compatibility | Standard 标准互补，Assisted 允许普通空配子辅助组合，Strict 限制亲本和配子匹配 |
+| SourcePolicy | Standard 沿用来源和万能供体规则，SameSource 限同来源，包括工程新增 |
+| SeedRisk / PloidyWindow | 随机异常率倍率 0～10，种子可偏离初代的倍数 0～10，均不绕过结构与生存检查 |
+| ExperienceRate | 新科研成果倍率 0.81～10，经验上限 18750。下限为达到 15000 满级线预留空间 |
+| UnlockLevels | 与 ResearchLevels 同名的功能及 0～10 等级。保留关键实验前的等级上限 |
+| SelfCost / NurseryCostRate | 自交消耗 1～999 株，育苗单价倍率 0～10，按单株向上取整 |
+| EngineeringEnabled / CarrierUnits | 是否开放工程，每个承载物槽消耗 1～10 件。源配子与新增供体不加倍。关闭工程免第二道工程突破 |
+| FreeCopyAndInduction | 复制、诱导免承载物，仍检查权限 |
+| TraitForecast | 开启后仅预测性状，仍需预测、兼容性和表型权限。关闭时按基因型和倍性权限附加位点与组合，染色体权限控制排列细节 |
+
+Information 使用以下键。Phenotype 为表型，Genotype 为基因型，Ploidy 为倍性，GeneticStability 为稳定性，GameteComposition 为配子组成，MutationDetails 为突变详情，CompatibilityDetails 为兼容性，OffspringPrediction 为预测，Pedigree 为家系，Chromosomes 为染色体排列。
+
+- Visible 直接可见，个人显示开关仍然有效。
+- Hidden 隐藏。
+- ResearchUnlocked 按对应技术等级开放。普通等级策略支持部分基因型检测。
+- IdentificationRequired 需要科研门槛和具体样本鉴定。当前没有完整鉴定实验，实际按未知处理，登记不会自动公开数据。希望满级可以直接看到时请改用 ResearchUnlocked。
+
+难度切换只影响后续操作与可见内容，不重抽已有种子、成熟缓存或授粉结果。旧科研成果首次结算保留原值，已满足的操作等级门槛保留，职业、实习次数、总开关和信息权限仍独立检查。切换难度与改动作物模板是两种操作。直接修改 InitialCrops 或删除旧位点仍可能影响旧档。
+
 ## 语言与游戏内配置
 
 界面跟随游戏语言。简体中文读取 `i18n/zh.json`，英文及未提供翻译的语言使用 `i18n/default.json`。自定义品系名称、外部委托自定义文本、已保存的样本描述保留原文。
 
-安装可选模组 **Generic Mod Config Menu** 后，在其设置中选择 Stardew Genetics。保存后当前存档即可使用新设置。重置只影响面板内的项目，不清空自定义模板或逐作物配置。
+安装可选模组 **Generic Mod Config Menu** 后，在其设置中选择 Stardew Genetics。显示和快捷键等即时选项保存后生效。难度、基础预设与染色体规则需要重新读档。重置只影响面板内的项目，不清空自定义模板或逐作物配置。
 
 | 设置 | 生效时机 |
 |---|---|
@@ -44,6 +94,28 @@ Joja、皮埃尔、旅行商人和其他店铺平均每 500、300、4、400 件�
 - `Pollination` 控制自然授粉。Self 和 Cross 默认都开。Window 默认 1，表示成熟前一个阶段或再生剩一天即可参与。Chance 为尝试率 0.25，Radius 默认 1，中心加周围八格。CrossShare 为单株异交相对自交的权重参数，默认 0.5 时每个候选等权。HiveRadius 为 5 格，蜂房使 CrossShare 增加 HiveBonus 0.25，不叠加。两种半径上限 16。室外降雨倍率 Rain 为 0.6，非温室季节倍率 Seasons 默认都是 1。温室仅乘 Greenhouse 1.1。
 - `CropPollination` 按作物替换整套规则，未填写的属性使用内置默认值。例如 `"CropPollination": {"745": {"Cross": false, "Chance": 0.4}}`。
 - `ResearchLevels` 对应[默认等级表](WIKI.md#科研入门)。Nursery 和 Self 最高 4，Extract、Combine、Copy、Cut、Separate、Delete、Insert 最高 9，防止突破死锁。Split 为传统路线亲本完整分离，Separate 为工程配子完全分离。Universal 控制跨来源结合，Purify 控制直接纯化。显示开关不能提高权限。DeveloperMode 默认关闭，开启后允许 sg_inspect 查看调试数据。
+
+## 田间繁殖方式 / Natural reproduction
+
+在 config.json 合并以下示例，返回标题后重新读档。示例中的覆盖没有内置到作物模板。
+
+```json
+{
+  "NaturalReproduction": "Both",
+  "CropReproduction": { "472": "SelfOnly", "745": "CrossOnly", "Example.Seed": "Sterile" }
+}
+```
+
+| 模式 | 自然自交 Self | 自然异交 Cross |
+|---|---|---|
+| Both | 是 | 是 |
+| SelfOnly | 是 | 否 |
+| CrossOnly | 否 | 是 |
+| Sterile | 否 | 否 |
+
+按种子 ID 精确匹配。缺省或未知作物选项回退全局，未知全局值按 Both 处理。原 Pollination 或 CropPollination 的 Self、Cross 仍可禁用对应方式。双方都得允许异交。工作台、基因工程和无性来源保持原规则。按住左 Shift 查看植株，无须新增按键配置。
+
+Merge the example into config.json and reload the save. Per-seed overrides take priority over the global mode. Existing Self and Cross switches can still veto each method. Both plants must allow crossing. These settings only apply to field pollination.
 
 ## 试玩挑战：培育早熟草莓
 

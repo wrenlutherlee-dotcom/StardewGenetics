@@ -16,7 +16,7 @@ public sealed partial class GeneEditingService
     /// <summary>解除来源限制，不改变来源、倍性或副本，不能修复异常。</summary>
     public bool TryRemoveSourceRestriction(GameteData gamete)
     {
-        if (!genetics.ValidateGameteStructure(gamete) || genetics.IsAsexual(gamete.SourceId))
+        if (!genetics.EngineeringEnabled || !genetics.ValidateGameteStructure(gamete) || genetics.IsAsexual(gamete.SourceId))
             return false;
 
         gamete.Modifications |= GameteModification.IgnoreSourceRestriction;
@@ -27,7 +27,7 @@ public sealed partial class GeneEditingService
     public bool TryApplyEdit(GameteData gamete, int ploidy,
         IReadOnlyDictionary<string, List<AlleleDefinition>> genes)
     {
-        if (!genetics.ValidateGameteStructure(gamete) || genetics.IsAsexual(gamete.SourceId) || genes == null)
+        if (!genetics.EngineeringEnabled || !genetics.ValidateGameteStructure(gamete) || genetics.IsAsexual(gamete.SourceId) || genes == null)
             return false;
 
         var candidate = new GameteData

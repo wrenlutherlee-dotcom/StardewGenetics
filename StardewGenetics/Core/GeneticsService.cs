@@ -14,6 +14,8 @@ public sealed partial class GeneticsService
     private readonly GeneticsConfig config;
     private readonly Random random;
     private readonly bool allowStabilityMutation;
+    internal bool EngineeringEnabled => config.Rules.EngineeringEnabled;
+    internal bool SameSourceOnly => config.Rules.SourcePolicy == "SameSource";
 
     private static bool IsProbability(double value) => value >= 0 && value <= 1;
 
@@ -30,7 +32,7 @@ public sealed partial class GeneticsService
     {
         this.config = config ?? throw new ArgumentNullException(nameof(config));
         this.random = random ?? new Random();
-        this.allowStabilityMutation = allowStabilityMutation;
+        this.allowStabilityMutation = config.Rules.AllowStabilityMutation ?? allowStabilityMutation;
 
         if (!ValidateConfiguration())
             throw new ArgumentException("遗传配置无效，请检查位点、突变概率和作物模板（至少二倍体）。", nameof(config));
@@ -424,7 +426,11 @@ public sealed partial class GeneticsService
         if (!ValidateGameteStructure(first) || !ValidateGameteStructure(second)
             || IsAsexual(first.SourceId) || IsAsexual(second.SourceId)
             || (!first.IsSourceUnrestricted && !second.IsSourceUnrestricted && first.SourceId != second.SourceId)
-            || (first.IsEmpty && !first.IsSourceUnrestricted) || (second.IsEmpty && !second.IsSourceUnrestricted))
+            || (SameSourceOnly && first.SourceId != second.SourceId)
+            || (config.Rules.Compatibility != "Assisted" &&
+                (first.IsEmpty && !first.IsSourceUnrestricted || second.IsEmpty && !second.IsSourceUnrestricted))
+            || (config.Rules.Compatibility == "Strict" && (!first.IsBalanced || !second.IsBalanced ||
+                !first.Genes.Keys.ToHashSet().SetEquals(second.Genes.Keys))))
             return false;
 
         bool structural = first.Chromosomes.Count > 0 || second.Chromosomes.Count > 0 ||
@@ -478,7 +484,12 @@ public sealed partial class GeneticsService
     private int GetGametePloidy(int n)
     {
         if (!Roll(config.AbnormalSegregationChance))
-            return GetNormalGametePloidy(n);
+            return config.Rules.OddSegregation switch
+            {
+                "Lower" => n / 2,
+                "Upper" => n / 2 + n % 2,
+                _ => GetNormalGametePloidy(n)
+            };
 
         // 条件二项分布：两侧对称，先选一侧，再从靠近中间处向外递推组合数比值。
         // 避免大倍性下阶乘溢出，也避免极端随机源导致无限拒绝采样。
@@ -600,6 +611,9 @@ public sealed partial class GeneticsService
             : !second.IsSourceUnrestricted ? second.SourceId
             : same || random.Next(2) == 0 ? first.SourceId : second.SourceId;
         InheritCounts(first, second, genome);
+        int distance = Math.Abs(ploidy - GetDefinition(genome.SourceId).Ploidy);
+        if ((distance <= config.Rules.PloidyWindow) != (distance <= 1))
+            genome.BirthWindow = config.Rules.PloidyWindow;
         return ValidateSeedData(genome);
     }
     /// <summary>组合成功后的独立异常概率，不含倍性及生存位点判定，不消耗随机数。</summary>
@@ -637,7 +651,7 @@ public sealed partial class GeneticsService
     }
 
     internal bool OutsidePloidyWindow(GenomeData genome) =>
-        Math.Abs(genome.Ploidy - GetDefinition(genome.SourceId).Ploidy) > 1;
+        Math.Abs(genome.Ploidy - GetDefinition(genome.SourceId).Ploidy) > genome.BirthWindow;
 
     internal IEnumerable<string> MissingRequiredLoci(GenomeData genome)
     {
@@ -658,7 +672,7 @@ public sealed partial class GeneticsService
     // 单倍体异常种子允许存档，但不得作为植株或亲本。
     internal bool ValidateSeedData(GenomeData genome)
     {
-        if (genome == null || genome.Genes == null || !ValidCounts(genome.Chromosomes))
+        if (genome == null || genome.Genes == null || genome.BirthWindow is < 0 or > 10 || !ValidCounts(genome.Chromosomes))
             return false;
 
         if (genome.Genes.Count == 0)

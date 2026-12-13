@@ -11,7 +11,9 @@ public sealed class GenomeBinding
     private string? lastValidStack;
 
     private sealed record StoredGenome(int Version, string SchemaId, string SourceId,
-        int Ploidy, bool IsAbnormalSeed, Dictionary<string, string[]> Genes, SortedDictionary<int,int>? Chromosomes = null);
+        int Ploidy, bool IsAbnormalSeed, Dictionary<string, string[]> Genes, SortedDictionary<int,int>? Chromosomes = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        int? BirthWindow = null);
 
     /// <summary>使用当前存档的遗传规则恢复副本。</summary>
     public GenomeBinding(GeneticsService genetics)
@@ -31,7 +33,7 @@ public sealed class GenomeBinding
         var genes = ChromosomeOrder.Sort(genome.Genes.ToDictionary(p => p.Key, p => p.Value.Alleles),
             genetics.LayoutFor(genome.SourceId));
         return JsonSerializer.Serialize(new StoredGenome(2, genome.SchemaId, genome.SourceId,
-            genome.Ploidy, genome.IsAbnormalSeed, genes, new(genome.Chromosomes)));
+            genome.Ploidy, genome.IsAbnormalSeed, genes, new(genome.Chromosomes), genome.BirthWindow == 1 ? null : genome.BirthWindow));
     }
 
     /// <summary>拒绝损坏或不兼容的数据。调用方须保留原文，不能回退为新个体。</summary>
@@ -76,7 +78,7 @@ public sealed class GenomeBinding
         if (saved.Chromosomes == null && !Migrate(saved.Genes)) return false;
         var result = new GenomeData
         {
-            Layout = genetics.LayoutFor(saved.SourceId),
+            Layout = genetics.LayoutFor(saved.SourceId), BirthWindow = saved.BirthWindow ?? 1,
             Chromosomes = saved.Chromosomes == null ? new() : new(saved.Chromosomes),
             SchemaId = genetics.SchemaId, SourceId = saved.SourceId,
             Ploidy = saved.Ploidy, IsAbnormalSeed = saved.IsAbnormalSeed
@@ -205,7 +207,7 @@ public sealed class GenomeBinding
             return true;
         }
         return TryDecode(first, out var a) && TryDecode(second, out var b)
-            && a.SourceId == b.SourceId && a.IsAbnormalSeed == b.IsAbnormalSeed && a.IsSameGenotype(b);
+            && a.SourceId == b.SourceId && a.BirthWindow == b.BirthWindow && a.IsAbnormalSeed == b.IsAbnormalSeed && a.IsSameGenotype(b);
     }
 
     /// <summary>每轮只生成一次常规产物，读档及收获重试复用原结果。</summary>

@@ -61,7 +61,8 @@ internal static partial class CropBinding
             string name = source == "" ? L.T("ui.archived-sample") : ItemRegistry.GetData("(O)" + source)?.DisplayName ?? source;
             if (node.Label.Length > 0) name = $"{node.Label}（{name}）";
             string gen = node.Generation is int n ? $"F{n}" : L.T("ui.unknown-generation");
-            string title = $"{gen} · {name} · {node.SourceName} · {id[..6]}";
+            string title = settings.Visible(GeneticInfo.MutationDetails,progress.Level)
+                ? $"{gen} · {name} · {node.SourceName} · {id[..6]}" : $"{gen} · {name} · {id[..6]}";
             return captions[id] = (title, info.Split('\n')[0]);
         }
 

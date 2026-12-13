@@ -33,7 +33,9 @@ public sealed partial class GeneticsService
 
     /// <summary>传统繁殖只接受可存活的同源亲本，不提前抽取或保证受精成功。</summary>
     public bool CanBreed(GenomeData first, GenomeData second) =>
-        CanSeedGerminate(first) && CanSeedGerminate(second) && first.SourceId == second.SourceId && !IsAsexual(first.SourceId);
+        CanSeedGerminate(first) && CanSeedGerminate(second) && first.SourceId == second.SourceId && !IsAsexual(first.SourceId)
+        && (config.Rules.Compatibility != "Strict" ||
+            first.Ploidy == second.Ploidy && first.Genes.Keys.ToHashSet().SetEquals(second.Genes.Keys));
 
     /// <summary>从两亲本各自独立提取一次。自交时传入同一个体两次，失败不重试。</summary>
     public BreedingResult TryBreed(GenomeData first, GenomeData second, out GenomeData? child)

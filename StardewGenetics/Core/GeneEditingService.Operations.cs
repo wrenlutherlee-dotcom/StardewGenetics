@@ -16,7 +16,7 @@ public sealed partial class GeneEditingService
         GameteData? donor, out GameteData[] products)
     {
         products = Array.Empty<GameteData>();
-        if (!genetics.ValidateGameteStructure(source) || genetics.IsAsexual(source.SourceId) || selection == null ||
+        if (!genetics.EngineeringEnabled || !genetics.ValidateGameteStructure(source) || genetics.IsAsexual(source.SourceId) || selection == null ||
             (action == EngineeringAction.Insert) != (donor != null))
             return false;
         var selected = selection.ToHashSet();
@@ -46,7 +46,8 @@ public sealed partial class GeneEditingService
                 if (source.IsSourceUnrestricted) return false;
                 break;
             case EngineeringAction.Insert:
-                if (donor == null || !genetics.ValidateGameteStructure(donor) || genetics.IsAsexual(donor.SourceId) || !donor.IsSourceUnrestricted)
+                if (donor == null || !genetics.ValidateGameteStructure(donor) ||
+                    genetics.SameSourceOnly && donor.SourceId != source.SourceId || genetics.IsAsexual(donor.SourceId) || !donor.IsSourceUnrestricted)
                     return false;
                 foreach (var (id, copies) in donor.Genes)
                 {

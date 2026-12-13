@@ -14,13 +14,22 @@ internal static partial class CropBinding
 
     private static ResearchProgress? LoadResearch(Farmer who)
     {
-        if (!who.modData.TryGetValue(ResearchKey, out var raw)) return new();
+        if (!who.modData.TryGetValue(ResearchKey, out var raw))
+        {
+            var fresh = new ResearchProgress();
+            fresh.UseSettings(settings);
+            return fresh;
+        }
         try
         {
             var state = JsonSerializer.Deserialize<ResearchProgress>(raw);
             if (state is { Discoveries: not null, Steps: not null, Crops: not null, Alleles: not null, Types: not null,
                 Traits: not null, Contacts: not null, Path: "" or "育种" or "工程", Specialty: not null }
-                && state.Types.Values.All(v => v != null)) return state;
+                && state.Technologies != null && state.Types.Values.All(v => v != null))
+            {
+                state.UseSettings(settings);
+                return state;
+            }
         }
         catch (JsonException) { }
         log.LogOnce(L.T("ui.damaged-research-record-original-preserved"), LogLevel.Error);
@@ -32,6 +41,7 @@ internal static partial class CropBinding
         // 联机菜单打开期间仍可能有物品进入背包。
         if (LoadResearch(Game1.player) is not { } latest) return;
         state.Contacts.UnionWith(latest.Contacts);
+        state.Settle(settings);
         Game1.player.modData[ResearchKey] = JsonSerializer.Serialize(state);
         SyncEngineeringRecipes(state);
         if (!latest.EngineeringRecipesUnlocked && state.EngineeringRecipesUnlocked)
@@ -63,7 +73,7 @@ internal static partial class CropBinding
             }
             SaveResearch(state);
         }
-        else if (count != state.Contacts.Count) SaveResearch(state);
+        else if (migrate || count != state.Contacts.Count) SaveResearch(state);
     }
 
     private static SButton researchCenterKey;
@@ -107,7 +117,7 @@ internal static partial class CropBinding
     private sealed partial class BenchMenu
     {
         private readonly Page[] pages;
-        private readonly GeneticDisplay.Chapter[] guidePages;
+        private GeneticDisplay.Chapter[] guidePages = Array.Empty<GeneticDisplay.Chapter>();
 
         private static GeneticDisplay.Chapter[] DiscoveredGuide()
         {
@@ -118,7 +128,9 @@ internal static partial class CropBinding
                 string type = ResearchProgress.TypeKey(2, copies);
                 return team.Any(r => r.Types.TryGetValue(locus, out var types) && types.Contains(type));
             }
-            return display.BuildGuide(guideConfig, Known).ToArray();
+            return display.BuildGuide(guideConfig,(id,copies) =>
+                (id != "Stability" || settings.Visible(GeneticInfo.GeneticStability,ViewLevel)) &&
+                settings.Visible(GeneticInfo.Phenotype,ViewLevel) && Known(id,copies),CropName).ToArray();
         }
         private readonly ResearchProgress progress;
         private readonly bool validResearch;
@@ -133,6 +145,7 @@ internal static partial class CropBinding
             int before = progress.Experience;
             if (!progress.Discover(id, evidence)) return;
             SaveResearch(progress);
+            if (!settings.CanDiagnose(progress.Level)) return;
             string name = L.Label(GeneticDiscovery.Catalog.First(d => d.Id == id).Name);
             int gain = progress.Experience - before;
             Game1.addHUDMessage(new HUDMessage(L.T("ui.discovery", name) + (gain > 0 ? L.T("ui.research-xp-2", gain) : "")));
@@ -178,7 +191,7 @@ internal static partial class CropBinding
             int xp = r.Experience, lv = r.Level;
             int goal = ResearchProgress.Thresholds[Math.Min(10, lv + 1)];
             int floor = ResearchProgress.Thresholds[lv];
-            Text(b, L.T("ui.research-level-xp", lv, xp, goal, L.Label(r.Path), L.Label(r.Specialty)),
+            Text(b, L.T("ui.research-level-xp", lv, xp, goal, L.Label(r.Path), L.Label(r.Specialty)) + $"  ×{settings.Rules.ExperienceRate:0.##}",
                 new Rectangle(X + 30, Y + 112, W - 60, 34), Ink);
             var bar = new Rectangle(X + 42, Y + 150, W - 84, 10);
             b.Draw(Game1.staminaRect, bar, Gold);
@@ -189,7 +202,7 @@ internal static partial class CropBinding
                 string next = lv < 2 ? L.T("ui.register-items-for-xp-engineering-recipes")
                     : !r.Passed(false) ? L.T("ui.complete-breeding-and-earn-2-150")
                     : r.Path == "" ? L.T("ui.choose-a-profession-engineering-actions-unlock")
-                    : !r.Passed(true) ? L.T("ui.complete-engineering-and-earn-15-000")
+                    : settings.Rules.EngineeringEnabled && !r.CompletedEngineeringGate && !r.Passed(true) ? L.T("ui.complete-engineering-and-earn-15-000")
                     : lv < 10 ? L.T("ui.earn-15-000-xp-through-research") : L.T("ui.max-level-keep-exploring-the-guide");
                 string detail = r.Path == "" ? L.T("ui.breeders-save-an-extra-day-preview", settings.Required("Split"))
                     : r.Path == "育种" ? (r.CanSplit(settings) ? L.T("ui.parent-separation-unlocked") : L.T("ui.parent-separation-at-level", settings.Required("Split"))) + L.T("ui.transplants-save-an-extra-day-unlimited")
@@ -198,7 +211,7 @@ internal static partial class CropBinding
                     detail += L.T("ui.nbred-seeds-nonviable", r.Offspring, r.Nonviable);
                 detail += L.T("ui.nraise-and-pollinate-at-the-breeding", settings.Required("Extract"), settings.Required("Combine"));
                 if (PickCareer) detail += L.T("ui.nprofession-choices-are-permanent");
-                Text(b, L.T("ui.seen-observed-alleles-traits-n-n", r.Contacts.Count, r.Crops.Count, r.Alleles.Count, r.Traits.Count, next, detail),
+                Text(b, L.T("ui.seen-observed-alleles-traits-n-n", r.Contacts.Count, r.Crops.Count, settings.Visible(GeneticInfo.Genotype,lv) ? r.Alleles.Count.ToString() : "?", r.Traits.Count, next, detail),
                     new Rectangle(X + 38, Y + 168, W - 76, H - 259), Ink);
                 if (PickCareer)
                 {
@@ -215,13 +228,13 @@ internal static partial class CropBinding
                 foreach (var (id, name, hint) in GeneticDiscovery.Catalog)
                 {
                     var area = new Rectangle(X + 35, Y + 164 + index * height, W - 70, height - 2);
-                    bool found = r.Discoveries.TryGetValue(id, out var evidence);
+                    bool found = r.Discoveries.TryGetValue(id, out var evidence) && settings.CanDiagnose(r.Level);
                     b.Draw(Game1.staminaRect, area, index % 2 == 0 ? Cream : Color.Wheat);
                     Text(b, found ? $"{L.Label(name)} · {L.Label(hint)}\n{evidence}" : index < 3 ? L.T("ui.unknown-extraction") : L.T("ui.unknown-pairing"),
                         area, found ? Green : Ink);
                     index++;
                 }
-                Text(b, L.T("ui.discovered-up-to-150-xp-per", r.Discoveries.Count, index),
+                Text(b, L.T("ui.discovered-up-to-150-xp-per", r.Discoveries.Count, index, 150 * settings.Rules.ExperienceRate),
                     new Rectangle(X + 36, Y + H - 60, W - 72, 35), Ink);
                 return;
             }
@@ -243,7 +256,7 @@ internal static partial class CropBinding
                 Box(b, Prev, L.T("ui.previous"), enabled: studyPage > 0);
                 Box(b, Next, L.T("ui.next"), enabled: studyPage < 2);
             }
-            Text(b, study ? L.T("ui.page-3-525-xp-each", studyPage + 1) : r.Passed(page == Page.Advanced) ? L.T("ui.complete-includes-legacy-progress") : L.T("ui.any-order-700-xp-automatically-on"),
+            Text(b, study ? L.T("ui.page-3-525-xp-each", studyPage + 1,525 * settings.Rules.ExperienceRate) : r.Passed(page == Page.Advanced) ? L.T("ui.complete-includes-legacy-progress") : L.T("ui.any-order-700-xp-automatically-on",700 * settings.Rules.ExperienceRate),
                 new Rectangle(X + (study ? 180 : 30), Prev.Y, W - (study ? 360 : 60), 44), Green);
         }
     }

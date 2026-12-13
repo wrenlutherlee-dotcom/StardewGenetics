@@ -57,6 +57,15 @@ internal static partial class CropBinding
         return id;
     }
 
+    // 节点键只取决于操作、遗传数据、名称和亲本。先预览键供严格合堆，背包验证后再归档。
+    private static void PreviewLine(Item output,string operation,params string[] parents)
+    {
+        bool gamete = output.ItemId == GameteId;
+        output.modData.TryGetValue(LabelKey,out string label);
+        SetLine(output,new FamilyNode(operation,output.modData[gamete ? GameteKey : GenomeKey],
+            gamete,label ?? "","",null,parents).Key());
+    }
+
     private static void Link(Item output, string operation, params string[] parents)
     {
         bool gamete = output.ItemId == GameteId;

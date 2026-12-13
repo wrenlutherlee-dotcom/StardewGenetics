@@ -40,7 +40,7 @@ Both engineering recipes unlock at research level 5. Whole-crop separation requi
 [*]Craft a workbench with 25 Wood and 10 Fiber, place it, and right-click. Bring two harvested items of the same crop. Extract once from each, then pair the gametes to make your first seed.
 [/list]
 
-[b]Compatibility and feedback · 0.1.0[/b]
+[b]Compatibility and feedback · 0.8.1[/b]
 
 Use config.json to hide gene symbols, adjust mutation rates, or customize starting crop profiles. Some upgraded Seed Makers are detected automatically. AdditionalSeedMakerIds can help identify machines with custom IDs. Machines that bypass the game's processing system may need a dedicated patch. Multiplayer and split-screen still need more in-game testing.
 

@@ -19,9 +19,9 @@ public sealed class ResearchProgress
     {
         ("Extract", "独立提取 · 在基因工作台提取配子"),
         ("Combine", "配子组合 · 让同源配子形成可种植种子"),
-        ("Copy", "复制 · 用一个承载物留一份副本"),
-        ("Cut", "剪切 · 选中想保留的副本"),
-        ("Delete", "删除 · 从另一份样本删除指定副本"),
+        ("Copy", "复制 · 用承载物复制配子"),
+        ("Cut", "剪切 · 选择要保留的染色体或等位基因"),
+        ("Delete", "删除 · 删除选中的染色体或等位基因"),
         ("Insert", "新增 · 把万能供体并入目标配子"),
         ("Separate", "完全分离 · 用两个承载物分开非空配子"),
     };
@@ -65,19 +65,19 @@ public sealed class ResearchProgress
 
     /// <summary>科研等级、职业与一次实习权限需同时满足。</summary>
     public bool CanEngineer(EngineeringAction op, ModConfig config) =>
-        config.EnableGeneEngineering || Level >= config.Required(op.ToString()) && Allows(op)
-            && (op != EngineeringAction.Induce || CanEditGenes(config));
+        config.Rules.EngineeringEnabled && (config.EnableGeneEngineering || Unlocked(op.ToString(),config) && Allows(op)
+            && (op != EngineeringAction.Induce || CanEditGenes(config)));
 
     /// <summary>高级工程可选单个基因，具体操作仍需校验职业与实习权限。</summary>
     public bool CanEditGenes(ModConfig config) => config.EnableGeneEngineering ||
-        Level >= config.Required("AdvancedEngineering") && Path != "";
+        Unlocked("AdvancedEngineering",config) && Path != "";
 
     /// <summary>校验亲本完整分离的专属路线和配置等级。</summary>
-    public bool CanSplit(ModConfig config) => Path == "育种" && Level >= config.Required("Split");
+    public bool CanSplit(ModConfig config) => Path == "育种" && Unlocked("Split",config);
 
     /// <summary>科研等级检查，不改变配子本身的来源属性。</summary>
     public bool CanPair(GameteData a, GameteData b, ModConfig config) =>
-        Level >= config.Required("Combine") && (a.SourceId == b.SourceId || Level >= config.Required("Universal"));
+        Unlocked("Combine",config) && (a.SourceId == b.SourceId || Unlocked("Universal",config));
     internal IEnumerable<(string Name, int Count, int Goal)> Studies()
     {
         foreach (int n in new[] { 5, 10, 15, 20, 25, 30 }) yield return (L.T("ui.observe-different-crops"), Crops.Count, n);
@@ -88,7 +88,44 @@ public sealed class ResearchProgress
     }
 
     /// <summary>经验保留超过门槛的部分，允许跳过部分委托。</summary>
-    [JsonIgnore] public int Experience => Math.Min(18750,
+    public int? SettledScore { get; set; }
+    /// <summary>已通过工程突破或在免工程规则下正式达到满级。</summary>
+    public bool CompletedEngineeringGate { get; set; }
+    public decimal EarnedExperience { get; set; }
+    /// <summary>已满足的技术等级门槛，职业与材料条件仍然独立检查。</summary>
+    public HashSet<string> Technologies { get; set; } = new();
+    private decimal rate = 1;
+    private bool engineering = true;
+
+    /// <summary>旧档先按原值结算，之后只给新增成果应用倍率。</summary>
+    public void UseSettings(ModConfig settings)
+    {
+        if (SettledScore == null)
+        {
+            EarnedExperience = Score;
+            SettledScore = Score;
+        }
+        rate = (decimal)settings.Rules.ExperienceRate;
+        engineering = settings.Rules.EngineeringEnabled;
+    }
+
+    /// <summary>保存时固化历史奖励与技术门槛。保留不足一点的经验。</summary>
+    public void Settle(ModConfig settings)
+    {
+        EarnedExperience = Total;
+        SettledScore = Score;
+        int level = Level;
+        if (level == 10) CompletedEngineeringGate = true;
+        foreach (string key in ModConfig.Technologies)
+            if (level >= settings.Required(key)) Technologies.Add(key);
+    }
+
+    internal bool Unlocked(string key, ModConfig settings) => Technologies.Contains(key) || Level >= settings.Required(key);
+    private decimal Total => SettledScore is int prior
+        ? Math.Min(18750m,EarnedExperience + Math.Max(0, Score - prior) * rate) : Score;
+    /// <summary>已结算与待保存的科研经验合计。</summary>
+    [JsonIgnore] public int Experience => (int)Total;
+    private int Score => Math.Min(18750,
         Math.Min(46, Crops.Count) * 100 + Math.Min(26, Alleles.Count) * 50
         + Math.Min(40, TypeCount) * 30 + Math.Min(8, Traits.Count) * 100
         + Studies().Count(s => s.Count >= s.Goal) * 525
@@ -104,7 +141,7 @@ public sealed class ResearchProgress
         {
             int xp = Experience;
             int level = Array.FindLastIndex(Thresholds, t => xp >= t);
-            return Math.Min(level, !Passed(false) ? 4 : Path == "" ? 5 : !Passed(true) ? 9 : 10);
+            return Math.Min(level, !Passed(false) ? 4 : Path == "" ? 5 : engineering && !CompletedEngineeringGate && !Passed(true) ? 9 : 10);
         }
     }
 

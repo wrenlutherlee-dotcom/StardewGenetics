@@ -7,6 +7,52 @@ public sealed class ModConfig
 {
     /// <summary>用于补写旧版玩家配置中新增加的繁殖设置。</summary>
     public int ReproductionVersion { get; set; }
+    /// <summary>启动或读档时选择有效难度。</summary>
+    public string Difficulty { get; set; } = "Normal";
+    /// <summary>自定义难度继承的预设。</summary>
+    public string CustomBase { get; set; } = "Normal";
+    /// <summary>仅覆盖自定义模式填入的参数。</summary>
+    public DifficultyProfile CustomOverrides { get; set; } = new();
+    internal EffectiveSettings Rules { get; private set; } = new();
+    internal static IEnumerable<string> Technologies => Defaults.Keys;
+    internal static bool IsTechnology(string key) => Defaults.ContainsKey(key);
+
+    /// <summary>解析预设并应用于刚加载的遗传数据，不回写预设值到个人配置。</summary>
+    public void ResolveDifficulty(GeneticsConfig config, string json)
+    {
+        Rules = EffectiveSettings.Load(json,this);
+        Rules.Apply(config);
+    }
+
+    /// <summary>显示偏好只能进一步隐藏已获授权的信息。未接入鉴定的样本默认未知。</summary>
+    public bool Visible(GeneticInfo info, int level, bool identified = false)
+    {
+        if (info is GeneticInfo.Genotype or GeneticInfo.GameteComposition or GeneticInfo.Chromosomes && !ShowGenotype ||
+            info is GeneticInfo.Phenotype or GeneticInfo.GeneticStability or GeneticInfo.MutationDetails && !ShowPhenotype)
+            return false;
+        int threshold = Required(info switch
+        {
+            GeneticInfo.Pedigree => "Family",
+            GeneticInfo.Ploidy or GeneticInfo.Chromosomes or GeneticInfo.GeneticStability or GeneticInfo.MutationDetails => "Ploidy",
+            GeneticInfo.GameteComposition => "Extract",
+            GeneticInfo.CompatibilityDetails => "Combine",
+            GeneticInfo.OffspringPrediction => "Statistics",
+            GeneticInfo.Phenotype => "Natural",
+            _ => "Genotype"
+        });
+        return Rules.Policy(info) switch
+        {
+            "Visible" => true,
+            "ResearchUnlocked" => level >= threshold,
+            "IdentificationRequired" => identified && level >= threshold,
+            _ => false
+        };
+    }
+
+    internal bool CanDiagnose(int level) => Visible(GeneticInfo.Ploidy,level) &&
+        Visible(GeneticInfo.Genotype,level) && Visible(GeneticInfo.CompatibilityDetails,level) &&
+        Visible(GeneticInfo.MutationDetails,level) && Visible(GeneticInfo.Chromosomes,level);
+
 
     /// <summary>允许通过 sg_inspect 查看未解锁的完整调试数据。</summary>
     public bool DeveloperMode { get; set; }
@@ -18,7 +64,7 @@ public sealed class ModConfig
     public int NurseryFee { get; set; } = 20;
 
     /// <summary>预览和提交共用同一费用，防止无成本育苗和批量溢出。</summary>
-    public long NurseryTotal(int count) => (long)Math.Clamp(NurseryFee, 1, 9999) * Math.Max(0, count);
+    public long NurseryTotal(int count) => (long)Math.Ceiling(Math.Clamp(NurseryFee, 1, 9999) * Rules.NurseryCostRate) * Math.Max(0, count);
 
     /// <summary>默认制种方式，Self 为自交，Clone 为无性克隆。</summary>
     public string SeedMakerMode { get; set; } = "Clone";
@@ -32,6 +78,19 @@ public sealed class ModConfig
     public PollinationRule Pollination { get; set; } = new();
     /// <summary>按种子 ID 替换默认授粉规则。</summary>
     public Dictionary<string, PollinationRule> CropPollination { get; set; } = new();
+
+    /// <summary>默认自然繁殖方式。</summary>
+    public string NaturalReproduction { get; set; } = "Both";
+    /// <summary>以种子 ID 为键的自然繁殖方式覆盖。</summary>
+    public Dictionary<string,string> CropReproduction { get; set; } = new();
+
+    /// <summary>只限田间授粉，不改变人工育种资格。</summary>
+    public PollinationRule NaturalRule(string source)
+    {
+        string? mode = CropReproduction?.GetValueOrDefault(source);
+        return (CropPollination?.GetValueOrDefault(source) ?? Pollination ?? new()).Restrict(
+            mode is "Both" or "SelfOnly" or "CrossOnly" or "Sterile" ? mode : NaturalReproduction);
+    }
     /// <summary>移栽实验植株节省的首次生长天数。</summary>
     public int SeedlingDays { get; set; } = 1;
     /// <summary>仅缩短首次生长，至少保留一天。</summary>
@@ -62,9 +121,10 @@ public sealed class ModConfig
             _ => 10
         };
         int fallback = Defaults.GetValueOrDefault(key);
-        return Math.Clamp(ResearchLevels?.GetValueOrDefault(key, fallback) ?? fallback, 0, ceiling);
+        int required = Rules.Levels.GetValueOrDefault(key,ResearchLevels?.GetValueOrDefault(key, fallback) ?? fallback);
+        return Math.Clamp(required, 0, ceiling);
     }
-    internal int SelfUnits => Math.Clamp(SelfCost, 1, 999);
+    internal int SelfUnits => Math.Clamp(Rules.SelfCost ?? SelfCost, 1, 999);
 
     /// <summary>打开科研中心的 SMAPI 按键名称，旧配置默认补入 F8。</summary>
     public string? ResearchCenterKey { get; set; }
@@ -117,7 +177,7 @@ public sealed class ModConfig
     /// <summary>将玩家设置应用到启动时的模板，返回是否需要保存新增的默认项。</summary>
     public bool ApplyTo(GeneticsConfig config)
     {
-        bool updated = ReproductionVersion < 4 || AbnormalSegregationChance == null || AbnormalSeedChance == null || BaseMutationChance == null
+        bool updated = ReproductionVersion < 5 || AbnormalSegregationChance == null || AbnormalSeedChance == null || BaseMutationChance == null
             || AdditionalSeedMakerIds == null || string.IsNullOrWhiteSpace(ResearchCenterKey);
         if (ReproductionVersion < 2)
         {
@@ -128,7 +188,7 @@ public sealed class ModConfig
                 ResearchLevels?.Remove("Manual");
             }
         }
-        ReproductionVersion = Math.Max(4, ReproductionVersion);
+        ReproductionVersion = Math.Max(5, ReproductionVersion);
         updated |= IgnoreCoordinates == null || MaxMissingChromosomes == null;
         config.IgnoreCoordinates = IgnoreCoordinates ??= config.IgnoreCoordinates;
         config.MaxMissingChromosomes = MaxMissingChromosomes ??= config.MaxMissingChromosomes;

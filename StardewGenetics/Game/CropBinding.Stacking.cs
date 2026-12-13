@@ -9,6 +9,40 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
+    [ThreadStatic] private static (Item? Held, Item? Slot) click;
+
+    private static bool ManualPair(Item a,Item b) =>
+        ReferenceEquals(click.Held,a) && ReferenceEquals(click.Slot,b) ||
+        ReferenceEquals(click.Held,b) && ReferenceEquals(click.Slot,a);
+
+    // 仅放行手持物与指定格子，嵌套回调、自动整理及箱子批量转移不共享宽松策略。
+    [HarmonyPatch]
+    private static class ManualStackPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods() =>
+            AccessTools.GetDeclaredMethods(typeof(InventoryMenu)).Where(m=>m.Name is "leftClick" or "rightClick");
+
+        private static void Prefix(InventoryMenu __instance,int __0,int __1,Item? __2,out (Item?,Item?) __state)
+        {
+            __state = click;
+            click = (__2,__2 == null ? null : __instance.getItemAt(__0,__1));
+        }
+
+        private static void Finalizer((Item?,Item?) __state) => click = __state;
+    }
+
+    // 只读推导尚未入包的初始物品。预检和部分转移均不得写回供体。
+    private static string? StackLine(Item item)
+    {
+        if (Line(item) is string id) return id;
+        if (item.modData.TryGetValue(GenomeKey,out var stored))
+            return item.modData.TryGetValue(OriginKey,out var origin) && origin == "initial"
+                ? FamilyNode.Initial(stored,"",item.modData.TryGetValue(LabelKey,out var label) ? label : "").Key()
+                : FamilyStack.Unknown;
+        if (item.ItemId == GameteId) return FamilyStack.Unknown;
+        return InitialFor(item) is string data ? FamilyNode.Initial(data,"").Key() : null;
+    }
+
     // 仅在实际转入后初始化目标，商店原型保持只读。
     private static void MergeOrigin(Item target, Item source, int before)
     {
@@ -16,25 +50,12 @@ internal static partial class CropBinding
         if (moved <= 0 || ReferenceEquals(target, source)) return;
         if (target.ItemId != GameteId && !target.modData.ContainsKey(GenomeKey))
             BindItem(target);
-        string? left = Line(target), right = Line(source);
-        if (left == right)
-        {
-            if (left != null || !target.modData.ContainsKey(GenomeKey) && !source.modData.ContainsKey(GenomeKey))
-                return;
-            // 两件均未建档时，不能把前史未知的样本并入已知初始品系。
-            static bool Initial(Item item) => !item.modData.ContainsKey(GenomeKey) ||
-                item.modData.TryGetValue(OriginKey, out var origin) && origin == "initial";
-            if (Initial(target) == Initial(source)) return;
-        }
-
-        static string Resolve(Item item)
-        {
-            if (Line(item) is string id) return id;
-            if (item.modData.ContainsKey(GenomeKey)) return FamilyOf(item);
-            return InitialFor(item) is string initial ? InitialFamily(initial) : FamilyStack.Unknown;
-        }
-
-        SetLine(target, FamilyStack.Merge(Resolve(target), Resolve(source), moved));
+        if (target.ItemId != GameteId && !target.modData.ContainsKey(GenomeKey)) return;
+        string? left = StackLine(target), right = StackLine(source);
+        string? merged = FamilyStack.Merge(left,right,moved);
+        if (merged != left) SetLine(target,merged);
+        if (target.modData.ContainsKey(GenomeKey) && (merged == FamilyStack.Mixed || IsFixed(source)))
+            target.modData[OriginKey] = "fixed";
     }
 
     [HarmonyPatch(typeof(Item), nameof(Item.addToStack))]

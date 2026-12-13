@@ -47,8 +47,8 @@ internal static partial class CropBinding
         private Page page;
         private int chapter;
         private readonly Dictionary<int, (Choice Snapshot, Choice? First, bool Enabled)> eligibility = new();
-        private readonly int[] loci;
-        private int Columns => Math.Min(loci.Length > 10 ? 6 : loci.Length > 8 ? 5 : 4, Math.Max(1, loci.Length));
+        private int[] loci = Array.Empty<int>();
+        private int Columns => Math.Min(loci.Length > 12 ? 7 : loci.Length > 10 ? 6 : loci.Length > 8 ? 5 : 4, Math.Max(1, loci.Length));
         private int GuideOffset => loci.Length > 4 ? 39 : 0;
         private Rectangle LocusTab(int i) => new(X + 36 + i % Columns * (W - 72) / Columns,
             Y + 118 + i / Columns * 40, (W - 72) / Columns - 5, 37);
@@ -82,8 +82,6 @@ internal static partial class CropBinding
         internal BenchMenu(SObject? station) : base(0, 0, 800, 576)
         {
             this.station = station;
-            guidePages = station == null ? DiscoveredGuide() : Array.Empty<GeneticDisplay.Chapter>();
-            loci = guidePages.Select((p, index) => (p.Title, index)).DistinctBy(p => p.Title).Select(p => p.index).ToArray();
             var loaded = LoadResearch(Game1.player);
             validResearch = loaded != null;
             progress = loaded ?? new();
@@ -131,18 +129,28 @@ internal static partial class CropBinding
 
         private int Unlock(Page target) => target switch
         {
-            Page.Separate => settings.Required("Split"),
-            Page.Guide => settings.Required("Genotype"),
+            Page.Separate => progress.Technologies.Contains("Split") ? 0 : settings.Required("Split"),
+            Page.Guide => settings.Rules.Policy(GeneticInfo.Genotype) == "ResearchUnlocked" ? settings.Required("Genotype") : 0,
+            Page.Family => settings.Rules.Policy(GeneticInfo.Pedigree) == "ResearchUnlocked" ? settings.Required("Family") : 0,
             Page.Discoveries => settings.Required("Ploidy"),
-            Page.Nursery or Page.Self or Page.Cross or Page.Family or Page.Extract or Page.Combine => settings.Required(target.ToString()),
+            Page.Nursery or Page.Self or Page.Cross or Page.Extract or Page.Combine => progress.Technologies.Contains(target.ToString()) ? 0 : settings.Required(target.ToString()),
             _ => 0
         };
         private bool Locked(Page target) => progress.Level < Unlock(target) ||
-            target == Page.Separate && !CanSplit || target == Page.Guide && !settings.ShowGenotype;
+            target == Page.Separate && !CanSplit ||
+            target == Page.Family && !settings.Visible(GeneticInfo.Pedigree,progress.Level) ||
+            target == Page.Guide && !settings.Visible(GeneticInfo.Genotype,progress.Level) ||
+            target == Page.Discoveries && !settings.CanDiagnose(progress.Level);
 
         private void Change(Page target)
         {
             page = target;
+            if (page == Page.Guide)
+            {
+                guidePages = settings.Visible(GeneticInfo.Genotype,ViewLevel) ? DiscoveredGuide() : Array.Empty<GeneticDisplay.Chapter>();
+                loci = guidePages.Select((p,index)=>(p.Title,index)).DistinctBy(p=>p.Title).Select(p=>p.index).ToArray();
+                Turn(0);
+            }
             batchLimit = int.MaxValue;
             if (page is Page.Album or Page.Orders) OpenJournal();
             eligibility.Clear();
@@ -160,10 +168,11 @@ internal static partial class CropBinding
                 Page.Cross => L.T("ui.uses-one-seedling-from-each-of"),
                 Page.Register => L.T("ui.identify-genes-and-earn-xp-without"),
                 Page.Orders => OrderHint(),
+                Page.Engineer when !settings.Rules.EngineeringEnabled => L.T("ui.engineering-disabled"),
                 Page.Engineer when !CanEdit(action) && progress.Level < settings.Required(action.ToString()) => L.T("ui.requires-research-level-and-a-profession", settings.Required(action.ToString())),
                 Page.Engineer when !CanEdit(action) => progress.Path == "" ? L.T("ui.complete-the-breeding-tutorial-and-choose") : L.T("ui.training-used-repeating-requires-engineer-or"),
                 Page.Engineer when FreeCarrier => action == EngineeringAction.Copy ? L.T("ui.choose-a-source-for-a-carrier") : L.T("ui.choose-a-gamete-and-mutable-copy"),
-                Page.Engineer => L.T(GeneMode ? "ui.advanced-edit" : "ui.basic-edit") + " · " + Instructions[(int)action] + (!settings.EnableGeneEngineering && !progress.Permanent(action) ? L.T("ui.one-practice-use") : ""),
+                Page.Engineer => L.T(GeneMode ? "ui.advanced-edit" : "ui.basic-edit") + " · " + Instructions[(int)action] + (settings.Rules.CarrierUnits > 1 && action is not (EngineeringAction.Insert or EngineeringAction.Purify) ? L.T("ui.carrier-units",settings.Rules.CarrierUnits) : "") + (!settings.EnableGeneEngineering && !progress.Permanent(action) ? L.T("ui.one-practice-use") : ""),
                 Page.Separate when !CanSplit => L.T("ui.parent-separation-requires-breeder-and-level", settings.Required("Split")),
                 Page.Extract when progress.Specialty == "双份取样" => L.T("ui.use-one-crop-for-two-independent"),
                 Page.Extract => L.T("ui.extract-one-gamete-from-mature-produce"),
@@ -181,18 +190,19 @@ internal static partial class CropBinding
             if (page == Page.Engineer) return CanSelectMaterial(slot, item);
             if (page == Page.Orders && Order == null) return false;
             if (page == Page.Register) return ReadVariety(item, out _);
-            if (page == Page.Rename) return (item.ItemId != GameteId || station?.ItemId == LabId && progress.Level >= settings.Required("Extract")) && CanRename(item);
+            if (page == Page.Rename) return (item.ItemId != GameteId || station?.ItemId == LabId && progress.Unlocked("Extract",settings)) && CanRename(item);
             if (page == Page.Nursery) return ReadHarvest(item, out var stock) && !genetics.IsAsexual(stock.SourceId);
             if (page == Page.Self) return item.Stack >= settings.SelfUnits && ReadSeedling(item, out var self) && !genetics.IsAsexual(self.SourceId);
             if (page == Page.Cross && chosen.Count == 0) return ReadSeedling(item, out var donorPlant) && !genetics.IsAsexual(donorPlant.SourceId);
             if (page == Page.Cross && chosen.Count > 0)
-                return slot != chosen[0].Slot && ReadSeedling(chosen[0].Item, out var p) && ReadSeedling(item, out var q) && genetics.CanBreed(p, q);
+                return slot != chosen[0].Slot && ReadSeedling(chosen[0].Item, out var p) && ReadSeedling(item, out var q) && (!settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level) || genetics.CanBreed(p, q));
             if (page != Page.Combine) return ReadHarvest(item, out var parent) && (page == Page.Orders || !genetics.IsAsexual(parent.SourceId));
             if (!ReadGamete(item, out var candidate) || genetics.IsAsexual(candidate.SourceId)) return false;
-            if (chosen.Count == 0) return !candidate.IsEmpty || candidate.IsSourceUnrestricted;
+            if (chosen.Count == 0) return !settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level) ||
+                !candidate.IsEmpty || candidate.IsSourceUnrestricted || settings.Rules.Compatibility == "Assisted";
             var first = chosen[0];
             return (first.Slot != slot || item.Stack >= 2)
-                && ReadGamete(first.Item, out var a) && progress.CanPair(a, candidate, settings) && genetics.CanCombineGametes(a, candidate);
+                && ReadGamete(first.Item, out var a) && (!settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level) || progress.CanPair(a, candidate, settings) && genetics.CanCombineGametes(a, candidate));
         }
 
         // 绘制时复用解码结果，点击与提交仍按当前背包重新校验。
@@ -206,7 +216,22 @@ internal static partial class CropBinding
 
         private void SelectItem(int slot, Item item)
         {
-            if (!Eligible(slot, item)) return;
+            if (!Eligible(slot,item))
+            {
+                if (!Locked(page) && chosen.Count == 1 && settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level))
+                {
+                    var first = chosen[0];
+                    if (page == Page.Cross && ReadSeedling(first.Item,out var p1) && ReadSeedling(item,out var p2))
+                        message = slot == first.Slot || p1.SourceId != p2.SourceId
+                            ? L.T("ui.select-a-matching-parent-from-a") : L.T("ui.incompatible-parents-nothing-consumed");
+                    if (page == Page.Combine && ReadGamete(first.Item,out var left) && ReadGamete(item,out var right))
+                        message = slot == first.Slot && item.Stack < 2 ? L.T("ui.materials-changed-select-again")
+                            : !progress.CanPair(left,right,settings) ? L.T("ui.cross-source-pairing-requires-research-level",settings.Required("Universal"))
+                            : left.SourceId != right.SourceId && (!left.IsSourceUnrestricted && !right.IsSourceUnrestricted || genetics.SameSourceOnly)
+                            ? L.T("ui.info-source") : L.T("ui.info-copies");
+                }
+                return;
+            }
             if (page == Page.Engineer)
             {
                 if (chosen.Count == 0) LoadCopies(item);
@@ -236,25 +261,31 @@ internal static partial class CropBinding
             else if (page == Page.Cross)
             {
                 if (chosen.Count == 2) chosen.RemoveAt(1);
-                message = chosen.Count == 0 ? L.T("ui.select-a-matching-parent-from-a") : L.T("ui.parents-ready-for-a-random-cross");
+                message = !settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level) ? L.T("ui.info-unknown") :
+                    chosen.Count == 0 ? L.T("ui.select-a-matching-parent-from-a") : L.T("ui.parents-ready-for-a-random-cross");
             }
             else if (page == Page.Combine)
             {
                 if (chosen.Count == 2)
                     chosen.RemoveAt(1);
-                if (chosen.Count == 1)
+                if (chosen.Count == 1 && (!settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level) ||
+                    !settings.Visible(GeneticInfo.OffspringPrediction,progress.Level))) message = L.T("ui.info-unknown");
+                else if (chosen.Count == 1)
                 {
                     ReadGamete(chosen[0].Item, out var a);
                     ReadGamete(item, out var candidate);
                     genetics.TryGetCombinedPloidy(a, candidate, out int ploidy);
                     string risk = ploidy == 1 ? L.T("ui.haploid-seeds-are-nonviable") :
                         L.T("ui.random-failure-plus-ploidy-and-locus", genetics.CombinationRisk(a, candidate));
-                    foreach (var preview in genetics.PreviewChromosomes(a,candidate))
-                        if (preview.Missing > 0 || preview.Extra > 0)
-                            risk += " · " + preview.Source + " " + L.T("ui.chromosome-failure", preview.Missing, preview.Extra);
+                    if (settings.Visible(GeneticInfo.Chromosomes,progress.Level) && settings.Visible(GeneticInfo.MutationDetails,progress.Level))
+                    {
+                        foreach (var preview in genetics.PreviewChromosomes(a,candidate))
+                            if (preview.Missing > 0 || preview.Extra > 0)
+                                risk += " · " + preview.Source + " " + L.T("ui.chromosome-failure", preview.Missing, preview.Extra);
+                    }
                     message = L.T("ui.offspring-x", ploidy, risk);
-                    if (progress.Level < settings.Required("Ploidy")) message = L.T("ui.pairing-possible-unlock-ploidy-testing-to");
-                    else if (progress.Path == "育种" && settings.ShowGenotype && progress.Level >= settings.Required("Genotype"))
+                    if (!settings.Visible(GeneticInfo.Ploidy,progress.Level)) message = L.T("ui.pairing-possible-unlock-ploidy-testing-to");
+                    else if (progress.Path == "育种" && settings.Visible(GeneticInfo.Genotype,progress.Level) && settings.Visible(GeneticInfo.GameteComposition,progress.Level))
                     {
                         var genes = a.Genes.Concat(candidate.Genes).GroupBy(p => p.Key)
                             .Select(g => string.Join("/", g.SelectMany(p => p.Value).Select(v => v.Id).OrderBy(v => v)));
@@ -268,10 +299,65 @@ internal static partial class CropBinding
                 Change(page);
             batchLimit = int.MaxValue;
             chosen.Add(Choice.Capture(slot, item));
-            if (Ready && page is Page.Self or Page.Cross && settings.ShowGenotype &&
-                progress.Level >= settings.Required("Genotype") && progress.Level >= settings.Required("Statistics") &&
-                ReadSeedling(chosen[0].Item, out var p) && ReadSeedling(item, out var q) &&
-                GeneticDisplay.Forecast(p, q) is string forecast) message = forecast;
+        }
+
+        private Rectangle ForecastButton => new(X+25,Y+14,150,38);
+        private bool OfferForecast => Ready && page is Page.Self or Page.Cross && display.CanPredict(progress.Level);
+        private Task<OffspringForecast>? prediction;
+        private CancellationTokenSource? predictionStop;
+        private string[][]? predictionPages;
+        private int predictionPage;
+        private string predictionTitle = "";
+        private void ClosePrediction()
+        {
+            predictionStop?.Cancel();
+            predictionStop?.Dispose();
+            predictionStop = null;
+            prediction = null;
+            predictionPages = null;
+            predictionPage = 0;
+        }
+
+        private void OpenPrediction()
+        {
+            if (chosen.Any(c=>!c.Current()) || !ReadSeedling(chosen[0].Item,out var a) ||
+                !ReadSeedling(chosen[^1].Item,out var b) || !genetics.CanBreed(a,b))
+            {
+                message = L.T("ui.incompatible-parents-nothing-consumed");
+                return;
+            }
+            predictionStop = new();
+            var token = predictionStop.Token;
+            var engine = genetics;
+            bool phased = display.ShowPhase(progress.Level);
+            prediction = Task.Run(()=>engine.PredictOffspring(a,b,token,phased),token);
+        }
+
+        private void TurnPrediction(int step) =>
+            predictionPage = Math.Clamp(predictionPage + step,0,(predictionPages?.Length ?? 1)-1);
+
+        private void DrawPrediction(SpriteBatch b)
+        {
+            if (prediction!.IsCompleted && predictionPages == null)
+            {
+                if (prediction.IsFaulted) log.Log(prediction.Exception!.ToString(),StardewModdingAPI.LogLevel.Warn);
+                var report = prediction.IsCompletedSuccessfully && OfferForecast &&
+                    (!prediction.Result.Phased || display.ShowPhase(progress.Level))
+                    ? display.ForecastLines(prediction.Result,progress.Level).ToArray()
+                    : new[] { L.T("ui.pred-open"),L.T("ui.pred-error") };
+                predictionTitle = report[0];
+                predictionPages = report.Skip(1).Chunk(8).ToArray();
+            }
+            Text(b,predictionPages == null ? L.T("ui.pred-wait") : predictionTitle,new Rectangle(X+40,Y+20,W-120,42),Green);
+            Box(b,Close,"×");
+            if (predictionPages == null) return;
+            var lines = predictionPages[predictionPage];
+            int height = (H-166)/8;
+            for (int i=0;i<lines.Length;i++)
+                Text(b,lines[i],new Rectangle(X+28,Y+74+i*height,W-56,height),Ink);
+            Box(b,Prev,L.T("ui.previous"),enabled:predictionPage>0);
+            Box(b,Next,L.T("ui.next"),enabled:predictionPage+1<predictionPages.Length);
+            Text(b,$"{predictionPage+1} / {predictionPages.Length}",new Rectangle(X+182,Prev.Y,W-364,Prev.Height),Green);
         }
 
         private bool Ready => page == Page.Engineer ? CanEdit(action) && EngineeringReady : chosen.Count == (Pair ? 2 : 1);
@@ -332,13 +418,21 @@ internal static partial class CropBinding
 
         public override void receiveLeftClick(int x, int y, bool playSound = true)
         {
+            if (prediction != null)
+            {
+                if (Close.Contains(x,y)) ClosePrediction();
+                else if (Prev.Contains(x,y)) TurnPrediction(-1);
+                else if (Next.Contains(x,y)) TurnPrediction(1);
+                return;
+            }
+            if (OfferForecast && ForecastButton.Contains(x,y)) { OpenPrediction(); return; }
             if (Close.Contains(x, y)) { exitThisMenu(); return; }
             for (int i = 0; i < TabCount; i++)
                 if (Tab(i).Contains(x, y))
                 {
                     if (Locked(pages[i]) && pages[i] is Page.Guide or Page.Family or Page.Discoveries)
                         Game1.addHUDMessage(new HUDMessage(pages[i] == Page.Guide && !settings.ShowGenotype ?
-                            L.T("ui.genotypes-hidden-in-settings") : L.T("ui.requires-research-level", Unlock(pages[i]))));
+                            L.T("ui.genotypes-hidden-in-settings") : progress.Level >= Unlock(pages[i]) ? L.T("ui.info-unknown") : L.T("ui.requires-research-level", Unlock(pages[i]))));
                     else if (pages[i] == Page.Family) OpenFamily();
                     else Change(pages[i]);
                     return;
@@ -348,9 +442,9 @@ internal static partial class CropBinding
             if (page == Page.Guide)
             {
                 for (int i = 0; i < loci.Length; i++)
-                    if (LocusTab(i).Contains(x, y)) { chapter = loci[i]; return; }
-                if (Prev.Contains(x, y)) Turn(-1);
-                if (Next.Contains(x, y)) Turn(1);
+                    if (LocusTab(i).Contains(x, y)) { chapter = GeneticDisplay.GuideIndex(loci[i],guidePages.Length); return; }
+                if (chapter > 0 && Prev.Contains(x, y)) Turn(-1);
+                if (chapter + 1 < guidePages.Length && Next.Contains(x, y)) Turn(1);
                 return;
             }
             if (page == Page.Album)
@@ -397,9 +491,10 @@ internal static partial class CropBinding
                 input.Selected = chosen.Count > 0 && NameField.Contains(x, y);
         }
 
-        private void Turn(int step) => chapter = Math.Clamp(chapter + step, 0, Math.Max(0, guidePages.Length - 1));
+        private void Turn(int step) => chapter = GeneticDisplay.GuideIndex(chapter,guidePages.Length,step);
         public override void receiveScrollWheelAction(int direction)
         {
+            if (prediction != null) { TurnPrediction(-Math.Sign(direction)); return; }
             if (HasBatch && page != Page.Register && Ready && Batch.Contains(Game1.getMouseX(), Game1.getMouseY()))
             {
                 int step = Game1.oldKBState.IsKeyDown(Keys.LeftShift) || Game1.oldKBState.IsKeyDown(Keys.RightShift) ? 10 : 1;
@@ -415,6 +510,12 @@ internal static partial class CropBinding
 
         public override void receiveKeyPress(Keys key)
         {
+            if (prediction != null)
+            {
+                if (key == Keys.Escape) ClosePrediction();
+                if (key is Keys.Left or Keys.Right) TurnPrediction(key == Keys.Left ? -1 : 1);
+                return;
+            }
             if (page == Page.Family)
             {
                 if (key == Keys.Escape) FamilyBack();
@@ -434,6 +535,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
+            if (prediction != null) { ClosePrediction(); return; }
             if (page == Page.Family) { FamilyBack(); return; }
             if (page < Page.Research && page is not (Page.Guide or Page.Album))
             {
@@ -472,6 +574,7 @@ internal static partial class CropBinding
         protected override void cleanupBeforeExit()
         {
             input.Selected = false;
+            ClosePrediction();
             base.cleanupBeforeExit();
         }
 
@@ -495,6 +598,7 @@ internal static partial class CropBinding
 
         private void DrawGuide(SpriteBatch b)
         {
+            Turn(0);
             if (guidePages.Length == 0)
             {
                 Text(b, L.T("ui.register-diploid-seeds-or-produce-at"), new Rectangle(X, Y + 150, W, 64), Ink);
@@ -515,7 +619,7 @@ internal static partial class CropBinding
             int row = (H - 293 - GuideOffset) / 4;
             for (int i = 0; i <= entry.Rows.Length; i++)
             {
-                var (copies, effect) = i == 0 ? (L.T("ui.diploid-genotype"), L.T("ui.traits")) : entry.Rows[i - 1];
+                var (copies, effect) = i == 0 ? entry.Notes ? (L.T("ui.guide-mode"),L.T("ui.guide-result")) : (L.T("ui.diploid-genotype"), L.T("ui.traits")) : entry.Rows[i - 1];
                 var r = new Rectangle(X + 38, Y + 201 + GuideOffset + i * row, W - 76, row - 3);
                 b.Draw(Game1.staminaRect, r, i == 0 ? Green : i % 2 == 1 ? Cream : new Color(255, 247, 218));
                 var badge = new Rectangle(r.X, r.Y, r.Width / 3, r.Height);
@@ -533,7 +637,9 @@ internal static partial class CropBinding
         {
             b.Draw(Game1.staminaRect, Game1.graphics.GraphicsDevice.Viewport.Bounds, Color.Black * 0.45f);
             drawTextureBox(b, X, Y, W, H, Color.White);
-            Text(b, L.T("ui.research-lv", Title, progress.Level), new Rectangle(X + 80, Y + 13, W - 160, 42), Ink, 1.2f);
+            if (prediction != null) { DrawPrediction(b); drawMouse(b); return; }
+            if (OfferForecast) Box(b,ForecastButton,L.T("ui.pred-open"));
+            Text(b, L.T("ui.research-lv", Title, progress.Level), new Rectangle(X + 180, Y + 13, W - 260, 42), Ink, 1.2f);
             Box(b, Close, "×");
             for (int i = 0; i < TabCount; i++)
                 Box(b, Tab(i), L.Label(Tabs[(int)pages[i]]),

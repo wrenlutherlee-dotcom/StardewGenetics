@@ -12,7 +12,7 @@ public sealed partial class GeneEditingService
         IReadOnlyCollection<ChromosomeCopy> selection, GameteData? donor, out GameteData[] products)
     {
         products = Array.Empty<GameteData>();
-        if (!genetics.ValidateGameteStructure(source) || genetics.IsAsexual(source.SourceId) ||
+        if (!genetics.EngineeringEnabled || !genetics.ValidateGameteStructure(source) || genetics.IsAsexual(source.SourceId) ||
             selection == null || (action == EngineeringAction.Insert) != (donor != null) ||
             (action is EngineeringAction.Cut or EngineeringAction.Delete) != (selection.Count > 0))
             return false;
@@ -20,7 +20,8 @@ public sealed partial class GeneEditingService
             return TryEngineer(action, source, Array.Empty<GeneCopy>(), null, out products);
         if (action is not (EngineeringAction.Cut or EngineeringAction.Delete or EngineeringAction.Insert or EngineeringAction.Separate)
             || source.IsEmpty && donor == null || !Whole(source)) return false;
-        if (donor != null && (!genetics.ValidateGameteStructure(donor) || genetics.IsAsexual(donor.SourceId)
+        if (donor != null && (!genetics.ValidateGameteStructure(donor) ||
+                    genetics.SameSourceOnly && donor.SourceId != source.SourceId || genetics.IsAsexual(donor.SourceId)
             || !donor.IsSourceUnrestricted || !Whole(donor) || donor.Genes.Keys.Any(id =>
                 !genetics.CompatibleAddress(source.SourceId,donor.SourceId,id) ||
                 genetics.Address(source.SourceId,id).Chromosome != genetics.Address(donor.SourceId,id).Chromosome))) return false;

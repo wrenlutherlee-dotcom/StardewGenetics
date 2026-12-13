@@ -22,13 +22,28 @@ public readonly record struct BreedingSlots(int Output, int FirstCost, int Secon
             unitCost < 1 || times > stacks[first] / unitCost || (unitCost != 1 && first == second) ||
             times > BatchCount(stacks[first], second is int s ? stacks[s] : null, first == second))
             return false;
+        var costs = new Dictionary<int,int> { [first] = times * unitCost };
+        if (second is int k) costs[k] = costs.GetValueOrDefault(k) + times;
+        return TryPlace(stacks, costs, quantities, capacity, out placements);
+    }
+
+    /// <summary>按解锁容量和真实格号读取，未分配与空格等价，非空工具至少占一格。</summary>
+    public static int[] Snapshot(int unlocked, int count, Func<int,int?> read) =>
+        Enumerable.Range(0, unlocked).Select(i => i < count && read(i) is int n ? Math.Max(1,n) : 0).ToArray();
+
+    /// <summary>验证全部扣料及合堆，空产出也可能是已完成的受精尝试。</summary>
+    public static bool TryPlace(IReadOnlyList<int> stacks, IReadOnlyDictionary<int,int> costs, IReadOnlyList<int> quantities,
+        Func<int,int,int> capacity, out List<(int Group, int Slot, int Count, bool Merge)> placements, bool mergeRemainders = false)
+    {
+        placements = new();
+        if (costs.Any(p => p.Key < 0 || p.Key >= stacks.Count || p.Value <= 0 || p.Value > stacks[p.Key])) return false;
         var empty = new Queue<int>();
         var existing = new List<int>();
         for (int i = 0; i < stacks.Count; i++)
         {
-            int cost = (i == first ? times * unitCost : 0) + (i == second ? times : 0);
+            int cost = costs.GetValueOrDefault(i);
             if (stacks[i] == cost) empty.Enqueue(i);
-            else if (cost == 0) existing.Add(i);
+            else if (cost == 0 || mergeRemainders) existing.Add(i);
         }
         var plan = new List<(int, int, int, bool)>();
         for (int group = 0; group < quantities.Count; group++)
@@ -55,7 +70,7 @@ public readonly record struct BreedingSlots(int Output, int FirstCost, int Secon
             }
         }
         placements = plan;
-        return placements.Count > 0;
+        return true;
     }
 
     /// <summary>完整分离时先同时预留两枚配子的空间。</summary>

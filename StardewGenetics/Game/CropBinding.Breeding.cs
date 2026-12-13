@@ -57,15 +57,15 @@ internal static partial class CropBinding
 
     private static string DescribeGamete(Item item, bool debug = false)
     {
-        if (!debug && ViewLevel < settings.Required("Extract")) return "";
+        if (!debug && !settings.ShowGenotype) return "";
         if (!ReadGamete(item, out var g))
             return L.T("ui.missing-damaged-or-incompatible-gamete-data");
-        string genes = settings.ShowGenotype && ViewLevel >= settings.Required("Genotype") || debug
-            ? string.Join(" ", g.Genes.Select(p => string.Join("/", p.Value.Select(a => a.Id)))) : "";
+        if (!debug && !settings.Visible(GeneticInfo.GameteComposition,ViewLevel)) return display.Describe(g,ViewLevel);
+        string genes = debug ? string.Join(" ",g.Genes.Select(p => string.Join("/",p.Value.Select(a => a.Id)))) : display.Describe(g,ViewLevel);
         string source = ItemRegistry.GetData("(O)" + g.SourceId)?.DisplayName ?? g.SourceId;
-        if (!debug && ViewLevel < settings.Required("Ploidy")) return $"{source} · {genes}";
+        if (!debug && (!settings.Visible(GeneticInfo.Ploidy,ViewLevel) || !settings.Visible(GeneticInfo.CompatibilityDetails,ViewLevel))) return $"{source} · {genes}";
         string state = g.IsEmpty ? L.T("ui.empty") : !g.IsBalanced ? L.T("ui.unbalanced") : genetics.ValidateGamete(g) ? L.T("ui.normal") : L.T("ui.abnormal");
-        return L.T("ui.x", source, g.Ploidy, (g.IsSourceUnrestricted ? L.T("ui.universal") : L.T("ui.standard")), state, genes);
+        return L.T(debug ? "ui.x" : "ui.gamete-heading", source, g.Ploidy, (g.IsSourceUnrestricted ? L.T("ui.universal") : L.T("ui.standard")), state, genes);
     }
 
     private static bool ReadHarvest(Item item, out GenomeData parent)
@@ -114,6 +114,64 @@ internal static partial class CropBinding
         return item;
     }
 
+    private static int[] Backpack()
+    {
+        var items = Game1.player.Items;
+        return BreedingSlots.Snapshot(Game1.player.MaxItems, items.Count, i => items[i]?.Stack);
+    }
+
+    // 在副本上完成所有合堆（包括家系合并），不向真实背包提交部分产物。
+    private static string? Deliver(Dictionary<int,int> costs, IReadOnlyList<Item> products, List<int> quantities,
+        Action link, out int[] targets)
+    {
+        targets = Array.Empty<int>();
+        var items = Game1.player.Items;
+        var stacks = Backpack();
+        if (costs.Any(p => p.Key >= stacks.Length || stacks[p.Key] < p.Value))
+            return L.T("ui.materials-changed-select-again");
+        int Capacity(int group, int slot)
+        {
+            if (slot < 0) return Math.Max(1, products[group].maximumStackSize());
+            var stack = items[slot];
+            return stack.canStackWith(products[group]) ? stack.maximumStackSize() - (stacks[slot] - costs.GetValueOrDefault(slot)) : 0;
+        }
+        if (!BreedingSlots.TryPlace(stacks, costs, quantities, Capacity, out var plan, mergeRemainders: true))
+            return L.T("ui.not-enough-room-free-slots-or");
+        var staged = new Dictionary<int,Item>();
+        foreach (var (group, slot, count, merge) in plan)
+        {
+            var piece = products[group].getOne();
+            piece.Stack = count;
+            if (piece.Stack != count) return L.T("ui.output-failed-nothing-consumed");
+            if (merge)
+            {
+                var copy = items[slot].getOne();
+                int left = stacks[slot] - costs.GetValueOrDefault(slot);
+                copy.Stack = left;
+                if (copy.addToStack(piece) != 0 || copy.Stack != left + count)
+                    return L.T("ui.output-failed-nothing-consumed");
+                piece = copy;
+            }
+            staged.Add(slot, piece);
+        }
+        // 数量校验通过后才创建家系节点。按最终归档来源更新试合堆结果。
+        link();
+        foreach (var (group,slot,count,merge) in plan)
+        {
+            var item = staged[slot];
+            SetLine(item,Line(merge ? items[slot] : products[group]));
+            if (merge) MergeOrigin(item,products[group],item.Stack-count);
+        }
+        targets = staged.Keys.ToArray();
+        int last = targets.DefaultIfEmpty(-1).Max();
+        while (items.Count <= last) items.Add(null);
+        foreach (var (slot, count) in costs)
+            if (stacks[slot] == count) items[slot] = null;
+            else items[slot].Stack -= count;
+        foreach (var (slot, item) in staged) items[slot] = item;
+        return null;
+    }
+
     private static string Breed(string? stationId, int slot, Item first, int? second, Item? other, Page mode, int times,
         ResearchProgress research, Action<string> record, Action<string?, string> discover)
     {
@@ -123,13 +181,13 @@ internal static partial class CropBinding
         if (stationId != (traditional || nursery ? StationId : LabId)) return L.T("ui.use-the-correct-workbench");
         int cost = mode == Page.Self ? settings.SelfUnits : 1;
         int level = settings.Required(separate ? "Split" : mode.ToString());
-        if (research.Level < level) return L.T("ui.requires-research-level", level);
+        if (!research.Unlocked(separate ? "Split" : mode.ToString(),settings)) return L.T("ui.requires-research-level", level);
         if ((mode is Page.Cross or Page.Combine) != (other != null) || (other != null) != second.HasValue)
             return L.T("ui.select-materials-again");
         if (separate && !research.CanSplit(settings)) return L.T("ui.parent-separation-requires-the-breeder-profession");
         var items = Game1.player.Items;
-        if (times < 1 || !ReferenceEquals(items[slot], first) ||
-            second is int index && !ReferenceEquals(items[index], other) ||
+        if (times < 1 || slot < 0 || slot >= items.Count || !ReferenceEquals(items[slot], first) ||
+            second is int index && (index < 0 || index >= items.Count || !ReferenceEquals(items[index], other)) ||
             times > first.Stack / cost || times > BreedingSlots.BatchCount(first.Stack, other?.Stack, slot == second))
             return L.T("ui.materials-changed-select-again");
 
@@ -165,7 +223,7 @@ internal static partial class CropBinding
                 if (result == BreedingResult.Nonviable)
                 {
                     abnormal++;
-                    if (research.Level >= settings.Required("Ploidy")) reasons.Add(display.SeedFailure(seed));
+                    if (settings.CanDiagnose(research.Level)) reasons.Add(display.SeedFailure(seed));
                 }
                 Add(result == BreedingResult.Viable ? seed.SourceId : AbnormalId, binding.Encode(seed));
             }
@@ -191,7 +249,8 @@ internal static partial class CropBinding
         }
         else if (other != null && ReadGamete(first, out var a) && ReadGamete(other, out var b))
         {
-            if (!research.CanPair(a, b, settings)) return L.T("ui.cross-source-pairing-requires-research-level", settings.Required("Universal"));
+            if (!research.CanPair(a, b, settings)) return settings.Visible(GeneticInfo.CompatibilityDetails,research.Level)
+                ? L.T("ui.cross-source-pairing-requires-research-level",settings.Required("Universal")) : L.T("ui.info-incompatible");
             string? discovery = GeneticDiscovery.Combination(genetics, a, b);
             for (int i = 0; i < times; i++)
             {
@@ -201,7 +260,7 @@ internal static partial class CropBinding
                 if (!viable)
                 {
                     abnormal++;
-                    if (research.Level >= settings.Required("Ploidy")) reasons.Add(display.SeedFailure(child));
+                    if (settings.CanDiagnose(research.Level)) reasons.Add(display.SeedFailure(child));
                 }
                 if (research.Level >= settings.Required("Ploidy") && discovery != null && i == 0)
                     findings.Add(discovery, L.T("ui.gametes-x-and-x-x", a.Ploidy, b.Ploidy, child.Ploidy, (viable ? L.T("ui.viable") : L.T("ui.abnormal-seed"))));
@@ -227,43 +286,24 @@ internal static partial class CropBinding
             products.Add(item);
             quantities.Add(count);
         }
-        int Capacity(int group, int target)
-        {
-            if (target < 0) return products[group].maximumStackSize();
-            var stack = items[target];
-            return stack.canStackWith(products[group]) ? stack.maximumStackSize() - stack.Stack : 0;
-        }
-        if (!BreedingSlots.TryBatch(items.Select(i => i?.Stack ?? 0).ToArray(), slot, second, times,
-                quantities, Capacity, out var placements, cost))
-            return L.T("ui.not-enough-room-free-slots-or");
-
+        var costs = new Dictionary<int,int> { [slot] = times * cost };
+        if (second is int j) costs[j] = costs.GetValueOrDefault(j) + times;
         string method = traditional ? mode == Page.Self ? "自交" : "杂交" : other != null ? "组合" : separate ? "完整分离" : "独立提取";
-        string[] parents = other == null && !traditional ? new[] { FamilyOf(first) } : new[] { FamilyOf(first), FamilyOf(other ?? first) };
-        foreach (var product in products)
+        if (!nursery)
         {
-            if (!nursery) { Link(product, method, parents); continue; }
-            SetLine(product, parents[0]);
+            string left = StackLine(first) ?? FamilyStack.Unknown;
+            string[] planned = other == null && !traditional ? new[]{left} : new[]{left,StackLine(other ?? first) ?? FamilyStack.Unknown};
+            foreach (var product in products) PreviewLine(product,method,planned);
         }
-        void Consume(int position, int cost)
+        string? error = Deliver(costs, products, quantities, () =>
         {
-            if (items[position].Stack == cost) items[position] = null;
-            else items[position].Stack -= cost;
-        }
-        var pieces = new List<(int Target, Item Piece, bool Merge)>();
-        foreach (var (group, target, count, merge) in placements)
-        {
-            var piece = products[group].getOne();
-            piece.Stack = count;
-            pieces.Add((target, piece, merge));
-        }
+            string[] parents = other == null && !traditional ? new[] { FamilyOf(first) } : new[] { FamilyOf(first), FamilyOf(other ?? first) };
+            foreach (var product in products)
+                if (nursery) SetLine(product, parents[0]);
+                else Link(product, method, parents);
+        }, out var targets);
+        if (error != null) return error;
         if (nursery) Game1.player.Money -= (int)fee;
-        Consume(slot, slot == second ? times * 2 : times * cost);
-        if (second is int j && j != slot) Consume(j, times);
-        foreach (var (target, piece, merge) in pieces)
-        {
-            if (merge) items[target].addToStack(piece);
-            else items[target] = piece;
-        }
         if (nursery) return L.T("ui.nursery-raised", times, fee);
         foreach (var (id, evidence) in findings) discover(id, evidence);
         if (traditional)
@@ -280,13 +320,13 @@ internal static partial class CropBinding
             ReadGamete(item, out var sample) && !genetics.ValidateGamete(sample))) record("Abnormal");
         if (other == null) record(separate ? "Split" : "Extract");
         else if (abnormal < times) record("Combine");
-        string where = times == 1 ? L.T("ui.slot", string.Join("、", placements.Select(p => p.Slot + 1))) : "";
+        string where = times == 1 ? L.T("ui.slot", string.Join("、", targets.Select(p => p + 1))) : "";
         if (other != null)
             return where + L.T("ui.paired-times-viable-abnormal", times, times - abnormal, abnormal) +
                 (abnormal == 0 ? "" : string.Join(" / ", reasons));
         int unusual = products.Select((item, i) => ReadGamete(item, out var g) && !genetics.ValidateGamete(g)
             ? quantities[i] : 0).Sum();
         return where + L.T("ui.yielded-gametes", (twice ? L.T("ui.double-sampling") : L.Label(method)), times, quantities.Sum()) +
-            (unusual > 0 && research.Level >= settings.Required("Ploidy") ? L.T("ui.abnormal-gametes-try-complementary-pairing", unusual) : "");
+            (unusual > 0 && settings.CanDiagnose(research.Level) ? L.T("ui.abnormal-gametes-try-complementary-pairing", unusual) : "");
     }
 }

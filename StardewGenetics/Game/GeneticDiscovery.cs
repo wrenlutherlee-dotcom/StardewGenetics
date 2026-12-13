@@ -8,11 +8,11 @@ public static class GeneticDiscovery
 {
     internal static readonly (string Id, string Name, string Hint)[] Catalog =
     {
-        ("zero", "零倍配子", "独立提取没有携带任何副本。"),
+        ("zero", "零倍配子", "独立提取未携带任何等位基因。"),
         ("full", "未减数配子", "配子倍性与实际亲本相同。"),
         ("offset", "异常分离", "非空配子偏离正常减半范围，但未达到亲本倍性。"),
         ("window", "倍性互补", "自然受精窗口外的配子成功组合。"),
-        ("copies", "副本互补", "不均衡或位点不同的配子合并后各位点副本数一致。"),
+        ("copies", "等位基因数量互补", "不均衡或位点不同的配子合并后各位点等位基因数量一致。"),
         ("empty", "空配子互补", "空万能配子与非空配子成功组合。")
     };
 

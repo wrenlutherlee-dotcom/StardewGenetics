@@ -12,6 +12,39 @@ internal static partial class CropBinding
     private static ModConfig settings = null!;
     private static GeneticDisplay display = null!;
 
+    private static string CropName(string source)
+    {
+        if (!Crop.TryGetData(source,out var crop) || string.IsNullOrWhiteSpace(crop.HarvestItemId))
+            return L.T("ui.crop-unknown");
+        string id = crop.HarvestItemId;
+        var name = ItemRegistry.GetData(id.StartsWith('(') ? id : "(O)" + id)?.DisplayName;
+        return string.IsNullOrWhiteSpace(name) ? L.T("ui.crop-unknown") : name;
+    }
+
+    private static void RegisterPlantTooltip(ModEntry mod)
+    {
+        string? lastJournal = null;
+        BreedingJournal? journal = null;
+        mod.Helper.Events.Display.RenderedHud += (_,e) =>
+        {
+            if (!StardewModdingAPI.Context.IsPlayerFree || !mod.Helper.Input.IsDown(StardewModdingAPI.SButton.LeftShift) ||
+                Plant(Game1.currentLocation,mod.Helper.Input.GetCursorPosition().Tile) is not Crop plant ||
+                plant.dead.Value || !TryGetSeedId(plant,out string source)) return;
+            plant.modData.TryGetValue(GenomeKey,out string stored);
+            if (!Crop.TryGetData(source,out var crop)) return;
+            plant.modData.TryGetValue(FamilyKey,out string family);
+            Game1.player.modData.TryGetValue(JournalKey,out string raw);
+            if (lastJournal != raw)
+            {
+                journal = BreedingJournal.Read(raw);
+                lastJournal = raw;
+            }
+            string text = display.DescribePlant(binding,stored,source,crop.RegrowDays > 0,ViewLevel,
+                CropName(source),family,journal);
+            if (text.Length > 0) IClickableMenu.drawHoverText(e.SpriteBatch,text,Game1.smallFont);
+        };
+    }
+
     private static string? cachedProgress;
     private static int cachedLevel;
     private static int ViewLevel
@@ -76,7 +109,7 @@ internal static partial class CropBinding
                 {
                     lastInfo = display.Describe(genome, Crop.TryGetData(genome.SourceId, out var crop) && crop.RegrowDays > 0, level);
                     if (abnormal && genetics.CanSeedGerminate(genome))
-                        lastInfo = (settings.ShowGenotype && level >= settings.Required("Genotype") ? lastInfo.Split('\n')[0] + "\n" : "") +
+                        lastInfo = (settings.Visible(GeneticInfo.Genotype,level) ? lastInfo.Split('\n')[0] + "\n" : "") +
                             L.T("ui.nonviable-seed-original-cause-unavailable-under");
                 }
                 lastLevel = level;
@@ -86,12 +119,13 @@ internal static partial class CropBinding
             }
             if (lastInfo.Length > 0)
                 text = new StringBuilder().Append(text).Append('\n').Append(lastInfo);
-            if (level >= settings.Required("Family") && Line(hoveredItem) is string id && StardewModdingAPI.Context.IsWorldReady)
+            if (settings.Visible(GeneticInfo.Pedigree,level) && Line(hoveredItem) is string id && StardewModdingAPI.Context.IsWorldReady)
             {
                 Game1.getFarm().modData.TryGetValue(NodePrefix + id, out var record);
                 if (id != lastFamily || record != lastRecord)
                 {
-                    familyInfo = FamilyNode.Describe(id, record);
+                    familyInfo = settings.Visible(GeneticInfo.MutationDetails,level)
+                        ? FamilyNode.Describe(id, record) : L.T("ui.info-family",id[..Math.Min(6,id.Length)]);
                     lastFamily = id;
                     lastRecord = record;
                 }

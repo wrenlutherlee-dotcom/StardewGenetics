@@ -28,7 +28,8 @@ internal static partial class CropBinding
         private readonly HashSet<GeneCopy> selectedCopies = new();
         private readonly List<(GeneCopy Copy, string Label, bool Enabled)> copies = new();
         private int copyStart;
-        private bool FreeCarrier => action == EngineeringAction.Copy && progress.Specialty == "高效复制"
+        private bool FreeCarrier => settings.Rules.FreeCopyAndInduction && action is (EngineeringAction.Copy or EngineeringAction.Induce)
+            || action == EngineeringAction.Copy && progress.Specialty == "高效复制"
             || action == EngineeringAction.Induce && progress.Specialty == "高效诱导";
         private int InputCount => FreeCarrier ? 1 : EngineeringPlan.Inputs(action);
         private bool NeedsCopies => action is EngineeringAction.Cut or EngineeringAction.Delete or EngineeringAction.Induce;
@@ -58,15 +59,40 @@ internal static partial class CropBinding
             };
         }
 
-        private bool CanSelectMaterial(int slot, Item item) =>
-            chosen.Count < InputCount && item.Stack > chosen.Count(c => c.Slot == slot) && IsMaterial(chosen.Count, item);
+        private bool CanSelectMaterial(int slot, Item item)
+        {
+            if (chosen.Count >= InputCount) return false;
+            if (!settings.Visible(GeneticInfo.CompatibilityDetails,progress.Level))
+            {
+                bool carrier = chosen.Count > 0 && action != EngineeringAction.Insert;
+                if (!(carrier && item.ItemId == CarrierId) && !ReadGamete(item,out _)) return false;
+            }
+            else if (!IsMaterial(chosen.Count,item)) return false;
+            int Units(int i) => i == 0 || action == EngineeringAction.Insert ? 1 : settings.Rules.CarrierUnits;
+            return item.Stack >= Units(chosen.Count) + chosen.Select((c,i) => c.Slot == slot ? Units(i) : 0).Sum();
+        }
 
         private void LoadCopies(Item item)
         {
             if (!ReadGamete(item, out var g)) return;
-            if (action == EngineeringAction.Insert && g.IsEmpty)
+            bool reveal = settings.Visible(GeneticInfo.GameteComposition,progress.Level) &&
+                settings.Visible(GeneticInfo.Chromosomes,progress.Level) && settings.Visible(GeneticInfo.Ploidy,progress.Level);
+            if (action == EngineeringAction.Insert && g.IsEmpty && reveal)
                 message = L.T("ui.an-empty-target-needs-a-balanced");
             if (!NeedsCopies) return;
+            if (!reveal)
+            {
+                // 盲选只提供一个未标明身份的目标，避免按钮数量、坐标和诱导高亮泄露组成。
+                foreach (var (key,list) in g.Genes)
+                for (int j = 0; j < list.Count; j++)
+                {
+                    if (action == EngineeringAction.Induce && !genetics.CanInduce(key,list[j].Id)) continue;
+                    string target = GeneMode ? key : genetics.Address(g.SourceId,key).Chromosome.ToString();
+                    copies.Add((new(target,j),L.T("ui.info-unknown"),true));
+                    return;
+                }
+                return;
+            }
             if (!GeneMode)
             {
                 foreach (int n in Enumerable.Range(1,genetics.ChromosomeCount(g.SourceId)).Union(g.Chromosomes.Keys))
@@ -78,7 +104,7 @@ internal static partial class CropBinding
             for (int i = 0; i < alleles.Count; i++)
             {
                 string allele = alleles[i].Id;
-                string label = settings.ShowGenotype && progress.Level >= settings.Required("Genotype") ? allele : id;
+                string label = allele;
                 var pos = genetics.Address(g.SourceId,id);
                 copies.Add((new(id, i), $"{pos.Chromosome}:{pos.Position} {label}·{i + 1}",
                     action != EngineeringAction.Induce || genetics.CanInduce(id, allele)));
@@ -157,13 +183,12 @@ internal static partial class CropBinding
 
         private string Engineer()
         {
-            var items = Game1.player.Items;
             if (!CanEdit(action) || station?.ItemId != LabId || !ReadGamete(chosen[0].Item, out var source)
                 || chosen.Where((c, i) => !IsMaterial(i, c.Item)).Any())
                 return L.T("ui.invalid-engineering-materials-nothing-consumed");
-            if (!EngineeringPlan.TryPlan(action, chosen.Select(c => c.Slot).ToArray(),
-                items.Select(i => i?.Stack ?? 0).ToArray(), out var plan, FreeCarrier))
-                return L.T("ui.insufficient-materials-or-space-nothing-consumed");
+            if (!EngineeringPlan.TryCosts(action, chosen.Select(c => c.Slot).ToArray(),
+                Backpack(), out var costs, FreeCarrier,settings.Rules.CarrierUnits))
+                return L.T("ui.materials-changed-select-again");
             GameteData? donor = null;
             if (action == EngineeringAction.Insert && !ReadGamete(chosen[1].Item, out donor))
                 return L.T("ui.select-a-universal-donor");
@@ -176,23 +201,30 @@ internal static partial class CropBinding
             if (!ok)
                 return L.T("ui.invalid-copy-selection-nothing-consumed");
             var outputs = products.Select(GameteItem).ToArray();
-            if (outputs.Length != plan.Outputs.Length || outputs.Any(i => i == null))
+            if (outputs.Length != (action == EngineeringAction.Separate ? 2 : 1) || outputs.Any(i => i == null))
                 return L.T("ui.output-failed-nothing-consumed");
             if (action == EngineeringAction.Purify && chosen[0].Label is string label)
                 outputs[0]!.modData[LabelKey] = label;
-            string[] parents = action == EngineeringAction.Insert
-                ? new[] { FamilyOf(chosen[0].Item), FamilyOf(chosen[1].Item) }
-                : new[] { FamilyOf(chosen[0].Item) };
-            foreach (var output in outputs) Link(output!, Actions[(int)action], parents);
-            foreach (var (slot, cost) in plan.Costs)
+            var groups = outputs.Cast<Item>().ToList();
+            var planned = chosen.Take(action == EngineeringAction.Insert ? 2 : 1)
+                .Select(c=>StackLine(c.Item) ?? Persistence.FamilyStack.Unknown).ToArray();
+            foreach (var output in groups) PreviewLine(output,Actions[(int)action],planned);
+            var quantities = groups.Select(_ => 1).ToList();
+            if (groups.Count == 2 && groups[0].canStackWith(groups[1]))
             {
-                if (items[slot].Stack == cost) items[slot] = null;
-                else items[slot].Stack -= cost;
+                groups.RemoveAt(1);
+                quantities = new() { 2 };
             }
-            for (int i = 0; i < outputs.Length; i++)
-                items[plan.Outputs[i]] = outputs[i];
+            var error = Deliver(costs, groups, quantities, () =>
+            {
+                string[] parents = action == EngineeringAction.Insert
+                    ? new[] { FamilyOf(chosen[0].Item), FamilyOf(chosen[1].Item) }
+                    : new[] { FamilyOf(chosen[0].Item) };
+                foreach (var output in groups) Link(output, Actions[(int)action], parents);
+            }, out var targets);
+            if (error != null) return error;
             Record(action.ToString());
-            return L.Label(Actions[(int)action]) + L.T("ui.succeeded-universal-gametes-in-slots") + string.Join("、", plan.Outputs.Select(i => i + 1)) + L.T("ui.result");
+            return L.Label(Actions[(int)action]) + L.T("ui.succeeded-universal-gametes-in-slots") + string.Join("、", targets.Select(i => i + 1)) + L.T("ui.result");
         }
     }
 }

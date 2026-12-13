@@ -16,6 +16,10 @@ public static class FamilyStack
     public static bool Allows(string? left, bool locked, string? right, bool otherLocked) =>
         !locked && !otherLocked || locked && otherLocked && left != null && left == right;
 
+    /// <summary>只有手动指定的未保护堆可以跨来源、跨初始模板标记合并。</summary>
+    public static bool CanTransfer(string? left,bool locked,bool fixedLeft,string? right,bool otherLocked,bool fixedRight,bool manual) =>
+        Allows(left,locked,right,otherLocked) && (manual || left == right && fixedLeft == fixedRight);
+
     /// <summary>仅在实际转入后改变目标来源，原堆剩余部分无需改写。</summary>
     public static string? Merge(string? target, string? source, int transferred)
     {

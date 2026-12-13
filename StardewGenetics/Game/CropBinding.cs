@@ -37,7 +37,7 @@ internal static partial class CropBinding
         LoadOrders(mod);
         display = new GeneticDisplay(genetics, settings);
         binding = new GenomeBinding(genetics);
-        shopVariants = new ShopVariants(config, genetics, binding, settings.AllowStabilityMutation);
+        shopVariants = new ShopVariants(config, genetics, binding, settings.Rules.AllowStabilityMutation ?? settings.AllowStabilityMutation);
         itemTemplates = null;
         gametes = new GameteBinding(genetics);
         guideConfig = config;
@@ -96,6 +96,7 @@ internal static partial class CropBinding
             SyncEngineeringRecipes(LoadResearch(Game1.player));
         };
         RegisterPollination(mod);
+        RegisterPlantTooltip(mod);
         mod.Helper.Events.GameLoop.DayStarted += (_, _) =>
         {
             GiveStation();
@@ -242,6 +243,7 @@ internal static partial class CropBinding
                 Crop.TryGetData(source, out var crop) &&
                 (item.ItemId == crop.HarvestItemId || item.QualifiedItemId == crop.HarvestItemId);
             bool? follows = item.modData.TryGetValue(OriginKey, out string origin) ? origin == "initial" : null;
+            if (Line(item) == FamilyStack.Mixed) follows = false;
             // 旧模板可按基因型升级，但相同基因型不能证明历史来源。
             if (origin == null && Line(item) == null)
                 SetLine(item, FamilyStack.Unknown);
@@ -281,8 +283,12 @@ internal static partial class CropBinding
                 return;
             __instance.modData.TryGetValue(LabelKey, out string left);
             other.modData.TryGetValue(LabelKey, out string right);
-            if (!FamilyStack.Allows(Line(__instance), Protected(__instance), Line(other), Protected(other))
-                || left != right || IsFixed(__instance) != IsFixed(other)
+            if (!HasIdentity(__instance) && !HasIdentity(other) && !__instance.modData.ContainsKey(GenomeKey) &&
+                !other.modData.ContainsKey(GenomeKey) && __instance.ItemId != GameteId) return;
+            bool manual = ManualPair(__instance,other);
+            if (!FamilyStack.CanTransfer(StackLine(__instance),Protected(__instance),IsFixed(__instance),
+                    StackLine(other),Protected(other),IsFixed(other),manual)
+                || left != right
                 || __instance.modData.ContainsKey(HarvestKey) != other.modData.ContainsKey(HarvestKey))
             {
                 __result = false;

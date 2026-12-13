@@ -27,8 +27,8 @@ internal static partial class CropBinding
 
     private static PollinationRule? Window(Crop? plant)
     {
-        if (plant == null || plant.modData.ContainsKey(SeedlingKey) || plant.dead.Value || plant.phaseDays.Count == 0 || !TryGetSeedId(plant, out string source) || genetics.IsAsexual(source)) return null;
-        var rule = settings.CropPollination?.GetValueOrDefault(source) ?? settings.Pollination;
+        if (plant == null || plant.dead.Value || plant.phaseDays.Count == 0 || !TryGetSeedId(plant, out string source) || genetics.IsAsexual(source)) return null;
+        var rule = settings.NaturalRule(source);
         return rule?.InWindow(plant.fullyGrown.Value, plant.phaseDays.Count - 1 - plant.currentPhase.Value,
             plant.dayOfCurrentPhase.Value) == true ? rule : null;
     }
@@ -38,7 +38,8 @@ internal static partial class CropBinding
         plant.modData.TryGetValue(PollinationKey, out string existing);
         plant.modData[PollinationKey] = Pollination.Resolve(existing, () =>
         {
-            if (pollen == null || !TryGetMother(plant, out var a) || !TryGetMother(pollen, out var b))
+            if (pollen == null || Window(plant)?.Accepts(Window(pollen), ReferenceEquals(plant, pollen)) != true ||
+                !TryGetMother(plant, out var a) || !TryGetMother(pollen, out var b))
                 return new(1, method, "", "", null, null);
             return Pollination.Capture(genetics, binding, method, a, CropFamily(plant), b, CropFamily(pollen));
         });
@@ -55,7 +56,7 @@ internal static partial class CropBinding
             foreach (var (x, y) in rule.Candidates())
             {
                 if (x == 0 && y == 0) continue;
-                if (Plant(map, tile + new Vector2(x, y)) is { } donor && Window(donor)?.Cross == true &&
+                if (Plant(map, tile + new Vector2(x, y)) is { } donor && rule.Accepts(Window(donor), ReferenceEquals(plant, donor)) &&
                     TryGetMother(donor, out var b) && genetics.CanBreed(a, b) && Game1.random.Next(++donors) == 0)
                     pollen = donor;
             }

@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableHarmony>true</EnableHarmony>
-    <Version>0.1.0</Version>
+    <Version>0.8.1+hotfix.1</Version>
     <AssemblyName>StardewGenetics</AssemblyName>
     <RootNamespace>StardewGenetics</RootNamespace>
   </PropertyGroup>
@@ -14,9 +14,10 @@
     <EmbeddedResource Include="i18n/zh.json" LogicalName="translations.zh" />
     <None Update="i18n/*.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="breeding-orders.json" LogicalName="breeding-orders.json" />
+    <None Update="difficulty.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="genetics.json" CopyToOutputDirectory="PreserveNewest" />
     <PlayerGuide Include="Docs/WIKI.md;Docs/SETTINGS.md;Docs/CROPS.md" />
-    <UpToDateCheckInput Include="@(PlayerGuide);manifest.json;genetics.json;breeding-orders.json;i18n/*.json" />
+    <UpToDateCheckInput Include="@(PlayerGuide);manifest.json;difficulty.json;genetics.json;breeding-orders.json;i18n/*.json" />
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
   </ItemGroup>
 

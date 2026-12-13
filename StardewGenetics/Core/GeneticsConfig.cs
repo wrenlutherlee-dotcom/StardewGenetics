@@ -38,6 +38,7 @@ public sealed class GeneticsConfig
 {
     /// <summary>按稳定规则 ID 配置的双因子互作。</summary>
     public Dictionary<string, InteractionRule> Interactions { get; set; } = new();
+    internal EffectiveSettings Rules { get; set; } = new();
     /// <summary>位点 ID 到染色体及固定坐标的映射。</summary>
     public Dictionary<string, LocusAddress> Positions { get; set; } = new();
     /// <summary>只按位点身份匹配供体，允许映射到不同坐标。</summary>
@@ -104,6 +105,7 @@ public sealed class GeneticsConfig
 
         return new GeneticsConfig
         {
+            Rules = Rules,
             Interactions = new(Interactions),
             Positions = new(Positions),
             IgnoreCoordinates = IgnoreCoordinates,

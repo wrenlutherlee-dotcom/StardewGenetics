@@ -10,6 +10,10 @@ public interface IConfigMenu
     /// <summary>添加开关选项。</summary>
     void AddBoolOption(IManifest mod, Func<bool> getValue, Action<bool> setValue, Func<string> name,
         Func<string>? tooltip = null, string? fieldId = null);
+    /// <summary>添加带有固定选项的下拉列表。</summary>
+    void AddTextOption(IManifest mod, Func<string> getValue, Action<string> setValue, Func<string> name,
+        Func<string>? tooltip = null, string[]? allowedValues = null, Func<string,string>? formatAllowedValue = null,
+        string? fieldId = null);
     /// <summary>添加整数选项。</summary>
     void AddNumberOption(IManifest mod, Func<int> getValue, Action<int> setValue, Func<string> name,
         Func<string>? tooltip = null, int? min = null, int? max = null, int? interval = null,
@@ -52,6 +56,12 @@ internal static class ConfigMenu
                 value => write(Current(), value.ToString()), () => L.T(key), () => L.T("config.keys-help"));
             reset.Add(() => write(Current(), read(defaults)!));
         }
+        string ModeName(string value) => L.T("config.mode-" + value.ToLowerInvariant());
+        api.AddTextOption(id, () => Current().Difficulty, v => Current().Difficulty = v, () => L.T("config.difficulty"),
+            () => L.T("config.difficulty-help"), EffectiveSettings.Modes, ModeName);
+        api.AddTextOption(id, () => Current().CustomBase, v => Current().CustomBase = v, () => L.T("config.custom-base"),
+            () => L.T("config.custom-help"), EffectiveSettings.Presets, ModeName);
+        reset.Add(() => { Current().Difficulty = defaults.Difficulty; Current().CustomBase = defaults.CustomBase; });
         Key("config.uproot", c => c.UprootKey, (c,v) => c.UprootKey = v);
         Key("config.research", c => c.ResearchCenterKey, (c,v) => c.ResearchCenterKey = v);
         Toggle("config.traits", c => c.ShowPhenotype, (c,v) => c.ShowPhenotype = v);

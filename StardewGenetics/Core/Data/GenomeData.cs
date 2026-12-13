@@ -12,6 +12,8 @@ public sealed class GenomeData
 {
     /// <summary>按染色体编号记录实际份数，空表按来源与倍性推导。</summary>
     public Dictionary<int, int> Chromosomes { get; set; } = new();
+    // 仅保留与历史 ±1 规则不同的成种判定，不记录难度名。
+    internal int BirthWindow { get; set; } = 1;
 
     /// <summary>组合时一次性判定的异常结果，复制和读档时保留。</summary>
     public bool IsAbnormalSeed { get; set; }
@@ -71,6 +73,7 @@ public sealed class GenomeData
         var clone = new GenomeData
         {
             Chromosomes = new(Chromosomes),
+            BirthWindow = BirthWindow,
             Layout = Layout,
             SchemaId = SchemaId,
             IsAbnormalSeed = IsAbnormalSeed,

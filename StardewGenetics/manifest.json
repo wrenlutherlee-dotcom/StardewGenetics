@@ -2,7 +2,7 @@
 {
   "Name": "Stardew Genetics",
   "Author": "StardewGenetics",
-  "Version": "0.1.0",
+  "Version": "0.8.1+hotfix.1",
   "Description": "A genetic inheritance and crop breeding system.",
   "UniqueID": "StardewGenetics.Core",
   "EntryDll": "StardewGenetics.dll",

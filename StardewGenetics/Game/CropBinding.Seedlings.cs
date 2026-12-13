@@ -38,7 +38,7 @@ internal static partial class CropBinding
             if (dirt == null || obj != null && obj is not IndoorPot || !planting && dirt.crop == null) return;
             mod.Helper.Input.Suppress(e.Button);
             int level = settings.Required("Nursery");
-            if (LoadResearch(who) is not { } progress || progress.Level < level)
+            if (LoadResearch(who) is not { } progress || !progress.Unlocked("Nursery",settings))
             { Game1.showRedMessage(L.T("ui.nursery-requires-research-level", level)); return; }
             if (planting && item != null)
             {
@@ -65,8 +65,8 @@ internal static partial class CropBinding
             seedling.modData[OriginKey] = "fixed";
             SetLine(seedling, CropFamily(crop));
             if (crop.modData.ContainsKey(ProtectionKey)) seedling.modData[ProtectionKey] = "1";
-            if (!who.addItemToInventoryBool(seedling))
-            { Game1.showRedMessage(L.T("ui.inventory-full-crop-left-in-place")); return; }
+            var error = Deliver(new(),new[] {seedling},new() {1},()=>{},out var targets);
+            if (error != null) { Game1.showRedMessage(error); return; }
             dirt.destroyCrop(false);
         };
     }

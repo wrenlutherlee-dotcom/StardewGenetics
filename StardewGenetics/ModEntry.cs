@@ -18,6 +18,7 @@ public sealed class ModEntry : Mod
         try
         {
             L.Lookup = key => helper.Translation.Get(key).ToString();
+            var rules = LoadRules();
             helper.Events.GameLoop.GameLaunched += (_, _) => ConfigMenu.Register(this);
             helper.Events.Content.LocaleChanged += (_, _) =>
             {
@@ -25,7 +26,7 @@ public sealed class ModEntry : Mod
                 foreach (string asset in new[] { "Data/Objects", "Data/BigCraftables", "Data/CraftingRecipes" })
                     helper.GameContent.InvalidateCache(asset);
             };
-            Game.CropBinding.Register(this, LoadRules());
+            Game.CropBinding.Register(this, rules);
 
             Monitor.Log(
                 $"遗传系统初始化成功。SchemaId: {Genetics.SchemaId}",
@@ -43,7 +44,8 @@ public sealed class ModEntry : Mod
             ?? throw new InvalidOperationException("未能读取 genetics.json。");
         var settings = Helper.ReadConfig<ModConfig>();
         bool updated = settings.ApplyTo(config);
-        var service = new GeneticsService(config, allowStabilityMutation: settings.AllowStabilityMutation);
+        settings.ResolveDifficulty(config, File.ReadAllText(Path.Combine(Helper.DirectoryPath,"difficulty.json")));
+        var service = new GeneticsService(config, allowStabilityMutation: settings.Rules.AllowStabilityMutation ?? settings.AllowStabilityMutation);
         if (updated)
             Helper.WriteConfig(settings);
         Genetics = service;

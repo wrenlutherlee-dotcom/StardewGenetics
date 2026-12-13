@@ -32,9 +32,10 @@ internal static partial class CropBinding
         }
     }
 
+    private const string JournalKey = "StardewGenetics.Core/Journal1";
+
     private sealed partial class BenchMenu
     {
-        private const string JournalKey = "StardewGenetics.Core/Journal1";
         private int albumIndex;
         private int orderIndex;
         private static OrderDate Today => new(Game1.Date.Season.ToString(), Game1.Date.Year, Game1.Date.DayOfMonth);

@@ -1,6 +1,21 @@
 # StardewGenetics 项目架构
 
-本文依据 0.1.0 的解决方案、源码和配置整理。具体判定见 [遗传规则](GENETICS.md)，构建风险和待办见 [开发进度](ROADMAP.md)。下文描述源码中的调用关系，未验证游戏启动。
+本文依据 0.8.1 的解决方案、源码和配置整理。具体判定见 [遗传规则](GENETICS.md)，构建风险和待办见 [开发进度](ROADMAP.md)。下文描述源码中的调用关系，未验证游戏启动。
+
+## 0.8.1 操作与预览
+
+- BreedingSlots 以解锁容量和实际索引建立快照。育种、工程、田间取苗共用 CropBinding.Deliver，按扣料后可用空间预留整批产物，沿用 canStackWith，在副本上检查合堆余量，最后提交。工程另由 EngineeringPlan.TryCosts 校验材料。
+- [预测](../Core/GeneticsService.Prediction.cs)只处理基因组和配置快照。工作台按需启动可取消的后台任务，返回计数，由 GeneticDisplay 在主线程按权限生成分页文本。实际繁殖不使用预测结果。
+- 图鉴进入时重建页签与内容，使用 GuideIndex 限定页码。配子提示按染色体编号读取实际条数与各位点保存的等位基因列表。
+- HUD 通过 Plant 查询耕地或花盆。DescribePlant 用本地化收获物名展示作物种类，按家系与完整基因组匹配个人登记名，只解码母株已有字段，跳过初始化、成熟与授粉流程。
+
+## 难度与权限
+
+启动和重新读档时，ModEntry.LoadRules 从文件重新建立配置。先由 ModConfig.ApplyTo 合入原有玩家参数，再由 EffectiveSettings.Load 解析并校验四个预设。仅 Custom 合并 CustomOverrides，Information、UnlockLevels 按键覆盖。倍率都基于本次加载的基础值，不写回成新的基础概率。核心与工作台只消费已解析规则。切换难度不重建模板或更换遗传引擎。
+
+ModConfig.Visible 汇总信息策略、等级、鉴定标记和个人显示偏好。GeneticDisplay 统一生成作物、配子和预测文本。工作台、图鉴、家系、科研发现和操作回执另在各自入口过滤。未接入鉴定的样本按未知处理。调试命令仍可读原始数据。
+
+ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience 保存已结算基础分与实际累计经验。旧档首次绑定以原分值为基线，新奖励按差值结算并保留小数。Technologies 保存满足过的操作门槛，职业、实习次数、工程总开关和当前信息权限单独检查。基因组的可选 BirthWindow 仅记录成种时与旧版 ±1 规则不同的倍性判定，旧记录默认 ±1。没有把难度名、经验倍率、信息权限或费用加入 SchemaId。
 
 ## 项目与依赖
 
@@ -8,7 +23,7 @@
 
 | 路径 | 职责与依赖 |
 | --- | --- |
-| `StardewGenetics.csproj` | 生成 `StardewGenetics.dll`，引用 `Pathoschild.Stardew.ModBuildConfig` 4.4.0。启用 SMAPI 随附的 Harmony，复制 genetics.json 到构建及发布目录。入口与核心编译在同一程序集。 |
+| `StardewGenetics.csproj` | 生成 `StardewGenetics.dll`，引用 `Pathoschild.Stardew.ModBuildConfig` 4.4.0。启用 SMAPI 随附的 Harmony，复制 genetics.json 和 difficulty.json 到构建及发布目录。入口与核心编译在同一程序集。 |
 | `manifest.json` | 声明模组 ID `StardewGenetics.Core`、入口 DLL、最低 SMAPI 4.0.0，未声明其他模组依赖。 |
 | `ModEntry.cs` | SMAPI 入口，负责读取配置、构造服务、记录日志。 |
 | [ModConfig.cs](../ModConfig.cs) | 合并 config.json 中的独立开关和平衡参数，补齐模板新增的配置项。 |
@@ -21,7 +36,9 @@
 | [Game/BreedingSlots.cs](../Game/BreedingSlots.cs) | 按背包数量计算扣料与产物位置，不依赖游戏程序集。 |
 | [Persistence/GameteBinding.cs](../Persistence/GameteBinding.cs) | 保存配子来源、结构指纹、倍性、副本与修改标记，恢复时校验结构。 |
 | [Persistence/GenomeBinding.cs](../Persistence/GenomeBinding.cs) | 负责版本化编码、恢复和种植、堆叠、收获缓存校验，不引用游戏 API。 |
-| `genetics.json` | 提供默认模板、作物模板、位点及突变表。 |
+| `genetics.json` | 提供默认模板、作物模板、位点和基础突变表。 |
+| `difficulty.json`、`DifficultyProfile.cs` | 四个预设、覆盖格式、校验和运行期规则快照。 |
+| `ModConfig.cs` | 玩家偏好、预设选择、旧配置迁移和统一信息授权。 |
 | `Core/GeneticsService.cs` | 校验配置、计算指纹、创建和校验遗传数据、提取和组合配子、判断萌发。依赖数据模型和 .NET 标准库。 |
 | [Core/GeneticsService.Harvest.cs](../Core/GeneticsService.Harvest.cs) | 同一遗传服务的收获与表达逻辑。游戏绑定缓存每轮的常规产物。 |
 | [Core/GeneticsService.Traits.cs](../Core/GeneticsService.Traits.cs) | 从母株计算实际缩短比例与期望额外产量，提供天数及阶段缩减算法。 |
@@ -99,7 +116,7 @@
 
 [TryBreed](../Core/GeneticsService.Reproduction.cs) 只接收两个亲本，复用现有随机源、配子与萌发规则。工作台、田间和自交制种共用五种结果。权限、扣料、落物、家系与经验留在玩法层。
 
-[实验植株](../Game/CropBinding.Seedlings.cs) 使用单一物品 ID 和现有基因组、家系及保护字段。田间提取由主机在入包成功后移除原株。移栽以来源种子 ID 执行原版种植检查，Crop.modData 的 Experimental 标记保存隔离状态和移栽时的职业加成，施肥重算不重复扣天数。
+[实验植株](../Game/CropBinding.Seedlings.cs) 使用单一物品 ID 和现有基因组、家系及保护字段。田间提取由主机在入包成功后移除原株。移栽以来源种子 ID 执行原版种植检查，Crop.modData 的 Experimental 标记保存实验身份和移栽时的职业加成，田间授粉只读取有效自然繁殖方式、环境和遗传条件，施肥重算不重复扣天数。
 
 [授粉适配](../Game/CropBinding.Pollination.cs) 在主机遍历耕地与花盆，按 [作物设置](../PollinationRule.cs) 查找附近供粉株。Crop.modData 的 `StardewGenetics.Core/Pollination` 存储[版本 1 周期记录](../Persistence/Pollination.cs)，包括方式、双亲家系、结果和已编码子代。缺字段即新周期，损坏或未来版本不重抽。母株、成熟收获缓存与授粉结果各自独立。成功收获时才登记子代并交付。
 
@@ -139,7 +156,7 @@
 
 [家系绑定](../Game/CropBinding.Family.cs) 接入种植、收获、提取、组合、改名和工程产物，仅克隆制种直接传递来源，自交记录两个相同亲本。收藏使用可选 Family 字段，旧档保留原文。遗传核心、指纹与经验去重均独立于家系。
 
-[堆叠](../Game/CropBinding.Stacking.cs) 在原版允许的基础上校验遗传身份和物品属性。`FamilyProtected` 仅允许双方均受保护且同家系时合堆。普通堆实际转入后才更新目标的 `Family1`，保留原堆余量的引用。`mixed` 和 `unknown` 为混合和未知来源的保留值，不创建共同祖先，代次向后传递为空。种植、收获和制种传递保护标记。部分直接修改数量的原版菜单保留同来源限制。第三方直接改数量的路径不保证追溯准确。
+[堆叠](../Game/CropBinding.Stacking.cs) 在原版允许的基础上校验遗传身份和物品属性。`FamilyProtected` 仅允许双方均受保护且同家系时合堆。InventoryMenu.leftClick 与 rightClick 仅在当前调用内标记手持物和被点击物，结束时恢复上下文。跨家系手动合并仍校验完整遗传结构、品质、名称、收获标记和保护。自动合堆要求相同来源与模板状态，工作台提前计算产物家系键，提交时才归档。世代由节点记录，家系键沿用操作、数据、标签与亲本，不引入新的逐件世代。普通堆实际转入后才更新目标的 `Family1`，保留原堆余量的引用。`mixed` 和 `unknown` 为混合和未知来源的保留值，不创建共同祖先，代次向后传递为空。种植、收获和制种传递保护标记。部分直接修改数量的原版菜单保留同来源限制。第三方直接改数量的路径不保证追溯准确。
 
 ## 品系收藏与委托
 

@@ -96,10 +96,14 @@ public sealed class DisplaySettingsTests
         var svc = new GeneticsService(config, new NoRoll());
         var ui = new GeneticDisplay(svc, new ModConfig());
         var pages = ui.Guide(config).ToList();
-        Assert.Equal(12, pages.Count);
-        Assert.Contains("耐寒（Cold）", pages[8]);
-        Assert.Contains("耐暑（Heat）", pages[9]);
-        Assert.Contains("抗旱（Drought）", pages[10]);
+        Assert.Equal(13, pages.Count);
+        Assert.Contains("自然繁殖",pages[12]);
+        Assert.Contains("60%",pages[8]);
+        Assert.Contains("75%",pages[9]);
+        Assert.Contains("连续缺水",pages[10]);
+        Assert.Contains("耐寒", pages[8]);
+        Assert.Contains("耐暑", pages[9]);
+        Assert.Contains("抗旱", pages[10]);
         Assert.Contains("花色（FlowerColor）", pages[11]);
         Assert.Contains("品质保底（Quality）", pages[4]);
         Assert.Contains("售价（Value）", pages[5]);

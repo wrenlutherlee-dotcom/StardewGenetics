@@ -13,10 +13,10 @@ public sealed partial class GeneticsService
             throw new ArgumentException("只有可存活的作物才能成熟。", nameof(mother));
 
         if (!mother.Genes.TryGetValue(StabilityLocus, out var stability))
-            return 0.75;
+            return Math.Min(1,0.75 * config.Rules.MutationRate);
 
         int recessive = stability.Alleles.Count(a => a.Id == "s");
-        return config.BaseMutationChance * ((double)recessive / mother.Ploidy);
+        return Math.Min(1,config.BaseMutationChance * ((double)recessive / mother.Ploidy) * config.Rules.MutationRate);
     }
 
     /// <summary>按整体突变概率判断遗传稳定性是否至少为 99%。</summary>
