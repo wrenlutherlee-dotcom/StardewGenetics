@@ -26,9 +26,14 @@
     <ProjectReference Include="..\StardewGenetics\StardewGenetics.csproj" Condition="'$(CoreTestsOnly)' != 'true'" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(CoreTestsOnly)' == 'true'">
+    <DefineConstants>$(DefineConstants);CORE_TESTS_ONLY</DefineConstants>
+  </PropertyGroup>
+
   <!-- CI 编译真实的无游戏依赖源码，不过滤任何测试。 -->
   <ItemGroup Condition="'$(CoreTestsOnly)' == 'true'">
     <Compile Include="../StardewGenetics/Core/**/*.cs" />
+    <Compile Include="../StardewGenetics/IConfigMenu.cs" />
     <Compile Include="../StardewGenetics/Persistence/**/*.cs" />
     <Compile Include="../StardewGenetics/Game/*.cs" Exclude="../StardewGenetics/Game/CropBinding*.cs" />
     <Compile Include="../StardewGenetics/L.cs;../StardewGenetics/ModConfig.cs;../StardewGenetics/DifficultyProfile.cs;../StardewGenetics/PollinationRule.cs" />
