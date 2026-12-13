@@ -23,7 +23,18 @@
 
   <ItemGroup>
     <None Include="..\StardewGenetics\genetics.json" Link="genetics.json" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="..\StardewGenetics\StardewGenetics.csproj" />
+    <ProjectReference Include="..\StardewGenetics\StardewGenetics.csproj" Condition="'$(CoreTestsOnly)' != 'true'" />
   </ItemGroup>
 
+  <!-- CI 编译真实的无游戏依赖源码，不过滤任何测试。 -->
+  <ItemGroup Condition="'$(CoreTestsOnly)' == 'true'">
+    <Compile Include="../StardewGenetics/Core/**/*.cs" />
+    <Compile Include="../StardewGenetics/Persistence/**/*.cs" />
+    <Compile Include="../StardewGenetics/Game/*.cs" Exclude="../StardewGenetics/Game/CropBinding*.cs" />
+    <Compile Include="../StardewGenetics/L.cs;../StardewGenetics/ModConfig.cs;../StardewGenetics/DifficultyProfile.cs;../StardewGenetics/PollinationRule.cs" />
+    <EmbeddedResource Include="../StardewGenetics/i18n/zh.json" LogicalName="translations.zh" />
+    <EmbeddedResource Include="../StardewGenetics/breeding-orders.json" LogicalName="breeding-orders.json" />
+    <None Include="../StardewGenetics/difficulty.json" Link="difficulty.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../StardewGenetics/i18n/*.json" Link="i18n/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
