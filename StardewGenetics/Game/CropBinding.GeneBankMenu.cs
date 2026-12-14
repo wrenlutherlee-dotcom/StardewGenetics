@@ -13,6 +13,10 @@ internal static partial class CropBinding
     {
         private int offset;
         private int groupOffset;
+        private int category;
+        private Rectangle CategoryTab(int i) => new(xPositionOnScreen + 24 + i * ((width - 48) / 5), yPositionOnScreen + 58, (width - 48) / 5 - 4, 36);
+        private int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 : item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
+        private string CategoryLabel(int i) => L.T("bank.category-" + i);
         private string? selectedGroup;
         private (string Key, GeneBankEntry[] Entries)[] groups = Array.Empty<(string, GeneBankEntry[])>();
         private GeneBankEntry[] VisibleEntries => groups.FirstOrDefault(g => g.Key == selectedGroup).Entries ?? Array.Empty<GeneBankEntry>();
@@ -52,8 +56,8 @@ internal static partial class CropBinding
         private Rectangle Lock => new(xPositionOnScreen + 390, yPositionOnScreen + height - 112, 150, 36);
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 112 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
-        private int VisibleRows => Math.Max(1, (height - 282) / 48);
+        private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 154 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
+        private int VisibleRows => Math.Max(1, (height - 324) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -68,7 +72,7 @@ internal static partial class CropBinding
             xPositionOnScreen = (Game1.uiViewport.Width - width) / 2;
             yPositionOnScreen = (Game1.uiViewport.Height - height) / 2;
             search.X = xPositionOnScreen + 24;
-            search.Y = yPositionOnScreen + 66;
+            search.Y = yPositionOnScreen + 106;
             search.Width = Math.Max(80, width - 48);
             initializeUpperRightCloseButton();
         }
@@ -86,6 +90,7 @@ internal static partial class CropBinding
                 if (item != null) rowItems[entry.Id] = item;
                 rowNames[entry.Id] = item?.DisplayName ?? L.T("bank.unavailable");
             }
+            if (category != 0) rows = rows.Where(e => rowItems.TryGetValue(e.Id, out var item) && CategoryOf(item) == category).ToArray();
             if (!string.IsNullOrWhiteSpace(search.Text))
                 rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
@@ -216,6 +221,8 @@ internal static partial class CropBinding
                     }
                 return;
             }
+            for (int i = 0; i < 5; i++)
+                if (CategoryTab(i).Contains(x, y)) { category = i; offset = groupOffset = 0; selected = null; search.Selected = false; Refresh(); return; }
             search.Update();
             if (search.Selected) return;
             if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
@@ -361,6 +368,7 @@ internal static partial class CropBinding
                 b.DrawString(Game1.smallFont, (batchSelection.Contains(entry.Id) ? "[+] " : "") + rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 56, rect.Y + 10), Game1.textColor);
             }
+            for (int i = 0; i < 5; i++) DrawButton(b, CategoryTab(i), (category == i ? "[" : "") + CategoryLabel(i) + (category == i ? "]" : ""));
             search.Draw(b);
             DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
