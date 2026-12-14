@@ -69,8 +69,7 @@ internal static class SmapiPlantingSlotPreparation
             !ReferenceEquals(feature,proof.Dirt)||proof.Dirt.crop!=null)return false;
 
         var mapping=bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed);
-        var plantMapping=bindings.Find("stardew",
-            seed.ParentSheetIndex.ToString(CultureInfo.InvariantCulture),MaterialRoles.Plant);
+        var plantMapping=bindings.Find("stardew",seed.ItemId,MaterialRoles.Plant);
         if(mapping==null||plantMapping==null||mapping.CarrierDefinitionId!=null||
             plantMapping.CarrierDefinitionId!=null||mapping.SpeciesId!=plantMapping.SpeciesId)return false;
         var material=SmapiMaterialBinding.Resolve(seed,saveId,find,mapping.SpeciesId,
