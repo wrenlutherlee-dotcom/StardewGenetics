@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewValley;
+using StardewModdingAPI;
 using StardewValley.Menus;
 using StardewGenetics.Persistence;
 
@@ -11,6 +12,8 @@ internal static partial class CropBinding
     private sealed class GeneBankMenu : IClickableMenu
     {
         private int offset;
+        private string? lastBankRaw;
+        private bool ReadOnly => !Context.IsMainPlayer;
         private bool depositMode;
         private readonly Dictionary<int, (Item Item, int Count)> depositSelection = new();
         private int? activeDepositSlot;
@@ -64,7 +67,8 @@ internal static partial class CropBinding
 
         private void Refresh()
         {
-            rows = TryLoadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
+            lastBankRaw = Game1.getFarm().modData.TryGetValue(BankKey, out var raw) ? raw : null;
+            rows = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
             if (favoritesOnly) rows = rows.Where(e => e.Favorite).ToArray();
             rowNames.Clear();
             foreach (var entry in rows)
@@ -87,6 +91,11 @@ internal static partial class CropBinding
         public override void update(GameTime time)
         {
             base.update(time);
+            if (ReadOnly && Context.IsWorldReady)
+            {
+                string? raw = Game1.getFarm().modData.TryGetValue(BankKey, out var value) ? value : null;
+                if (!string.Equals(raw, lastBankRaw, StringComparison.Ordinal)) Refresh();
+            }
             if (lastSearch != search.Text)
             {
                 lastSearch = search.Text;
@@ -104,6 +113,16 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
+            if (ReadOnly)
+            {
+                search.Update();
+                if (search.Selected) return;
+                if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
+                if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
+                for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
+                    if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; return; }
+                return;
+            }
             if (pendingMix is Guid pending)
             {
                 if (ConfirmMix.Contains(x, y))
@@ -242,7 +261,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (pendingMix != null || depositMode) return;
+            if (ReadOnly || pendingMix != null || depositMode) return;
             for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
                 if (Row(i).Contains(x, y))
                 {
@@ -298,6 +317,14 @@ internal static partial class CropBinding
             search.Draw(b);
             DrawButton(b, FilterFavorites, favoritesOnly ? "★" : "☆");
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
+            if (ReadOnly)
+            {
+                b.DrawString(Game1.smallFont, L.T("bank.read-only"),
+                    new Vector2(xPositionOnScreen + 24, DepositAll.Y + 10), Game1.textColor);
+                base.draw(b);
+                drawMouse(b);
+                return;
+            }
             DrawButton(b, All, L.T("bank.all"));
             DrawButton(b, Less, "-");
             DrawButton(b, More, "+");
