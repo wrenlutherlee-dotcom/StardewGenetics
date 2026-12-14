@@ -581,4 +581,6 @@
 ,
   "bank.deposit-select": "Select materials",
   "bank.deposit-selected": "Deposit selected"
+,
+  "bank.read-only": "Read only (host controls inventory)"
 }
