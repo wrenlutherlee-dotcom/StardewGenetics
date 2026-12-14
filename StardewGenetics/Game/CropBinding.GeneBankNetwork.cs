@@ -7,7 +7,43 @@ internal static partial class CropBinding
 {
     private const string BankStatusRequest = "GeneBank/1/StatusRequest";
     private const string BankStatusResponse = "GeneBank/1/StatusResponse";
+    private const string BankFlagsRequest = "GeneBank/1/FlagsRequest";
+    private const string BankFlagsResponse = "GeneBank/1/FlagsResponse";
     private static Guid pendingBankStatus;
+
+    private sealed class BankFlagsQuery
+    {
+        public Guid RequestId { get; set; }
+        public Guid EntryId { get; set; }
+        public bool ExpectedFavorite { get; set; }
+        public bool ExpectedLocked { get; set; }
+        public bool Favorite { get; set; }
+        public bool Locked { get; set; }
+    }
+
+    private static bool BankRemoteAccessAllowed()
+    {
+        if (settings.GeneBankAccess == "Free") return true;
+        if (settings.GeneBankAccess != "PlacedTerminal") return false;
+        bool found = false;
+        Utility.ForEachLocation(location =>
+        {
+            found = location.objects.Values.Any(obj => obj.bigCraftable.Value && obj.ItemId == BankTerminalId);
+            return !found;
+        });
+        return found;
+    }
+
+    private static bool ApplyRemoteBankFlags(BankFlagsQuery request)
+    {
+        if (request.RequestId == Guid.Empty || request.EntryId == Guid.Empty ||
+            !BankRemoteAccessAllowed() || !TryLoadBank(out var bank) || bank == null) return false;
+        var entry = bank.Entries.FirstOrDefault(e => e.Id == request.EntryId);
+        if (entry == null || entry.Favorite != request.ExpectedFavorite ||
+            entry.Locked != request.ExpectedLocked) return false;
+        if (!bank.SetFlags(request.EntryId, request.Favorite, request.Locked)) return false;
+        return CommitBankInventory(Game1.player, bank.Encode(), Array.Empty<(int Slot, Item? Item, int Count)>());
+    }
     private static bool? remoteBankAvailable;
 
     private sealed class BankStatusQuery
@@ -33,7 +69,20 @@ internal static partial class CropBinding
             if (!Context.IsWorldReady || e.FromModID != mod.ModManifest.UniqueID) return;
             try
             {
-                if (Context.IsMainPlayer && e.Type == BankStatusRequest)
+                if (Context.IsMainPlayer && e.Type == BankFlagsRequest)
+                {
+                    if (!Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID) ||
+                        e.FromPlayerID == Game1.player.UniqueMultiplayerID) return;
+                    var request = e.ReadAs<BankFlagsQuery>();
+                    if (request == null || request.RequestId == Guid.Empty) return;
+                    // 在请求去重与客户端确认机制完成之前，不执行远程写入。
+                    mod.Helper.Multiplayer.SendMessage(new BankStatusReply
+                    {
+                        RequestId = request.RequestId,
+                        Available = false
+                    }, BankFlagsResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
+                }
+                else if (Context.IsMainPlayer && e.Type == BankStatusRequest)
                 {
                     if (!Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID) ||
                         e.FromPlayerID == Game1.player.UniqueMultiplayerID) return;
@@ -42,7 +91,7 @@ internal static partial class CropBinding
                     mod.Helper.Multiplayer.SendMessage(new BankStatusReply
                     {
                         RequestId = request.RequestId,
-                        Available = TryLoadBank(out _)
+                        Available = BankRemoteAccessAllowed() && TryLoadBank(out _)
                     }, BankStatusResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankStatusResponse &&
