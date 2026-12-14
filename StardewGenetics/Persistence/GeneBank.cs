@@ -62,6 +62,16 @@ public sealed class GeneBank
         return true;
     }
 
+    // 缺失字段或重复字段不能静默降级为默认值。
+    private static bool HasExactFields(JsonElement element, params string[] fields)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return false;
+        var remaining = fields.ToHashSet(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+            if (!remaining.Remove(property.Name)) return false;
+        return remaining.Count == 0;
+    }
+
     private sealed record SaveData(int Version, GeneBankEntry[] Entries);
 
     /// <summary>保存版本化库存及原始顺序。</summary>
@@ -73,6 +83,14 @@ public sealed class GeneBank
         bank = null;
         try
         {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            using var document = JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            if (!HasExactFields(root, "Version", "Entries") ||
+                root.GetProperty("Entries").ValueKind != JsonValueKind.Array) return false;
+            foreach (var record in root.GetProperty("Entries").EnumerateArray())
+                if (!HasExactFields(record, "Id", "Snapshot", "Quantity", "Favorite", "Locked"))
+                    return false;
             var data = JsonSerializer.Deserialize<SaveData>(raw);
             if (data is not { Version: 1, Entries: not null }) return false;
             var ids = new HashSet<Guid>();
