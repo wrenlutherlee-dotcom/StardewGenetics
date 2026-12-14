@@ -56,7 +56,7 @@ public sealed class DevelopmentRules
             !definitions.TryGetSchema(species!.Schema,out var schema))
             return new(false,false,false,Array.Empty<GeneticAbnormality>(),new[] { "core.development.unresolved" });
         var m = record.Material;
-        var abnormalities = record.Annotations.Abnormalities.ToList();
+        var abnormalities = record.Annotations.Abnormalities.Where(a=>a.Origin!="assessment").ToList();
         var reasons = new List<string>();
         void Mark(string type) => abnormalities.Add(new GeneticAbnormality("core.development."+type,type,"assessment"));
         if (m.Ploidy != species.InitialPloidy) Mark("nonreference_ploidy");
@@ -68,6 +68,9 @@ public sealed class DevelopmentRules
         }
         if (missing > 0) Mark("chromosome_loss");
         if (extra > 0) Mark("chromosome_gain");
+        var structure=new StructureAssessment(definitions).Evaluate(record);
+        foreach(var type in structure.Issues.Select(i=>i.Type).Distinct(StringComparer.Ordinal))
+            if(type!="chromosome_loss" && type!="chromosome_gain") Mark(type);
         bool missingLocus = rule.RequiredLoci.Any(id => !m.Genes.ContainsKey(id));
         if (missingLocus) Mark("required_locus_missing");
         if (m.Ploidy < rule.MinViablePloidy || m.Ploidy > rule.MaxViablePloidy) reasons.Add("core.viability.ploidy");
