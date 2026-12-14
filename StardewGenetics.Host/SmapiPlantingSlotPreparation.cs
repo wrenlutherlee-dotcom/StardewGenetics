@@ -48,8 +48,7 @@ internal static class SmapiPlantingSlotPreparation
 
         var tile=new Vector2(tileX,tileY);
         if(!location.terrainFeatures.TryGetValue(tile,out var feature)||
-            feature is not HoeDirt dirt||dirt.crop!=null||
-            !dirt.canPlantThisSeedHere(seed.QualifiedItemId,seed.Category==-19))
+            feature is not HoeDirt dirt||dirt.crop!=null)
             return null;
 
         var evidence=Capture(location,tileX,tileY,seed,dirt,seedMapping.SpeciesId);
@@ -65,7 +64,7 @@ internal static class SmapiPlantingSlotPreparation
             !ReferenceEquals(proof.Player,Game1.player)||!IsLoaded(proof.Location)||
             !ReferenceEquals(proof.Location,Game1.currentLocation)||
             !TryGetPlayerSeed(proof.Player,proof.SeedAddress,out var seed)||
-            !ReferenceEquals(seed,proof.Seed)||
+            !ReferenceEquals(seed,proof.Seed)||seed.Category!=-74&&seed.Category!=-19||
             !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt)||proof.Dirt.crop!=null)return false;
 
@@ -95,10 +94,9 @@ internal static class SmapiPlantingSlotPreparation
             State=dirt.state.Value,Fertilizer=dirt.fertilizer.Value,ModData=dirtData
         });
         var fingerprint=Convert.ToHexString(SHA256.HashData(payload));
-        return new(address, speciesId,seed.QualifiedItemId,
+        return new(address,speciesId,seed.QualifiedItemId,
             SmapiItemFingerprint.Compute(seed),seed.Stack,fingerprint,
-            TerrainFeatureExists:true,IsHoeDirt:true,HasCrop:dirt.crop!=null,
-            HasCrop:dirt.crop!=null);
+            TerrainFeatureExists:true,IsHoeDirt:true,HasCrop:dirt.crop!=null);
     }
 
     private static bool TryGetPlayerSeed(Farmer player,InventoryAddress address,
