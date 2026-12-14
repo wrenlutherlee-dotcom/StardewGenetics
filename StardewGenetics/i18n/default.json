@@ -578,4 +578,7 @@
   "config.uproot-modifier": "Sampling modifier",
   "config.bank-access": "Gene Bank access",
   "bank.batch-withdraw": "Batch withdraw"
+,
+  "bank.deposit-select": "Select materials",
+  "bank.deposit-selected": "Deposit selected"
 }
