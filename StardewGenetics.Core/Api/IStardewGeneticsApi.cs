@@ -1,0 +1,68 @@
+using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+
+namespace StardewGenetics.Core.Api;
+
+/// <summary>Alpha 能力集合；版本号不代表正式兼容承诺。</summary>
+public interface IStardewGeneticsApi
+{
+    string ApiVersion {get;}
+    IGeneticsQuery Genetics {get;}
+    IGeneticsRegistry Registry {get;}
+    IGeneticsOperations Operations {get;}
+    IGeneticsResources Resources {get;}
+    IGeneticsEvents Events {get;}
+}
+
+internal sealed record ScopedGeneticsApi(IGeneticsQuery Genetics,IGeneticsRegistry Registry,
+    IGeneticsOperations Operations,IGeneticsResources Resources,IGeneticsEvents Events):IStardewGeneticsApi
+{
+    public string ApiVersion=>"0.1.0-alpha";
+}
+
+/// <summary>可信宿主组装存档级能力；注册能力须在启动注册阶段预先取得。</summary>
+public sealed class GeneticsApiSession
+{
+    private readonly GeneticsCore core;
+    private readonly OperationSession operations;
+    private readonly ResourceSession resources;
+    private readonly EventSession events;
+    public bool IsClosed {get;private set;}
+    public GeneticsApiSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
+        GeneticEventDispatcher dispatcher,Func<string,string,bool> authorizeOperation,
+        Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent)
+    {
+        this.core=core;
+        operations=new(core,save,rulesRevision,authorizeOperation);
+        resources=new(save,authorizeResource);
+        events=new(dispatcher,authorizeEvent);
+    }
+    public IStardewGeneticsApi ForOwner(string owner)
+    {
+        if(IsClosed) throw new InvalidOperationException("API session closed.");
+        // 存档运行期不再发放注册权限，启动注册由独立 RegistrationSession 完成。
+        return new ScopedGeneticsApi(core.Query,ClosedRegistry.Instance,
+            operations.ForOwner(owner),resources.ForOwner(owner),events.ForOwner(owner));
+    }
+    public void Close()
+    {
+        IsClosed=true;operations.Close();resources.Close();events.Close();
+    }
+
+    private sealed class ClosedRegistry:IGeneticsRegistry
+    {
+        public static readonly ClosedRegistry Instance=new();
+        public RegistrationStatus RegisterSchema(Definitions.GenomeSchema schema)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterSpecies(Definitions.SpeciesDefinition definition)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterReproduction(Reproduction.ReproductionDefinition rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterDevelopment(Reproduction.DevelopmentRule rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterMutation(Expression.MutationDefinition rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterInteraction(Expression.GeneInteractionRule rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterTrait(Expression.TraitRule rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterDosage(Expression.DosageTraitRule rule)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterEffect(Expression.EffectDefinition effect)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterCarrier(Engineering.CarrierDefinition definition)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterRecipe(Engineering.OperationRecipe recipe)=>RegistrationStatus.Closed;
+    }
+}
