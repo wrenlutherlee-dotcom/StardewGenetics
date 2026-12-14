@@ -61,9 +61,9 @@ The production Host inventory adapter now reads one combined snapshot containing
 
 ## Latest planting preflight / 最新种植预检阶段
 
-Host planting preflight now proves a real, loaded, empty HoeDirt slot instead of treating an absent inventory address as proof of an available tile. It verifies an active bound individual seed, explicit seed/plant mappings to the same species, seed identity, exact player-item fingerprint/quantity, and soil state/fertilizer/ModData. The proof is revalidated against the same live HoeDirt instance immediately before a future mutation. Production tests cover malformed evidence and stale-proof changes. This does not yet call HoeDirt.plant, consume the physical seed, attach the new crop binding, or execute a joint recoverable planting transaction.
+Host planting preflight now proves a real, loaded, empty HoeDirt slot instead of treating an absent inventory address as proof of an available tile. It verifies an active bound individual seed, explicit seed/plant mappings to the same species, seed identity, exact player-item fingerprint/quantity, and soil state/fertilizer/ModData. The proof is revalidated against the same live HoeDirt instance immediately before mutation. The production delegate calls target `HoeDirt.plant`, binds the exact new Crop, and consumes the exact seed slot under reverse compensation. The input hook routes mapped ordinary seeds through the recoverable joint transaction and suppresses vanilla's independent decrement. Production tests cover malformed evidence, stale-proof changes and pure input-routing policy; live SMAPI input/map behavior remains to be tested.
 
-Host 种植预检现会证明真实、已加载且为空的 HoeDirt 槽位，而不是把库存地址缺失直接视为瓦片可用。它验证活跃且已绑定的单体种子、指向同一物种的显式种子/植株映射、种子身份、玩家物品指纹/数量，以及土壤状态/肥料/ModData。未来执行实体修改前，证明会针对同一个实时 HoeDirt 实例重新验证。生产测试覆盖无效证据和过期证明变化。当前尚未调用 HoeDirt.plant、消耗实体种子、写入新作物绑定或执行可恢复联合种植事务。
+Host 种植预检现会证明真实、已加载且为空的 HoeDirt 槽位，而不是把库存地址缺失直接视为瓦片可用。它验证活跃且已绑定的单体种子、指向同一物种的显式种子/植株映射、种子身份、玩家物品指纹/数量，以及土壤状态/肥料/ModData。实体修改前，证明会针对同一个实时 HoeDirt 实例重新验证。生产实体委托现会调用目标 `HoeDirt.plant`、绑定精确的新 Crop，并在逆序补偿保护下扣减精确种子槽。输入钩子将映射普通种子路由至可恢复联合事务，并阻止原版独立扣减。生产测试覆盖无效证据、过期证明变化及纯输入路由策略；真实 SMAPI 输入/地图行为仍待实机测试。
 
 
 ## Crop identity binding / 作物遗传身份绑定
