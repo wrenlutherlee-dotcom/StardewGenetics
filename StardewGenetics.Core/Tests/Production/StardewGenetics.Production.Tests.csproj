@@ -16,5 +16,6 @@
     <Compile Include="../AlleleExpressionTests.cs;../BatchJointPreparationTests.cs;../BatchLifecycleTests.cs;../CalculationJournalTests.cs;../CalculationRandomTests.cs" />
     <Compile Include="../InitialPopulationTests.cs;../FlowerFounderSelectionTests.cs;../HarvestFlowerInventoryTests.cs;../BatchInventoryPlanTests.cs;../CoreTransactionTests.cs" />
     <Compile Include="../ApiSnapshotIsolationTests.cs;../MaterialAuthorizationTests.cs;../AuthoritativeMaterialAuthorizationTests.cs;../ScopedFulfillmentTests.cs;../ResourceLineageAuthorizationTests.cs" />
+    <Compile Include="../CarrierBindingTests.cs;../CarrierInventoryScanTests.cs;../CarrierRecipeTests.cs;../CarrierTransferPlanTests.cs;../ChromosomeEditingTests.cs;../ChromosomeSegregationTests.cs;../ClientSynchronizationTests.cs" />
   </ItemGroup>
 </Project>
