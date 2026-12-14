@@ -144,6 +144,32 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void UnboundPhysicalCropCannotConfirmRollbackOfEmptyCropSlot()
+    {
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var crop=new GeneticInventorySlot(address,"planted-material",1);
+        var plan=new GeneticInventoryPlan("plant-tx","stardew.inventory",0,
+            new[]{new InventorySlotChange(address,null,crop)});
+        var journal=Open();
+        const string beforeCheckpoint="checkpoint-before";
+        Assert.True(journal.TryBegin(new(
+            new PreparedTransaction("plant-tx","plant-fingerprint",0,"candidate"),plan),
+            beforeCheckpoint));
+
+        var geneticInventoryBefore=new GeneticInventorySnapshot(
+            "stardew.inventory",0,Array.Empty<GeneticInventorySlot>());
+        bool AddressEvidence(InventoryAddress candidate)
+            =>candidate==address&&HostInventoryAddressEvidence.IsConsistent(
+                containerExists:true,hasPhysicalItem:true,hasBinding:false,isObserved:false);
+
+        Assert.Equal(HostInventoryEvidence.Invalid,
+            Open().InspectCurrentIntentInventory(geneticInventoryBefore,AddressEvidence));
+        Assert.False(Open().TryConfirmRollback(
+            beforeCheckpoint,geneticInventoryBefore,AddressEvidence));
+        Assert.NotNull(Open().Read());
+    }
+
+    [Fact]
     public void RecoveryDecisionMatrixNeverAuthorizesUnprovenWrites()
     {
         foreach(var checkpoint in Enum.GetValues<HostRecoveryStatus>())
