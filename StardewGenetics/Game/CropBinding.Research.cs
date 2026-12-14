@@ -82,14 +82,14 @@ internal static partial class CropBinding
     {
         string? name = mod.Settings.ResearchCenterKey?.Trim();
         if (Enum.GetNames<SButton>().Contains(name, StringComparer.OrdinalIgnoreCase)
-            && Enum.TryParse(name, true, out SButton button) && button != SButton.None)
+            && Enum.TryParse(name, true, out SButton button)  )
             researchCenterKey = button;
         else
         {
-            researchCenterKey = SButton.F8;
+            researchCenterKey = SButton.F7;
             mod.Monitor.Log(L.T("ui.invalid-researchcenterkey-using-f8", name), LogLevel.Warn);
         }
-        uprootKey = Enum.TryParse<SButton>(mod.Settings.UprootKey, true, out var key) && Enum.IsDefined(key) ? key : SButton.F7;
+        uprootKey = Enum.TryParse<SButton>(mod.Settings.UprootKey, true, out var key) && Enum.IsDefined(key) ? key : SButton.MouseRight;
         if (uprootKey == researchCenterKey)
         {
             uprootKey = SButton.None;
