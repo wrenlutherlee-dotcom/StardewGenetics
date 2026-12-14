@@ -3,9 +3,14 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IncludeLegacyReference Condition="'$(IncludeLegacyReference)' == ''">true</IncludeLegacyReference>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
     <EmbeddedResource Include="i18n/zh.json" LogicalName="translations.zh" />
+  </ItemGroup>
+  <!-- Alpha dependency audit: opt-in production-only build, preserving existing regression suite. -->
+  <ItemGroup Condition="'$(IncludeLegacyReference)' == 'false'">
+    <Compile Remove="Core/Data/**/*.cs;Core/GeneticsService*.cs;Core/GeneEditingService*.cs;Core/GeneticsConfig.cs;Core/EffectiveSettings.cs;Reproduction/GeneticKernelAdapter.cs;Persistence/FamilyTree.cs;Persistence/GameteBinding.cs;Persistence/GenomeBinding.cs;Persistence/Pollination.cs" />
   </ItemGroup>
 </Project>
