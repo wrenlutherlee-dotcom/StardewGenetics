@@ -80,12 +80,12 @@ Recovery first needed parity between the planting transaction's combined invento
 
 A second false-empty case was then identified: the genetic scanner intentionally omits unbound physical items and crops from the genetic inventory snapshot. Merely checking that the player slot or HoeDirt tile exists could therefore mistake an occupied-but-unbound entity for an empty slot. That could falsely confirm a rollback after Crop creation but failed binding, or falsely confirm seed consumption when an unbound item occupied the player slot. Host now validates physical occupancy, binding presence and snapshot observation together for every affected address. Empty slots must be physically empty and absent from the snapshot; occupied slots must have a binding and appear in the snapshot. Any mismatch is invalid evidence and remains quarantined.
 
-Production tests cover the occupancy policy's valid empty/bound states and reject unbound, missing-observation and contradictory states. Existing planting adapter tests still prove that physical mutation exceptions and journal Applied-transition failures cannot replay planting after adapter recreation.
+Production tests cover the occupancy policy's valid empty/bound states and reject unbound, missing-observation and contradictory states. A journal-level regression now proves that an unbound physical Crop occupying the target tile cannot be used to confirm rollback of an empty crop slot; the recovery journal remains preserved. Existing planting adapter tests still prove that physical mutation exceptions and journal Applied-transition failures cannot replay planting after adapter recreation.
 
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Core Tests #937 passed 278/278 production tests on Host code HEAD `339ec618a8babcee35e3c6061128b69316fdc421`. Full Game Build #395 passed the independent Host build on the same code HEAD. The current branch HEAD is later documentation-only commit `aa40214cd0b1e82ff328f20aa2c04f3010af614c`; its Core Tests #940/#941 are running and Full Game Build #397 is queued.
+- Core Tests #945 passed 279/279 production tests on branch HEAD `cb23a805474ddaf6d196c33471755cadd0751fba`. Full Game Build #399 passed the independent Host build on that same HEAD.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
@@ -104,12 +104,12 @@ Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收
 
 随后又发现一种“假空槽”风险：遗传库存扫描器有意忽略未绑定的实体物品和作物。因此，仅检查玩家槽位或 HoeDirt 瓦片是否存在，可能把物理上非空但未绑定的实体误判为空槽。这可能在 Crop 已创建但绑定失败后错误确认回滚，也可能在玩家槽位仍有未绑定物品时错误确认种子已消耗。Host 现对每个受影响地址同时核验物理占用、绑定是否存在及联合快照是否观察到该实体。空槽必须物理为空且不出现在快照中；非空槽必须具有绑定并出现在快照中。任何不一致均属于无效证据，继续隔离。
 
-新增生产测试覆盖有效空槽/已绑定实体状态，并拒绝未绑定、缺失观察及相互矛盾的证据。既有种植适配器测试仍验证实体修改异常和恢复日志 Applied 转换失败后，适配器重建不得重复种植。
+新增生产测试覆盖有效空槽/已绑定实体状态，并拒绝未绑定、缺失观察及相互矛盾的证据。另新增日志级回归测试，证明目标瓦片上存在未绑定 Crop 时，不能将其作为空作物槽来确认回滚；恢复日志必须保留。既有种植适配器测试仍验证实体修改异常和恢复日志 Applied 转换失败后，适配器重建不得重复种植。
 
 验证状态：
 - Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
 - Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
-- Core Tests #937 在 Host 代码 HEAD `339ec618a8babcee35e3c6061128b69316fdc421` 通过全部 278/278 项生产测试。Full Game Build #395 在同一代码 HEAD 上通过独立 Host 构建。当前分支 HEAD 为后续纯文档提交 `aa40214cd0b1e82ff328f20aa2c04f3010af614c`；其 Core Tests #940/#941 正在运行，Full Game Build #397 正在排队。
+- Core Tests #945 在当前分支 HEAD `cb23a805474ddaf6d196c33471755cadd0751fba` 通过全部 279/279 项生产测试。Full Game Build #399 在同一 HEAD 上通过独立 Host 构建。
 - 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
 下一步：
