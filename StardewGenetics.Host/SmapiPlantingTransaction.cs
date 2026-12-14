@@ -41,7 +41,7 @@ internal sealed class SmapiPlantingTransaction
     {
         if(!IsManagedSeed(seed)||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player)||!ReferenceEquals(location,Game1.currentLocation)||
-            !ReferenceEquals(player.currentLocation,location)||!ReferenceEquals(player.ActiveObject,seed)||
+            !ReferenceEquals(player.currentLocation,location)||!ReferenceEquals(player.ActiveObject,seed)||pixelX<0||pixelY<0||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return JointCommitStatus.Rejected;
