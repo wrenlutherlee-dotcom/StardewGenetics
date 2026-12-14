@@ -98,8 +98,7 @@ internal static class SmapiPlantingSlotPreparation
         return new(address, speciesId,seed.QualifiedItemId,
             SmapiItemFingerprint.Compute(seed),seed.Stack,fingerprint,
             TerrainFeatureExists:true,IsHoeDirt:true,HasCrop:dirt.crop!=null,
-            CanPlant:dirt.crop==null&&dirt.canPlantThisSeedHere(
-                seed.QualifiedItemId,seed.Category==-19));
+            HasCrop:dirt.crop!=null);
     }
 
     private static bool TryGetPlayerSeed(Farmer player,InventoryAddress address,
