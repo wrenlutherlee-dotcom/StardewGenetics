@@ -26,6 +26,8 @@ public sealed class GeneticsCore
     public ChromosomeSegregation Segregation {get;}
     public GameteFusion Fusion {get;}
     public OperationRegistry Engineering {get;}
+    public CarrierService Carriers {get;}
+    public OperationRecipes Recipes {get;}
     public GeneticEquivalence Equivalence {get;}
     public MaterialMergeService Merge {get;}
     private readonly Func<Random> randomFactory;
@@ -44,7 +46,14 @@ public sealed class GeneticsCore
         Traits=new(Definitions);Dosage=new(Definitions);
         Phenotypes=new(Definitions,Traits,Dosage,Interactions);
         Segregation=new(Definitions,Interactions);Fusion=new(Definitions,Permissions);
-        Engineering=new(Definitions);BasicOperations.Register(Engineering,Permissions);
+        Engineering=new(Definitions);
+        BasicOperations.Register(Engineering,Permissions);
+        new ChromosomeEditing(Definitions,Permissions).Register(Engineering);
+        new SparseLocusEditing(Definitions,Permissions).Register(Engineering);
+        new LocusEditing(Definitions,Mutations,Permissions).Register(Engineering,this.randomFactory());
+        if(!SegregationOperations.Register(Engineering,Segregation,this.randomFactory()))
+            throw new InvalidOperationException("Built-in segregation registration failed.");
+        Carriers=new(Definitions);Recipes=new(Engineering);
         Equivalence=new(Definitions);Merge=new(Definitions);
     }
 

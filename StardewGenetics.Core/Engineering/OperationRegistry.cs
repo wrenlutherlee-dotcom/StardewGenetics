@@ -21,6 +21,9 @@ public sealed class OperationRegistry
         Enum.IsDefined(typeof(GeneticMaterialKind),operation.InputKind) && operation.Execute!=null &&
         operations.TryAdd(operation.Id,operation);
 
+    /// <summary>查询已注册操作的稳定 ID，不暴露内部处理器。</summary>
+    public IReadOnlyList<string> RegisteredIds()=>Array.AsReadOnly(operations.Keys.OrderBy(x=>x,StringComparer.Ordinal).ToArray());
+
     public OperationResult Execute(OperationRequest request)
     {
         OperationResult Reject(string reason)=>new(false,Array.Empty<GeneticRecord>(),reason);
