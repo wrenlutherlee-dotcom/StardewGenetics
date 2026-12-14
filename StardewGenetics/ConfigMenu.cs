@@ -18,7 +18,7 @@ internal static class ConfigMenu
             mod.Helper.WriteConfig(Current());
             Game.CropBinding.RefreshOptions(mod);
         });
-        var defaults = new ModConfig { ResearchCenterKey = "F8" };
+        var defaults = new ModConfig { ResearchCenterKey = "F7" };
         void Toggle(string key, Func<ModConfig,bool> read, Action<ModConfig,bool> write)
         {
             api.AddBoolOption(id, () => read(Current()), value => write(Current(), value), () => L.T(key));
@@ -42,6 +42,11 @@ internal static class ConfigMenu
             () => L.T("config.custom-help"), EffectiveSettings.Presets, ModeName);
         reset.Add(() => { Current().Difficulty = defaults.Difficulty; Current().CustomBase = defaults.CustomBase; });
         Key("config.uproot", c => c.UprootKey, (c,v) => c.UprootKey = v);
+        Key("config.bank-key", c => c.GeneBankKey, (c,v) => c.GeneBankKey = v);
+        Key("config.uproot-modifier", c => c.UprootModifier, (c,v) => c.UprootModifier = v);
+        api.AddTextOption(id, () => Current().GeneBankAccess, v => Current().GeneBankAccess = v,
+            () => L.T("config.bank-access"), null, new[] { "Free", "PlacedTerminal", "PhysicalOnly" });
+        reset.Add(() => Current().GeneBankAccess = defaults.GeneBankAccess);
         Key("config.research", c => c.ResearchCenterKey, (c,v) => c.ResearchCenterKey = v);
         Toggle("config.traits", c => c.ShowPhenotype, (c,v) => c.ShowPhenotype = v);
         Toggle("config.ignore-coordinates", c => c.IgnoreCoordinates ?? false, (c,v) => c.IgnoreCoordinates = v);
