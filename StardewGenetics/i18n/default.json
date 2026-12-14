@@ -593,5 +593,6 @@
   "bank.category-1": "Seedlings",
   "bank.category-2": "Seeds",
   "bank.category-3": "Crops",
-  "bank.category-4": "Gametes"
+  "bank.category-4": "Gametes",
+  "bank.search": "Search resources"
 }
