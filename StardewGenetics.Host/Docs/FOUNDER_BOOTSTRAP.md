@@ -17,6 +17,8 @@ The Host prototype `SmapiFounderBootstrap.RegisterMappedPlayerItems` performs th
 
 If a binding write fails, the adapter removes only the exact binding it just added and verifies the original physical fingerprint. It never reconstructs or replaces the existing item during founder registration.
 
+Founder discovery is intentionally narrower than generic item discovery: an unbound candidate must be an actual seed object (category `-74`) and have both an `item` mapping and a `seed` mapping for the same Stardew qualified item ID and species. Harvested produce with only an `item`/`harvest` mapping is not promoted to a founder. Generic carriers and conflicting/missing mappings are excluded. The transaction baseline is the combined main-player backpack plus loaded field-crop snapshot, not a backpack-only projection; this keeps the founder transaction consistent with the production adapter's physical re-read.
+
 ## Deliberate integration gate
 
 This service is not yet called automatically from save loading or gameplay events. The Host now reconciles a pending transaction on a later save load only when the loaded embedded checkpoint and physical inventory independently prove the same committed state, or prove that the pending tail was not persisted. Mixed or unknown states remain quarantined; no physical inventory replay or reversal is attempted. The executor now has an injected execution gate, and slot mutations run through a reverse-order compensation batch; tests cover uncertain results, exceptions, in-place binding preservation, partial application and compensation failure. This is deterministic Host logic coverage, not proof of every SMAPI crash boundary. Keep founder bootstrap dormant until live SMAPI save-failure injection and in-game acceptance are complete.
@@ -39,6 +41,8 @@ Host 原型 `SmapiFounderBootstrap.RegisterMappedPlayerItems` 在隔离候选存
 8. 在联合事务提交前，使用候选 Core 状态重新验证实际库存。
 
 绑定写入失败时，适配器只移除本次精确写入的身份，并验证原实体指纹恢复。始祖登记不会重建或替换已有物品。
+
+始祖发现范围严格小于通用物品发现：未绑定候选必须是真正的种子物品（类别 `-74`），并且同一星露谷限定物品 ID 与物种必须同时具有一致的 `item` 和 `seed` 映射。只有 `item`/`harvest` 映射的收获物不会被提升为始祖。通用承载物以及缺失/冲突映射均会被排除。事务基线使用主玩家背包与已加载田间作物组成的联合快照，而不是仅使用背包快照，以便与生产适配器的实体重新扫描保持一致。
 
 ## 有意保留的接入门禁
 
