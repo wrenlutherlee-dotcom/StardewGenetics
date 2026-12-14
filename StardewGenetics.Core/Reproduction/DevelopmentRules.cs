@@ -18,6 +18,8 @@ public sealed record DevelopmentAssessment(bool Valid, bool Viable, bool Fertile
 
 public sealed class DevelopmentRules
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,DevelopmentRule> rules = new(StringComparer.Ordinal);
@@ -29,6 +31,7 @@ public sealed class DevelopmentRules
 
     public bool Register(DevelopmentRule rule)
     {
+        if(IsFrozen)return false;
         if (rule == null || string.IsNullOrWhiteSpace(rule.SpeciesId) ||
             !definitions.TryGetSpecies(rule.SpeciesId,out var species) ||
             !definitions.TryGetSchema(species!.Schema,out var schema) ||

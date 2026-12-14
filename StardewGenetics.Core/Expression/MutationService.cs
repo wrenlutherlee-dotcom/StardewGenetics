@@ -11,6 +11,8 @@ public sealed record MutationOutcome(GeneticRecord Record,IReadOnlyList<Mutation
 /// <summary>按触发器执行突变；每个副本最多一次，所有条件读取突变前快照。</summary>
 public sealed class MutationService
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,MutationDefinition> rules=new(StringComparer.Ordinal);
@@ -19,6 +21,7 @@ public sealed class MutationService
 
     public bool Register(MutationDefinition rule)
     {
+        if(IsFrozen)return false;
         if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.TriggerId) ||
             !definitions.TryGetSchema(rule.Schema,out var schema) || rule.From==rule.To ||
             !double.IsFinite(rule.Chance) || rule.Chance is <0 or >1 || rule.Conditions==null ||

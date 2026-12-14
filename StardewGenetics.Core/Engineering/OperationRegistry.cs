@@ -12,12 +12,14 @@ public sealed record OperationDefinition(string Id,int InputCount,GeneticMateria
 /// <summary>遗传运算注册边界；物品消耗、授权和事务提交由调用方负责。</summary>
 public sealed class OperationRegistry
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,OperationDefinition> operations=new(StringComparer.Ordinal);
     public OperationRegistry(DefinitionRegistry definitions) => validation=new(definitions);
 
     public bool Register(OperationDefinition operation) =>
-        operation!=null && !string.IsNullOrWhiteSpace(operation.Id) && operation.InputCount>0 &&
+        !IsFrozen && operation!=null && !string.IsNullOrWhiteSpace(operation.Id) && operation.InputCount>0 &&
         Enum.IsDefined(typeof(GeneticMaterialKind),operation.InputKind) && operation.Execute!=null &&
         operations.TryAdd(operation.Id,operation);
 

@@ -10,6 +10,8 @@ public sealed record DosageTraitRule(string Id,SchemaReference Schema,string Loc
 /// <summary>以表达的等位基因计算数值性状；互作及游戏应用由上层处理。</summary>
 public sealed class DosageTraits
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly AlleleExpression expression;
     private readonly Dictionary<string,DosageTraitRule> rules=new(StringComparer.Ordinal);
@@ -17,6 +19,7 @@ public sealed class DosageTraits
     { this.definitions=definitions; expression=new(definitions); }
     public bool Register(DosageTraitRule rule)
     {
+        if(IsFrozen)return false;
         if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.EffectId) ||
             !definitions.TryGetSchema(rule.Schema,out var schema) ||
             rule.SpeciesId!=null && (!definitions.TryGetSpecies(rule.SpeciesId,out var species) || species!.Schema!=rule.Schema) ||

@@ -15,6 +15,24 @@ namespace StardewGenetics.Core.Runtime;
 /// <summary>Alpha 内部组合根；所有服务共享同一套定义。尚非稳定公共 API。</summary>
 public sealed class GeneticsCore
 {
+    public bool RulesFrozen {get;private set;}
+    public void FreezeRules()
+    {
+        Definitions.Freeze();
+        ReproductionRules.Freeze();
+        Development.Freeze();
+        Permissions.Freeze();
+        Engineering.Freeze();
+        Carriers.Freeze();
+        Recipes.Freeze();
+        Mutations.Freeze();
+        Interactions.Freeze();
+        Traits.Freeze();
+        Dosage.Freeze();
+        Phenotypes.Freeze();
+        Bindings.Freeze();Effects.Freeze();
+        RulesFrozen=true;
+    }
     public IGeneticsQuery Query {get;}
     public IGeneticsLogger Logger {get;}
     public SpeciesBindings Bindings {get;}

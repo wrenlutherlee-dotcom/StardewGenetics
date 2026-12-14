@@ -14,6 +14,8 @@ public sealed record InteractionResult(double Value,bool Blocked,IReadOnlyList<s
 /// <summary>在固定遗传快照上计算互作，不递归触发其他互作。</summary>
 public sealed class GeneInteractions
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,GeneInteractionRule> rules=new(StringComparer.Ordinal);
@@ -22,6 +24,7 @@ public sealed class GeneInteractions
 
     public bool Register(GeneInteractionRule rule)
     {
+        if(IsFrozen)return false;
         if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.StageId) ||
             string.IsNullOrWhiteSpace(rule.TargetId) || !definitions.TryGetSchema(rule.Schema,out var schema) ||
             rule.Conditions==null || rule.PhaseConditions==null || !double.IsFinite(rule.Value) ||

@@ -9,12 +9,14 @@ public sealed record GeneticCarrier(string Id,string DefinitionId,GeneticRecord?
 /// <summary>空容器不具有物种或结构身份；装载不改变遗传材料。</summary>
 public sealed class CarrierService
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,CarrierDefinition> definitions=new(StringComparer.Ordinal);
     public CarrierService(DefinitionRegistry registry)=>validation=new(registry);
 
     public bool Register(CarrierDefinition definition)=>
-        definition!=null && !string.IsNullOrWhiteSpace(definition.Id) && definition.MaxPloidy>=0 &&
+        !IsFrozen && definition!=null && !string.IsNullOrWhiteSpace(definition.Id) && definition.MaxPloidy>=0 &&
         definition.AllowedKinds!=null && definition.AllowedKinds.Count>0 &&
         definition.AllowedKinds.All(k=>Enum.IsDefined(typeof(GeneticMaterialKind),k)) &&
         definitions.TryAdd(definition.Id,definition with {

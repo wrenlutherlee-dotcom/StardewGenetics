@@ -14,12 +14,15 @@ public sealed record RecipeOutcome(bool Success,OperationResult? Operation=null,
 /// <summary>验证资源并生成提交计划，不直接修改库存或容器。</summary>
 public sealed class OperationRecipes
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly OperationRegistry operations;
     private readonly Dictionary<string,OperationRecipe> recipes=new(StringComparer.Ordinal);
     public OperationRecipes(OperationRegistry operations)=>this.operations=operations;
 
     public bool Register(OperationRecipe recipe)
     {
+        if(IsFrozen)return false;
         if(recipe==null || string.IsNullOrWhiteSpace(recipe.Id) || string.IsNullOrWhiteSpace(recipe.OperationId) ||
             recipe.Inputs==null || recipe.Inputs.Count==0 || recipe.Resources==null || recipe.OutputCount<1 ||
             recipe.Inputs.Any(i=>i==null || !Enum.IsDefined(typeof(GeneticMaterialKind),i.Kind)) ||

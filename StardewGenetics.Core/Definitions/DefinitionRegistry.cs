@@ -6,12 +6,14 @@ namespace StardewGenetics.Core.Definitions;
 public enum DefinitionError
 {
     InvalidIdentity, DuplicateIdentity, InvalidChromosome, InvalidLocus,
-    InvalidAllele, MissingSchema, InvalidTemplate
+    InvalidAllele, MissingSchema, InvalidTemplate, Frozen
 }
 
 /// <summary>注册时复制定义；查询返回不可修改的集合。注册阶段由宿主串行执行。</summary>
 public sealed class DefinitionRegistry
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly Dictionary<SchemaReference,GenomeSchema> schemas = new();
     private readonly Dictionary<string,SpeciesDefinition> species = new(StringComparer.Ordinal);
 
@@ -20,6 +22,7 @@ public sealed class DefinitionRegistry
 
     public IReadOnlyList<DefinitionError> RegisterSchema(GenomeSchema? schema)
     {
+        if(IsFrozen)return new[]{DefinitionError.Frozen};
         if (schema?.Identity is not { IsValid: true }) return new[] { DefinitionError.InvalidIdentity };
         if (schemas.ContainsKey(schema.Identity)) return new[] { DefinitionError.DuplicateIdentity };
         if (schema.Chromosomes == null || schema.Chromosomes.Count == 0 ||
@@ -48,6 +51,7 @@ public sealed class DefinitionRegistry
 
     public IReadOnlyList<DefinitionError> RegisterSpecies(SpeciesDefinition? definition)
     {
+        if(IsFrozen)return new[]{DefinitionError.Frozen};
         if (definition == null || string.IsNullOrWhiteSpace(definition.Id) ||
             definition.Schema is not { IsValid: true })
             return new[] { DefinitionError.InvalidIdentity };

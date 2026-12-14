@@ -10,6 +10,8 @@ public sealed record TraitEffect(string EffectId,string RuleId,double? NumericVa
 /// <summary>每个效果选择最高优先级匹配规则；不执行游戏效果。</summary>
 public sealed class TraitExpression
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,TraitRule> rules=new(StringComparer.Ordinal);
@@ -18,6 +20,7 @@ public sealed class TraitExpression
 
     public bool Register(TraitRule rule)
     {
+        if(IsFrozen)return false;
         if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.EffectId) ||
             !definitions.TryGetSchema(rule.Schema,out var schema) || rule.Conditions==null ||
             rule.SpeciesId!=null && (!definitions.TryGetSpecies(rule.SpeciesId,out var species) || species!.Schema!=rule.Schema) ||

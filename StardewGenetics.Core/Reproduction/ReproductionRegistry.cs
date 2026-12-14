@@ -6,12 +6,15 @@ namespace StardewGenetics.Core.Reproduction;
 /// <summary>注册生殖资格规则；不负责游戏环境或随机遗传运算。</summary>
 public sealed class ReproductionRegistry
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly DefinitionRegistry definitions;
     private readonly Dictionary<string,ReproductionDefinition> rules = new(StringComparer.Ordinal);
     public ReproductionRegistry(DefinitionRegistry definitions) => this.definitions = definitions;
 
     public IReadOnlyList<ReproductionError> Register(ReproductionDefinition rule)
     {
+        if(IsFrozen)return new[]{ReproductionError.InvalidDefinition};
         if (rule == null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.SpeciesId) ||
             !Enum.IsDefined(typeof(ReproductionMode), rule.Mode) ||
             !Enum.IsDefined(typeof(TransferMode), rule.Transfer) || rule.CompatibleSpecies == null ||

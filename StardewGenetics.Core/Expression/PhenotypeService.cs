@@ -11,6 +11,8 @@ public sealed record PhenotypeEffect(string EffectId,double? NumericValue,IReadO
 /// <summary>统一性状查询：条件及剂量贡献、聚合、互作、最终限制。</summary>
 public sealed class PhenotypeService
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     private readonly MaterialValidation validation;
     private readonly TraitExpression conditions;
     private readonly DosageTraits dosage;
@@ -20,6 +22,7 @@ public sealed class PhenotypeService
     { validation=new(definitions); this.conditions=conditions; this.dosage=dosage; this.interactions=interactions; }
     public bool Register(EffectDefinition effect)
     {
+        if(IsFrozen)return false;
         if(effect==null || string.IsNullOrWhiteSpace(effect.Id) ||
             !Enum.IsDefined(typeof(EffectAggregation),effect.Aggregation) ||
             effect.Minimum is double min && !double.IsFinite(min) ||

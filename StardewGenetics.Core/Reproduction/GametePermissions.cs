@@ -5,10 +5,12 @@ namespace StardewGenetics.Core.Reproduction;
 /// <summary>权限是显式能力，不改变遗传数据。调用者须先验证操作授权。</summary>
 public sealed class GametePermissions
 {
+    public bool IsFrozen {get;private set;}
+    public void Freeze()=>IsFrozen=true;
     public const string IgnoreSpeciesRestriction = "core.ignore_species_restriction";
     private readonly HashSet<string> registered = new(StringComparer.Ordinal) { IgnoreSpeciesRestriction };
 
-    public bool Register(string id) => !string.IsNullOrWhiteSpace(id) && registered.Add(id);
+    public bool Register(string id) => !IsFrozen && !string.IsNullOrWhiteSpace(id) && registered.Add(id);
 
     public bool Has(GeneticRecord record, string id) =>
         ContractValidation.Validate(record).Count == 0 &&
