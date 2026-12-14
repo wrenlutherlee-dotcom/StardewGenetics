@@ -10,41 +10,99 @@ Breed crop varieties across 46 vanilla crop profiles. Select for inherited trait
 FULL DESCRIPTION
 
 [center][size=5][b]Stardew Genetics[/b][/size]
+[b]Crop Breeding & Genetic Engineering[/b]
 [i]Grow. Mutate. Breed. Evolve.[/i][/center]
 
-What if every crop had its own genetic identity? Turn your farm into a living breeding experiment. Discover rare traits, select parents, create new varieties and preserve the genetics you have worked to develop.
+What if every crop had its own genetic identity?
+
+Stardew Genetics transforms your farm into a living genetics laboratory. Discover mutations, study inheritance, select promising parents, develop new varieties, and build your own genetic legacy across generations.
+
+[b]Don't just grow better crops. Breed them.[/b]
+
+[center][size=4][b]What Makes Stardew Genetics Different?[/b][/size][/center]
+
+Rather than simply attaching random bonuses or upgradeable traits to crops, Stardew Genetics simulates the genetic information behind those traits.
+
+[list]
+[*][b]Genotypes and phenotypes:[/b] Observable traits emerge from inherited genetic information.
+[*][b]Mendelian inheritance:[/b] Dominant and recessive alleles influence offspring.
+[*][b]Chromosomes and recombination:[/b] Linked genes can be inherited together or form new combinations.
+[*][b]Ploidy and genetic compatibility:[/b] Chromosome sets influence inheritance, reproduction and offspring viability.
+[*][b]Persistent genetic identity:[/b] Crops, seeds and breeding materials retain their genetics across generations.
+[/list]
+
+A valuable trait is not merely an upgrade. It is something you can inherit, study, preserve, combine, or potentially lose through breeding.
 
 [center][size=4][b]Core Gameplay[/b][/size][/center]
 
-[b]Genetics & Crop Breeding[/b]
-Explore dominant and recessive alleles, chromosomes, linkage, recombination and ploidy. Let crops pollinate naturally or perform controlled crosses. Select for growth, regrowth, yield, quality and environmental resistance.
+[b]Natural Pollination & Traditional Breeding[/b]
+Grow crops together and discover offspring through natural pollination, self-pollination and crossbreeding. Use experimental seedlings and controlled breeding to pursue specific genetic combinations.
 
-[b]Mutation & Genetic Engineering[/b]
-Discover new genetic combinations through mutation and breeding, or unlock advanced gamete manipulation and genetic engineering through research.
+[b]Genetic Traits & Mutations[/b]
+Select for faster growth, shorter regrowth cycles, higher yields, improved quality, environmental resistance and genetic stability. Discover mutations that introduce new possibilities into your breeding population.
 
-[b]Research & Discovery[/b]
-Gain research experience through discoveries and experiments. Unlock knowledge, tools and research specializations as you progress.
+[b]Genetic Engineering[/b]
+Go beyond traditional breeding with gamete extraction, genetic manipulation, chromosome operations and artificial combinations. Work within genetic compatibility rules rather than simply applying upgrades.
 
-[b]Lineages & Varieties[/b]
-Trace ancestry and generations, register your own varieties, clone promising harvests with the Seed Maker and fulfill breeding commissions.
+[b]Research & Progression[/b]
+Earn research experience through discoveries and experiments. Unlock genetic knowledge, advanced operations and research specializations as your understanding grows.
+
+[b]Lineages, Varieties & Appraisal[/b]
+Trace ancestry, follow generations, evaluate genetic potential and register your own varieties. Turn promising discoveries into long-term breeding projects.
 
 [b]Germplasm Bank[/b]
-Build a living collection of seeds, produce, experimental seedlings and gametes. Search by genotype, organize valuable material and preserve breeding records.
+Preserve seeds, harvested crops, experimental seedlings and gametes in a dedicated genetic resource collection. Search by genotype, organize lineages and protect valuable breeding material.
 
-[b]Play Your Way[/b]
-Choose from Casual, Normal, Hard, Hardcore and Custom difficulty. Enjoy visible traits or challenge yourself to infer inheritance from observations and offspring.
+[b]Cloning & Breeding Commissions[/b]
+Use the Seed Maker to reproduce the genetics of selected harvests. Expand successful varieties across your farm or fulfill breeding commissions.
 
-[center][size=4][b]Installation & Guide[/b][/size][/center]
+[b]Customizable Difficulty[/b]
+Choose Casual, Normal, Hard, Hardcore or Custom. Enjoy accessible trait selection or challenge yourself to infer hidden genetic information through observation and experimentation.
 
-Supports 46 vanilla crop profiles, English and Simplified Chinese. Requires Stardew Valley 1.6 and compatible SMAPI 4.0 or later; GMCM is optional. Extract the mod into Mods. Download the separate StardewGenetics-Guide archive for detailed gameplay and configuration help.
+[center][size=4][b]Your First Breeding Project[/b][/size][/center]
+[center][i]From ordinary potatoes to your own registered variety.[/i][/center]
 
-[i]Remote multiplayer is available for testing. Flower color expression is currently limited, and mushroom cloning is experimental.[/i]
+[b]1. Discover your starting population.[/b]
+Plant potatoes and observe their genetic traits. Natural variation and mutations may reveal promising individuals.
+
+[b]2. Select your parents.[/b]
+Keep a fast-growing line and a high-yield line. Preserve valuable material in the Germplasm Bank.
+
+[b]3. Breed a new generation.[/b]
+Allow natural cross-pollination or perform controlled breeding. Examine offspring probabilities and search for plants that inherit both desired traits.
+
+[b]4. Improve and stabilize.[/b]
+Repeat selection and breeding across generations. Record discoveries, advance your research and reduce unwanted genetic variation.
+
+[b]5. Explore advanced genetics.[/b]
+Once unlocked, extract gametes and use genetic engineering to pursue combinations that are difficult to obtain through conventional breeding.
+
+[b]6. Establish your own variety.[/b]
+Evaluate your results, register a successful line and preserve its ancestry and genetic material.
+
+[b]7. Expand your success.[/b]
+Clone selected harvests with the Seed Maker, establish a production field and fulfill suitable breeding commissions.
+
+[i]Every generation is another opportunity to discover something new.[/i]
+
+[center][size=4][b]Installation & Compatibility[/b][/size][/center]
+
+Supports 46 vanilla crop profiles, English and Simplified Chinese, with configurable difficulty and genetics settings.
+
+Requires Stardew Valley 1.6 and compatible SMAPI 4.0 or later. Generic Mod Config Menu is optional.
+
+Download the separate [b]StardewGenetics-Guide[/b] archive for detailed gameplay instructions, genetics rules and configuration references.
+
+[i]Remote multiplayer is available for testing. Flower color genetics are currently limited, and mushroom cloning is experimental.[/i]
 
 [center][size=4][b]Future Development[/b][/size][/center]
 
-More complete flower color genetics, improved interfaces, lineage registration and crop appraisal; deeper research professions, NPC trait preferences, quest integration and balancing. Full genetics support for fungi, forage and trees is a longer-term goal.
+Improved flower color genetics, interfaces, lineage registration and crop appraisal. Deeper research professions, NPC trait preferences, quest integration and gameplay balancing.
 
-[center][i]Breed your own varieties. Build your own genetic legacy.[/i][/center]
+Full genetic support for fungi, forage, fruit trees and other trees is a longer-term goal.
+
+[center][size=4][b]Your Farm. Your Varieties. Your Genetic Legacy.[/b][/size]
+[i]Every great variety begins with a single seed.[/i][/center]
 
 CHANGELOG — 0.8.2
 
@@ -66,42 +124,100 @@ CHANGELOG — 0.8.2
 
 完整描述
 
-[center][size=5][b]Stardew Genetics · 星露谷遗传育种[/b][/size]
+[center][size=5][b]Stardew Genetics[/b][/size]
+[b]星露谷遗传育种与基因工程[/b]
 [i]生长 · 突变 · 育种 · 演化[/i][/center]
 
-如果每一株作物都拥有自己的遗传信息，农场会变成什么样？将你的农场变成一座活生生的育种实验基地，发现稀有性状、挑选亲本、培育新品种，并保存属于自己的遗传成果。
+如果每一株作物都拥有自己的遗传信息，农场会变成什么样？
+
+Stardew Genetics 将你的农场变成一座充满生命的遗传学实验室。发现突变、研究遗传规律、筛选优秀亲本、培育新品种，在一代又一代的繁殖中建立属于自己的遗传传承。
+
+[b]不只是种出更好的作物，而是亲手培育它们。[/b]
+
+[center][size=4][b]与众不同的遗传系统[/b][/size][/center]
+
+Stardew Genetics 并非简单地为作物附加随机属性或可升级的性状，而是模拟决定这些性状的底层遗传信息。
+
+[list]
+[*][b]基因型与表型：[/b] 作物表现出的性状由其遗传信息决定。
+[*][b]孟德尔遗传：[/b] 显性与隐性等位基因影响子代的遗传表现。
+[*][b]染色体与重组：[/b] 连锁基因可以共同遗传，也可能通过重组形成新的组合。
+[*][b]倍性与遗传兼容性：[/b] 染色体组数影响遗传、繁殖与子代成活。
+[*][b]持久化遗传信息：[/b] 作物、种子与育种材料拥有能够跨世代传递的遗传信息。
+[/list]
+
+优良性状不再只是一个可以升级的属性，而是能够被遗传、研究、保存、重新组合，也可能在繁殖过程中丢失的遗传成果。
 
 [center][size=4][b]核心玩法[/b][/size][/center]
 
-[b]遗传与传统育种[/b]
-探索显隐性、等位基因、染色体、连锁、重组与倍性。通过自然授粉或人工杂交，培育生长更快、再生更快、高产、优质或具有环境抗性的作物。
+[b]自然授粉与传统育种[/b]
+通过田间自然授粉、自交与杂交获得新一代种子，也可以利用实验植株进行受控繁殖，定向培育目标基因组合。
 
-[b]突变与基因工程[/b]
-通过突变和育种发现新的遗传组合，随科研进展解锁高级配子操作与基因工程。
+[b]遗传性状与自然突变[/b]
+培育速生、快速再生、高产、高品质、环境抗性与遗传稳定性等性状。通过自然突变发现新的遗传资源，为育种带来更多可能。
 
-[b]科研与探索[/b]
-通过发现和实验积累科研经验，逐步解锁遗传知识、研究工具和科研职业方向。
+[b]基因工程[/b]
+突破传统育种的局限，通过配子提取、基因操作、染色体操作与人工组合探索更深层次的遗传机制。所有操作仍受到遗传兼容性规则的约束。
 
-[b]家系与品种[/b]
-追踪亲本与世代，登记自己的品种，通过种子制造机克隆优良收获物，并完成育种委托。
+[b]科研与成长[/b]
+通过遗传发现和实验成果积累科研经验，逐步解锁遗传知识、高级操作与科研职业方向。
+
+[b]家系、品种与品鉴[/b]
+追踪亲本与世代，评估作物的遗传潜力，登记属于自己的品种，将一次偶然的发现发展为长期育种项目。
 
 [b]种质资源库[/b]
-建立属于自己的遗传资源收藏，集中保存种子、收获物、实验植株和配子，按基因型检索材料，管理珍贵品系与育种记录。
+集中保存种子、收获物、实验植株与配子。按基因型检索遗传资源，管理不同家系，保存具有研究价值的珍贵材料。
+
+[b]克隆扩繁与育种委托[/b]
+利用种子制造机复制优秀收获物的遗传信息，将培育成功的品种扩大生产，或用于完成育种委托。
 
 [b]自由选择玩法深度[/b]
-提供休闲、普通、困难、硬核及自定义难度。既可以轻松筛选性状，也可以通过表型与后代推断遗传规律。
+提供休闲、普通、困难、硬核与自定义难度。你可以轻松地筛选优良性状，也可以隐藏遗传信息，通过观察、实验与子代表现推断遗传规律。
 
-[center][size=4][b]安装与玩家手册[/b][/size][/center]
+[center][size=4][b]开启你的第一个育种项目[/b][/size][/center]
+[center][i]从普通土豆，到属于你的独特品种。[/i][/center]
 
-内置 46 种原版作物遗传配置，支持简体中文和英文。需要星露谷物语 1.6 及兼容的 SMAPI 4.0 或以上版本，GMCM 可选。将模组解压至 Mods，详细玩法及配置说明请单独下载 StardewGenetics-Guide 帮助包。
+[b]第一步 · 发现遗传资源[/b]
+种下一批普通土豆，观察它们的遗传性状。自然变异与突变可能为你带来具有育种价值的个体。
+
+[b]第二步 · 筛选优秀亲本[/b]
+保留一个生长速度较快的品系，以及一个产量较高的品系。将珍贵的遗传材料存入种质资源库。
+
+[b]第三步 · 培育下一代[/b]
+通过自然授粉或育种工作台进行受控杂交，分析子代遗传概率，寻找同时继承速生与高产性状的后代。
+
+[b]第四步 · 多代选育与稳定[/b]
+经过多代筛选与繁殖，逐渐改善目标性状并减少不希望出现的遗传变异。记录科研发现，提升科研等级。
+
+[b]第五步 · 探索基因工程[/b]
+解锁相关能力后，尝试提取配子、操作基因与染色体，探索传统育种难以获得的遗传组合。
+
+[b]第六步 · 建立自己的品种[/b]
+评估育种成果，登记满意的品系，保存其遗传材料、亲本信息与世代记录。
+
+[b]第七步 · 扩大生产[/b]
+使用种子制造机克隆优良收获物，建立专属品种的生产田，或利用育种成果完成相应的委托。
+
+[i]每一代作物，都可能带来新的发现。[/i]
+
+[center][size=4][b]安装与兼容性[/b][/size][/center]
+
+内置 46 种原版作物遗传配置，支持简体中文与英文，提供可自定义的难度和遗传参数。
+
+需要星露谷物语 1.6 及兼容的 SMAPI 4.0 或以上版本，GMCM 为可选依赖。
+
+详细玩法、遗传规则与配置说明，请单独下载 [b]StardewGenetics-Guide[/b] 玩家帮助包。
 
 [i]远程联机可供测试。目前花色遗传表达仍有限，蘑菇克隆属于实验性功能。[/i]
 
 [center][size=4][b]未来开发计划[/b][/size][/center]
 
-完善花色遗传、界面交互、家系登记与品鉴系统；深化科研职业、NPC 性状喜好、任务融合与系统平衡。真菌、采集物及树木的完整遗传支持属于远期规划。
+完善花色遗传、界面交互、家系登记与品鉴系统；深化科研职业、NPC 性状喜好、原版任务融合及整体玩法平衡。
 
-[center][i]培育自己的品种，建立属于你的遗传传承。[/i][/center]
+未来还将探索真菌、野生采集物、果树及其他树木的完整遗传支持。
+
+[center][size=4][b]你的农场 · 你的品种 · 你的遗传传承[/b][/size]
+[i]每一个伟大的品种，都始于一粒种子。[/i][/center]
 
 更新日志 — 0.8.2
 
