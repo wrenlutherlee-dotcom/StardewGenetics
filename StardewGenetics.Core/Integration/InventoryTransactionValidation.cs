@@ -1,0 +1,34 @@
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Core.Integration;
+
+/// <summary>验证联合候选状态，不执行两个独立存储的非原子提交。</summary>
+public static class InventoryTransactionValidation
+{
+    public static bool TryValidate(CoreSaveSnapshot current,PreparedTransaction transaction,
+        GeneticInventorySnapshot inventory,GeneticInventoryPlan plan,
+        Func<CoreSaveSnapshot,CoreSaveState?> restore,out GeneticInventorySnapshot? projected)
+    {
+        projected=null;
+        if(current==null||transaction==null||plan==null||restore==null||
+            transaction.Id!=plan.TransactionId||transaction.ExpectedRevision!=current.Revision||
+            current.Revision<0||current.Revision==long.MaxValue||
+            !CoreSaveCodec.TryDecode(transaction.CandidateJson,out var next)||next==null||
+            next.SaveId!=current.SaveId||next.Revision!=current.Revision+1||
+            !GeneticInventoryValidation.TryProject(inventory,plan,out var candidate))return false;
+        var before=restore(current);var after=restore(next);
+        if(before==null||after==null||
+            !GeneticInventoryValidation.MatchesLifecycle(inventory,before.Lifecycle)||
+            !GeneticInventoryValidation.MatchesLifecycle(candidate!,after.Lifecycle))return false;
+        // 从库存移除的批次不得仍处于可用状态，除非由宿主另行提供跨容器联合视图。
+        var retained=candidate!.Slots.Select(x=>x.MaterialId).ToHashSet(StringComparer.Ordinal);
+        foreach(var slot in inventory.Slots)
+        {
+            if(retained.Contains(slot.MaterialId))continue;
+            var material=after.Lifecycle.Find(slot.MaterialId);
+            if(material==null||material.State=="core.active"||material.State=="core.stored")return false;
+        }
+        projected=candidate;return true;
+    }
+}
