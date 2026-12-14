@@ -63,7 +63,7 @@ public sealed class ReproductionPipeline
             if (ga.Material.Genes.Count == 0 || gb.Material.Genes.Count == 0)
                 return new(ReproductionStatus.NoGamete);
             var result = fusion.Combine(ga,gb,resolveOffspring,
-                (x,y) => x == rule.SpeciesId && rule.CompatibleSpecies.Contains(y,StringComparer.Ordinal));
+                (x,y) => x == rule.SpeciesId && rule.CompatibleSpecies.Contains(y,StringComparer.Ordinal),rule.Fusion);
             if (result.Status != FusionStatus.Formed)
                 return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
             child = result.Offspring!;

@@ -73,7 +73,7 @@ public sealed class PollinationService
         pending.Remove(id); consumed.Add(id);
         if(egg.Material.Genes.Count==0) return new(ReproductionStatus.NoGamete);
         var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
-            (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal));
+            (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),rule.Fusion);
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
         return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},random);
     }
