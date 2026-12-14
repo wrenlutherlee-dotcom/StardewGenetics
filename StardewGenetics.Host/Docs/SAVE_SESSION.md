@@ -51,3 +51,7 @@ Reload diagnostics combine checkpoint and inventory evidence. Matching post-stat
 Saving stages the complete checkpoint in the main farmer's modData and verifies the staged value. The sidecar is no longer written or deleted. An existing invalid embedded checkpoint is never replaced by the legacy sidecar. This development format puts inventory and checkpoint into the same farmer serialization boundary, but actual disk atomicity, backup behavior, network replication cost and missing-key rollback ambiguity remain unverified. Journal recovery and gameplay writes remain gated.
 
 Saving 将完整检查点暂存至主机玩家 modData 并核验暂存值。不再写入或删除旧独立文件。已有但无效的内嵌检查点绝不回退到旧文件。此开发格式使库存和检查点进入同一玩家序列化边界，但实际磁盘原子性、备份行为、网络同步开销及键缺失时的回档歧义尚未验证。恢复日志及玩法写入仍受门禁限制。
+
+Checkpoint selection and staging now share a game-independent validator for format and save identity. Regression tests cover embedded precedence, corrupt or missing values, wrong save identity, legacy fallback, failed write and failed readback. Flower color hooks also honor the session write gate. These tests simulate storage, not game serialization or network replication.
+
+检查点选择与暂存复用独立于游戏的格式及存档身份校验器。回归测试覆盖内嵌优先、损坏或缺失值、错误存档身份、旧数据回退、写入失败和回读失败。花色钩子也遵循会话写入门禁。测试模拟存储，不代表游戏序列化或网络同步验证。
