@@ -114,25 +114,26 @@ public sealed class ModEntry : Mod
                     var snapshot=evidenceSession.Store.Read();
                     if(core.TryRestoreSave(saveId,snapshot,out var state)&&state!=null)
                     {
-                        var observed=SmapiItemContainer.Player(Game1.player,core.Bindings).Read();
-                        var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,observed,state.Lifecycle.Find);
-                        if(scan.Snapshot!=null)
+                        // 联合事务可能同时改变背包种子槽与田间 Crop 槽；恢复证据必须扫描同一库存范围。
+                        var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
+                            core.Bindings,state.Lifecycle.Find,out _);
+                        if(scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
                             if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {
-                                evidence=journal.InspectInventory(scan.Snapshot);
+                                evidence=journal.InspectInventory(scan.Snapshot,IsCurrentInventoryAddress);
                                 reconciled=evidence==HostInventoryEvidence.After&&
-                                    journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentPlayerSlot);
+                                    journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentInventoryAddress);
                             }
                             else
                             {
-                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,IsCurrentPlayerSlot);
+                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,IsCurrentInventoryAddress);
                                 if(evidence==HostInventoryEvidence.Before&&
-                                    journal.TryConfirmRollback(saved,scan.Snapshot,IsCurrentPlayerSlot))
+                                    journal.TryConfirmRollback(saved,scan.Snapshot,IsCurrentInventoryAddress))
                                 {
                                     // 若存在此前已持久化的事务链，再独立确认并清除该历史。
                                     reconciled=journal.Read()==null||
-                                        journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentPlayerSlot);
+                                        journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentInventoryAddress);
                                 }
                             }
                         }
@@ -247,6 +248,21 @@ public sealed class ModEntry : Mod
             save.BlockTransactions();
             Monitor.Log($"Founder registration failed; host writes suspended for recovery: {ex}",LogLevel.Error);
         }
+    }
+
+    /// <summary>验证恢复日志中的背包槽或已加载 HoeDirt 作物槽仍属于当前实体库存范围。</summary>
+    private static bool IsCurrentInventoryAddress(InventoryAddress address)
+    {
+        if(IsCurrentPlayerSlot(address))return true;
+        if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY))
+            return false;
+
+        var location=Game1.locations.FirstOrDefault(candidate=>
+            candidate!=null&&candidate.NameOrUniqueName==locationName);
+        if(location==null&&Game1.player.currentLocation?.NameOrUniqueName==locationName)
+            location=Game1.player.currentLocation;
+        return location!=null&&location.terrainFeatures.TryGetValue(
+            new Microsoft.Xna.Framework.Vector2(tileX,tileY),out var feature)&&feature is HoeDirt;
     }
 
     private static bool IsCurrentPlayerSlot(InventoryAddress address)
