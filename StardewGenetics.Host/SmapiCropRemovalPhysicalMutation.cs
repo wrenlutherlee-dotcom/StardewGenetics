@@ -28,6 +28,7 @@ internal sealed class SmapiCropRemovalAttempt
         if(destroy==null)return PlayerSlotWriteStatus.Rejected;
         try
         {
+            using var authorization=SmapiPlantRemovalHook.Authorize(proof.Dirt,proof.Crop);
             destroy.Invoke(proof.Dirt,new object[]{proof.ShowAnimation});
             if(!ReferenceEquals(proof.Dirt.crop,null))
                 throw new InvalidOperationException("Vanilla crop removal did not clear the exact Crop.");
