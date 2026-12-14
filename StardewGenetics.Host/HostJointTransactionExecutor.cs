@@ -15,6 +15,7 @@ internal sealed class HostJointTransactionExecutor
     private readonly HostJointRecoveryJournal journal;
     private bool executing;
     private bool blocked;
+    private bool completedHere;
     internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal)
     {this.core=core;this.session=session;this.journal=journal;}
 
@@ -27,7 +28,8 @@ internal sealed class HostJointTransactionExecutor
         executing=true;
         try
         {
-            if(journal.Read()!=null){blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
+            var checkpoint=session.Capture();
+            if(journal.Read()!=null&&(!completedHere||!journal.MatchesCheckpoint(checkpoint))){blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
             var snapshot=session.Store.Read();
             CoreSaveState? Restore(CoreSaveSnapshot value)=>
                 core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
@@ -38,10 +40,16 @@ internal sealed class HostJointTransactionExecutor
             var candidate=Restore(next);
             if(current==null||candidate==null)return JointCommitStatus.Rejected;
             var adapter=new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
-                baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId);
-            var coordinator=new JointInventoryTransaction(session.Store,adapter,journal,Restore,validateEffects);
+                baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
+            var coordinator=new JointInventoryTransaction(session.Store,adapter,journal.ForNext(checkpoint),Restore,validateEffects);
             var result=coordinator.Begin(prepared,plan);
-            if(result!=JointCommitStatus.Rejected)
+            if(result==JointCommitStatus.Committed)
+            {
+                completedHere=true;
+                if(!journal.MatchesCheckpoint(session.Capture()))
+                {blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
+            }
+            if(result==JointCommitStatus.RecoveryRequired)
             {
                 blocked=true;
                 session.BlockTransactions();
