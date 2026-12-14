@@ -25,6 +25,14 @@ internal sealed class HostJointTransactionExecutor
     internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal)
     {this.core=core;this.session=session;this.journal=journal;}
 
+
+    /// <summary>通过生产联合事务执行器提交一次已预检的普通作物种植。</summary>
+    internal JointCommitStatus ExecutePlanting(Farmer player,PreparedTransaction prepared,
+        GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
+        SmapiPlantingSlotProof proof,Func<JointInventoryIntent,bool> validateEffects)
+        =>Execute(player,prepared,baseline,plan,guard,_=>null,validateEffects,
+            context=>HostPlantingInventoryAdapterFactory.Create(context,proof));
+
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,

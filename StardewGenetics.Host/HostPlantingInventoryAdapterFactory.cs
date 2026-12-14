@@ -1,0 +1,74 @@
+using System.Globalization;
+using StardewModdingAPI;
+using StardewValley;
+using StardewGenetics.Core.Integration;
+
+namespace StardewGenetics.Host;
+
+/// <summary>为生产联合事务执行器构造真实 SMAPI 种植库存适配器。</summary>
+internal static class HostPlantingInventoryAdapterFactory
+{
+    internal static IRecoverableGeneticInventoryAdapter? Create(
+        HostJointInventoryContext context,SmapiPlantingSlotProof proof)
+    {
+        if(context==null||proof==null||!Context.IsMainPlayer||
+            !ReferenceEquals(context.Player,Game1.player)||
+            !ReferenceEquals(context.Player,proof.Player)||
+            !ReferenceEquals(context.Player.currentLocation,proof.Location)||
+            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            context.SaveId!=context.Baseline.Slots
+                .Select(slot=>slot.MaterialId).FirstOrDefault()&&string.IsNullOrWhiteSpace(context.SaveId))
+            return null;
+
+        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+            (int)proof.Tile.X,(int)proof.Tile.Y);
+        if(context.Plan.AdapterId!=SmapiInventoryScanner.AdapterId||
+            context.Plan.Changes.Count!=2||
+            !context.Plan.Changes.Any(change=>change.Address==proof.SeedAddress)||
+            !context.Plan.Changes.Any(change=>change.Address==cropAddress))
+            return null;
+
+        string playerContainer="player:"+context.Player.UniqueMultiplayerID.ToString(
+            CultureInfo.InvariantCulture);
+        string cropContainer=cropAddress.ContainerId;
+        bool physicalApplied=false;
+
+        GeneticInventorySnapshot ReadPhysical()
+        {
+            long revision=physicalApplied
+                ?checked(context.Baseline.Revision+1)
+                :context.Baseline.Revision;
+            var find=physicalApplied?context.Candidate:context.Current;
+            var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
+                revision,context.Bindings,find,out var observations);
+            if(scan.Snapshot==null||scan.Issues.Count!=0)
+                throw new InvalidOperationException("Planting inventory scan is incomplete.");
+
+            if(!physicalApplied)
+            {
+                var covered=observations.Select(slot=>slot.Address.ContainerId)
+                    .Append(playerContainer).Append(cropContainer)
+                    .Distinct(StringComparer.Ordinal).ToArray();
+                if(!context.Guard.Matches(context.Baseline.Revision,observations,
+                    covered,context.Baseline.AdapterId))
+                    throw new InvalidOperationException("Planting physical guard no longer matches.");
+            }
+            return scan.Snapshot;
+        }
+
+        PlayerSlotWriteStatus ApplyPhysical(GeneticInventoryPlan plan)
+        {
+            var status=SmapiPlantingPhysicalMutationFactory.Apply(proof,plan,
+                context.SaveId,context.Bindings,context.Current,context.Candidate);
+            if(status==PlayerSlotWriteStatus.Applied)physicalApplied=true;
+            return status;
+        }
+
+        try
+        {
+            return new HostPlantingInventoryAdapter(context.Baseline,context.Plan,
+                context.Checkpoint,context.Journal,ReadPhysical,ApplyPhysical);
+        }
+        catch(ArgumentException){return null;}
+    }
+}
