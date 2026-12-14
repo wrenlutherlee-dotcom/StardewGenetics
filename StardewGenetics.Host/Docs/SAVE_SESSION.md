@@ -71,3 +71,9 @@ History is now a flat collection limited to 128 intents including the active int
 The internal executor now uses a per-intent coordinator view over the retained journal. Only a completed intent produced by the same executor instance and matching the current checkpoint permits another transaction. RecoveryRequired or exceptions freeze the session. Existing journals on reload remain quarantined; no gameplay caller or automatic durable confirmation is enabled. The earlier single-intent restriction is superseded only within this internal prototype.
 
 内部执行器现通过逐笔协调器视图访问保留的日志。仅同一执行器实例完成且匹配当前检查点的事务允许继续追加。恢复要求或异常冻结会话。重新加载时已有日志仍隔离；尚未启用玩法调用或自动持久确认。此前单笔限制仅在内部原型范围内解除。
+
+## Blocked session checkpoint protection / 冻结会话检查点保护
+
+A blocked session now rejects checkpoint staging, preserving the previous embedded value when a joint transaction is uncertain. Saved cannot reopen a blocked session. Independent tests compile the actual session implementation and exercise normal staging, uncertain transactions, failed saves and disposal. This does not cancel the vanilla save or guarantee that physical inventory was rolled back; the external journal remains necessary.
+
+冻结会话现在拒绝暂存新检查点，联合事务不确定时保留原内嵌值。Saved 不会重新开放冻结会话。独立测试编译实际会话实现，覆盖正常暂存、不确定事务、保存失败和释放会话。此保护不取消原版保存，也不保证实体库存已回滚；仍需保留外部日志。
