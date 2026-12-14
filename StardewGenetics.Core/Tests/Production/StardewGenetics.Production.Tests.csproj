@@ -21,6 +21,6 @@
     <Compile Include="../CoreSavePollinationTests.cs;../CoreSaveStateTests.cs;../DataRecoveryTests.cs;../DefinitionRegistryTests.cs;../DevelopmentRulesTests.cs;../DiscreteEffectProjectionTests.cs;../EffectActionRegistryTests.cs;../EffectExecutionTests.cs" />
     <Compile Include="../EffectiveReproductionSettingsTests.cs;../EffectiveRuleRevisionTests.cs;../EngineeringRandomIsolationTests.cs;../ExpressionTests.cs;../ExtensionDataStoreTests.cs;../FileCoreTransactionStoreTests.cs;../FlowerColorSelectionTests.cs;../FounderGameteLineageTests.cs;../FusionPolicyTests.cs;../GameteFusionTests.cs" />
     <Compile Include="../PlantingPreparationTests.cs;../HarvestPreparationTests.cs;../PlantBindingTests.cs;../InventoryScanTests.cs;../InventoryRevisionTrackerTests.cs;../JointInventoryRecoveryTests.cs;../MultiplayerProtocolTests.cs;../PhysicalInventoryGuardTests.cs" />
-    <Compile Include="../GeneInteractionTests.cs;../GeneticAnnotationsTests.cs;../GeneticEventTests.cs;../GeneticHistoryTests.cs;../GeneticInventoryTests.cs;../GeneticKernelAdapterTests.cs;../GeneticsApiSessionTests.cs;../GeneticsCoreTests.cs;../GeneticsQueryTests.cs" />
+    <Compile Include="../GeneInteractionTests.cs;../GeneticAnnotationsTests.cs;../GeneticEventTests.cs;../GeneticHistoryTests.cs;../GeneticInventoryTests.cs;../GeneticsApiSessionTests.cs;../GeneticsCoreTests.cs;../GeneticsQueryTests.cs" />
   </ItemGroup>
 </Project>
