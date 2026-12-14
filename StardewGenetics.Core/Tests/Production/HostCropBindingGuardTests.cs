@@ -37,7 +37,7 @@ public sealed class HostCropBindingGuardTests
             "Test.Crop",save.Find,out _));
         Assert.False(HostCropBindingGuard.TryPrepareNewBinding(null,"save","crop-material",
             "Other.Crop",save.Find,out _));
-        Assert.False(HostCropBindingGuard.TryPrepareNewBinding(null,"other","crop-material",
+        Assert.False(HostCropBindingGuard.TryPrepareNewBinding(null,"save","missing-material",
             "Test.Crop",save.Find,out _));
     }
 
