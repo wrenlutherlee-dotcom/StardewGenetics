@@ -10,8 +10,10 @@ public enum PollinationStatus { Transferred, Rejected, NoDonor, NoGamete, Kernel
 public sealed record PollinationResult(PollinationStatus Status,PollenTransfer? Transfer = null);
 
 /// <summary>独立的花粉传递原型。时间单位由宿主统一提供，记录仅在当前服务实例有效。</summary>
-public sealed class PollinationService
+public sealed partial class PollinationService
 {
+    private readonly DefinitionRegistry definitions;
+    private readonly MaterialValidation validation;
     private readonly ReproductionRegistry rules;
     private readonly ReproductionEligibility eligibility;
     private readonly DevelopmentRules development;
@@ -26,6 +28,7 @@ public sealed class PollinationService
         DevelopmentRules development,GametePermissions permissions,
         Func<string,IGeneticKernel?> kernel,Random random,OffspringDevelopment? offspring=null)
     {
+        this.definitions=definitions; validation=new(definitions);
         this.rules=rules; this.development=development; this.kernel=kernel; this.random=random;
         this.offspring=offspring??new OffspringDevelopment(development);
         eligibility=new(rules,new MaterialValidation(definitions),r=>development.Evaluate(r).Viable);
@@ -36,7 +39,7 @@ public sealed class PollinationService
         IEnumerable<PollenCandidate> candidates,long now,long expiresAt)
     {
         if (string.IsNullOrWhiteSpace(id) || pending.ContainsKey(id) || consumed.Contains(id) ||
-            expiresAt<=now || !rules.TryGet(ruleId,out var rule) || rule!.Transfer!=TransferMode.Pollination)
+            now<0 || expiresAt<=now || !rules.TryGet(ruleId,out var rule) || rule!.Transfer!=TransferMode.Pollination)
             return new(PollinationStatus.Rejected);
         var eligible=candidates.Where(c=>c!=null && double.IsFinite(c.Weight) && c.Weight>0 &&
             eligibility.Check(ruleId,recipient,c.Donor).Count==0 &&
@@ -54,9 +57,9 @@ public sealed class PollinationService
         var pollen=k.Extract(donor.Record);
         if(pollen.Material.Genes.Count==0) return new(PollinationStatus.NoGamete);
         var transfer=new PollenTransfer(id,ruleId,recipient.IndividualId,recipient.Record.Material.Identity.SpeciesId,
-            donor.IndividualId,pollen,now,expiresAt,donor.Record.Material.Ploidy);
+            donor.IndividualId,Engineering.OperationRegistry.Snapshot(pollen),now,expiresAt,donor.Record.Material.Ploidy);
         pending.Add(id,transfer);
-        return new(PollinationStatus.Transferred,transfer);
+        return new(PollinationStatus.Transferred,CopyTransfer(transfer));
     }
 
     /// <summary>受精使用已保存花粉，不重新读取供体。尝试融合后消耗花粉。</summary>
