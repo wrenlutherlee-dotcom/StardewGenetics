@@ -49,15 +49,15 @@ internal sealed class HostTransactionExecutionGate
     internal bool IsBlocked=>blocked;
     internal bool IsExecuting=>executing;
 
-    internal JointCommitStatus Execute(bool sessionCanBegin,bool hasPendingIntent,
-        bool pendingCheckpointMatches,Func<JointCommitStatus> operation,
+    internal JointCommitStatus Execute(bool sessionCanBegin,Func<bool> hasPendingIntent,
+        Func<bool> pendingCheckpointMatches,Func<JointCommitStatus> operation,
         Func<bool> committedCheckpointMatches,Action blockSession)
     {
         if(blocked||executing||!sessionCanBegin)return JointCommitStatus.RecoveryRequired;
         executing=true;
         try
         {
-            if(hasPendingIntent&&(!completedHere||!pendingCheckpointMatches))
+            if(hasPendingIntent()&&(!completedHere||!pendingCheckpointMatches()))
             {
                 Block(blockSession);
                 return JointCommitStatus.RecoveryRequired;
