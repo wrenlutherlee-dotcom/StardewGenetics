@@ -4,7 +4,7 @@ using StardewGenetics.Core.History;
 namespace StardewGenetics.Core.Integration;
 
 public sealed record ObservedInventorySlot(InventoryAddress Address,string? Binding,int Quantity,
-    string? SpeciesId=null,GeneticMaterialKind? Kind=null);
+    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null);
 public sealed record InventoryScanIssue(InventoryAddress Address,string Code);
 public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IReadOnlyList<InventoryScanIssue> Issues);
 

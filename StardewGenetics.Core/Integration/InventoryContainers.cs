@@ -23,7 +23,10 @@ public sealed class InventoryContainers
         !string.IsNullOrWhiteSpace(container.Id)&&containers.TryAdd(container.Id,container);
     public bool Remove(string id)=>containers.Remove(id);
     public IReadOnlyList<string> Ids=>Array.AsReadOnly(containers.Keys.ToArray());
-    public InventoryScanResult Scan(long revision,string saveId,Func<string,TrackedMaterial?> find)
+    public InventoryScanResult Scan(long revision,string saveId,Func<string,TrackedMaterial?> find)=>
+        Scan(revision,saveId,find,out _);
+    public InventoryScanResult Scan(long revision,string saveId,Func<string,TrackedMaterial?> find,
+        out IReadOnlyList<ObservedInventorySlot> observations)
     {
         var observed=new List<ObservedInventorySlot>();
         var issues=new List<InventoryScanIssue>();
@@ -41,6 +44,7 @@ public sealed class InventoryContainers
             catch(Exception)
             {issues.Add(new(address,"container-read-failed"));}
         }
+        observations=Array.AsReadOnly(observed.ToArray());
         var scan=InventoryScan.Scan(adapterId,revision,saveId,observed,find);
         issues.AddRange(scan.Issues);
         return new(issues.Count==0?scan.Snapshot:null,Array.AsReadOnly(issues.ToArray()));
