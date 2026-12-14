@@ -8,6 +8,7 @@ using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Reproduction;
 
 namespace StardewGenetics.Core.Runtime;
@@ -64,12 +65,14 @@ public sealed class GeneticsCore
     public GeneticEquivalence Equivalence {get;}
     public MaterialMergeService Merge {get;}
     private readonly Func<Random> randomFactory;
+    private readonly CalculationRandom? calculationRandom;
     private readonly Func<string,SegregationOptions> segregationOptions;
     private readonly Func<string,string?>? birthMutationTrigger;
 
     public GeneticsCore(Func<Random>? randomFactory=null,Func<string,SegregationOptions>? segregationOptions=null,
-        Func<string,string?>? birthMutationTrigger=null,IGeneticsLogger? logger=null)
+        Func<string,string?>? birthMutationTrigger=null,IGeneticsLogger? logger=null,CalculationRandom? calculationRandom=null)
     {
+        this.calculationRandom=calculationRandom;
         Logger=logger??NullGeneticsLogger.Instance;
         Bindings=new(Definitions);
         Effects=new(EffectHandlers,Logger);
@@ -105,23 +108,22 @@ public sealed class GeneticsCore
         var random=randomFactory();
         return new(Definitions,ReproductionRules,Development,Permissions,KernelResolver(random),random,Birth());
     }
-    private JournaledReproduction CreateReproduction()
-    {
-        var random=randomFactory();
-        return new(new ReproductionPipeline(Definitions,ReproductionRules,Development,Permissions,
-            KernelResolver(random),random,Birth()));
-    }
-    private JournaledOperations CreateOperations()=>new(Engineering,randomFactory);
+    private ReproductionPipeline Pipeline(Random random)=>new(Definitions,ReproductionRules,Development,Permissions,
+        KernelResolver(random),random,Birth());
+    private JournaledReproduction CreateReproduction(string saveId)=>new(Pipeline(randomFactory()),
+        calculationRandom==null?null:(id,fingerprint)=>Pipeline(calculationRandom.Create(saveId,"reproduction",id,fingerprint)));
+    private JournaledOperations CreateOperations(string saveId)=>new(Engineering,randomFactory,
+        calculationRandom==null?null:(id,fingerprint)=>calculationRandom.Create(saveId,"engineering",id,fingerprint));
 
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
-        CoreSaveState.Create(Definitions,saveId,configureLifecycle,CreatePollination,CreateOperations,CreateReproduction);
+        CoreSaveState.Create(Definitions,saveId,configureLifecycle,CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,out CoreSaveState? state,
         Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,configureLifecycle,
-            CreatePollination,CreateOperations,CreateReproduction);
+            CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public ProtectedLoadResult LoadSave(string saveId,string raw,Action<LifecycleService>? configureLifecycle=null)=>
         ProtectedSaveLoader.Load(Definitions,saveId,raw,configureLifecycle,
-            CreatePollination,CreateOperations,CreateReproduction);
+            CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 }

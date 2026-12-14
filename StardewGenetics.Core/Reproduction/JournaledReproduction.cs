@@ -9,7 +9,9 @@ public sealed class JournaledReproduction
 {
     private readonly ReproductionPipeline pipeline;
     private readonly CalculationJournal<ReproductionOutcome> journal=new(Snapshot);
-    public JournaledReproduction(ReproductionPipeline pipeline)=>this.pipeline=pipeline;
+    private readonly Func<string,string,ReproductionPipeline>? requestPipeline;
+    public JournaledReproduction(ReproductionPipeline pipeline,Func<string,string,ReproductionPipeline>? requestPipeline=null)
+    {this.pipeline=pipeline;this.requestPipeline=requestPipeline;}
 
     private static ReproductionOutcome Snapshot(ReproductionOutcome result)=>result with {
         Offspring=result.Offspring==null?null:OperationRegistry.Snapshot(result.Offspring),
@@ -36,7 +38,7 @@ public sealed class JournaledReproduction
                 ["resolverRevision"]=resolverRevision??"",
                 ["hasResolver"]=resolveOffspring==null?"false":"true"
             },identities);
-        return journal.Calculate(id,fingerprint,()=>pipeline.Execute(ruleId,a,b,transferConfirmed,resolveOffspring));
+        return journal.Calculate(id,fingerprint,()=>(requestPipeline?.Invoke(id,fingerprint)??pipeline).Execute(ruleId,a,b,transferConfirmed,resolveOffspring));
     }
 
     public IReadOnlyList<CalculationEntry<ReproductionOutcome>> Export()=>journal.Export();
