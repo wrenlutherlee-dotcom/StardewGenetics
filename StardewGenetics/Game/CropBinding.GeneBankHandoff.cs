@@ -47,6 +47,18 @@ internal static partial class CropBinding
         }
     }
 
+    // 恢复诊断只读；槽位证据不足时不推断物品去向。
+    private static string DescribeBankRecovery(GeneBankTransferRecord record)
+    {
+        var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == record.PlayerId);
+        if (player == null) return "player offline";
+        if (!TryReadBank(out var bank) || bank == null) return "bank unreadable";
+        string current = bank.Encode();
+        bool before = BankTransferSlotsMatch(player, record, false);
+        bool after = BankTransferSlotsMatch(player, record, true);
+        return $"inventory before={before}, after={after}; bank before={current == record.BankBefore}, after={current == record.BankAfter}";
+    }
+
     // 核对真实背包；不使用客户端声明替代实际物品证据。
     private static bool BankTransferSlotsMatch(Farmer player, GeneBankTransferRecord record, bool after)
     {
