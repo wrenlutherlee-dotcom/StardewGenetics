@@ -1,0 +1,45 @@
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
+namespace StardewGenetics.Tests;
+public sealed class HarvestPreparationTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HarvestPreservesGeneticsAndHandlesRegrowth(bool regrows)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.plant")));
+        Assert.True(core.Bindings.Register(new("game","fruit",MaterialRoles.Harvest,"pack.plant")));
+        var save=core.CreateSave("save");
+        save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"plant",1,new GeneticTime("game",1),"created");
+        var store=new InMemoryCoreTransactionStore(save.Export(0));
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var a=new InventoryAddress("game","field","0");
+        var b=new InventoryAddress("game","player","0");
+        var inventory=new GeneticInventorySnapshot("game",2,new[]{new GeneticInventorySlot(a,"plant",1)});
+        var service=new HarvestPreparation(store,Restore,core.Bindings);
+        var intent=service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,999,regrows,new GeneticTime("game",2));
+        Assert.NotNull(intent);
+        Assert.True(InventoryTransactionValidation.TryValidate(store.Read(),intent!.Core,inventory,intent.Inventory,Restore,out var projected));
+        Assert.Equal(regrows,projected!.Slots.Any(x=>x.Address==a));
+        Assert.True(CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next));
+        var state=Restore(next!)!;
+        Assert.Equal(regrows?"core.active":"core.consumed",state.Lifecycle.Find("plant")!.State);
+        var fruit=state.Lifecycle.Find("fruit")!;
+        Assert.Equal(3,fruit.Quantity);
+        Assert.Equal(new[]{"a","a"},fruit.Record.Material.Genes["A"]);
+        Assert.Equal(0L,store.Read().Revision);
+        Assert.Null(service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,2,regrows,new GeneticTime("game",2)));
+    }
+}
