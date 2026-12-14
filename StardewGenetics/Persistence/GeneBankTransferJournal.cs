@@ -40,6 +40,31 @@ public static class GeneBankTransferJournal
         return element.EnumerateObject().All(p => remaining.Remove(p.Name)) && remaining.Count == 0;
     }
 
+    /// <summary>仅在没有未完成事务时追加准备记录，拒绝重复身份。</summary>
+    public static bool TryAppend(string raw, GeneBankTransferRecord record, out string updated)
+    {
+        updated = raw;
+        if (!TryDecode(raw, out var records) || !Valid(record) ||
+            record.Phase != GeneBankTransferPhase.Prepared ||
+            records.Any(r => r.Id == record.Id ||
+                (r.Phase != GeneBankTransferPhase.Committed && r.Phase != GeneBankTransferPhase.Cancelled))) return false;
+        updated = Encode(records.Append(record));
+        return true;
+    }
+
+    /// <summary>按事务身份及预期阶段更新，保留原始交接证据。</summary>
+    public static bool TryAdvance(string raw, Guid id, long playerId, GeneBankTransferPhase expected,
+        GeneBankTransferPhase next, out string updated)
+    {
+        updated = raw;
+        if (!TryDecode(raw, out var records) || !GeneBankTransfer.CanAdvance(expected, next)) return false;
+        int index = Array.FindIndex(records, r => r.Id == id && r.PlayerId == playerId && r.Phase == expected);
+        if (index < 0) return false;
+        records[index] = records[index] with { Phase = next };
+        updated = Encode(records);
+        return true;
+    }
+
     /// <summary>编码前检查记录完整性。</summary>
     public static string Encode(IEnumerable<GeneBankTransferRecord> records)
     {
