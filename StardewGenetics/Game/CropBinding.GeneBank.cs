@@ -57,6 +57,8 @@ internal static partial class CropBinding
             int slot = request.Key;
             if (slot < 0 || slot >= player.Items.Count || player.Items[slot] is not Item item ||
                 !TryBankSnapshot(item, out var raw)) continue;
+            // 在扣除背包之前验证当前物品注册表能够恢复该快照。
+            if (RestoreBankItem(raw) == null) continue;
             long wanted = request.Sum(r => (long)Math.Max(0, r.Quantity));
             int count = (int)Math.Min(item.Stack, wanted);
             if (count == 0) continue;
