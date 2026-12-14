@@ -77,7 +77,7 @@ internal static partial class CropBinding
                 rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
-            offset = Math.Clamp(offset, 0, Math.Max(0, rows.Count - VisibleRows));
+            offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : rows.Count) - VisibleRows));
             if (!rows.Any(e => e.Id == selected)) selected = null;
             batchSelection.IntersectWith(rows.Select(e => e.Id));
         }
