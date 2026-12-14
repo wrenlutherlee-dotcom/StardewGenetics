@@ -1,6 +1,9 @@
 name: Full Game Build
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/v0.8.2-gene-bank
 permissions:
   contents: read
 jobs:
