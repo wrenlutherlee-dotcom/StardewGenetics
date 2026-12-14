@@ -12,6 +12,31 @@ internal static partial class CropBinding
     private const string BankJournalKey = "StardewGenetics.Core/GeneBankTransferJournal1";
     private static bool bankJournalWarningLogged;
 
+    // 仅主机可追加事务；已有未完成事务或损坏日志时拒绝。
+    private static bool TryPrepareBankTransfer(GeneBankTransferRecord record)
+    {
+        if (!BankJournalAllowsWrites() || bankTransactionFaulted ||
+            !TryReadBank(out var bank) || bank == null || bank.Encode() != record.BankBefore) return false;
+        var data = Game1.getFarm().modData;
+        string raw = data.TryGetValue(BankJournalKey, out var saved) ? saved :
+            GeneBankTransferJournal.Encode(Array.Empty<GeneBankTransferRecord>());
+        if (!GeneBankTransferJournal.TryAppend(raw, record, out var updated)) return false;
+        data[BankJournalKey] = updated;
+        return true;
+    }
+
+    // 专用阶段更新不经过普通写入隔离，但必须匹配事务及预期阶段。
+    private static bool TryAdvanceBankTransfer(Guid id, long playerId, GeneBankTransferPhase expected,
+        GeneBankTransferPhase next)
+    {
+        if (!Context.IsWorldReady || !Context.IsMainPlayer || bankTransactionFaulted) return false;
+        var data = Game1.getFarm().modData;
+        if (!data.TryGetValue(BankJournalKey, out var raw) ||
+            !GeneBankTransferJournal.TryAdvance(raw, id, playerId, expected, next, out var updated)) return false;
+        data[BankJournalKey] = updated;
+        return true;
+    }
+
     // 未完成交接与损坏日志均隔离写入；不覆盖原始日志。
     private static bool BankJournalAllowsWrites()
     {
