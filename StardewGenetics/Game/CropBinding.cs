@@ -117,6 +117,7 @@ internal static partial class CropBinding
         mod.Helper.ConsoleCommands.Add("sg_inspect", L.T("ui.inspect-held-item-and-crop-without"), Inspect);
         RegisterBreeding(mod);
         RegisterResearch(mod);
+        RegisterBankDiagnostics(mod);
     }
 
     private static void Inspect(string command, string[] args)
