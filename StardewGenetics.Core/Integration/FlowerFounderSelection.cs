@@ -14,6 +14,16 @@ public sealed class FlowerFounderSelection
     public FlowerFounderSelection(MaterialValidation validation,PhenotypeService phenotypes,EffectExecution execution)
     {this.validation=validation;this.phenotypes=phenotypes;this.execution=execution;}
 
+    /// <summary>Select a founder from the registered population conditioned on exact observed color.</summary>
+    public GeneticRecord? Select(InitialMaterialFactory factory,string speciesId,FlowerColor observed,Random random)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(random);
+        if(string.IsNullOrWhiteSpace(speciesId)||observed==null)return null;
+        return factory.Select(speciesId,random,candidate=>
+            Match(speciesId,observed,new[]{candidate}).Count==1);
+    }
+
     public IReadOnlyList<GeneticRecord> Match(string speciesId,FlowerColor observed,
         IReadOnlyList<GeneticRecord> candidates)
     {
