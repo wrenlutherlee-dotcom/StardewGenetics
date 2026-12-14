@@ -167,3 +167,14 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 ## 单元测试
 
 [GeneticsServiceTests.cs](../../StardewGenetics.Tests/GeneticsServiceTests.cs) 使用 xUnit，包含默认 JSON、初始化、配置隔离、基因型等价、完全分离、配子动态判定与编辑、组合来源、萌发窗口和成熟突变等测试。默认文件使用 System.Text.Json 忽略属性名大小写读取，未走 SMAPI 游戏入口。[绑定测试](../../StardewGenetics.Tests/GenomeBindingTests.cs) 验证存档表示、异常拦截、来源、堆叠和收获缓存。[性状测试](../../StardewGenetics.Tests/CropTraitTests.cs) 覆盖天数、剂量、额外产量及再生位点兼容。最近执行结果见[验证基线](ROADMAP.md#验证基线)。
+
+## v0.8.2 种质资源库（开发分支）
+
+- `Persistence/GeneBank.cs` 保存独立库存记录、数量、收藏及锁定状态；`GeneBankSnapshot.cs` 保存物品 ID、品质和 modData。
+- `Game/CropBinding.GeneBank.cs` 负责游戏物品适配、存取规划、混合预演及主机本地提交与回滚；不改变既有遗传计算规则。
+- `Game/CropBinding.GeneBankMenu.cs` 提供筛选、选择存入、一键存入、取出及混合确认。
+- `Game/CropBinding.GeneBankNetwork.cs` 与 `CropBinding.GeneBankHandoff.cs` 负责主机授权、客户端背包交接、重复请求识别及异常隔离。
+- `GeneBankTransferJournal.cs` 保存交接前后证据，校验数量守恒及库存身份；未完成或损坏日志阻止普通写入。农场 modData 随游戏存档保存，不是即时磁盘事务日志。
+- 快照仅支持可等价恢复的普通对象；特殊原生状态、跨模组兼容及联机同步仍需游戏环境验证。
+- CoreTestsOnly 仅验证独立核心，不代表游戏适配层编译通过。完整游戏编译、实体终端交互、多人异常恢复和实机验收尚未确认。
+
