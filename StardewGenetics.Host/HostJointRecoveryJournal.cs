@@ -150,22 +150,35 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     {
         var entry=Load();
         if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return HostInventoryEvidence.Invalid;
-        var plan=entry.Intent.Inventory;
-        if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)
-            return HostInventoryEvidence.Invalid;
         var slots=snapshot.Slots.ToDictionary(s=>s.Address);
-        var addresses=new HashSet<InventoryAddress>();
-        bool before=true,after=true;
-        foreach(var change in plan.Changes)
+        var projection=new Dictionary<InventoryAddress,(GeneticInventorySlot? Before,GeneticInventorySlot? After)>();
+        foreach(var item in HistoryOf(entry).Append(entry))
         {
-            if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
-                !addresses.Add(change.Address)||change.Before==change.After||
-                (change.Before!=null&&change.Before.Address!=change.Address)||
-                (change.After!=null&&change.After.Address!=change.Address))
+            var plan=item.Intent.Inventory;
+            if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)
                 return HostInventoryEvidence.Invalid;
-            var actual=slots.GetValueOrDefault(change.Address);
-            before &= actual==change.Before;
-            after &= actual==change.After;
+            var addresses=new HashSet<InventoryAddress>();
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                    !addresses.Add(change.Address)||change.Before==change.After||
+                    (change.Before!=null&&change.Before.Address!=change.Address)||
+                    (change.After!=null&&change.After.Address!=change.Address))
+                    return HostInventoryEvidence.Invalid;
+                if(projection.TryGetValue(change.Address,out var previous))
+                {
+                    if(previous.After!=change.Before)return HostInventoryEvidence.Invalid;
+                    projection[change.Address]=(previous.Before,change.After);
+                }
+                else projection.Add(change.Address,(change.Before,change.After));
+            }
+        }
+        bool before=true,after=true;
+        foreach(var pair in projection)
+        {
+            var actual=slots.GetValueOrDefault(pair.Key);
+            before &= actual==pair.Value.Before;
+            after &= actual==pair.Value.After;
         }
         return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
     }
