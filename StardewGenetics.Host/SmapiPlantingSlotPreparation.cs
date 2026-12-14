@@ -98,7 +98,7 @@ internal static class SmapiPlantingSlotPreparation
             TerrainFeatureExists:true,IsHoeDirt:true,HasCrop:dirt.crop!=null);
     }
 
-    private static bool TryGetPlayerSeed(Farmer player,InventoryAddress address,
+    internal static bool TryGetPlayerSeed(Farmer player,InventoryAddress address,
         out StardewValley.Object seed)
     {
         seed=null!;
