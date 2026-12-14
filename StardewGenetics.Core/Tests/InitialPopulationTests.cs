@@ -64,6 +64,53 @@ public sealed class InitialPopulationTests
         Assert.False(registry.TryGetSpecies(species.Id,out _));
     }
 
+    private sealed class TicketRandom : Random
+    {
+        private readonly long ticket;
+        public TicketRandom(long ticket) => this.ticket=ticket;
+        public override long NextInt64(long maxValue)
+        {
+            Assert.Equal(3L*(long)int.MaxValue,maxValue);
+            Assert.InRange(ticket,0L,maxValue-1);
+            return ticket;
+        }
+    }
+
+    [Fact]
+    public void WeightedBoundariesUseLongTotals()
+    {
+        var (registry,species)=Setup();
+        Assert.Empty(registry.RegisterSpecies(species with {
+            InitialPopulation=new[]{
+                new InitialPopulationEntry(int.MaxValue,Genes("A","A")),
+                new InitialPopulationEntry(int.MaxValue,Genes("A","a")),
+                new InitialPopulationEntry(int.MaxValue,Genes("a","a"))
+            }
+        }));
+        var factory=new InitialMaterialFactory(registry);
+        Assert.Equal(new[]{"A","A"},factory.Select(species.Id,new TicketRandom(int.MaxValue-1L))!.Material.Genes["A"].ToArray());
+        Assert.Equal(new[]{"A","a"},factory.Select(species.Id,new TicketRandom(int.MaxValue))!.Material.Genes["A"].ToArray());
+        Assert.Equal(new[]{"a","a"},factory.Select(species.Id,new TicketRandom(3L*int.MaxValue-1))!.Material.Genes["A"].ToArray());
+    }
+
+    [Fact]
+    public void PopulationWeightsChangeEffectiveRuleRevision()
+    {
+        string Build(int weight)
+        {
+            var (registry,species)=Setup();
+            var core=new StardewGenetics.Core.Runtime.GeneticsCore();
+            Assert.True(registry.TryGetSchema(species.Schema,out var schema));
+            Assert.Empty(core.Definitions.RegisterSchema(schema));
+            Assert.Empty(core.Definitions.RegisterSpecies(species with {
+                InitialPopulation=new[]{new InitialPopulationEntry(weight,Genes("A","A"))}
+            }));
+            core.FreezeRules();
+            return core.EffectiveRuleFingerprint!;
+        }
+        Assert.NotEqual(Build(1),Build(2));
+    }
+
     [Fact]
     public void PopulationWeightsDoNotChangeMaterialFingerprint()
     {
