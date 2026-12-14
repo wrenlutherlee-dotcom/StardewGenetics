@@ -333,7 +333,7 @@ internal static partial class CropBinding
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) => bankTransactionFaulted = false;
         mod.Helper.Events.Input.ButtonPressed += (_, e) =>
         {
-            if (!Context.IsPlayerFree || !Context.IsMainPlayer || mod.Helper.Input.IsSuppressed(e.Button) ||
+            if (!Context.IsPlayerFree || mod.Helper.Input.IsSuppressed(e.Button) ||
                 !Enum.TryParse<SButton>(settings.GeneBankKey, true, out var key) ||
                 key == SButton.None || e.Button != key) return;
             bool allowed = settings.GeneBankAccess == "Free";
