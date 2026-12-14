@@ -19,7 +19,7 @@ Contracts and Definitions define identity, schema, chromosomes, loci and materia
 
 Register definitions → freeze rules → create or restore save → authenticate caller → authorize operation and material → calculate and journal → prepare fulfillment → validate physical inventory → recoverable joint commit → publish events.
 
-Only trusted host code may access mutable candidate state. Production host must serialize writes, persist recovery intents and random secret, authenticate peers, validate physical inventory and recheck resources at fulfillment. The player inventory adapter now separates validated bound-material scanning from read-only discovery of mapped unbound candidates; this is not yet a material-binding transaction. File checkpoints alone do not make game inventory atomic. Reliable events are at-least-once.
+Only trusted host code may access mutable candidate state. Production host must serialize writes, persist recovery intents and random secret, authenticate peers, validate physical inventory and recheck resources at fulfillment. The player inventory adapter separates validated bound-material scanning from mapped-unbound discovery. Founder registration now has a Core inventory plan and a Host joint-transaction prototype that binds an existing mapped Item in place, preserving the original object and its properties. Automatic invocation remains disabled until durable cross-session recovery is verified. File checkpoints alone do not make game inventory atomic. Reliable events are at-least-once.
 
 ## Boundaries
 
@@ -46,7 +46,7 @@ Contracts、Definitions 定义身份、规则、染色体、位点及校验；Re
 
 注册定义 → 冻结规则 → 创建或恢复存档 → 认证调用者 → 操作及材料授权 → 遗传计算与日志 → 准备兑现 → 验证真实库存 → 可恢复联合提交 → 发布事件。
 
-仅可信宿主可访问可变候选状态。生产宿主须串行化写入、持久化恢复意图及随机密钥、认证联机身份、核验真实库存并在兑现时复查资源。玩家背包适配器现将已绑定材料验证与映射未绑定候选的只读发现分离，但尚未实现材料绑定事务。文件检查点不能单独保证游戏库存原子性。可靠事件采用至少一次投递。
+仅可信宿主可访问可变候选状态。生产宿主须串行化写入、持久化恢复意图及随机密钥、认证联机身份、核验真实库存并在兑现时复查资源。玩家背包适配器将已绑定材料验证与映射未绑定候选发现分离。始祖登记现具有 Core 库存计划及 Host 联合事务原型，可原位绑定已有映射 Item 并保留原对象属性。跨会话持久恢复验证完成前，不自动调用该入口。文件检查点不能单独保证游戏库存原子性。可靠事件采用至少一次投递。
 
 ## 边界
 
