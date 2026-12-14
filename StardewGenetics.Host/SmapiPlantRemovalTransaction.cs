@@ -50,9 +50,9 @@ internal sealed class SmapiPlantRemovalTransaction
                 !ReferenceEquals(feature,dirt)||!ReferenceEquals(dirt.crop,crop))
                 return SmapiPlantRemovalDecision.Blocked;
 
-            string saveId=session.Store.Read().SaveId;
-            if(string.IsNullOrWhiteSpace(saveId))return SmapiPlantRemovalDecision.Blocked;
             var currentSnapshot=session.Store.Read();
+            string saveId=currentSnapshot.SaveId;
+            if(string.IsNullOrWhiteSpace(saveId))return SmapiPlantRemovalDecision.Blocked;
             CoreSaveState? Restore(CoreSaveSnapshot value)
                 =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
             var currentState=Restore(currentSnapshot);
