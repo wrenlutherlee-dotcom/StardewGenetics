@@ -26,14 +26,14 @@ public sealed class HarvestPreparation
     {
         if(colors==null)return null;
         var intent=Prepare(rulesRevision,coreRevision,inventory,plant,output,adapterId,
-            plantObjectId,harvestObjectId,outputId,cycle,quantity,maximumStack,regrows,time);
+            plantObjectId,harvestObjectId,outputId,cycle,quantity,maximumStack,regrows,time,true);
         return intent==null?null:colors.Bind(intent,outputId);
     }
 
     public JointInventoryIntent? Prepare(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,InventoryAddress output,
         string adapterId,string plantObjectId,string harvestObjectId,string outputId,
-        long cycle,int quantity,int maximumStack,bool regrows,GeneticTime time)
+        long cycle,int quantity,int maximumStack,bool regrows,GeneticTime time,bool requiresFlowerColor=false)
     {
         if(!GeneticInventoryValidation.Valid(inventory)||plant==output||time==null||
             cycle<0||quantity<=0||quantity>maximumStack||string.IsNullOrWhiteSpace(outputId)||
@@ -44,7 +44,7 @@ public sealed class HarvestPreparation
             harvestMapping.CarrierDefinitionId!=null||plantMapping.SpeciesId!=harvestMapping.SpeciesId)return null;
         var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
         if(source==null||source.Quantity!=1)return null;
-        var id="core.harvest:"+Hash(new {source.MaterialId,cycle});
+        var id=(requiresFlowerColor?"core.harvest.flower:":"core.harvest:")+Hash(new {source.MaterialId,cycle});
         var changes=new List<InventorySlotChange>();
         if(!regrows)changes.Add(new(plant,source,null));
         changes.Add(new(output,null,new(output,outputId,quantity)));
@@ -52,7 +52,7 @@ public sealed class HarvestPreparation
         if(!GeneticInventoryValidation.TryProject(inventory,plan,out _))return null;
         var current=store.Read();
         if(current.Revision!=coreRevision)return null;
-        var payload=JsonSerializer.Serialize(new {rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time});
+        var payload=JsonSerializer.Serialize(new {rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time,requiresFlowerColor});
         var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>{
             var material=state.Lifecycle.Find(source.MaterialId);
             if(material==null||material.State!="core.active"||material.Quantity!=1||
