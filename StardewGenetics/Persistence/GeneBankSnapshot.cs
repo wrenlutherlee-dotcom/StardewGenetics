@@ -19,7 +19,7 @@ public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dicti
             using var document = JsonDocument.Parse(raw);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                !UniqueProperties(root) ||
+                !UniqueProperties(root) || root.EnumerateObject().Count() != 3 ||
                 !root.TryGetProperty("QualifiedItemId", out _) ||
                 !root.TryGetProperty("Quality", out _) ||
                 !root.TryGetProperty("Metadata", out var metadata) ||
