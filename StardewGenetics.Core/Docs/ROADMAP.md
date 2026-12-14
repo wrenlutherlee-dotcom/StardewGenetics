@@ -4,7 +4,9 @@
 
 Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Recent authorization and snapshot tests require final CI confirmation.
 
-## B — SMAPI host (next)
+## B — SMAPI host (started; local build pending)
+
+Development host project and read-only lifecycle entry added.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -22,7 +24,9 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。近期权限及快照测试待最终 CI 确认。
 
-## B — SMAPI 宿主（下一阶段）
+## B — SMAPI 宿主（已开始，待本地编译）
+
+已新增开发宿主工程及只读生命周期入口。
 
 实现启动注册与内容发现、存档生命周期、稳定物品/个体绑定、主机随机密钥与检查点、真实库存验证与持久恢复、联机身份认证和传输、受限 API 发放。验证卸载、重连及分屏。实际游戏集成测试前不发布。
 

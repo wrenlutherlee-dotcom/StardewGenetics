@@ -1,0 +1,9 @@
+{
+  "Name": "Stardew Genetics Host (Development)",
+  "Author": "StardewGenetics",
+  "Version": "0.1.0-alpha",
+  "Description": "Development-only host for the independent genetics engine.",
+  "UniqueID": "StardewGenetics.Host",
+  "EntryDll": "StardewGenetics.Host.dll",
+  "MinimumApiVersion": "4.0.0"
+}
