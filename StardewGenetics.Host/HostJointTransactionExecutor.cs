@@ -13,9 +13,7 @@ internal sealed class HostJointTransactionExecutor
     private readonly GeneticsCore core;
     private readonly HostSaveSession session;
     private readonly HostJointRecoveryJournal journal;
-    private bool executing;
-    private bool blocked;
-    private bool completedHere;
+    private readonly HostTransactionExecutionGate gate=new();
     internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal)
     {this.core=core;this.session=session;this.journal=journal;}
 
@@ -23,40 +21,30 @@ internal sealed class HostJointTransactionExecutor
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects)
     {
-        if(blocked||executing||!session.CanBeginTransaction)return JointCommitStatus.RecoveryRequired;
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
-        executing=true;
-        try
-        {
-            var checkpoint=session.Capture();
-            if(journal.Read()!=null&&(!completedHere||!journal.MatchesCheckpoint(checkpoint))){blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
-            var snapshot=session.Store.Read();
-            CoreSaveState? Restore(CoreSaveSnapshot value)=>
-                core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
-            if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _)||
-                !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)
-                return JointCommitStatus.Rejected;
-            var current=Restore(snapshot);
-            var candidate=Restore(next);
-            if(current==null||candidate==null)return JointCommitStatus.Rejected;
-            var adapter=new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
-                baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
-            var coordinator=new JointInventoryTransaction(session.Store,adapter,journal.ForNext(checkpoint),Restore,validateEffects);
-            var result=coordinator.Begin(prepared,plan);
-            if(result==JointCommitStatus.Committed)
+        string checkpoint=string.Empty;
+        return gate.Execute(session.CanBeginTransaction,
+            ()=>journal.Read()!=null,
+            ()=>{checkpoint=session.Capture();return journal.MatchesCheckpoint(checkpoint);},
+            ()=>
             {
-                completedHere=true;
-                if(!journal.MatchesCheckpoint(session.Capture()))
-                {blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
-            }
-            if(result==JointCommitStatus.RecoveryRequired)
-            {
-                blocked=true;
-                session.BlockTransactions();
-            }
-            return result;
-        }
-        catch{blocked=true;session.BlockTransactions();throw;}
-        finally{executing=false;}
+                if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
+                var snapshot=session.Store.Read();
+                CoreSaveState? Restore(CoreSaveSnapshot value)=>
+                    core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
+                if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _)||
+                    !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)
+                    return JointCommitStatus.Rejected;
+                var current=Restore(snapshot);
+                var candidate=Restore(next);
+                if(current==null||candidate==null)return JointCommitStatus.Rejected;
+                var adapter=new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
+                    baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
+                var coordinator=new JointInventoryTransaction(session.Store,adapter,
+                    journal.ForNext(checkpoint),Restore,validateEffects);
+                return coordinator.Begin(prepared,plan);
+            },
+            ()=>journal.MatchesCheckpoint(session.Capture()),
+            session.BlockTransactions);
     }
 }
