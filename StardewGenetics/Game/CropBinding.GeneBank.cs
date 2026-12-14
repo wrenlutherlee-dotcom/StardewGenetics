@@ -200,4 +200,40 @@ internal static partial class CropBinding
         MergeOrigin(copy, source, before);
         return copy;
     }
+
+    // 确认前只生成计划，确认后重新读取库存及背包并重新验证。
+    private static long WithdrawBankMixed(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
+    {
+        if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
+            !TryLoadBank(out var bank) || bank == null) return 0;
+        var slots = player.Items.ToArray();
+        var changed = new HashSet<int>();
+        long total = 0;
+        foreach (var part in bank.Plan(scope, quantity))
+        {
+            var entry = bank.Entries.First(e => e.Id == part.Id);
+            var source = RestoreBankItem(entry.Snapshot);
+            if (source == null) continue;
+            long remaining = part.Quantity;
+            for (int i = 0; i < slots.Length && remaining > 0; i++)
+            {
+                if (slots[i] is not Item target) continue;
+                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - target.Stack));
+                if (count <= 0) continue;
+                var preview = PreviewBankMix(target, source, count);
+                if (preview == null) continue;
+                slots[i] = preview;
+                changed.Add(i);
+                remaining -= count;
+            }
+            long delivered = part.Quantity - remaining;
+            if (delivered == 0) continue;
+            if (!bank.Debit(part.Id, delivered)) return 0;
+            total += delivered;
+        }
+        if (!confirmed || total == 0) return total;
+        var changes = changed.OrderBy(i => i).Select(i =>
+            (Slot: i, Item: slots[i], Count: slots[i]!.Stack)).ToArray();
+        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+    }
 }
