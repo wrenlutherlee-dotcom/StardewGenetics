@@ -30,7 +30,7 @@ internal static class SmapiPlantingSlotPreparation
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
-            !IsLoaded(location)||tileX<0||tileY<0||
+            !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||tileX<0||tileY<0||
             !TryGetPlayerSeed(player,seedAddress,out var seed)||
             seed.Category!=-74&&seed.Category!=-19)return null;
 
@@ -63,6 +63,7 @@ internal static class SmapiPlantingSlotPreparation
     {
         if(proof==null||!Context.IsMainPlayer||
             !ReferenceEquals(proof.Player,Game1.player)||!IsLoaded(proof.Location)||
+            !ReferenceEquals(proof.Location,Game1.currentLocation)||
             !TryGetPlayerSeed(proof.Player,proof.SeedAddress,out var seed)||
             !ReferenceEquals(seed,proof.Seed)||
             !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
@@ -98,7 +99,7 @@ internal static class SmapiPlantingSlotPreparation
             SmapiItemFingerprint.Compute(seed),seed.Stack,fingerprint,
             TerrainFeatureExists:true,IsHoeDirt:true,HasCrop:dirt.crop!=null,
             CanPlant:dirt.crop==null&&dirt.canPlantThisSeedHere(
-                seed.ParentSheetIndex,new Vector2(x,y)));
+                seed.QualifiedItemId,seed.Category==-19));
     }
 
     private static bool TryGetPlayerSeed(Farmer player,InventoryAddress address,
