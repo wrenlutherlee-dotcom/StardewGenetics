@@ -16,6 +16,17 @@ public sealed class HarvestFlowerColorPlanning
         this.restore=restore;
     }
 
+    /// <summary>Bind a computed color to the new output; never accept a caller supplied color.</summary>
+    public JointInventoryIntent? Bind(JointInventoryIntent intent,string outputId)
+    {
+        var color=Plan(intent,outputId);
+        if(color==null)return null;
+        if(intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null))return null;
+        var changes=intent.Inventory.Changes.Select(c=>c.Before==null&&c.After?.MaterialId==outputId
+            ?c with {OutputFlowerColor=color}:c).ToArray();
+        return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}};
+    }
+
     public FlowerColor? Plan(JointInventoryIntent intent,string outputId)
     {
         if(intent==null||string.IsNullOrWhiteSpace(outputId)||
