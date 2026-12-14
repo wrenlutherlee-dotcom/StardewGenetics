@@ -1,0 +1,151 @@
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Host;
+
+namespace StardewGenetics.Tests;
+
+public sealed class HostPlantingInventoryAdapterTests
+{
+    private static readonly InventoryAddress SeedAddress=new("stardew.inventory","player:1","0");
+    private static readonly InventoryAddress CropAddress=new("stardew.inventory","location:Farm","crop:4,5");
+
+    private static (GeneticInventorySnapshot Baseline,GeneticInventoryPlan Plan,GeneticInventorySnapshot After)
+        CreatePlan()
+    {
+        var baseline=new GeneticInventorySnapshot("stardew.inventory",4,
+            new[]{new GeneticInventorySlot(SeedAddress,"seed-material",2)});
+        var plan=new GeneticInventoryPlan("plant-tx",baseline.AdapterId,baseline.Revision,
+            new[]{
+                new InventorySlotChange(SeedAddress,
+                    new GeneticInventorySlot(SeedAddress,"seed-material",2),
+                    new GeneticInventorySlot(SeedAddress,"seed-material",1)),
+                new InventorySlotChange(CropAddress,null,
+                    new GeneticInventorySlot(CropAddress,"plant-material",1))
+            });
+        Assert.True(GeneticInventoryValidation.TryProject(baseline,plan,out var after));
+        return (baseline,plan,after!);
+    }
+
+    [Fact]
+    public void AppliesPhysicalPlantingOnceAndVerifiesSeedAndCropProjection()
+    {
+        var (baseline,plan,after)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        var actual=baseline;
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>actual,p=>
+            {
+                calls++;
+                actual=after;
+                return PlayerSlotWriteStatus.Applied;
+            });
+
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+        Assert.True(adapter.TryApply(plan));
+        Assert.Equal(1,calls);
+        Assert.Equal(InventoryApplyState.Applied,adapter.GetApplyState(plan.TransactionId));
+        Assert.True(adapter.Read().Slots.ToHashSet().SetEquals(after.Slots));
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(1,calls);
+    }
+
+    [Fact]
+    public void RejectsPlanThatDiffersFromThePersistedIntent()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
+        var altered=plan with {Changes=Array.Empty<InventorySlotChange>()};
+
+        Assert.False(adapter.TryApply(altered));
+        Assert.Equal(0,calls);
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+    }
+
+    [Fact]
+    public void RefusesToApplyWithoutMatchingDurableIntent()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan){HasIntent=false};
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(0,calls);
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+    }
+
+    [Fact]
+    public void PhysicalMutationFailureLeavesAdapterQuarantinedAndNeverRetries()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.RecoveryRequired;});
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(InventoryApplyState.Unknown,adapter.GetApplyState(plan.TransactionId));
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(1,calls);
+    }
+
+    [Fact]
+    public void UnexpectedPhysicalProjectionRequiresRecovery()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        var wrong=new GeneticInventorySnapshot(baseline.AdapterId,baseline.Revision+1,
+            new[]{new GeneticInventorySlot(SeedAddress,"seed-material",1)});
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>wrong,_=>PlayerSlotWriteStatus.Applied);
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(InventoryApplyState.Unknown,adapter.GetApplyState(plan.TransactionId));
+    }
+
+    [Fact]
+    public void RejectsBaselineDriftBeforeStartingPhysicalMutation()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        var drifted=new GeneticInventorySnapshot(baseline.AdapterId,baseline.Revision,
+            new[]{new GeneticInventorySlot(SeedAddress,"seed-material",1)});
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>drifted,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(0,calls);
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+    }
+
+    private sealed class FakeJournal : IHostPlantingJournal
+    {
+        private readonly GeneticInventoryPlan expected;
+        private InventoryApplyState state=InventoryApplyState.NotApplied;
+        internal bool HasIntent=true;
+        internal FakeJournal(GeneticInventoryPlan expected)=>this.expected=expected;
+        public bool MatchesIntent(GeneticInventoryPlan plan)=>HasIntent&&
+            plan.TransactionId==expected.TransactionId&&plan.AdapterId==expected.AdapterId&&
+            plan.ExpectedRevision==expected.ExpectedRevision&&
+            plan.Changes.SequenceEqual(expected.Changes);
+        public InventoryApplyState GetApplyStateForNext(string id,string checkpoint)
+            =>id==expected.TransactionId?state:InventoryApplyState.Unknown;
+        public void MarkApplying(string id)
+        {
+            if(id!=expected.TransactionId||state!=InventoryApplyState.NotApplied)
+                throw new InvalidOperationException();
+            state=InventoryApplyState.Unknown;
+        }
+        public void MarkApplied(string id)
+        {
+            if(id!=expected.TransactionId||state!=InventoryApplyState.Unknown)
+                throw new InvalidOperationException();
+            state=InventoryApplyState.Applied;
+        }
+    }
+}
