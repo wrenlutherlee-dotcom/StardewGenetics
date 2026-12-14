@@ -6,6 +6,47 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
+    // 主机从自己的日志读取事务，不接受客户端提供的库存结果。
+    private static GeneBankTransferRecord? FindHostBankTransfer(Guid id, long playerId)
+    {
+        if (!Context.IsWorldReady || !Context.IsMainPlayer ||
+            !Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw) ||
+            !GeneBankTransferJournal.TryDecode(raw, out var records)) return null;
+        return records.SingleOrDefault(r => r.Id == id && r.PlayerId == playerId);
+    }
+
+    // 回执可能先于背包同步到达；证据不足时保持原阶段，不重复交接。
+    private static bool TryConfirmHostBankHandoff(Guid id, long playerId)
+    {
+        var record = FindHostBankTransfer(id, playerId);
+        if (record == null || bankTransactionFaulted) return false;
+        if (record.Phase == GeneBankTransferPhase.Committed) return true;
+        if (record.Phase != GeneBankTransferPhase.HandoffStarted &&
+            record.Phase != GeneBankTransferPhase.HandoffConfirmed) return false;
+        var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == playerId);
+        if (player == null || !BankTransferSlotsMatch(player, record, true) ||
+            !TryReadBank(out var bank) || bank == null) return false;
+        string current = bank.Encode();
+        if (record.Phase == GeneBankTransferPhase.HandoffStarted)
+        {
+            if (current != record.BankBefore ||
+                !TryAdvanceBankTransfer(id, playerId, record.Phase, GeneBankTransferPhase.HandoffConfirmed)) return false;
+        }
+        else if (current != record.BankBefore && current != record.BankAfter) return false;
+        try
+        {
+            // 已确认阶段允许识别库存已写入但阶段尚未更新的情况。
+            if (current != record.BankAfter) Game1.getFarm().modData[BankKey] = record.BankAfter;
+            return TryAdvanceBankTransfer(id, playerId, GeneBankTransferPhase.HandoffConfirmed,
+                GeneBankTransferPhase.Committed);
+        }
+        catch (Exception error)
+        {
+            log.Log("Gene Bank commit interrupted; journal retained: " + error, LogLevel.Error);
+            return false;
+        }
+    }
+
     // 核对真实背包；不使用客户端声明替代实际物品证据。
     private static bool BankTransferSlotsMatch(Farmer player, GeneBankTransferRecord record, bool after)
     {
