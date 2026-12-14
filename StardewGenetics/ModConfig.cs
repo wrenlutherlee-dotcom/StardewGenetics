@@ -128,6 +128,10 @@ public sealed class ModConfig
 
     /// <summary>打开科研中心的 SMAPI 按键名称，旧配置默认补入 F8。</summary>
     public string? ResearchCenterKey { get; set; }
+    /// <summary>资源库快捷键，None 禁用。</summary>
+    public string GeneBankKey { get; set; } = "F8";
+    /// <summary>Free、PlacedTerminal 或 PhysicalOnly。</summary>
+    public string GeneBankAccess { get; set; } = "PlacedTerminal";
     /// <summary>指向植株并按此键提取，None 禁用。</summary>
     public string UprootKey { get; set; } = "F7";
     /// <summary>提取前至少经历的实际生长天数，不能低于一天。</summary>
@@ -196,7 +200,7 @@ public sealed class ModConfig
         ResearchLevels ??= new();
         foreach (var (key, level) in Defaults) updated |= ResearchLevels.TryAdd(key, level);
         if (string.IsNullOrWhiteSpace(ResearchCenterKey))
-            ResearchCenterKey = "F8";
+            ResearchCenterKey = "F7";
         AdditionalSeedMakerIds ??= Array.Empty<string>();
         updated |= RewardSeedVariantChance == null;
         double rewardChance = RewardSeedVariantChance ??= .05;
