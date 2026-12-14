@@ -52,10 +52,20 @@ internal sealed class SmapiFounderBootstrap
             core.Bindings,id=>FindCurrent(id),id=>core.Definitions.TryGetSpecies(id,out _),core.Carriers);
         if(initial.Issues.Count!=0)return new(0,null,initial.Issues);
 
+        // Founder registration is seed-only. Harvested produce and other item-role
+        // materials must not silently become new founders merely because they share a species mapping.
+        var seedCandidates=initial.Candidates.Where(candidate=>
+            candidate.Item is StardewValley.Object seed&&seed.Category==-74&&
+            HostFounderCandidateSelection.IsEligibleSeed(
+                isSeed:true,
+                core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Item),
+                core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Seed),
+                candidate.SpeciesId)).ToArray();
+
         int registered=0;
         JointCommitStatus? lastStatus=null;
         long inventoryRevision=0;
-        foreach(var initialCandidate in initial.Candidates)
+        foreach(var initialCandidate in seedCandidates)
         {
             if(!session.CanBeginTransaction)break;
             var currentSnapshot=session.Store.Read();
@@ -80,8 +90,8 @@ internal sealed class SmapiFounderBootstrap
                 itemIndex<0||itemIndex>=player.Items.Count)
                 continue;
 
-            var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,inventoryRevision,
-                saveId,observations,currentState.Lifecycle.Find,core.Carriers);
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,inventoryRevision,
+                core.Bindings,currentState.Lifecycle.Find,out var jointObservations);
             if(scan.Snapshot==null)return new(registered,JointCommitStatus.Rejected,scan.Issues);
 
             var materialId=HostStableIdentity.Derive(secret,"founder-material",saveId,
@@ -100,7 +110,7 @@ internal sealed class SmapiFounderBootstrap
             var plan=FounderInventoryPlan.Register(transactionId,scan.Snapshot,observed,materialId);
             if(plan==null)return new(registered,JointCommitStatus.Rejected,
                 new[]{new InventoryScanIssue(observed.Address,"founder-plan-rejected")});
-            var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,plan,observations);
+            var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,plan,jointObservations);
             if(guard==null)return new(registered,JointCommitStatus.Rejected,
                 new[]{new InventoryScanIssue(observed.Address,"founder-guard-rejected")});
 
