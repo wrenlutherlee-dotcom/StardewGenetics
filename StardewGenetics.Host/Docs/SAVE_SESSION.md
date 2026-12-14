@@ -9,3 +9,9 @@ The host uses an in-memory transaction store restored from SMAPI save data (gene
 The internal HostJointTransactionExecutor connects the save session, candidate lifecycle, physical player inventory adapter and core coordinator. It allows only a single outstanding transaction, retains the external journal after core completion and blocks further writes. No gameplay event calls it yet. Cross-session reconciliation and durable checkpoint verification remain prerequisites for activation; a successful core commit does not establish a successful game save.
 
 内部 HostJointTransactionExecutor 已连接存档会话、候选生命周期、实体背包适配器和核心协调器。仅允许一笔未清理事务，核心完成后保留外部日志并阻止后续写入。尚无玩法事件调用；跨会话协调和持久检查点验证仍是启用前置条件，核心提交成功不代表游戏存档成功。
+
+## Save lifecycle guard (development-only) / 保存生命周期门禁（仅开发）
+
+The Host save session now freezes joint transaction entry while a SMAPI Saving callback stages the checkpoint, releases the staging gate on Saved, and permanently disables further session transactions after a staging failure or uncertain joint transaction. Saved is not a durable transaction confirmation. The journal is not deleted or replayed automatically. There is still no gameplay transaction caller, validated cross-session recovery, or proof that vanilla inventory and SMAPI checkpoint persist atomically. Real inventory operations remain disabled.
+
+现在 Host 存档会话在 SMAPI Saving 回调暂存检查点时冻结联合事务入口，Saved 仅解除保存阶段门禁；暂存失败或出现不确定的联合事务后，本会话禁止继续发起遗传事务。Saved 不代表持久事务确认。不自动删除或重放外部日志。尚无玩法事务调用者、经过验证的跨会话恢复，也未证明原版库存与 SMAPI 检查点原子保存。实际库存玩法写入仍未开放。
