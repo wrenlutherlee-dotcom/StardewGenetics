@@ -78,7 +78,9 @@ internal static partial class CropBinding
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
             offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : rows.Count) - VisibleRows));
-            if (!rows.Any(e => e.Id == selected)) selected = null;
+            if (rows.FirstOrDefault(e => e.Id == selected) is { } current)
+                quantity = Math.Clamp(quantity, 1, current.Quantity);
+            else { selected = null; quantity = 1; }
             batchSelection.IntersectWith(rows.Select(e => e.Id));
         }
 
@@ -91,7 +93,7 @@ internal static partial class CropBinding
         public override void update(GameTime time)
         {
             base.update(time);
-            if (ReadOnly && Context.IsWorldReady)
+            if (Context.IsWorldReady)
             {
                 string? raw = Game1.getFarm().modData.TryGetValue(BankKey, out var value) ? value : null;
                 if (!string.Equals(raw, lastBankRaw, StringComparison.Ordinal)) Refresh();
@@ -128,6 +130,7 @@ internal static partial class CropBinding
                     message = moved.ToString();
                     pendingMix = null;
                     pendingScope = null;
+                    pendingQuantity = 0;
                     Refresh();
                 }
                 else if (CancelMix.Contains(x, y))
@@ -175,6 +178,7 @@ internal static partial class CropBinding
                     depositSelection.Clear();
                     activeDepositSlot = null;
                     offset = 0;
+                    Refresh();
                     return;
                 }
                 var slots = DepositSlots;
