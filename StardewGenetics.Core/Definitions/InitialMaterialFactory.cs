@@ -21,6 +21,7 @@ public sealed class InitialMaterialFactory
     /// <summary>
     /// 在候选存档状态中创建并登记初始始祖；重复请求返回已登记材料，不重新抽取基因型。
     /// 调用方应在可丢弃的事务候选状态中执行，成功后再提交存档与实体物品绑定。
+    /// 可选筛选器用于按已观察到的表型约束初始群体候选，不匹配时不登记材料。
     /// </summary>
     public GeneticRecord CreateTrackedFounder(
         CoreSaveState save,
@@ -32,7 +33,8 @@ public sealed class InitialMaterialFactory
         string nodeId,
         string familyId,
         Random random,
-        HistoryLevel historyLevel = HistoryLevel.Basic)
+        HistoryLevel historyLevel = HistoryLevel.Basic,
+        Func<GeneticRecord,bool>? candidatePredicate = null)
     {
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(random);
@@ -56,7 +58,7 @@ public sealed class InitialMaterialFactory
 
         // 此方法通常运行于 CoreTransactions.Prepare 创建的隔离候选状态。
         // 任一步失败时，调用方丢弃候选状态，不会污染当前存档。
-        var selected = Select(speciesId, random)
+        var selected = Select(speciesId, random, candidatePredicate)
             ?? throw new InvalidOperationException("No valid initial population candidate.");
         var founder = save.Lineage.Found(selected, nodeId, familyId);
         return save.Lifecycle.Track(founder, materialId, quantity, time, eventId, historyLevel);
