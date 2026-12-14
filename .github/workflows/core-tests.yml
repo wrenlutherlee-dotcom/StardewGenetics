@@ -24,3 +24,21 @@ jobs:
           name: core-test-results
           path: StardewGenetics.Tests/TestResults/*.trx
           if-no-files-found: warn
+
+  genetics-core-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.428'
+      - name: Build and test independent genetics core
+        run: dotnet test StardewGenetics.Core/Tests/StardewGenetics.Core.Tests.csproj -c Release --logger "trx;LogFileName=genetics-core-tests.trx"
+      - name: Upload independent core test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genetics-core-test-results
+          path: StardewGenetics.Core/Tests/TestResults/*.trx
+          if-no-files-found: warn
