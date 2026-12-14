@@ -12,7 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.4.3" PrivateAssets="all" />
     <ProjectReference Include="../../StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
     <Compile Include="../Usings.cs;../RuntimeBoundaryTests.cs;../CalculationFulfillmentTests.cs;../CommittedCalculationsTests.cs;../CommittedResourceReaderTests.cs" />
-    <Compile Include="AssemblyBoundaryTests.cs" />
+    <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
     <Compile Include="../AlleleExpressionTests.cs;../BatchJointPreparationTests.cs;../BatchLifecycleTests.cs;../CalculationJournalTests.cs;../CalculationRandomTests.cs" />
     <Compile Include="../InitialPopulationTests.cs;../FlowerFounderSelectionTests.cs;../HarvestFlowerInventoryTests.cs;../BatchInventoryPlanTests.cs;../CoreTransactionTests.cs" />
     <Compile Include="../ApiSnapshotIsolationTests.cs;../MaterialAuthorizationTests.cs;../AuthoritativeMaterialAuthorizationTests.cs;../ScopedFulfillmentTests.cs;../ResourceLineageAuthorizationTests.cs" />
