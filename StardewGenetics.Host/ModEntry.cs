@@ -112,7 +112,7 @@ public sealed class ModEntry : Mod
                             {
                                 evidence=journal.InspectInventory(scan.Snapshot);
                                 reconciled=evidence==HostInventoryEvidence.After&&
-                                    journal.TryConfirmCommit(saved,scan.Snapshot);
+                                    journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentPlayerSlot);
                             }
                             else
                             {
@@ -122,7 +122,7 @@ public sealed class ModEntry : Mod
                                 {
                                     // 若存在此前已持久化的事务链，再独立确认并清除该历史。
                                     reconciled=journal.Read()==null||
-                                        journal.TryConfirmCommit(saved,scan.Snapshot);
+                                        journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentPlayerSlot);
                                 }
                             }
                         }
