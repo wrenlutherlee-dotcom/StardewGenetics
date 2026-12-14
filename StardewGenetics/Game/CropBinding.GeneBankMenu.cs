@@ -12,7 +12,8 @@ internal static partial class CropBinding
     {
         private int offset;
         private bool depositMode;
-        private readonly Dictionary<int, Item> depositSelection = new();
+        private readonly Dictionary<int, (Item Item, int Count)> depositSelection = new();
+        private int? activeDepositSlot;
         private int[] DepositSlots => Enumerable.Range(0, Game1.player.Items.Count)
             .Where(i => Game1.player.Items[i] is Item item && TryBankSnapshot(item, out _)).ToArray();
         private Rectangle DepositMode => new(xPositionOnScreen + 24, yPositionOnScreen + height - 160, 180, 36);
@@ -127,6 +128,7 @@ internal static partial class CropBinding
             {
                 depositMode = !depositMode;
                 depositSelection.Clear();
+                activeDepositSlot = null;
                 offset = 0;
                 search.Selected = false;
                 Refresh();
@@ -134,12 +136,22 @@ internal static partial class CropBinding
             }
             if (depositMode)
             {
+                if (activeDepositSlot is int active && depositSelection.TryGetValue(active, out var chosenDeposit) &&
+                    (Less.Contains(x, y) || More.Contains(x, y) || All.Contains(x, y)))
+                {
+                    int limit = Math.Max(1, chosenDeposit.Item.Stack);
+                    int count = All.Contains(x, y) ? limit : (int)Math.Clamp(
+                        (long)chosenDeposit.Count + (Less.Contains(x, y) ? -1 : 1), 1, limit);
+                    depositSelection[active] = (chosenDeposit.Item, count);
+                    return;
+                }
                 if (DepositAll.Contains(x, y))
                 {
                     message = DepositBankSlots(Game1.player, depositSelection
-                        .Where(p => p.Key < Game1.player.Items.Count && ReferenceEquals(Game1.player.Items[p.Key], p.Value))
-                        .Select(p => (p.Key, p.Value.Stack))).ToString();
+                        .Where(p => p.Key < Game1.player.Items.Count && ReferenceEquals(Game1.player.Items[p.Key], p.Value.Item))
+                        .Select(p => (p.Key, p.Value.Count))).ToString();
                     depositSelection.Clear();
+                    activeDepositSlot = null;
                     offset = 0;
                     return;
                 }
@@ -148,8 +160,14 @@ internal static partial class CropBinding
                     if (Row(i).Contains(x, y))
                     {
                         int slot = slots[offset + i];
-                        if (!depositSelection.Remove(slot) && Game1.player.Items[slot] is Item item)
-                            depositSelection[slot] = item;
+                        if (activeDepositSlot == slot && depositSelection.Remove(slot))
+                            activeDepositSlot = null;
+                        else if (Game1.player.Items[slot] is Item item)
+                        {
+                            if (!depositSelection.TryGetValue(slot, out var previous) || !ReferenceEquals(previous.Item, item))
+                                depositSelection[slot] = (item, item.Stack);
+                            activeDepositSlot = slot;
+                        }
                         return;
                     }
                 return;
@@ -248,8 +266,18 @@ internal static partial class CropBinding
                     var rect = Row(i);
                     IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                         depositSelection.ContainsKey(slot) ? Color.Wheat : Color.White);
-                    b.DrawString(Game1.smallFont, item.DisplayName + " × " + item.Stack,
+                    string countLabel = depositSelection.TryGetValue(slot, out var picked) && ReferenceEquals(picked.Item, item)
+                        ? picked.Count + "/" + item.Stack : item.Stack.ToString();
+                    b.DrawString(Game1.smallFont, item.DisplayName + " × " + countLabel,
                         new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
+                }
+                if (activeDepositSlot is int active && depositSelection.TryGetValue(active, out var chosenDeposit))
+                {
+                    DrawButton(b, Less, "-");
+                    DrawButton(b, More, "+");
+                    DrawButton(b, All, L.T("bank.all"));
+                    b.DrawString(Game1.smallFont, chosenDeposit.Count.ToString(),
+                        new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
                 }
                 DrawButton(b, DepositMode, L.T("bank.title"));
                 DrawButton(b, DepositAll, L.T("bank.deposit-selected") + " (" + depositSelection.Count + ")");
