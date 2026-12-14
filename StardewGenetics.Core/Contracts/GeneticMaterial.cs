@@ -20,6 +20,7 @@ public sealed record GeneticMaterial(
 /// <summary>持久化格式版本与遗传结构版本分别管理。</summary>
 public sealed record GeneticRecord(int DataVersion, GeneticMaterial Material, LineageReference? Lineage = null)
 {
+    public string? MaterialId { get; init; }
     public GeneticAnnotations Annotations { get; init; } = new();
 }
 
