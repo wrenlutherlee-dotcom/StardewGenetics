@@ -1,0 +1,68 @@
+using StardewGenetics.Core.History;
+
+namespace StardewGenetics.Core.Integration;
+
+public sealed record InventoryAddress(string AdapterId,string ContainerId,string SlotId);
+public sealed record GeneticInventorySlot(InventoryAddress Address,string MaterialId,int Quantity);
+public sealed record GeneticInventorySnapshot(string AdapterId,long Revision,IReadOnlyList<GeneticInventorySlot> Slots);
+public sealed record InventorySlotChange(InventoryAddress Address,GeneticInventorySlot? Before,GeneticInventorySlot? After);
+public sealed record GeneticInventoryPlan(string TransactionId,string AdapterId,long ExpectedRevision,
+    IReadOnlyList<InventorySlotChange> Changes);
+
+/// <summary>宿主库存适配器。提交必须比较版本和旧槽位，并原子应用整个计划；重复事务应幂等。</summary>
+public interface IGeneticInventoryAdapter
+{
+    string Id {get;}
+    GeneticInventorySnapshot Read();
+    bool TryApply(GeneticInventoryPlan plan);
+}
+
+/// <summary>仅验证遗传库存视图及候选变更，不执行宿主库存操作。</summary>
+public static class GeneticInventoryValidation
+{
+    private static bool Text(string? value)=>!string.IsNullOrWhiteSpace(value);
+    private static bool Address(InventoryAddress? a,string adapter)=>a!=null&&a.AdapterId==adapter&&Text(a.ContainerId)&&Text(a.SlotId);
+    private static bool Slot(GeneticInventorySlot? s,string adapter)=>s!=null&&Address(s.Address,adapter)&&Text(s.MaterialId)&&s.Quantity>0;
+
+    public static bool Valid(GeneticInventorySnapshot snapshot)
+    {
+        if(snapshot==null||!Text(snapshot.AdapterId)||snapshot.Revision<0||snapshot.Slots==null)return false;
+        var addresses=new HashSet<InventoryAddress>();
+        var materials=new HashSet<string>(StringComparer.Ordinal);
+        return snapshot.Slots.All(s=>Slot(s,snapshot.AdapterId)&&addresses.Add(s.Address)&&materials.Add(s.MaterialId));
+    }
+
+    public static bool TryProject(GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan,out GeneticInventorySnapshot? next)
+    {
+        next=null;
+        if(!Valid(snapshot)||plan==null||!Text(plan.TransactionId)||plan.AdapterId!=snapshot.AdapterId||
+            plan.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||plan.Changes==null||plan.Changes.Count==0)return false;
+        var slots=snapshot.Slots.ToDictionary(s=>s.Address);
+        var changed=new HashSet<InventoryAddress>();
+        foreach(var change in plan.Changes)
+        {
+            if(change==null||!Address(change.Address,snapshot.AdapterId)||!changed.Add(change.Address)||
+                change.Before!=slots.GetValueOrDefault(change.Address)||change.Before==change.After||
+                change.After!=null&&(!Slot(change.After,snapshot.AdapterId)||change.After.Address!=change.Address))return false;
+            if(change.After==null)slots.Remove(change.Address);else slots[change.Address]=change.After;
+        }
+        var candidate=new GeneticInventorySnapshot(snapshot.AdapterId,snapshot.Revision+1,
+            Array.AsReadOnly(slots.Values.OrderBy(s=>s.Address.ContainerId,StringComparer.Ordinal)
+                .ThenBy(s=>s.Address.SlotId,StringComparer.Ordinal).ToArray()));
+        if(!Valid(candidate))return false;
+        next=candidate;return true;
+    }
+
+    /// <summary>验证库存所引用批次存在且数量一致。未出现在视图中的核心材料不视为丢失。</summary>
+    public static bool MatchesLifecycle(GeneticInventorySnapshot snapshot,LifecycleService lifecycle)
+    {
+        if(!Valid(snapshot)||lifecycle==null)return false;
+        foreach(var slot in snapshot.Slots)
+        {
+            var material=lifecycle.Find(slot.MaterialId);
+            if(material==null||material.Quantity!=slot.Quantity||
+                material.State!="core.active"&&material.State!="core.stored")return false;
+        }
+        return true;
+    }
+}
