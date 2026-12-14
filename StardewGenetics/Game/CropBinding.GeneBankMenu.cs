@@ -23,6 +23,7 @@ internal static partial class CropBinding
         private string message = "";
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private readonly Dictionary<Guid, string> rowNames = new();
+        private readonly Dictionary<Guid, Item> rowItems = new();
         private readonly TextBox search = new(null, null, Game1.smallFont, Game1.textColor) { textLimit = 64 };
         private string lastSearch = "";
         private bool favoritesOnly;
@@ -72,8 +73,13 @@ internal static partial class CropBinding
             rows = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
             if (favoritesOnly) rows = rows.Where(e => e.Favorite).ToArray();
             rowNames.Clear();
+            rowItems.Clear();
             foreach (var entry in rows)
-                rowNames[entry.Id] = RestoreBankItem(entry.Snapshot)?.DisplayName ?? L.T("bank.unavailable");
+            {
+                var item = RestoreBankItem(entry.Snapshot);
+                if (item != null) rowItems[entry.Id] = item;
+                rowNames[entry.Id] = item?.DisplayName ?? L.T("bank.unavailable");
+            }
             if (!string.IsNullOrWhiteSpace(search.Text))
                 rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
@@ -330,8 +336,10 @@ internal static partial class CropBinding
                 var rect = Row(i);
                 IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                     selected == entry.Id ? Color.Wheat : Color.White);
+                if (rowItems.TryGetValue(entry.Id, out var icon))
+                    icon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
                 b.DrawString(Game1.smallFont, (batchSelection.Contains(entry.Id) ? "[+] " : "") + rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
-                    new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
+                    new Vector2(rect.X + 56, rect.Y + 10), Game1.textColor);
             }
             search.Draw(b);
             DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
