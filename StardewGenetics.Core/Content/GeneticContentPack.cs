@@ -111,8 +111,6 @@ public static class ContentPackLoader
             if(errors.Count!=0)return Fail();
             Stage("Species",p=>p.Species,(r,v)=>r.RegisterSpecies(v));
             if(errors.Count!=0)return Fail();
-            Stage("Bindings",p=>p.Bindings,(r,v)=>r.RegisterBinding(v));
-            if(errors.Count!=0)return Fail();
             Stage("Effects",p=>p.Effects,(r,v)=>r.RegisterEffect(v));
             if(errors.Count!=0)return Fail();
             Stage("Development",p=>p.Development,(r,v)=>r.RegisterDevelopment(v));
@@ -128,6 +126,8 @@ public static class ContentPackLoader
             Stage("Dosage",p=>p.Dosage,(r,v)=>r.RegisterDosage(v));
             if(errors.Count!=0)return Fail();
             Stage("Carriers",p=>p.Carriers,(r,v)=>r.RegisterCarrier(v));
+            if(errors.Count!=0)return Fail();
+            Stage("Bindings",p=>p.Bindings,(r,v)=>r.RegisterBinding(v));
             if(errors.Count!=0)return Fail();
             Stage("Recipes",p=>p.Recipes,(r,v)=>r.RegisterRecipe(v));
             if(errors.Count!=0)return Fail();

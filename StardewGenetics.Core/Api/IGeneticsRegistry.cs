@@ -59,7 +59,7 @@ public sealed class RegistrationSession
         }
         public RegistrationStatus RegisterSchema(GenomeSchema schema)=>Add(schema?.Identity?.Id,()=>core.Definitions.RegisterSchema(schema).Count==0);
         public RegistrationStatus RegisterSpecies(SpeciesDefinition definition)=>Add(definition?.Id,()=>core.Definitions.RegisterSpecies(definition).Count==0);
-        public RegistrationStatus RegisterBinding(SpeciesBinding binding)=>Add(binding?.SpeciesId,()=>core.Bindings.Register(binding!));
+        public RegistrationStatus RegisterBinding(SpeciesBinding binding)=>Add(binding?.CarrierDefinitionId??binding?.SpeciesId,()=>core.Bindings.Register(binding!));
         public RegistrationStatus RegisterReproduction(ReproductionDefinition rule)=>Add(rule?.Id,()=>core.ReproductionRules.Register(rule).Count==0,rule?.SpeciesId,true);
         public RegistrationStatus RegisterDevelopment(DevelopmentRule rule)=>Add(rule?.SpeciesId,()=>core.Development.Register(rule));
         public RegistrationStatus RegisterMutation(MutationDefinition rule)=>Add(rule?.Id,()=>core.Mutations.Register(rule),rule?.Schema?.Id,true);

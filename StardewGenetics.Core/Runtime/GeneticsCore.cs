@@ -74,7 +74,8 @@ public sealed class GeneticsCore
     {
         this.calculationRandom=calculationRandom;
         Logger=logger??NullGeneticsLogger.Instance;
-        Bindings=new(Definitions);
+        Carriers=new(Definitions);
+        Bindings=new(Definitions,Carriers);
         Effects=new(EffectHandlers,Logger);
         this.randomFactory=randomFactory??(()=>new Random());
         this.segregationOptions=segregationOptions??(_=>new(SegregationMode.SingleGamete));
@@ -92,7 +93,7 @@ public sealed class GeneticsCore
         new LocusEditing(Definitions,Mutations,Permissions).Register(Engineering,this.randomFactory());
         if(!SegregationOperations.Register(Engineering,Segregation,this.randomFactory()))
             throw new InvalidOperationException("Built-in segregation registration failed.");
-        Carriers=new(Definitions);Recipes=new(Engineering);
+        Recipes=new(Engineering);
         Equivalence=new(Definitions);Merge=new(Definitions);
         Query=new GeneticsQuery(this);
         Logger.Write(GeneticsLogLevel.Info,"Genetics core initialized (Alpha).");
