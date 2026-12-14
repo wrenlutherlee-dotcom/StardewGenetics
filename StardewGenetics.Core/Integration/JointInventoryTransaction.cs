@@ -26,11 +26,20 @@ public sealed class JointInventoryTransaction
     private readonly IRecoverableGeneticInventoryAdapter inventory;
     private readonly IJointInventoryRecoveryStore journal;
     private readonly Func<CoreSaveSnapshot,CoreSaveState?> restore;
+    private readonly Func<JointInventoryIntent,bool>? validateEffects;
+    private bool EffectsValid(JointInventoryIntent intent)
+    {
+        // A colored plan must never execute without an authoritative effect validator.
+        if(validateEffects==null)return !intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null);
+        return validateEffects(intent);
+    }
     public JointInventoryTransaction(ICoreTransactionStore core,IRecoverableGeneticInventoryAdapter inventory,
-        IJointInventoryRecoveryStore journal,Func<CoreSaveSnapshot,CoreSaveState?> restore)
+        IJointInventoryRecoveryStore journal,Func<CoreSaveSnapshot,CoreSaveState?> restore,
+        Func<JointInventoryIntent,bool>? validateEffects=null)
     {
         this.core=core;this.inventory=inventory;this.journal=journal;this.restore=restore;
         transactions=new(core,restore);
+        this.validateEffects=validateEffects;
     }
     public JointCommitStatus Begin(PreparedTransaction prepared,GeneticInventoryPlan plan)
     {
@@ -39,6 +48,7 @@ public sealed class JointInventoryTransaction
             core.Find(prepared.Id)!=null||inventory.GetApplyState(prepared.Id)!=InventoryApplyState.NotApplied||
             !InventoryTransactionValidation.TryValidate(core.Read(),prepared,inventory.Read(),plan,restore,out _))
             return JointCommitStatus.Rejected;
+        if(!EffectsValid(new(prepared,plan)))return JointCommitStatus.Rejected;
         if(!journal.TryBegin(new(prepared,plan)))return JointCommitStatus.RecoveryRequired;
         return Recover();
     }
@@ -47,7 +57,7 @@ public sealed class JointInventoryTransaction
         var intent=journal.Read();
         if(intent==null)return JointCommitStatus.Rejected;
         var prepared=intent.Core;var plan=intent.Inventory;
-        if(prepared.Id!=plan.TransactionId||plan.AdapterId!=inventory.Id)return JointCommitStatus.RecoveryRequired;
+        if(prepared.Id!=plan.TransactionId||plan.AdapterId!=inventory.Id||!EffectsValid(intent))return JointCommitStatus.RecoveryRequired;
         var receipt=core.Find(prepared.Id);
         var applied=inventory.GetApplyState(prepared.Id);
         if(receipt!=null)
