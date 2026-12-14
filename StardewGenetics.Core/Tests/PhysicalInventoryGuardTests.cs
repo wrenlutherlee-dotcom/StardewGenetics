@@ -22,4 +22,34 @@ public sealed class PhysicalInventoryGuardTests
         Assert.True(empty.Matches(4,Array.Empty<ObservedInventorySlot>(),new[]{"player"},"game"));
         Assert.False(empty.Matches(4,Array.Empty<ObservedInventorySlot>(),Array.Empty<string>(),"game"));
     }
+    [Fact]
+    public void FounderRegistrationCanGuardAnExistingMappedUnboundItem()
+    {
+        var address=new InventoryAddress("game","player","2");
+        var observed=new ObservedInventorySlot(address,null,5,SpeciesId:"pack.plant",
+            PhysicalFingerprint:"physical",RequireSpeciesMapping:true);
+        var baseline=new GeneticInventorySnapshot("game",7,Array.Empty<GeneticInventorySlot>());
+        var plan=FounderInventoryPlan.Register("founder-transaction",baseline,observed,"founder-material");
+
+        Assert.NotNull(plan);
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,plan!,new[]{observed});
+        Assert.NotNull(guard);
+        Assert.True(guard!.Matches(7,new[]{observed},new[]{"player"},"game"));
+        Assert.False(guard.Matches(7,new[]{observed with {Quantity=4}},new[]{"player"},"game"));
+        Assert.False(guard.Matches(7,new[]{observed with {PhysicalFingerprint="changed"}},new[]{"player"},"game"));
+    }
+
+    [Fact]
+    public void FounderRegistrationRejectsUnmappedOrAlreadyBoundItems()
+    {
+        var address=new InventoryAddress("game","player","0");
+        var baseline=new GeneticInventorySnapshot("game",0,Array.Empty<GeneticInventorySlot>());
+        var mapped=new ObservedInventorySlot(address,null,1,SpeciesId:"pack.plant",
+            PhysicalFingerprint:"physical",RequireSpeciesMapping:true);
+        Assert.Null(FounderInventoryPlan.Register("tx",baseline,mapped with {RequireSpeciesMapping=false},"material"));
+        Assert.Null(FounderInventoryPlan.Register("tx",baseline,mapped with {Binding="already-bound"},"material"));
+        Assert.Null(FounderInventoryPlan.Register("tx",baseline,mapped with {CarrierDefinitionId="pack.carrier"},"material"));
+        Assert.Null(FounderInventoryPlan.Register("tx",baseline,mapped with {PhysicalFingerprint=null},"material"));
+    }
+
 }
