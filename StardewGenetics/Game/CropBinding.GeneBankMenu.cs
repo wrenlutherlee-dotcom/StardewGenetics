@@ -106,11 +106,19 @@ internal static partial class CropBinding
             if (favoritesOnly) rows = rows.Where(e => e.Favorite).ToArray();
             rowNames.Clear();
             rowItems.Clear();
+            Game1.player.modData.TryGetValue(JournalKey, out var journalRaw);
+            var journal = BreedingJournal.Read(journalRaw);
             foreach (var entry in rows)
             {
                 var item = RestoreBankItem(entry.Snapshot);
                 if (item != null) rowItems[entry.Id] = item;
                 rowNames[entry.Id] = item?.DisplayName ?? L.T("bank.unavailable");
+                if (item != null && item.ItemId != GameteId && (settings.ShowGenotype || settings.ShowPhenotype) &&
+                    settings.Visible(GeneticInfo.Pedigree, ViewLevel) &&
+                    Line(item) is string family && family is not ("" or FamilyStack.Mixed or FamilyStack.Unknown) &&
+                    item.modData.TryGetValue(GenomeKey, out var genomeRaw) && binding.TryDecode(genomeRaw, out _) &&
+                    journal.Entries.FirstOrDefault(e => e.Family == family && binding.CanStack(e.Genome, genomeRaw)) is { } registered)
+                    rowNames[entry.Id] += " · " + registered.Name;
             }
             if (category != 0) rows = rows.Where(e => rowItems.TryGetValue(e.Id, out var item) && CategoryOf(item) == category).ToArray();
             if (!string.IsNullOrWhiteSpace(search.Text))
