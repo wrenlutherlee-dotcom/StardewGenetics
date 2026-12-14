@@ -436,6 +436,10 @@ internal static partial class CropBinding
                 log.Log("Invalid Gene Bank journal; preserve original save.", LogLevel.Error);
                 return;
             }
+            log.Log($"Gene Bank journal: {records.Length} records, {raw.Length} characters.", LogLevel.Info);
+            if (records.All(r => r.Phase == GeneBankTransferPhase.Committed ||
+                r.Phase == GeneBankTransferPhase.Cancelled))
+                log.Log("No unresolved Gene Bank transfers.", LogLevel.Info);
             foreach (var record in records.Where(r => r.Phase != GeneBankTransferPhase.Committed &&
                 r.Phase != GeneBankTransferPhase.Cancelled))
                 log.Log($"{record.Id} / {record.PlayerId} / {record.Direction} / {record.Phase}: {DescribeBankRecovery(record)}", LogLevel.Info);
