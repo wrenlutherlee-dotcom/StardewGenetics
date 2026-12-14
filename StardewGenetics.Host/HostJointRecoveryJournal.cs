@@ -1,4 +1,6 @@
 using System.Text.Json;
+using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
@@ -79,6 +81,31 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         if(!entry.CoreCompleted)Persist(entry with {CoreCompleted=true});
         // Core completion alone never authorizes deletion.
     }
+    /// <summary>核验已读取的检查点是否精确对应当前日志；不证明实体库存已经持久化。</summary>
+    internal bool MatchesCheckpoint(string saved)
+    {
+        var entry=Load();
+        if(entry==null||!entry.CoreCompleted||entry.State!=InventoryApplyState.Applied||
+            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)return false;
+        var prepared=entry.Intent.Core;
+        if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
+            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision!=prepared.ExpectedRevision+1||
+            !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var candidate)||candidate==null||
+            CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))return false;
+        var receipt=checkpoint.Receipts.SingleOrDefault(r=>r.Id==prepared.Id);
+        if(receipt==null||receipt.Fingerprint!=prepared.Fingerprint||
+            receipt.Revision!=checkpoint.State.Revision||prepared.Events==null||
+            receipt.Events.Count!=prepared.Events.Count)return false;
+        for(int i=0;i<receipt.Events.Count;i++)
+        {
+            var actual=receipt.Events[i];
+            var expected=prepared.Events[i];
+            if(expected==null||actual.Type!=expected.Type||actual.SubjectId!=expected.SubjectId||
+                actual.Payload!=expected.Payload)return false;
+        }
+        return true;
+    }
+
     /// <summary>仅在可信的持久化检查确认同一事务后清除日志；不使用内存快照代替磁盘确认。</summary>
     internal bool TryConfirmCheckpoint(string transactionId,Func<JointInventoryIntent,bool> verifyDurableCheckpoint)
     {
