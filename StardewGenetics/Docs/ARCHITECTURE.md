@@ -78,7 +78,7 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 
 ### 育种入口与物品
 
-[工作台注册](../Game/CropBinding.Station.cs)负责可放置设备、配方及纹理。[工作台菜单](../Game/CropBinding.Menu.cs)由两台实体设备或科研中心快捷键按职责打开，育种台选择育苗材料与实验植株，工程台处理提取、组合、亲本完整分离和配子工程。F8 只负责科研与查阅。提取要求物品 ID 匹配来源作物的收获物，并通过基因组和生存校验。配子共用一个物品 ID，以 `StardewGenetics.Core/Gamete` 保存配子 JSON，均衡及空配子沿用版本 1，不均衡配子专用版本 2。结构有效的异常配子可保存，组合时重新判断资格。规范化后的配子数据相同才允许原版堆叠。
+[工作台注册](../Game/CropBinding.Station.cs)负责可放置设备、配方及纹理。[工作台菜单](../Game/CropBinding.Menu.cs)由两台实体设备或科研中心快捷键按职责打开，育种台选择育苗材料与实验植株，工程台处理提取、组合、亲本完整分离和配子工程。F7 打开科研中心，F8 打开种质资源库。提取要求物品 ID 匹配来源作物的收获物，并通过基因组和生存校验。配子共用一个物品 ID，以 `StardewGenetics.Core/Gamete` 保存配子 JSON，均衡及空配子沿用版本 1，不均衡配子专用版本 2。结构有效的异常配子可保存，组合时重新判断资格。规范化后的配子数据相同才允许原版堆叠。
 
 工作台重新核对背包引用、数量和权限。单次与批量育种共用提交路径，逐次生成并按物品 ID 与规范化遗传数据归组。[BreedingSlots](../Game/BreedingSlots.cs) 预留可合堆容量、空格及本次用尽的材料格。育苗在提交前核验收获物与整批费用。整批放得下才写家系、扣料、扣费、发放和记录科研发现。提交后按原格物品引用、剩余数量和权限刷新选材，不复用回填产物。组合成功后按子代来源生成原版种子，无法萌发的子代使用独立异常种子物品。两者沿用 GenomeBinding。组合预览和实际抽取共用 CombinationRisk，提示根据已保存的异常标记及当前生存条件解释原因，不重新抽取。
 
@@ -172,9 +172,9 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 
 - `Persistence/GeneBank.cs` 保存独立库存记录、数量、收藏及锁定状态；`GeneBankSnapshot.cs` 保存物品 ID、品质和 modData。
 - `Game/CropBinding.GeneBank.cs` 负责游戏物品适配、存取规划、混合预演及主机本地提交与回滚；不改变既有遗传计算规则。
-- `Game/CropBinding.GeneBankMenu.cs` 提供筛选、选择存入、一键存入、取出及混合确认。
+- `Game/CropBinding.GeneBankMenu.cs` 提供按遗传来源作物分组的双栏视图、五类筛选、名称搜索、独立滚动、显式多选及固定遗传详情。分组仅用于显示，不合并库存记录；详情沿用 GeneticDisplay 和科研信息权限。选择存入、一键存入、取出及混合确认仍使用原有事务入口。
 - `Game/CropBinding.GeneBankNetwork.cs` 与 `CropBinding.GeneBankHandoff.cs` 负责主机授权、客户端背包交接、重复请求识别及异常隔离。
 - `GeneBankTransferJournal.cs` 保存交接前后证据，校验数量守恒及库存身份；未完成或损坏日志阻止普通写入。农场 modData 随游戏存档保存，不是即时磁盘事务日志。
 - 快照仅支持可等价恢复的普通对象；特殊原生状态、跨模组兼容及联机同步仍需游戏环境验证。
-- CoreTestsOnly 仅验证独立核心，不代表游戏适配层编译通过。完整游戏编译、实体终端交互、多人异常恢复和实机验收尚未确认。
+- CoreTestsOnly 仅验证独立核心，不代表游戏适配层编译通过。开发分支完整游戏构建及核心测试已通过；实体终端交互、多人异常恢复和实机验收尚未确认。
 
