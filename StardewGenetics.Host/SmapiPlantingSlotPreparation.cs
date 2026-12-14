@@ -49,7 +49,7 @@ internal static class SmapiPlantingSlotPreparation
         var tile=new Vector2(tileX,tileY);
         if(!location.terrainFeatures.TryGetValue(tile,out var feature)||
             feature is not HoeDirt dirt||dirt.crop!=null||
-            !dirt.canPlantThisSeedHere(seed.ParentSheetIndex,tile))
+            !dirt.canPlantThisSeedHere(seed.QualifiedItemId,seed.Category==-19))
             return null;
 
         var evidence=Capture(location,tileX,tileY,seed,dirt,seedMapping.SpeciesId);
