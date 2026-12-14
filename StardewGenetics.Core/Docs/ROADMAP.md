@@ -47,9 +47,9 @@ Save-bound sessions reject new joint transactions during checkpoint staging and 
 
 ## Host crop-slot observation / Host 田间植株观察
 
-The Host now has a read-only scanner for ordinary HoeDirt crops in caller-supplied loaded locations. Each crop is represented as one individual inventory observation at a canonical location/tile address. Species identity comes only from an explicit plant-role mapping for the crop's seed ID. Unbound and unmapped crops remain observable without fabricated identity. The physical fingerprint covers location, tile, seed ID and crop ModData. This is not yet part of the production inventory snapshot or joint transaction adapter; unloaded building interiors, founder bootstrap, planting writes, maturity and harvest remain out of scope. Production tests cover the mapping/observation factory, not live SMAPI map traversal.
+Host has a read-only scanner for ordinary HoeDirt crops in loaded locations. Each crop is represented as one individual observation at a canonical location/tile address, and bound crops are included in the production combined player/loaded-crop inventory snapshot. Species identity requires an explicit plant-role mapping. A separate planting preflight verifies an existing empty HoeDirt slot, an active bound seed, matching seed/plant mappings, vanilla planting eligibility, and exact seed/soil evidence; it revalidates the same live HoeDirt instance before any future mutation. Production tests cover the pure evidence guard, not live SMAPI map traversal. Unloaded building interiors, actual Crop creation, physical seed consumption, crop binding, maturity and harvest remain out of scope.
 
-Host 现提供普通 HoeDirt 作物的只读扫描器，扫描范围由调用方传入的已加载地图决定。每株作物按规范地图/瓦片地址表示为一个单体库存观察。物种身份仅来自作物种子 ID 对应的显式植株角色映射；未绑定及未映射作物仍可被观察，不会伪造遗传身份。实体指纹包含地图、瓦片、种子 ID 和作物 ModData。该能力尚未并入生产库存快照或联合事务适配器；未加载的建筑内部地图、始祖登记、种植写入、成熟及收获仍未实现。生产测试覆盖映射/观察工厂，不代表真实 SMAPI 地图遍历已验证。
+Host 现提供普通 HoeDirt 作物的只读扫描器，扫描已加载地图。每株作物按规范地图/瓦片地址表示为一个单体观察，已绑定作物现已纳入生产级玩家/已加载作物联合库存快照。物种身份要求显式植株角色映射。独立种植预检会验证真实存在的空 HoeDirt 槽、活跃已绑定种子、匹配的种子/植株映射、原版种植资格及精确种子/土壤证据；未来实体修改前会重新验证同一个实时 HoeDirt 实例。生产测试覆盖纯证据校验，不代表真实 SMAPI 地图遍历已验证。未加载的建筑内部地图、实际创建 Crop、实体种子消耗、作物绑定、成熟及收获仍未实现。
 
 
 ## Latest Host inventory milestone / 最新 Host 库存阶段
