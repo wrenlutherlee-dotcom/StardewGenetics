@@ -44,7 +44,11 @@ public sealed class HarvestPreparation
             harvestMapping.CarrierDefinitionId!=null||plantMapping.SpeciesId!=harvestMapping.SpeciesId)return null;
         var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
         if(source==null||source.Quantity!=1)return null;
-        var id=(requiresFlowerColor?"core.harvest.flower:":"core.harvest:")+Hash(new {source.MaterialId,cycle});
+        var cycleKey=Hash(new {source.MaterialId,cycle});
+        var ordinaryId="core.harvest:"+cycleKey;
+        var flowerId="core.harvest.flower:"+cycleKey;
+        if(store.Find(ordinaryId)!=null||store.Find(flowerId)!=null)return null;
+        var id=requiresFlowerColor?flowerId:ordinaryId;
         var changes=new List<InventorySlotChange>();
         if(!regrows)changes.Add(new(plant,source,null));
         changes.Add(new(output,null,new(output,outputId,quantity)));
