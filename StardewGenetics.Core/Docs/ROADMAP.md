@@ -83,7 +83,7 @@ Production regression coverage now includes a crop-slot journal projection test 
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Current recovery fix and new crop-slot test are on a later HEAD; its Core Tests and Full Game Build must be checked before claiming validation.
+- Current branch HEAD `79a0885415dd465dca9b6ff24e29cfc2f8bd4543` passed Core Tests #918 with 268/268 production tests. Full Game Build #386 for this exact HEAD is queued; the Host build is not yet verified for the recovery fix.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
@@ -105,7 +105,7 @@ Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收
 验证状态：
 - Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
 - Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
-- 当前恢复修复及作物槽新测试位于更新后的 HEAD；必须重新检查其 Core Tests 和 Full Game Build，之后才能报告通过。
+- 当前分支 HEAD `79a0885415dd465dca9b6ff24e29cfc2f8bd4543` 的 Core Tests #918 已通过全部 268/268 项生产测试。该 HEAD 对应的 Full Game Build #386 仍在排队；恢复修复的 Host 构建尚未验证。
 - 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
 下一步：
