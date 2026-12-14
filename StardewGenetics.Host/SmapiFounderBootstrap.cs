@@ -1,0 +1,146 @@
+using System.Text.Json;
+using StardewModdingAPI;
+using StardewValley;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Events;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Operations;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Host;
+
+internal sealed record FounderBootstrapReport(
+    int Registered,
+    JointCommitStatus? LastStatus,
+    IReadOnlyList<InventoryScanIssue> Issues);
+
+/// <summary>
+/// 将背包内已映射的未绑定个体登记为始祖，并通过现有联合事务写入物品身份。
+/// 本阶段仅提供显式宿主入口；在跨会话恢复与保存确认闭环完成前，不自动触发。
+/// </summary>
+internal sealed class SmapiFounderBootstrap
+{
+    private readonly GeneticsCore core;
+    private readonly HostSaveSession session;
+    private readonly HostJointTransactionExecutor transactions;
+    private readonly byte[] secret;
+    private readonly CalculationRandom random;
+
+    internal SmapiFounderBootstrap(GeneticsCore core,HostSaveSession session,
+        HostJointTransactionExecutor transactions,byte[] secret)
+    {
+        this.core=core;
+        this.session=session;
+        this.transactions=transactions;
+        this.secret=secret.ToArray();
+        random=new CalculationRandom(this.secret);
+    }
+
+    /// <summary>处理一次主机玩家背包快照；任一事务不确定时立即停止后续登记。</summary>
+    internal FounderBootstrapReport RegisterMappedPlayerItems(Farmer player)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen)
+            return new(0,JointCommitStatus.Rejected,Array.Empty<InventoryScanIssue>());
+
+        var saveId=session.Store.Read().SaveId;
+        var initial=SmapiInventoryScanner.DiscoverUnboundPlayer(player,saveId,0,
+            core.Bindings,id=>FindCurrent(id),id=>core.Definitions.TryGetSpecies(id,out _),core.Carriers);
+        if(initial.Issues.Count!=0)return new(0,null,initial.Issues);
+
+        int registered=0;
+        JointCommitStatus? lastStatus=null;
+        long inventoryRevision=0;
+        foreach(var initialCandidate in initial.Candidates)
+        {
+            if(!session.CanBeginTransaction)break;
+            var currentSnapshot=session.Store.Read();
+            CoreSaveState? Restore(CoreSaveSnapshot value)=>
+                core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+            var currentState=Restore(currentSnapshot);
+            if(currentState==null)return new(registered,JointCommitStatus.RecoveryRequired,
+                new[]{new InventoryScanIssue(initialCandidate.Address,"save-state-unavailable")});
+
+            var container=SmapiItemContainer.Player(player,core.Bindings);
+            var observations=container.Read();
+            var observed=observations.SingleOrDefault(slot=>slot.Address==initialCandidate.Address);
+            if(observed==null||observed.Binding!=null||
+                observed.PhysicalFingerprint!=initialCandidate.PhysicalFingerprint||
+                observed.Quantity!=initialCandidate.Quantity||
+                observed.SpeciesId!=initialCandidate.SpeciesId)
+                continue;
+
+            var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,inventoryRevision,
+                saveId,observations,currentState.Lifecycle.Find,core.Carriers);
+            if(scan.Snapshot==null)return new(registered,JointCommitStatus.Rejected,scan.Issues);
+
+            var materialId=HostStableIdentity.Derive(secret,"founder-material",saveId,
+                observed.Address.AdapterId,observed.Address.ContainerId,observed.Address.SlotId,
+                observed.SpeciesId!,observed.PhysicalFingerprint!,observed.Quantity.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+            var transactionId=HostStableIdentity.Derive(secret,"founder-transaction",materialId);
+            var nodeId=HostStableIdentity.Derive(secret,"founder-node",materialId);
+            var familyId=HostStableIdentity.Derive(secret,"founder-family",materialId);
+            var eventId=HostStableIdentity.Derive(secret,"founder-event",materialId);
+            var transactionFingerprint=HostStableIdentity.Fingerprint(
+                "core.founder.registration.v1",saveId,core.EffectiveRuleFingerprint!,
+                materialId,observed.SpeciesId!,observed.PhysicalFingerprint!,
+                observed.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+            var plan=FounderInventoryPlan.Register(transactionId,scan.Snapshot,observed,materialId);
+            if(plan==null)return new(registered,JointCommitStatus.Rejected,
+                new[]{new InventoryScanIssue(observed.Address,"founder-plan-rejected")});
+            var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,plan,observations);
+            if(guard==null)return new(registered,JointCommitStatus.Rejected,
+                new[]{new InventoryScanIssue(observed.Address,"founder-guard-rejected")});
+
+            long day=Game1.stats.DaysPlayed;
+            long tick=checked(day*10000L+Game1.timeOfDay);
+            var time=new GeneticTime("stardew:"+saveId,tick);
+            var founderRandom=random.Create(saveId,"founder",materialId,transactionFingerprint);
+            var preparedResult=new CoreTransactions(session.Store,Restore).Prepare(
+                transactionId,transactionFingerprint,currentSnapshot.Revision,state=>
+                {
+                    try
+                    {
+                        var founder=core.InitialMaterials.CreateTrackedFounder(state,
+                            observed.SpeciesId!,materialId,observed.Quantity,time,eventId,
+                            nodeId,familyId,founderRandom,HistoryLevel.Basic);
+                        return founder.Material.Kind==GeneticMaterialKind.Individual&&
+                            founder.Material.Identity.SpeciesId==observed.SpeciesId;
+                    }
+                    catch(ArgumentException){return false;}
+                    catch(InvalidOperationException){return false;}
+                },out var prepared,new[]{
+                    new GeneticEventDraft("core.material.founder.registered",materialId,
+                        JsonSerializer.Serialize(new {
+                            SpeciesId=observed.SpeciesId,
+                            Address=observed.Address,
+                            Quantity=observed.Quantity,
+                            PhysicalFingerprint=observed.PhysicalFingerprint
+                        }))
+                });
+
+            if(preparedResult.Status!=TransactionStatus.Prepared||prepared==null)
+                return new(registered,JointCommitStatus.Rejected,
+                    new[]{new InventoryScanIssue(observed.Address,"founder-core-prepare-rejected")});
+
+            lastStatus=transactions.Execute(player,prepared,scan.Snapshot,plan,guard,
+                _=>null,_=>true);
+            if(lastStatus!=JointCommitStatus.Committed)
+                return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
+            registered++;
+            inventoryRevision=checked(inventoryRevision+1);
+        }
+        return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
+    }
+
+    private TrackedMaterial? FindCurrent(string id)
+    {
+        var snapshot=session.Store.Read();
+        return core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)
+            ?state!.Lifecycle.Find(id):null;
+    }
+}
