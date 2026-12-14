@@ -10,6 +10,35 @@ internal static partial class CropBinding
     private const string BankStatusResponse = "GeneBank/1/StatusResponse";
     private const string BankFlagsRequest = "GeneBank/1/FlagsRequest";
     private const string BankFlagsResponse = "GeneBank/1/FlagsResponse";
+    private const string BankDepositRequest = "GeneBank/1/DepositRequest";
+    private const string BankWithdrawRequest = "GeneBank/1/WithdrawRequest";
+    private const string BankHandoff = "GeneBank/1/Handoff";
+    private const string BankHandoffAck = "GeneBank/1/HandoffAck";
+    private const string BankTransferReply = "GeneBank/1/TransferReply";
+    private static Guid pendingBankTransfer;
+    private static bool? pendingBankTransferApplied;
+    private static bool? bankTransferResult;
+
+    private static void SendTransferMessage<T>(T message, string type, long player)
+    {
+        bankNetworkMod.Helper.Multiplayer.SendMessage(message, type,
+            new[] { bankNetworkMod.ModManifest.UniqueID }, new[] { player });
+    }
+
+    private static void BeginHostBankHandoff(GeneBankTransferRecord record)
+    {
+        if (!TryPrepareBankTransfer(record) ||
+            !TryAdvanceBankTransfer(record.Id, record.PlayerId, GeneBankTransferPhase.Prepared,
+                GeneBankTransferPhase.HandoffStarted))
+        {
+            SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = false },
+                BankTransferReply, record.PlayerId);
+            return;
+        }
+        SendTransferMessage(record with { Phase = GeneBankTransferPhase.HandoffStarted },
+            BankHandoff, record.PlayerId);
+    }
+
     private static Guid pendingBankStatus;
     private static ModEntry bankNetworkMod = null!;
     private static BankFlagsQuery? pendingBankFlags;
@@ -235,6 +264,9 @@ internal static partial class CropBinding
         bankNetworkMod = mod;
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
+            pendingBankTransfer = Guid.Empty;
+            pendingBankTransferApplied = null;
+            bankTransferResult = null;
             pendingBankStatus = Guid.Empty;
             remoteBankAvailable = null;
             bankFlagResults.Clear();
@@ -247,7 +279,77 @@ internal static partial class CropBinding
             if (!Context.IsWorldReady || e.FromModID != mod.ModManifest.UniqueID) return;
             try
             {
-                if (Context.IsMainPlayer && e.Type == BankFlagsRequest)
+                if (Context.IsMainPlayer && (e.Type == BankDepositRequest || e.Type == BankWithdrawRequest))
+                {
+                    if (e.FromPlayerID == Game1.player.UniqueMultiplayerID ||
+                        !Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID)) return;
+                    GeneBankTransferRecord? record;
+                    Guid id;
+                    bool planned;
+                    if (e.Type == BankDepositRequest)
+                    {
+                        var request = e.ReadAs<BankDepositQuery>();
+                        if (request == null) return;
+                        id = request.RequestId;
+                        planned = TryPlanRemoteDeposit(e.FromPlayerID, request, out record);
+                    }
+                    else
+                    {
+                        var request = e.ReadAs<BankWithdrawQuery>();
+                        if (request == null) return;
+                        id = request.RequestId;
+                        planned = TryPlanRemoteWithdrawal(e.FromPlayerID, request, out record);
+                    }
+                    var previous = FindHostBankTransfer(id, e.FromPlayerID);
+                    if (previous != null)
+                    {
+                        if (previous.Phase == GeneBankTransferPhase.Committed ||
+                            previous.Phase == GeneBankTransferPhase.Cancelled)
+                            SendTransferMessage(new BankStatusReply { RequestId = id,
+                                Available = previous.Phase == GeneBankTransferPhase.Committed }, BankTransferReply, e.FromPlayerID);
+                        return;
+                    }
+                    if (planned && record != null) BeginHostBankHandoff(record);
+                    else SendTransferMessage(new BankStatusReply { RequestId = id, Available = false },
+                        BankTransferReply, e.FromPlayerID);
+                }
+                else if (!Context.IsMainPlayer && e.Type == BankHandoff &&
+                    e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
+                {
+                    var record = e.ReadAs<GeneBankTransferRecord>();
+                    if (record == null || pendingBankTransfer == Guid.Empty ||
+                        record.Id != pendingBankTransfer || record.PlayerId != Game1.player.UniqueMultiplayerID) return;
+                    if (pendingBankTransferApplied == null)
+                    {
+                        // 先记录失败，异常时也不重复执行。
+                        pendingBankTransferApplied = false;
+                        pendingBankTransferApplied = TryApplyOwnedBankHandoff(record);
+                    }
+                    SendTransferMessage(new BankStatusReply { RequestId = record.Id,
+                        Available = pendingBankTransferApplied == true }, BankHandoffAck, e.FromPlayerID);
+                }
+                else if (Context.IsMainPlayer && e.Type == BankHandoffAck)
+                {
+                    var reply = e.ReadAs<BankStatusReply>();
+                    if (reply == null) return;
+                    var record = FindHostBankTransfer(reply.RequestId, e.FromPlayerID);
+                    if (record == null) return;
+                    if (reply.Available && TryConfirmHostBankHandoff(record.Id, e.FromPlayerID))
+                        SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = true },
+                            BankTransferReply, e.FromPlayerID);
+                    else if (!reply.Available && record.Phase == GeneBankTransferPhase.HandoffStarted)
+                        TryAdvanceBankTransfer(record.Id, e.FromPlayerID, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                }
+                else if (!Context.IsMainPlayer && e.Type == BankTransferReply &&
+                    e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
+                {
+                    var reply = e.ReadAs<BankStatusReply>();
+                    if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
+                    bankTransferResult = reply.Available;
+                    pendingBankTransfer = Guid.Empty;
+                    pendingBankTransferApplied = null;
+                }
+                else if (Context.IsMainPlayer && e.Type == BankFlagsRequest)
                 {
                     if (!Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID) ||
                         e.FromPlayerID == Game1.player.UniqueMultiplayerID) return;
