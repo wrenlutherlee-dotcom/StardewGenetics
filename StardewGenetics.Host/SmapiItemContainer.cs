@@ -20,7 +20,7 @@ internal sealed class SmapiItemContainer : IInventoryContainer
             var slot=(index++).ToString(CultureInfo.InvariantCulture);
             if(item==null)continue;
             var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-            slots.Add(new(new(SmapiInventoryScanner.AdapterId,Id,slot),raw,item.Stack,PhysicalFingerprint:item.QualifiedItemId));
+            slots.Add(new(new(SmapiInventoryScanner.AdapterId,Id,slot),raw,item.Stack,PhysicalFingerprint:SmapiItemFingerprint.Compute(item)));
         }
         return slots.AsReadOnly();
     }
