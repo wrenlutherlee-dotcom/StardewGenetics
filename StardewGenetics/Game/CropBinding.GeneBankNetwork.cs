@@ -400,6 +400,12 @@ internal static partial class CropBinding
                 !TryReadBank(out var bank) || bank == null) return;
             var record = records.SingleOrDefault(r => r.Id == id);
             if (record == null) return;
+            // 取消必须证明客户端已停止交接；主机超时本身不能证明这一点。
+            if (args[1] == "cancel")
+            {
+                log.Log("Gene Bank recovery cancellation requires a client quiescence proof; preserve the save.", LogLevel.Warn);
+                return;
+            }
             var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == record.PlayerId);
             if (player == null || !GeneBankTransferJournal.TryResolve(raw, id, record.PlayerId,
                 args[1] == "commit", bank.Encode(), BankTransferSlotsMatch(player, record, false),
@@ -489,6 +495,11 @@ internal static partial class CropBinding
                             SendTransferMessage(new BankStatusReply { RequestId = id, Available = false }, BankTransferReply, e.FromPlayerID);
                             return;
                         }
+                        if (hostMixPreviews.TryGetValue(e.FromPlayerID, out var outstanding) && outstanding.Id == id)
+                        {
+                            SendTransferMessage(outstanding, BankMixPreview, e.FromPlayerID);
+                            return;
+                        }
                         planned = TryPlanRemoteWithdrawal(e.FromPlayerID, request, out record);
                         if (!planned && FindHostBankTransfer(id, e.FromPlayerID) == null &&
                             TryPlanRemoteWithdrawal(e.FromPlayerID, request, out var preview, true) && preview != null)
@@ -565,7 +576,9 @@ internal static partial class CropBinding
                     {
                         // 先记录失败，异常时也不重复执行。
                         pendingBankTransferApplied = false;
-                        pendingBankTransferApplied = TryApplyOwnedBankHandoff(record);
+                        if (!bankTransferTimedOut && pendingRemoteMix == null &&
+                            (pendingMixDecision == null || pendingMixDecision.Available))
+                            pendingBankTransferApplied = TryApplyOwnedBankHandoff(record);
                     }
                     SendTransferMessage(new BankStatusReply { RequestId = record.Id,
                         Available = pendingBankTransferApplied == true }, BankHandoffAck, e.FromPlayerID);
