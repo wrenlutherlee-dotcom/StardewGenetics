@@ -111,7 +111,7 @@ public sealed class GeneticsCore
         return new(new ReproductionPipeline(Definitions,ReproductionRules,Development,Permissions,
             KernelResolver(random),random,Birth()));
     }
-    private JournaledOperations CreateOperations()=>new(Engineering);
+    private JournaledOperations CreateOperations()=>new(Engineering,randomFactory);
 
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.Create(Definitions,saveId,configureLifecycle,CreatePollination,CreateOperations,CreateReproduction);

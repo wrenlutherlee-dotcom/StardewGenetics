@@ -20,7 +20,7 @@ public sealed class LocusEditing
     public void Register(OperationRegistry registry,Random random)
     {
         registry.Register(new(Replace,2,GeneticMaterialKind.Gamete,ReplaceCopy));
-        registry.Register(new(Induce,1,GeneticMaterialKind.Gamete,r=>InduceCopy(r,random)));
+        registry.Register(new(Induce,1,GeneticMaterialKind.Gamete,r=>InduceCopy(r,r.CalculationRandom??random)));
     }
 
     private static OperationResult Reject(string error)=>new(false,Array.Empty<GeneticRecord>(),error);

@@ -21,7 +21,7 @@ public static class SegregationOperations
                 return new(false,Array.Empty<GeneticRecord>(),"core.operation.invalid_parameter");
             if(parameters!=null && parameters.Keys.Any(k=>k!="lossChance"))
                 return new(false,Array.Empty<GeneticRecord>(),"core.operation.invalid_parameter");
-            var outcome=segregation.Split(request.Inputs[0],new(mode,LossChance:loss),random);
+            var outcome=segregation.Split(request.Inputs[0],new(mode,LossChance:loss),request.CalculationRandom??random);
             var products=outcome.Products.ToList();
             if(outcome.Residual!=null) products.Add(outcome.Residual);
             return new(true,products.AsReadOnly());
