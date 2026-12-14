@@ -272,10 +272,10 @@ public sealed class ModEntry : Mod
             !save.CanBeginTransaction)return;
         try
         {
-            if(maturity.TryApply(crop,environment,tileX,tileY,out bool applied)&&applied)
-                ApplyFlowerColor(crop);
-            else if(!maturity.TryApply(crop,environment,tileX,tileY,out _))
+            bool succeeded=maturity.TryApply(crop,environment,tileX,tileY,out bool applied);
+            if(!succeeded)
                 throw new InvalidOperationException("Maturity transaction could not be committed or reconciled.");
+            if(applied)ApplyFlowerColor(crop);
         }
         catch(Exception ex)
         {
