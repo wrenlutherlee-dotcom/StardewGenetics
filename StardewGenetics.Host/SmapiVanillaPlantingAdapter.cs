@@ -89,7 +89,7 @@ internal static class SmapiVanillaPlantingAdapter
         try
         {
             // plant 内部会调用 Crop.ResolveSeedId 并执行地图、作物及季节检查。
-            string seedObjectId=proof.Seed.ParentSheetIndex.ToString(CultureInfo.InvariantCulture);
+            string seedObjectId=proof.Seed.ItemId;
             bool planted=proof.Dirt.plant(seedObjectId,proof.Player,isFertilizer:false);
             Crop? crop=proof.Dirt.crop;
 

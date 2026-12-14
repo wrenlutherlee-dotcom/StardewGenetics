@@ -35,7 +35,7 @@ internal static class SmapiPlantingSlotPreparation
             seed.Category!=-74&&seed.Category!=-19)return null;
 
         var seedMapping=bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed);
-        var plantObjectId=seed.ParentSheetIndex.ToString(CultureInfo.InvariantCulture);
+        var plantObjectId=seed.ItemId;
         var plantMapping=bindings.Find("stardew",plantObjectId,MaterialRoles.Plant);
         if(seedMapping==null||plantMapping==null||
             seedMapping.CarrierDefinitionId!=null||plantMapping.CarrierDefinitionId!=null||

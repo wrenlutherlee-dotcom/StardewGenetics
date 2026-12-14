@@ -2,7 +2,7 @@
 
 ## 已核实的原版行为
 
-当前 Host 适配目标为 Stardew Valley 1.6 的 HoeDirt.plant(string itemId, Farmer who, bool isFertilizer)。
+当前 Host 适配目标为 Stardew Valley 1.6。玩家普通种子使用 Object.placementAction：它解析 who.ActiveObject.ItemId，检查 canPlantThisSeedHere，再调用 HoeDirt.plant；成功后由更高层输入处理消费当前手持物品。适配器直接调用 HoeDirt.plant，因此不能依赖该输入层消费逻辑。
 
 普通种子种植分支的关键顺序：
 
@@ -15,14 +15,14 @@
 
 HoeDirt.canPlantThisSeedHere 不是权威提交判定：它使用 Game1.currentLocation 和玩家位置等上下文，不能单独证明指定目标地块可以种植。提交阶段必须调用目标地块实例的 plant。
 
-HoeDirt.plant 本身不会扣减玩家背包种子。原版玩家交互在成功后另行扣减当前手持堆叠。因此本模组事务必须自行精确扣减预检锁定的背包槽位，不能再调用原版手持扣减路径。
+HoeDirt.plant 本身不会扣减玩家背包种子。原版玩家交互在成功后另行扣减当前手持堆叠。因此本模组事务必须自行精确扣减预检锁定的背包槽位，不能再调用原版手持扣减路径。种子与植株物种映射也应使用 ItemId，而不是 ParentSheetIndex，以支持非数字的自定义种子 ID。
 
 ## Host 适配边界
 
 SmapiVanillaPlantingAdapter 目前只负责：
 
 - 在调用前重新验证同一玩家、当前地图、同一 HoeDirt 实例、种子引用和预检指纹。
-- 使用原版种子对象的 ParentSheetIndex 调用目标 HoeDirt.plant。
+- 使用原版种子对象的 ItemId 调用目标 HoeDirt.plant，保留 Crop.ResolveSeedId 对原版及自定义作物种子 ID 的解析。
 - 返回真实创建的 Crop 引用。
 - 捕获并补偿可逆的地块状态、稻田缓存及 SeedsSown 统计变化。
 
