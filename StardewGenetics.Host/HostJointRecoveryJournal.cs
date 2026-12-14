@@ -23,7 +23,7 @@ internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbac
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
 
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
-internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
+internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,string? BeforeCheckpointFingerprint=null);
     private const int MaxIntents=128;
@@ -123,6 +123,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             owner.Complete(transactionId);
         }
     }
+
+    bool IHostPlantingJournal.MatchesIntent(GeneticInventoryPlan plan)
+    {
+        var intent=Read()?.Inventory;
+        return intent!=null&&plan!=null&&intent.TransactionId==plan.TransactionId&&
+            intent.AdapterId==plan.AdapterId&&intent.ExpectedRevision==plan.ExpectedRevision&&
+            intent.Changes.SequenceEqual(plan.Changes);
+    }
+
+    InventoryApplyState IHostPlantingJournal.GetApplyStateForNext(string transactionId,string checkpoint)
+        =>GetApplyStateForNext(transactionId,checkpoint);
+    void IHostPlantingJournal.MarkApplying(string transactionId)=>MarkApplying(transactionId);
+    void IHostPlantingJournal.MarkApplied(string transactionId)=>MarkApplied(transactionId);
 
     internal InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint)
     {
