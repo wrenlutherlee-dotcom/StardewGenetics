@@ -53,3 +53,5 @@ jobs:
           dotnet-version: '6.0.428'
       - name: Build core without legacy reference implementation
         run: dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release -p:IncludeLegacyReference=false
+      - name: Test legacy-free runtime
+        run: dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false

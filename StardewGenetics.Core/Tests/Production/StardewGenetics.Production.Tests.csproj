@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.1.0" />
+    <PackageReference Include="xunit" Version="2.4.1" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.4.3" PrivateAssets="all" />
+    <ProjectReference Include="../../StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
+    <Compile Include="../Usings.cs;../RuntimeBoundaryTests.cs;../CalculationFulfillmentTests.cs;../CommittedCalculationsTests.cs;../CommittedResourceReaderTests.cs" />
+    <Compile Include="AssemblyBoundaryTests.cs" />
+  </ItemGroup>
+</Project>
