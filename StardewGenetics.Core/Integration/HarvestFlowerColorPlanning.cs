@@ -27,6 +27,16 @@ public sealed class HarvestFlowerColorPlanning
         return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}};
     }
 
+    /// <summary>Recompute the expected color before applying or recovering a flower harvest.</summary>
+    public bool Validate(JointInventoryIntent intent,string outputId)
+    {
+        var expected=Plan(intent,outputId);
+        if(expected==null)return false;
+        var colored=intent.Inventory.Changes.Where(c=>c.OutputFlowerColor!=null).ToArray();
+        return colored.Length==1&&colored[0].Before==null&&
+            colored[0].After?.MaterialId==outputId&&colored[0].OutputFlowerColor==expected;
+    }
+
     public FlowerColor? Plan(JointInventoryIntent intent,string outputId)
     {
         if(intent==null||string.IsNullOrWhiteSpace(outputId)||
