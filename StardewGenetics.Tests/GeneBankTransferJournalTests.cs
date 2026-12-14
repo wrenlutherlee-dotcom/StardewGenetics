@@ -88,6 +88,34 @@ public class GeneBankTransferJournalTests
     }
 
     [Fact]
+    public void RejectsDepositSnapshotSubstitutionAndChangedRemainder()
+    {
+        var record = Record();
+        var wrong = new GeneBank();
+        wrong.Deposit("different", 2);
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            record with { BankAfter = wrong.Encode() } }));
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            record with { Slots = new[] { new GeneBankSlotEvidence(0, "snapshot", 3, "different", 1) } } }));
+    }
+
+    [Fact]
+    public void RejectsWithdrawalOfLockedEntry()
+    {
+        var bank = new GeneBank();
+        var id = bank.Deposit("snapshot", 2);
+        bank.SetFlags(id, false, true);
+        var record = Record() with {
+            Direction = GeneBankTransferDirection.Withdraw,
+            BankBefore = bank.Encode(), BankAfter = new GeneBank().Encode(),
+            Slots = new[] { new GeneBankSlotEvidence(0, null, 0, "snapshot", 2) }
+        };
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] { record }));
+        bank.SetFlags(id, false, false);
+        Assert.NotEmpty(GeneBankTransferJournal.Encode(new[] { record with { BankBefore = bank.Encode() } }));
+    }
+
+    [Fact]
     public void RejectsInvalidEvidence()
     {
         var record = Record();
