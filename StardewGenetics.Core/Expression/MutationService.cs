@@ -29,6 +29,26 @@ public sealed class MutationService
         return rules.TryAdd(rule.Id,rule with { Conditions=Array.AsReadOnly(rule.Conditions.ToArray()) });
     }
 
+    /// <summary>人工诱导仅作用于指定副本，按已注册突变方向权重选择。</summary>
+    public MutationOutcome Induce(GeneticRecord record,string triggerId,string locusId,int index,Random random)
+    {
+        if(validation.Validate(record).Count!=0 || !record.Material.Genes.TryGetValue(locusId,out var copies) ||
+            index<0 || index>=copies.Count) throw new ArgumentException("Invalid induction input.");
+        var options=rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema && r.TriggerId==triggerId &&
+            r.LocusId==locusId && r.From==copies[index] && r.Chance>0 &&
+            GeneticConditions.Matches(record.Material,r.Conditions)).OrderBy(r=>r.Id,StringComparer.Ordinal).ToArray();
+        if(options.Length==0) return new(record,Array.Empty<MutationEvent>());
+        double pick=random.NextDouble()*options.Sum(r=>r.Chance);
+        var chosen=options[^1];
+        foreach(var option in options) { pick-=option.Chance; if(pick<0){chosen=option;break;} }
+        var changed=copies.ToArray(); changed[index]=chosen.To;
+        var genes=record.Material.Genes.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        genes[locusId]=Array.AsReadOnly(changed);
+        return new(record with { Material=record.Material with {
+            Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes)
+        }},new[]{new MutationEvent(chosen.Id,locusId,index,copies[index],chosen.To)});
+    }
+
     public MutationOutcome Apply(GeneticRecord record,string triggerId,Random random,double environmentFactor=1)
     {
         if(validation.Validate(record).Count!=0 || string.IsNullOrWhiteSpace(triggerId) ||
