@@ -240,6 +240,25 @@ internal static partial class CropBinding
     // 开发者入口用于集成验证，不绕过正式玩家访问模式。
     private static void RegisterBankDiagnostics(ModEntry mod)
     {
+        mod.Helper.Events.Input.ButtonPressed += (_, e) =>
+        {
+            if (!Context.IsPlayerFree || !Context.IsMainPlayer ||
+                !Enum.TryParse<SButton>(settings.GeneBankKey, true, out var key) ||
+                key == SButton.None || e.Button != key) return;
+            bool allowed = settings.GeneBankAccess == "Free";
+            if (settings.GeneBankAccess == "PlacedTerminal")
+            {
+                Utility.ForEachLocation(location =>
+                {
+                    if (location.objects.Values.Any(obj => obj.bigCraftable.Value && obj.ItemId == BankTerminalId))
+                        allowed = true;
+                    return !allowed;
+                });
+            }
+            if (!allowed) return;
+            mod.Helper.Input.Suppress(e.Button);
+            Game1.activeClickableMenu = new GeneBankMenu();
+        };
         mod.Helper.ConsoleCommands.Add("sg_bank", "Open the development Gene Bank menu.", (_, _) =>
         {
             if (!settings.DeveloperMode || !Context.IsPlayerFree || !Context.IsMainPlayer) return;
