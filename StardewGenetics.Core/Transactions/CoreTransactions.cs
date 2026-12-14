@@ -85,6 +85,22 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
     private string json;
     private readonly Dictionary<string,TransactionReceipt> receipts=new(StringComparer.Ordinal);
     public InMemoryCoreTransactionStore(CoreSaveSnapshot initial)=>json=CoreSaveCodec.Encode(initial);
+    public TransactionCheckpoint Export()
+    {
+        lock(gate)return new(1,Read(),Array.AsReadOnly(receipts.Values.OrderBy(r=>r.Revision).Select(CopyReceipt).ToArray()));
+    }
+    public static bool TryRestore(TransactionCheckpoint checkpoint,Func<CoreSaveSnapshot,CoreSaveState?> restore,
+        out InMemoryCoreTransactionStore? store)
+    {
+        store=null;
+        if(!TransactionCheckpointCodec.Valid(checkpoint)||restore(checkpoint.State)==null)return false;
+        var candidate=new InMemoryCoreTransactionStore(checkpoint.State);
+        foreach(var receipt in checkpoint.Receipts)candidate.receipts.Add(receipt.Id,CopyReceipt(receipt));
+        store=candidate;return true;
+    }
+    private static TransactionReceipt CopyReceipt(TransactionReceipt receipt)=>receipt with {
+        Events=Array.AsReadOnly(receipt.Events.ToArray())
+    };
     public CoreSaveSnapshot Read()
     {
         lock(gate)
@@ -93,7 +109,7 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
             return state!;
         }
     }
-    public TransactionReceipt? Find(string id){lock(gate)return receipts.GetValueOrDefault(id);}
+    public TransactionReceipt? Find(string id){lock(gate)return receipts.TryGetValue(id,out var receipt)?CopyReceipt(receipt):null;}
     public bool TryCommit(long expectedRevision,CoreSaveSnapshot next,TransactionReceipt receipt)
     {
         lock(gate)
@@ -104,7 +120,7 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
                 string.IsNullOrWhiteSpace(receipt.Id)||string.IsNullOrWhiteSpace(receipt.Fingerprint)||
                 receipts.ContainsKey(receipt.Id)) return false;
             var encoded=CoreSaveCodec.Encode(next);
-            receipts.Add(receipt.Id,receipt);
+            receipts.Add(receipt.Id,CopyReceipt(receipt));
             json=encoded;
             return true;
         }
