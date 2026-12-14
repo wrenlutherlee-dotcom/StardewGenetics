@@ -95,4 +95,17 @@ public sealed class InventoryScanTests
         Assert.Equal("invalid-address",Assert.Single(result.Issues).Code);
     }
 
+    [Fact]
+    public void UnboundDiscoveryRejectsNonPositiveQuantity()
+    {
+        var slot=new ObservedInventorySlot(
+            new("game","player","0"),null,0,SpeciesId:"pack.plant",
+            PhysicalFingerprint:"fingerprint",RequireSpeciesMapping:true);
+
+        var result=InventoryScan.DiscoverUnbound("game",new[]{slot},_=>true);
+
+        Assert.Empty(result.Candidates);
+        Assert.Equal("invalid-quantity",Assert.Single(result.Issues).Code);
+    }
+
 }
