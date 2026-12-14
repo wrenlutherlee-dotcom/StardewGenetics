@@ -76,14 +76,16 @@ Host 作物绑定适配器仅向刚创建的精确 Crop 的 ModData 写入候选
 
 The live Host planting path is code-wired for mapped ordinary seeds, but is not yet accepted in a local game. The current development focus is save/reload recovery parity: planting changes both a player seed slot and a field-crop slot, so recovery must inspect the same combined inventory projection used by the transaction.
 
-A recovery defect was found: `SaveLoaded` previously scanned only the main player's backpack. A successfully planted crop could therefore be absent from the recovery evidence even when its HoeDirt tile was loaded, causing a valid committed transaction to be quarantined. The Host now scans the combined main-player backpack plus bound ordinary HoeDirt crops in loaded locations. Recovery accepts canonical crop addresses only when the referenced location is loaded and the tile still contains HoeDirt; missing/unloaded evidence remains fail-closed. Both commit confirmation and rollback-tail confirmation use this same address validator.
+Recovery first needed parity between the planting transaction's combined inventory projection and the SaveLoaded evidence scan. Host now scans the main-player backpack plus bound ordinary HoeDirt crops in loaded locations. Canonical crop addresses are accepted only when the location is loaded and the tile remains HoeDirt.
 
-Production regression coverage now includes a crop-slot journal projection test for before/after evidence and rejection of invalid or unrecognized crop addresses. The planting adapter also has failure-boundary tests proving that an exception during physical mutation, or failure to persist the journal's Applied state after physical mutation, cannot trigger a second planting attempt after adapter recreation.
+A second false-empty case was then identified: the genetic scanner intentionally omits unbound physical items and crops from the genetic inventory snapshot. Merely checking that the player slot or HoeDirt tile exists could therefore mistake an occupied-but-unbound entity for an empty slot. That could falsely confirm a rollback after Crop creation but failed binding, or falsely confirm seed consumption when an unbound item occupied the player slot. Host now validates physical occupancy, binding presence and snapshot observation together for every affected address. Empty slots must be physically empty and absent from the snapshot; occupied slots must have a binding and appear in the snapshot. Any mismatch is invalid evidence and remains quarantined.
+
+Production tests cover the occupancy policy's valid empty/bound states and reject unbound, missing-observation and contradictory states. Existing planting adapter tests still prove that physical mutation exceptions and journal Applied-transition failures cannot replay planting after adapter recreation.
 
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Current branch HEAD `79a0885415dd465dca9b6ff24e29cfc2f8bd4543` passed Core Tests #918 with 268/268 production tests. Full Game Build #386 for this exact HEAD is queued; the Host build is not yet verified for the recovery fix.
+- Core Tests #935 passed 278/278 production tests on code HEAD `44b47cd4c6480a5f490a034b8b58834725855d66`. The later Host recovery code commit is `339ec618a8babcee35e3c6061128b69316fdc421`; Core Tests #936 completed its test step successfully with 278/278 and #937 is running. Full Game Build #395 for this Host code commit is queued; do not claim the new Host changes compile until it completes.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
@@ -98,14 +100,16 @@ Founder bootstrap and planting are code-wired but remain unaccepted in a real ga
 
 Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收。当前重点转向保存/重新加载恢复证据的一致性：种植事务同时修改玩家种子槽和田间作物槽，因此恢复时必须检查与事务执行阶段相同范围的联合库存投影。
 
-本轮发现并修复一项恢复缺陷：此前 `SaveLoaded` 只扫描主玩家背包。即使成功种下的 Crop 仍存在于已加载的 HoeDirt 瓦片，恢复证据也看不到作物槽，可能把有效的已提交事务错误隔离。现在 Host 改为扫描主玩家背包及已加载地图中已绑定的普通 HoeDirt 作物。只有引用地图已加载且目标瓦片仍为 HoeDirt 时，规范作物地址才有效；缺失或未加载的证据继续 fail-closed。提交确认和未持久化日志尾项回滚确认统一使用该地址验证器。
+恢复流程首先需要统一种植事务与 SaveLoaded 的联合库存范围。Host 现扫描主玩家背包及已加载地图中的已绑定普通 HoeDirt 作物。规范作物地址只有在地图已加载且目标瓦片仍为 HoeDirt 时才有效。
 
-新增生产回归测试，覆盖作物槽日志投影的前置/后置证据，以及无效或未识别作物地址的拒绝。种植适配器故障测试也覆盖实体变更异常，以及实体修改成功但恢复日志 Applied 标记持久化失败；适配器重建后均不得再次执行种植。
+随后又发现一种“假空槽”风险：遗传库存扫描器有意忽略未绑定的实体物品和作物。因此，仅检查玩家槽位或 HoeDirt 瓦片是否存在，可能把物理上非空但未绑定的实体误判为空槽。这可能在 Crop 已创建但绑定失败后错误确认回滚，也可能在玩家槽位仍有未绑定物品时错误确认种子已消耗。Host 现对每个受影响地址同时核验物理占用、绑定是否存在及联合快照是否观察到该实体。空槽必须物理为空且不出现在快照中；非空槽必须具有绑定并出现在快照中。任何不一致均属于无效证据，继续隔离。
+
+新增生产测试覆盖有效空槽/已绑定实体状态，并拒绝未绑定、缺失观察及相互矛盾的证据。既有种植适配器测试仍验证实体修改异常和恢复日志 Applied 转换失败后，适配器重建不得重复种植。
 
 验证状态：
 - Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
 - Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
-- 当前分支 HEAD `79a0885415dd465dca9b6ff24e29cfc2f8bd4543` 的 Core Tests #918 已通过全部 268/268 项生产测试。该 HEAD 对应的 Full Game Build #386 仍在排队；恢复修复的 Host 构建尚未验证。
+- Core Tests #935 在代码 HEAD `44b47cd4c6480a5f490a034b8b58834725855d66` 通过全部 278/278 项生产测试。后续 Host 恢复代码提交为 `339ec618a8babcee35e3c6061128b69316fdc421`；Core Tests #936 的测试步骤已通过 278/278，#937 仍在运行。该 Host 代码提交对应的 Full Game Build #395 仍在排队；完成前不得宣称新增 Host 代码已编译通过。
 - 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
 下一步：
