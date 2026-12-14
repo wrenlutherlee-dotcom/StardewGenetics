@@ -40,8 +40,6 @@ internal static class SmapiPlantRemovalHook
         if(!destructiveTool&&!destructiveDamage&&!deadCropScythe)
             return true;
 
-        var reason=dead?StardewGenetics.Core.Integration.PlantRemovalReason.Death:
-            StardewGenetics.Core.Integration.PlantRemovalReason.Destruction;
         var decision=callback(__instance,t,damage,tileLocation);
         if(decision==SmapiPlantRemovalDecision.NotManaged)
             return true;
