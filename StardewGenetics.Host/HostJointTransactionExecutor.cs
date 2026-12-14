@@ -7,6 +7,13 @@ using StardewGenetics.Core.Transactions;
 
 namespace StardewGenetics.Host;
 
+/// <summary>创建特定实体容器联合库存适配器所需的可信会话上下文。</summary>
+internal sealed record HostJointInventoryContext(
+    Farmer Player,string SaveId,SpeciesBindings Bindings,HostJointRecoveryJournal Journal,
+    GeneticInventorySnapshot Baseline,GeneticInventoryPlan Plan,PhysicalInventoryGuard Guard,
+    Func<string,TrackedMaterial?> Current,Func<string,TrackedMaterial?> Candidate,
+    Func<InventorySlotChange,string?> OutputItemId,string Checkpoint);
+
 /// <summary>宿主内部联合事务入口；须在游戏主线程串行调用，尚未开放玩法事件。</summary>
 internal sealed class HostJointTransactionExecutor
 {
@@ -19,7 +26,8 @@ internal sealed class HostJointTransactionExecutor
 
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
-        Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects)
+        Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,
+        Func<HostJointInventoryContext,IRecoverableGeneticInventoryAdapter>? inventoryAdapterFactory=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
@@ -38,8 +46,13 @@ internal sealed class HostJointTransactionExecutor
                 var current=Restore(snapshot);
                 var candidate=Restore(next);
                 if(current==null||candidate==null)return JointCommitStatus.Rejected;
-                var adapter=new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
+                var context=new HostJointInventoryContext(player,snapshot.SaveId,core.Bindings,journal,
                     baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
+                var adapter=inventoryAdapterFactory==null
+                    ?new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
+                        baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint)
+                    :inventoryAdapterFactory(context);
+                if(adapter==null||adapter.Id!=plan.AdapterId)return JointCommitStatus.Rejected;
                 var coordinator=new JointInventoryTransaction(session.Store,adapter,
                     journal.ForNext(checkpoint),Restore,validateEffects);
                 return coordinator.Begin(prepared,plan);
