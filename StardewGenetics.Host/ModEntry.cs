@@ -19,6 +19,7 @@ public sealed class ModEntry : Mod
     private GeneticsCore? core;
     private StartupApi? startup;
     private HostSaveSession? save;
+    private HostSaveLifecycle? saveLifecycle;
     private bool blocked;
     private bool growthBlocked;
     private bool colorBlocked;
@@ -137,6 +138,7 @@ public sealed class ModEntry : Mod
                 Monitor.Log($"Genetics recovery reconciled from the loaded save: {saveId} / {recovery}.",LogLevel.Info);
             }
             save=HostSaveSession.Open(core,saveId,saved);
+            saveLifecycle=new HostSaveLifecycle(save);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -173,18 +175,16 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
-        if(!Context.IsMainPlayer||save==null)return;
-        // 核心检查点随游戏保存。
+        if(!Context.IsMainPlayer||saveLifecycle==null)return;
         try
         {
-            var checkpoint=save.CaptureForSaving();
-            HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
-                value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
-                ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
+            saveLifecycle.StageCheckpoint(checkpoint=>
+                HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
+                    value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
+                    ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null));
         }
         catch(Exception ex)
         {
-            save.OnSaveFailed();
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
             throw;
         }
@@ -193,7 +193,7 @@ public sealed class ModEntry : Mod
     /// <summary>游戏保存结束只退出内存保存阶段，不确认磁盘事务原子性。</summary>
     private void OnSaved(object? sender,SavedEventArgs e)
     {
-        if(Context.IsMainPlayer)save?.OnSaved();
+        if(Context.IsMainPlayer)saveLifecycle?.OnSaved();
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
@@ -202,5 +202,5 @@ public sealed class ModEntry : Mod
         CloseSave();
     }
 
-    private void CloseSave(){save?.Dispose();save=null;}
+    private void CloseSave(){save?.Dispose();save=null;saveLifecycle=null;}
 }
