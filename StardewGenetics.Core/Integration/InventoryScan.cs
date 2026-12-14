@@ -40,6 +40,11 @@ public static class InventoryScan
         var addresses=new HashSet<InventoryAddress>();
         foreach(var item in observed)
         {
+            if(item==null)
+            {
+                issues.Add(new(new(adapterId,"unknown","unknown"),"null-observation"));
+                continue;
+            }
             var address=item.Address;
             if(address==null||address.AdapterId!=adapterId||
                 string.IsNullOrWhiteSpace(address.ContainerId)||
