@@ -26,6 +26,21 @@ public sealed class PhenotypeEffectPlanning
         var material=find(materialId);
         if(material==null||material.Record.MaterialId!=materialId||material.State!="core.active"||
             material.Quantity!=1||material.Record.Material.Kind!=GeneticMaterialKind.Individual)return null;
+        return Build(materialId,triggerId,material);
+    }
+
+    /// <summary>Plan effects for a homogeneous tracked harvest batch from authoritative candidate state.</summary>
+    public PhenotypeEffectPlan? PlanHarvest(string materialId,string triggerId,Func<string,TrackedMaterial?> find)
+    {
+        if(string.IsNullOrWhiteSpace(materialId)||string.IsNullOrWhiteSpace(triggerId)||find==null)return null;
+        var material=find(materialId);
+        if(material==null||material.Record.MaterialId!=materialId||material.State!="core.active"||
+            material.Quantity<=0||material.Record.Material.Kind!=GeneticMaterialKind.Individual)return null;
+        return Build(materialId,triggerId,material);
+    }
+
+    private PhenotypeEffectPlan Build(string materialId,string triggerId,TrackedMaterial material)
+    {
         var effects=phenotypes.Evaluate(material.Record);
         return new(materialId,triggerId,Array.AsReadOnly(effects.Select(effect=>
             new PlannedPhenotypeEffect(effect,execution.Plan(new(materialId,triggerId,effect)))).ToArray()));
