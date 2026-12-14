@@ -17,6 +17,7 @@ public sealed class DefinitionRegistry
     private readonly Dictionary<SchemaReference,GenomeSchema> schemas = new();
     private readonly Dictionary<string,SpeciesDefinition> species = new(StringComparer.Ordinal);
 
+    public IReadOnlyList<SpeciesDefinition> ExportSpecies()=>Array.AsReadOnly(species.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     public bool TryGetSchema(SchemaReference id, out GenomeSchema? schema) => schemas.TryGetValue(id, out schema);
     public bool TryGetSpecies(string id, out SpeciesDefinition? definition) => species.TryGetValue(id, out definition);
 

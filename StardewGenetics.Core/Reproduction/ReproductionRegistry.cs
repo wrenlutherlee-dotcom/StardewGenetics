@@ -31,6 +31,7 @@ public sealed class ReproductionRegistry
         return Array.Empty<ReproductionError>();
     }
 
+    public IReadOnlyList<ReproductionDefinition> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     public bool TryGet(string id, out ReproductionDefinition? rule) => rules.TryGetValue(id, out rule);
     public IReadOnlyList<ReproductionDefinition> ForSpecies(string id) =>
         Array.AsReadOnly(rules.Values.Where(r => r.SpeciesId == id).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());

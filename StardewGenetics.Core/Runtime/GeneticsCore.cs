@@ -16,8 +16,11 @@ namespace StardewGenetics.Core.Runtime;
 public sealed class GeneticsCore
 {
     public bool RulesFrozen {get;private set;}
+    public EffectiveReproductionSettings? FrozenReproductionSettings {get;private set;}
     public void FreezeRules()
     {
+        if(RulesFrozen)return;
+        var settings=EffectiveReproductionSettings.Capture(Definitions.ExportSpecies(),ReproductionRules.Export(),segregationOptions,birthMutationTrigger);
         Definitions.Freeze();
         ReproductionRules.Freeze();
         Development.Freeze();
@@ -31,6 +34,7 @@ public sealed class GeneticsCore
         Dosage.Freeze();
         Phenotypes.Freeze();
         Bindings.Freeze();Effects.Freeze();
+        FrozenReproductionSettings=settings;
         RulesFrozen=true;
     }
     public IGeneticsQuery Query {get;}
@@ -90,9 +94,9 @@ public sealed class GeneticsCore
 
     private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>
         Definitions.TryGetSpecies(species,out _)
-            ?new ContractGeneticKernel(Definitions,Segregation,segregationOptions(species),random):null;
+            ?new ContractGeneticKernel(Definitions,Segregation,(FrozenReproductionSettings?.GetSegregation(species)??segregationOptions(species)),random):null;
 
-    private OffspringDevelopment Birth()=>new(Development,Mutations,birthMutationTrigger);
+    private OffspringDevelopment Birth()=>new(Development,Mutations,rule=>RulesFrozen?FrozenReproductionSettings!.GetBirthTrigger(rule):birthMutationTrigger?.Invoke(rule));
     private PollinationService CreatePollination()
     {
         var random=randomFactory();
