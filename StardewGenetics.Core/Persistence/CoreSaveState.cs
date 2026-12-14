@@ -3,12 +3,14 @@ using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Lineage;
+using StardewGenetics.Core.Reproduction;
 
 namespace StardewGenetics.Core.Persistence;
 
 public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
     LineageSnapshot Lineage,LifecycleSnapshot Lifecycle)
 {
+    public PollinationSnapshot? Pollination {get;init;}
     public ExtensionDataSnapshot Extensions {get;init;}=new(1,Array.Empty<ExtensionData>());
 }
 
@@ -18,36 +20,39 @@ public sealed class CoreSaveState
     public string SaveId {get;}
     public LineageService Lineage {get;}
     public LifecycleService Lifecycle {get;}
+    public PollinationService? Pollination {get;}
     public ExtensionDataStore Extensions {get;}=new();
-    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle)
-    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;}
+    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination)
+    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;}
 
     public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
-        Action<LifecycleService>? configureLifecycle=null)
+        Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null)
     {
         if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
         var lifecycle=new LifecycleService(definitions);
         configureLifecycle?.Invoke(lifecycle);
-        return new(saveId,new LineageService(definitions),lifecycle);
+        return new(saveId,new LineageService(definitions),lifecycle,createPollination?.Invoke());
     }
 
     public CoreSaveSnapshot Export(long revision)
     {
         if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
-        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export()};
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export()};
         if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
         return snapshot;
     }
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
-        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null)
+        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null)
     {
         state=null;
         if(snapshot==null || snapshot.Version!=1 || snapshot.Revision<0 ||
             string.IsNullOrWhiteSpace(expectedSaveId) || snapshot.SaveId!=expectedSaveId) return false;
-        var candidate=Create(definitions,expectedSaveId,configureLifecycle);
+        var candidate=Create(definitions,expectedSaveId,configureLifecycle,createPollination);
         if(!candidate.Lineage.Restore(snapshot.Lineage) || !candidate.Lifecycle.Restore(snapshot.Lifecycle) ||
             !candidate.Extensions.Restore(snapshot.Extensions) || !ReferencesValid(snapshot,candidate.Lineage)) return false;
+        if(snapshot.Pollination!=null && (candidate.Pollination==null ||
+            !candidate.Pollination.Restore(snapshot.Pollination))) return false;
         state=candidate;
         return true;
     }
@@ -64,7 +69,9 @@ public sealed class CoreSaveState
                 node.Generation==reference.Generation && node.Status==reference.Status;
         }
         return snapshot.Lifecycle.Materials.All(m=>Valid(m.Record)) &&
-            snapshot.Lifecycle.GeneticChanges.All(e=>Valid(e.Before)&&Valid(e.After));
+            snapshot.Lifecycle.GeneticChanges.All(e=>Valid(e.Before)&&Valid(e.After)) &&
+            (snapshot.Pollination==null || snapshot.Pollination.Pending!=null &&
+                snapshot.Pollination.Pending.All(t=>t!=null && t.Pollen!=null && Valid(t.Pollen)));
     }
 }
 

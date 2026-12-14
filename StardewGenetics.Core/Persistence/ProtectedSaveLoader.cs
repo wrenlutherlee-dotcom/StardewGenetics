@@ -1,6 +1,7 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Reproduction;
 
 namespace StardewGenetics.Core.Persistence;
 
@@ -13,7 +14,7 @@ public sealed record ProtectedLoadResult(ProtectedLoadStatus Status,string Origi
 public static class ProtectedSaveLoader
 {
     public static ProtectedLoadResult Load(DefinitionRegistry definitions,string saveId,string raw,
-        Action<LifecycleService>? configureLifecycle=null)
+        Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null)
     {
         if(!CoreSaveCodec.TryDecode(raw,out var snapshot))
             return new(ProtectedLoadStatus.InvalidData,raw);
@@ -47,9 +48,19 @@ public static class ProtectedSaveLoader
             Check("before:"+e?.EventId,e?.Before);
             Check("after:"+e?.EventId,e?.After);
         }
+        if(snapshot.Pollination!=null)
+        {
+            if(snapshot.Pollination.Pending==null) invalid=true;
+            else foreach(var t in snapshot.Pollination.Pending)
+            {
+                Check("pollen:"+t?.Id,t?.Pollen);
+                if(t!=null && !string.IsNullOrWhiteSpace(t.RecipientSpecies) && !definitions.TryGetSpecies(t.RecipientSpecies,out _))
+                    problems.Add(new("recipient:"+t.Id,t.RecipientSpecies,new[]{MaterialError.UnknownSpecies}));
+            }
+        }
         if(invalid) return new(ProtectedLoadStatus.InvalidData,raw,Problems:problems.AsReadOnly());
         if(problems.Count!=0) return new(ProtectedLoadStatus.MissingDefinitions,raw,Problems:problems.AsReadOnly());
-        return CoreSaveState.TryRestore(definitions,saveId,snapshot,out var state,configureLifecycle)
+        return CoreSaveState.TryRestore(definitions,saveId,snapshot,out var state,configureLifecycle,createPollination)
             ?new(ProtectedLoadStatus.Ready,raw,state)
             :new(ProtectedLoadStatus.InvalidData,raw);
     }
