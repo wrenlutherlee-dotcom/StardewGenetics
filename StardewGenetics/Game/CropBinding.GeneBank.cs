@@ -14,7 +14,15 @@ internal static partial class CropBinding
     private static bool TryLoadBank(out GeneBank? bank)
     {
         bank = null;
-        if (bankTransactionFaulted || !Context.IsWorldReady || !Context.IsMainPlayer) return false;
+        if (!Context.IsMainPlayer) return false;
+        return TryReadBank(out bank);
+    }
+
+    // 客户端仅读取农场同步数据，不获得库存写入权限。
+    private static bool TryReadBank(out GeneBank? bank)
+    {
+        bank = null;
+        if (bankTransactionFaulted || !Context.IsWorldReady) return false;
         if (!Game1.getFarm().modData.TryGetValue(BankKey, out var raw))
         {
             bank = new GeneBank();
@@ -182,6 +190,7 @@ internal static partial class CropBinding
     private static bool CommitBankInventory(Farmer player, string encoded,
         IReadOnlyList<(int Slot, Item? Item, int Count)> changes)
     {
+        if (!Context.IsWorldReady || !Context.IsMainPlayer || bankTransactionFaulted) return false;
         var store = Game1.getFarm().modData;
         bool existed = store.TryGetValue(BankKey, out var previous);
         var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
