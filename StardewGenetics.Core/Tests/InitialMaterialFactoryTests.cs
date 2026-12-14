@@ -62,4 +62,38 @@ public sealed class InitialMaterialFactoryTests
             "Pack.Plant","material-1",4,new GeneticTime("game",11),"event-2",
             "node-1","family-1",new Random(1)));
     }
+    [Fact]
+    public void TrackedFounderHonorsObservedPhenotypeCandidateFilter()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("Pack.FilteredFounder",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,
+            new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("L",1,10,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("Pack.FilteredPlant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["L"]=new[]{"a","a"}})
+        {
+            InitialPopulation=new[]
+            {
+                new InitialPopulationEntry(7,new Dictionary<string,IReadOnlyList<string>>{["L"]=new[]{"A","A"}}),
+                new InitialPopulationEntry(3,new Dictionary<string,IReadOnlyList<string>>{["L"]=new[]{"a","a"}})
+            }
+        }));
+
+        var save=core.CreateSave("save-filtered");
+        var factory=core.InitialMaterials;
+        var founder=factory.CreateTrackedFounder(save,"Pack.FilteredPlant","flower-red",1,
+            new GeneticTime("game",1),"event-red","node-red","family-red",new Random(7),
+            candidatePredicate:record=>record.Material.Genes["L"].SequenceEqual(new[]{"A","A"}));
+
+        Assert.Equal(new[]{"A","A"},founder.Material.Genes["L"].ToArray());
+        Assert.Equal("flower-red",save.Lifecycle.Find("flower-red")!.Record.MaterialId);
+        Assert.Throws<InvalidOperationException>(()=>factory.CreateTrackedFounder(save,
+            "Pack.FilteredPlant","flower-no-match",1,new GeneticTime("game",2),
+            "event-no-match","node-no-match","family-no-match",new Random(7),
+            candidatePredicate:_=>false));
+        Assert.Null(save.Lifecycle.Find("flower-no-match"));
+        Assert.False(save.Lineage.TryGet("node-no-match",out _));
+    }
+
 }
