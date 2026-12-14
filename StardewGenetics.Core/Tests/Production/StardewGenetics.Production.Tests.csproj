@@ -14,6 +14,7 @@
     <Compile Include="../Usings.cs;../RuntimeBoundaryTests.cs;../CalculationFulfillmentTests.cs;../CommittedCalculationsTests.cs;../CommittedResourceReaderTests.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostJointRecoveryJournal.cs" Link="Host/HostJointRecoveryJournal.cs" />
     <Compile Include="../../../StardewGenetics.Host/PhysicalHostRecoveryFileSystem.cs" Link="Host/PhysicalHostRecoveryFileSystem.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostSlotMutationBatch.cs" Link="Host/HostSlotMutationBatch.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveSession.cs" Link="Host/HostSaveSession.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />
     <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
