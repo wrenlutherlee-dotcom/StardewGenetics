@@ -94,5 +94,27 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.NotNull(journal.Read());
     }
 
+    [Fact]
+    public void InventoryEvidenceDistinguishesBeforeAfterAndPartialChanges()
+    {
+        var a=new InventoryAddress("adapter","bag","0");
+        var b=new InventoryAddress("adapter","bag","1");
+        var input=new GeneticInventorySlot(a,"input",10);
+        var remaining=input with {Quantity=6};
+        var output=new GeneticInventorySlot(b,"output",1);
+        var plan=new GeneticInventoryPlan("tx","adapter",0,new[]{
+            new InventorySlotChange(a,input,remaining),new InventorySlotChange(b,null,output)});
+        var journal=Open();
+        Assert.True(journal.TryBegin(new(Intent().Core,plan)));
+        GeneticInventorySnapshot View(params GeneticInventorySlot[] slots)=>new("adapter",0,slots);
+        Assert.Equal(HostInventoryEvidence.Before,Open().InspectInventory(View(input)));
+        Assert.Equal(HostInventoryEvidence.After,Open().InspectInventory(View(remaining,output)));
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,Open().InspectInventory(View(remaining)));
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,Open().InspectInventory(View(input,output)));
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,Open().InspectInventory(View()));
+        Assert.Equal(HostInventoryEvidence.Invalid,Open().InspectInventory(View(input,input)));
+        Assert.NotNull(Open().Read());
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
