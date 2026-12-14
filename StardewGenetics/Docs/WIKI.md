@@ -1,6 +1,6 @@
 # Stardew Genetics 玩家手册 / Player Guide
 
-**0.8.1+hotfix.1** · Stardew Valley 1.6 · SMAPI 4.0+ · [English guide](#english-guide)
+**0.8.2（开发版 / development build）** · Stardew Valley 1.6 · SMAPI 4.0+ · [English guide](#english-guide)
 
 想培育新品种，用 **育种工作台**。想完整复制收获物的基因留种，用 **种子制造机**。想知道基因有什么用，按 **F7** 打开科研中心。
 
