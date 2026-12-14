@@ -46,6 +46,15 @@ public sealed class MaterialValidation
             if (material.Kind == GeneticMaterialKind.Individual && copies.Count != expected)
                 errors.Add(MaterialError.CopyCountMismatch);
         }
+        if(material.CopyIndices==null) errors.Add(MaterialError.CopyCountMismatch);
+        else foreach(var (id,indices) in material.CopyIndices)
+        {
+            if(!loci.TryGetValue(id,out var locus) || !material.Genes.TryGetValue(id,out var copies) ||
+                indices==null || indices.Count!=copies.Count ||
+                indices.Any(i=>i<0 || i>=material.Chromosomes.GetValueOrDefault(locus.Chromosome,material.Ploidy)) ||
+                !indices.SequenceEqual(indices.Distinct().OrderBy(i=>i)))
+                errors.Add(MaterialError.CopyCountMismatch);
+        }
         if (policy == RuleCompatibility.Strict &&
             !string.Equals(material.Identity.RuleFingerprint, DefinitionFingerprint.Compute(schema, species), StringComparison.Ordinal)
             || !Enum.IsDefined(typeof(RuleCompatibility), policy))

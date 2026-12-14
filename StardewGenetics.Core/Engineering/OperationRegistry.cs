@@ -41,6 +41,8 @@ public sealed class OperationRegistry
 
     internal static GeneticRecord Snapshot(GeneticRecord r)=>r with {
         Material=r.Material with {
+            CopyIndices=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<int>>(
+                r.Material.CopyIndices.ToDictionary(p=>p.Key,p=>(IReadOnlyList<int>)Array.AsReadOnly(p.Value.ToArray()),StringComparer.Ordinal)),
             Chromosomes=new System.Collections.ObjectModel.ReadOnlyDictionary<int,int>(r.Material.Chromosomes.ToDictionary(p=>p.Key,p=>p.Value)),
             Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(
                 r.Material.Genes.ToDictionary(p=>p.Key,p=>(IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()),StringComparer.Ordinal))

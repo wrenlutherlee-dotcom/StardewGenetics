@@ -9,7 +9,13 @@ public sealed record GeneticMaterial(
     GeneticMaterialKind Kind,
     int Ploidy,
     IReadOnlyDictionary<int, int> Chromosomes,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> Genes);
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Genes)
+{
+    /// <summary>稀疏位点的副本索引，与等位基因列表逐项对应。</summary>
+    public IReadOnlyDictionary<string,IReadOnlyList<int>> CopyIndices { get; init; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<int>>(
+            new Dictionary<string,IReadOnlyList<int>>());
+}
 
 /// <summary>持久化格式版本与遗传结构版本分别管理。</summary>
 public sealed record GeneticRecord(int DataVersion, GeneticMaterial Material, LineageReference? Lineage = null)
