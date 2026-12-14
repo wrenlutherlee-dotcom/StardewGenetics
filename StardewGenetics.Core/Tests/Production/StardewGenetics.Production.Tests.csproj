@@ -18,5 +18,6 @@
     <Compile Include="../ApiSnapshotIsolationTests.cs;../MaterialAuthorizationTests.cs;../AuthoritativeMaterialAuthorizationTests.cs;../ScopedFulfillmentTests.cs;../ResourceLineageAuthorizationTests.cs" />
     <Compile Include="../CarrierBindingTests.cs;../CarrierInventoryScanTests.cs;../CarrierRecipeTests.cs;../CarrierTransferPlanTests.cs;../ChromosomeEditingTests.cs;../ChromosomeSegregationTests.cs;../ClientSynchronizationTests.cs" />
     <Compile Include="../ContentFingerprintTests.cs;../ContentPackLoaderTests.cs;../ContractGeneticKernelTests.cs;../ContractTests.cs;../CopyPositionsTests.cs;../CoreSaveJournalTests.cs" />
+    <Compile Include="../CoreSavePollinationTests.cs;../CoreSaveStateTests.cs;../DataRecoveryTests.cs;../DefinitionRegistryTests.cs;../DevelopmentRulesTests.cs;../DiscreteEffectProjectionTests.cs;../EffectActionRegistryTests.cs;../EffectExecutionTests.cs" />
   </ItemGroup>
 </Project>
