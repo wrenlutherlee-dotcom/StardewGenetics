@@ -358,6 +358,16 @@ internal static partial class CropBinding
     private static long WithdrawBankMixedCore(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
     {
         if (quantity <= 0 || !CanCommitBankPlayer(player) || !TryLoadBank(out var bank) || bank == null) return 0;
+        long total = PlanBankMixedWithdrawal(player, bank, scope, quantity, out var changes);
+        if (!confirmed || total == 0) return total;
+        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+    }
+
+    // 仅修改独立库存与模拟槽位，供主机及远程确认流程共用。
+    private static long PlanBankMixedWithdrawal(Farmer player, GeneBank bank, IEnumerable<Guid> scope,
+        long quantity, out (int Slot, Item? Item, int Count)[] changes)
+    {
+        changes = Array.Empty<(int Slot, Item? Item, int Count)>();
         var slots = player.Items.ToArray();
         var changed = new HashSet<int>();
         long total = 0;
@@ -383,10 +393,9 @@ internal static partial class CropBinding
             if (!bank.Debit(part.Id, delivered)) return 0;
             total += delivered;
         }
-        if (!confirmed || total == 0) return total;
-        var changes = changed.OrderBy(i => i).Select(i =>
+        changes = changed.OrderBy(i => i).Select(i =>
             (Slot: i, Item: slots[i], Count: slots[i]!.Stack)).ToArray();
-        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+        return total;
     }
 
     // 开发者入口用于集成验证，不绕过正式玩家访问模式。
