@@ -177,9 +177,9 @@ public class GeneBankTransferJournalTests
         static string Snapshot(string family, string genome = "AA", int quality = 0) =>
             new GeneBankSnapshot("(O)192", quality, new()
             {
-                [GeneBankSnapshot.FamilyKey] = family,
-                [GeneBankSnapshot.GenomeKey] = genome,
-                [GeneBankSnapshot.OriginKey] = "fixed"
+                ["StardewGenetics.Core/Family1"] = family,
+                ["StardewGenetics.Core/Genome"] = genome,
+                ["StardewGenetics.Core/Origin"] = "fixed"
             }).Encode();
 
         var bank = new GeneBank();
@@ -202,10 +202,13 @@ public class GeneBankTransferJournalTests
             slot with { After = Snapshot("existing") },
             slot with { AfterCount = 8 }
         })
-            Assert.False(GeneBankTransferJournal.ConservesQuantity(record with { Slots = new[] { invalid } }));
-        Assert.False(GeneBankTransferJournal.ConservesQuantity(record with
+            Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[]
+            {
+                record with { Slots = new[] { invalid } }
+            }));
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[]
         {
-            Direction = GeneBankTransferDirection.WithdrawExact
+            record with { Direction = GeneBankTransferDirection.WithdrawExact }
         }));
     }
 }
