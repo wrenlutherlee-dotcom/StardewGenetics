@@ -21,6 +21,42 @@ internal static partial class CropBinding
     private static BankDepositQuery? pendingDepositRequest;
     private static BankWithdrawQuery? pendingWithdrawRequest;
     private static DateTime bankTransferSent;
+    private static DateTime bankTransferStarted;
+    private static readonly Dictionary<Guid, DateTime> hostTransferStarted = new();
+    private static bool bankTransferTimedOut;
+
+    // 超时只停止重试，不释放客户端事务身份或允许再次存取。
+    private static void CheckBankTransferTimeouts()
+    {
+        if (!Context.IsWorldReady) return;
+        if (!Context.IsMainPlayer)
+        {
+            if (pendingBankTransfer != Guid.Empty &&
+                DateTime.UtcNow - bankTransferStarted >= TimeSpan.FromSeconds(60))
+                bankTransferTimedOut = true;
+            return;
+        }
+        if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw) ||
+            !GeneBankTransferJournal.TryDecode(raw, out var records)) return;
+        foreach (var record in records)
+        {
+            if (record.Phase == GeneBankTransferPhase.Prepared)
+                TryAdvanceBankTransfer(record.Id, record.PlayerId, record.Phase, GeneBankTransferPhase.Cancelled);
+            else if (record.Phase == GeneBankTransferPhase.HandoffStarted ||
+                record.Phase == GeneBankTransferPhase.HandoffConfirmed)
+            {
+                bool expired = !hostTransferStarted.TryGetValue(record.Id, out var started) ||
+                    DateTime.UtcNow - started >= TimeSpan.FromSeconds(60);
+                bool disconnected = !Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == record.PlayerId);
+                if (expired || disconnected)
+                {
+                    TryAdvanceBankTransfer(record.Id, record.PlayerId, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                    hostTransferStarted.Remove(record.Id);
+                }
+            }
+            else hostTransferStarted.Remove(record.Id);
+        }
+    }
 
     private static bool SendRemoteBankDeposit(IEnumerable<(int Slot, int Quantity)> requested)
     {
@@ -37,6 +73,8 @@ internal static partial class CropBinding
         }
         if (slots.Count == 0 || slots.Count > 36 || slots.Select(s => s.Slot).Distinct().Count() != slots.Count) return false;
         pendingBankTransfer = Guid.NewGuid();
+        bankTransferStarted = DateTime.UtcNow;
+        bankTransferTimedOut = false;
         pendingDepositRequest = new BankDepositQuery { RequestId = pendingBankTransfer, Slots = slots.ToArray() };
         pendingWithdrawRequest = null;
         pendingBankTransferApplied = null;
@@ -52,6 +90,8 @@ internal static partial class CropBinding
         var ids = scope.Distinct().ToArray();
         if (ids.Length == 0 || ids.Any(id => id == Guid.Empty)) return false;
         pendingBankTransfer = Guid.NewGuid();
+        bankTransferStarted = DateTime.UtcNow;
+        bankTransferTimedOut = false;
         pendingWithdrawRequest = new BankWithdrawQuery { RequestId = pendingBankTransfer, Scope = ids, Quantity = quantity };
         pendingDepositRequest = null;
         pendingBankTransferApplied = null;
@@ -91,6 +131,7 @@ internal static partial class CropBinding
                 BankTransferReply, record.PlayerId);
             return;
         }
+        hostTransferStarted[record.Id] = DateTime.UtcNow;
         SendTransferMessage(record with { Phase = GeneBankTransferPhase.HandoffStarted },
             BankHandoff, record.PlayerId);
     }
@@ -320,6 +361,8 @@ internal static partial class CropBinding
         bankNetworkMod = mod;
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
+            hostTransferStarted.Clear();
+            bankTransferTimedOut = false;
             pendingDepositRequest = null;
             pendingWithdrawRequest = null;
             pendingBankTransfer = Guid.Empty;
@@ -334,7 +377,9 @@ internal static partial class CropBinding
         };
         mod.Helper.Events.GameLoop.UpdateTicked += (_, e) =>
         {
-            if (e.IsMultipleOf(60) && Context.IsWorldReady && !Context.IsMainPlayer &&
+            if (!e.IsMultipleOf(60)) return;
+            CheckBankTransferTimeouts();
+            if (Context.IsWorldReady && !Context.IsMainPlayer && !bankTransferTimedOut &&
                 pendingBankTransfer != Guid.Empty && DateTime.UtcNow - bankTransferSent >= TimeSpan.FromSeconds(5))
                 RetryRemoteBankTransfer();
         };
@@ -412,6 +457,7 @@ internal static partial class CropBinding
                     var reply = e.ReadAs<BankStatusReply>();
                     if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
                     bankTransferResult = reply.Available;
+                    bankTransferTimedOut = false;
                     pendingDepositRequest = null;
                     pendingWithdrawRequest = null;
                     pendingBankTransfer = Guid.Empty;
