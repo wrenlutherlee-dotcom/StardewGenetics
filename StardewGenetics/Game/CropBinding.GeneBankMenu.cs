@@ -113,30 +113,7 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
-            if (ReadOnly)
-            {
-                search.Update();
-                if (search.Selected) return;
-                if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
-                if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
-                if (DepositAll.Contains(x, y))
-                {
-                    if (pendingBankTransfer == Guid.Empty)
-                        SendRemoteBankDeposit(DepositSlots.Select(slot => (slot, Game1.player.Items[slot].Stack)));
-                    return;
-                }
-                if (selected is Guid remoteId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
-                {
-                    var entry = rows.FirstOrDefault(e => e.Id == remoteId);
-                    if (entry != null) SendBankFlags(entry,
-                        Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
-                        Lock.Contains(x, y) ? !entry.Locked : entry.Locked);
-                    return;
-                }
-                for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
-                    if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; return; }
-                return;
-            }
+            if (ReadOnly && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null)) return;
             if (pendingMix is Guid pending)
             {
                 if (ConfirmMix.Contains(x, y))
@@ -180,9 +157,15 @@ internal static partial class CropBinding
                 }
                 if (DepositAll.Contains(x, y))
                 {
-                    message = DepositBankSlots(Game1.player, depositSelection
+                    var requested = depositSelection
                         .Where(p => p.Key < Game1.player.Items.Count && ReferenceEquals(Game1.player.Items[p.Key], p.Value.Item))
-                        .Select(p => (p.Key, p.Value.Count))).ToString();
+                        .Select(p => (p.Key, p.Value.Count)).ToArray();
+                    if (ReadOnly)
+                    {
+                        if (!SendRemoteBankDeposit(requested)) return;
+                        depositMode = false;
+                    }
+                    else message = DepositBankSlots(Game1.player, requested).ToString();
                     depositSelection.Clear();
                     activeDepositSlot = null;
                     offset = 0;
@@ -215,6 +198,14 @@ internal static partial class CropBinding
             if (More.Contains(x, y)) { long limit = rows.FirstOrDefault(e => e.Id == selected)?.Quantity ?? 1; if (quantity < limit) quantity++; return; }
             if (selected is Guid flagId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
             {
+                if (ReadOnly)
+                {
+                    var remote = rows.FirstOrDefault(e => e.Id == flagId);
+                    if (remote != null) SendBankFlags(remote,
+                        Favorite.Contains(x, y) ? !remote.Favorite : remote.Favorite,
+                        Lock.Contains(x, y) ? !remote.Locked : remote.Locked);
+                    return;
+                }
                 if (TryLoadBank(out var bank) && bank != null && bank.Entries.FirstOrDefault(e => e.Id == flagId) is { } entry)
                 {
                     bank.SetFlags(flagId, Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
@@ -226,7 +217,8 @@ internal static partial class CropBinding
             }
             if (DepositAll.Contains(x, y))
             {
-                message = DepositAllBankMaterials(Game1.player).ToString();
+                if (ReadOnly) SendRemoteBankDeposit(DepositSlots.Select(slot => (slot, Game1.player.Items[slot].Stack)));
+                else message = DepositAllBankMaterials(Game1.player).ToString();
                 Refresh();
                 return;
             }
@@ -235,6 +227,7 @@ internal static partial class CropBinding
                 var scope = rows.Where(e => batchSelection.Contains(e.Id) && !e.Locked).Select(e => e.Id).ToArray();
                 long requested = (long)Math.Min(long.MaxValue, rows.Where(e => scope.Contains(e.Id)).Sum(e => (decimal)e.Quantity));
                 if (requested <= 0) return;
+                if (ReadOnly) { SendRemoteBankWithdrawal(scope, requested); return; }
                 long safe = WithdrawBankSafe(Game1.player, scope, requested);
                 message = safe.ToString();
                 long remainder = requested - safe;
@@ -253,6 +246,7 @@ internal static partial class CropBinding
             }
             if (Withdraw.Contains(x, y) && selected is Guid id)
             {
+                if (ReadOnly) { SendRemoteBankWithdrawal(new[] { id }, quantity); return; }
                 long safe = WithdrawBankSafe(Game1.player, new[] { id }, quantity);
                 message = safe.ToString();
                 long remainder = quantity - safe;
@@ -275,7 +269,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (ReadOnly || pendingMix != null || depositMode) return;
+            if (pendingMix != null || depositMode || (ReadOnly && pendingBankTransfer != Guid.Empty)) return;
             for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
                 if (Row(i).Contains(x, y))
                 {
@@ -333,20 +327,11 @@ internal static partial class CropBinding
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             if (ReadOnly)
             {
-                DrawButton(b, Favorite, L.T("bank.favorite"));
-                DrawButton(b, Lock, L.T("bank.lock"));
-                DrawButton(b, DepositAll, L.T("bank.deposit-all"));
-                string status = pendingBankTransfer != Guid.Empty
-                    ? (bankTransferTimedOut ? L.T("bank.remote-rejected") : L.T("bank.remote-wait"))
+                message = pendingBankTransfer != Guid.Empty
+                    ? L.T(bankTransferTimedOut ? "bank.remote-rejected" : "bank.remote-wait")
                     : bankTransferResult is bool transferred ? L.T(transferred ? "bank.remote-ok" : "bank.remote-rejected")
-                    : pendingBankFlags != null
-                    ? L.T(DateTime.UtcNow - bankFlagsSent >= TimeSpan.FromSeconds(5) ? "bank.remote-retry" : "bank.remote-wait")
-                    : bankFlagsResult is bool applied ? L.T(applied ? "bank.remote-ok" : "bank.remote-rejected") : L.T("bank.remote-flags");
-                b.DrawString(Game1.smallFont, status,
-                    new Vector2(xPositionOnScreen + 214, DepositAll.Y + 10), Game1.textColor);
-                base.draw(b);
-                drawMouse(b);
-                return;
+                    : pendingBankFlags != null ? L.T("bank.remote-wait")
+                    : bankFlagsResult is bool applied ? L.T(applied ? "bank.remote-ok" : "bank.remote-rejected") : "";
             }
             DrawButton(b, All, L.T("bank.all"));
             DrawButton(b, Less, "-");
