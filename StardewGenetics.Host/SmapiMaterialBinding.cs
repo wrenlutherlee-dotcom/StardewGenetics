@@ -33,4 +33,17 @@ internal static class SmapiMaterialBinding
         item.modData[Key]=encoded;
         return true;
     }
+
+    /// <summary>仅撤销本次写入的精确身份；若物品或绑定已变化则拒绝回滚。</summary>
+    internal static bool TryRollbackNewBinding(Item item,string saveId,string materialId,
+        string? expectedRaw,string expectedFingerprint)
+    {
+        var encoded=MaterialBindingCodec.Encode(new(1,saveId,materialId));
+        var raw=item.modData.TryGetValue(Key,out var value)?value:null;
+        if(raw==expectedRaw)
+            return SmapiItemFingerprint.Compute(item)==expectedFingerprint;
+        if(raw!=encoded)return false;
+        item.modData.Remove(Key);
+        return SmapiItemFingerprint.Compute(item)==expectedFingerprint;
+    }
 }
