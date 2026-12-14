@@ -6,7 +6,7 @@ public sealed record GeneBankDisplay(string Crop, string Resource, string Genoty
 
 /// <summary>展示分组键；关闭高级分组时忽略家系及品系。</summary>
 public sealed record GeneBankGroupKey(string Crop, string Resource, string Genotype, int Ploidy,
-    bool Abnormal, string Family, string Strain);
+    bool Abnormal, string Family, string Strain, int? Generation = null);
 
 /// <summary>只读分组结果，保留底层记录及其顺序。</summary>
 public sealed record GeneBankGroup(GeneBankGroupKey Key, IReadOnlyList<GeneBankEntry> Entries)
