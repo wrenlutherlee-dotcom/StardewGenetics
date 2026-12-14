@@ -6,8 +6,12 @@ namespace StardewGenetics.Core.Reproduction;
 public enum FusionStatus
 {
     Formed, InvalidGamete, IncompatibleSpecies, IncompatibleSchema,
-    UnresolvedOffspring, IncompatibleCopies, EmptyOffspring, CapacityExceeded
+    UnresolvedOffspring, IncompatibleCopies, EmptyOffspring, CapacityExceeded, PolicyRejected
 }
+
+/// <summary>融合限制独立于发育规则；默认保留不同倍性组合能力。</summary>
+public sealed record FusionPolicy(bool RequireEqualPloidy=false,bool RequireEqualChromosomeCopies=false,
+    int MaxOffspringPloidy=int.MaxValue);
 
 public sealed record FusionResult(FusionStatus Status, GeneticRecord? Offspring = null);
 
@@ -26,7 +30,7 @@ public sealed class GameteFusion
 
     public FusionResult Combine(GeneticRecord first, GeneticRecord second,
         Func<GeneticRecord, GeneticRecord, string?>? resolveOffspring = null,
-        Func<string,string,bool>? allowCrossSpecies = null)
+        Func<string,string,bool>? allowCrossSpecies = null, FusionPolicy? policy=null)
     {
         bool Valid(GeneticRecord r) => validation.Validate(r).Count == 0 &&
             r.Material.Kind == GeneticMaterialKind.Gamete;
@@ -49,9 +53,16 @@ public sealed class GameteFusion
             return new(FusionStatus.IncompatibleSchema);
         // 空载体的参与规则留给独立工程策略。
         if (a.Genes.Count == 0 || b.Genes.Count == 0) return new(FusionStatus.InvalidGamete);
+        policy??=new FusionPolicy();
+        if(policy.MaxOffspringPloidy<1 ||
+            policy.RequireEqualPloidy && a.Ploidy!=b.Ploidy ||
+            policy.RequireEqualChromosomeCopies && schema!.Chromosomes.Any(c=>
+                a.Chromosomes.GetValueOrDefault(c.Number,a.Ploidy)!=b.Chromosomes.GetValueOrDefault(c.Number,b.Ploidy)))
+            return new(FusionStatus.PolicyRejected);
         long ploidy = (long)a.Ploidy + b.Ploidy;
         if (ploidy <= 0) return new(FusionStatus.EmptyOffspring);
         if (ploidy > int.MaxValue) return new(FusionStatus.CapacityExceeded);
+        if(ploidy>policy.MaxOffspringPloidy) return new(FusionStatus.PolicyRejected);
         var counts = new Dictionary<int,int>();
         foreach (var c in schema!.Chromosomes)
         {
@@ -77,7 +88,7 @@ public sealed class GameteFusion
             genes.Add(locus.Id,Array.AsReadOnly(x.Concat(y).ToArray()));
         }
         if (genes.Count == 0) return new(FusionStatus.EmptyOffspring);
-        var child = new GeneticRecord(1,new GeneticMaterial(new GeneticIdentity(target,a.Identity.Schema),
+        var child = new GeneticRecord(1,new GeneticMaterial(new GeneticIdentity(target,a.Identity.Schema,DefinitionFingerprint.Compute(schema,species)),
             GeneticMaterialKind.Individual,(int)ploidy,
             new System.Collections.ObjectModel.ReadOnlyDictionary<int,int>(counts),
             new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes)));
