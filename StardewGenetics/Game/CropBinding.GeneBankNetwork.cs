@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Persistence;
@@ -10,8 +11,9 @@ internal static partial class CropBinding
     private const string BankStatusResponse = "GeneBank/1/StatusResponse";
     private const string BankFlagsRequest = "GeneBank/2/FlagsRequest";
     private const string BankFlagsResponse = "GeneBank/2/FlagsResponse";
-    private const string BankDepositRequest = "GeneBank/2/DepositRequest";
-    private const string BankWithdrawRequest = "GeneBank/3/WithdrawRequest";
+    private const string BankDepositRequest = "GeneBank/3/DepositRequest";
+    private const string BankWithdrawRequest = "GeneBank/4/WithdrawRequest";
+    private const string BankUprootRequest = "GeneBank/1/UprootRequest";
     private const string BankHandoff = "GeneBank/1/Handoff";
     private const string BankHandoffAck = "GeneBank/1/HandoffAck";
     private const string BankRecoveryProbe = "GeneBank/1/RecoveryProbe";
@@ -22,6 +24,7 @@ internal static partial class CropBinding
     private static bool? bankTransferResult;
     private static BankDepositQuery? pendingDepositRequest;
     private static BankWithdrawQuery? pendingWithdrawRequest;
+    private static BankUprootQuery? pendingUprootRequest;
     private static GeneBankTransferRecord? appliedBankWithdrawal;
     private static DateTime bankTransferSent;
     private static DateTime bankTransferStarted;
@@ -44,9 +47,12 @@ internal static partial class CropBinding
         if (!Context.IsWorldReady) return;
         if (!Context.IsMainPlayer)
         {
-            if (pendingBankTransfer != Guid.Empty &&
+            if (pendingBankTransfer != Guid.Empty && !bankTransferTimedOut &&
                 DateTime.UtcNow - bankTransferStarted >= TimeSpan.FromSeconds(60))
+            {
                 bankTransferTimedOut = true;
+                if (pendingUprootRequest != null) Game1.showRedMessage(L.T("ui.remote-uproot-timeout"));
+            }
             return;
         }
         if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw) ||
@@ -122,6 +128,77 @@ internal static partial class CropBinding
         return true;
     }
 
+    private sealed class BankUprootQuery
+    {
+        public Guid RequestId { get; set; }
+        public Guid Plant { get; set; }
+        public Guid Claim { get; set; }
+        public string Location { get; set; } = "";
+        public int X { get; set; }
+        public int Y { get; set; }
+    }
+
+    private static bool SendRemoteUproot(GameLocation map, Vector2 tile, Guid plant) =>
+        StartRemoteUproot(new BankUprootQuery
+        {
+            Plant = plant, Location = map.NameOrUniqueName, X = (int)tile.X, Y = (int)tile.Y
+        });
+
+    private static bool StartRemoteUproot(BankUprootQuery request)
+    {
+        if (Context.IsMainPlayer || !Context.IsPlayerFree || pendingBankTransfer != Guid.Empty ||
+            pendingBankFlags != null) return false;
+        pendingBankTransfer = request.RequestId = Guid.NewGuid();
+        pendingUprootRequest = request;
+        pendingBankTransferApplied = null;
+        bankTransferStarted = DateTime.UtcNow;
+        bankTransferTimedOut = false;
+        RetryRemoteBankTransfer();
+        return true;
+    }
+
+    private static void ClaimHeldSeedling()
+    {
+        if (Context.IsMainPlayer || !Context.IsPlayerFree || pendingBankTransfer != Guid.Empty ||
+            pendingBankFlags != null || EmptySeedlingSlot(Game1.player) < 0 ||
+            !TryReadBank(out var bank) || bank == null ||
+            bank.Entries.FirstOrDefault(e => e.Recipient == Game1.player.UniqueMultiplayerID) is not { } held)
+            return;
+        if (Game1.getFarm().modData.TryGetValue(BankJournalKey, out var journal) &&
+            (!GeneBankTransferJournal.TryDecode(journal, out var records) ||
+                records.Any(r => r.Phase is not (GeneBankTransferPhase.Committed or GeneBankTransferPhase.Cancelled))))
+            return;
+        StartRemoteUproot(new BankUprootQuery { Claim = held.Id });
+    }
+
+    private static bool TryPlanRemoteUproot(long sender, BankUprootQuery request, out GeneBankTransferRecord? record)
+    {
+        record = null;
+        if (Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender) is not { } player)
+            return false;
+        int slot = EmptySeedlingSlot(player);
+        if (slot < 0 || !TryLoadBank(out var bank) || bank == null) return false;
+
+        Guid entryId = request.Claim == Guid.Empty ? request.RequestId : request.Claim;
+        var held = bank.Entries.SingleOrDefault(e => e.Recipient == sender);
+        if (request.Claim != Guid.Empty || held != null)
+        {
+            if (held == null || held.Id != entryId) return false;
+        }
+        else
+        {
+            if (request.Plant == Guid.Empty || !HoldUprootedSeedling(player, request, bank)) return false;
+            held = bank.Entries.Single(e => e.Id == entryId);
+        }
+
+        string before = bank.Encode();
+        if (!bank.Debit(held.Id, 1)) return false;
+        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.WithdrawSeedling,
+            GeneBankTransferPhase.Prepared, before, bank.Encode(),
+            new[] { new GeneBankSlotEvidence(slot, null, 0, held.Snapshot, 1) }) { ReceiptRequired = true };
+        return true;
+    }
+
     // 重试始终使用原事务身份；交接执行后仅重发回执。
     private static void RetryRemoteBankTransfer()
     {
@@ -135,6 +212,8 @@ internal static partial class CropBinding
             SendTransferMessage(pendingDepositRequest, BankDepositRequest, host);
         else if (pendingWithdrawRequest != null)
             SendTransferMessage(pendingWithdrawRequest, BankWithdrawRequest, host);
+        else if (pendingUprootRequest != null)
+            SendTransferMessage(pendingUprootRequest, BankUprootRequest, host);
     }
 
     private static void SendTransferMessage<T>(T message, string type, long player)
@@ -408,6 +487,7 @@ internal static partial class CropBinding
             bankTransferTimedOut = false;
             pendingDepositRequest = null;
             pendingWithdrawRequest = null;
+            pendingUprootRequest = null;
             pendingBankTransfer = Guid.Empty;
             pendingBankTransferApplied = null;
             bankTransferResult = null;
@@ -422,6 +502,7 @@ internal static partial class CropBinding
         {
             if (!e.IsMultipleOf(60)) return;
             CheckBankTransferTimeouts(e.IsMultipleOf(300));
+            if (e.IsMultipleOf(300) && Context.IsWorldReady) ClaimHeldSeedling();
             if (Context.IsWorldReady && !Context.IsMainPlayer && pendingBankFlags != null &&
                 DateTime.UtcNow - bankFlagsStarted >= TimeSpan.FromSeconds(60))
             {
@@ -444,13 +525,15 @@ internal static partial class CropBinding
             if (!Context.IsWorldReady || e.FromModID != mod.ModManifest.UniqueID) return;
             try
             {
-                if (Context.IsMainPlayer && (e.Type == BankDepositRequest || e.Type == BankWithdrawRequest))
+                if (Context.IsMainPlayer && (e.Type == BankDepositRequest || e.Type == BankWithdrawRequest ||
+                    e.Type == BankUprootRequest))
                 {
                     if (e.FromPlayerID == Game1.player.UniqueMultiplayerID ||
                         !Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID)) return;
                     var deposit = e.Type == BankDepositRequest ? e.ReadAs<BankDepositQuery>() : null;
                     var withdraw = e.Type == BankWithdrawRequest ? e.ReadAs<BankWithdrawQuery>() : null;
-                    Guid id = deposit?.RequestId ?? withdraw?.RequestId ?? Guid.Empty;
+                    var uproot = e.Type == BankUprootRequest ? e.ReadAs<BankUprootQuery>() : null;
+                    Guid id = deposit?.RequestId ?? withdraw?.RequestId ?? uproot?.RequestId ?? Guid.Empty;
                     if (id == Guid.Empty) return;
                     var previous = FindHostBankTransfer(id, e.FromPlayerID);
                     if (previous != null)
@@ -470,9 +553,9 @@ internal static partial class CropBinding
                         return;
                     }
                     GeneBankTransferRecord? record = null;
-                    bool planned = deposit != null
-                        ? TryPlanRemoteDeposit(e.FromPlayerID, deposit, out record)
-                        : withdraw != null && TryPlanRemoteWithdrawal(e.FromPlayerID, withdraw, out record, out offerMix);
+                    bool planned = deposit != null ? TryPlanRemoteDeposit(e.FromPlayerID, deposit, out record)
+                        : withdraw != null ? TryPlanRemoteWithdrawal(e.FromPlayerID, withdraw, out record, out offerMix)
+                        : uproot != null && TryPlanRemoteUproot(e.FromPlayerID, uproot, out record);
                     if (planned && record != null) BeginHostBankHandoff(record);
                     else RejectHostBankTransfer(e.FromPlayerID, id, offerMix);
                 }
@@ -488,8 +571,11 @@ internal static partial class CropBinding
                         pendingBankTransferApplied = false;
                         var expected = pendingDepositRequest is { } deposit
                             ? deposit.Favorite ? GeneBankTransferDirection.DepositFavorite : GeneBankTransferDirection.Deposit
+                            : pendingUprootRequest != null ? GeneBankTransferDirection.WithdrawSeedling
                             : BankWithdrawalDirection(pendingWithdrawRequest?.Mix == true);
-                        if (!bankTransferTimedOut && Game1.activeClickableMenu is GeneBankMenu && record.Direction == expected)
+                        bool canReceive = pendingUprootRequest != null ? Context.IsPlayerFree
+                            : Game1.activeClickableMenu is GeneBankMenu;
+                        if (!bankTransferTimedOut && canReceive && record.Direction == expected)
                         {
                             pendingBankTransferApplied = TryApplyOwnedBankHandoff(record);
                             if (pendingBankTransferApplied == true && pendingWithdrawRequest != null)
@@ -516,15 +602,16 @@ internal static partial class CropBinding
                 {
                     var probe = e.ReadAs<BankRecoveryQuery>();
                     if (probe == null || probe.Id == Guid.Empty || probe.Slots is not { Length: > 0 } ||
-                        HasBankAppliedReceipt(Game1.player, probe.Id)) return;
+                        HasBankAppliedReceipt(Game1.player, probe.Id) ||
+                        HasBankApplyingReceipt(Game1.player, probe.Id)) return;
                     if (!probe.ReceiptRequired && probe.Id != pendingBankTransfer) return;
                     if (probe.Id == pendingBankTransfer)
                     {
                         if (pendingBankTransferApplied == true) return;
-                        // 先停止本机交接，再证明背包前态。晚到的旧交接只能返回失败。
+                        // 先停止本机交接，晚到的旧交接只能返回失败。
                         pendingBankTransferApplied = false;
                     }
-                    if (BankSlotsMatch(Game1.player, probe.Slots, false))
+                    if (probe.ReceiptRequired || BankSlotsMatch(Game1.player, probe.Slots, false))
                         SendTransferMessage(new BankStatusQuery { RequestId = probe.Id },
                             BankRecoveryStopped, e.FromPlayerID);
                 }
@@ -542,14 +629,21 @@ internal static partial class CropBinding
                     var reply = e.ReadAs<BankStatusReply>();
                     if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
                     var request = pendingWithdrawRequest;
+                    var uproot = pendingUprootRequest;
                     var applied = appliedBankWithdrawal;
                     appliedBankWithdrawal = null;
                     bankTransferResult = reply.Available;
                     bankTransferTimedOut = false;
                     pendingDepositRequest = null;
                     pendingWithdrawRequest = null;
+                    pendingUprootRequest = null;
                     pendingBankTransfer = Guid.Empty;
                     pendingBankTransferApplied = null;
+                    if (uproot != null)
+                    {
+                        if (reply.Available) Game1.addHUDMessage(new HUDMessage(L.T("ui.remote-uproot-received")));
+                        else if (uproot.Claim == Guid.Empty) Game1.showRedMessage(L.T("ui.remote-uproot-rejected"));
+                    }
                     if (request is { Mix: false } && Game1.activeClickableMenu is GeneBankMenu menu)
                     {
                         if (reply.Available && applied != null && GeneBank.TryDecode(applied.BankAfter, out var bank) && bank != null)

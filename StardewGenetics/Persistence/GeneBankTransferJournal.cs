@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace StardewGenetics.Persistence;
 
 /// <summary>物品交接方向。</summary>
-public enum GeneBankTransferDirection { Deposit, Withdraw, DepositFavorite, WithdrawExact, WithdrawMixed }
+public enum GeneBankTransferDirection { Deposit, Withdraw, DepositFavorite, WithdrawExact, WithdrawMixed, WithdrawSeedling }
 
 /// <summary>交接前后的槽位证据；空槽以 null 快照和零数量表示。</summary>
 public sealed record GeneBankSlotEvidence(int Slot, string? Before, int BeforeCount, string? After, int AfterCount);
@@ -48,7 +48,7 @@ public static class GeneBankTransferJournal
                 g => g.Sum(s => (decimal)s.BeforeCount - s.AfterCount), StringComparer.Ordinal);
             var added = newEntries.Values.Where(e => !oldEntries.ContainsKey(e.Id)).ToArray();
             bool favorite = record.Direction == GeneBankTransferDirection.DepositFavorite;
-            if (added.Any(e => e.Favorite != favorite || e.Locked)) return false;
+            if (added.Any(e => e.Favorite != favorite || e.Locked || e.Recipient.HasValue)) return false;
             var deposited = added.GroupBy(e => e.Snapshot).ToDictionary(g => g.Key,
                 g => g.Sum(e => (decimal)e.Quantity), StringComparer.Ordinal);
             if (removed.Count != deposited.Count ||
@@ -58,11 +58,20 @@ public static class GeneBankTransferJournal
         {
             if (newEntries.Values.Any(e => !oldEntries.TryGetValue(e.Id, out var old) ||
                 e.Quantity > old.Quantity || e.Snapshot != old.Snapshot ||
-                e.Favorite != old.Favorite || e.Locked != old.Locked)) return false;
+                e.Favorite != old.Favorite || e.Locked != old.Locked || e.Recipient != old.Recipient)) return false;
             if (oldEntries.Values.Any(e => e.Locked &&
                 (!newEntries.TryGetValue(e.Id, out var next) || next != e))) return false;
+            var changedEntries = oldEntries.Values.Where(e => e.Quantity != (newEntries.GetValueOrDefault(e.Id)?.Quantity ?? 0)).ToArray();
+            if (record.Direction == GeneBankTransferDirection.WithdrawSeedling)
+            {
+                if (changedEntries.Length != 1 || changedEntries[0].Recipient != record.PlayerId ||
+                    record.Slots.Length != 1 || record.Slots[0].Before != null) return false;
+            }
+            else if (changedEntries.Any(e => e.Recipient.HasValue)) return false;
+
             // 历史 Withdraw 保留旧日志规则，新事务检查每类物品的交付证据。
-            if (record.Direction is GeneBankTransferDirection.WithdrawExact or GeneBankTransferDirection.WithdrawMixed)
+            if (record.Direction is GeneBankTransferDirection.WithdrawExact or GeneBankTransferDirection.WithdrawMixed
+                or GeneBankTransferDirection.WithdrawSeedling)
             {
                 bool mixed = record.Direction == GeneBankTransferDirection.WithdrawMixed &&
                     record.Slots.Any(s => s.Before != null);
@@ -71,7 +80,7 @@ public static class GeneBankTransferJournal
                     : s.Before != null && s.Before != s.After))) return false;
 
                 string? Key(string snapshot) => mixed ? GeneBankSnapshot.MixKey(snapshot) : snapshot;
-                var debited = oldEntries.Values
+                var debited = changedEntries
                     .Select(e => (e.Snapshot, Quantity: e.Quantity - (newEntries.GetValueOrDefault(e.Id)?.Quantity ?? 0)))
                     .Where(e => e.Quantity > 0).GroupBy(e => Key(e.Snapshot))
                     .ToArray();
@@ -142,7 +151,9 @@ public static class GeneBankTransferJournal
             (currentBank != record.BankBefore && currentBank != record.BankAfter)) return null;
         if (record.ReceiptRequired ? appliedReceipt :
             currentBank == record.BankAfter && slotsAfter && !slotsBefore) return true;
-        if (stopped && slotsBefore && !slotsAfter && currentBank == record.BankBefore) return false;
+        // 新版由背包所有者证明交接从未执行或已完整回滚。原槽位后来被占用也可安全取消。
+        if (stopped && currentBank == record.BankBefore &&
+            (record.ReceiptRequired || (slotsBefore && !slotsAfter))) return false;
         return null;
     }
 

@@ -196,6 +196,7 @@ internal static partial class CropBinding
     private static void BindExisting(Crop? crop)
     {
         if (crop == null || !TryGetSeedId(crop, out var id)) return;
+        IdentifyForUproot(crop);
         if (!crop.modData.TryGetValue(GenomeKey, out var data))
             crop.modData[GenomeKey] = binding.Initial(id);
         else if (crop.modData.ContainsKey(FamilyKey) || !binding.TryDecode(data, out _)) return;

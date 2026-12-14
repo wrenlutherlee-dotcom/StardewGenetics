@@ -204,7 +204,7 @@ internal static partial class CropBinding
             summaries.Clear();
             chromosomeDetails.Clear();
 
-            var entries = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
+            var entries = TryReadBank(out var bank) && bank != null ? bank.Entries.Where(entry => !entry.Recipient.HasValue).ToArray() : Array.Empty<GeneBankEntry>();
             Game1.player.modData.TryGetValue(JournalKey, out var journalRaw);
             var journal = BreedingJournal.Read(journalRaw);
             var descriptions = new Dictionary<Guid, GeneBankDisplay>();

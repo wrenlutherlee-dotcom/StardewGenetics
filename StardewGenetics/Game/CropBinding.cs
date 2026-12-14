@@ -382,6 +382,7 @@ internal static partial class CropBinding
                     data == null && (id is "770" or "MixedFlowerSeeds"),
                     settings.RewardSeedVariantChance.GetValueOrDefault(), Random.Shared);
                 crop.modData[GenomeKey] = variant ?? initial;
+                IdentifyForUproot(crop);
                 if (data != null) crop.modData[FamilyKey] = FamilyOf(seed);
                 else if (variant != null) crop.modData[FamilyKey] = Archive("混合种子变异", variant, false, "");
                 else crop.modData[FamilyKey] = InitialFamily(initial);
@@ -498,7 +499,10 @@ internal static partial class CropBinding
         private static void Postfix(Crop __instance)
         {
             if (Context.IsMainPlayer)
+            {
+                if (TryGetSeedId(__instance, out _)) IdentifyForUproot(__instance);
                 Prepare(__instance);
+            }
         }
     }
 

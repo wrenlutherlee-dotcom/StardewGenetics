@@ -1,9 +1,15 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace StardewGenetics.Persistence;
 
 /// <summary>独立库存记录。物品快照由游戏适配层完整编码，不使用展示分组作为身份。</summary>
-public sealed record GeneBankEntry(Guid Id, string Snapshot, long Quantity, bool Favorite, bool Locked);
+public sealed record GeneBankEntry(Guid Id, string Snapshot, long Quantity, bool Favorite, bool Locked)
+{
+    /// <summary>断线时暂存的实验植株只可交付给原请求人。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Recipient { get; init; }
+}
 
 /// <summary>按存入顺序保存独立记录；所有变更由主机串行执行。</summary>
 public sealed class GeneBank
@@ -21,6 +27,16 @@ public sealed class GeneBank
         var id = Guid.NewGuid();
         entries.Add(new(id, snapshot, quantity, favorite, false));
         return id;
+    }
+
+    /// <summary>按请求编号存放待交付植株。重复请求不会重复创建库存。</summary>
+    public bool TryHoldSeedling(Guid id, long recipient, string snapshot)
+    {
+        if (id == Guid.Empty || recipient == 0 || entries.Any(e => e.Id == id || e.Recipient == recipient) ||
+            !GeneBankSnapshot.TryDecode(snapshot, out var item) || item?.QualifiedItemId != "(O)StardewGenetics.Core_Seedling")
+            return false;
+        entries.Add(new(id, snapshot, 1, false, false) { Recipient = recipient });
+        return true;
     }
 
     /// <summary>读取快照品质。无法读取的旧记录排在最后。</summary>
@@ -72,7 +88,7 @@ public sealed class GeneBank
     public bool TrySetFavorite(Guid id, bool expected, bool favorite)
     {
         int i = entries.FindIndex(e => e.Id == id);
-        if (i < 0 || entries[i].Locked || entries[i].Favorite != expected) return false;
+        if (i < 0 || entries[i].Locked || entries[i].Recipient.HasValue || entries[i].Favorite != expected) return false;
         entries[i] = entries[i] with { Favorite = favorite };
         return true;
     }
@@ -117,14 +133,23 @@ public sealed class GeneBank
             if (!HasExactFields(root, "Version", "Entries") ||
                 root.GetProperty("Entries").ValueKind != JsonValueKind.Array) return false;
             foreach (var record in root.GetProperty("Entries").EnumerateArray())
-                if (!HasExactFields(record, "Id", "Snapshot", "Quantity", "Favorite", "Locked"))
-                    return false;
+            {
+                bool valid = record.ValueKind == JsonValueKind.Object && record.TryGetProperty("Recipient", out var recipientField)
+                    ? recipientField.ValueKind == JsonValueKind.Number && HasExactFields(record, "Id", "Snapshot", "Quantity", "Favorite", "Locked", "Recipient")
+                    : HasExactFields(record, "Id", "Snapshot", "Quantity", "Favorite", "Locked");
+                if (!valid) return false;
+            }
             var data = JsonSerializer.Deserialize<SaveData>(raw);
             if (data is not { Version: 1, Entries: not null }) return false;
             var ids = new HashSet<Guid>();
+            var recipients = new HashSet<long>();
             foreach (var entry in data.Entries)
                 if (entry == null || entry.Id == Guid.Empty || !ids.Add(entry.Id) ||
-                    entry.Quantity <= 0 || string.IsNullOrWhiteSpace(entry.Snapshot)) return false;
+                    entry.Quantity <= 0 || string.IsNullOrWhiteSpace(entry.Snapshot) ||
+                    entry.Recipient is long recipient && (recipient == 0 || !recipients.Add(recipient) ||
+                        entry.Quantity != 1 || entry.Locked || entry.Favorite ||
+                        !GeneBankSnapshot.TryDecode(entry.Snapshot, out var item) ||
+                        item?.QualifiedItemId != "(O)StardewGenetics.Core_Seedling")) return false;
             bank = new GeneBank();
             bank.entries.AddRange(data.Entries);
             return true;

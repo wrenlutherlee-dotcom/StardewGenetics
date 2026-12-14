@@ -53,6 +53,11 @@ internal static partial class CropBinding
         player.modData.TryGetValue(BankAppliedReceiptKey, out var raw) &&
         Guid.TryParse(raw, out var applied) && applied == id;
 
+    private static string BankApplyingReceipt(Guid id) => "applying:" + id.ToString("D");
+
+    private static bool HasBankApplyingReceipt(Farmer player, Guid id) =>
+        player.modData.TryGetValue(BankAppliedReceiptKey, out var raw) && raw == BankApplyingReceipt(id);
+
     // 库存先写入后态，保留日志直至提交完成。中途保存后可以按相同证据继续。
     private static bool TryRecoverBankHandoff(GeneBankTransferRecord record, bool? requested = null)
     {
@@ -65,7 +70,8 @@ internal static partial class CropBinding
         bool receipt = HasBankAppliedReceipt(player, record.Id);
         bool before = BankTransferSlotsMatch(player, record, false);
         bool after = BankTransferSlotsMatch(player, record, true);
-        bool stopped = hostStoppedHandoffs.Contains((record.PlayerId, record.Id));
+        bool stopped = hostStoppedHandoffs.Contains((record.PlayerId, record.Id)) &&
+            !HasBankApplyingReceipt(player, record.Id);
         bool? outcome = GeneBankTransferJournal.RecoveryOutcome(record, current, receipt, stopped, before, after);
         if (outcome is not bool commit || requested is bool choice && choice != commit) return false;
         string desired = commit ? record.BankAfter : record.BankBefore;
@@ -152,8 +158,10 @@ internal static partial class CropBinding
         }
         if (!BankTransferSlotsMatch(player, record, false)) return false;
         var originals = replacements.Select(p => (p.Slot, Item: player.Items[p.Slot])).ToArray();
+        bool hadReceipt = player.modData.TryGetValue(BankAppliedReceiptKey, out var previousReceipt);
         try
         {
+            player.modData[BankAppliedReceiptKey] = BankApplyingReceipt(record.Id);
             foreach (var replacement in replacements)
                 player.Items[replacement.Slot] = replacement.Item;
             if (!BankTransferSlotsMatch(player, record, true))
@@ -168,6 +176,8 @@ internal static partial class CropBinding
                 foreach (var original in originals) player.Items[original.Slot] = original.Item;
                 if (!BankTransferSlotsMatch(player, record, false))
                     log.Log("Gene Bank handoff rollback evidence mismatch; host recovery required.", LogLevel.Error);
+                else if (hadReceipt) player.modData[BankAppliedReceiptKey] = previousReceipt!;
+                else player.modData.Remove(BankAppliedReceiptKey);
             }
             catch (Exception rollback)
             {

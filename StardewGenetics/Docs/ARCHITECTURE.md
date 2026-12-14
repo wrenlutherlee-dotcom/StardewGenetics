@@ -116,7 +116,7 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 
 [TryBreed](../Core/GeneticsService.Reproduction.cs) 只接收两个亲本，复用现有随机源、配子与萌发规则。工作台、田间和自交制种共用五种结果。权限、扣料、落物、家系与经验留在玩法层。
 
-[实验植株](../Game/CropBinding.Seedlings.cs) 使用单一物品 ID 和现有基因组、家系及保护字段。田间提取由主机在入包成功后移除原株。移栽以来源种子 ID 执行原版种植检查，Crop.modData 的 Experimental 标记保存实验身份和移栽时的职业加成，田间授粉只读取有效自然繁殖方式、环境和遗传条件，施肥重算不重复扣天数。
+[实验植株](../Game/CropBinding.Seedlings.cs) 使用单一物品 ID 和现有基因组、家系及保护字段。主机本地取苗在入包成功后移除原株。客机请求携带植株标识与地图坐标，主机核验该玩家的距离、科研、苗龄和空格。主机在同一游戏线程暂存仅原请求者可领取的植株并移除原株，再用既有背包交接日志完成发放。跨会话保留待交付记录，客机有空格时自动领取。移栽以来源种子 ID 执行原版种植检查，Crop.modData 的 Experimental 标记保存实验身份和移栽时的职业加成，田间授粉只读取有效自然繁殖方式、环境和遗传条件，施肥重算不重复扣天数。
 
 [授粉适配](../Game/CropBinding.Pollination.cs) 在主机遍历耕地与花盆，按 [作物设置](../PollinationRule.cs) 查找附近供粉株。Crop.modData 的 `StardewGenetics.Core/Pollination` 存储[版本 1 周期记录](../Persistence/Pollination.cs)，包括方式、双亲家系、结果和已编码子代。缺字段即新周期，损坏或未来版本不重抽。母株、成熟收获缓存与授粉结果各自独立。成功收获时才登记子代并交付。
 
@@ -174,5 +174,5 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 - `GeneBankView` 将独立库存投影为按作物、可见基因型及可见详细字段分组的列表。品质用于计数和临时筛选。界面仅使用已授权的遗传字段，因此研究未解锁时相应材料可显示在同一行。底层身份仍是独立库存记录。
 - `CropBinding.GeneBankMenu` 使用原版 InventoryMenu 绘制并命中背包；鼠标事件映射到事务槽位，物品在库和背包之间直接转移。菜单不会持有物品。可用槽位不足时，扣除已交付的数量。
 - `GeneBankCapacity` 与游戏物品适配层按品质升序、同品质足量单条优先并结合存入顺序规划可交付数量。默认只占用空格并保留完整快照。背包已满且存在兼容堆叠时，玩家可确认混合继续取出。混合复用手动堆叠的遗传及物品限制。预演只改副本，事务在确认后按实时状态重算，并记录槽位前后快照及实际库存扣减。
-- `CropBinding.GeneBankNetwork` 和 `CropBinding.GeneBankHandoff` 负责主机授权、背包所有者交接、回执去重和异常隔离。`GeneBankTransferJournal` 校验库存身份、槽位证据与快照数量守恒，并继续读取历史交接。农场 modData 随游戏存档保存。新版交接在客机背包变更的同一流程中记录持久回执。重连后可凭已同步回执补写库存后态，或在客机确认停止交接且双方可见背包前态一致时取消。证据不全时保留日志。
+- `CropBinding.GeneBankNetwork` 和 `CropBinding.GeneBankHandoff` 负责主机授权、背包所有者交接、回执去重和异常隔离。`GeneBankTransferJournal` 校验库存身份、槽位证据与快照数量守恒，并继续读取历史交接。农场 modData 随游戏存档保存。新版交接在客机背包变更的同一流程中记录持久回执。重连后可凭已同步回执补写库存后态，或在客机停止交接并证明物品未转移时取消。旧日志无持久回执，仍需匹配槽位证据。证据不全时保留日志。
 - 仅支持可等价恢复的普通对象。完整游戏编译、联机和界面验收以当前提交的 Actions 和实机结果为准。

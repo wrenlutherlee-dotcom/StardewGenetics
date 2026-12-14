@@ -199,7 +199,7 @@ internal static partial class CropBinding
     private static Guid[] RemainingBankScope(GeneBank bank, IEnumerable<Guid> scope, bool favoritesOnly)
     {
         var ids = scope.ToHashSet();
-        return bank.Entries.Where(e => ids.Contains(e.Id) && !e.Locked && (!favoritesOnly || e.Favorite))
+        return bank.Entries.Where(e => ids.Contains(e.Id) && !e.Locked && !e.Recipient.HasValue && (!favoritesOnly || e.Favorite))
             .Select(e => e.Id).ToArray();
     }
 

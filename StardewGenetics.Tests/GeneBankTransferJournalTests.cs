@@ -226,7 +226,39 @@ public class GeneBankTransferJournalTests
         Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, true, false, false, false));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, false, true, false));
         Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, true, false));
+        Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, false, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankBefore, false, true, false, false));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, false, true, true, false));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, "different", true, false, false, false));
+    }
+    [Fact]
+    public void HeldSeedlingSurvivesReloadAndCanOnlyBeDeliveredToItsRequester()
+    {
+        string snapshot = new GeneBankSnapshot("(O)StardewGenetics.Core_Seedling", 0, new()).Encode();
+        var bank = new GeneBank();
+        Guid id = Guid.NewGuid();
+        Assert.True(bank.TryHoldSeedling(id, 42, snapshot));
+        Assert.False(bank.TryHoldSeedling(id, 42, snapshot));
+        Assert.False(bank.TryHoldSeedling(Guid.NewGuid(), 42, snapshot));
+        Assert.False(bank.TrySetFavorite(id, false, true));
+        string before = bank.Encode();
+        Assert.True(GeneBank.TryDecode(before, out var restored));
+        Assert.Equal(42L, Assert.Single(restored!.Entries).Recipient);
+        Assert.True(restored.Debit(id, 1));
+
+        var record = new GeneBankTransferRecord(Guid.NewGuid(), 42, GeneBankTransferDirection.WithdrawSeedling,
+            GeneBankTransferPhase.Prepared, before, restored.Encode(),
+            new[] { new GeneBankSlotEvidence(0, null, 0, snapshot, 1) }) { ReceiptRequired = true };
+        var empty = GeneBankTransferJournal.Encode(Array.Empty<GeneBankTransferRecord>());
+        Assert.True(GeneBankTransferJournal.TryAppend(empty, record, out _));
+        Assert.False(GeneBankTransferJournal.TryAppend(empty, record with { PlayerId = 11 }, out _));
+        Assert.False(GeneBankTransferJournal.TryAppend(empty, record with
+        {
+            Direction = GeneBankTransferDirection.WithdrawExact
+        }, out _));
+        Assert.False(GeneBankTransferJournal.TryAppend(empty, record with
+        {
+            Slots = new[] { new GeneBankSlotEvidence(0, snapshot, 1, snapshot, 2) }
+        }, out _));
     }
 }

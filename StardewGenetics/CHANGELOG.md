@@ -2,6 +2,11 @@
 
 ## 0.8.2 · 开发中 / In development
 
+- 联机客机可请求田间取苗，主机核对原株并防止重复取苗。中断时只向原请求者补交已取出的植株。
+- 资源库保留客机背包交接回执，证据匹配时重连可继续提交或取消。
+- Farmhands can uproot crops with host validation. Undelivered seedlings are held for the original requester.
+- Interrupted Gene Bank transfers can recover after rejoining when the saved evidence agrees.
+
 - 种质资源库改为按作物与基因型浏览。GMCM 可展开家系与世代，新增品质筛选和悬停统计。
 - 在原版背包格中直接存取。取出时按低品质优先占用空格并保留家系。满包后经确认可与兼容物品混合，未交付库存留在库内。
 - 新增全部和收藏视图。收藏视图中的存入自动收藏，F 键调整单条库存记录。旧锁定记录在事务日志安全后恢复使用。
