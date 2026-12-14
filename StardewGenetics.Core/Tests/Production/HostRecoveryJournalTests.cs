@@ -56,6 +56,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var journal=Open();
         Assert.Throws<InvalidDataException>(()=>journal.Read());
         Assert.Throws<InvalidOperationException>(()=>journal.Read());
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,Open().Inspect(null));
         Assert.True(File.Exists(JournalPath));
         Assert.True(File.Exists(JournalPath+".tmp"));
     }
@@ -68,6 +69,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
         var session=SaveBoundCheckpoint.Open(initial,null,Restore);
         var before=session.Capture();
+        Assert.Equal(HostRecoveryStatus.Clear,Open().Inspect(before));
         var tx=new CoreTransactions(session.Store,Restore);
         Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var prepared).Status);
         var journal=Open();
@@ -79,11 +81,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(journal.MatchesCheckpoint(saved));
         journal.Complete("tx");
         Assert.True(Open().MatchesCheckpoint(saved));
+        Assert.Equal(HostRecoveryStatus.CheckpointMatches,Open().Inspect(saved));
+        Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,Open().Inspect(before));
+        Assert.Equal(HostRecoveryStatus.Uncertain,Open().Inspect(null));
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,Open().Inspect("broken"));
         Assert.False(journal.MatchesCheckpoint(before));
         Assert.False(journal.MatchesCheckpoint("broken"));
         Assert.True(TransactionCheckpointCodec.TryDecode(saved,out var checkpoint));
         var wrong=checkpoint! with {Receipts=new[]{new TransactionReceipt("tx","wrong",1)}};
         Assert.False(journal.MatchesCheckpoint(TransactionCheckpointCodec.Encode(wrong)));
+        Assert.Equal(HostRecoveryStatus.Uncertain,Open().Inspect(TransactionCheckpointCodec.Encode(wrong)));
         Assert.NotNull(journal.Read());
     }
 
