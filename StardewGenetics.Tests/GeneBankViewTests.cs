@@ -43,4 +43,23 @@ public class GeneBankViewTests
         bank.Deposit("B", 1);
         Assert.Equal(2, GeneBankView.Build(bank.Entries, _ => null, false, false).Count);
     }
+    [Fact]
+    public void QualityDoesNotSplitGroupsButCanFilterAndGenerationIsOptional()
+    {
+        var bank = new GeneBank();
+        var a = bank.Deposit("normal", 40);
+        var b = bank.Deposit("gold", 20);
+        var c = bank.Deposit("next", 10);
+        string before = bank.Encode();
+        GeneBankDisplay Describe(GeneBankEntry e) =>
+            new("crop", "crop", "AA", 2, false, "family", "", e.Id == b ? 2 : 0, e.Id == c ? 4 : 3);
+        Assert.Equal(70m, Assert.Single(GeneBankView.Build(bank.Entries, Describe, false, false)).Quantity);
+        var detailed = GeneBankView.Build(bank.Entries, Describe, true, false, generation: true);
+        Assert.Equal(2, detailed.Count);
+        Assert.Equal(60m, detailed.Single(g => g.Key.Generation == 3).Quantity);
+        var filtered = Assert.Single(GeneBankView.Build(bank.Entries, Describe, true, false, quality: 2, generation: true));
+        Assert.Equal(b, Assert.Single(filtered.Entries).Id);
+        Assert.Equal(20m, filtered.Quantity);
+        Assert.Equal(before, bank.Encode());
+    }
 }
