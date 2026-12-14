@@ -24,7 +24,7 @@ internal static class SmapiCropInventoryScanner
                 var seedId=crop.netSeedIndex.Value.ToString(
                     System.Globalization.CultureInfo.InvariantCulture);
                 var raw=crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-                var fingerprint=Fingerprint(location.NameOrUniqueName,entry.Key.X,entry.Key.Y,
+                var fingerprint=Fingerprint(location.NameOrUniqueName,(int)entry.Key.X,(int)entry.Key.Y,
                     seedId,crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}));
                 observed.Add(HostCropInventoryObservation.Create(location.NameOrUniqueName,
                     (int)entry.Key.X,(int)entry.Key.Y,seedId,raw,fingerprint,bindings));
