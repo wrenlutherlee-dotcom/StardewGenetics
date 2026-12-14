@@ -17,7 +17,7 @@ public sealed class ReproductionRegistry
             !Enum.IsDefined(typeof(TransferMode), rule.Transfer) || rule.CompatibleSpecies == null ||
             rule.CompatibleSpecies.Any(string.IsNullOrWhiteSpace) ||
             rule.Mode == ReproductionMode.Clonal && (rule.Transfer != TransferMode.Direct || rule.Fusion != null) ||
-            rule.Fusion is { MaxOffspringPloidy: < 1 } ||
+            rule.Fusion is { MaxOffspringPloidy: < 1 } || rule.ParentPloidy is { IsValid: false } ||
             rule.Mode != ReproductionMode.CrossFertilization && rule.CompatibleSpecies.Count != 0)
             return new[] { ReproductionError.InvalidDefinition };
         if (rules.ContainsKey(rule.Id)) return new[] { ReproductionError.DuplicateRule };

@@ -13,7 +13,8 @@ public sealed class OffspringDevelopment
         Func<string,string?>? triggerForRule=null)
     { this.development=development; this.mutations=mutations; this.triggerForRule=triggerForRule; }
 
-    public ReproductionOutcome Complete(GeneticRecord child,string ruleId,IReadOnlyList<string> parents,Random random)
+    public ReproductionOutcome Complete(GeneticRecord child,string ruleId,IReadOnlyList<string> parents,Random random,
+        ParentPloidyPolicy? ploidyPolicy=null,int firstPloidy=0,int secondPloidy=0)
     {
         if(!development.Evaluate(child).Valid) return new(ReproductionStatus.DevelopmentUnresolved,child);
         const string completed="core.development.birth_evaluated";
@@ -31,6 +32,11 @@ public sealed class OffspringDevelopment
                     outcome.Events.Select(e=>new GeneticModification(e.RuleId))).ToArray())
             }};
         }
+        if(ploidyPolicy!=null && !ploidyPolicy.Allows(child.Material.Ploidy,firstPloidy,secondPloidy))
+            child=child with { Annotations=child.Annotations with {
+                Abnormalities=Array.AsReadOnly(child.Annotations.Abnormalities.Append(
+                    new GeneticAbnormality("core.development.parent_ploidy","parent_ploidy_outside_window","birth")).ToArray())
+            }};
         child=development.RecordBirthOutcome(child,random);
         return new(ReproductionStatus.Formed,child,development.Evaluate(child));
     }

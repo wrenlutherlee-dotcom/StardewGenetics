@@ -78,6 +78,8 @@ public sealed class DevelopmentRules
         if (missingLocus) reasons.Add("core.viability.required_locus");
         if (abnormalities.Any(a => rule.LethalAbnormalityTypes.Contains(a.Type,StringComparer.Ordinal)))
             reasons.Add("core.viability.abnormality");
+        if(abnormalities.Any(a=>a.RuleId=="core.development.parent_ploidy" && a.Type=="parent_ploidy_outside_window" && a.Origin=="birth"))
+            reasons.Add("core.viability.parent_ploidy");
         bool viable = reasons.Count == 0;
         if (m.Ploidy < rule.MinFertilePloidy || m.Ploidy > rule.MaxFertilePloidy)
             reasons.Add("core.fertility.ploidy");

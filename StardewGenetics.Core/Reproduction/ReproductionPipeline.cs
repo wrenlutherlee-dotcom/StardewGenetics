@@ -69,6 +69,8 @@ public sealed class ReproductionPipeline
             child = result.Offspring!;
         }
         return offspring.Complete(child,rule.Id,second==null?new[]{first.IndividualId}:
-            new[]{first.IndividualId,second.IndividualId},random);
+            new[]{first.IndividualId,second.IndividualId},random,rule.ParentPloidy,
+            first.Record.Material.Ploidy,rule.Mode==ReproductionMode.SelfFertilization?first.Record.Material.Ploidy:
+            second?.Record.Material.Ploidy??first.Record.Material.Ploidy);
     }
 }

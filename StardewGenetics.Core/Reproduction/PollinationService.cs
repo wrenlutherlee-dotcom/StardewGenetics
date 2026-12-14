@@ -5,7 +5,7 @@ namespace StardewGenetics.Core.Reproduction;
 
 public sealed record PollenCandidate(ReproductionParent Donor,double Weight);
 public sealed record PollenTransfer(string Id,string RuleId,string RecipientId,string RecipientSpecies,
-    string DonorId,GeneticRecord Pollen,long CreatedAt,long ExpiresAt);
+    string DonorId,GeneticRecord Pollen,long CreatedAt,long ExpiresAt,int DonorPloidy=0);
 public enum PollinationStatus { Transferred, Rejected, NoDonor, NoGamete, KernelUnavailable, Expired, Consumed, UnknownTransfer }
 public sealed record PollinationResult(PollinationStatus Status,PollenTransfer? Transfer = null);
 
@@ -54,7 +54,7 @@ public sealed class PollinationService
         var pollen=k.Extract(donor.Record);
         if(pollen.Material.Genes.Count==0) return new(PollinationStatus.NoGamete);
         var transfer=new PollenTransfer(id,ruleId,recipient.IndividualId,recipient.Record.Material.Identity.SpeciesId,
-            donor.IndividualId,pollen,now,expiresAt);
+            donor.IndividualId,pollen,now,expiresAt,donor.Record.Material.Ploidy);
         pending.Add(id,transfer);
         return new(PollinationStatus.Transferred,transfer);
     }
@@ -75,7 +75,8 @@ public sealed class PollinationService
         var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
             (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),rule.Fusion);
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
-        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},random);
+        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},random,rule!.ParentPloidy,
+            recipient.Record.Material.Ploidy,t.DonorPloidy);
     }
 
     public int Expire(long now)
