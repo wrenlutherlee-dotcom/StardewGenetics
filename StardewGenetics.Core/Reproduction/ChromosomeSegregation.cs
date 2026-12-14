@@ -33,6 +33,10 @@ public sealed class ChromosomeSegregation
             !definitions.TryGetSchema(parent.Material.Identity.Schema,out var schema))
             throw new ArgumentException("Invalid segregation input.");
         var m=parent.Material;
+        // 当前重组算法仅支持连续副本；禁止将稀疏个体错误压缩。
+        if(schema!.Loci.Any(l=>m.Genes.TryGetValue(l.Id,out var copies) &&
+            copies.Count!=m.Chromosomes.GetValueOrDefault(l.Chromosome,m.Ploidy)))
+            throw new ArgumentException("Sparse individual segregation is not supported.",nameof(parent));
         var counts=Enumerable.Range(0,3).Select(_=>new Dictionary<int,int>()).ToArray();
         var genes=Enumerable.Range(0,3).Select(_=>new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal)).ToArray();
         var abnormal=new List<int>();

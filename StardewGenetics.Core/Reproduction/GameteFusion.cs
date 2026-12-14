@@ -11,7 +11,7 @@ public enum FusionStatus
 
 /// <summary>融合限制独立于发育规则；默认保留不同倍性组合能力。</summary>
 public sealed record FusionPolicy(bool RequireEqualPloidy=false,bool RequireEqualChromosomeCopies=false,
-    int MaxOffspringPloidy=int.MaxValue);
+    int MaxOffspringPloidy=int.MaxValue, bool AllowSparseOffspring=false);
 
 public sealed record FusionResult(FusionStatus Status, GeneticRecord? Offspring = null);
 
@@ -72,26 +72,32 @@ public sealed class GameteFusion
             counts.Add(c.Number,(int)total);
         }
         var genes = new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal);
+        var positions = new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal);
         foreach (var locus in schema.Loci)
         {
             var x = a.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
             var y = b.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
-            // 未明确位置的局部缺失不能参与融合；完整缺失位点仍交给存活规则。
-            if(!CopyPositions.TryGet(a,locus.Id,locus.Chromosome,out _) ||
-                !CopyPositions.TryGet(b,locus.Id,locus.Chromosome,out _) ||
-                x.Count>0 && x.Count!=a.Chromosomes.GetValueOrDefault(locus.Chromosome,a.Ploidy) ||
-                y.Count>0 && y.Count!=b.Chromosomes.GetValueOrDefault(locus.Chromosome,b.Ploidy))
+            int ac=a.Chromosomes.GetValueOrDefault(locus.Chromosome,a.Ploidy);
+            int bc=b.Chromosomes.GetValueOrDefault(locus.Chromosome,b.Ploidy);
+            if(!CopyPositions.TryGet(a,locus.Id,locus.Chromosome,out var xp) ||
+                !CopyPositions.TryGet(b,locus.Id,locus.Chromosome,out var yp))
                 return new(FusionStatus.IncompatibleCopies);
-            long total = (long)x.Count + y.Count;
-            if (total == 0) continue; // 缺失位点由后续存活规则判定。
-            if (total != counts[locus.Chromosome]) return new(FusionStatus.IncompatibleCopies);
+            long total=(long)x.Count+y.Count;
+            if(total==0) continue;
+            if(total>counts[locus.Chromosome] || !policy.AllowSparseOffspring &&
+                (x.Count!=ac || y.Count!=bc))
+                return new(FusionStatus.IncompatibleCopies);
             genes.Add(locus.Id,Array.AsReadOnly(x.Concat(y).ToArray()));
+            if(total!=counts[locus.Chromosome])
+                positions.Add(locus.Id,Array.AsReadOnly(xp.Concat(yp.Select(i=>ac+i)).ToArray()));
         }
         if (genes.Count == 0) return new(FusionStatus.EmptyOffspring);
         var child = new GeneticRecord(1,new GeneticMaterial(new GeneticIdentity(target,a.Identity.Schema,DefinitionFingerprint.Compute(schema,species)),
             GeneticMaterialKind.Individual,(int)ploidy,
             new System.Collections.ObjectModel.ReadOnlyDictionary<int,int>(counts),
-            new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes)));
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes)) {
+                CopyIndices=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<int>>(positions)
+            });
         if (validation.Validate(child).Count != 0) return new(FusionStatus.IncompatibleCopies);
         return new(FusionStatus.Formed,child);
     }

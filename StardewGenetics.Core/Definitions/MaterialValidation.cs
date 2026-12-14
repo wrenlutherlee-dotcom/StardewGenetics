@@ -43,7 +43,8 @@ public sealed class MaterialValidation
             int expected = material.Chromosomes.TryGetValue(locus.Chromosome, out int count)
                 ? count : material.Ploidy;
             // 编辑中的配子允许不完整或不均衡，但显式位置仍须合法。
-            if (material.Kind == GeneticMaterialKind.Individual && copies.Count != expected)
+            if (material.Kind == GeneticMaterialKind.Individual && copies.Count != expected &&
+                (copies.Count>expected || material.CopyIndices==null || !material.CopyIndices.ContainsKey(id)))
                 errors.Add(MaterialError.CopyCountMismatch);
         }
         if(material.CopyIndices==null) errors.Add(MaterialError.CopyCountMismatch);
