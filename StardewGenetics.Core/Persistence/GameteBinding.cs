@@ -8,12 +8,17 @@ namespace StardewGenetics.Persistence;
 public sealed class GameteBinding
 {
     private readonly GeneticsService genetics;
+    private readonly RuleCompatibility compatibility;
     private string? lastValidStack;
     private sealed record Stored(int Version, string SchemaId, string SourceId, int? Ploidy,
         GameteModification? Modifications, Dictionary<string, string[]> Genes, SortedDictionary<int,int>? Chromosomes = null);
 
     /// <summary>使用当前遗传配置校验配子物品。</summary>
-    public GameteBinding(GeneticsService genetics) => this.genetics = genetics;
+    public GameteBinding(GeneticsService genetics, RuleCompatibility compatibility = RuleCompatibility.Compatible)
+    {
+        this.genetics = genetics;
+        this.compatibility = compatibility;
+    }
 
     /// <summary>按有效的规范化配子比较，保留来源、倍性、异常结构和工程标记。</summary>
     public bool CanStack(string? first, string? second)
@@ -50,7 +55,7 @@ public sealed class GameteBinding
         const GameteModification known = GameteModification.IgnoreSourceRestriction |
             GameteModification.LocusModified | GameteModification.SchemaConverted | GameteModification.PloidyModified;
         if (data is not { Version: 1 or 2, Ploidy: >= 0, Genes: not null } ||
-            string.IsNullOrWhiteSpace(data.SchemaId) || data.Modifications is not { } flags || (flags & ~known) != 0)
+            !RuleCompatibilityPolicy.Allows(data.SchemaId, genetics.SchemaId, compatibility) || data.Modifications is not { } flags || (flags & ~known) != 0)
             return false;
         if (data.Chromosomes == null && !GenomeBinding.Migrate(data.Genes)) return false;
         var candidate = new GameteData { Chromosomes = data.Chromosomes == null ? new() : new(data.Chromosomes), SchemaId = genetics.SchemaId, SourceId = data.SourceId,

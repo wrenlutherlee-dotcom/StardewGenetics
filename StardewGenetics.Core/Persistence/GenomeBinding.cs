@@ -8,6 +8,7 @@ namespace StardewGenetics.Persistence;
 public sealed class GenomeBinding
 {
     private readonly GeneticsService genetics;
+    private readonly RuleCompatibility compatibility;
     private string? lastValidStack;
 
     private sealed record StoredGenome(int Version, string SchemaId, string SourceId,
@@ -16,9 +17,10 @@ public sealed class GenomeBinding
         int? BirthWindow = null);
 
     /// <summary>使用当前存档的遗传规则恢复副本。</summary>
-    public GenomeBinding(GeneticsService genetics)
+    public GenomeBinding(GeneticsService genetics, RuleCompatibility compatibility = RuleCompatibility.Compatible)
     {
         this.genetics = genetics;
+        this.compatibility = compatibility;
     }
 
     /// <summary>为无附加数据的普通种子或旧作物创建初始数据。</summary>
@@ -66,7 +68,7 @@ public sealed class GenomeBinding
         }
 
         error = "遗传数据字段缺失或倍性无效";
-        if (saved is not { Ploidy: >= 1 } || string.IsNullOrWhiteSpace(saved.SchemaId) ||
+        if (saved is not { Ploidy: >= 1 } || !RuleCompatibilityPolicy.Allows(saved.SchemaId, genetics.SchemaId, compatibility) ||
             string.IsNullOrWhiteSpace(saved.SourceId) || saved.Genes == null || saved.Genes.Count == 0)
             return false;
 
@@ -109,7 +111,7 @@ public sealed class GenomeBinding
             result.Genes.Add(id, gene);
         }
         // 仅补齐准确匹配上一版规则的存档，旧个体不凭空获得再生加速。
-        if (!result.Genes.ContainsKey("RegrowthRate") && genetics.NeedsRegrowth(saved.Version, saved.SchemaId))
+        if (!result.Genes.ContainsKey("RegrowthRate") && compatibility != RuleCompatibility.Ignore && !string.IsNullOrWhiteSpace(saved.SchemaId) && genetics.NeedsRegrowth(saved.Version, saved.SchemaId))
             result.Genes.Add("RegrowthRate", new Genotype
             {
                 LocusId = "RegrowthRate",
