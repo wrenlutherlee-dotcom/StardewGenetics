@@ -117,6 +117,32 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CropSlotRecoveryRequiresCanonicalAddressAndMatchingObservedCrop()
+    {
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var crop=new GeneticInventorySlot(address,"planted-material",1);
+        var plan=new GeneticInventoryPlan("plant-tx","adapter",0,
+            new[]{new InventorySlotChange(address,null,crop)});
+        var journal=Open();
+        Assert.True(journal.TryBegin(new(Intent().Core with {Id="plant-tx"},plan)));
+
+        var before=new GeneticInventorySnapshot("adapter",0,Array.Empty<GeneticInventorySlot>());
+        var after=new GeneticInventorySnapshot("adapter",1,new[]{crop});
+        bool IsCanonicalCropAddress(InventoryAddress candidate)
+            =>HostPlantSlotAddress.TryParse(candidate,out _,out _,out _);
+
+        Assert.Equal(HostInventoryEvidence.Before,
+            Open().InspectInventory(before,IsCanonicalCropAddress));
+        Assert.Equal(HostInventoryEvidence.After,
+            Open().InspectInventory(after,IsCanonicalCropAddress));
+        Assert.Equal(HostInventoryEvidence.Invalid,
+            Open().InspectInventory(after,_=>false));
+        Assert.Equal(HostInventoryEvidence.Invalid,
+            Open().InspectInventory(after,candidate=>
+                candidate==address&&HostPlantSlotAddress.TryParse(candidate with {SlotId="crop:04,7"},out _,out _,out _)));
+    }
+
+    [Fact]
     public void RecoveryDecisionMatrixNeverAuthorizesUnprovenWrites()
     {
         foreach(var checkpoint in Enum.GetValues<HostRecoveryStatus>())
