@@ -154,6 +154,36 @@ internal static partial class CropBinding
         return true;
     }
 
+    // 远程取出必须整批无损放入；容量不足时不生成事务。
+    private static bool TryPlanRemoteWithdrawal(long sender, BankWithdrawQuery request,
+        out GeneBankTransferRecord? record)
+    {
+        record = null;
+        if (!TryValidateRemoteWithdrawal(sender, request, out var player, out _) ||
+            player == null || !TryLoadBank(out var bank) || bank == null) return false;
+        string before = bank.Encode();
+        if (PlanBankSafeWithdrawal(player, bank, request.Scope, request.Quantity, out var changes) != request.Quantity)
+            return false;
+        var evidence = new List<GeneBankSlotEvidence>();
+        foreach (var change in changes)
+        {
+            var original = player.Items[change.Slot];
+            string? originalRaw = null;
+            if (original != null)
+            {
+                if (!TryBankSnapshot(original, out var raw)) return false;
+                originalRaw = raw;
+            }
+            if (change.Item == null || !TryBankSnapshot(change.Item, out var afterRaw) ||
+                change.Count <= (original?.Stack ?? 0)) return false;
+            evidence.Add(new GeneBankSlotEvidence(change.Slot, originalRaw, original?.Stack ?? 0,
+                afterRaw, change.Count));
+        }
+        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.Withdraw,
+            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray());
+        return evidence.Count > 0;
+    }
+
     private sealed class BankFlagsQuery
     {
         public Guid RequestId { get; set; }
