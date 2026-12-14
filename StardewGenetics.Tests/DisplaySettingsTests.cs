@@ -20,7 +20,7 @@ public sealed class DisplaySettingsTests
         Assert.True(options.ApplyTo(config));
         Assert.Equal(config.AbnormalSeedChance, options.AbnormalSeedChance);
         Assert.True(options.AllowStabilityMutation);
-        Assert.Equal("F8", options.ResearchCenterKey);
+        Assert.Equal("F7", options.ResearchCenterKey);
         options.ResearchCenterKey = "F10";
         Assert.True(options.ShowPhenotype && options.ShowGenotype);
         Assert.False(options.EnableGeneEngineering);
