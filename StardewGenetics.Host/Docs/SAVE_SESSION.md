@@ -21,3 +21,9 @@ The Host save session now freezes joint transaction entry while a SMAPI Saving c
 The independent production test project compiles the actual game-independent Host journal source. Tests exercise persisted transitions, reload, duplicate begin, explicit confirmation, incomplete intents, wrong save identity and interrupted replacement. These tests do not establish vanilla save atomicity; the confirmation callback is simulated. Gameplay writes remain disabled.
 
 独立生产测试工程直接编译不依赖游戏的 Host 日志源码，覆盖持久状态转换、重新加载、重复发起、显式确认、未完成意图、错误存档身份及中断替换。确认回调为测试模拟，不证明原版存档原子性；玩法写入仍未开放。
+
+## Checkpoint evidence / 检查点证据
+
+The journal can now compare a decoded checkpoint with its completed intent, including save identity, exact candidate snapshot, revision, receipt fingerprint and event payloads. This is a read-only evidence check, not permission to delete the journal or replay inventory. Physical inventory persistence must be established independently.
+
+日志现在可以将解码后的检查点与已完成意图比较，核验存档身份、候选快照、版本、回执指纹及事件内容。这是只读证据检查，不授权删除日志或重放库存。实体库存持久化仍须独立验证。
