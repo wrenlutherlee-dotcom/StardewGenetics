@@ -171,4 +171,41 @@ public class GeneBankTransferJournalTests
         Assert.NotEmpty(GeneBankTransferJournal.Encode(new[] { changed with { Direction = GeneBankTransferDirection.Withdraw } }));
     }
 
+    [Fact]
+    public void MixedWithdrawalPreservesRecipientGenomeAndMatchesDebitedQuality()
+    {
+        static string Snapshot(string family, string genome = "AA", int quality = 0) =>
+            new GeneBankSnapshot("(O)192", quality, new()
+            {
+                [GeneBankSnapshot.FamilyKey] = family,
+                [GeneBankSnapshot.GenomeKey] = genome,
+                [GeneBankSnapshot.OriginKey] = "fixed"
+            }).Encode();
+
+        var bank = new GeneBank();
+        var id = bank.Deposit(Snapshot("incoming"), 3);
+        string before = bank.Encode();
+        Assert.True(bank.Debit(id, 2));
+        var slot = new GeneBankSlotEvidence(0, Snapshot("existing"), 5, Snapshot(FamilyStack.Mixed), 7);
+        var record = new GeneBankTransferRecord(Guid.NewGuid(), 42, GeneBankTransferDirection.WithdrawMixed,
+            GeneBankTransferPhase.RecoveryRequired, before, bank.Encode(), new[] { slot });
+        string raw = GeneBankTransferJournal.Encode(new[] { record });
+        Assert.True(GeneBankTransferJournal.TryDecode(raw, out var decoded));
+        Assert.Equal(slot, Assert.Single(Assert.Single(decoded).Slots));
+        Assert.True(GeneBankTransferJournal.TryResolve(raw, record.Id, 42, true, record.BankAfter,
+            false, true, out _));
+
+        foreach (var invalid in new[]
+        {
+            slot with { After = Snapshot(FamilyStack.Mixed, genome: "aa") },
+            slot with { Before = Snapshot("existing", quality: 2), After = Snapshot(FamilyStack.Mixed, quality: 2) },
+            slot with { After = Snapshot("existing") },
+            slot with { AfterCount = 8 }
+        })
+            Assert.False(GeneBankTransferJournal.ConservesQuantity(record with { Slots = new[] { invalid } }));
+        Assert.False(GeneBankTransferJournal.ConservesQuantity(record with
+        {
+            Direction = GeneBankTransferDirection.WithdrawExact
+        }));
+    }
 }

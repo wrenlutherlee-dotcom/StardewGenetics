@@ -180,25 +180,61 @@ internal static partial class CropBinding
         }
     }
 
-    private static long WithdrawBankSafe(Farmer player, IReadOnlyCollection<Guid> scope, long quantity, bool favoritesOnly)
+    private static long WithdrawBank(Farmer player, IReadOnlyCollection<Guid> scope, long quantity,
+        bool favoritesOnly, bool mix)
     {
         if (quantity <= 0 || !CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null || !BankScopeMatches(bank, scope, favoritesOnly)) return 0;
-        long total = PlanBankSafeWithdrawal(player, bank, scope, quantity, out var changes);
-        return total > 0 && CommitBankInventory(player, bank.Encode(), GeneBankTransferDirection.WithdrawExact, changes)
+        long total = PlanBankWithdrawal(player, bank, scope, quantity, mix, out var changes);
+        return total > 0 && CommitBankInventory(player, bank.Encode(), BankWithdrawalDirection(mix), changes)
             ? total : 0;
     }
 
-    private static bool BankScopeMatches(GeneBank bank, IReadOnlyCollection<Guid> scope, bool favoritesOnly)
+    private static GeneBankTransferDirection BankWithdrawalDirection(bool mix) =>
+        mix ? GeneBankTransferDirection.WithdrawMixed : GeneBankTransferDirection.WithdrawExact;
+
+    private static bool BankScopeMatches(GeneBank bank, IReadOnlyCollection<Guid> scope, bool favoritesOnly) =>
+        scope.Count > 0 && RemainingBankScope(bank, scope, favoritesOnly).Length == scope.Count;
+
+    private static Guid[] RemainingBankScope(GeneBank bank, IEnumerable<Guid> scope, bool favoritesOnly)
     {
         var ids = scope.ToHashSet();
-        return ids.Count > 0 && bank.Entries.Count(e => ids.Contains(e.Id) && !e.Locked &&
-            (!favoritesOnly || e.Favorite)) == ids.Count;
+        return bank.Entries.Where(e => ids.Contains(e.Id) && !e.Locked && (!favoritesOnly || e.Favorite))
+            .Select(e => e.Id).ToArray();
     }
 
-    // 无损堆叠使用当前游戏相容性和背包容量。规划阶段不修改玩家背包。
-    private static long PlanBankSafeWithdrawal(Farmer player, GeneBank bank, IReadOnlyCollection<Guid> scope,
-        long quantity, out (int Slot, Item? Item, int Count)[] changes)
+    // 同一套判定供资源库和原版手动合堆使用，预演只修改副本。
+    private static string? PreviewBankMix(Item target, Item source)
+    {
+        if (target.QualifiedItemId != source.QualifiedItemId || target.Quality != source.Quality ||
+            !target.modData.ContainsKey(GenomeKey) || !source.modData.ContainsKey(GenomeKey) ||
+            target.ItemId is GameteId or SeedlingId or AbnormalId ||
+            Protected(target) || Protected(source) || !BankNativeStateMatches(target, source))
+            return null;
+
+        var previous = click;
+        try
+        {
+            click = (source, target);
+            if (!target.canStackWith(source)) return null;
+        }
+        finally { click = previous; }
+
+        string? left = StackLine(target), right = StackLine(source);
+        string? merged = FamilyStack.Merge(left, right, 1);
+        if (merged is not (FamilyStack.Mixed or FamilyStack.Unknown) ||
+            merged == FamilyStack.Unknown && left == right) return null;
+        if (!TryBankSnapshot(target, out var raw) || !TryBankSnapshot(source, out var incoming) ||
+            !GeneBankSnapshot.TryDecode(raw, out var snapshot) || snapshot == null ||
+            GeneBankSnapshot.MixKey(raw) != GeneBankSnapshot.MixKey(incoming)) return null;
+        snapshot.Metadata[FamilyKey] = merged;
+        snapshot.Metadata[OriginKey] = "fixed";
+        return snapshot.Encode();
+    }
+
+    // 普通取出仅占空格。已确认的混合仅在空格用完后生效。
+    private static long PlanBankWithdrawal(Farmer player, GeneBank bank, IReadOnlyCollection<Guid> scope,
+        long quantity, bool mix, out (int Slot, Item? Item, int Count)[] changes)
     {
         changes = Array.Empty<(int, Item?, int)>();
         if (quantity <= 0) return 0;
@@ -207,24 +243,40 @@ internal static partial class CropBinding
             .ToDictionary(raw => raw, RestoreBankItem);
         var limits = sources.Where(p => p.Value != null)
             .ToDictionary(p => p.Key, p => p.Value!.maximumStackSize());
+        var targets = new Dictionary<string, Item>();
         var slots = new GeneBankSlot[BankInventorySize(player)];
         for (int i = 0; i < slots.Length; i++)
         {
             var target = player.Items[i];
             if (target == null) slots[i] = new(null, 0, int.MaxValue);
-            else if (TryBankSnapshot(target, out var raw) &&
-                sources.TryGetValue(raw, out var source) && source != null &&
-                BankNativeStateMatches(target, source) && target.canStackWith(source))
+            else if (mix && target.Stack < target.maximumStackSize() &&
+                TryBankSnapshot(target, out var raw) && RestoreBankItem(raw) is { } restored &&
+                BankNativeStateMatches(target, restored))
+            {
+                targets.TryAdd(raw, target);
                 slots[i] = new(raw, target.Stack, target.maximumStackSize());
+            }
             else slots[i] = new("", target.Stack, target.Stack);
         }
-        var plan = GeneBankCapacity.Plan(bank, scope, quantity, slots, limits);
+        string? Merge(string target, string source)
+        {
+            if (!targets.TryGetValue(target, out var item) || sources[source] is not { } incoming)
+                return null;
+            string? mixed = PreviewBankMix(item, incoming);
+            if (mixed != null && !targets.ContainsKey(mixed))
+            {
+                if (RestoreBankItem(mixed) is not { } replacement) return null;
+                targets.Add(mixed, replacement);
+            }
+            return mixed;
+        }
+        var plan = GeneBankCapacity.Plan(bank, scope, quantity, slots, limits, mix ? Merge : null);
         var replacements = new List<(int Slot, Item? Item, int Count)>();
         for (int i = 0; i < slots.Length; i++)
         {
             var slot = plan.Slots[i];
             if (slot.Count == slots[i].Count) continue;
-            var item = player.Items[i] ?? RestoreBankItem(slot.Snapshot!);
+            var item = RestoreBankItem(slot.Snapshot!);
             if (item == null) return 0;
             replacements.Add((i, item, slot.Count));
         }

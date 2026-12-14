@@ -6,7 +6,7 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
-    private const string FamilyKey = "StardewGenetics.Core/Family1";
+    private const string FamilyKey = GeneBankSnapshot.FamilyKey;
     private const string NodePrefix = FamilyKey + "/";
     private const string ProtectionKey = "StardewGenetics.Core/FamilyProtected";
 

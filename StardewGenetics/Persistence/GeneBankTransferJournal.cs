@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace StardewGenetics.Persistence;
 
 /// <summary>物品交接方向。</summary>
-public enum GeneBankTransferDirection { Deposit, Withdraw, DepositFavorite, WithdrawExact }
+public enum GeneBankTransferDirection { Deposit, Withdraw, DepositFavorite, WithdrawExact, WithdrawMixed }
 
 /// <summary>交接前后的槽位证据；空槽以 null 快照和零数量表示。</summary>
 public sealed record GeneBankSlotEvidence(int Slot, string? Before, int BeforeCount, string? After, int AfterCount);
@@ -55,18 +55,26 @@ public static class GeneBankTransferJournal
                 e.Favorite != old.Favorite || e.Locked != old.Locked)) return false;
             if (oldEntries.Values.Any(e => e.Locked &&
                 (!newEntries.TryGetValue(e.Id, out var next) || next != e))) return false;
-            // 历史 Withdraw 可能含旧版明确确认的混合记录；新取出要求逐快照守恒。
-            if (record.Direction == GeneBankTransferDirection.WithdrawExact)
+            // 历史 Withdraw 保留旧日志规则，新事务检查每类物品的交付证据。
+            if (record.Direction is GeneBankTransferDirection.WithdrawExact or GeneBankTransferDirection.WithdrawMixed)
             {
-                if (record.Slots.Any(s => s.After == null || s.Before != null && s.Before != s.After)) return false;
+                bool mixed = record.Direction == GeneBankTransferDirection.WithdrawMixed &&
+                    record.Slots.Any(s => s.Before != null);
+                if (record.Slots.Any(s => s.After == null || (mixed
+                    ? s.Before == null || !GeneBankSnapshot.IsMixedReplacement(s.Before, s.After)
+                    : s.Before != null && s.Before != s.After))) return false;
+
+                string? Key(string snapshot) => mixed ? GeneBankSnapshot.MixKey(snapshot) : snapshot;
                 var debited = oldEntries.Values
                     .Select(e => (e.Snapshot, Quantity: e.Quantity - (newEntries.GetValueOrDefault(e.Id)?.Quantity ?? 0)))
-                    .Where(e => e.Quantity > 0).GroupBy(e => e.Snapshot)
-                    .ToDictionary(g => g.Key, g => g.Sum(e => (decimal)e.Quantity), StringComparer.Ordinal);
-                var delivered = record.Slots.GroupBy(s => s.After!).ToDictionary(g => g.Key,
-                    g => g.Sum(s => (decimal)s.AfterCount - s.BeforeCount), StringComparer.Ordinal);
-                if (debited.Count != delivered.Count ||
-                    debited.Any(p => !delivered.TryGetValue(p.Key, out var count) || count != p.Value)) return false;
+                    .Where(e => e.Quantity > 0).GroupBy(e => Key(e.Snapshot))
+                    .ToArray();
+                var delivered = record.Slots.GroupBy(s => Key(s.After!)).ToArray();
+                if (debited.Any(g => g.Key == null) || delivered.Any(g => g.Key == null) ||
+                    debited.Length != delivered.Length) return false;
+                var amounts = delivered.ToDictionary(g => g.Key!, g => g.Sum(s => (decimal)s.AfterCount - s.BeforeCount));
+                if (debited.Any(g => !amounts.TryGetValue(g.Key!, out var count) ||
+                    count != g.Sum(e => (decimal)e.Quantity))) return false;
             }
         }
         return bankDelta + slotDelta == 0 &&

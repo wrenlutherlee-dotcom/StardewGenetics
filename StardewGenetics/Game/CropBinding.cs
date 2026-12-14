@@ -18,8 +18,8 @@ namespace StardewGenetics.Game;
 /// <summary>在游戏的种植、成熟、收获及堆叠边界传递遗传信息。</summary>
 internal static partial class CropBinding
 {
-    private const string OriginKey = "StardewGenetics.Core/Origin";
-    private const string GenomeKey = "StardewGenetics.Core/Genome";
+    private const string OriginKey = GeneBankSnapshot.OriginKey;
+    private const string GenomeKey = GeneBankSnapshot.GenomeKey;
     private const string PendingKey = "StardewGenetics.Core/PendingHarvest";
     private static GenomeBinding binding = null!;
     private static CropItemTemplates? itemTemplates;

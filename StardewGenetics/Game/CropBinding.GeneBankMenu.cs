@@ -31,6 +31,10 @@ internal static partial class CropBinding
         private int cropOffset, rowOffset, inventoryOffset, columns, inventoryRows;
         private int quality, resource;
         private bool favoritesOnly;
+        private (Guid[] Scope, long Quantity, bool FavoritesOnly)? pendingMix;
+        private Rectangle MixPanel => new(Left, Top + (height - 5 * Control) / 2, BodyWidth, 5 * Control);
+        private Rectangle MixButton(bool confirm) => new(Left + (confirm ? 4 : BodyWidth / 2 + 2),
+            MixPanel.Bottom - Control - 4, Math.Max(1, BodyWidth / 2 - 6), Control);
         private string? lastBankRaw;
         private string lastSearch = "", status = "";
         private int lastLevel = -1;
@@ -308,6 +312,11 @@ internal static partial class CropBinding
 
         public override void receiveKeyPress(Keys key)
         {
+            if (pendingMix != null)
+            {
+                if (key == Keys.Escape) pendingMix = null;
+                return;
+            }
             if (key == Keys.Escape)
             {
                 if (search.Selected) { search.Selected = false; return; }
@@ -338,6 +347,12 @@ internal static partial class CropBinding
 
         public override void receiveLeftClick(int x, int y, bool playSound = true)
         {
+            if (pendingMix != null)
+            {
+                if (MixButton(true).Contains(x, y)) ConfirmWithdrawalMix();
+                else if (MixButton(false).Contains(x, y)) pendingMix = null;
+                return;
+            }
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this || upperRightCloseButton.bounds.Contains(x, y)) return;
             search.Selected = SearchBox.Contains(x, y);
@@ -384,7 +399,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (!Busy) TransferAt(x, y, single: !ShiftDown);
+            if (!Busy && pendingMix == null) TransferAt(x, y, single: !ShiftDown);
         }
 
         private static bool ShiftDown => Game1.oldKBState.IsKeyDown(Keys.LeftShift) || Game1.oldKBState.IsKeyDown(Keys.RightShift);
@@ -418,7 +433,34 @@ internal static partial class CropBinding
             if (Remote) SendRemoteBankWithdrawal(scope, quantity, favoritesOnly);
             else
             {
-                long moved = WithdrawBankSafe(Game1.player, scope, quantity, favoritesOnly);
+                long moved = WithdrawBank(Game1.player, scope, quantity, favoritesOnly, mix: false);
+                status = moved > 0 ? L.T("bank.moved", moved) : L.T("bank.withdraw-blocked");
+                Refresh();
+                if (moved < quantity && CanCommitBankPlayer(Game1.player) &&
+                    TryReadBank(out var bank) && bank != null)
+                    OfferWithdrawalMix(bank, scope, quantity - moved, favoritesOnly);
+            }
+        }
+
+        internal void OfferWithdrawalMix(GeneBank bank, IEnumerable<Guid> scope, long remainder, bool favorite)
+        {
+            if (remainder <= 0 || Enumerable.Range(0, InventoryCount).Any(i => Game1.player.Items[i] == null))
+                return;
+            var remaining = RemainingBankScope(bank, scope, favorite);
+            if (remaining.Length == 0 || PlanBankWithdrawal(Game1.player, bank, remaining, remainder, true, out _) == 0)
+                return;
+            search.Selected = false;
+            pendingMix = (remaining, remainder, favorite);
+        }
+
+        private void ConfirmWithdrawalMix()
+        {
+            if (pendingMix is not { } request) return;
+            pendingMix = null;
+            if (Remote) SendRemoteBankWithdrawal(request.Scope, request.Quantity, request.FavoritesOnly, mix: true);
+            else
+            {
+                long moved = WithdrawBank(Game1.player, request.Scope, request.Quantity, request.FavoritesOnly, mix: true);
                 status = moved > 0 ? L.T("bank.moved", moved) : L.T("bank.withdraw-blocked");
                 Refresh();
             }
@@ -486,7 +528,19 @@ internal static partial class CropBinding
             DrawText(b, new Rectangle(Left, StatusY, BodyWidth, Control),
                 currentStatus.Length > 0 ? currentStatus : L.T(records == null ? "bank.transfer-help" : "bank.record-help"));
             base.draw(b);
-            DrawHover(b);
+            if (pendingMix == null) DrawHover(b);
+            else
+            {
+                b.Draw(Game1.staminaRect, new Rectangle(xPositionOnScreen, yPositionOnScreen, width, height), Color.Black * .45f);
+                var panel = MixPanel;
+                drawTextureBox(b, panel.X, panel.Y, panel.Width, panel.Height, Color.White);
+                string[] warnings = { "bank.mix-full", "bank.mix-loss", "bank.mix-irreversible" };
+                for (int i = 0; i < warnings.Length; i++)
+                    DrawText(b, new Rectangle(panel.X + 6, panel.Y + (i + 1) * Control,
+                        Math.Max(1, panel.Width - 12), Control), L.T(warnings[i]), centered: true);
+                DrawControl(b, MixButton(true), L.T("bank.confirm-mix"), false);
+                DrawControl(b, MixButton(false), L.T("bank.cancel-mix"), false);
+            }
             drawMouse(b);
         }
 

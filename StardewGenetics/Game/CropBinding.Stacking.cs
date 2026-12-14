@@ -54,7 +54,8 @@ internal static partial class CropBinding
         string? left = StackLine(target), right = StackLine(source);
         string? merged = FamilyStack.Merge(left,right,moved);
         if (merged != left) SetLine(target,merged);
-        if (target.modData.ContainsKey(GenomeKey) && (merged == FamilyStack.Mixed || IsFixed(source)))
+        if (target.modData.ContainsKey(GenomeKey) &&
+            (merged == FamilyStack.Mixed || merged == FamilyStack.Unknown && left != right || IsFixed(source)))
             target.modData[OriginKey] = "fixed";
     }
 
