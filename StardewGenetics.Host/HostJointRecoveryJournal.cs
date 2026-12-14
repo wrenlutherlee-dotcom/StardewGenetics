@@ -5,6 +5,8 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
+internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
+
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
 
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
@@ -106,6 +108,31 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
                 actual.Payload!=expected.Payload)return false;
         }
         return true;
+    }
+
+    /// <summary>比较已验证遗传库存视图与日志中的受影响槽位；不作为持久化证明。</summary>
+    internal HostInventoryEvidence InspectInventory(GeneticInventorySnapshot snapshot)
+    {
+        var entry=Load();
+        if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return HostInventoryEvidence.Invalid;
+        var plan=entry.Intent.Inventory;
+        if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)
+            return HostInventoryEvidence.Invalid;
+        var slots=snapshot.Slots.ToDictionary(s=>s.Address);
+        var addresses=new HashSet<InventoryAddress>();
+        bool before=true,after=true;
+        foreach(var change in plan.Changes)
+        {
+            if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                !addresses.Add(change.Address)||change.Before==change.After||
+                (change.Before!=null&&change.Before.Address!=change.Address)||
+                (change.After!=null&&change.After.Address!=change.Address))
+                return HostInventoryEvidence.Invalid;
+            var actual=slots.GetValueOrDefault(change.Address);
+            before &= actual==change.Before;
+            after &= actual==change.After;
+        }
+        return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
     }
 
     /// <summary>跨会话只读分类；除无日志外均须人工或独立库存证据协调。</summary>
