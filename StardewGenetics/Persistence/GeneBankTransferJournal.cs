@@ -1,0 +1,75 @@
+using System.Text.Json;
+
+namespace StardewGenetics.Persistence;
+
+/// <summary>物品交接方向。</summary>
+public enum GeneBankTransferDirection { Deposit, Withdraw }
+
+/// <summary>交接前后的槽位证据；空槽以 null 快照和零数量表示。</summary>
+public sealed record GeneBankSlotEvidence(int Slot, string? Before, int BeforeCount, string? After, int AfterCount);
+
+/// <summary>版本化事务日志记录；库存快照保留原始编码。</summary>
+public sealed record GeneBankTransferRecord(Guid Id, long PlayerId, GeneBankTransferDirection Direction,
+    GeneBankTransferPhase Phase, string BankBefore, string BankAfter, GeneBankSlotEvidence[] Slots);
+
+/// <summary>事务日志编码及严格恢复；损坏数据不得覆盖。</summary>
+public static class GeneBankTransferJournal
+{
+    private sealed record SaveData(int Version, GeneBankTransferRecord[] Records);
+
+    private static bool ValidSlot(string? snapshot, int count) =>
+        count == 0 ? snapshot == null : count > 0 && !string.IsNullOrWhiteSpace(snapshot);
+
+    private static bool Valid(GeneBankTransferRecord record) =>
+        record != null && record.Id != Guid.Empty &&
+        Enum.IsDefined(typeof(GeneBankTransferDirection), record.Direction) &&
+        Enum.IsDefined(typeof(GeneBankTransferPhase), record.Phase) &&
+        GeneBank.TryDecode(record.BankBefore, out _) && GeneBank.TryDecode(record.BankAfter, out _) &&
+        record.Slots != null && record.Slots.Length > 0 &&
+        record.Slots.All(s => s != null && s.Slot >= 0 &&
+            ValidSlot(s.Before, s.BeforeCount) && ValidSlot(s.After, s.AfterCount)) &&
+        record.Slots.Select(s => s.Slot).Distinct().Count() == record.Slots.Length;
+
+    private static bool ValidRecords(GeneBankTransferRecord[] records) =>
+        records.All(Valid) && records.Select(r => r.Id).Distinct().Count() == records.Length;
+
+    private static bool Exact(JsonElement element, params string[] names)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return false;
+        var remaining = names.ToHashSet(StringComparer.Ordinal);
+        return element.EnumerateObject().All(p => remaining.Remove(p.Name)) && remaining.Count == 0;
+    }
+
+    /// <summary>编码前检查记录完整性。</summary>
+    public static string Encode(IEnumerable<GeneBankTransferRecord> records)
+    {
+        var array = records.ToArray();
+        if (!ValidRecords(array)) throw new ArgumentException(nameof(records));
+        return JsonSerializer.Serialize(new SaveData(1, array));
+    }
+
+    /// <summary>严格解码；不自动改变任何事务阶段。</summary>
+    public static bool TryDecode(string raw, out GeneBankTransferRecord[] records)
+    {
+        records = Array.Empty<GeneBankTransferRecord>();
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (!Exact(root, "Version", "Records") || root.GetProperty("Records").ValueKind != JsonValueKind.Array) return false;
+            foreach (var record in root.GetProperty("Records").EnumerateArray())
+            {
+                if (!Exact(record, "Id", "PlayerId", "Direction", "Phase", "BankBefore", "BankAfter", "Slots") ||
+                    record.GetProperty("Slots").ValueKind != JsonValueKind.Array) return false;
+                foreach (var slot in record.GetProperty("Slots").EnumerateArray())
+                    if (!Exact(slot, "Slot", "Before", "BeforeCount", "After", "AfterCount")) return false;
+            }
+            var data = JsonSerializer.Deserialize<SaveData>(raw);
+            if (data is not { Version: 1, Records: not null } || !ValidRecords(data.Records)) return false;
+            records = data.Records;
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+}
