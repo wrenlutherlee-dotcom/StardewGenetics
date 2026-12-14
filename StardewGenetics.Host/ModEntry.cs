@@ -1,5 +1,6 @@
 using StardewModdingAPI;
 using HarmonyLib;
+using StardewValley;
 using StardewValley.TerrainFeatures;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
@@ -17,6 +18,7 @@ public sealed class ModEntry : Mod
     private HostSaveSession? save;
     private bool blocked;
     private bool growthBlocked;
+    private bool colorBlocked;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -56,7 +58,9 @@ public sealed class ModEntry : Mod
             }
             startup!.Complete(loaded.Core);
             core=loaded.Core;
-            SmapiGrowthHook.Install(new Harmony(ModManifest.UniqueID),ApplyGrowth);
+            var harmony=new Harmony(ModManifest.UniqueID);
+            SmapiGrowthHook.Install(harmony,ApplyGrowth);
+            SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -72,6 +76,7 @@ public sealed class ModEntry : Mod
         if(blocked||core==null||!Context.IsMainPlayer)return;
         CloseSave();
         growthBlocked=false;
+        colorBlocked=false;
         try
         {
             var saveId=Constants.SaveFolderName;
@@ -91,6 +96,13 @@ public sealed class ModEntry : Mod
         if(blocked||growthBlocked||core==null||save==null)return;
         try{SmapiGrowthHook.Apply(dirt,core,save);}
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
+    }
+
+    private void ApplyFlowerColor(Crop crop)
+    {
+        if(blocked||colorBlocked||core==null||save==null)return;
+        try{SmapiFlowerColorHook.Apply(crop,core,save);}
+        catch(Exception ex){colorBlocked=true;Monitor.Log($"Flower color writes suspended: {ex}",LogLevel.Error);}
     }
 
     private void OnSaving(object? sender,SavingEventArgs e)
