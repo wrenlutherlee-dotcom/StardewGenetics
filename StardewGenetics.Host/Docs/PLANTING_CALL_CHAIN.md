@@ -38,7 +38,7 @@ Host 现通过 Harmony 前缀拦截 `StardewValley.Object.placementAction(GameLo
 
 钩子将原版 `placementAction` 的返回值固定为 false。这样 `Utility.tryToPlaceItem` 不会执行其后续 `reduceActiveItemByOne`；但输入处理仍会结束本次放置尝试。实体事务已自行完成精确扣种子，因此不会发生双重扣减。若事务失败，种子与地块应保持原状；若补偿无法证明成功，Host 写入被冻结并要求恢复。
 
-PR HEAD `889f13434e73883dd5fba90f8bc9bd7ff7ce5ef2` 的 Core Tests #856 已通过全部 265 项生产测试，Full Game Build #354 的独立 Host 构建也已通过。后续变更包含成熟接入原型的撤回，以及文档/注释校正；应以当前 HEAD 的 Actions 为最终验证依据。真实游戏输入、季节/地图限制、其他种植模组兼容及多人联机仍未验收。
+恢复流程现使用与种植事务相同范围的联合库存，扫描主玩家背包及已加载 HoeDirt 作物；提交后证据必须同时匹配种子堆叠槽和新 Crop 槽。作物地址还必须解析到当前已加载地图中仍存在的 HoeDirt 瓦片。生产回归测试覆盖规范作物地址及前置/后置库存证据。当前分支最新 HEAD 的 Core Tests 和 Full Game Build 必须以对应 Actions 结果为准。真实游戏输入、季节/地图限制、其他种植模组兼容及多人联机仍未验收。
 
 ## 已知补偿边界
 
