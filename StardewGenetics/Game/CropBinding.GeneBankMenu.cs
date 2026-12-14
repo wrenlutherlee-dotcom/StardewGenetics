@@ -12,6 +12,12 @@ internal static partial class CropBinding
     private sealed class GeneBankMenu : IClickableMenu
     {
         private int offset;
+        private int groupOffset;
+        private string? selectedGroup;
+        private (string Key, GeneBankEntry[] Entries)[] groups = Array.Empty<(string, GeneBankEntry[])>();
+        private GeneBankEntry[] VisibleEntries => groups.FirstOrDefault(g => g.Key == selectedGroup).Entries ?? Array.Empty<GeneBankEntry>();
+        private string GroupKey(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item) ? item.QualifiedItemId : e.Id.ToString();
+        private Rectangle GroupRow(int i) => new(xPositionOnScreen + 24, Row(i).Y, (width - 64) / 2, 44);
         private string? lastBankRaw;
         private bool ReadOnly => !Context.IsMainPlayer;
         private bool depositMode;
@@ -46,7 +52,7 @@ internal static partial class CropBinding
         private Rectangle Lock => new(xPositionOnScreen + 390, yPositionOnScreen + height - 112, 150, 36);
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle Row(int i) => new(xPositionOnScreen + 24, yPositionOnScreen + 112 + i * 48, width - 48, 44);
+        private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 112 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
         private int VisibleRows => Math.Max(1, (height - 282) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
@@ -84,7 +90,10 @@ internal static partial class CropBinding
                 rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
-            offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : rows.Count) - VisibleRows));
+            groups = rows.GroupBy(GroupKey).Select(g => (g.Key, g.ToArray())).ToArray();
+            if (!groups.Any(g => g.Key == selectedGroup)) selectedGroup = groups.FirstOrDefault().Key;
+            groupOffset = Math.Clamp(groupOffset, 0, Math.Max(0, groups.Length - VisibleRows));
+            offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
             if (rows.FirstOrDefault(e => e.Id == selected) is { } current)
                 quantity = Math.Clamp(quantity, 1, current.Quantity);
             else { selected = null; quantity = 1; }
@@ -115,7 +124,9 @@ internal static partial class CropBinding
 
         public override void receiveScrollWheelAction(int direction)
         {
-            offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, (depositMode ? DepositSlots.Length : rows.Count) - VisibleRows));
+            if (!depositMode && Game1.getMouseX() < xPositionOnScreen + width / 2)
+                groupOffset = Math.Clamp(groupOffset - Math.Sign(direction), 0, Math.Max(0, groups.Length - VisibleRows));
+            else offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
         }
 
         public override void receiveLeftClick(int x, int y, bool playSound = true)
@@ -280,17 +291,19 @@ internal static partial class CropBinding
                 Refresh();
                 return;
             }
-            for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
-                if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; quantity = 1; return; }
+            for (int i = 0; i < VisibleRows && groupOffset + i < groups.Length; i++)
+                if (GroupRow(i).Contains(x, y)) { selectedGroup = groups[groupOffset + i].Key; selected = null; quantity = 1; offset = 0; return; }
+            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
+                if (Row(i).Contains(x, y)) { selected = VisibleEntries[offset + i].Id; quantity = 1; return; }
         }
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
             if (pendingMix != null || depositMode || (ReadOnly && pendingBankTransfer != Guid.Empty)) return;
-            for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
+            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
                 if (Row(i).Contains(x, y))
                 {
-                    var id = rows[offset + i].Id;
+                    var id = VisibleEntries[offset + i].Id;
                     if (!batchSelection.Add(id)) batchSelection.Remove(id);
                     return;
                 }
@@ -330,9 +343,16 @@ internal static partial class CropBinding
                 drawMouse(b);
                 return;
             }
-            for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
+            for (int i = 0; i < VisibleRows && groupOffset + i < groups.Length; i++)
             {
-                var entry = rows[offset + i];
+                var group = groups[groupOffset + i];
+                var rect = GroupRow(i);
+                var first = group.Entries[0];
+                DrawButton(b, rect, rowNames[first.Id] + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
+            }
+            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
+            {
+                var entry = VisibleEntries[offset + i];
                 var rect = Row(i);
                 IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                     selected == entry.Id ? Color.Wheat : Color.White);
