@@ -15,14 +15,17 @@ internal static partial class CropBinding
     private const string BankMixPreview = "GeneBank/1/MixPreview";
     private const string BankMixDecision = "GeneBank/1/MixDecision";
     private static GeneBankTransferRecord? pendingRemoteMix;
+    private static BankStatusReply? pendingMixDecision;
+    private static readonly Dictionary<long, DateTime> hostMixPreviewCreated = new();
+    private static readonly HashSet<(long Player, Guid Id)> rejectedMixRequests = new();
     private static readonly Dictionary<long, GeneBankTransferRecord> hostMixPreviews = new();
 
     private static void DecideRemoteBankMix(bool accept)
     {
         if (pendingRemoteMix == null || pendingRemoteMix.Id != pendingBankTransfer ||
             !Context.IsWorldReady || Context.IsMainPlayer) return;
-        SendTransferMessage(new BankStatusReply { RequestId = pendingBankTransfer, Available = accept },
-            BankMixDecision, Game1.MasterPlayer.UniqueMultiplayerID);
+        pendingMixDecision = new BankStatusReply { RequestId = pendingBankTransfer, Available = accept };
+        SendTransferMessage(pendingMixDecision, BankMixDecision, Game1.MasterPlayer.UniqueMultiplayerID);
         pendingRemoteMix = null;
         bankTransferStarted = DateTime.UtcNow;
     }
@@ -50,6 +53,13 @@ internal static partial class CropBinding
                 DateTime.UtcNow - bankTransferStarted >= TimeSpan.FromSeconds(60))
                 bankTransferTimedOut = true;
             return;
+        }
+        foreach (var pair in hostMixPreviewCreated.ToArray())
+        {
+            if (DateTime.UtcNow - pair.Value < TimeSpan.FromSeconds(60)) continue;
+            if (hostMixPreviews.Remove(pair.Key, out var expired))
+                rejectedMixRequests.Add((pair.Key, expired.Id));
+            hostMixPreviewCreated.Remove(pair.Key);
         }
         if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw) ||
             !GeneBankTransferJournal.TryDecode(raw, out var records)) return;
@@ -124,6 +134,8 @@ internal static partial class CropBinding
         if (pendingBankTransferApplied.HasValue)
             SendTransferMessage(new BankStatusReply { RequestId = pendingBankTransfer,
                 Available = pendingBankTransferApplied.Value }, BankHandoffAck, host);
+        else if (pendingMixDecision != null)
+            SendTransferMessage(pendingMixDecision, BankMixDecision, host);
         else if (pendingDepositRequest != null)
             SendTransferMessage(pendingDepositRequest, BankDepositRequest, host);
         else if (pendingWithdrawRequest != null)
@@ -423,6 +435,9 @@ internal static partial class CropBinding
         {
             hostTransferStarted.Clear();
             hostMixPreviews.Clear();
+            hostMixPreviewCreated.Clear();
+            rejectedMixRequests.Clear();
+            pendingMixDecision = null;
             pendingRemoteMix = null;
             bankTransferTimedOut = false;
             pendingDepositRequest = null;
@@ -469,12 +484,20 @@ internal static partial class CropBinding
                         var request = e.ReadAs<BankWithdrawQuery>();
                         if (request == null) return;
                         id = request.RequestId;
+                        if (rejectedMixRequests.Contains((e.FromPlayerID, id)))
+                        {
+                            SendTransferMessage(new BankStatusReply { RequestId = id, Available = false }, BankTransferReply, e.FromPlayerID);
+                            return;
+                        }
                         planned = TryPlanRemoteWithdrawal(e.FromPlayerID, request, out record);
                         if (!planned && FindHostBankTransfer(id, e.FromPlayerID) == null &&
                             TryPlanRemoteWithdrawal(e.FromPlayerID, request, out var preview, true) && preview != null)
                         {
                             if (!hostMixPreviews.TryGetValue(e.FromPlayerID, out var existing) || existing.Id != id)
+                            {
                                 hostMixPreviews[e.FromPlayerID] = preview;
+                                hostMixPreviewCreated[e.FromPlayerID] = DateTime.UtcNow;
+                            }
                             SendTransferMessage(hostMixPreviews[e.FromPlayerID], BankMixPreview, e.FromPlayerID);
                             return;
                         }
@@ -497,23 +520,39 @@ internal static partial class CropBinding
                 else if (Context.IsMainPlayer && e.Type == BankMixDecision)
                 {
                     var decision = e.ReadAs<BankStatusReply>();
-                    if (decision == null || !hostMixPreviews.TryGetValue(e.FromPlayerID, out var preview) ||
-                        preview.Id != decision.RequestId) return;
+                    if (decision == null) return;
+                    var previous = FindHostBankTransfer(decision.RequestId, e.FromPlayerID);
+                    if (previous?.Phase == GeneBankTransferPhase.HandoffStarted)
+                    {
+                        SendTransferMessage(previous, BankHandoff, e.FromPlayerID);
+                        return;
+                    }
+                    if (previous?.Phase == GeneBankTransferPhase.Committed || rejectedMixRequests.Contains((e.FromPlayerID, decision.RequestId)))
+                    {
+                        SendTransferMessage(new BankStatusReply { RequestId = decision.RequestId,
+                            Available = previous?.Phase == GeneBankTransferPhase.Committed }, BankTransferReply, e.FromPlayerID);
+                        return;
+                    }
+                    if (!hostMixPreviews.TryGetValue(e.FromPlayerID, out var preview) || preview.Id != decision.RequestId) return;
                     hostMixPreviews.Remove(e.FromPlayerID);
+                    hostMixPreviewCreated.Remove(e.FromPlayerID);
                     var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID);
                     if (decision.Available && player != null && BankRemoteAccessAllowed() &&
                         BankTransferSlotsMatch(player, preview, false) &&
                         TryLoadBank(out var bank) && bank != null && bank.Encode() == preview.BankBefore)
                         BeginHostBankHandoff(preview);
-                    else SendTransferMessage(new BankStatusReply { RequestId = preview.Id, Available = false },
-                        BankTransferReply, e.FromPlayerID);
+                    else
+                    {
+                        rejectedMixRequests.Add((e.FromPlayerID, preview.Id));
+                        SendTransferMessage(new BankStatusReply { RequestId = preview.Id, Available = false }, BankTransferReply, e.FromPlayerID);
+                    }
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankMixPreview &&
                     e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
                 {
                     var preview = e.ReadAs<GeneBankTransferRecord>();
                     if (preview != null && pendingWithdrawRequest != null && preview.Id == pendingBankTransfer &&
-                        preview.PlayerId == Game1.player.UniqueMultiplayerID && pendingBankTransferApplied == null)
+                        preview.PlayerId == Game1.player.UniqueMultiplayerID && pendingBankTransferApplied == null && pendingMixDecision == null)
                         pendingRemoteMix = preview;
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankHandoff &&
@@ -549,6 +588,7 @@ internal static partial class CropBinding
                     var reply = e.ReadAs<BankStatusReply>();
                     if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
                     pendingRemoteMix = null;
+                    pendingMixDecision = null;
                     bankTransferResult = reply.Available;
                     bankTransferTimedOut = false;
                     pendingDepositRequest = null;
