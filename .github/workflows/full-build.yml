@@ -1,0 +1,30 @@
+name: Full Game Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  full-build:
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore
+        run: dotnet restore StardewGenetics.slnx
+
+      - name: Build
+        run: >
+          dotnet build StardewGenetics.slnx
+          -c Release
+          --no-restore
+          -p:EnableModDeploy=false
+          -p:EnableModZip=false
+
+      - name: Test
+        run: >
+          dotnet test StardewGenetics.slnx
+          -c Release
+          --no-build
+          -p:EnableModDeploy=false
+          -p:EnableModZip=false
