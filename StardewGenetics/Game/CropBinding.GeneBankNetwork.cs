@@ -168,6 +168,7 @@ internal static partial class CropBinding
     private static ModEntry bankNetworkMod = null!;
     private static BankFlagsQuery? pendingBankFlags;
     private static DateTime bankFlagsSent;
+    private static DateTime bankFlagsStarted;
     private static bool? bankFlagsResult;
 
     private static void SendBankFlags(GeneBankEntry entry, bool favorite, bool locked)
@@ -179,6 +180,7 @@ internal static partial class CropBinding
         }
         else
         {
+            bankFlagsStarted = DateTime.UtcNow;
             pendingBankFlags = new BankFlagsQuery
             {
                 RequestId = Guid.NewGuid(), EntryId = entry.Id,
@@ -464,6 +466,13 @@ internal static partial class CropBinding
         {
             if (!e.IsMultipleOf(60)) return;
             CheckBankTransferTimeouts();
+            if (Context.IsWorldReady && !Context.IsMainPlayer && pendingBankFlags != null &&
+                DateTime.UtcNow - bankFlagsStarted >= TimeSpan.FromSeconds(60))
+            {
+                // 结果未知，不将超时误报为主机拒绝；后续操作重新校验库存状态。
+                pendingBankFlags = null;
+                bankFlagsResult = null;
+            }
             if (Context.IsWorldReady && !Context.IsMainPlayer && pendingBankFlags != null &&
                 DateTime.UtcNow - bankFlagsSent >= TimeSpan.FromSeconds(5))
             {
