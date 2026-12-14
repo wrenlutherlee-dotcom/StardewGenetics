@@ -10,6 +10,7 @@ public sealed class GametePermissions
     public const string IgnoreSpeciesRestriction = "core.ignore_species_restriction";
     private readonly HashSet<string> registered = new(StringComparer.Ordinal) { IgnoreSpeciesRestriction };
 
+    public IReadOnlyList<string> Export()=>Array.AsReadOnly(registered.OrderBy(x=>x,StringComparer.Ordinal).ToArray());
     public bool Register(string id) => !IsFrozen && !string.IsNullOrWhiteSpace(id) && registered.Add(id);
 
     public bool Has(GeneticRecord record, string id) =>

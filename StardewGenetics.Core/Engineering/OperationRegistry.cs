@@ -6,6 +6,7 @@ namespace StardewGenetics.Core.Engineering;
 
 public sealed record OperationRequest(string OperationId,IReadOnlyList<GeneticRecord> Inputs, IReadOnlyDictionary<string,string>? Parameters=null);
 public sealed record OperationResult(bool Success,IReadOnlyList<GeneticRecord> Products,string? Error=null);
+public sealed record OperationSignature(string Id,int InputCount,GeneticMaterialKind InputKind);
 public sealed record OperationDefinition(string Id,int InputCount,GeneticMaterialKind InputKind,
     Func<OperationRequest,OperationResult> Execute);
 
@@ -24,6 +25,7 @@ public sealed class OperationRegistry
         operations.TryAdd(operation.Id,operation);
 
     /// <summary>查询已注册操作的稳定 ID，不暴露内部处理器。</summary>
+    public IReadOnlyList<OperationSignature> ExportSignatures()=>Array.AsReadOnly(operations.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).Select(x=>new OperationSignature(x.Id,x.InputCount,x.InputKind)).ToArray());
     public IReadOnlyList<string> RegisteredIds()=>Array.AsReadOnly(operations.Keys.OrderBy(x=>x,StringComparer.Ordinal).ToArray());
 
     public OperationResult Execute(OperationRequest request)

@@ -11,6 +11,7 @@ public sealed class CarrierService
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<CarrierDefinition> Export()=>Array.AsReadOnly(definitions.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,CarrierDefinition> definitions=new(StringComparer.Ordinal);
     public CarrierService(DefinitionRegistry registry)=>validation=new(registry);

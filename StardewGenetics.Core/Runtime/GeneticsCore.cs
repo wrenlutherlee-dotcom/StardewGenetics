@@ -16,11 +16,13 @@ namespace StardewGenetics.Core.Runtime;
 public sealed class GeneticsCore
 {
     public bool RulesFrozen {get;private set;}
+    public string? EffectiveRuleFingerprint {get;private set;}
     public EffectiveReproductionSettings? FrozenReproductionSettings {get;private set;}
     public void FreezeRules()
     {
         if(RulesFrozen)return;
         var settings=EffectiveReproductionSettings.Capture(Definitions.ExportSpecies(),ReproductionRules.Export(),segregationOptions,birthMutationTrigger);
+        var fingerprint=EffectiveRuleRevision.Compute(this,settings);
         Definitions.Freeze();
         ReproductionRules.Freeze();
         Development.Freeze();
@@ -35,6 +37,7 @@ public sealed class GeneticsCore
         Phenotypes.Freeze();
         Bindings.Freeze();Effects.Freeze();
         FrozenReproductionSettings=settings;
+        EffectiveRuleFingerprint=fingerprint;
         RulesFrozen=true;
     }
     public IGeneticsQuery Query {get;}

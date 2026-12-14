@@ -16,6 +16,7 @@ public sealed class OperationRecipes
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<OperationRecipe> Export()=>Array.AsReadOnly(recipes.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly OperationRegistry operations;
     private readonly Dictionary<string,OperationRecipe> recipes=new(StringComparer.Ordinal);
     public OperationRecipes(OperationRegistry operations)=>this.operations=operations;

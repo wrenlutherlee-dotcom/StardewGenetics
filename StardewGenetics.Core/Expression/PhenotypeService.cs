@@ -13,6 +13,7 @@ public sealed class PhenotypeService
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<EffectDefinition> Export()=>Array.AsReadOnly(effects.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly MaterialValidation validation;
     private readonly TraitExpression conditions;
     private readonly DosageTraits dosage;

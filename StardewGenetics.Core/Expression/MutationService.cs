@@ -13,6 +13,7 @@ public sealed class MutationService
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<MutationDefinition> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,MutationDefinition> rules=new(StringComparer.Ordinal);

@@ -12,6 +12,7 @@ public sealed class TraitExpression
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<TraitRule> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,TraitRule> rules=new(StringComparer.Ordinal);

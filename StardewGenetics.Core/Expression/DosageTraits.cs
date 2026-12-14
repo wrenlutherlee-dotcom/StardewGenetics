@@ -12,6 +12,7 @@ public sealed class DosageTraits
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<DosageTraitRule> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
     private readonly AlleleExpression expression;
     private readonly Dictionary<string,DosageTraitRule> rules=new(StringComparer.Ordinal);

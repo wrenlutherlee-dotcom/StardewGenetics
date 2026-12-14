@@ -20,6 +20,7 @@ public sealed class DevelopmentRules
 {
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
+    public IReadOnlyList<DevelopmentRule> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.SpeciesId,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,DevelopmentRule> rules = new(StringComparer.Ordinal);
