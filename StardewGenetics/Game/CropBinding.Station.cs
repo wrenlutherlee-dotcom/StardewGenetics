@@ -13,6 +13,7 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
+    private const string BankTerminalId = "StardewGenetics.Core_GeneBank";
     private const string LabId = "StardewGenetics.Core_GeneLab";
     private const string StationId = "StardewGenetics.Core_BreedingBench";
     private static string Recipe => "388 25 771 10/Home/" + StationId + " 1/true/default/" + L.T("ui.breeding-bench");
@@ -26,7 +27,9 @@ internal static partial class CropBinding
 
     private static void StationAssets(object? sender, AssetRequestedEventArgs e)
     {
-        if (e.NameWithoutLocale.IsEquivalentTo(StationTexture + "Lab"))
+        if (e.NameWithoutLocale.IsEquivalentTo(StationTexture + "Bank"))
+            e.LoadFrom(CreateBankTerminalTexture, AssetLoadPriority.Exclusive);
+        else if (e.NameWithoutLocale.IsEquivalentTo(StationTexture + "Lab"))
             e.LoadFrom(() => CreateStationTexture(true), AssetLoadPriority.Exclusive);
         else if (e.NameWithoutLocale.IsEquivalentTo(StationTexture))
             e.LoadFrom(() => CreateStationTexture(false), AssetLoadPriority.Exclusive);
@@ -38,6 +41,11 @@ internal static partial class CropBinding
             e.Edit(asset =>
             {
                 var data = asset.AsDictionary<string, BigCraftableData>().Data;
+                data[BankTerminalId] = new()
+                {
+                    Name = BankTerminalId, DisplayName = L.T("bank.title"), Description = L.T("bank.terminal-description"),
+                    Texture = StationTexture + "Bank", SpriteIndex = 0, CanBePlacedIndoors = true, CanBePlacedOutdoors = true
+                };
                 data[LabId] = new()
                 {
                     Name = LabId, DisplayName = L.T("ui.genetics-bench"), Description = L.T("ui.right-click-to-handle-gametes-edits"),
@@ -53,6 +61,7 @@ internal static partial class CropBinding
             e.Edit(asset =>
             {
                 var recipes = asset.AsDictionary<string, string>().Data;
+                recipes[BankTerminalId] = "388 40 335 2 338 1/Home/" + BankTerminalId + " 1/true/null/" + L.T("bank.title");
                 recipes[StationId] = Recipe;
                 recipes[LabId] = "388 30 335 2 338 1/Home/" + LabId + " 1/true/null/" + L.T("ui.genetics-bench");
                 recipes[CarrierId] = CarrierRecipe;
@@ -77,6 +86,16 @@ internal static partial class CropBinding
         "...kv..awa.pk...", "...kv...a..pk...", "...kvs....spk...", "...kkppppppkk...",
         "...kshhhhhhsk...", "...kppvvvvppk...", "....kssssspk....", ".....kkkkkk....."
     }, 16);
+
+    private static Texture2D CreateBankTerminalTexture() => PixelTexture(new[]
+    {
+        "..kkkkkkkkkkkk..", "..kssssssssssk..", "..ksttttttttsk..", "..kstggggggtsk..",
+        "..kstgGGGGgtsk..", "..ksttttttttsk..", "..kssssssssssk..", "..kkkkkkkkkkkk..",
+        ".kssssssssssssk.", ".kswwsssswwssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
+        ".ksgggskggggssk.", ".ksgggskggggssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
+        ".ksgggskggggssk.", ".ksgggskggggssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
+        ".kssssssssssssk.", ".kkkkkkkkkkkkkk.", "..kk........kk..", "..kk........kk.."
+    }, 32);
 
     private static Texture2D CreateStationTexture(bool lab)
     {
@@ -148,6 +167,8 @@ internal static partial class CropBinding
     private static void EnterSave()
     {
         var player = Game1.player;
+        if (!player.craftingRecipes.ContainsKey(BankTerminalId))
+            player.craftingRecipes.Add(BankTerminalId, 0);
         if (!player.craftingRecipes.ContainsKey(StationId))
             player.craftingRecipes.Add(StationId, 0);
         GiveStation();
@@ -206,11 +227,18 @@ internal static partial class CropBinding
     {
         private static bool Prefix(SObject __instance, Farmer __0, bool __1, ref bool __result)
         {
-            if (!__instance.bigCraftable.Value || __instance.ItemId is not (StationId or LabId))
+            if (!__instance.bigCraftable.Value || __instance.ItemId is not (StationId or LabId or BankTerminalId))
                 return true;
             __result = true;
             if (!__1 && __0.IsLocalPlayer && Game1.activeClickableMenu == null)
-                OpenBreeding(__instance);
+            {
+                if (__instance.ItemId == BankTerminalId)
+                {
+                    if (Context.IsMainPlayer) Game1.activeClickableMenu = new GeneBankMenu();
+                    else Game1.showRedMessage(L.T("bank.host-only"));
+                }
+                else OpenBreeding(__instance);
+            }
             return false;
         }
     }
