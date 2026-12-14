@@ -22,11 +22,9 @@ public sealed class ModEntry : Mod
     private HostSaveLifecycle? saveLifecycle;
     private SmapiFounderBootstrap? founderBootstrap;
     private SmapiPlantingTransaction? planting;
-    private SmapiMaturityTransaction? maturity;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
-    private bool maturityBlocked;
     private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
@@ -77,7 +75,6 @@ public sealed class ModEntry : Mod
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
-            SmapiMaturityHook.Install(harmony,ApplyMaturity);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -155,9 +152,7 @@ public sealed class ModEntry : Mod
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
-            maturity=new SmapiMaturityTransaction(core,save,hostSecret);
             plantingBlocked=false;
-            maturityBlocked=false;
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
@@ -266,25 +261,6 @@ public sealed class ModEntry : Mod
             index.ToString(System.Globalization.CultureInfo.InvariantCulture)==address.SlotId;
     }
 
-    private void ApplyMaturity(Crop crop,GameLocation environment,int tileX,int tileY)
-    {
-        if(blocked||maturityBlocked||core==null||save==null||maturity==null||
-            !save.CanBeginTransaction)return;
-        try
-        {
-            bool succeeded=maturity.TryApply(crop,environment,tileX,tileY,out bool applied);
-            if(!succeeded)
-                throw new InvalidOperationException("Maturity transaction could not be committed or reconciled.");
-            if(applied)ApplyFlowerColor(crop);
-        }
-        catch(Exception ex)
-        {
-            maturityBlocked=true;
-            save.BlockTransactions();
-            Monitor.Log($"Maturity writes suspended for reconciliation: {ex}",LogLevel.Error);
-        }
-    }
-
     private void ApplyGrowth(HoeDirt dirt)
     {
         if(blocked||growthBlocked||core==null||save==null||!save.CanBeginTransaction)return;
@@ -336,10 +312,8 @@ public sealed class ModEntry : Mod
         saveLifecycle=null;
         founderBootstrap=null;
         planting=null;
-        maturity=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
-        maturityBlocked=false;
         founderBootstrapPending=false;
     }
 }
