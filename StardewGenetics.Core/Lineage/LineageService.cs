@@ -9,11 +9,12 @@ public sealed record LineageNode(string Id,string FamilyId,string SpeciesId,Line
     string RuleId,IReadOnlyList<string> Parents,int? Generation,LineageStatus Status);
 
 /// <summary>家系身份由宿主提供稳定 ID；不使用基因型作为身份。</summary>
-public sealed class LineageService
+public sealed partial class LineageService
 {
     private readonly MaterialValidation validation;
+    private readonly DefinitionRegistry definitions;
     private readonly Dictionary<string,LineageNode> nodes=new(StringComparer.Ordinal);
-    public LineageService(DefinitionRegistry definitions) => validation=new(definitions);
+    public LineageService(DefinitionRegistry definitions) { this.definitions=definitions; validation=new(definitions); }
     public bool TryGet(string id,out LineageNode? node)=>nodes.TryGetValue(id,out node);
 
     public GeneticRecord Found(GeneticRecord record,string nodeId,string familyId,string ruleId="core.lineage.initial")
