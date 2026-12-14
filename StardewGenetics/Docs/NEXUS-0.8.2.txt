@@ -9,48 +9,42 @@ Breed crop varieties across 46 vanilla crop profiles. Select for inherited trait
 
 FULL DESCRIPTION
 
-[b]Stardew Genetics — Crop Breeding and Genetic Engineering[/b]
+[center][size=5][b]Stardew Genetics[/b][/size]
+[i]Grow. Mutate. Breed. Evolve.[/i][/center]
 
-Suppose one line of potatoes matures early and another gives you more produce. Keep separate test plots, choose which plants to breed, and see which traits carry into the next generation. Once you find a line that suits your farm, name it, register it, and use the Seed Maker to multiply it. Stardew Genetics gives 46 vanilla crop profiles their own starting genetics.
+What if every crop had its own genetic identity? Turn your farm into a living breeding experiment. Discover rare traits, select parents, create new varieties and preserve the genetics you have worked to develop.
 
-[b]A breeding project from field to seed[/b]
-[list]
-[*][b]Find and select.[/b] Natural pollination and mutations can give you new material to work with. Save plants with traits you care about, from quicker regrowth and better harvest quality to drought tolerance. Flower color has limited genetic expression in this version.
-[*][b]Breed and compare.[/b] Let compatible plants cross in the field or use experimental seedlings for controlled breeding at the Breeding Workbench. Dominant and recessive alleles, chromosome linkage, and recombination affect what offspring inherit. Traits linked on a chromosome can travel together, and recombination can give you a different combination to work with.
-[*][b]Preserve and expand.[/b] Track the parents and generations behind a promising line, register it under your own name, and clone the harvest’s genetics with the Seed Maker. You can keep material for the next cross or grow enough to fulfill a breeding commission.
-[/list]
+[center][size=4][b]Core Gameplay[/b][/size][/center]
 
-[b]Choose how deep to go[/b]
+[b]Genetics & Crop Breeding[/b]
+Explore dominant and recessive alleles, chromosomes, linkage, recombination and ploidy. Let crops pollinate naturally or perform controlled crosses. Select for growth, regrowth, yield, quality and environmental resistance.
 
-Start with visible traits in Casual, inspect genotypes and ploidy in Normal, or infer inheritance from observations and offspring in Hardcore. Hard and Custom offer other ways to tune the challenge. Discoveries and experiments advance your research, unlock more information, and open up optional gamete work and genetic engineering.
+[b]Mutation & Genetic Engineering[/b]
+Discover new genetic combinations through mutation and breeding, or unlock advanced gamete manipulation and genetic engineering through research.
 
-[b]New in 0.8.2 — Germplasm Bank[/b]
+[b]Research & Discovery[/b]
+Gain research experience through discoveries and experiments. Unlock knowledge, tools and research specializations as you progress.
 
-Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Search for whole genotypes or individual alleles and inspect genetic details. Stored flowers retain their color. Withdraw into empty slots to preserve lineage records; confirmed mixed stacks may lose those records.
+[b]Lineages & Varieties[/b]
+Trace ancestry and generations, register your own varieties, clone promising harvests with the Seed Maker and fulfill breeding commissions.
 
-F8 opens the Gene Bank and F7 the Research Center by default, subject to access requirements. Remote multiplayer support is available for testing; split-screen and interrupted transfers still need in-game verification. Mushroom cloning is experimental; full fungi, forage and tree genetics are not yet supported.
+[b]Germplasm Bank[/b]
+Build a living collection of seeds, produce, experimental seedlings and gametes. Search by genotype, organize valuable material and preserve breeding records.
 
-[b]Installation & separate player guide[/b]
+[b]Play Your Way[/b]
+Choose from Casual, Normal, Hard, Hardcore and Custom difficulty. Enjoy visible traits or challenge yourself to infer inheritance from observations and offspring.
 
-Requires Stardew Valley 1.6 and a compatible version of SMAPI 4.0 or later. Generic Mod Config Menu is optional. Extract the StardewGenetics mod archive into Mods and launch through SMAPI. English and Simplified Chinese are available.
+[center][size=4][b]Installation & Guide[/b][/size][/center]
 
-Download the separate [b]StardewGenetics-Guide[/b] archive from the Files tab for the player guide, configuration reference, and crop genetics tables. Open it wherever you keep your guides. Only the mod archive goes into Mods.
+Supports 46 vanilla crop profiles, English and Simplified Chinese. Requires Stardew Valley 1.6 and compatible SMAPI 4.0 or later; GMCM is optional. Extract the mod into Mods. Download the separate StardewGenetics-Guide archive for detailed gameplay and configuration help.
 
-[b]Development roadmap[/b]
+[i]Remote multiplayer is available for testing. Flower color expression is currently limited, and mushroom cloning is experimental.[/i]
 
-[list]
-[*]0.8.2 — Germplasm Bank
-[*]0.8.3 — Flower Color Genetics & UI Improvements (next)
-[*]0.8.4 — Lineage & Variety Registration Overhaul
-[*]0.8.5 — Crop Appraisal Overhaul
-[*]0.9.0 — Research Professions
-[*]0.9.1 — NPC Trait Preferences
-[*]0.9.2 — Vanilla Quest Integration
-[*]0.9.3 — System Integration & Balancing
-[*]1.0.0 — Full Release
-[/list]
+[center][size=4][b]Future Development[/b][/size][/center]
 
-Longer-term: full genetics support for fungi, forage, fruit trees and other trees. No version assigned. Plans may change with testing and feedback. See Posts for the roadmap discussion.
+More complete flower color genetics, improved interfaces, lineage registration and crop appraisal; deeper research professions, NPC trait preferences, quest integration and balancing. Full genetics support for fungi, forage and trees is a longer-term goal.
+
+[center][i]Breed your own varieties. Build your own genetic legacy.[/i][/center]
 
 CHANGELOG — 0.8.2
 
@@ -72,48 +66,42 @@ CHANGELOG — 0.8.2
 
 完整描述
 
-[b]Stardew Genetics｜星露谷遗传育种[/b]
+[center][size=5][b]Stardew Genetics · 星露谷遗传育种[/b][/size]
+[i]生长 · 突变 · 育种 · 演化[/i][/center]
 
-一批土豆熟得早，另一批收成多。你可以分别留种，选好亲本，再看看后代能不能兼有这两个长处。找到适合自己农场的品系后，给它取名、登记，用种子制造机扩繁。模组内置 46 种原版作物的初始遗传配置。
+如果每一株作物都拥有自己的遗传信息，农场会变成什么样？将你的农场变成一座活生生的育种实验基地，发现稀有性状、挑选亲本、培育新品种，并保存属于自己的遗传成果。
 
-[b]从试验田到整片农场[/b]
-[list]
-[*][b]发现值得留下的性状。[/b] 自然授粉和突变能带来新的育种材料。你可以挑选再生更快、品质更高的作物，也可以专门培育耐旱品系。当前版本的花色遗传表达仍有限。
-[*][b]挑亲本，看后代。[/b] 让相容作物在田间自然杂交，或在育种工作台用实验植株做受控繁殖。显隐性、染色体连锁和重组都会影响遗传。连锁位点可能一起传下去，重组又可能产生新的搭配。
-[*][b]给好品系留种。[/b] 查看亲本和世代，登记自己命名的品系，再用种子制造机复制收获物的遗传信息。留一部分做下一轮育种，其余可以扩种或拿去完成育种委托。
-[/list]
+[center][size=4][b]核心玩法[/b][/size][/center]
 
-[b]选择自己喜欢的玩法深度[/b]
+[b]遗传与传统育种[/b]
+探索显隐性、等位基因、染色体、连锁、重组与倍性。通过自然授粉或人工杂交，培育生长更快、再生更快、高产、优质或具有环境抗性的作物。
 
-休闲模式以能观察到的性状为主，普通模式可以直接看基因型和倍性，硬核模式则要靠表型和后代推测。还有困难及自定义模式可选。发现和实验成果会推进科研，逐步开放更多遗传信息，以及可选的配子操作和基因工程。
+[b]突变与基因工程[/b]
+通过突变和育种发现新的遗传组合，随科研进展解锁高级配子操作与基因工程。
 
-[b]0.8.2 新增种质资源库[/b]
+[b]科研与探索[/b]
+通过发现和实验积累科研经验，逐步解锁遗传知识、研究工具和科研职业方向。
 
-种子、收获物、实验植株和配子可以集中保存。按作物和可见基因型浏览库存，用品质筛选和收藏找回重要材料，在权限允许时也能按家系和世代细分。支持按完整基因型或单个等位基因检索并查看遗传详情。花朵存取保留颜色；取出到空格可保留家系记录，确认混合堆叠则可能丢失记录。
+[b]家系与品种[/b]
+追踪亲本与世代，登记自己的品种，通过种子制造机克隆优良收获物，并完成育种委托。
 
-默认按 F8 打开资源库、F7 打开科研中心，须满足访问条件。远程联机可供测试，分屏和断线交接仍待实机验证。蘑菇克隆属于实验性功能，尚未完整支持真菌、采集物及树木遗传。
+[b]种质资源库[/b]
+建立属于自己的遗传资源收藏，集中保存种子、收获物、实验植株和配子，按基因型检索材料，管理珍贵品系与育种记录。
 
-[b]安装与独立玩家手册[/b]
+[b]自由选择玩法深度[/b]
+提供休闲、普通、困难、硬核及自定义难度。既可以轻松筛选性状，也可以通过表型与后代推断遗传规律。
 
-需要星露谷物语 1.6 和与游戏兼容的 SMAPI 4.0 或以上版本。GMCM 可选。将 StardewGenetics 模组运行包解压到 Mods，再通过 SMAPI 启动。支持简体中文和英文。
+[center][size=4][b]安装与玩家手册[/b][/size][/center]
 
-详细玩法、配置说明和作物遗传对照表请在 Files 页单独下载 [b]StardewGenetics-Guide[/b]。帮助包解压后即可阅读，只有模组运行包需要放进 Mods。
+内置 46 种原版作物遗传配置，支持简体中文和英文。需要星露谷物语 1.6 及兼容的 SMAPI 4.0 或以上版本，GMCM 可选。将模组解压至 Mods，详细玩法及配置说明请单独下载 StardewGenetics-Guide 帮助包。
 
-[b]未来开发计划[/b]
+[i]远程联机可供测试。目前花色遗传表达仍有限，蘑菇克隆属于实验性功能。[/i]
 
-[list]
-[*]0.8.2 — 种质资源库
-[*]0.8.3 — 花色遗传完善与 UI 交互优化（下一版本）
-[*]0.8.4 — 家系与品种登记系统重构
-[*]0.8.5 — 品鉴系统重构
-[*]0.9.0 — 科研职业系统
-[*]0.9.1 — NPC 性状喜好
-[*]0.9.2 — 原版任务系统融合
-[*]0.9.3 — 系统联动与平衡优化
-[*]1.0.0 — 正式稳定版
-[/list]
+[center][size=4][b]未来开发计划[/b][/size][/center]
 
-远期计划：完整支持真菌、采集物、果树及其他树木遗传，暂未安排版本。计划可能随测试与反馈调整，欢迎在 Posts 区参与讨论。
+完善花色遗传、界面交互、家系登记与品鉴系统；深化科研职业、NPC 性状喜好、任务融合与系统平衡。真菌、采集物及树木的完整遗传支持属于远期规划。
+
+[center][i]培育自己的品种，建立属于你的遗传传承。[/i][/center]
 
 更新日志 — 0.8.2
 
