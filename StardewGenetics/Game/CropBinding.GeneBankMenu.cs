@@ -119,6 +119,14 @@ internal static partial class CropBinding
                 if (search.Selected) return;
                 if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
                 if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
+                if (selected is Guid remoteId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
+                {
+                    var entry = rows.FirstOrDefault(e => e.Id == remoteId);
+                    if (entry != null) SendBankFlags(entry,
+                        Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
+                        Lock.Contains(x, y) ? !entry.Locked : entry.Locked);
+                    return;
+                }
                 for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
                     if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; return; }
                 return;
@@ -319,7 +327,12 @@ internal static partial class CropBinding
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             if (ReadOnly)
             {
-                b.DrawString(Game1.smallFont, L.T("bank.read-only"),
+                DrawButton(b, Favorite, L.T("bank.favorite"));
+                DrawButton(b, Lock, L.T("bank.lock"));
+                string status = pendingBankFlags != null
+                    ? L.T(DateTime.UtcNow - bankFlagsSent >= TimeSpan.FromSeconds(5) ? "bank.remote-retry" : "bank.remote-wait")
+                    : bankFlagsResult is bool applied ? L.T(applied ? "bank.remote-ok" : "bank.remote-rejected") : L.T("bank.remote-flags");
+                b.DrawString(Game1.smallFont, status,
                     new Vector2(xPositionOnScreen + 24, DepositAll.Y + 10), Game1.textColor);
                 base.draw(b);
                 drawMouse(b);
