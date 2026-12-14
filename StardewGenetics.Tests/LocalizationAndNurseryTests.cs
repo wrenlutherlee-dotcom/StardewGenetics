@@ -35,7 +35,10 @@ public sealed class LocalizationAndNurseryTests
         var options = JsonSerializer.Deserialize<ModConfig>(
             "{\"ReproductionVersion\":2,\"ResearchCenterKey\":\"F9\",\"SeedMakerMode\":\"Self\",\"Pollination\":{\"Radius\":4}}")!;
         Assert.True(options.ApplyTo(TestConfig.Load()));
-        Assert.Equal("F7", options.UprootKey);
+        Assert.Equal("MouseRight", options.UprootKey);
+        Assert.Equal("LeftShift", options.UprootModifier);
+        Assert.Equal("F8", options.GeneBankKey);
+        Assert.Equal("PlacedTerminal", options.GeneBankAccess);
         Assert.Equal("F9", options.ResearchCenterKey);
         Assert.Equal(1, options.UprootDays);
         Assert.Equal(4, options.Pollination.Radius);
@@ -46,6 +49,21 @@ public sealed class LocalizationAndNurseryTests
         Assert.False(saved.ApplyTo(TestConfig.Load()));
         Assert.Equal("None", saved.UprootKey);
         Assert.Equal(4, saved.UprootDays);
+    }
+
+    /// <summary>旧默认快捷键仅迁移一次，之后保留玩家显式配置。</summary>
+    [Fact]
+    public void ShortcutDefaultsMigrateOnce()
+    {
+        var options = new ModConfig { ResearchCenterKey = "F8", UprootKey = "F7" };
+        Assert.True(options.ApplyTo(TestConfig.Load()));
+        Assert.Equal("F7", options.ResearchCenterKey);
+        Assert.Equal("MouseRight", options.UprootKey);
+        options.ResearchCenterKey = "F8";
+        options.UprootKey = "F7";
+        Assert.False(options.ApplyTo(TestConfig.Load()));
+        Assert.Equal("F8", options.ResearchCenterKey);
+        Assert.Equal("F7", options.UprootKey);
     }
 
     /// <summary>发布输出中的中英文键和参数必须一致，并能实际格式化。</summary>
