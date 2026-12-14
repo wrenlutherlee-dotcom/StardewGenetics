@@ -58,6 +58,7 @@ public sealed class GeneticsApiSession
         public static readonly ClosedRegistry Instance=new();
         public RegistrationStatus RegisterSchema(Definitions.GenomeSchema schema)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterSpecies(Definitions.SpeciesDefinition definition)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterBinding(Integration.SpeciesBinding binding)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterReproduction(Reproduction.ReproductionDefinition rule)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterDevelopment(Reproduction.DevelopmentRule rule)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterMutation(Expression.MutationDefinition rule)=>RegistrationStatus.Closed;

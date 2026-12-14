@@ -16,6 +16,7 @@ public static class EffectiveRuleRevision
                 }).ToArray()
             }).ToArray(),
             Species=core.Definitions.ExportSpecies(),
+            Bindings=core.Bindings.Export(),
             Reproduction=core.ReproductionRules.Export().Select(r=>r with {
                 CompatibleSpecies=Sorted(r.CompatibleSpecies)
             }).ToArray(),
@@ -36,7 +37,7 @@ public static class EffectiveRuleRevision
         };
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream)) Write(writer,JsonSerializer.SerializeToElement(payload));
-        return "sg-effective-v1:"+Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+        return "sg-effective-v2:"+Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
     }
     private static string[] Sorted(IEnumerable<string> values)=>values.OrderBy(x=>x,StringComparer.Ordinal).ToArray();
     private static void Write(Utf8JsonWriter writer,JsonElement element)
