@@ -72,12 +72,12 @@ public sealed class GenomeBinding
             string.IsNullOrWhiteSpace(saved.SourceId) || saved.Genes == null || saved.Genes.Count == 0)
             return false;
 
-        if (saved.Version is not (1 or 2))
+        if (saved.Version != 2)
         {
             error = $"不支持的遗传数据版本 {saved.Version}";
             return false;
         }
-        if (saved.Chromosomes == null && !Migrate(saved.Genes)) return false;
+        if (saved.Chromosomes == null) return false;
         var result = new GenomeData
         {
             Layout = genetics.LayoutFor(saved.SourceId), BirthWindow = saved.BirthWindow ?? 1,
@@ -110,18 +110,11 @@ public sealed class GenomeBinding
             }
             result.Genes.Add(id, gene);
         }
-        // 仅补齐准确匹配上一版规则的存档，旧个体不凭空获得再生加速。
-        if (!result.Genes.ContainsKey("RegrowthRate") && compatibility != RuleCompatibility.Ignore && !string.IsNullOrWhiteSpace(saved.SchemaId) && genetics.NeedsRegrowth(saved.Version, saved.SchemaId))
-            result.Genes.Add("RegrowthRate", new Genotype
-            {
-                LocusId = "RegrowthRate",
-                Alleles = Enumerable.Repeat(genetics.ResolveAllele("RegrowthRate", "r")!, result.Ploidy).ToList()
-            });
         error = "基因组校验失败";
         if (!genetics.ValidateSeedData(result))
             return false;
         error = string.Empty;
-        upgrade = saved.Chromosomes == null || saved.Version == 1 || saved.SchemaId != genetics.SchemaId;
+        upgrade = saved.SchemaId != genetics.SchemaId;
         genome = result;
         return true;
     }
@@ -135,59 +128,11 @@ public sealed class GenomeBinding
         if (!saved.IsAbnormalSeed && saved.Ploidy >= 2 && followsTemplate != false)
         {
             var initial = genetics.CreateInitialGenome(seedId);
-            follows = followsTemplate == true || saved.IsSameGenotype(initial) || MatchesPreviousDefault(saved);
+            follows = followsTemplate == true || saved.IsSameGenotype(initial);
             if (follows)
                 return Encode(initial);
         }
         return upgrade ? Encode(saved) : value;
-    }
-
-    // 旧档没有相位。按原始 ID 确定性对齐，不能声称恢复了历史连锁关系。
-    internal static bool Migrate(Dictionary<string,string[]> genes, bool sort = true)
-    {
-        foreach (var copies in genes.Values)
-        {
-            if (copies == null || copies.Any(string.IsNullOrWhiteSpace)) return false;
-            if (sort) Array.Sort(copies, StringComparer.Ordinal);
-        }
-        if (genes.Remove("Environment", out var env))
-        {
-            if (env.Length == 0 || env.Any(a => a is not ("C" or "D" or "T"))) return false;
-            foreach (string id in env.Distinct())
-            {
-                string locus = id == "C" ? "Cold" : id == "T" ? "Heat" : "Drought";
-                if (!genes.TryAdd(locus, env.Select(a => a == id ? id : id.ToLowerInvariant()).ToArray())) return false;
-            }
-        }
-        if (genes.TryGetValue("FlowerColor", out var pigment))
-            genes["FlowerColor"] = pigment.Select(a => a switch { "a" => "F+", "b" => "F-", _ => a }).ToArray();
-        return true;
-    }
-
-    private static bool MatchesPreviousDefault(GenomeData genome)
-    {
-        if (genome.Ploidy != 2) return false;
-        bool Matches(string id, string first, string second) => genome.Genes.TryGetValue(id, out var gene)
-            && gene.Alleles.Select(a => a.Id).OrderBy(a => a, StringComparer.Ordinal)
-                .SequenceEqual(new[] { first, second });
-        if (!Matches("Stability", "S", "s")) return false;
-        if (genome.Genes.Count == 3)
-            return Matches("GrowthRate", "a", "a") && Matches("Yield", "b", "b");
-        if (genome.Genes.Count != 4) return false;
-        bool Pair(string a, string b, string c, string d, string e, string f) =>
-            Matches("GrowthRate", a, b) && Matches("Yield", c, d) && Matches("RegrowthRate", e, f);
-        return genome.SourceId switch
-        {
-            "472" => Pair("a", "a", "B", "b", "r", "r"),
-            "745" => Pair("A", "a", "B", "B", "R", "r"),
-            _ => Pair("A", "a", "B", "B", "r", "r") || genome.SourceId switch
-            {
-                "473" => Pair("A-", "a", "B+", "b", "R+", "r"),
-                "475" => Pair("A+", "a", "B-", "b", "r", "r"),
-                "481" => Pair("A", "A", "B", "b", "R-", "r"),
-                _ => false
-            }
-        };
     }
 
     /// <summary>恢复适用于种植或制种的有效个体，不重新抽取异常状态。</summary>

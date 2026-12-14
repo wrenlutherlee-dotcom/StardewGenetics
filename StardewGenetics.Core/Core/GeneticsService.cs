@@ -23,9 +23,6 @@ public sealed partial class GeneticsService
 
     /// <summary>当前遗传规则的稳定指纹。</summary>
     public string SchemaId { get; }
-    private string? beforeRegrowthSchemaId;
-    private string? version1BeforeRegrowthSchemaId;
-    private string? beforeBothSchemaId;
 
     /// <summary>校验配置并保存独立的规则快照。</summary>
     public GeneticsService(GeneticsConfig config, Random? random = null, bool allowStabilityMutation = false)
@@ -43,76 +40,30 @@ public sealed partial class GeneticsService
         SchemaId = ComputeSchemaId();
     }
 
-    // 仅在缺少再生位点的旧基因组上识别历史迁移，不据此决定存档可读性。
-    internal bool NeedsRegrowth(int version, string schema)
-    {
-        if (schema == SchemaId || ResolveAllele("RegrowthRate", "r") == null) return false;
-        if (version == 1)
-            return schema == "B720A35620ACE7EA5711959C2721DDD1E68EA7F4062F2C48BB7AA15DDCA0BD05" ||
-                schema == (version1BeforeRegrowthSchemaId ??= ComputeSchemaId(excludeRegrowth: true, version1: true));
-        return schema == "D581F2AD2D4711ED51FB2D6E834525A4F69AF9B43102366A3039CC79815EE9F5" ||
-            schema == (beforeRegrowthSchemaId ??= ComputeSchemaId(excludeRegrowth: true)) ||
-            schema == (beforeBothSchemaId ??= ComputeSchemaId(excludeRegrowth: true, beforeVariants: true, beforeTraits: true));
-    }
-
-    private static bool IsVariant(string locus, string id) => locus switch
-    {
-        "GrowthRate" => id is "A+" or "A-",
-        "Yield" => id is "B+" or "B-",
-        "RegrowthRate" => id is "R+" or "R-",
-        _ => false
-    };
-
-    private string ComputeSchemaId(bool excludeRegrowth = false, bool version1 = false, bool beforeVariants = false, bool beforeTraits = false)
+    private string ComputeSchemaId()
     {
         var builder = new StringBuilder();
-        // 仅为核验旧存档保留原来的参数和顺序。
-        if (version1)
+        AppendSchemaToken(builder, "sg-core-alpha");
+        foreach (var entry in config.Loci.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
-            foreach (double chance in new[] { config.AbnormalSegregationChance, config.AbnormalSeedChance, config.BaseMutationChance })
-                AppendSchemaToken(builder, chance.ToString("R", CultureInfo.InvariantCulture));
-            AppendSchemaToken(builder, allowStabilityMutation.ToString());
-        }
-        else
-            AppendSchemaToken(builder, "sg-v2");
-
-        foreach (var locusEntry in config.Loci.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            GeneLocus locus = locusEntry.Value;
-            if (beforeTraits && locus.Id is "Quality" or "Value" or "Nutrition" or "Healing")
-                continue;
-            if (excludeRegrowth && locus.Id == "RegrowthRate")
-                continue;
-            var alleles = locus.Alleles.Where(a => !beforeVariants || !IsVariant(locus.Id, a.Id)).ToList();
-            var directions = locus.Mutations.Where(r => !beforeVariants ||
-                (!IsVariant(locus.Id, r.From) && !IsVariant(locus.Id, r.To))).ToList();
+            var locus = entry.Value;
             AppendSchemaToken(builder, locus.Id);
-            AppendSchemaToken(builder, version1 ? locus.MutationChance.ToString("R", CultureInfo.InvariantCulture)
-                : alleles.Count.ToString(CultureInfo.InvariantCulture));
-
-            foreach (var allele in alleles.OrderBy(item => item.Id, StringComparer.Ordinal))
+            AppendSchemaToken(builder, locus.Alleles.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (var allele in locus.Alleles.OrderBy(a => a.Id, StringComparer.Ordinal))
             {
                 AppendSchemaToken(builder, allele.Id);
                 AppendSchemaToken(builder, allele.Dominance.ToString(CultureInfo.InvariantCulture));
             }
-
-            if (!version1)
-                AppendSchemaToken(builder, directions.Count.ToString(CultureInfo.InvariantCulture));
-            foreach (var mutation in directions
-                         .OrderBy(item => item.From, StringComparer.Ordinal)
-                         .ThenBy(item => item.To, StringComparer.Ordinal)
-                         .ThenBy(item => item.Chance))
+            AppendSchemaToken(builder, locus.Mutations.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (var rule in locus.Mutations.OrderBy(a => a.From, StringComparer.Ordinal).ThenBy(a => a.To, StringComparer.Ordinal))
             {
-                AppendSchemaToken(builder, mutation.From);
-                AppendSchemaToken(builder, mutation.To);
-                if (version1)
-                    AppendSchemaToken(builder, mutation.Chance.ToString("R", CultureInfo.InvariantCulture));
+                AppendSchemaToken(builder, rule.From);
+                AppendSchemaToken(builder, rule.To);
             }
         }
-
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
-        return Convert.ToHexString(hash);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
+
     private static void AppendSchemaToken(StringBuilder builder, string value)
     {
         builder.Append(value.Length.ToString(CultureInfo.InvariantCulture));

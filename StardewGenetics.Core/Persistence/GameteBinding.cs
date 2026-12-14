@@ -57,7 +57,7 @@ public sealed class GameteBinding
         if (data is not { Version: 1 or 2, Ploidy: >= 0, Genes: not null } ||
             !RuleCompatibilityPolicy.Allows(data.SchemaId, genetics.SchemaId, compatibility) || data.Modifications is not { } flags || (flags & ~known) != 0)
             return false;
-        if (data.Chromosomes == null && !GenomeBinding.Migrate(data.Genes)) return false;
+        if (data.Chromosomes == null) return false;
         var candidate = new GameteData { Chromosomes = data.Chromosomes == null ? new() : new(data.Chromosomes), SchemaId = genetics.SchemaId, SourceId = data.SourceId,
             Ploidy = data.Ploidy.Value, Modifications = flags };
         foreach (var (id, copies) in data.Genes)

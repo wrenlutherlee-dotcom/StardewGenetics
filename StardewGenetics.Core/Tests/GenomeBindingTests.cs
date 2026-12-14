@@ -103,37 +103,15 @@ public sealed class GenomeBindingTests
         Assert.Equal(mother, after.PrepareHarvest("745", mother, null));
     }
 
-    [Theory]
-    [InlineData("B720A35620ACE7EA5711959C2721DDD1E68EA7F4062F2C48BB7AA15DDCA0BD05", false)]
-    [InlineData("69E550EC2A7D801537E7A7062E894C6ACEDE5AD6FE51992BD765B2A44CBDCB73", true)]
-    public void Version1_OnlyKnownHistoryAddsNeutralRegrowth(string fingerprint, bool hasRegrowth)
+    [Fact]
+    public void PreviewVersionOneIsRejectedWithoutRewriting()
     {
-        var old = new { Version = 1, SchemaId = fingerprint, SourceId = "745", Ploidy = 2,
-            IsAbnormalSeed = false, Genes = new Dictionary<string, string[]> {
-                ["GrowthRate"] = new[] { "a", "a" }, ["Yield"] = new[] { "B", "b" },
-                ["Stability"] = new[] { "S", "s" } } };
-        if (hasRegrowth)
-            old.Genes["RegrowthRate"] = new[] { "R", "r" };
-        string text = JsonSerializer.Serialize(old);
-        var config = TestConfig.Load();
-        config.BaseMutationChance = 0.91;
-        var binding = new GenomeBinding(new GeneticsService(config));
-        Assert.True(binding.TryDecode(text, out var genome));
-        Assert.Equal(hasRegrowth ? "Rr" : "rr", string.Concat(genome.Genes["RegrowthRate"].Alleles.Select(a => a.Id)));
-        Assert.All(genome.Genes["GrowthRate"].Alleles, a => Assert.Equal("a", a.Id));
-        var upgraded = binding.Upgrade(text);
-        Assert.Equal(binding.Encode(genome), upgraded);
-        Assert.Same(upgraded, binding.Upgrade(upgraded));
-        var unknown = text.Replace(fingerprint, new string('0', 64));
-        Assert.True(binding.TryDecode(unknown, out var custom));
-        Assert.Equal(hasRegrowth, custom.Genes.ContainsKey("RegrowthRate"));
-        Assert.Equal(binding.Encode(custom), binding.Upgrade(unknown));
-        Assert.Contains("\"Version\":2", upgraded);
-        Assert.True(binding.CanStack(text, upgraded));
-        config.Loci["Yield"].Mutations.RemoveAt(0);
-        Assert.True(new GenomeBinding(new GeneticsService(config)).TryDecode(text, out var after));
-        Assert.Equal(hasRegrowth ? "Rr" : "rr", string.Concat(after.Genes["RegrowthRate"].Alleles.Select(a => a.Id)));
+        var binding = new GenomeBinding(new GeneticsService(TestConfig.Load()));
+        string raw = binding.Initial("472").Replace("\"Version\":2", "\"Version\":1");
+        Assert.False(binding.TryDecode(raw, out _));
+        Assert.Equal(raw, binding.Upgrade(raw));
     }
+
 
     [Fact]
     public void MatureCrop_ReloadAndRetryDoNotRerollOrChangeMother()
