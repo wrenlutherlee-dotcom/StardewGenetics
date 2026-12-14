@@ -171,6 +171,16 @@ internal static partial class CropBinding
     {
         if (quantity <= 0 || !CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
+        long total = PlanBankSafeWithdrawal(player, bank, scope, quantity, out var changes);
+        return total > 0 && CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+    }
+
+    // 只修改独立库存模型与模拟槽位，不修改真实背包。
+    private static long PlanBankSafeWithdrawal(Farmer player, GeneBank bank, IEnumerable<Guid> scope,
+        long quantity, out (int Slot, Item? Item, int Count)[] changes)
+    {
+        changes = Array.Empty<(int, Item?, int)>();
+        if (quantity <= 0) return 0;
         var slots = player.Items.Select(item => (Item: item, Count: item?.Stack ?? 0)).ToArray();
         long total = 0;
         var pending = new List<(GeneBankEntry Entry, long Remaining)>();
@@ -229,10 +239,10 @@ internal static partial class CropBinding
             }
         }
         if (total == 0) return 0;
-        var changes = slots.Select((slot, i) => (Slot: i, slot.Item, slot.Count))
+        changes = slots.Select((slot, i) => (Slot: i, slot.Item, slot.Count))
             .Where(change => !ReferenceEquals(player.Items[change.Slot], change.Item) ||
                 (change.Item?.Stack ?? 0) != change.Count).ToArray();
-        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+        return total;
     }
 
     // 主线程同步提交；失败时恢复原槽位、数量及库存原文。
