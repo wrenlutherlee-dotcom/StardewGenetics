@@ -83,6 +83,41 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         return true;
     }
 
+    /// <summary>创建单笔协调器视图；已完成历史不作为当前未完成意图暴露。</summary>
+    internal IJointInventoryRecoveryStore ForNext(string checkpoint)
+        =>new NextIntent(this,checkpoint);
+
+    private sealed class NextIntent : IJointInventoryRecoveryStore
+    {
+        private readonly HostJointRecoveryJournal owner;
+        private readonly string checkpoint;
+        private bool started;
+        internal NextIntent(HostJointRecoveryJournal owner,string checkpoint)
+        {this.owner=owner;this.checkpoint=checkpoint;}
+        public JointInventoryIntent? Read()=>started?owner.Read():
+            owner.MatchesCheckpoint(checkpoint)?null:owner.Read();
+        public bool TryBegin(JointInventoryIntent intent)
+        {
+            if(started)return false;
+            started=owner.Read()==null?owner.TryBegin(intent):owner.TryAppend(intent,checkpoint);
+            return started;
+        }
+        public void Complete(string transactionId)
+        {
+            if(!started)throw new InvalidOperationException("No active intent.");
+            owner.Complete(transactionId);
+        }
+    }
+
+    internal InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint)
+    {
+        var entry=Load();
+        if(entry==null)return InventoryApplyState.NotApplied;
+        if(entry.Intent.Core.Id==transactionId)return entry.State;
+        if(HistoryOf(entry).Any(x=>x.Intent.Core.Id==transactionId))return InventoryApplyState.Unknown;
+        return MatchesCheckpoint(checkpoint)?InventoryApplyState.NotApplied:InventoryApplyState.Unknown;
+    }
+
     internal InventoryApplyState GetApplyState(string transactionId)
     {
         var entry=Load();
