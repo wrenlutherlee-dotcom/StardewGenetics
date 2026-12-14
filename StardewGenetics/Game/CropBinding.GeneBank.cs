@@ -109,10 +109,10 @@ internal static partial class CropBinding
             left.preservedParentSheetIndex.Value == right.preservedParentSheetIndex.Value;
     }
 
-    // 所有背包事务统一经过权限边界；远程背包尚未建立所有权交接协议。
+    // 主机本地背包事务统一经过权限边界；远程背包使用独立交接协议。
     private static bool CanCommitBankPlayer(Farmer player) =>
         Context.IsWorldReady && Context.IsMainPlayer && !bankTransactionFaulted &&
-        ReferenceEquals(player, Game1.player) && BankJournalAllowsWrites();
+        ReferenceEquals(player, Game1.player) && BankRemoteAccessAllowed() && BankJournalAllowsWrites();
 
     // 批量与一键存入共用入口。先准备所有快照，再提交库存及背包变更。
     private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested)
@@ -425,7 +425,8 @@ internal static partial class CropBinding
         };
         mod.Helper.ConsoleCommands.Add("sg_bank", "Open the development Gene Bank menu.", (_, _) =>
         {
-            if (!settings.DeveloperMode || !Context.IsPlayerFree || !Context.IsMainPlayer) return;
+            if (!settings.DeveloperMode || !Context.IsPlayerFree || !Context.IsMainPlayer ||
+                !BankRemoteAccessAllowed()) return;
             Game1.activeClickableMenu = new GeneBankMenu();
         });
     }
