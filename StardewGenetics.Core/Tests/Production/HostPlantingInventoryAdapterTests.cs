@@ -100,8 +100,9 @@ public sealed class HostPlantingInventoryAdapterTests
         var journal=new FakeJournal(plan);
         var wrong=new GeneticInventorySnapshot(baseline.AdapterId,baseline.Revision+1,
             new[]{new GeneticInventorySlot(SeedAddress,"seed-material",1)});
+        var actual=baseline;
         var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
-            ()=>wrong,_=>PlayerSlotWriteStatus.Applied);
+            ()=>actual,_=>{actual=wrong;return PlayerSlotWriteStatus.Applied;});
 
         Assert.False(adapter.TryApply(plan));
         Assert.Equal(InventoryApplyState.Unknown,adapter.GetApplyState(plan.TransactionId));
