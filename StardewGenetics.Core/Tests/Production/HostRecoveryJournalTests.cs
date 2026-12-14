@@ -173,6 +173,11 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(TransactionCheckpointCodec.TryDecode(final,out var decoded));
         var missing=decoded! with {Receipts=decoded!.Receipts.Where(x=>x.Id!="tx").ToArray()};
         Assert.False(Open().MatchesCheckpoint(TransactionCheckpointCodec.Encode(missing)));
+        Assert.False(Open().TryConfirmJournal("broken",_=>true));
+        Assert.False(Open().TryConfirmJournal(final,_=>false));
+        Assert.True(Open().TryConfirmJournal(final,intents=>
+            intents.Count==2&&intents[0].Core.Id=="tx"&&intents[1].Core.Id=="next"));
+        Assert.Null(Open().Read());
     }
 
     public void Dispose()=>Directory.Delete(directory,true);
