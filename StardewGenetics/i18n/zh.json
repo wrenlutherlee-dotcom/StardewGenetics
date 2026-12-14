@@ -578,4 +578,7 @@
   "config.uproot-modifier": "取苗修饰键",
   "config.bank-access": "资源库访问模式",
   "bank.batch-withdraw": "批量取出"
+,
+  "bank.deposit-select": "选择材料",
+  "bank.deposit-selected": "存入所选"
 }
