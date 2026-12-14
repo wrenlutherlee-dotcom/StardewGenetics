@@ -1,5 +1,6 @@
 using StardewModdingAPI;
 using StardewValley;
+using StardewGenetics.Persistence;
 
 namespace StardewGenetics.Game;
 
@@ -10,6 +11,32 @@ internal static partial class CropBinding
     private const string BankFlagsRequest = "GeneBank/1/FlagsRequest";
     private const string BankFlagsResponse = "GeneBank/1/FlagsResponse";
     private static Guid pendingBankStatus;
+    private static ModEntry bankNetworkMod = null!;
+    private static BankFlagsQuery? pendingBankFlags;
+    private static DateTime bankFlagsSent;
+    private static bool? bankFlagsResult;
+
+    private static void SendBankFlags(GeneBankEntry entry, bool favorite, bool locked)
+    {
+        if (Context.IsMainPlayer || !Context.IsWorldReady) return;
+        if (pendingBankFlags != null)
+        {
+            if (DateTime.UtcNow - bankFlagsSent < TimeSpan.FromSeconds(5)) return;
+        }
+        else
+        {
+            pendingBankFlags = new BankFlagsQuery
+            {
+                RequestId = Guid.NewGuid(), EntryId = entry.Id,
+                ExpectedFavorite = entry.Favorite, ExpectedLocked = entry.Locked,
+                Favorite = favorite, Locked = locked
+            };
+        }
+        bankFlagsResult = null;
+        bankFlagsSent = DateTime.UtcNow;
+        bankNetworkMod.Helper.Multiplayer.SendMessage(pendingBankFlags, BankFlagsRequest,
+            new[] { bankNetworkMod.ModManifest.UniqueID }, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
+    }
     // 不驱逐已执行请求：达到上限后拒绝新请求，避免旧请求再次执行。
     private const int BankFlagRequestLimit = 4096;
     private static readonly Dictionary<(long Player, Guid Request), bool> bankFlagResults = new();
@@ -74,11 +101,14 @@ internal static partial class CropBinding
 
     private static void RegisterBankNetwork(ModEntry mod)
     {
+        bankNetworkMod = mod;
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
             pendingBankStatus = Guid.Empty;
             remoteBankAvailable = null;
             bankFlagResults.Clear();
+            pendingBankFlags = null;
+            bankFlagsResult = null;
         };
         mod.Helper.Events.Multiplayer.ModMessageReceived += (_, e) =>
         {
@@ -109,6 +139,14 @@ internal static partial class CropBinding
                         RequestId = request.RequestId,
                         Available = BankRemoteAccessAllowed() && TryLoadBank(out _)
                     }, BankStatusResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
+                }
+                else if (!Context.IsMainPlayer && e.Type == BankFlagsResponse &&
+                    e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
+                {
+                    var reply = e.ReadAs<BankStatusReply>();
+                    if (reply == null || pendingBankFlags == null || reply.RequestId != pendingBankFlags.RequestId) return;
+                    bankFlagsResult = reply.Available;
+                    pendingBankFlags = null;
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankStatusResponse &&
                     e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
