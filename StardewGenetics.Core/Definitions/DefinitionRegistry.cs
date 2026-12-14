@@ -66,10 +66,30 @@ public sealed class DefinitionRegistry
             if (!loci.TryGetValue(id, out var locus) || copies == null || copies.Count != definition.InitialPloidy ||
                 copies.Any(a => !locus.Alleles.Any(x => x.Id == a)))
                 return new[] { DefinitionError.InvalidTemplate };
-        var genes = definition.InitialGenes.ToDictionary(p => p.Key,
-            p => (IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()), StringComparer.Ordinal);
+        if (definition.InitialPopulation == null || definition.InitialPopulation.Count > 10000)
+            return new[] { DefinitionError.InvalidTemplate };
+        foreach (var entry in definition.InitialPopulation)
+        {
+            if (entry == null || entry.Weight <= 0 || entry.Genes == null ||
+                entry.Genes.Count != definition.InitialGenes.Count ||
+                entry.Genes.Keys.Any(id => !definition.InitialGenes.ContainsKey(id)))
+                return new[] { DefinitionError.InvalidTemplate };
+            foreach (var (id, copies) in entry.Genes)
+                if (!loci.TryGetValue(id, out var locus) || copies == null ||
+                    copies.Count != definition.InitialPloidy ||
+                    copies.Any(a => !locus.Alleles.Any(x => x.Id == a)))
+                    return new[] { DefinitionError.InvalidTemplate };
+        }
+        static IReadOnlyDictionary<string,IReadOnlyList<string>> SnapshotGenes(
+            IReadOnlyDictionary<string,IReadOnlyList<string>> source) =>
+            new ReadOnlyDictionary<string,IReadOnlyList<string>>(source.ToDictionary(p => p.Key,
+                p => (IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()), StringComparer.Ordinal));
         species.Add(definition.Id, definition with
-        { InitialGenes = new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes) });
+        {
+            InitialGenes = SnapshotGenes(definition.InitialGenes),
+            InitialPopulation = Array.AsReadOnly(definition.InitialPopulation.Select(entry =>
+                entry with { Genes = SnapshotGenes(entry.Genes) }).ToArray())
+        });
         return Array.Empty<DefinitionError>();
     }
 }
