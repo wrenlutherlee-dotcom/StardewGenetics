@@ -6,7 +6,7 @@ Genetic contracts and definitions; segregation, reproduction, development, mutat
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
-Development host builds successfully (Full Game Build #70). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending.
+Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -26,7 +26,7 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
-开发宿主构建通过（Full Game Build #70）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。
+开发宿主此前构建通过（c9ca8ef8 的 Full Game Build #87）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。
 
 实现启动注册与内容发现、存档生命周期、稳定物品/个体绑定、主机随机密钥与检查点、真实库存验证与持久恢复、联机身份认证和传输、受限 API 发放。验证卸载、重连及分屏。实际游戏集成测试前不发布。
 
@@ -37,3 +37,9 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 ## D — Alpha 集成及发布门槛
 
 实际游戏与联机测试、故障恢复、性能及内容包示例，审核公共 API 和文档，由用户最终确认集成及合并。新 Alpha 不要求兼容预览存档；未来稳定版须明确兼容策略。超出 Base 范围的实验功能独立维护。
+
+## Current Host transaction gate / 当前 Host 事务门禁
+
+Save-bound sessions reject new joint transactions during checkpoint staging and after uncertain transaction or staging failure. This is a defensive implementation, not completion of the transaction loop. Journal confirmation, cross-session recovery, durable inventory/checkpoint reconciliation, automated Host tests and gameplay caller integration remain pending. Latest edits require CI verification and in-game save-failure acceptance.
+
+存档会话在检查点暂存期间及事务不确定或暂存失败后拒绝新联合事务。这属于防御性实现，不是事务闭环完成。日志确认、跨会话恢复、库存与检查点持久化协调、Host 自动化测试、玩法调用接入均尚未完成。最新修改仍需 CI 验证及游戏内保存失败验收。
