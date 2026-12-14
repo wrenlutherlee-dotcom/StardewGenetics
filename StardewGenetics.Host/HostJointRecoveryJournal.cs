@@ -7,6 +7,8 @@ namespace StardewGenetics.Host;
 
 internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
 
+internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
+
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
 
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
@@ -153,6 +155,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         }
         catch(Exception){return HostRecoveryStatus.InvalidEvidence;}
     }
+
+    /// <summary>合并检查点与库存证据；匹配仅代表候选恢复方向，不授权修改数据。</summary>
+    internal static HostRecoveryDecision Decide(HostRecoveryStatus checkpoint,HostInventoryEvidence inventory)
+        =>(checkpoint,inventory) switch
+        {
+            (HostRecoveryStatus.Clear,_)=>HostRecoveryDecision.OpenSession,
+            (HostRecoveryStatus.CheckpointMatches,HostInventoryEvidence.After)=>HostRecoveryDecision.AwaitCommitProof,
+            (HostRecoveryStatus.CheckpointBeforeIntent,HostInventoryEvidence.Before)=>HostRecoveryDecision.AwaitRollbackProof,
+            _=>HostRecoveryDecision.Quarantine
+        };
 
     /// <summary>仅在可信的持久化检查确认同一事务后清除日志；不使用内存快照代替磁盘确认。</summary>
     internal bool TryConfirmCheckpoint(string transactionId,Func<JointInventoryIntent,bool> verifyDurableCheckpoint)
