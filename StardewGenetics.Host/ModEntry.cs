@@ -87,9 +87,7 @@ public sealed class ModEntry : Mod
             if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
             // 内嵌检查点存在时绝不回退到独立文件，包括内容损坏的情况。
             var embedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var value);
-            var saved=embedded?value:Helper.Data.ReadSaveData<string>("genetics-checkpoint");
-            if(embedded&&string.IsNullOrWhiteSpace(saved))
-                throw new InvalidDataException("Empty embedded genetics checkpoint.");
+            var saved=HostCheckpointStorage.Select(saveId,embedded,value,()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"));
             var journalKey=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(saveId)));
             var journalDirectory=Path.Combine(Helper.DirectoryPath,"joint-recovery");
             Directory.CreateDirectory(journalDirectory);
@@ -132,7 +130,7 @@ public sealed class ModEntry : Mod
 
     private void ApplyFlowerColor(Crop crop)
     {
-        if(blocked||colorBlocked||core==null||save==null)return;
+        if(blocked||colorBlocked||core==null||save==null||!save.CanBeginTransaction)return;
         try{SmapiFlowerColorHook.Apply(crop,core,save);}
         catch(Exception ex){colorBlocked=true;Monitor.Log($"Flower color writes suspended: {ex}",LogLevel.Error);}
     }
@@ -144,9 +142,9 @@ public sealed class ModEntry : Mod
         try
         {
             var checkpoint=save.CaptureForSaving();
-            Game1.player.modData[EmbeddedCheckpointKey]=checkpoint;
-            if(!Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)||staged!=checkpoint)
-                throw new InvalidOperationException("Embedded checkpoint staging failed.");
+            HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
+                value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
+                ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
         }
         catch(Exception ex)
         {
