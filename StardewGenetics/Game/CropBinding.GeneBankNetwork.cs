@@ -96,6 +96,33 @@ internal static partial class CropBinding
         return true;
     }
 
+    // 生成完整存入计划，不修改真实背包、库存或日志。
+    private static bool TryPlanRemoteDeposit(long sender, BankDepositQuery request,
+        out GeneBankTransferRecord? record)
+    {
+        record = null;
+        if (!TryValidateRemoteDeposit(sender, request, out var player, out var plan) ||
+            player == null || !TryLoadBank(out var bank) || bank == null) return false;
+        string before = bank.Encode();
+        var evidence = new List<GeneBankSlotEvidence>();
+        foreach (var part in plan)
+        {
+            var expected = request.Slots.Single(s => s.Slot == part.Slot);
+            if (player.Items[part.Slot] is not Item item ||
+                item.Stack != expected.ExpectedStack || !TryBankSnapshot(item, out var raw) ||
+                raw != expected.Snapshot || part.Quantity > item.Stack) return false;
+            var restored = RestoreBankItem(raw);
+            if (restored == null || !BankNativeStateMatches(item, restored)) return false;
+            int remaining = item.Stack - part.Quantity;
+            evidence.Add(new GeneBankSlotEvidence(part.Slot, raw, item.Stack,
+                remaining == 0 ? null : raw, remaining));
+            bank.Deposit(raw, part.Quantity);
+        }
+        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.Deposit,
+            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray());
+        return true;
+    }
+
     private sealed class BankWithdrawQuery
     {
         public Guid RequestId { get; set; }
