@@ -2,11 +2,11 @@
 
 ## A — Independent core (implemented, final verification pending)
 
-Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #598 passed with 110 of 121 top-level suites included; Full Game Build #142 is pending for the latest Host/Core head. Three legacy-adapter suites now have standalone equivalents in Production/ (new CI pending); eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
+Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #609 passed on `92e2f52`, including the new unbound-material discovery cases; the production workflow compiled Core without the legacy implementation and passed all 169 production tests. Full Game Build #153 is queued for this head. Three legacy-adapter suites have standalone equivalents in Production/; eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
-Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. A read-only player-inventory discovery pass now identifies mapped unbound candidates after validating existing bindings; it does not initialize or bind them. Core now exposes an idempotent tracked-founder registration primitive for isolated candidate save states, verified by Core Tests #598; Host item discovery and physical binding are still pending.
+Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. A read-only player-inventory discovery pass now identifies mapped unbound candidates after validating existing bindings, rejecting unknown species, missing fingerprints, invalid quantities and duplicate addresses. It does not initialize or bind them. Core exposes idempotent tracked-founder registration in isolated candidate save states (Core Tests #598 passed). Write-side material binding, deterministic founder selection at the Host boundary and gameplay callers remain pending.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -22,11 +22,11 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## A — 独立核心（已有实现，待最终验证）
 
-遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #598 已通过，纳入 121 个顶层测试文件中的 110 个；最新 Host/Core HEAD 的 Full Game Build #142 待完成。另三个旧适配器测试已在 Production/ 建立新版等价测试（新 CI 待确认），八个纯旧版测试保留参考。新增生产目录测试自动发现。
+遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #609 已在 `92e2f52` 通过，包含新增未绑定材料发现测试；生产工作流在不引用旧版实现的情况下编译 Core，169 项生产测试全部通过。该 HEAD 的 Full Game Build #153 正在排队。三个旧适配器测试已在 Production/ 建立新版等价测试；八个纯旧版测试仍保留参考。新增生产目录测试自动发现。
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
-开发宿主此前构建通过（c9ca8ef8 的 Full Game Build #87）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。玩家库存现可在验证既有绑定后只读发现已映射的未绑定候选，但不会初始化或绑定材料。
+开发宿主此前构建通过（c9ca8ef8 的 Full Game Build #87）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。玩家库存现可在验证既有绑定后只读发现已映射的未绑定候选，并拒绝未知物种、缺少实体指纹、无效数量及重复槽位；不会初始化或绑定材料。Core 已提供候选存档状态中的幂等始祖登记（Core Tests #598 已通过）。Host 写入侧材料绑定、确定性始祖选择及玩法调用仍待接入。
 
 实现启动注册与内容发现、存档生命周期、稳定物品/个体绑定、主机随机密钥与检查点、真实库存验证与持久恢复、联机身份认证和传输、受限 API 发放。验证卸载、重连及分屏。实际游戏集成测试前不发布。
 
