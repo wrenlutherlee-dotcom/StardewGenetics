@@ -15,6 +15,7 @@ internal static partial class CropBinding
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private Guid? selected;
         private long quantity = 1;
+        private Rectangle All => new(xPositionOnScreen + 550, yPositionOnScreen + height - 112, 90, 36);
         private Rectangle Less => new(xPositionOnScreen + 24, yPositionOnScreen + height - 112, 44, 36);
         private Rectangle More => new(xPositionOnScreen + 170, yPositionOnScreen + height - 112, 44, 36);
         private Rectangle Favorite => new(xPositionOnScreen + 230, yPositionOnScreen + height - 112, 150, 36);
@@ -60,8 +61,10 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
+            if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
+            { quantity = chosen.Quantity; return; }
             if (Less.Contains(x, y)) { quantity = Math.Max(1, quantity - 1); return; }
-            if (More.Contains(x, y)) { if (quantity < long.MaxValue) quantity++; return; }
+            if (More.Contains(x, y)) { long limit = rows.FirstOrDefault(e => e.Id == selected)?.Quantity ?? 1; if (quantity < limit) quantity++; return; }
             if (selected is Guid flagId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
             {
                 if (TryLoadBank(out var bank) && bank != null && bank.Entries.FirstOrDefault(e => e.Id == flagId) is { } entry)
@@ -103,6 +106,7 @@ internal static partial class CropBinding
                 b.DrawString(Game1.smallFont, (item?.DisplayName ?? L.T("bank.unavailable")) + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
+            DrawButton(b, All, L.T("bank.all"));
             DrawButton(b, Less, "-");
             DrawButton(b, More, "+");
             DrawButton(b, Favorite, L.T("bank.favorite"));
