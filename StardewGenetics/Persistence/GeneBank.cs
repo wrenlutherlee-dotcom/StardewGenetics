@@ -1,0 +1,88 @@
+using System.Text.Json;
+
+namespace StardewGenetics.Persistence;
+
+/// <summary>独立库存记录。物品快照由游戏适配层完整编码，不使用展示分组作为身份。</summary>
+public sealed record GeneBankEntry(Guid Id, string Snapshot, long Quantity, bool Favorite, bool Locked);
+
+/// <summary>按存入顺序保存独立记录；所有变更由主机串行执行。</summary>
+public sealed class GeneBank
+{
+    private readonly List<GeneBankEntry> entries = new();
+
+    /// <summary>返回不可修改的库存快照。</summary>
+    public IReadOnlyList<GeneBankEntry> Entries => entries.ToArray();
+
+    /// <summary>存入完整物品快照。独立记录保留原始存入顺序。</summary>
+    public Guid Deposit(string snapshot, long quantity)
+    {
+        if (string.IsNullOrWhiteSpace(snapshot)) throw new ArgumentException(nameof(snapshot));
+        if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
+        var id = Guid.NewGuid();
+        entries.Add(new(id, snapshot, quantity, false, false));
+        return id;
+    }
+
+    /// <summary>在指定展示分组中优先选择足量单条记录，否则按先进先出规划。锁定记录不参与。</summary>
+    public IReadOnlyList<(Guid Id, long Quantity)> Plan(IEnumerable<Guid> scope, long quantity)
+    {
+        if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
+        var ids = scope.ToHashSet();
+        var eligible = entries.Where(e => !e.Locked && ids.Contains(e.Id)).ToArray();
+        var single = eligible.FirstOrDefault(e => e.Quantity >= quantity);
+        if (single != null) return new[] { (single.Id, quantity) };
+        var result = new List<(Guid, long)>();
+        foreach (var entry in eligible)
+        {
+            long take = Math.Min(quantity, entry.Quantity);
+            result.Add((entry.Id, take));
+            quantity -= take;
+            if (quantity == 0) break;
+        }
+        return result;
+    }
+
+    /// <summary>仅扣除实际交付数量；拒绝无效或锁定记录。</summary>
+    public bool Debit(Guid id, long delivered)
+    {
+        int i = entries.FindIndex(e => e.Id == id);
+        if (i < 0 || delivered <= 0 || entries[i].Locked || delivered > entries[i].Quantity) return false;
+        var entry = entries[i];
+        if (delivered == entry.Quantity) entries.RemoveAt(i);
+        else entries[i] = entry with { Quantity = entry.Quantity - delivered };
+        return true;
+    }
+
+    /// <summary>设置独立库存记录的收藏和锁定状态，不修改物品快照。</summary>
+    public bool SetFlags(Guid id, bool favorite, bool locked)
+    {
+        int i = entries.FindIndex(e => e.Id == id);
+        if (i < 0) return false;
+        entries[i] = entries[i] with { Favorite = favorite, Locked = locked };
+        return true;
+    }
+
+    private sealed record SaveData(int Version, GeneBankEntry[] Entries);
+
+    /// <summary>保存版本化库存及原始顺序。</summary>
+    public string Encode() => JsonSerializer.Serialize(new SaveData(1, entries.ToArray()));
+
+    /// <summary>损坏或未知版本返回失败，调用方不得覆盖原始存档。</summary>
+    public static bool TryDecode(string raw, out GeneBank? bank)
+    {
+        bank = null;
+        try
+        {
+            var data = JsonSerializer.Deserialize<SaveData>(raw);
+            if (data is not { Version: 1, Entries: not null }) return false;
+            var ids = new HashSet<Guid>();
+            foreach (var entry in data.Entries)
+                if (entry == null || entry.Id == Guid.Empty || !ids.Add(entry.Id) ||
+                    entry.Quantity <= 0 || string.IsNullOrWhiteSpace(entry.Snapshot)) return false;
+            bank = new GeneBank();
+            bank.entries.AddRange(data.Entries);
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+}
