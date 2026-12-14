@@ -23,7 +23,7 @@ public sealed class GeneBank
         return id;
     }
 
-    /// <summary>在指定展示分组中优先选择足量单条记录，同等条件按品质升序及先进先出规划。锁定记录不参与。</summary>
+    /// <summary>在指定展示分组中按品质升序规划，最低可用品质内优先选择足量单条记录，否则先进先出。锁定记录不参与。</summary>
     public IReadOnlyList<(Guid Id, long Quantity)> Plan(IEnumerable<Guid> scope, long quantity)
     {
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
@@ -31,7 +31,13 @@ public sealed class GeneBank
         var eligible = entries.Where(e => !e.Locked && ids.Contains(e.Id))
             .OrderBy(e => GeneBankSnapshot.TryDecode(e.Snapshot, out var snapshot) && snapshot != null
                 ? snapshot.Quality : int.MaxValue).ToArray();
-        var single = eligible.FirstOrDefault(e => e.Quantity >= quantity);
+        // 仅在最低可用品质内优先保留单条记录，不能跳过低品质库存。
+        var lowest = eligible.FirstOrDefault();
+        int Quality(GeneBankEntry entry) =>
+            GeneBankSnapshot.TryDecode(entry.Snapshot, out var snapshot) && snapshot != null
+                ? snapshot.Quality : int.MaxValue;
+        var single = lowest == null ? null : eligible.FirstOrDefault(e =>
+            Quality(e) == Quality(lowest) && e.Quantity >= quantity);
         if (single != null) return new[] { (single.Id, quantity) };
         var result = new List<(Guid, long)>();
         foreach (var entry in eligible)
