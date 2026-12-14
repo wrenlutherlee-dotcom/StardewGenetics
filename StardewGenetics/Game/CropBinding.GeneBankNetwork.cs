@@ -42,6 +42,7 @@ internal static partial class CropBinding
     private static DateTime bankTransferStarted;
     private static readonly Dictionary<Guid, DateTime> hostTransferStarted = new();
     private static bool bankTransferTimedOut;
+    private static readonly HashSet<(long Player, Guid Id)> hostStoppedHandoffs = new();
 
     // 超时只停止重试，不释放客户端事务身份或允许再次存取。
     private static void CheckBankTransferTimeouts()
@@ -401,7 +402,7 @@ internal static partial class CropBinding
             var record = records.SingleOrDefault(r => r.Id == id);
             if (record == null) return;
             // 取消必须证明客户端已停止交接；主机超时本身不能证明这一点。
-            if (args[1] == "cancel")
+            if (args[1] == "cancel" && !hostStoppedHandoffs.Contains((record.PlayerId, record.Id)))
             {
                 log.Log("Gene Bank recovery cancellation requires a client quiescence proof; preserve the save.", LogLevel.Warn);
                 return;
@@ -440,6 +441,7 @@ internal static partial class CropBinding
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
             hostTransferStarted.Clear();
+            hostStoppedHandoffs.Clear();
             hostMixPreviews.Clear();
             hostMixPreviewCreated.Clear();
             rejectedMixRequests.Clear();
@@ -592,8 +594,14 @@ internal static partial class CropBinding
                     if (reply.Available && TryConfirmHostBankHandoff(record.Id, e.FromPlayerID))
                         SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = true },
                             BankTransferReply, e.FromPlayerID);
-                    else if (!reply.Available && record.Phase == GeneBankTransferPhase.HandoffStarted)
-                        TryAdvanceBankTransfer(record.Id, e.FromPlayerID, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                    else if (!reply.Available && (record.Phase == GeneBankTransferPhase.HandoffStarted ||
+                        record.Phase == GeneBankTransferPhase.RecoveryRequired))
+                    {
+                        // 客户端已锁定失败结果，重复交接只会返回相同回执。
+                        hostStoppedHandoffs.Add((e.FromPlayerID, record.Id));
+                        if (record.Phase == GeneBankTransferPhase.HandoffStarted)
+                            TryAdvanceBankTransfer(record.Id, e.FromPlayerID, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                    }
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankTransferReply &&
                     e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
