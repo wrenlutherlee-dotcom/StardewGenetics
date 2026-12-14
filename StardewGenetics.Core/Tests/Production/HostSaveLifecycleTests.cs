@@ -1,0 +1,102 @@
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Host;
+
+namespace StardewGenetics.Tests;
+
+public sealed class HostSaveLifecycleTests
+{
+    private static (HostSaveSession Session,HostSaveLifecycle Lifecycle) Open()
+    {
+        var core=new GeneticsCore();
+        core.FreezeRules();
+        var session=HostSaveSession.Open(core,"save",null);
+        return(session,new HostSaveLifecycle(session));
+    }
+
+    [Fact]
+    public void SuccessfulStagingReleasesGateOnlyAfterMatchingSavedCallback()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            string? staged=null;
+            var checkpoint=lifecycle.StageCheckpoint(value=>staged=value);
+            Assert.Equal(checkpoint,staged);
+            Assert.False(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.True(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
+    public void StagingExceptionPermanentlyBlocksSessionEvenIfSavedArrivesLater()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            Assert.Throws<IOException>(()=>lifecycle.StageCheckpoint(_=>
+                throw new IOException("Injected ModData staging failure.")));
+            Assert.False(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+            Assert.Throws<InvalidOperationException>(()=>lifecycle.StageCheckpoint(_=>{}));
+        }
+    }
+
+    [Fact]
+    public void MissingSavedCallbackKeepsSessionFrozenAndNextSaveAttemptFailsClosed()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            lifecycle.StageCheckpoint(_=>{});
+            Assert.False(session.CanBeginTransaction);
+
+            Assert.Throws<InvalidOperationException>(()=>lifecycle.StageCheckpoint(_=>{}));
+            Assert.False(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
+    public void SavedWithoutSuccessfulStagingCannotUnlockSession()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            lifecycle.OnSaved();
+            Assert.True(session.CanBeginTransaction);
+            lifecycle.StageCheckpoint(_=>throw new IOException("Staging failed."));
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
+    public void DuplicateSavedCallbackDoesNotChangeSessionState()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            lifecycle.StageCheckpoint(_=>{});
+            lifecycle.OnSaved();
+            Assert.True(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.True(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
+    public void ExplicitSaveFailureCannotBeClearedBySavedCallback()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            lifecycle.StageCheckpoint(_=>{});
+            lifecycle.OnSaveFailed();
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+}
