@@ -1,0 +1,16 @@
+{
+  "lineage.mixed": "Mixed origins · Unknown generation",
+  "lineage.unknown": "Unknown origin · Unknown generation",
+  "lineage.missing": "Missing record · Unknown generation",
+  "lineage.generation_unknown": "Unknown generation",
+  "operation.core.lineage.initial": "Initial lineage",
+  "operation.core.reproduction.combine": "Gamete fusion",
+  "operation.core.reproduction.self": "Self-fertilization",
+  "operation.core.reproduction.cross": "Crossbreeding",
+  "operation.core.pollination.natural_self": "Natural self-pollination",
+  "operation.core.pollination.natural_cross": "Natural cross-pollination",
+  "operation.core.pollination.artificial": "Artificial pollination",
+  "operation.core.reproduction.seed_self": "Seed self-fertilization",
+  "operation.core.mutation.natural": "Natural mutation",
+  "operation.core.mutation.wild": "Wild mutation"
+}

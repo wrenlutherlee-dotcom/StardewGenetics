@@ -1,0 +1,16 @@
+{
+  "lineage.mixed": "混合来源 · 世代未知",
+  "lineage.unknown": "历史来源未知 · 世代未知",
+  "lineage.missing": "记录缺失 · 世代未知",
+  "lineage.generation_unknown": "世代未知",
+  "operation.core.lineage.initial": "初始品系",
+  "operation.core.reproduction.combine": "组合",
+  "operation.core.reproduction.self": "自交",
+  "operation.core.reproduction.cross": "杂交",
+  "operation.core.pollination.natural_self": "自然自交",
+  "operation.core.pollination.natural_cross": "自然异交",
+  "operation.core.pollination.artificial": "人工授粉",
+  "operation.core.reproduction.seed_self": "制种自交",
+  "operation.core.mutation.natural": "自然突变",
+  "operation.core.mutation.wild": "野生变异"
+}

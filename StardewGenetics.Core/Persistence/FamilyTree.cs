@@ -39,17 +39,18 @@ public sealed record FamilyNode(string Operation, string Data, bool Gamete, stri
 
     /// <summary>统一来源名称，不改写参与旧编号计算的操作名。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public string SourceName => Operation == "掉落与奖励变异" ? L.T("ui.wild-variant") : L.Label(Operation);
+    public string SourceName => Localization.LineageText.LegacySource(this);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string OperationId => LineageOperations.CanonicalId(Operation);
 
     /// <summary>按可验证的档案显示来源与代数，缺失记录不推断为初代。</summary>
-    public static string Describe(string id, string? raw)
-    {
-        if (id == FamilyStack.Mixed) return L.T("ui.mixed-origins-generation-unknown");
-        if (id == FamilyStack.Unknown) return L.T("ui.unknown-origin-generation-unknown");
-        if (Read(id, raw) is not { } node) return L.T("ui.record-missing-generation-unknown");
-        string generation = node.Generation is int n ? $"F{n}" : L.T("ui.unknown-generation");
-        return $"{id[..6]} · {generation} · {node.SourceName}";
-    }
+    public static string Describe(string id, string? raw) => Localization.LineageText.LegacyDescribe(id, raw);
+
+    /// <summary>新记录使用稳定操作标识；历史记录不改写。</summary>
+    public static FamilyNode Create(string operationId, string data, bool gamete, string label, string date,
+        int? generation, string[] parents) =>
+        new(LineageOperations.CanonicalId(operationId), data, gamete, label, date, generation, parents);
 
     /// <summary>相同来源和结果复用节点，不以日期区分同一品系。</summary>
     public string Key()
@@ -77,8 +78,7 @@ public sealed record FamilyNode(string Operation, string Data, bool Gamete, stri
 public sealed class FamilyTree
 {
     /// <summary>只有形成新合子的步骤才进入下一代。</summary>
-    public static bool Advances(string operation) => operation is
-        "组合" or "自交" or "杂交" or "自然自交" or "自然异交" or "人工授粉" or "制种自交";
+    public static bool Advances(string operation) => LineageOperations.Advances(operation);
 
     private readonly Dictionary<string, FamilyNode> nodes = new();
     private readonly Dictionary<string, List<string>> children = new();
