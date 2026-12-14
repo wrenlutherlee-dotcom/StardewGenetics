@@ -1,0 +1,53 @@
+# Architecture
+
+## Responsibility boundaries
+
+| Layer | Responsibilities | Status |
+|---|---|---|
+| Core | Genetic definitions, calculations, lineage, material lifecycle, persistence, transactions, extension contracts | Implemented Alpha |
+| Host | SMAPI lifecycle, object bindings, physical inventory, authenticated multiplayer, save coordination | Pending |
+| Base | Species and trait content, workstations, research, germplasm bank, cultivar registration, UI and balance | Pending migration |
+| Extensions | Additional content and code handlers through supported registration and host contracts | Contracts implemented; discovery pending |
+
+Core has no Stardew Valley dependency. Runtime/GeneticsCore composes the authoritative services. Legacy reference sources are excluded by default and retained for regression tests.
+
+## Modules
+
+Contracts and Definitions define identity, schema, chromosomes, loci and material validation. Reproduction handles segregation, fusion, pollination and development. Expression handles mutation, interaction, dosage and phenotype aggregation. Engineering handles genetic operations, carriers and resource recipes. Lineage and History maintain ancestry, generations, lifecycle and batch origins. Persistence, Operations and Transactions manage snapshots, calculation journals, fulfillment and revisioned commits. Integration defines inventory plans, forward recovery, host protocol and client synchronization. Api exposes scoped query, registry, operations, resources and events. Content loading and localization separate stable identifiers from display text.
+
+## Runtime flow
+
+Register definitions → freeze rules → create or restore save → authenticate caller → authorize operation and material → calculate and journal → prepare fulfillment → validate physical inventory → recoverable joint commit → publish events.
+
+Only trusted host code may access mutable candidate state. Production host must serialize writes, persist recovery intents and random secret, authenticate peers, validate physical inventory and recheck resources at fulfillment. File checkpoints alone do not make game inventory atomic. Reliable events are at-least-once.
+
+## Boundaries
+
+Core does not own game UI, recipes as game assets, shops, weather, bee behavior, NPC preferences or research progression. Genetic effect handlers bridge evaluated traits to game-specific behavior. Content packs declare supported genetic data; custom game behavior still requires code. See IMPLEMENTATION_BOUNDARY.md, JOINT_INVENTORY_RECOVERY.md and MULTIPLAYER_PROTOCOL.md for details.
+
+# 核心架构
+
+## 职责划分
+
+| 层 | 职责 | 状态 |
+|---|---|---|
+| Core | 遗传定义、运算、家系、材料生命周期、持久化、事务及拓展契约 | Alpha 已实现 |
+| Host | SMAPI 生命周期、物品绑定、真实库存、联机身份认证、存档协调 | 待实现 |
+| Base | 物种与性状内容、工作台、科研、种质库、品系登记、界面及平衡 | 待迁移 |
+| Extensions | 通过注册及宿主契约增加内容和代码处理器 | 契约已有，发现机制待实现 |
+
+Core 不依赖 Stardew Valley。Runtime/GeneticsCore 负责组装权威服务。旧参考源码默认不参与生产编译，仅保留回归用途。
+
+## 模块
+
+Contracts、Definitions 定义身份、规则、染色体、位点及校验；Reproduction 负责分离、融合、授粉与发育；Expression 负责突变、互作、剂量与性状聚合；Engineering 负责遗传操作、承载物及资源配方；Lineage、History 负责祖先、世代、生命周期与批次来源；Persistence、Operations、Transactions 负责快照、计算日志、兑现及版本化事务；Integration 定义库存计划、前向恢复、宿主协议及客户端同步；Api 提供五组受限能力。内容加载与本地化分离稳定标识和展示文本。
+
+## 运行流程
+
+注册定义 → 冻结规则 → 创建或恢复存档 → 认证调用者 → 操作及材料授权 → 遗传计算与日志 → 准备兑现 → 验证真实库存 → 可恢复联合提交 → 发布事件。
+
+仅可信宿主可访问可变候选状态。生产宿主须串行化写入、持久化恢复意图及随机密钥、认证联机身份、核验真实库存并在兑现时复查资源。文件检查点不能单独保证游戏库存原子性。可靠事件采用至少一次投递。
+
+## 边界
+
+核心不负责游戏界面、游戏资产配方、商店、天气、蜜蜂行为、NPC 喜好或科研成长。遗传效果处理器连接性状与游戏行为。内容包声明受支持的遗传数据，自定义游戏行为仍需代码。详细机制见 IMPLEMENTATION_BOUNDARY.md、JOINT_INVENTORY_RECOVERY.md、MULTIPLAYER_PROTOCOL.md。

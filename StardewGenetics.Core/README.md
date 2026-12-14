@@ -1,13 +1,41 @@
-# Stardew Genetics Core — extraction prototype
+# Stardew Genetics Core
 
-Independent .NET 6 library, not an installable SMAPI mod. Baseline: 8cf5810a0f209eb4c5ceb2991107ec58deaa9a28.
-Existing mod and tests remain unchanged. Copied algorithms and serialization retain legacy names and behavior. The copied Chinese resource is temporary compatibility support for lineage display; not a new UI framework. The test fixture is existing Base content, not built-in core definitions.
+An independent, configurable .NET 6 genetics engine for Stardew Genetics. Alpha development library, not an installable SMAPI mod.
 
-Build: `dotnet build StardewGenetics.Core.csproj`
-Test: `dotnet test Tests/StardewGenetics.Core.Tests.csproj`
+The production assembly excludes the legacy reference engine by default. Core owns genetic facts and calculations; the future SMAPI host owns game integration and authoritative inventory; Base owns gameplay, balancing and presentation. No Base crop definitions are required by Core.
 
-Status: initial extraction, not a stable API or release. Existing hard-coded trait identifiers, species restrictions, legacy lineage operation names and difficulty policy coupling require staged review. No new game behavior is enabled.
+## Build and verify
 
-# 遗传核心 — 提取原型
+```sh
+dotnet build StardewGenetics.Core.csproj -c Release
+dotnet test Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet test Tests/StardewGenetics.Core.Tests.csproj -c Release -p:IncludeLegacyReference=true
+```
 
-独立 .NET 6 类库，不是可安装的 SMAPI 模组。保留原项目与测试，复用算法及存档格式。中文资源仅为旧家系显示兼容；测试配置仅为基础包样例，不是核心内置内容。当前尚未完成稳定 API、游戏适配与高度配置化，不能作为正式版本发布。
+Run configurations sequentially or in separate workspaces. The existing preview mod is unchanged. The Alpha API and save format are not compatibility promises.
+
+## Documentation
+
+- [Architecture](Docs/ARCHITECTURE.md)
+- [Genetic rules](Docs/GENETICS.md)
+- [Extension API](Docs/API.md)
+- [Roadmap](Docs/ROADMAP.md)
+
+Specialized documents in Docs retain implementation details and historical decisions; these four documents are the consolidated entry points.
+
+# Stardew Genetics 遗传核心
+
+独立、高度可配置的 .NET 6 遗传引擎。当前为 Alpha 开发类库，不是可安装的 SMAPI 模组。
+
+生产程序集默认排除旧参考引擎。核心负责遗传事实与运算；未来 SMAPI 宿主负责游戏接入及权威库存；Base 负责玩法、平衡和展示。核心不要求内置 Base 作物定义。
+
+构建与测试命令见上方。两种构建配置应顺序执行或使用独立工作目录。原预览模组未修改，Alpha API 与存档格式尚不承诺兼容。
+
+## 文档入口
+
+- [核心架构](Docs/ARCHITECTURE.md)
+- [遗传规则](Docs/GENETICS.md)
+- [拓展接口](Docs/API.md)
+- [开发计划](Docs/ROADMAP.md)
+
+Docs 中的专项文档保留实现细节和历史决策，上述四份文档为统一入口。
