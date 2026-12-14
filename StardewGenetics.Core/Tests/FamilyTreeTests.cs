@@ -102,21 +102,7 @@ public sealed class FamilyTreeTests
         Assert.Null(FamilyNode.Read("wrong", JsonSerializer.Serialize(tree.Find(id))));
     }
 
-    /// <summary>同型不同来源分开收藏，旧品系没有家系标识时仍可读。</summary>
-    [Fact]
-    public void AlbumDoesNotInventUnknownParents()
-    {
-        var journal = BreedingJournal.Read("{\"Entries\":[{\"Name\":\"old\",\"Date\":\"1\",\"Genome\":\"unknown\"}],\"Completed\":[]}")!;
-        Assert.Null(journal.Entries[0].Family);
-        var service = new GeneticsService(TestConfig.Load());
-        var binding = new GenomeBinding(service);
-        var crop = service.CreateInitialGenome("745");
-        Assert.Equal(1, journal.Register(binding, crop, "甲", "1", "sourceA"));
-        Assert.Equal(2, journal.Register(binding, crop, "乙", "2", "sourceB"));
-        journal = BreedingJournal.Read(JsonSerializer.Serialize(journal))!;
-        Assert.Equal(1, journal.Register(binding, crop, "丙", "3", "sourceA"));
-        Assert.Equal(3, journal.Entries.Count);
-    }
+    // Base 品种登记测试保留于原测试工程，不属于独立核心。
 
     /// <summary>长链按迭代方式查询，不把祖先序列化到后代节点。</summary>
     [Fact]

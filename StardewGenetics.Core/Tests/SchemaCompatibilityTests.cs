@@ -81,9 +81,6 @@ public sealed class SchemaCompatibilityTests
         Assert.Equal(key, historic.Key());
         Assert.Equal(raw, historic.Data);
         Assert.Same(raw, binding.PrepareHarvest("472", binding.Upgrade(raw), raw));
-        var journal = new BreedingJournal();
-        journal.Entries.Add(new Variety("甲", "春1", raw, key));
-        Assert.Equal(0, journal.Register(binding, restored, "乙", "春2", key));
-        Assert.Equal(raw, Assert.Single(journal.Entries).Genome);
+        // 品种登记断言保留在原 Base 测试工程。
     }
 }
