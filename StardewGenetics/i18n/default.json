@@ -561,5 +561,20 @@
   "ui.normal-nutrition": "Normal nutrition",
   "ui.very-nourishing": "Very nourishing",
   "ui.genetically-stable": "Genetically stable",
-  "ui.normal-stability": "Normal stability"
+  "ui.normal-stability": "Normal stability",
+  "bank.title": "Gene Bank",
+  "bank.terminal-description": "Access the farm's shared genetic resources.",
+  "bank.host-only": "Only the host can access the bank currently.",
+  "bank.unavailable": "Unavailable item",
+  "bank.all": "All",
+  "bank.favorite": "Favorite",
+  "bank.lock": "Lock",
+  "bank.confirm-mix": "Confirm mix",
+  "bank.cancel-mix": "Cancel",
+  "bank.mix-warning": "Mixing {0} items may lose lineage information.",
+  "bank.deposit-all": "Deposit all",
+  "bank.withdraw": "Withdraw",
+  "config.bank-key": "Gene Bank shortcut",
+  "config.uproot-modifier": "Sampling modifier",
+  "config.bank-access": "Gene Bank access"
 }
