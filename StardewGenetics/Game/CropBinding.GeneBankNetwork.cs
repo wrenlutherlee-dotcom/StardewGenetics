@@ -10,6 +10,21 @@ internal static partial class CropBinding
     private const string BankFlagsRequest = "GeneBank/1/FlagsRequest";
     private const string BankFlagsResponse = "GeneBank/1/FlagsResponse";
     private static Guid pendingBankStatus;
+    // 不驱逐已执行请求：达到上限后拒绝新请求，避免旧请求再次执行。
+    private const int BankFlagRequestLimit = 4096;
+    private static readonly Dictionary<(long Player, Guid Request), bool> bankFlagResults = new();
+
+    private static bool ExecuteRemoteBankFlags(long player, BankFlagsQuery request)
+    {
+        var key = (player, request.RequestId);
+        if (bankFlagResults.TryGetValue(key, out bool previous)) return previous;
+        if (bankFlagResults.Count >= BankFlagRequestLimit) return false;
+        // 先登记失败结果；即使执行异常也不允许相同请求再次写入。
+        bankFlagResults.Add(key, false);
+        bool applied = ApplyRemoteBankFlags(request);
+        bankFlagResults[key] = applied;
+        return applied;
+    }
 
     private sealed class BankFlagsQuery
     {
@@ -63,6 +78,7 @@ internal static partial class CropBinding
         {
             pendingBankStatus = Guid.Empty;
             remoteBankAvailable = null;
+            bankFlagResults.Clear();
         };
         mod.Helper.Events.Multiplayer.ModMessageReceived += (_, e) =>
         {
@@ -79,7 +95,7 @@ internal static partial class CropBinding
                     mod.Helper.Multiplayer.SendMessage(new BankStatusReply
                     {
                         RequestId = request.RequestId,
-                        Available = false
+                        Available = applied
                     }, BankFlagsResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
                 }
                 else if (Context.IsMainPlayer && e.Type == BankStatusRequest)
