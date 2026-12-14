@@ -18,12 +18,14 @@ public interface IGeneticsResources
 /// <summary>宿主绑定存档及读取授权，关闭后撤销所有已发出的资源能力。</summary>
 public sealed class ResourceSession
 {
-    private readonly CoreSaveState save;
+    private readonly Func<CoreSaveState> read;
     private readonly Func<string,string,string,bool> authorize;
     public bool IsClosed {get;private set;}
     public ResourceSession(CoreSaveState save,Func<string,string,string,bool> authorize)
+        :this(()=>save??throw new ArgumentNullException(nameof(save)),authorize){}
+    public ResourceSession(Func<CoreSaveState> read,Func<string,string,string,bool> authorize)
     {
-        this.save=save??throw new ArgumentNullException(nameof(save));
+        this.read=read??throw new ArgumentNullException(nameof(read));
         this.authorize=authorize??throw new ArgumentNullException(nameof(authorize));
     }
     public void Close()=>IsClosed=true;
@@ -51,29 +53,29 @@ public sealed class ResourceSession
         public BatchOrigin? FindBatchOrigin(string materialId)
         {
             Check("material",materialId);
-            var origin=session.save.Lifecycle.FindBatchOrigin(materialId);
+            var origin=session.read().Lifecycle.FindBatchOrigin(materialId);
             if(origin!=null)foreach(var source in origin.Sources)Check("material",source.MaterialId);
             return origin;
         }
         public TrackedMaterial? FindMaterial(string materialId)
         {
             Check("material",materialId);
-            return session.save.Lifecycle.Find(materialId);
+            return session.read().Lifecycle.Find(materialId);
         }
         public IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId)
         {
             Check("material",materialId);
-            return session.save.Lifecycle.History(materialId);
+            return session.read().Lifecycle.History(materialId);
         }
         public LineageNode? FindLineage(string nodeId)
         {
             Check("lineage",nodeId);
-            return session.save.Lineage.TryGet(nodeId,out var node)&&node!=null?Snapshot(node):null;
+            return session.read().Lineage.TryGet(nodeId,out var node)&&node!=null?Snapshot(node):null;
         }
         public IReadOnlyList<LineageNode> GetAncestors(string nodeId)
         {
             Check("lineage",nodeId);
-            var ancestors=session.save.Lineage.Ancestors(nodeId);
+            var ancestors=session.read().Lineage.Ancestors(nodeId);
             // 任一祖先不可读取时拒绝整个查询，避免返回误导性的残缺家系。
             foreach(var node in ancestors) Check("lineage",node.Id);
             return Array.AsReadOnly(ancestors.Select(Snapshot).ToArray());
@@ -81,7 +83,7 @@ public sealed class ResourceSession
         public ExtensionData? ReadExtensionData(string key)
         {
             Check("extension",key);
-            return session.save.Extensions.Read(owner,key);
+            return session.read().Extensions.Read(owner,key);
         }
     }
 }

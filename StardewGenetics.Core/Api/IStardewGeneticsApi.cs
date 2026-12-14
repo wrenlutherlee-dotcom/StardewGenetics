@@ -32,11 +32,11 @@ public sealed class GeneticsApiSession
     public GeneticsApiSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
         GeneticEventDispatcher dispatcher,Func<string,string,bool> authorizeOperation,
         Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent,
-        BatchTransactionSession? batches=null)
+        BatchTransactionSession? batches=null,Func<CoreSaveState>? readCommitted=null)
     {
         this.core=core;
         operations=new(core,save,rulesRevision,authorizeOperation,batches);
-        resources=new(save,authorizeResource);
+        resources=readCommitted==null?new(save,authorizeResource):new(readCommitted,authorizeResource);
         events=new(dispatcher,authorizeEvent);
     }
     public IStardewGeneticsApi ForOwner(string owner)
