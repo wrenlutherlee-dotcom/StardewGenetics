@@ -7,17 +7,17 @@ public sealed class HostPlantingSlotGuardTests
 {
     private static HostPlantingSlotEvidence Valid()=>new(
         HostPlantSlotAddress.Create("Farm",12,8),"Pack.Crop","(O)472",
-        "seed-fingerprint",3,"dirt-fingerprint",true,true,false,true);
+        "seed-fingerprint",3,"dirt-fingerprint",true,true,false);
 
     [Fact]
-    public void AcceptsOnlyAnExistingEmptyHoeDirtThatCanAcceptTheSeed()
+    public void AcceptsAnExistingEmptyHoeDirtEvidence()
         =>Assert.True(HostPlantingSlotGuard.IsValid(Valid()));
 
     [Theory]
     [InlineData("missing-terrain")]
     [InlineData("not-hoe-dirt")]
     [InlineData("occupied")]
-    [InlineData("season-or-seed-rejected")]
+    [InlineData("missing-species")]
     [InlineData("missing-seed-fingerprint")]
     [InlineData("missing-dirt-fingerprint")]
     [InlineData("invalid-address")]
@@ -46,7 +46,7 @@ public sealed class HostPlantingSlotGuardTests
     [InlineData("seed-quantity")]
     [InlineData("dirt-fingerprint")]
     [InlineData("crop-appeared")]
-    [InlineData("seed-no-longer-eligible")]
+    [InlineData("missing-seed-mapping")]
     public void RevalidationRejectsAnyChangedPlantingEvidence(string change)
     {
         var expected=Valid();
@@ -59,7 +59,7 @@ public sealed class HostPlantingSlotGuardTests
             "seed-quantity"=>expected with {SeedQuantity=2},
             "dirt-fingerprint"=>expected with {DirtFingerprint="changed"},
             "crop-appeared"=>expected with {HasCrop=true},
-            "missing-species"=>expected with {CanPlant=false},
+            "missing-seed-mapping"=>expected with {SeedObjectId=""},
             _=>expected
         };
         Assert.False(HostPlantingSlotGuard.Matches(expected,actual));
