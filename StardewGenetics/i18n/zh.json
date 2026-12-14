@@ -594,5 +594,8 @@
   "bank.category-2": "种子",
   "bank.category-3": "作物",
   "bank.category-4": "配子",
-  "bank.search": "搜索遗传资源"
+  "bank.search": "搜索遗传资源",
+  "bank.sort-quantity": "按数量排序",
+  "bank.sort-name": "按名称排序",
+  "bank.detail-scroll": "滚轮查看详情"
 }
