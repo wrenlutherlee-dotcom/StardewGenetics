@@ -91,9 +91,9 @@ Production tests cover the occupancy policy's valid empty/bound states and rejec
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Core Tests #988/#989 passed 279/279 production tests on current branch HEAD `ec169e2730144af52895f6ca0537122a4cb44ef5`.
-- Full Game Build #421 passed the independent Host build on that same HEAD.
-- The crop-removal code itself was compiled and passed Core Tests #984/#985 (279/279) and Full Game Build #419 before the latest documentation-only update.
+- Core Tests #990/#991 passed 279/279 production tests on current branch HEAD `9f802d8d0e4d9537d09d47b76872b0148f27b13f`.
+- Full Game Build #422 passed the independent Host build on that same HEAD.
+- The crop-removal code itself was also compiled and passed Core Tests #984/#985 (279/279) and Full Game Build #419.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
