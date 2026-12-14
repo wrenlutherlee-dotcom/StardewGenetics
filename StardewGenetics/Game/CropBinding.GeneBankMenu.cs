@@ -119,6 +119,12 @@ internal static partial class CropBinding
                 if (search.Selected) return;
                 if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
                 if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
+                if (DepositAll.Contains(x, y))
+                {
+                    if (pendingBankTransfer == Guid.Empty)
+                        SendRemoteBankDeposit(DepositSlots.Select(slot => (slot, Game1.player.Items[slot].Stack)));
+                    return;
+                }
                 if (selected is Guid remoteId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
                 {
                     var entry = rows.FirstOrDefault(e => e.Id == remoteId);
@@ -329,11 +335,15 @@ internal static partial class CropBinding
             {
                 DrawButton(b, Favorite, L.T("bank.favorite"));
                 DrawButton(b, Lock, L.T("bank.lock"));
-                string status = pendingBankFlags != null
+                DrawButton(b, DepositAll, L.T("bank.deposit-all"));
+                string status = pendingBankTransfer != Guid.Empty
+                    ? (bankTransferTimedOut ? L.T("bank.remote-rejected") : L.T("bank.remote-wait"))
+                    : bankTransferResult is bool transferred ? L.T(transferred ? "bank.remote-ok" : "bank.remote-rejected")
+                    : pendingBankFlags != null
                     ? L.T(DateTime.UtcNow - bankFlagsSent >= TimeSpan.FromSeconds(5) ? "bank.remote-retry" : "bank.remote-wait")
                     : bankFlagsResult is bool applied ? L.T(applied ? "bank.remote-ok" : "bank.remote-rejected") : L.T("bank.remote-flags");
                 b.DrawString(Game1.smallFont, status,
-                    new Vector2(xPositionOnScreen + 24, DepositAll.Y + 10), Game1.textColor);
+                    new Vector2(xPositionOnScreen + 214, DepositAll.Y + 10), Game1.textColor);
                 base.draw(b);
                 drawMouse(b);
                 return;
