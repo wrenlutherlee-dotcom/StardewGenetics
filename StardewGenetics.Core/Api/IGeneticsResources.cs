@@ -7,6 +7,7 @@ namespace StardewGenetics.Core.Api;
 /// <summary>存档资源查询能力；不暴露可变存档或任意拓展数据写入。</summary>
 public interface IGeneticsResources
 {
+    BatchOrigin? FindBatchOrigin(string materialId);
     TrackedMaterial? FindMaterial(string materialId);
     IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId);
     LineageNode? FindLineage(string nodeId);
@@ -47,6 +48,13 @@ public sealed class ResourceSession
         private static LineageNode Snapshot(LineageNode node)=>node with {
             Parents=Array.AsReadOnly(node.Parents.ToArray())
         };
+        public BatchOrigin? FindBatchOrigin(string materialId)
+        {
+            Check("material",materialId);
+            var origin=session.save.Lifecycle.FindBatchOrigin(materialId);
+            if(origin!=null)foreach(var source in origin.Sources)Check("material",source.MaterialId);
+            return origin;
+        }
         public TrackedMaterial? FindMaterial(string materialId)
         {
             Check("material",materialId);
