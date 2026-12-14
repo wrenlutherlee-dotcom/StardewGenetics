@@ -14,6 +14,8 @@ internal static partial class CropBinding
         private string message = "";
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private readonly Dictionary<Guid, string> rowNames = new();
+        private readonly TextBox search = new(null, null, Game1.smallFont, Game1.textColor) { textLimit = 64 };
+        private string lastSearch = "";
         private bool favoritesOnly;
         private bool quantityOrder;
         private Rectangle FilterFavorites => new(xPositionOnScreen + width - 220, yPositionOnScreen + 18, 90, 36);
@@ -31,8 +33,8 @@ internal static partial class CropBinding
         private Rectangle Lock => new(xPositionOnScreen + 390, yPositionOnScreen + height - 112, 150, 36);
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle Row(int i) => new(xPositionOnScreen + 24, yPositionOnScreen + 65 + i * 48, width - 48, 44);
-        private int VisibleRows => Math.Max(1, (height - 195) / 48);
+        private Rectangle Row(int i) => new(xPositionOnScreen + 24, yPositionOnScreen + 112 + i * 48, width - 48, 44);
+        private int VisibleRows => Math.Max(1, (height - 242) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -46,6 +48,9 @@ internal static partial class CropBinding
             height = Math.Min(620, Game1.uiViewport.Height - 32);
             xPositionOnScreen = (Game1.uiViewport.Width - width) / 2;
             yPositionOnScreen = (Game1.uiViewport.Height - height) / 2;
+            search.X = xPositionOnScreen + 24;
+            search.Y = yPositionOnScreen + 66;
+            search.Width = Math.Max(80, width - 48);
         }
 
         private void Refresh()
@@ -55,6 +60,8 @@ internal static partial class CropBinding
             rowNames.Clear();
             foreach (var entry in rows)
                 rowNames[entry.Id] = RestoreBankItem(entry.Snapshot)?.DisplayName ?? L.T("bank.unavailable");
+            if (!string.IsNullOrWhiteSpace(search.Text))
+                rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
             offset = Math.Clamp(offset, 0, Math.Max(0, rows.Count - VisibleRows));
@@ -65,6 +72,17 @@ internal static partial class CropBinding
         {
             Layout();
             Refresh();
+        }
+
+        public override void update(GameTime time)
+        {
+            base.update(time);
+            if (lastSearch != search.Text)
+            {
+                lastSearch = search.Text;
+                offset = 0;
+                Refresh();
+            }
         }
 
         public override void receiveScrollWheelAction(int direction)
@@ -93,6 +111,8 @@ internal static partial class CropBinding
                 }
                 return;
             }
+            search.Update();
+            if (search.Selected) return;
             if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
             if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
             if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
@@ -150,6 +170,7 @@ internal static partial class CropBinding
                 b.DrawString(Game1.smallFont, rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
+            search.Draw(b);
             DrawButton(b, FilterFavorites, favoritesOnly ? "★" : "☆");
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             DrawButton(b, All, L.T("bank.all"));
