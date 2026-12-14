@@ -63,6 +63,7 @@ internal static partial class CropBinding
             search.X = xPositionOnScreen + 24;
             search.Y = yPositionOnScreen + 66;
             search.Width = Math.Max(80, width - 48);
+            initializeUpperRightCloseButton();
         }
 
         private void Refresh()
@@ -333,7 +334,7 @@ internal static partial class CropBinding
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
             search.Draw(b);
-            DrawButton(b, FilterFavorites, favoritesOnly ? "★" : "☆");
+            DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             if (ReadOnly)
             {
@@ -379,7 +380,9 @@ internal static partial class CropBinding
         private static void DrawButton(SpriteBatch b, Rectangle rect, string label)
         {
             IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height, Color.White);
-            b.DrawString(Game1.smallFont, label, new Vector2(rect.X + 8, rect.Y + 10), Game1.textColor);
+            Vector2 size = Game1.smallFont.MeasureString(label);
+            float scale = Math.Min(1f, (rect.Width - 12f) / Math.Max(1f, size.X));
+            b.DrawString(Game1.smallFont, label, new Vector2(rect.Center.X - size.X * scale / 2, rect.Center.Y - size.Y * scale / 2), Game1.textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
     }
 }
