@@ -111,6 +111,8 @@ internal static partial class CropBinding
                 else if (CancelMix.Contains(x, y))
                 {
                     pendingMix = null;
+                    pendingScope = null;
+                    pendingQuantity = 0;
                     message = "";
                     Refresh();
                 }
@@ -130,7 +132,7 @@ internal static partial class CropBinding
                 {
                     bank.SetFlags(flagId, Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
                         Lock.Contains(x, y) ? !entry.Locked : entry.Locked);
-                    Game1.getFarm().modData[BankKey] = bank.Encode();
+                    CommitBankInventory(Game1.player, bank.Encode(), Array.Empty<(int Slot, Item? Item, int Count)>());
                     Refresh();
                 }
                 return;
@@ -173,6 +175,7 @@ internal static partial class CropBinding
                     if (possible > 0)
                     {
                         pendingMix = id;
+                        pendingScope = new[] { id };
                         pendingQuantity = possible;
                     }
                 }
