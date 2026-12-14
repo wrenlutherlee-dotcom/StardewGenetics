@@ -4,7 +4,7 @@
 
 This project is the independent SMAPI 4 / .NET 6 development host for the new, legacy-free genetics engine. It references the production Core with `IncludeLegacyReference=false`, uses a distinct mod ID, and disables automatic deployment and ZIP packaging. It refuses to initialize alongside the 0.8.x preview mod.
 
-**Implemented in source:** content discovery and validation, frozen Core definitions, SMAPI diagnostics, public startup API, host-only save checkpoint sessions, read-only material/inventory/plant binding adapters, a read-only scanner for loaded crop slots, and limited growth and flower-color hooks for already-bound crops.
+**Implemented in source:** content discovery and validation, frozen Core definitions, SMAPI diagnostics, public startup API, host-only save checkpoint sessions, read-only material/inventory/plant binding adapters, a combined read-only player-and-loaded-crop inventory snapshot, and limited growth and flower-color hooks for already-bound crops.
 
 **Not yet integrated or accepted:** reliable item identity writes, authoritative planting and harvesting transactions, inventory/container mutations, seed maker and pollination workflows, practical multiplayer synchronization, and complete Base gameplay. Read-only adapters must not be mistaken for real-game transaction integration.
 
