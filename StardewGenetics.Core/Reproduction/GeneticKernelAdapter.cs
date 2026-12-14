@@ -5,6 +5,7 @@ using StardewGenetics.Core.Definitions;
 namespace StardewGenetics.Core.Reproduction;
 
 /// <summary>过渡适配器：复用已有引擎，限制在单物种、可表达的普通材料范围内。</summary>
+[Obsolete("Reference implementation only. Use ContractGeneticKernel for new runtime integrations.")]
 public sealed class GeneticKernelAdapter : IGeneticKernel
 {
     private readonly GeneticsService engine;
