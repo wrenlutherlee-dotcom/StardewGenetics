@@ -206,8 +206,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         scoped.Complete("durable");
         var afterCheckpoint=session.Capture();
 
-        Assert.False(Open().TryConfirmCommit(afterCheckpoint,beforeInventory));
-        Assert.True(Open().TryConfirmCommit(afterCheckpoint,afterInventory));
+        Assert.False(Open().TryConfirmCommit(afterCheckpoint,beforeInventory,_=>true));
+        Assert.True(Open().TryConfirmCommit(afterCheckpoint,afterInventory,_=>true));
         Assert.Null(Open().Read());
     }
 
