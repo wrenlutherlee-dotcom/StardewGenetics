@@ -82,19 +82,19 @@ The next implementation slice is deliberately ordered:
 2. **Player planting entry:** implemented in Host. The Harmony prefix intercepts `Object.placementAction` for mapped ordinary seeds, performs preflight and calls `HostJointTransactionExecutor.ExecutePlanting`. The authoritative eligibility check remains the target `HoeDirt.plant`. The intercepted vanilla method returns false to suppress the original seed-consumption branch; the joint transaction performs the exact decrement. Compilation and in-game acceptance are still pending for this HEAD; normal planting must not be advertised as accepted until the local end-to-end tests pass.
 3. **Save/failure recovery:** exercise actual SMAPI `Saving/Saved/SaveLoaded` callbacks, injected failures, process interruption and reload against the embedded checkpoint and recovery journal. A test-only simulation is not evidence of disk durability. Unknown or mixed evidence must remain quarantined; never replay or reverse physical inventory speculatively.
 
-Founder registration is now wired to the host player's save-load and inventory-change lifecycle, but remains unaccepted in a live game until save-failure and reload scenarios are tested. Only after these gates pass should maturity, harvest and product inheritance be enabled. No live planting hook is enabled. The user must perform local game acceptance before merge; no master merge or release is implied.
+Founder registration is now wired to the host player's save-load and inventory-change lifecycle, but remains unaccepted in a live game until save-failure and reload scenarios are tested. Only after these gates pass should maturity, harvest and product inheritance be enabled. The live planting input hook is code-wired but remains unaccepted in a real game. The user must perform local game acceptance before merge; no master merge or release is implied.
 
 ## 当前集成门禁（2026-12-15）
 
-当前 PR 分支 HEAD 为 `1c5848997b4d37415bf852669abf252bddfb2eb7`。Core Tests #781 与 Full Game Build #316 均在该提交通过。这些检查仅证明编译和自动化契约测试通过，不代表真实游戏流程已经验收。
+当前 PR 分支 HEAD 为 `d793183e94d5a6a4ae89488c5672262948de9c7e`。种植输入实现代码提交 `c5a2dc38885f2c22352c7c3bf05323b098e44084` 的 Core Tests #851 通过全部 265 项生产测试，Full Game Build #351 的独立 Host 构建也通过。当前 HEAD 仅包含后续文档更新，其 CI 正在运行。这些检查仅证明自动化测试和编译通过，不代表真实游戏流程已经验收。
 
 下一阶段按以下顺序推进：
 
 1. **始祖初始化：** 完善 `SmapiFounderBootstrap` 的受控存档/库存生命周期接入。只有重新核验玩家精确槽位、物种映射、实体指纹及既有绑定后，普通映射种子才能登记为始祖。无法映射的物品，以及无法匹配声明初始 RGB 群体的有色花卉，必须保持未绑定；禁止猜测基因型。始祖登记现会在 `SaveLoaded` 后的下一次 UpdateTicked 及主玩家 `InventoryChanged` 事件后调用。候选限制为真正的种子物品（类别 `-74`），且必须同时具有一致的 `item` 与 `seed` 映射；收获物及映射不明确的物品会被排除。事务基线使用与生产适配器相同的玩家背包/已加载田间作物联合快照。新增纯候选筛选测试。覆盖范围仅限主机本地玩家背包，不包括箱子和农场工人库存。代码已接入自动登记，但真实 SMAPI 保存故障测试、实机验收及存档持久性验证仍待完成。
-2. **玩家种植入口：** Host 代码接入已完成。Harmony 前缀接管具有映射的普通种子 `Object.placementAction`，执行预检并调用 `HostJointTransactionExecutor.ExecutePlanting`。最终种植资格仍由目标 `HoeDirt.plant` 权威判定。被接管的原版方法返回 false，阻止原版扣种子分支；精确扣减由联合事务完成。本 HEAD 的编译验证及实机验收仍待完成；本地端到端测试通过前，不得宣称普通种植已验收。
+2. **玩家种植入口：** Host 代码接入已完成。Harmony 前缀接管具有映射的普通种子 `Object.placementAction`，执行预检并调用 `HostJointTransactionExecutor.ExecutePlanting`。最终种植资格仍由目标 `HoeDirt.plant` 权威判定。被接管的原版方法返回 false，阻止原版扣种子分支；精确扣减由联合事务完成。代码提交 `c5a2dc3` 已通过独立 Host 构建及 265 项生产测试；当前文档 HEAD 的 CI 正在运行。实机验收及本地端到端测试仍待完成，不得宣称普通种植已验收。
 3. **保存/故障恢复：** 使用真实 SMAPI `Saving/Saved/SaveLoaded` 回调、故障注入、进程中断和重新加载，验证内嵌检查点与恢复日志。仅模拟测试不能证明磁盘持久性。未知或混合证据必须继续隔离；禁止猜测性重放或逆转实体库存。
 
-始祖登记现已接入主机玩家的存档加载和背包变化生命周期，但在完成保存故障及重新加载场景测试前，仍未通过实机验收。只有这些门禁通过后，才启用成熟、收获及产物遗传继承。尚未启用实时种植钩子。合并前仍须由用户本地实机验收；本次不涉及合并 master 或发布。
+始祖登记现已接入主机玩家的存档加载和背包变化生命周期，但在完成保存故障及重新加载场景测试前，仍未通过实机验收。只有这些门禁通过后，才启用成熟、收获及产物遗传继承。实时种植输入钩子已接入代码，但尚未通过实机验收。合并前仍须由用户本地实机验收；本次不涉及合并 master 或发布。
 
 ### Player planting input integration (2026-12-15)
 
@@ -103,4 +103,4 @@ Founder registration is now wired to the host player's save-load and inventory-c
 - Added `SmapiPlantingTransaction`: revalidates the main player, active-item reference and exact inventory slot; observes the target HoeDirt; scans the combined backpack/loaded-crop inventory; prepares the Core seed-to-crop lifecycle plan; builds the physical guard; and invokes `ExecutePlanting`.
 - The intercepted vanilla `placementAction` returns false. This is intentional: the vanilla placement helper only consumes the held seed when `placementAction` returns true, while the helper still treats the interaction as handled. The joint transaction is the sole seed-consumption owner. A failed managed attempt is blocked rather than falling through to vanilla and creating an unbound crop.
 - Farmhand and unavailable-session paths fail closed. This deliberately does not claim multiplayer planting support.
-- Added pure routing-policy tests. CI and live game acceptance for this integration are pending; test success must not be inferred from code creation.
+- Added pure routing-policy and pixel-to-tile conversion tests. Core Tests #851 passed all 265 production tests and Full Game Build #351 passed the independent Host build on code commit `c5a2dc38885f2c22352c7c3bf05323b098e44084`. The current documentation-only HEAD has CI in progress. Live game acceptance remains pending.
