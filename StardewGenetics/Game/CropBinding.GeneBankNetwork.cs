@@ -181,6 +181,7 @@ internal static partial class CropBinding
             pendingBankStatus = Guid.Empty;
             remoteBankAvailable = null;
             bankFlagResults.Clear();
+            bankJournalWarningLogged = false;
             pendingBankFlags = null;
             bankFlagsResult = null;
         };
