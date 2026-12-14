@@ -1,0 +1,67 @@
+==================== ENGLISH ====================
+
+Post title
+Stardew Genetics Roadmap — After 0.8.2
+
+Post body
+
+[b]What’s next for Stardew Genetics[/b]
+
+0.8.2 introduces the Gene Bank. The next priority is making it easier to find the plant material you saved, follow a line through several generations, and breed with friends.
+
+[b]First — Gene Bank, interface, and multiplayer[/b]
+[list]
+[*][b]Gene Bank and pedigrees.[/b] Refine search and filtering, make family and generation easier to read, and improve how the bank links stored material to registered varieties. Make the consequences of mixing stacks clearer before you confirm.
+[*][b]Guides and workbenches.[/b] Improve the genetics guide, trait descriptions, and breeding forecasts. Make common operations easier to find and read at different UI scales in English and Simplified Chinese.
+[*][b]Multiplayer and saves.[/b] Test simultaneous bank use and crop uprooting, interrupted transfers, reconnects, and older saves. Check how planting, harvesting, and machine output behave across host and farmhand, and assess split-screen separately.
+[/list]
+
+[b]Then — Research and farm life[/b]
+[list]
+[*]Give research progression more experiments and sample identification. Connect those results to the guide and make the next objective easier to find.
+[*]Expand breeding commissions and give promising varieties a use on the farm beyond storage. Crop tastings and NPC preferences tied to crop traits are ideas to explore.
+[/list]
+
+[b]Exploring — More kinds of plant material[/b]
+[list]
+[*]Explore fruit tree breeding and selected plantable forage. Refine how mushrooms and other asexual materials are propagated and tracked through generations.
+[*]Test compatibility with upgraded Seed Makers, automation, and modded crops. Evaluate additional trait interactions after the existing breeding workflow is easier to use.
+[/list]
+
+These are development priorities. The order may change with playtesting, and the features do not have assigned release dates.
+
+If you have tried 0.8.2, what takes the most effort right now? Finding stock in the Gene Bank, tracing a family, or doing something together in multiplayer? If you hit a bug, include the mod version, the steps, and whether you were the host or a farmhand.
+
+==================== 简体中文 ====================
+
+帖子标题
+Stardew Genetics 开发计划 — 0.8.2 之后
+
+帖子正文
+
+[b]Stardew Genetics 接下来会做什么[/b]
+
+0.8.2 加入了种质资源库。下一步会优先改善库存查找、跨世代的品系追踪，以及和朋友一起育种的体验。
+
+[b]近期 · 种质资源库、界面和联机[/b]
+[list]
+[*][b]种质资源库与家系。[/b] 改进搜索与筛选，让家系和世代更容易辨认，也让库存材料更容易对应到已登记品系。合堆前更清楚地说明会丢失哪些记录。
+[*][b]图鉴与工作台。[/b] 优化遗传图鉴、性状说明和育种预测。让常用操作更好找，并改善不同界面缩放下的中英文可读性。
+[*][b]联机和存档。[/b] 实测多人同时存取与取苗、交接中断、断线重连和旧档。核对主机与客机的种植、收获和机器产物表现，并单独评估分屏。
+[/list]
+
+[b]后续 · 科研与农场玩法[/b]
+[list]
+[*]补充科研实验和样本鉴定，让实验结果进入图鉴，也让玩家更容易找到下一项科研目标。
+[*]扩展育种委托，让培育出的品系在农场里有更多用途。作物品鉴，以及 NPC 按作物性状形成不同偏好，是后续考虑的方向。
+[/list]
+
+[b]探索中 · 更多可培育材料[/b]
+[list]
+[*]探索果树育种和部分可种植采集物。完善蘑菇等无性材料的扩繁与家系追踪。
+[*]测试升级种子制造机、自动化和模组作物的兼容性。等现有育种流程更易用后，再评估扩展性状互作。
+[/list]
+
+这些是当前开发优先级。顺序会随实测结果调整，各项功能暂未安排具体发布日期。
+
+如果你已经玩过 0.8.2，欢迎聊聊目前最费劲的操作。是在库里找材料、追踪某个家系，还是和朋友联机做某件事？如果遇到 Bug，请附上模组版本、复现步骤，并注明你是主机还是客机。

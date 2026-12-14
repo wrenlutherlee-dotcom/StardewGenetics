@@ -42,6 +42,14 @@ Would you sell your best potato or plant its descendants next spring? Stardew Ge
 
 The in-game interface is available in English and Simplified Chinese. For bug reports, include your game, SMAPI and mod versions, your SMAPI log, and the steps to reproduce the issue. For multiplayer reports, specify whether the issue happened to the host or a farmhand.
 
+[b]Future development[/b]
+[list]
+[*]First, refine Gene Bank search and pedigree tracking, improve the guide and workbench interfaces, and test multiplayer, reconnects, older saves, and split-screen.
+[*]Then, add research experiments and sample identification, expand breeding commissions, and explore crop tastings and NPC preferences based on traits.
+[*]Longer term, explore fruit tree breeding and selected plantable forage, refine asexual propagation, check compatibility with upgraded Seed Makers, automation, and modded crops, and evaluate additional trait interactions.
+[/list]
+Priorities may change with playtesting. See the Posts tab for the roadmap and feedback discussion.
+
 CHANGELOG — 0.8.2
 
 - Added the Gene Bank Terminal and F8 shortcut. F7 is the default Research Center shortcut.
@@ -93,6 +101,14 @@ CHANGELOG — 0.8.2
 [/list]
 
 游戏界面支持英语和简体中文。反馈问题时，请附游戏、SMAPI 和模组版本、SMAPI 日志及复现步骤。联机问题请注明发生在主机还是客机。
+
+[b]未来开发计划[/b]
+[list]
+[*]近期优先优化种质资源库搜索与家系追踪，改善图鉴和工作台，并验收联机、断线重连、旧存档与分屏。
+[*]后续完善科研实验与样本鉴定，扩展育种委托，并探索作物品鉴和基于性状的 NPC 偏好。
+[*]长期探索果树育种、部分可种植采集物和无性扩繁，评估升级版种子制造机、自动化和模组作物的兼容性，以及进一步的性状互作。
+[/list]
+开发顺序会随实测结果调整。详细计划和反馈讨论见 Posts 区。
 
 更新日志 — 0.8.2
 

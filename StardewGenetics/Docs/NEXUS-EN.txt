@@ -36,3 +36,11 @@ Would you sell your best potato or plant its descendants next spring? Stardew Ge
 [/list]
 
 The in-game interface is available in English and Simplified Chinese. For bug reports, include your game, SMAPI and mod versions, your SMAPI log, and the steps to reproduce the issue. For multiplayer reports, specify whether the issue happened to the host or a farmhand.
+
+[b]Future development[/b]
+[list]
+[*]First, refine Gene Bank search and pedigree tracking, improve the guide and workbench interfaces, and test multiplayer, reconnects, older saves, and split-screen.
+[*]Then, add research experiments and sample identification, expand breeding commissions, and explore crop tastings and NPC preferences based on traits.
+[*]Longer term, explore fruit tree breeding and selected plantable forage, refine asexual propagation, check compatibility with upgraded Seed Makers, automation, and modded crops, and evaluate additional trait interactions.
+[/list]
+Priorities may change with playtesting. See the Posts tab for the roadmap and feedback discussion.
