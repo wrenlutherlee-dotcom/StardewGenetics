@@ -1,0 +1,80 @@
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.Expression;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Materials;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
+
+namespace StardewGenetics.Core.Runtime;
+
+/// <summary>Alpha 内部组合根；所有服务共享同一套定义。尚非稳定公共 API。</summary>
+public sealed class GeneticsCore
+{
+    public DefinitionRegistry Definitions {get;}=new();
+    public MaterialValidation Validation {get;}
+    public InitialMaterialFactory InitialMaterials {get;}
+    public ReproductionRegistry ReproductionRules {get;}
+    public DevelopmentRules Development {get;}
+    public GametePermissions Permissions {get;}=new();
+    public GeneInteractions Interactions {get;}
+    public MutationService Mutations {get;}
+    public TraitExpression Traits {get;}
+    public DosageTraits Dosage {get;}
+    public PhenotypeService Phenotypes {get;}
+    public ChromosomeSegregation Segregation {get;}
+    public GameteFusion Fusion {get;}
+    public OperationRegistry Engineering {get;}
+    public GeneticEquivalence Equivalence {get;}
+    public MaterialMergeService Merge {get;}
+    private readonly Func<Random> randomFactory;
+    private readonly Func<string,SegregationOptions> segregationOptions;
+    private readonly Func<string,string?>? birthMutationTrigger;
+
+    public GeneticsCore(Func<Random>? randomFactory=null,Func<string,SegregationOptions>? segregationOptions=null,
+        Func<string,string?>? birthMutationTrigger=null)
+    {
+        this.randomFactory=randomFactory??(()=>new Random());
+        this.segregationOptions=segregationOptions??(_=>new(SegregationMode.SingleGamete));
+        this.birthMutationTrigger=birthMutationTrigger;
+        Validation=new(Definitions);InitialMaterials=new(Definitions);
+        ReproductionRules=new(Definitions);Development=new(Definitions);
+        Interactions=new(Definitions);Mutations=new(Definitions);
+        Traits=new(Definitions);Dosage=new(Definitions);
+        Phenotypes=new(Definitions,Traits,Dosage,Interactions);
+        Segregation=new(Definitions,Interactions);Fusion=new(Definitions,Permissions);
+        Engineering=new(Definitions);BasicOperations.Register(Engineering,Permissions);
+        Equivalence=new(Definitions);Merge=new(Definitions);
+    }
+
+    private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>
+        Definitions.TryGetSpecies(species,out _)
+            ?new ContractGeneticKernel(Definitions,Segregation,segregationOptions(species),random):null;
+
+    private OffspringDevelopment Birth()=>new(Development,Mutations,birthMutationTrigger);
+    private PollinationService CreatePollination()
+    {
+        var random=randomFactory();
+        return new(Definitions,ReproductionRules,Development,Permissions,KernelResolver(random),random,Birth());
+    }
+    private JournaledReproduction CreateReproduction()
+    {
+        var random=randomFactory();
+        return new(new ReproductionPipeline(Definitions,ReproductionRules,Development,Permissions,
+            KernelResolver(random),random,Birth()));
+    }
+    private JournaledOperations CreateOperations()=>new(Engineering);
+
+    public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
+        CoreSaveState.Create(Definitions,saveId,configureLifecycle,CreatePollination,CreateOperations,CreateReproduction);
+
+    public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,out CoreSaveState? state,
+        Action<LifecycleService>? configureLifecycle=null)=>
+        CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,configureLifecycle,
+            CreatePollination,CreateOperations,CreateReproduction);
+
+    public ProtectedLoadResult LoadSave(string saveId,string raw,Action<LifecycleService>? configureLifecycle=null)=>
+        ProtectedSaveLoader.Load(Definitions,saveId,raw,configureLifecycle,
+            CreatePollination,CreateOperations,CreateReproduction);
+}
