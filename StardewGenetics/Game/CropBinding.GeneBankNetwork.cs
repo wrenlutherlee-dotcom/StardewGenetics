@@ -96,6 +96,37 @@ internal static partial class CropBinding
         return true;
     }
 
+    private sealed class BankWithdrawQuery
+    {
+        public Guid RequestId { get; set; }
+        public Guid[] Scope { get; set; } = Array.Empty<Guid>();
+        public long Quantity { get; set; }
+    }
+
+    // 仅规划无损取出；混合取出需要另行确认，不能由客户端直接授权。
+    private static bool TryValidateRemoteWithdrawal(long sender, BankWithdrawQuery request,
+        out Farmer? player, out IReadOnlyList<(Guid Id, long Quantity)> plan)
+    {
+        player = null;
+        plan = Array.Empty<(Guid, long)>();
+        if (!Context.IsWorldReady || !Context.IsMainPlayer || !BankRemoteAccessAllowed() ||
+            request.RequestId == Guid.Empty || request.Quantity <= 0 ||
+            request.Scope == null || request.Scope.Length == 0 ||
+            request.Scope.Any(id => id == Guid.Empty) ||
+            request.Scope.Distinct().Count() != request.Scope.Length ||
+            !TryLoadBank(out var bank) || bank == null) return false;
+        var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender);
+        if (farmer == null || sender == Game1.player.UniqueMultiplayerID) return false;
+        var entries = bank.Entries.ToDictionary(e => e.Id);
+        if (request.Scope.Any(id => !entries.ContainsKey(id) || entries[id].Locked)) return false;
+        var proposed = bank.Plan(request.Scope, request.Quantity);
+        if (proposed.Count == 0 || proposed.Sum(part => part.Quantity) != request.Quantity ||
+            proposed.Any(part => RestoreBankItem(entries[part.Id].Snapshot) == null)) return false;
+        player = farmer;
+        plan = proposed;
+        return true;
+    }
+
     private sealed class BankFlagsQuery
     {
         public Guid RequestId { get; set; }
@@ -164,7 +195,7 @@ internal static partial class CropBinding
                         e.FromPlayerID == Game1.player.UniqueMultiplayerID) return;
                     var request = e.ReadAs<BankFlagsQuery>();
                     if (request == null || request.RequestId == Guid.Empty) return;
-                    // 在请求去重与客户端确认机制完成之前，不执行远程写入。
+                    bool applied = ExecuteRemoteBankFlags(e.FromPlayerID, request);
                     mod.Helper.Multiplayer.SendMessage(new BankStatusReply
                     {
                         RequestId = request.RequestId,
