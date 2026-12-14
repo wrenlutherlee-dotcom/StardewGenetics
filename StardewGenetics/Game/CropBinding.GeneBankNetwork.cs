@@ -359,6 +359,23 @@ internal static partial class CropBinding
     private static void RegisterBankNetwork(ModEntry mod)
     {
         bankNetworkMod = mod;
+        mod.Helper.ConsoleCommands.Add("sg_bank_recovery", "Inspect unresolved Gene Bank transactions (host only).", (_, _) =>
+        {
+            if (!Context.IsWorldReady || !Context.IsMainPlayer) return;
+            if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw))
+            {
+                log.Log("No Gene Bank journal.", LogLevel.Info);
+                return;
+            }
+            if (!GeneBankTransferJournal.TryDecode(raw, out var records))
+            {
+                log.Log("Invalid Gene Bank journal; preserve original save.", LogLevel.Error);
+                return;
+            }
+            foreach (var record in records.Where(r => r.Phase != GeneBankTransferPhase.Committed &&
+                r.Phase != GeneBankTransferPhase.Cancelled))
+                log.Log($"{record.Id} / {record.PlayerId} / {record.Direction} / {record.Phase}: {DescribeBankRecovery(record)}", LogLevel.Info);
+        });
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
             hostTransferStarted.Clear();
