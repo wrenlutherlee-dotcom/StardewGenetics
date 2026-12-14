@@ -71,3 +71,28 @@ Host 种植预检现会证明真实、已加载且为空的 HoeDirt 槽位，而
 The Host crop binding adapter writes only a reference to a candidate Core individual into the exact newly created Crop's ModData. It verifies the live location/tile/Crop reference, resolved seed ID, explicit plant-role species mapping, original ModData snapshot and candidate lifecycle record (active, quantity one, individual kind, matching species). The rollback handle removes only the binding it created and only while the same Crop and every unrelated ModData entry remain unchanged. Production tests cover candidate eligibility and exact ModData rollback guards. The adapter is not yet wired into the physical planting batch or joint transaction; no gameplay planting is enabled.
 
 Host 作物绑定适配器现仅向刚创建的精确 Crop 的 ModData 写入候选 Core 单体身份引用。写入前核验实时地图/瓦片/Crop 引用、解析后的种子 ID、显式植株物种映射、原始 ModData 快照及候选生命周期记录（活跃、数量为一、单体类型、物种匹配）。回滚句柄仅在同一 Crop 仍位于原地且所有其他 ModData 条目均未变化时，移除本次创建的绑定。生产测试覆盖候选资格和精确 ModData 回滚保护。该适配器尚未接入实体种植批次或联合事务，未启用实际种植玩法。
+
+## Current integration gate (2026-12-15)
+
+The current PR head is `1c5848997b4d37415bf852669abf252bddfb2eb7`. Core Tests #781 and Full Game Build #316 passed on this exact commit. These checks establish compilation and automated contract coverage only.
+
+The next implementation slice is deliberately ordered:
+
+1. **Founder initialization:** connect the existing dormant `SmapiFounderBootstrap` to a controlled save/inventory lifecycle. Ordinary mapped seeds become tracked founders only after the exact player slot, species mapping, physical fingerprint and existing bindings are revalidated. Items that cannot be mapped or (for colored flowers) cannot match a declared initial RGB population remain unbound; no guessed genotype is allowed. The current bootstrap is still an explicit prototype and is not automatically invoked.
+2. **Player planting entry:** route the real vanilla seed placement entry through preflight and `HostJointTransactionExecutor.ExecutePlanting`. The authoritative eligibility check remains the target `HoeDirt.plant`; suppress vanilla's independent seed-consumption path whenever the genetics transaction owns the operation. Until this hook is wired and tested, normal planting must not be advertised as genetics-aware.
+3. **Save/failure recovery:** exercise actual SMAPI `Saving/Saved/SaveLoaded` callbacks, injected failures, process interruption and reload against the embedded checkpoint and recovery journal. A test-only simulation is not evidence of disk durability. Unknown or mixed evidence must remain quarantined; never replay or reverse physical inventory speculatively.
+
+Only after these gates pass should maturity, harvest and product inheritance be enabled. No automatic founder activation or live planting hook is authorized by the existence of the current prototypes. The user must perform local game acceptance before merge; no master merge or release is implied.
+
+## 当前集成门禁（2026-12-15）
+
+当前 PR 分支 HEAD 为 `1c5848997b4d37415bf852669abf252bddfb2eb7`。Core Tests #781 与 Full Game Build #316 均在该提交通过。这些检查仅证明编译和自动化契约测试通过，不代表真实游戏流程已经验收。
+
+下一阶段按以下顺序推进：
+
+1. **始祖初始化：** 将现有休眠的 `SmapiFounderBootstrap` 接入受控的存档/库存生命周期。只有重新核验玩家精确槽位、物种映射、实体指纹及既有绑定后，普通映射种子才能登记为始祖。无法映射的物品，以及无法匹配声明初始 RGB 群体的有色花卉，必须保持未绑定；禁止猜测基因型。目前该入口仍是显式原型，不会自动调用。
+2. **玩家种植入口：** 将真实原版种子放置入口接入预检和 `HostJointTransactionExecutor.ExecutePlanting`。最终种植资格仍由目标 `HoeDirt.plant` 权威判定；遗传事务接管操作时，必须阻止原版输入层再次独立扣种子。在该钩子完成接入和测试前，不得宣称普通种植已受遗传事务管理。
+3. **保存/故障恢复：** 使用真实 SMAPI `Saving/Saved/SaveLoaded` 回调、故障注入、进程中断和重新加载，验证内嵌检查点与恢复日志。仅模拟测试不能证明磁盘持久性。未知或混合证据必须继续隔离；禁止猜测性重放或逆转实体库存。
+
+只有这些门禁通过后，才启用成熟、收获及产物遗传继承。现有原型的存在不代表已授权自动始祖登记或启用实时种植钩子。合并前仍须由用户本地实机验收；本次不涉及合并 master 或发布。
+
