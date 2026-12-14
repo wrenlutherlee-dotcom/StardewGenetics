@@ -18,7 +18,15 @@ public sealed record PhysicalInventoryGuard(long Revision,IReadOnlyList<Physical
             var actual=slots.GetValueOrDefault(change.Address);
             if(change.Before==null)
             {
-                if(actual!=null)return null;
+                // 新遗传库存身份既可以对应真正空槽，也可以登记为已映射的未绑定实体物品。
+                if(actual!=null)
+                {
+                    bool mappedUnbound=actual.Binding==null&&actual.RequireSpeciesMapping&&
+                        actual.CarrierDefinitionId==null&&!string.IsNullOrWhiteSpace(actual.SpeciesId)&&
+                        change.After!=null&&actual.Quantity==change.After.Quantity&&
+                        !string.IsNullOrWhiteSpace(actual.PhysicalFingerprint);
+                    if(!mappedUnbound)return null;
+                }
             }
             else if(actual==null||actual.Binding==null||actual.Quantity!=change.Before.Quantity||
                 string.IsNullOrWhiteSpace(actual.PhysicalFingerprint))return null;
