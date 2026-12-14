@@ -561,5 +561,20 @@
   "ui.normal-nutrition": "普通滋养",
   "ui.very-nourishing": "强效滋养",
   "ui.genetically-stable": "遗传稳定",
-  "ui.normal-stability": "普通稳定性"
+  "ui.normal-stability": "普通稳定性",
+  "bank.title": "种质资源库",
+  "bank.terminal-description": "访问农场共享的遗传资源。",
+  "bank.host-only": "当前仅主机可访问资源库。",
+  "bank.unavailable": "无法恢复的物品",
+  "bank.all": "全部",
+  "bank.favorite": "收藏",
+  "bank.lock": "锁定",
+  "bank.confirm-mix": "确认混合",
+  "bank.cancel-mix": "取消",
+  "bank.mix-warning": "混合 {0} 件物品可能丢失家系信息。",
+  "bank.deposit-all": "一键存入",
+  "bank.withdraw": "取出",
+  "config.bank-key": "种质资源库快捷键",
+  "config.uproot-modifier": "取苗修饰键",
+  "config.bank-access": "资源库访问模式"
 }
