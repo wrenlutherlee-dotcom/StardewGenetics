@@ -118,6 +118,7 @@ internal static partial class CropBinding
         RegisterBreeding(mod);
         RegisterResearch(mod);
         RegisterBankDiagnostics(mod);
+        RegisterBankNetwork(mod);
     }
 
     private static void Inspect(string command, string[] args)
