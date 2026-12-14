@@ -1,5 +1,6 @@
 using StardewValley;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Integration;
 using System.Globalization;
 
@@ -38,7 +39,8 @@ internal static class SmapiInventoryScanner
     /// </summary>
     internal static SmapiUnboundItemDiscovery DiscoverUnboundPlayer(
         Farmer player,string saveId,long revision,SpeciesBindings bindings,
-        Func<string,TrackedMaterial?> find,Func<string,bool> speciesExists)
+        Func<string,TrackedMaterial?> find,Func<string,bool> speciesExists,
+        CarrierService? carriers=null)
     {
         if(!StardewModdingAPI.Context.IsMainPlayer||
             !ReferenceEquals(player,StardewValley.Game1.player))
@@ -48,7 +50,7 @@ internal static class SmapiInventoryScanner
 
         var container=SmapiItemContainer.Player(player,bindings);
         var observations=container.Read();
-        var bound=InventoryScan.Scan(AdapterId,revision,saveId,observations,find);
+        var bound=InventoryScan.Scan(AdapterId,revision,saveId,observations,find,carriers);
         if(bound.Snapshot==null)
             return new(Array.Empty<SmapiUnboundItemCandidate>(),bound.Issues);
 
