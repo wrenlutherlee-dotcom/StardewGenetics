@@ -138,7 +138,8 @@ internal static partial class CropBinding
         var store = Game1.getFarm().modData;
         bool existed = store.TryGetValue(BankKey, out var previous);
         var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
-            Count: player.Items[change.Slot]?.Stack ?? 0)).ToArray();
+            Count: player.Items[change.Slot]?.Stack ?? 0,
+            Metadata: player.Items[change.Slot]?.modData.Pairs.ToDictionary(p => p.Key, p => p.Value))).ToArray();
         try
         {
             foreach (var change in changes)
@@ -158,7 +159,13 @@ internal static partial class CropBinding
         {
             foreach (var slot in before)
             {
-                if (slot.Item != null) slot.Item.Stack = slot.Count;
+                if (slot.Item != null)
+                {
+                    slot.Item.Stack = slot.Count;
+                    slot.Item.modData.Clear();
+                    if (slot.Metadata != null)
+                        foreach (var pair in slot.Metadata) slot.Item.modData[pair.Key] = pair.Value;
+                }
                 player.Items[slot.Slot] = slot.Item;
             }
             if (existed) store[BankKey] = previous!;
@@ -166,5 +173,31 @@ internal static partial class CropBinding
             log.Log("Gene Bank transaction rolled back: " + error, LogLevel.Error);
             return false;
         }
+    }
+
+    // 只对指定物品对启用既有手动堆叠规则，退出时恢复上下文。
+    private static bool BankManualStackAllowed(Item target, Item source)
+    {
+        var previous = click;
+        try
+        {
+            click = (source, target);
+            return target.canStackWith(source);
+        }
+        finally { click = previous; }
+    }
+
+    // 在副本上预演混合；真实物品和供体保持不变。
+    private static Item? PreviewBankMix(Item target, Item source, int quantity)
+    {
+        if (quantity <= 0 || !BankManualStackAllowed(target, source) ||
+            quantity > target.maximumStackSize() - target.Stack) return null;
+        if (!TryBankSnapshot(target, out var raw)) return null;
+        var copy = RestoreBankItem(raw);
+        if (copy == null) return null;
+        int before = target.Stack;
+        copy.Stack = before + quantity;
+        MergeOrigin(copy, source, before);
+        return copy;
     }
 }
