@@ -16,6 +16,52 @@ public sealed class InitialMaterialFactory
 
     public GeneticRecord Create(string speciesId) => CreateTemplate(speciesId, null);
 
+    /// <summary>
+    /// 在候选存档状态中创建并登记初始始祖；重复请求返回已登记材料，不重新抽取基因型。
+    /// 调用方应在可丢弃的事务候选状态中执行，成功后再提交存档与实体物品绑定。
+    /// </summary>
+    public GeneticRecord CreateTrackedFounder(
+        Persistence.CoreSaveState save,
+        string speciesId,
+        string materialId,
+        int quantity,
+        History.GeneticTime time,
+        string eventId,
+        string nodeId,
+        string familyId,
+        Random random,
+        History.HistoryLevel historyLevel = History.HistoryLevel.Basic)
+    {
+        ArgumentNullException.ThrowIfNull(save);
+        ArgumentNullException.ThrowIfNull(random);
+        if (string.IsNullOrWhiteSpace(materialId) || quantity <= 0 ||
+            string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(familyId) ||
+            string.IsNullOrWhiteSpace(eventId))
+            throw new ArgumentException("Invalid founder registration identity.");
+
+        var existing = save.Lifecycle.Find(materialId);
+        if (existing != null)
+        {
+            var reference = existing.Record.Lineage;
+            if (existing.State == "core.active" && existing.Quantity == quantity &&
+                existing.Record.Material.Identity.SpeciesId == speciesId &&
+                reference?.NodeId == nodeId && reference.FamilyId == familyId)
+                return existing.Record;
+            throw new InvalidOperationException("Material ID is already registered with different founder data.");
+        }
+        if (save.Lineage.TryGet(nodeId, out _))
+            throw new InvalidOperationException("Founder lineage node is already registered.");
+
+        // 此方法通常运行于 CoreTransactions.Prepare 创建的隔离候选状态。
+        // 任一步失败时，调用方丢弃候选状态，不会污染当前存档。
+        var selected = Select(speciesId, random)
+            ?? throw new InvalidOperationException("No valid initial population candidate.");
+        var founder = save.Lineage.Found(selected, nodeId, familyId);
+        return save.Lifecycle.Track(founder, materialId, quantity, time, eventId, historyLevel);
+    }
+
+
+
     /// <summary>Choose an untracked founder using relative weights after optional filtering.</summary>
     public GeneticRecord? Select(string speciesId, Random random, Func<GeneticRecord,bool>? predicate = null)
     {
