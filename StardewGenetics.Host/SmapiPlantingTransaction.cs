@@ -1,6 +1,7 @@
 using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
@@ -104,10 +105,10 @@ internal sealed class SmapiPlantingTransaction
             seed.QualifiedItemId,seed.ItemId,"stardew",plantMaterialId,time);
         if(prepared==null)return JointCommitStatus.Rejected;
 
-        var physicalGuard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Plan,observations);
+        var physicalGuard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
         if(physicalGuard==null)return JointCommitStatus.Rejected;
 
-        return transactions.ExecutePlanting(player,prepared.Prepared,scan.Snapshot,
-            prepared.Plan,physicalGuard,proof,_=>true);
+        return transactions.ExecutePlanting(player,prepared.Core,scan.Snapshot,
+            prepared.Inventory,physicalGuard,proof,_=>true);
     }
 }
