@@ -14,7 +14,7 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
 {
-    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false);
+    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null);
     private readonly string path;
     private readonly string saveId;
     private bool faulted;
@@ -36,7 +36,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             if(entry==null||entry.SaveId!=saveId||entry.Intent==null||
                 entry.Intent.Core==null||entry.Intent.Inventory==null||
                 entry.Intent.Core.Id!=entry.Intent.Inventory.TransactionId||
-                !Enum.IsDefined(typeof(InventoryApplyState),entry.State))
+                !Enum.IsDefined(typeof(InventoryApplyState),entry.State)||
+                (entry.CoreCompleted&&entry.State!=InventoryApplyState.Applied))
                 throw new InvalidDataException("Invalid recovery journal.");
             return entry;
         }
@@ -63,6 +64,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         Persist(new(saveId,intent,InventoryApplyState.NotApplied));
         return true;
     }
+    /// <summary>仅在同一会话已核验前笔完成时追加；保留全部恢复证据。</summary>
+    internal bool TryAppend(JointInventoryIntent intent,string currentCheckpoint)
+    {
+        var previous=Load();
+        if(previous==null||!MatchesCheckpoint(currentCheckpoint)||
+            intent.Core.Id!=intent.Inventory.TransactionId||
+            intent.Core.ExpectedRevision!=previous.Intent.Core.ExpectedRevision+1)return false;
+        for(var item=previous;item!=null;item=item.Previous)
+            if(item.Intent.Core.Id==intent.Core.Id)return false;
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,Previous:previous));
+        return true;
+    }
+
     internal InventoryApplyState GetApplyState(string transactionId)
     {
         var entry=Load();
@@ -108,6 +122,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             var expected=prepared.Events[i];
             if(expected==null||actual.Type!=expected.Type||actual.SubjectId!=expected.SubjectId||
                 actual.Payload!=expected.Payload)return false;
+        }
+        var revision=prepared.ExpectedRevision;
+        var ids=new HashSet<string>(StringComparer.Ordinal){prepared.Id};
+        for(var prior=entry.Previous;prior!=null;prior=prior.Previous)
+        {
+            if(prior.SaveId!=saveId||!prior.CoreCompleted||prior.State!=InventoryApplyState.Applied||
+                prior.Intent.Core.ExpectedRevision!=revision-1||!ids.Add(prior.Intent.Core.Id))return false;
+            var old=checkpoint.Receipts.SingleOrDefault(r=>r.Id==prior.Intent.Core.Id);
+            if(old==null||old.Fingerprint!=prior.Intent.Core.Fingerprint||old.Revision!=revision||
+                !old.Events.SequenceEqual(prior.Intent.Core.Events))return false;
+            revision--;
         }
         return true;
     }
@@ -171,7 +196,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     {
         var entry=Load();
         if(entry==null||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
-            entry.State!=InventoryApplyState.Applied||!verifyDurableCheckpoint(entry.Intent))return false;
+            entry.State!=InventoryApplyState.Applied||entry.Previous!=null||!verifyDurableCheckpoint(entry.Intent))return false;
         try{File.Delete(path);return true;}
         catch{faulted=true;throw;}
     }
