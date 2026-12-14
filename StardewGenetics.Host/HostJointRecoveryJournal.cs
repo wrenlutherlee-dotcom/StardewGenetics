@@ -5,6 +5,8 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
+internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
+
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
 {
@@ -104,6 +106,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
                 actual.Payload!=expected.Payload)return false;
         }
         return true;
+    }
+
+    /// <summary>跨会话只读分类；除无日志外均须人工或独立库存证据协调。</summary>
+    internal HostRecoveryStatus Inspect(string? saved)
+    {
+        try
+        {
+            var entry=Load();
+            if(entry==null)return HostRecoveryStatus.Clear;
+            if(saved==null)return HostRecoveryStatus.Uncertain;
+            if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+                checkpoint.State.SaveId!=saveId)return HostRecoveryStatus.InvalidEvidence;
+            if(MatchesCheckpoint(saved))return HostRecoveryStatus.CheckpointMatches;
+            if(checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
+                !checkpoint.Receipts.Any(r=>r.Id==entry.Intent.Core.Id))
+                return HostRecoveryStatus.CheckpointBeforeIntent;
+            return HostRecoveryStatus.Uncertain;
+        }
+        catch(Exception){return HostRecoveryStatus.InvalidEvidence;}
     }
 
     /// <summary>仅在可信的持久化检查确认同一事务后清除日志；不使用内存快照代替磁盘确认。</summary>
