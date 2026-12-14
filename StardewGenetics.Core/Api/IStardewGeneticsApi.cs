@@ -31,10 +31,11 @@ public sealed class GeneticsApiSession
     public bool IsClosed {get;private set;}
     public GeneticsApiSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
         GeneticEventDispatcher dispatcher,Func<string,string,bool> authorizeOperation,
-        Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent)
+        Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent,
+        BatchTransactionSession? batches=null)
     {
         this.core=core;
-        operations=new(core,save,rulesRevision,authorizeOperation);
+        operations=new(core,save,rulesRevision,authorizeOperation,batches);
         resources=new(save,authorizeResource);
         events=new(dispatcher,authorizeEvent);
     }

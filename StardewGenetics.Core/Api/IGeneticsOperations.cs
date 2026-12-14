@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Persistence;
@@ -10,6 +11,7 @@ namespace StardewGenetics.Core.Api;
 /// <summary>存档级计算能力；结果仅供宿主验证和提交，不代表资源已消耗。</summary>
 public interface IGeneticsOperations
 {
+    TransactionResult ExecuteBatch(string requestId,long expectedRevision,BatchRequest request);
     CalculationReceipt<OperationResult> CalculateEngineering(string requestId,OperationRequest request);
     CalculationReceipt<ReproductionOutcome> CalculateReproduction(string requestId,string ruleId,
         ReproductionParent first,ReproductionParent? second=null);
@@ -21,19 +23,20 @@ public sealed class OperationSession
     private readonly GeneticsCore core;
     private readonly CoreSaveState save;
     private readonly string revision;
+    private readonly BatchTransactionSession? batches;
     private readonly Func<string,string,bool> authorize;
     public bool IsClosed {get;private set;}
 
     public OperationSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
-        Func<string,string,bool> authorize)
+        Func<string,string,bool> authorize,BatchTransactionSession? batches=null)
     {
         if(string.IsNullOrWhiteSpace(rulesRevision)) throw new ArgumentException("Rules revision required.");
-        this.core=core;this.save=save;revision=rulesRevision;
+        this.core=core;this.save=save;revision=rulesRevision;this.batches=batches;
         this.authorize=authorize??throw new ArgumentNullException(nameof(authorize));
         if(save.Operations==null || save.Reproduction==null)
             throw new ArgumentException("Calculation services required.");
     }
-    public void Close()=>IsClosed=true;
+    public void Close(){IsClosed=true;batches?.Close();}
     public IGeneticsOperations ForOwner(string ownerId)
     {
         if(IsClosed) throw new InvalidOperationException("Operation session closed.");
@@ -59,6 +62,14 @@ public sealed class OperationSession
         {
             if(session.core.Validation.Validate(record).Count!=0)
                 throw new ArgumentException("Invalid genetic material.");
+        }
+        public TransactionResult ExecuteBatch(string requestId,long expectedRevision,BatchRequest request)
+        {
+            if(session.IsClosed)throw new InvalidOperationException("Operation session closed.");
+            if(request==null)return new(TransactionStatus.Rejected);
+            Check(requestId,"core.batch."+request.Action.ToString().ToLowerInvariant());
+            if(session.batches==null)return new(TransactionStatus.Rejected);
+            return session.batches.ForOwner(owner).Execute(requestId,expectedRevision,request);
         }
         public CalculationReceipt<OperationResult> CalculateEngineering(string requestId,OperationRequest request)
         {
