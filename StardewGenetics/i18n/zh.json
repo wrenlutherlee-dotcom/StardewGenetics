@@ -583,4 +583,10 @@
   "bank.deposit-selected": "存入所选"
 ,
   "bank.read-only": "只读（库存由主机管理）"
+,
+  "bank.remote-wait": "等待主机确认",
+  "bank.remote-retry": "点击标记按钮重试原请求",
+  "bank.remote-ok": "主机已确认",
+  "bank.remote-rejected": "主机拒绝请求",
+  "bank.remote-flags": "仅支持远程收藏和锁定"
 }
