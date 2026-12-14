@@ -14,7 +14,9 @@ internal static partial class CropBinding
         private int offset;
         private int groupOffset;
         private Rectangle CheckRow(int i) => new(Row(i).Right - 44, Row(i).Y, 44, Row(i).Height);
-        private Rectangle DetailArea => new(xPositionOnScreen + 24, yPositionOnScreen + height - 210, width - 48, 46);
+        private int detailOffset;
+        private int DetailHeight => Math.Clamp(height / 4, 72, 180);
+        private Rectangle DetailArea => new(xPositionOnScreen + 24, yPositionOnScreen + height - 164 - DetailHeight, width - 48, DetailHeight);
         private int category;
         private Rectangle CategoryTab(int i) => new(xPositionOnScreen + 24 + i * ((width - 48) / 5), yPositionOnScreen + 58, (width - 48) / 5 - 4, 36);
         private int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 : item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
@@ -71,7 +73,7 @@ internal static partial class CropBinding
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 154 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
-        private int VisibleRows => Math.Max(1, (height - 370) / 48);
+        private int VisibleRows => Math.Max(1, (height - 324 - (depositMode ? 0 : DetailHeight)) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -81,8 +83,8 @@ internal static partial class CropBinding
 
         private void Layout()
         {
-            width = Math.Min(760, Game1.uiViewport.Width - 32);
-            height = Math.Min(620, Game1.uiViewport.Height - 32);
+            width = Math.Min(1000, Game1.uiViewport.Width - 32);
+            height = Math.Min(800, Game1.uiViewport.Height - 32);
             xPositionOnScreen = (Game1.uiViewport.Width - width) / 2;
             yPositionOnScreen = (Game1.uiViewport.Height - height) / 2;
             search.X = xPositionOnScreen + 24;
@@ -144,6 +146,12 @@ internal static partial class CropBinding
 
         public override void receiveScrollWheelAction(int direction)
         {
+            if (!depositMode && DetailArea.Contains(Game1.getMouseX(), Game1.getMouseY()))
+            {
+                if (selected is Guid id && rowItems.TryGetValue(id, out var item))
+                    detailOffset = Math.Clamp(detailOffset - Math.Sign(direction), 0, Math.Max(0, EntryDetails(item).Split('\n').Length - Math.Max(1, (DetailHeight - 30) / 24)));
+                return;
+            }
             if (!depositMode && Game1.getMouseX() < xPositionOnScreen + width / 2)
                 groupOffset = Math.Clamp(groupOffset - Math.Sign(direction), 0, Math.Max(0, groups.Length - VisibleRows));
             else offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
@@ -319,7 +327,7 @@ internal static partial class CropBinding
                 if (Row(i).Contains(x, y))
                 {
                     var entry = VisibleEntries[offset + i];
-                    selected = entry.Id; quantity = 1;
+                    selected = entry.Id; quantity = 1; detailOffset = 0;
                     if (CheckRow(i).Contains(x, y) && !entry.Locked)
                         if (!batchSelection.Add(entry.Id)) batchSelection.Remove(entry.Id);
                     return;
@@ -397,8 +405,14 @@ internal static partial class CropBinding
             if (selected is Guid detailId && rowItems.TryGetValue(detailId, out var detailItem))
             {
                 string detail = EntryDetails(detailItem);
-                string summary = string.Join(" · ", detail.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
-                DrawFitted(b, DetailArea, rowNames[detailId] + " · " + summary);
+                var area = DetailArea;
+                b.Draw(Game1.staminaRect, area, Color.Bisque);
+                DrawFitted(b, new Rectangle(area.X, area.Y, area.Width, 28), rowNames[detailId]);
+                var lines = detail.Split('\n');
+                int count = Math.Max(1, (area.Height - 30) / 24);
+                detailOffset = Math.Clamp(detailOffset, 0, Math.Max(0, lines.Length - count));
+                for (int i = 0; i < count && i + detailOffset < lines.Length; i++)
+                    DrawFitted(b, new Rectangle(area.X, area.Y + 28 + i * 24, area.Width, 24), lines[i + detailOffset]);
             }
             var searchRect = new Rectangle(search.X, search.Y, search.Width, 36);
             b.Draw(Game1.staminaRect, searchRect, Color.Wheat);
