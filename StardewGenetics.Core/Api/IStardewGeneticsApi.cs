@@ -33,10 +33,11 @@ public sealed class GeneticsApiSession
     public GeneticsApiSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
         GeneticEventDispatcher dispatcher,Func<string,string,bool> authorizeOperation,
         Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent,
-        BatchTransactionSession? batches=null,Func<CoreSaveState>? readCommitted=null,CommittedCalculations? committed=null)
+        BatchTransactionSession? batches=null,Func<CoreSaveState>? readCommitted=null,CommittedCalculations? committed=null,
+        Func<string,Contracts.GeneticRecord,bool>? authorizeMaterial=null)
     {
         this.core=core;
-        operations=new(core,save,rulesRevision,authorizeOperation,batches,committed);
+        operations=new(core,save,rulesRevision,authorizeOperation,batches,committed,authorizeMaterial);
         resources=readCommitted==null?new(save,authorizeResource):new(readCommitted,authorizeResource);
         events=new(dispatcher,authorizeEvent);
     }

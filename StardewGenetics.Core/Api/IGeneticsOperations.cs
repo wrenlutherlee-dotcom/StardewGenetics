@@ -26,13 +26,15 @@ public sealed class OperationSession
     private readonly BatchTransactionSession? batches;
     private readonly CommittedCalculations? committed;
     private readonly Func<string,string,bool> authorize;
+    private readonly Func<string,GeneticRecord,bool>? authorizeMaterial;
     public bool IsClosed {get;private set;}
 
     public OperationSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
-        Func<string,string,bool> authorize,BatchTransactionSession? batches=null,CommittedCalculations? committed=null)
+        Func<string,string,bool> authorize,BatchTransactionSession? batches=null,CommittedCalculations? committed=null,Func<string,GeneticRecord,bool>? authorizeMaterial=null)
     {
         if(string.IsNullOrWhiteSpace(rulesRevision)) throw new ArgumentException("Rules revision required.");
         this.core=core;this.save=save;revision=rulesRevision;this.batches=batches;this.committed=committed;
+        this.authorizeMaterial=authorizeMaterial;
         this.authorize=authorize??throw new ArgumentNullException(nameof(authorize));
         if(save.Operations==null || save.Reproduction==null)
             throw new ArgumentException("Calculation services required.");
@@ -63,6 +65,8 @@ public sealed class OperationSession
         {
             if(session.core.Validation.Validate(record).Count!=0)
                 throw new ArgumentException("Invalid genetic material.");
+            if(session.authorizeMaterial!=null && !session.authorizeMaterial(owner,record))
+                throw new UnauthorizedAccessException("Material access denied.");
         }
         public TransactionResult ExecuteBatch(string requestId,long expectedRevision,BatchRequest request)
         {
