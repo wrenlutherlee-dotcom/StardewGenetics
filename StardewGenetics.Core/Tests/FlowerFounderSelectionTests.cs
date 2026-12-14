@@ -21,7 +21,13 @@ public sealed class FlowerFounderSelectionTests
         Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
             new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0),new AlleleSpec("A",1)})})));
         Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.flower",schema,2,
-            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}}) {
+            InitialPopulation=new[]{
+                new InitialPopulationEntry(1,new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"A","A"}}),
+                new InitialPopulationEntry(3,new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"A","a"}}),
+                new InitialPopulationEntry(6,new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})
+            }
+        }));
         Assert.True(core.Phenotypes.Register(new("pack.color",EffectAggregation.DiscreteSet)));
         Assert.True(core.Traits.Register(new TraitRule("pack.red",schema,"pack.color",
             new[]{new AlleleCondition("A","A",1)},0,DiscreteValue:"#FF0000")));
@@ -37,6 +43,11 @@ public sealed class FlowerFounderSelectionTests
         Assert.Equal(2,selection.Match("pack.flower",new FlowerColor(255,0,0),candidates).Count);
         Assert.Single(selection.Match("pack.flower",new FlowerColor(0,0,255),candidates));
         Assert.Empty(selection.Match("pack.flower",new FlowerColor(0,255,0),candidates));
+        Assert.Null(selection.Select(core.InitialMaterials,"pack.flower",new FlowerColor(0,255,0),new Random(1)));
+        Assert.Equal(new[]{"a","a"},selection.Select(core.InitialMaterials,"pack.flower",new FlowerColor(0,0,255),new Random(1))!.Material.Genes["A"].ToArray());
+        var random=new Random(42);
+        for(int i=0;i<100;i++)
+            Assert.Contains("A",selection.Select(core.InitialMaterials,"pack.flower",new FlowerColor(255,0,0),random)!.Material.Genes["A"]);
         Assert.Empty(selection.Match("pack.flower",new FlowerColor(0,0,255),new[]{initial with {MaterialId="existing"}}));
     }
 }
