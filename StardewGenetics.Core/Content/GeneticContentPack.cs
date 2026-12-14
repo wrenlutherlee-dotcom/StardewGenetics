@@ -30,7 +30,10 @@ public sealed record GeneticContentPack
 
 public sealed record ContentPackSource(string OwnerId,string Json);
 public sealed record ContentPackError(string OwnerId,string Stage,int Index,string Code);
-public sealed record ContentLoadResult(GeneticsCore? Core,IReadOnlyList<ContentPackError> Errors);
+public sealed record ContentLoadResult(GeneticsCore? Core,IReadOnlyList<ContentPackError> Errors)
+{
+    public string? ContentRevision {get;init;}
+}
 
 /// <summary>在新核心中加载整组内容包；失败时不发布候选核心。</summary>
 public static class ContentPackLoader
@@ -124,7 +127,7 @@ public static class ContentPackLoader
             if(errors.Count!=0)return Fail();
             Stage("Recipes",p=>p.Recipes,(r,v)=>r.RegisterRecipe(v));
             if(errors.Count!=0)return Fail();
-            return new(core,Array.Empty<ContentPackError>());
+            return new(core,Array.Empty<ContentPackError>()) {ContentRevision=ContentFingerprint.Compute(ordered)};
         }
         finally{session.Close();}
     }
