@@ -11,6 +11,9 @@ public sealed class InitialMaterialFactory
     public InitialMaterialFactory(DefinitionRegistry definitions)
     { this.definitions=definitions; validation=new(definitions); }
 
+    public GeneticRecord CreateFounder(string speciesId,Lineage.LineageService lineage,string nodeId,string familyId)
+        =>lineage.Found(Create(speciesId),nodeId,familyId);
+
     public GeneticRecord Create(string speciesId)
     {
         if(string.IsNullOrWhiteSpace(speciesId) ||

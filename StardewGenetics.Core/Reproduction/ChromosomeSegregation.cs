@@ -118,7 +118,7 @@ public sealed class ChromosomeSegregation
                 counts[g].Values.DefaultIfEmpty(0).Max(),new ReadOnlyDictionary<int,int>(counts[g]),
                 new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes[g])) {
                 CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(positions[g])
-            });
+            },parent.Lineage);
             if(validation.Validate(record).Count!=0) throw new InvalidOperationException("Invalid segregation product.");
             return record;
         }
