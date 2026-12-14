@@ -46,15 +46,15 @@ internal sealed class SmapiCropRemovalAttempt
     /// <summary>仅在原土壤仍为空且位置未变时恢复本次移除的同一 Crop。</summary>
     internal bool TryRestore()
     {
-        if(!removed&&!ReferenceEquals(proof.Dirt.crop,null))return false;
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
             !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt)||proof.Dirt.crop!=null)
+            !ReferenceEquals(feature,proof.Dirt)||
+            (proof.Dirt.crop!=null&&!ReferenceEquals(proof.Dirt.crop,proof.Crop)))
             return false;
         try
         {
-            proof.Dirt.crop=proof.Crop;
+            if(proof.Dirt.crop==null)proof.Dirt.crop=proof.Crop;
             proof.Dirt.nearWaterForPaddy.Value=originalPaddyWater;
             proof.Dirt.updateNeighbors();
             bool restored=ReferenceEquals(proof.Dirt.crop,proof.Crop)&&
