@@ -53,6 +53,49 @@ internal static partial class CropBinding
         return applied;
     }
 
+    private sealed class BankDepositSlot
+    {
+        public int Slot { get; set; }
+        public int Quantity { get; set; }
+        public int ExpectedStack { get; set; }
+        public string Snapshot { get; set; } = "";
+    }
+
+    private sealed class BankDepositQuery
+    {
+        public Guid RequestId { get; set; }
+        public BankDepositSlot[] Slots { get; set; } = Array.Empty<BankDepositSlot>();
+    }
+
+    // 仅验证主机可见的真实背包；客户端快照不能直接成为库存记录。
+    private static bool TryValidateRemoteDeposit(long sender, BankDepositQuery request,
+        out Farmer? player, out (int Slot, int Quantity)[] plan)
+    {
+        player = null;
+        plan = Array.Empty<(int, int)>();
+        if (!Context.IsWorldReady || !Context.IsMainPlayer || !BankRemoteAccessAllowed() ||
+            !TryLoadBank(out _) || request.RequestId == Guid.Empty || request.Slots == null ||
+            request.Slots.Length == 0 || request.Slots.Length > 36) return false;
+        var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender);
+        if (farmer == null || sender == Game1.player.UniqueMultiplayerID) return false;
+        var seen = new HashSet<int>();
+        var validated = new List<(int Slot, int Quantity)>();
+        foreach (var slot in request.Slots)
+        {
+            if (slot == null || slot.Slot < 0 || slot.Slot >= farmer.Items.Count ||
+                !seen.Add(slot.Slot) || slot.Quantity <= 0 ||
+                farmer.Items[slot.Slot] is not Item item || item.Stack != slot.ExpectedStack ||
+                slot.Quantity > item.Stack || !TryBankSnapshot(item, out var raw) ||
+                !string.Equals(raw, slot.Snapshot, StringComparison.Ordinal)) return false;
+            var restored = RestoreBankItem(raw);
+            if (restored == null || !BankNativeStateMatches(item, restored)) return false;
+            validated.Add((slot.Slot, slot.Quantity));
+        }
+        player = farmer;
+        plan = validated.ToArray();
+        return true;
+    }
+
     private sealed class BankFlagsQuery
     {
         public Guid RequestId { get; set; }
