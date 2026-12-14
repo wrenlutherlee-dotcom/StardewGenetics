@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Persistence;
 
 namespace StardewGenetics.Core.Definitions;
 
@@ -21,16 +23,16 @@ public sealed class InitialMaterialFactory
     /// 调用方应在可丢弃的事务候选状态中执行，成功后再提交存档与实体物品绑定。
     /// </summary>
     public GeneticRecord CreateTrackedFounder(
-        Persistence.CoreSaveState save,
+        CoreSaveState save,
         string speciesId,
         string materialId,
         int quantity,
-        History.GeneticTime time,
+        GeneticTime time,
         string eventId,
         string nodeId,
         string familyId,
         Random random,
-        History.HistoryLevel historyLevel = History.HistoryLevel.Basic)
+        HistoryLevel historyLevel = HistoryLevel.Basic)
     {
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(random);
