@@ -419,17 +419,7 @@ internal static partial class CropBinding
             if (!Context.IsPlayerFree || mod.Helper.Input.IsSuppressed(e.Button) ||
                 !Enum.TryParse<SButton>(settings.GeneBankKey, true, out var key) ||
                 key == SButton.None || e.Button != key) return;
-            bool allowed = settings.GeneBankAccess == "Free";
-            if (settings.GeneBankAccess == "PlacedTerminal")
-            {
-                Utility.ForEachLocation(location =>
-                {
-                    if (location.objects.Values.Any(obj => obj.bigCraftable.Value && obj.ItemId == BankTerminalId))
-                        allowed = true;
-                    return !allowed;
-                });
-            }
-            if (!allowed) return;
+            if (!BankRemoteAccessAllowed()) return;
             mod.Helper.Input.Suppress(e.Button);
             Game1.activeClickableMenu = new GeneBankMenu();
         };
