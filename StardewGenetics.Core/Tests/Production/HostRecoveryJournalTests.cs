@@ -207,6 +207,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var afterCheckpoint=session.Capture();
 
         Assert.False(Open().TryConfirmCommit(afterCheckpoint,beforeInventory,_=>true));
+        Assert.False(Open().TryConfirmCommit(afterCheckpoint,afterInventory,_=>false));
         Assert.True(Open().TryConfirmCommit(afterCheckpoint,afterInventory,_=>true));
         Assert.Null(Open().Read());
     }
@@ -240,7 +241,52 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(HostInventoryEvidence.Before,Open().InspectCurrentIntentInventory(beforeInventory,_=>true));
         Assert.False(Open().TryConfirmRollback("wrong-checkpoint",beforeInventory,_=>true));
         Assert.False(Open().TryConfirmRollback(beforeCheckpoint,afterInventory,_=>true));
+        Assert.False(Open().TryConfirmRollback(beforeCheckpoint,beforeInventory,_=>false));
         Assert.True(Open().TryConfirmRollback(beforeCheckpoint,beforeInventory,_=>true));
+        Assert.Null(Open().Read());
+    }
+
+    [Fact]
+    public void RollingBackPendingTailPreservesAndConfirmsEarlierCommittedHistory()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var initialCheckpoint=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        var address=new InventoryAddress("adapter","bag","0");
+        var firstBefore=new GeneticInventorySlot(address,"material-a",10);
+        var firstAfter=new GeneticInventorySlot(address,"material-b",6);
+        var pendingAfter=new GeneticInventorySlot(address,"material-c",2);
+        var journal=Open();
+
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("first","first-fp",0,_=>true,out var first).Status);
+        var firstPlan=new GeneticInventoryPlan("first","adapter",0,
+            new[]{new InventorySlotChange(address,firstBefore,firstAfter)});
+        var firstScope=journal.ForNext(initialCheckpoint);
+        Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
+        journal.MarkApplying("first");journal.MarkApplied("first");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        firstScope.Complete("first");
+        var firstCheckpoint=session.Capture();
+
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("pending","pending-fp",1,_=>true,out var pending).Status);
+        var pendingPlan=new GeneticInventoryPlan("pending","adapter",1,
+            new[]{new InventorySlotChange(address,firstAfter,pendingAfter)});
+        var pendingScope=journal.ForNext(firstCheckpoint);
+        Assert.True(pendingScope.TryBegin(new(pending!,pendingPlan)));
+        journal.MarkApplying("pending");journal.MarkApplied("pending");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(pending!).Status);
+        pendingScope.Complete("pending");
+
+        var loadedInventory=new GeneticInventorySnapshot("adapter",0,new[]{firstAfter});
+        Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,Open().Inspect(firstCheckpoint));
+        Assert.Equal(HostInventoryEvidence.Before,
+            Open().InspectCurrentIntentInventory(loadedInventory,_=>true));
+        Assert.True(Open().TryConfirmRollback(firstCheckpoint,loadedInventory,_=>true));
+        Assert.True(Open().MatchesCheckpoint(firstCheckpoint));
+        Assert.Equal(HostInventoryEvidence.After,Open().InspectInventory(loadedInventory));
+        Assert.True(Open().TryConfirmCommit(firstCheckpoint,loadedInventory,_=>true));
         Assert.Null(Open().Read());
     }
 
