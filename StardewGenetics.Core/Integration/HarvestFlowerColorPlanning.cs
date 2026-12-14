@@ -41,7 +41,7 @@ public sealed class HarvestFlowerColorPlanning
     {
         if(intent==null||string.IsNullOrWhiteSpace(outputId)||
             intent.Core.Id!=intent.Inventory.TransactionId||
-            !intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal)||
+            !intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal)||
             !CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var snapshot)||snapshot==null)
             return null;
         var outputs=intent.Inventory.Changes.Where(change=>change.Before==null&&
