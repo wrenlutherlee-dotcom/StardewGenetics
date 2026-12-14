@@ -133,7 +133,7 @@ public sealed class ModEntry : Mod
                                 {
                                     // 若存在此前已持久化的事务链，再独立确认并清除该历史。
                                     reconciled=journal.Read()==null||
-                                        journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentInventoryAddress);
+                                        journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 }
                             }
                         }
@@ -264,9 +264,9 @@ public sealed class ModEntry : Mod
                 return false;
             var item=Game1.player.Items[index];
             bool hasItem=item!=null;
-            bool hasBinding=item!=null&&item.modData.ContainsKey(SmapiMaterialBinding.Key);
+            bool itemHasBinding=item!=null&&item.modData.ContainsKey(SmapiMaterialBinding.Key);
             return HostInventoryAddressEvidence.IsConsistent(
-                containerExists:true,hasPhysicalItem:hasItem,hasBinding,observed);
+                containerExists:true,hasPhysicalItem:hasItem,hasBinding:itemHasBinding,isObserved:observed);
         }
 
         if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY))
@@ -281,9 +281,9 @@ public sealed class ModEntry : Mod
             return false;
         var crop=dirt.crop;
         bool hasCrop=crop!=null;
-        bool hasBinding=crop!=null&&crop.modData.ContainsKey(SmapiMaterialBinding.Key);
+        bool cropHasBinding=crop!=null&&crop.modData.ContainsKey(SmapiMaterialBinding.Key);
         return HostInventoryAddressEvidence.IsConsistent(
-            containerExists:true,hasPhysicalItem:hasCrop,hasBinding,observed);
+            containerExists:true,hasPhysicalItem:hasCrop,hasBinding:cropHasBinding,isObserved:observed);
     }
 
     private static bool IsPlayerInventoryAddress(InventoryAddress address)
