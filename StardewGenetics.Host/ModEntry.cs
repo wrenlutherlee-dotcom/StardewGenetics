@@ -20,6 +20,12 @@ public sealed class ModEntry : Mod
     private StartupApi? startup;
     private HostSaveSession? save;
     private HostSaveLifecycle? saveLifecycle;
+    private HostJointRecoveryJournal? recoveryJournal;
+    private HostJointTransactionExecutor? transactions;
+    private SmapiFounderBootstrap? founderBootstrap;
+    private byte[]? hostSecret;
+    private bool founderBootstrapBlocked;
+    private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
     private bool colorBlocked;
@@ -33,6 +39,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.Saved+=OnSaved;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
+        helper.Events.Player.InventoryChanged+=OnInventoryChanged;
     }
 
     /// <summary>返回启动能力，不暴露核心实例。</summary>
@@ -51,6 +58,7 @@ public sealed class ModEntry : Mod
         try
         {
             var key=HostRandomSecret.LoadOrCreate(Path.Combine(Helper.DirectoryPath,"host-secret.bin"));
+            hostSecret=key.ToArray();
             var loaded=ContentPackLoader.Load(SmapiContentDiscovery.Read(Helper),
                 ()=>new GeneticsCore(logger:new SmapiGeneticsLogger(Monitor),calculationRandom:new CalculationRandom(key)));
             if(loaded.Core==null)
@@ -139,11 +147,64 @@ public sealed class ModEntry : Mod
             }
             save=HostSaveSession.Open(core,saveId,saved);
             saveLifecycle=new HostSaveLifecycle(save);
+            recoveryJournal=journal;
+            transactions=new HostJointTransactionExecutor(core,save,journal);
+            if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
+            founderBootstrap=new SmapiFounderBootstrap(core,save,transactions,hostSecret);
+            founderBootstrapBlocked=false;
+            founderBootstrapPending=true;
+            Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
         {
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
+        }
+    }
+
+    private void OnFounderBootstrapTick(object? sender,UpdateTickedEventArgs e)
+    {
+        Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
+        if(!founderBootstrapPending)return;
+        founderBootstrapPending=false;
+        TryRegisterFounders(Game1.player);
+    }
+
+    private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
+    {
+        if(!e.IsLocalPlayer||!Context.IsMainPlayer||
+            !ReferenceEquals(e.Player,Game1.player))return;
+        TryRegisterFounders(e.Player);
+    }
+
+    /// <summary>仅主机本地玩家库存变化后登记明确映射的种子；事务不确定时停止后续登记。</summary>
+    private void TryRegisterFounders(Farmer player)
+    {
+        if(blocked||founderBootstrapBlocked||core==null||save==null||
+            founderBootstrap==null||!save.CanBeginTransaction||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return;
+        try
+        {
+            var report=founderBootstrap.RegisterMappedPlayerItems(player);
+            if(report.Issues.Count>0)
+            {
+                founderBootstrapBlocked=true;
+                Monitor.Log($"Founder registration paused: inventory validation reported {report.Issues.Count} issue(s).",LogLevel.Warn);
+                return;
+            }
+            if(report.Registered>0)
+                Monitor.Log($"Registered {report.Registered} mapped seed stack(s) as genetic founders.",LogLevel.Info);
+            if(report.LastStatus==JointCommitStatus.RecoveryRequired)
+            {
+                founderBootstrapBlocked=true;
+                Monitor.Log("Founder registration paused: transaction recovery is required.",LogLevel.Error);
+            }
+        }
+        catch(Exception ex)
+        {
+            founderBootstrapBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Founder registration failed; host writes suspended for recovery: {ex}",LogLevel.Error);
         }
     }
 
@@ -202,5 +263,16 @@ public sealed class ModEntry : Mod
         CloseSave();
     }
 
-    private void CloseSave(){save?.Dispose();save=null;saveLifecycle=null;}
+    private void CloseSave()
+    {
+        Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
+        save?.Dispose();
+        save=null;
+        saveLifecycle=null;
+        recoveryJournal=null;
+        transactions=null;
+        founderBootstrap=null;
+        founderBootstrapBlocked=false;
+        founderBootstrapPending=false;
+    }
 }
