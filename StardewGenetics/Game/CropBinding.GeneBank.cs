@@ -65,12 +65,9 @@ internal static partial class CropBinding
         }
         if (changes.Count == 0) return 0;
         string encoded = bank.Encode();
-        Game1.getFarm().modData[BankKey] = encoded;
-        foreach (var change in changes)
-        {
-            if (change.Quantity == change.Item.Stack) player.Items[change.Slot] = null;
-            else change.Item.Stack -= change.Quantity;
-        }
+        if (!CommitBankInventory(player, encoded, changes.Select(change =>
+            (change.Slot, (Item?)change.Item, change.Item.Stack - change.Quantity)).ToArray()))
+            return 0;
         return changes.Sum(c => (long)c.Quantity);
     }
 
@@ -94,6 +91,7 @@ internal static partial class CropBinding
     {
         if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
+        var slots = player.Items.Select(item => (Item: item, Count: item?.Stack ?? 0)).ToArray();
         long total = 0;
         foreach (var part in bank.Plan(scope, quantity))
         {
@@ -101,34 +99,72 @@ internal static partial class CropBinding
             var source = RestoreBankItem(entry.Snapshot);
             if (source == null) continue;
             long remaining = part.Quantity;
-            for (int i = 0; i < player.Items.Count && remaining > 0; i++)
+            for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
-                if (player.Items[i] is not Item target || !TryBankSnapshot(target, out var raw) ||
+                if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
                     raw != entry.Snapshot || !target.canStackWith(source)) continue;
-                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - target.Stack));
-                if (count <= 0) continue;
-                target.Stack += count;
+                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
+                slots[i].Count += count;
                 remaining -= count;
             }
-            for (int i = 0; i < player.Items.Count && remaining > 0; i++)
+            for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
-                if (player.Items[i] != null) continue;
+                if (slots[i].Item != null) continue;
                 var copy = RestoreBankItem(entry.Snapshot);
                 if (copy == null) break;
                 int count = (int)Math.Min(remaining, copy.maximumStackSize());
                 if (count <= 0) break;
-                copy.Stack = count;
-                player.Items[i] = copy;
+                slots[i] = (copy, count);
                 remaining -= count;
             }
             long delivered = part.Quantity - remaining;
             if (delivered > 0)
             {
-                bank.Debit(part.Id, delivered);
+                if (!bank.Debit(part.Id, delivered)) return 0;
                 total += delivered;
-                Game1.getFarm().modData[BankKey] = bank.Encode();
             }
         }
-        return total;
+        if (total == 0) return 0;
+        var changes = slots.Select((slot, i) => (Slot: i, slot.Item, slot.Count))
+            .Where(change => !ReferenceEquals(player.Items[change.Slot], change.Item) ||
+                (change.Item?.Stack ?? 0) != change.Count).ToArray();
+        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+    }
+
+    // 主线程同步提交；失败时恢复原槽位、数量及库存原文。
+    private static bool CommitBankInventory(Farmer player, string encoded,
+        IReadOnlyList<(int Slot, Item? Item, int Count)> changes)
+    {
+        var store = Game1.getFarm().modData;
+        bool existed = store.TryGetValue(BankKey, out var previous);
+        var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
+            Count: player.Items[change.Slot]?.Stack ?? 0)).ToArray();
+        try
+        {
+            foreach (var change in changes)
+            {
+                if (change.Count == 0) player.Items[change.Slot] = null;
+                else
+                {
+                    if (change.Item == null) throw new InvalidOperationException();
+                    change.Item.Stack = change.Count;
+                    player.Items[change.Slot] = change.Item;
+                }
+            }
+            store[BankKey] = encoded;
+            return true;
+        }
+        catch (Exception error)
+        {
+            foreach (var slot in before)
+            {
+                if (slot.Item != null) slot.Item.Stack = slot.Count;
+                player.Items[slot.Slot] = slot.Item;
+            }
+            if (existed) store[BankKey] = previous!;
+            else store.Remove(BankKey);
+            log.Log("Gene Bank transaction rolled back: " + error, LogLevel.Error);
+            return false;
+        }
     }
 }
