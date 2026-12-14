@@ -77,8 +77,11 @@ public static class InventoryScan
             candidates.Add(new(address,item.SpeciesId,item.Quantity,item.PhysicalFingerprint));
         }
 
-        return new(Array.AsReadOnly(candidates.ToArray()),
-            Array.AsReadOnly(issues.Distinct().ToArray()));
+        var distinctIssues=issues.Distinct().ToArray();
+        return new(distinctIssues.Length==0
+                ?Array.AsReadOnly(candidates.ToArray())
+                :Array.Empty<UnboundMaterialCandidate>(),
+            Array.AsReadOnly(distinctIssues));
     }
 
     public static InventoryScanResult Scan(string adapterId,long revision,string saveId,
