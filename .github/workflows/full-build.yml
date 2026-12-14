@@ -19,6 +19,7 @@ jobs:
       - name: SDK information
         run: dotnet --info
       - name: Full build and tests
-        run: dotnet test StardewGenetics.Tests/StardewGenetics.Tests.csproj -c Release -p:CoreTestsOnly=false -p:EnableModDeploy=false -p:EnableModZip=false --logger "console;verbosity=normal"      - name: Independent Host build
+        run: dotnet test StardewGenetics.Tests/StardewGenetics.Tests.csproj -c Release -p:CoreTestsOnly=false -p:EnableModDeploy=false -p:EnableModZip=false --logger "console;verbosity=normal"
+      - name: Independent Host build
         if: github.ref == 'refs/heads/feature/core-extraction'
         run: dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
