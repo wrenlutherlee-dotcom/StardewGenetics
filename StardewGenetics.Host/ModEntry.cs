@@ -1,4 +1,6 @@
 using StardewModdingAPI;
+using HarmonyLib;
+using StardewValley.TerrainFeatures;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Content;
@@ -14,6 +16,7 @@ public sealed class ModEntry : Mod
     private StartupApi? startup;
     private HostSaveSession? save;
     private bool blocked;
+    private bool growthBlocked;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -53,6 +56,7 @@ public sealed class ModEntry : Mod
             }
             startup!.Complete(loaded.Core);
             core=loaded.Core;
+            SmapiGrowthHook.Install(new Harmony(ModManifest.UniqueID),ApplyGrowth);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -67,13 +71,14 @@ public sealed class ModEntry : Mod
     {
         if(blocked||core==null||!Context.IsMainPlayer)return;
         CloseSave();
+        growthBlocked=false;
         try
         {
             var saveId=Constants.SaveFolderName;
             if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
             var saved=Helper.Data.ReadSaveData<string>("genetics-checkpoint");
             save=HostSaveSession.Open(core,saveId,saved);
-            Monitor.Log($"Genetics checkpoint opened: {saveId}. Gameplay writes disabled.",LogLevel.Info);
+            Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
         {
@@ -81,10 +86,17 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private void ApplyGrowth(HoeDirt dirt)
+    {
+        if(blocked||growthBlocked||core==null||save==null)return;
+        try{SmapiGrowthHook.Apply(dirt,core,save);}
+        catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
+    }
+
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         if(!Context.IsMainPlayer||save==null)return;
-        // 当前仍禁止玩法写入；先验证 SMAPI 存档数据的保存与回档行为。
+        // 核心检查点随游戏保存。
         Helper.Data.WriteSaveData("genetics-checkpoint",save.Capture());
     }
 
