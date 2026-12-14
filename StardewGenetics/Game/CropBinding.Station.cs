@@ -91,7 +91,7 @@ internal static partial class CropBinding
     {
         "..kkkkkkkkkkkk..", "..kssssssssssk..", "..ksttttttttsk..", "..kstggggggtsk..",
         "..kstgGGGGgtsk..", "..ksttttttttsk..", "..kssssssssssk..", "..kkkkkkkkkkkk..",
-        ".kssssssssssssk.", ".kswwsssswwssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
+        ".kssssssssssssk.", ".kswwsssswwsskk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
         ".ksgggskggggssk.", ".ksgggskggggssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
         ".ksgggskggggssk.", ".ksgggskggggssk.", ".kkkkkkkkkkkkkk.", ".kssssssssssssk.",
         ".kssssssssssssk.", ".kkkkkkkkkkkkkk.", "..kk........kk..", "..kk........kk.."
