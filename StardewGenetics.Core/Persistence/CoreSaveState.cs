@@ -4,12 +4,16 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Lineage;
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.Operations;
 
 namespace StardewGenetics.Core.Persistence;
 
 public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
     LineageSnapshot Lineage,LifecycleSnapshot Lifecycle)
 {
+    public IReadOnlyList<CalculationEntry<OperationResult>>? OperationJournal {get;init;}
+    public IReadOnlyList<CalculationEntry<ReproductionOutcome>>? ReproductionJournal {get;init;}
     public PollinationSnapshot? Pollination {get;init;}
     public ExtensionDataSnapshot Extensions {get;init;}=new(1,Array.Empty<ExtensionData>());
 }
@@ -20,39 +24,46 @@ public sealed class CoreSaveState
     public string SaveId {get;}
     public LineageService Lineage {get;}
     public LifecycleService Lifecycle {get;}
+    public JournaledOperations? Operations {get;}
+    public JournaledReproduction? Reproduction {get;}
     public PollinationService? Pollination {get;}
     public ExtensionDataStore Extensions {get;}=new();
-    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination)
-    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;}
+    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination,JournaledOperations? operations,JournaledReproduction? reproduction)
+    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;Operations=operations;Reproduction=reproduction;}
 
     public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
-        Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null)
+        Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
     {
         if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
         var lifecycle=new LifecycleService(definitions);
         configureLifecycle?.Invoke(lifecycle);
-        return new(saveId,new LineageService(definitions),lifecycle,createPollination?.Invoke());
+        return new(saveId,new LineageService(definitions),lifecycle,createPollination?.Invoke(),createOperations?.Invoke(),createReproduction?.Invoke());
     }
 
     public CoreSaveSnapshot Export(long revision)
     {
         if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
-        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export()};
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export(),OperationJournal=Operations?.Export(),ReproductionJournal=Reproduction?.Export()};
         if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
         return snapshot;
     }
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
-        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null)
+        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
     {
         state=null;
         if(snapshot==null || snapshot.Version!=1 || snapshot.Revision<0 ||
             string.IsNullOrWhiteSpace(expectedSaveId) || snapshot.SaveId!=expectedSaveId) return false;
-        var candidate=Create(definitions,expectedSaveId,configureLifecycle,createPollination);
+        var candidate=Create(definitions,expectedSaveId,configureLifecycle,createPollination,createOperations,createReproduction);
         if(!candidate.Lineage.Restore(snapshot.Lineage) || !candidate.Lifecycle.Restore(snapshot.Lifecycle) ||
             !candidate.Extensions.Restore(snapshot.Extensions) || !ReferencesValid(snapshot,candidate.Lineage)) return false;
         if(snapshot.Pollination!=null && (candidate.Pollination==null ||
             !candidate.Pollination.Restore(snapshot.Pollination))) return false;
+        if(!JournalSaveValidation.Valid(snapshot,definitions)) return false;
+        if(snapshot.OperationJournal!=null && (candidate.Operations==null || !candidate.Operations.Restore(snapshot.OperationJournal))) return false;
+        if(snapshot.ReproductionJournal!=null && (candidate.Reproduction==null || !candidate.Reproduction.Restore(snapshot.ReproductionJournal))) return false;
         state=candidate;
         return true;
     }
@@ -70,6 +81,7 @@ public sealed class CoreSaveState
         }
         return snapshot.Lifecycle.Materials.All(m=>Valid(m.Record)) &&
             snapshot.Lifecycle.GeneticChanges.All(e=>Valid(e.Before)&&Valid(e.After)) &&
+            JournalSaveValidation.Records(snapshot).All(Valid) &&
             (snapshot.Pollination==null || snapshot.Pollination.Pending!=null &&
                 snapshot.Pollination.Pending.All(t=>t!=null && t.Pollen!=null && Valid(t.Pollen)));
     }
