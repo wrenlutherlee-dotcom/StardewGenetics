@@ -20,6 +20,7 @@ internal static partial class CropBinding
         private readonly Dictionary<string, string> cropNames = new(StringComparer.Ordinal);
         private readonly Dictionary<Guid, string> registeredNames = new();
         private readonly Dictionary<Guid, string> summaries = new();
+        private readonly HashSet<Guid> chromosomeDetails = new();
         private InventoryMenu inventory = null!;
         private Item[] inventoryPage = Array.Empty<Item>();
         private string[] crops = Array.Empty<string>();
@@ -137,14 +138,16 @@ internal static partial class CropBinding
             string? source = EntrySource(item);
             string cropKey = string.IsNullOrWhiteSpace(source) ? "item:" + item.QualifiedItemId : "crop:" + source;
             cropNames[cropKey] = string.IsNullOrWhiteSpace(source) ? item.DisplayName : CropName(source);
-            string summary = "";
+            string genotype = "";
             int ploidy = -1;
             bool abnormal = item.ItemId == AbnormalId;
             bool showPloidy = settings.Visible(GeneticInfo.Ploidy, level);
+            bool showChromosomes = showPloidy && settings.Visible(GeneticInfo.Chromosomes, level);
             if (ReadGamete(item, out var gamete))
             {
                 bool showComposition = settings.Visible(GeneticInfo.GameteComposition, level) && level >= settings.Required("Extract");
-                if (showComposition) summary = display.BankGenotype(gamete.Genes.Select(p => (p.Key, p.Value)));
+                if (showComposition)
+                    genotype = DescribeGenotype(entry.Id, gamete.SourceId, gamete.Genes, gamete.Chromosomes, showChromosomes);
                 if (showPloidy && settings.ShowGenotype && level >= settings.Required("Extract")) ploidy = gamete.Ploidy;
                 if (showComposition && showPloidy && settings.Visible(GeneticInfo.CompatibilityDetails, level))
                     abnormal = !gamete.IsEmpty && (!gamete.IsBalanced || !genetics.ValidateGamete(gamete));
@@ -152,11 +155,11 @@ internal static partial class CropBinding
             else if (item.modData.TryGetValue(GenomeKey, out var raw) && binding.TryDecode(raw, out var genome))
             {
                 if (settings.Visible(GeneticInfo.Genotype, level))
-                    summary = display.BankGenotype(genome.Genes.Select(p => (p.Key, p.Value.Alleles)));
+                    genotype = DescribeGenotype(entry.Id, genome.SourceId, genome.Genes.ToDictionary(p => p.Key, p => p.Value.Alleles),
+                        genome.Chromosomes, showChromosomes);
                 if (showPloidy && settings.ShowGenotype) ploidy = genome.Ploidy;
                 if (settings.CanDiagnose(level)) abnormal |= genome.IsAbnormalSeed;
             }
-            summaries[entry.Id] = summary;
 
             // 按已获授权的可见字段分组，隐藏信息不会通过额外行或家系标签泄露。
             string family = "";
@@ -170,7 +173,15 @@ internal static partial class CropBinding
                     generation = FamilyNode.Read(line, familyRaw)?.Generation;
                 }
             }
-            return new(cropKey, item.QualifiedItemId, summary, ploidy, abnormal, family, "", item.Quality, generation);
+            return new(cropKey, item.QualifiedItemId, genotype, ploidy, abnormal, family, "", item.Quality, generation);
+        }
+
+        private string DescribeGenotype(Guid id, string source, Dictionary<string, List<Core.Data.AlleleDefinition>> genes,
+            Dictionary<int, int> chromosomes, bool showChromosomes)
+        {
+            summaries[id] = GeneticDisplay.BankGenotype(genes.Select(p => (p.Key, p.Value)));
+            if (showChromosomes) chromosomeDetails.Add(id);
+            return GeneBankView.GenotypeIdentity(genes, showChromosomes ? genetics.LayoutFor(source) : null, chromosomes);
         }
 
         private bool CanSeeFamily => (settings.ShowGenotype || settings.ShowPhenotype) &&
@@ -187,6 +198,7 @@ internal static partial class CropBinding
             cropNames.Clear();
             registeredNames.Clear();
             summaries.Clear();
+            chromosomeDetails.Clear();
 
             var entries = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
             Game1.player.modData.TryGetValue(JournalKey, out var journalRaw);
@@ -203,7 +215,7 @@ internal static partial class CropBinding
                 if (CanSeeFamily && item != null && item.ItemId != GameteId &&
                     description.Family is not ("" or FamilyStack.Mixed or FamilyStack.Unknown) &&
                     item.modData.TryGetValue(GenomeKey, out var raw) &&
-                    journal.Entries.FirstOrDefault(e => e.Family == description.Family && binding.CanStack(e.Genome, raw)) is { } registered)
+                    journal?.Entries.FirstOrDefault(e => e.Family == description.Family && binding.CanStack(e.Genome, raw)) is { } registered)
                     registeredNames[entry.Id] = registered.Name;
                 if (resource != 0 && (item == null || CategoryOf(item) != resource)) continue;
                 if (query.Length != 0 && !cropNames[description.Crop].Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
@@ -500,8 +512,9 @@ internal static partial class CropBinding
             var first = group.Entries[0];
             if (!items.TryGetValue(first.Id, out var item)) return L.T("bank.unavailable");
             int category = CategoryOf(item);
+            string summary = summaries.GetValueOrDefault(first.Id) ?? "";
             string text = L.T("bank.category-" + category) + " · " +
-                (summaries[first.Id].Length > 0 ? summaries[first.Id] : L.T("ui.info-unknown"));
+                (summary.Length > 0 ? summary : L.T("ui.info-unknown"));
             if (group.Key.Ploidy >= 0) text += " · " + L.T("ui.info-ploidy", group.Key.Ploidy);
             if (group.Key.Abnormal) text += " · " + L.T("ui.abnormal");
             if (group.Key.Family.Length > 0)
@@ -536,7 +549,8 @@ internal static partial class CropBinding
                     ? QualityLabel(GeneBank.QualityOf(entry)) + " × " + entry.Quantity
                     : string.Join(" · ", group.QualityCounts.OrderBy(p => p.Key).Select(p => QualityLabel(p.Key) + " × " + p.Value));
                 string details = "";
-                var focus = entry ?? (group.Entries.Count == 1 ? group.Entries[0] : null);
+                var first = group.Entries[0];
+                var focus = entry ?? (group.Entries.Count == 1 || chromosomeDetails.Contains(first.Id) ? first : null);
                 if (focus != null && items.TryGetValue(focus.Id, out var item)) details = EntryDetails(item);
                 text = string.Join("\n", new[] { GroupLabel(group), counts, details,
                     L.T(entry == null && group.Entries.Count > 1 ? "bank.records-help" : "bank.favorite-help") }

@@ -1,3 +1,6 @@
+using System.Text.Json;
+using StardewGenetics.Core.Data;
+
 namespace StardewGenetics.Persistence;
 
 /// <summary>由游戏层解析的展示属性，不参与库存记录身份。</summary>
@@ -24,6 +27,15 @@ public sealed record GeneBankGroup(GeneBankGroupKey Key, IReadOnlyList<GeneBankE
 /// <summary>独立于存档的搜索、筛选和展示分组。</summary>
 public static class GeneBankView
 {
+    /// <summary>按可见权限生成基因型分组键；只有提供染色体布局时才区分连锁排列。</summary>
+    public static string GenotypeIdentity(Dictionary<string, List<AlleleDefinition>> genes,
+        IReadOnlyDictionary<string, LocusAddress>? layout = null, Dictionary<int, int>? chromosomes = null) =>
+        JsonSerializer.Serialize(new
+        {
+            Genes = ChromosomeOrder.Sort(genes, layout),
+            Chromosomes = layout != null && chromosomes != null ? new SortedDictionary<int, int>(chromosomes) : null
+        });
+
     /// <summary>构建展示分组，不改变原始记录或数量。无法解析的记录单独保留。</summary>
     public static IReadOnlyList<GeneBankGroup> Build(IEnumerable<GeneBankEntry> entries,
         Func<GeneBankEntry, GeneBankDisplay?> describe, bool family, bool strain,

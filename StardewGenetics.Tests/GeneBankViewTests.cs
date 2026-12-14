@@ -1,3 +1,4 @@
+using StardewGenetics.Core.Data;
 using StardewGenetics.Persistence;
 using Xunit;
 
@@ -96,6 +97,22 @@ public class GeneBankViewTests
         GeneBankDisplay Describe(GeneBankEntry e) => new("crop", e.Snapshot == "crop" ? "crop" : "seed",
             "AA", e.Snapshot == "tetraploid" ? 4 : 2, e.Snapshot == "abnormal", "", "");
         Assert.Equal(4, GeneBankView.Build(bank.Entries, Describe, false, false).Count);
+    }
+
+    [Fact]
+    public void HiddenChromosomesDoNotSplitVisibleGenotypesByPhase()
+    {
+        static AlleleDefinition Allele(string id) => new() { Id = id };
+        var first = new Dictionary<string, List<AlleleDefinition>> {
+            ["G"] = new() { Allele("A"), Allele("a") },
+            ["Y"] = new() { Allele("B"), Allele("b") }
+        };
+        var opposite = new Dictionary<string, List<AlleleDefinition>>(first) {
+            ["Y"] = new() { Allele("b"), Allele("B") }
+        };
+        var layout = new Dictionary<string, LocusAddress> { ["G"] = new(1, 1), ["Y"] = new(1, 2) };
+        Assert.Equal(GeneBankView.GenotypeIdentity(first), GeneBankView.GenotypeIdentity(opposite));
+        Assert.NotEqual(GeneBankView.GenotypeIdentity(first, layout), GeneBankView.GenotypeIdentity(opposite, layout));
     }
 
 }
