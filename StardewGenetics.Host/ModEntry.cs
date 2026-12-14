@@ -21,8 +21,10 @@ public sealed class ModEntry : Mod
     private HostSaveSession? save;
     private HostSaveLifecycle? saveLifecycle;
     private SmapiFounderBootstrap? founderBootstrap;
+    private SmapiPlantingTransaction? planting;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
+    private bool plantingBlocked;
     private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
@@ -72,6 +74,7 @@ public sealed class ModEntry : Mod
             var harmony=new Harmony(ModManifest.UniqueID);
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
+            SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -148,6 +151,8 @@ public sealed class ModEntry : Mod
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
+            planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
+            plantingBlocked=false;
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
@@ -157,6 +162,45 @@ public sealed class ModEntry : Mod
         {
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
+    }
+
+    /// <summary>接管明确映射的普通种子；失败时也阻止原版绕过遗传绑定。</summary>
+    private bool InterceptManagedPlanting(StardewValley.Object seed,GameLocation location,
+        int pixelX,int pixelY,Farmer? player)
+    {
+        if(core==null||!HostPlantingInputPolicy.ShouldIntercept(
+            seed.Category==-74,
+            core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null))
+            return false;
+
+        // 农场工人端及 Host 会话不可用时 fail-closed，避免生成没有遗传身份的植株。
+        if(!Context.IsMainPlayer||player==null||!ReferenceEquals(player,Game1.player)||
+            planting==null||plantingBlocked||save==null||!save.CanBeginTransaction)
+            return true;
+
+        try
+        {
+            var status=planting.TryPlant(seed,location,pixelX,pixelY,player);
+            if(status==JointCommitStatus.Committed)
+                Monitor.Log($"Genetic planting committed at {location.NameOrUniqueName} ({pixelX/64},{pixelY/64}).",LogLevel.Trace);
+            else
+            {
+                if(status==JointCommitStatus.RecoveryRequired)
+                {
+                    plantingBlocked=true;
+                    save.BlockTransactions();
+                }
+                Monitor.Log($"Managed seed planting was blocked: {status}.",LogLevel.Warn);
+            }
+        }
+        catch(Exception ex)
+        {
+            plantingBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Managed seed planting failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+        }
+
+        return true;
     }
 
     private void OnFounderBootstrapTick(object? sender,UpdateTickedEventArgs e)
@@ -267,7 +311,9 @@ public sealed class ModEntry : Mod
         save=null;
         saveLifecycle=null;
         founderBootstrap=null;
+        planting=null;
         founderBootstrapBlocked=false;
+        plantingBlocked=false;
         founderBootstrapPending=false;
     }
 }
