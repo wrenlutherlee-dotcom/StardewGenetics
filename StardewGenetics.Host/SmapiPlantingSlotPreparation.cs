@@ -32,7 +32,7 @@ internal static class SmapiPlantingSlotPreparation
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||tileX<0||tileY<0||
             !TryGetPlayerSeed(player,seedAddress,out var seed)||
-            seed.Category!=-74&&seed.Category!=-19)return null;
+            seed.Category!=-74)return null;
 
         var seedMapping=bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed);
         var plantObjectId=seed.ItemId;
@@ -64,7 +64,7 @@ internal static class SmapiPlantingSlotPreparation
             !ReferenceEquals(proof.Player,Game1.player)||!IsLoaded(proof.Location)||
             !ReferenceEquals(proof.Location,Game1.currentLocation)||
             !TryGetPlayerSeed(proof.Player,proof.SeedAddress,out var seed)||
-            !ReferenceEquals(seed,proof.Seed)||seed.Category!=-74&&seed.Category!=-19||
+            !ReferenceEquals(seed,proof.Seed)||seed.Category!=-74||
             !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt)||proof.Dirt.crop!=null)return false;
 

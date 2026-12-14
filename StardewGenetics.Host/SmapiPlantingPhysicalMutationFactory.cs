@@ -15,7 +15,7 @@ internal static class SmapiPlantingPhysicalMutationFactory
         if(proof==null||plan==null||bindings==null||current==null||candidate==null||
             plan.AdapterId!=SmapiInventoryScanner.AdapterId||
             string.IsNullOrWhiteSpace(plan.TransactionId)||plan.Changes==null||
-            plan.Changes.Count!=2)return PlayerSlotWriteStatus.Rejected;
+            plan.Changes.Count!=2||plan.Changes.Select(change=>change.Address).Distinct().Count()!=2||\n            proof.Seed.Category!=-74)return PlayerSlotWriteStatus.Rejected;
 
         var seedBinding=SmapiMaterialBinding.Resolve(proof.Seed,saveId,current,
             proof.Evidence.SpeciesId,GeneticMaterialKind.Individual);
