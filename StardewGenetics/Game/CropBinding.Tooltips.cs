@@ -18,7 +18,15 @@ internal static partial class CropBinding
             return L.T("ui.crop-unknown");
         string id = crop.HarvestItemId;
         var name = ItemRegistry.GetData(id.StartsWith('(') ? id : "(O)" + id)?.DisplayName;
-        return string.IsNullOrWhiteSpace(name) ? L.T("ui.crop-unknown") : name;
+        if (string.IsNullOrWhiteSpace(name)) return L.T("ui.crop-unknown");
+        // 无性繁殖作物可能直接使用种子物品作为收获物；仅修正植株显示名称。
+        if (name.EndsWith("种子", StringComparison.Ordinal) && name.Length > 2)
+            return name[..^2].TrimEnd();
+        if (name.EndsWith(" Seeds", StringComparison.OrdinalIgnoreCase))
+            return name[..^6].TrimEnd();
+        if (name.EndsWith(" Seed", StringComparison.OrdinalIgnoreCase))
+            return name[..^5].TrimEnd();
+        return name;
     }
 
     private static void RegisterPlantTooltip(ModEntry mod)
