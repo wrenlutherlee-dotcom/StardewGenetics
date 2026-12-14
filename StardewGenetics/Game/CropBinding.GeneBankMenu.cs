@@ -15,6 +15,10 @@ internal static partial class CropBinding
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private Guid? selected;
         private long quantity = 1;
+        private Guid? pendingMix;
+        private long pendingQuantity;
+        private Rectangle ConfirmMix => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
+        private Rectangle CancelMix => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle All => new(xPositionOnScreen + 550, yPositionOnScreen + height - 112, 90, 36);
         private Rectangle Less => new(xPositionOnScreen + 24, yPositionOnScreen + height - 112, 44, 36);
         private Rectangle More => new(xPositionOnScreen + 170, yPositionOnScreen + height - 112, 44, 36);
@@ -61,6 +65,23 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
+            if (pendingMix is Guid pending)
+            {
+                if (ConfirmMix.Contains(x, y))
+                {
+                    long moved = WithdrawBankMixed(Game1.player, new[] { pending }, pendingQuantity, true);
+                    message = moved.ToString();
+                    pendingMix = null;
+                    Refresh();
+                }
+                else if (CancelMix.Contains(x, y))
+                {
+                    pendingMix = null;
+                    message = "";
+                    Refresh();
+                }
+                return;
+            }
             if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
             { quantity = chosen.Quantity; return; }
             if (Less.Contains(x, y)) { quantity = Math.Max(1, quantity - 1); return; }
@@ -84,7 +105,18 @@ internal static partial class CropBinding
             }
             if (Withdraw.Contains(x, y) && selected is Guid id)
             {
-                message = WithdrawBankSafe(Game1.player, new[] { id }, quantity).ToString();
+                long safe = WithdrawBankSafe(Game1.player, new[] { id }, quantity);
+                message = safe.ToString();
+                long remainder = quantity - safe;
+                if (remainder > 0)
+                {
+                    long possible = WithdrawBankMixed(Game1.player, new[] { id }, remainder, false);
+                    if (possible > 0)
+                    {
+                        pendingMix = id;
+                        pendingQuantity = possible;
+                    }
+                }
                 Refresh();
                 return;
             }
@@ -112,8 +144,18 @@ internal static partial class CropBinding
             DrawButton(b, Favorite, L.T("bank.favorite"));
             DrawButton(b, Lock, L.T("bank.lock"));
             b.DrawString(Game1.smallFont, quantity.ToString(), new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
-            DrawButton(b, DepositAll, L.T("bank.deposit-all"));
-            DrawButton(b, Withdraw, L.T("bank.withdraw"));
+            if (pendingMix != null)
+            {
+                DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
+                DrawButton(b, CancelMix, L.T("bank.cancel-mix"));
+                b.DrawString(Game1.smallFont, L.T("bank.mix-warning", pendingQuantity),
+                    new Vector2(xPositionOnScreen + 24, Less.Y - 24), Game1.textColor);
+            }
+            else
+            {
+                DrawButton(b, DepositAll, L.T("bank.deposit-all"));
+                DrawButton(b, Withdraw, L.T("bank.withdraw"));
+            }
             b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 410, yPositionOnScreen + height - 52), Game1.textColor);
             base.draw(b);
             drawMouse(b);
