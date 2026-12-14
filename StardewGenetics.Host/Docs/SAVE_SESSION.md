@@ -55,3 +55,9 @@ Saving 将完整检查点暂存至主机玩家 modData 并核验暂存值。不�
 Checkpoint selection and staging now share a game-independent validator for format and save identity. Regression tests cover embedded precedence, corrupt or missing values, wrong save identity, legacy fallback, failed write and failed readback. Flower color hooks also honor the session write gate. These tests simulate storage, not game serialization or network replication.
 
 检查点选择与暂存复用独立于游戏的格式及存档身份校验器。回归测试覆盖内嵌优先、损坏或缺失值、错误存档身份、旧数据回退、写入失败和回读失败。花色钩子也遵循会话写入门禁。测试模拟存储，不代表游戏序列化或网络同步验证。
+
+## Chained journal prototype / 链式日志原型
+
+The journal can append a new intent after verifying the preceding completed intent against the current checkpoint, preserving prior intents and checking their receipt identities, revisions and events. Duplicate transaction IDs and incomplete predecessors are rejected. The existing single-intent confirmation cannot delete a chain. This prototype is not yet connected to the executor; chain-wide physical inventory reconciliation, bounded serialization and durable confirmation remain required.
+
+日志原型可在当前检查点核验前笔已完成意图后追加新意图，保留历史意图并核验回执身份、版本和事件。拒绝重复事务 ID 及未完成前置事务。原有单笔确认接口不能删除事务链。原型尚未接入执行器，仍需全链实体库存协调、有界序列化和持久确认。
