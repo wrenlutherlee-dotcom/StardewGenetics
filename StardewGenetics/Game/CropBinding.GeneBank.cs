@@ -198,6 +198,9 @@ internal static partial class CropBinding
         int before = target.Stack;
         copy.Stack = before + quantity;
         MergeOrigin(copy, source, before);
+        // 只有实际丢失供体或接收方家系时才进入混合确认。
+        string? merged = StackLine(copy);
+        if (merged == StackLine(target) && merged == StackLine(source)) return null;
         return copy;
     }
 
@@ -242,7 +245,7 @@ internal static partial class CropBinding
     {
         mod.Helper.Events.Input.ButtonPressed += (_, e) =>
         {
-            if (!Context.IsPlayerFree || !Context.IsMainPlayer ||
+            if (!Context.IsPlayerFree || !Context.IsMainPlayer || mod.Helper.Input.IsSuppressed(e.Button) ||
                 !Enum.TryParse<SButton>(settings.GeneBankKey, true, out var key) ||
                 key == SButton.None || e.Button != key) return;
             bool allowed = settings.GeneBankAccess == "Free";
