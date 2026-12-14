@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 
@@ -32,10 +33,10 @@ public sealed class GeneticsApiSession
     public GeneticsApiSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
         GeneticEventDispatcher dispatcher,Func<string,string,bool> authorizeOperation,
         Func<string,string,string,bool> authorizeResource,Func<string,GeneticEvent,bool> authorizeEvent,
-        BatchTransactionSession? batches=null,Func<CoreSaveState>? readCommitted=null)
+        BatchTransactionSession? batches=null,Func<CoreSaveState>? readCommitted=null,CommittedCalculations? committed=null)
     {
         this.core=core;
-        operations=new(core,save,rulesRevision,authorizeOperation,batches);
+        operations=new(core,save,rulesRevision,authorizeOperation,batches,committed);
         resources=readCommitted==null?new(save,authorizeResource):new(readCommitted,authorizeResource);
         events=new(dispatcher,authorizeEvent);
     }

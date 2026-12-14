@@ -24,14 +24,15 @@ public sealed class OperationSession
     private readonly CoreSaveState save;
     private readonly string revision;
     private readonly BatchTransactionSession? batches;
+    private readonly CommittedCalculations? committed;
     private readonly Func<string,string,bool> authorize;
     public bool IsClosed {get;private set;}
 
     public OperationSession(GeneticsCore core,CoreSaveState save,string rulesRevision,
-        Func<string,string,bool> authorize,BatchTransactionSession? batches=null)
+        Func<string,string,bool> authorize,BatchTransactionSession? batches=null,CommittedCalculations? committed=null)
     {
         if(string.IsNullOrWhiteSpace(rulesRevision)) throw new ArgumentException("Rules revision required.");
-        this.core=core;this.save=save;revision=rulesRevision;this.batches=batches;
+        this.core=core;this.save=save;revision=rulesRevision;this.batches=batches;this.committed=committed;
         this.authorize=authorize??throw new ArgumentNullException(nameof(authorize));
         if(save.Operations==null || save.Reproduction==null)
             throw new ArgumentException("Calculation services required.");
@@ -76,7 +77,7 @@ public sealed class OperationSession
             if(request==null || request.Inputs==null) throw new ArgumentException("Invalid request.");
             var id=Check(requestId,request.OperationId);
             foreach(var input in request.Inputs) Validate(input);
-            return session.save.Operations!.CalculateCanonical(id,session.revision,request);
+            return session.committed!=null?session.committed.Engineering(id,session.revision,request):session.save.Operations!.CalculateCanonical(id,session.revision,request);
         }
         public CalculationReceipt<ReproductionOutcome> CalculateReproduction(string requestId,string ruleId,
             ReproductionParent first,ReproductionParent? second=null)
@@ -85,7 +86,7 @@ public sealed class OperationSession
             var id=Check(requestId,"core.reproduction."+ruleId);
             Validate(first.Record);
             if(second!=null) Validate(second.Record);
-            return session.save.Reproduction!.Calculate(id,session.revision,ruleId,first,second);
+            return session.committed!=null?session.committed.Reproduction(id,session.revision,ruleId,first,second):session.save.Reproduction!.Calculate(id,session.revision,ruleId,first,second);
         }
     }
 }
