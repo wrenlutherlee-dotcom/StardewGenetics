@@ -1,0 +1,18 @@
+name: Full Game Build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-build:
+    if: github.ref == 'refs/heads/feature/v0.8.2-gene-bank' || github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: SDK information
+        run: dotnet --info
+      - name: Full build and tests
+        run: dotnet test StardewGenetics.Tests/StardewGenetics.Tests.csproj -c Release -p:CoreTestsOnly=false -p:EnableModDeploy=false -p:EnableModZip=false --logger "console;verbosity=normal"
