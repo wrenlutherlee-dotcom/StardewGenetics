@@ -5,7 +5,7 @@ namespace StardewGenetics.Core.Expression;
 
 public sealed record DosageTraitRule(string Id,SchemaReference Schema,string LocusId,string EffectId,
     AlleleExpressionMode Mode,DosageBasis Basis,IReadOnlyDictionary<string,double> AlleleValues,
-    double Baseline=0,double? Minimum=null,double? Maximum=null);
+    double Baseline=0,double? Minimum=null,double? Maximum=null,int Priority=0,string? SpeciesId=null);
 
 /// <summary>以表达的等位基因计算数值性状；互作及游戏应用由上层处理。</summary>
 public sealed class DosageTraits
@@ -19,6 +19,7 @@ public sealed class DosageTraits
     {
         if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.EffectId) ||
             !definitions.TryGetSchema(rule.Schema,out var schema) ||
+            rule.SpeciesId!=null && (!definitions.TryGetSpecies(rule.SpeciesId,out var species) || species!.Schema!=rule.Schema) ||
             schema!.Loci.FirstOrDefault(l=>l.Id==rule.LocusId) is not { } locus ||
             !Enum.IsDefined(typeof(AlleleExpressionMode),rule.Mode) ||
             !Enum.IsDefined(typeof(DosageBasis),rule.Basis) ||
@@ -31,7 +32,7 @@ public sealed class DosageTraits
     public IReadOnlyList<TraitEffect> Evaluate(GeneticRecord record)
     {
         var result=new List<TraitEffect>();
-        foreach(var rule in rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema).OrderBy(r=>r.Id,StringComparer.Ordinal))
+        foreach(var rule in rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema && (r.SpeciesId==null || r.SpeciesId==record.Material.Identity.SpeciesId)).OrderBy(r=>r.Id,StringComparer.Ordinal))
         {
             var locus=expression.Evaluate(record,rule.LocusId,rule.Mode,rule.Basis);
             var active=locus.Alleles.Where(a=>a.Expressed).ToArray();
@@ -42,7 +43,7 @@ public sealed class DosageTraits
                 value+=active.Sum(a=>a.Fraction*rule.AlleleValues.GetValueOrDefault(a.AlleleId));
             if(!double.IsFinite(value)) throw new InvalidOperationException("Nonfinite trait expression.");
             value=Math.Clamp(value,rule.Minimum??double.MinValue,rule.Maximum??double.MaxValue);
-            result.Add(new TraitEffect(rule.EffectId,rule.Id,value,null));
+            result.Add(new TraitEffect(rule.EffectId,rule.Id,value,null,rule.Priority));
         }
         return result.AsReadOnly();
     }
