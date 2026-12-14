@@ -410,7 +410,32 @@ internal static partial class CropBinding
             }
             b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 590, yPositionOnScreen + height - 52), Game1.textColor);
             base.draw(b);
+            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
+                if (Row(i).Contains(Game1.getMouseX(), Game1.getMouseY()) &&
+                    rowItems.TryGetValue(VisibleEntries[offset + i].Id, out var hovered))
+                {
+                    string detail = EntryDetails(hovered);
+                    if (!string.IsNullOrWhiteSpace(detail))
+                        IClickableMenu.drawHoverText(b, detail, Game1.smallFont);
+                    break;
+                }
             drawMouse(b);
+        }
+
+        private string EntryDetails(Item item)
+        {
+            if (item.ItemId == GameteId)
+                return ViewLevel >= settings.Required("Extract") ? DescribeGamete(item) : L.T("ui.info-unknown");
+            if (!item.modData.TryGetValue(GenomeKey, out var raw) || !binding.TryDecode(raw, out var genome))
+                return L.T("ui.info-unknown");
+            string info = display.Describe(genome, Crop.TryGetData(genome.SourceId, out var crop) && crop.RegrowDays > 0, ViewLevel);
+            if (settings.Visible(GeneticInfo.Pedigree, ViewLevel) && Line(item) is string id)
+            {
+                Game1.getFarm().modData.TryGetValue(NodePrefix + id, out var record);
+                info += "\n" + (settings.Visible(GeneticInfo.MutationDetails, ViewLevel)
+                    ? FamilyNode.Describe(id, record) : L.T("ui.info-family", id[..Math.Min(6, id.Length)]));
+            }
+            return info;
         }
 
         private static void DrawButton(SpriteBatch b, Rectangle rect, string label)
