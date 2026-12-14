@@ -21,7 +21,8 @@ internal sealed class SmapiItemContainer : IInventoryContainer
             var slot=(index++).ToString(CultureInfo.InvariantCulture);
             if(item==null)continue;
             var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-            slots.Add(new(new(SmapiInventoryScanner.AdapterId,Id,slot),raw,item.Stack,SpeciesId:bindings?.Find("stardew",item.QualifiedItemId,"item")?.SpeciesId,PhysicalFingerprint:SmapiItemFingerprint.Compute(item),RequireSpeciesMapping:bindings!=null));
+            var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
+            slots.Add(new(new(SmapiInventoryScanner.AdapterId,Id,slot),raw,item.Stack,SpeciesId:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,PhysicalFingerprint:SmapiItemFingerprint.Compute(item),RequireSpeciesMapping:bindings!=null,CarrierDefinitionId:mapping?.CarrierDefinitionId));
         }
         return slots.AsReadOnly();
     }

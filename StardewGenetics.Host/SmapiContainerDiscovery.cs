@@ -1,6 +1,7 @@
 using StardewValley;
 using StardewValley.Objects;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Engineering;
 using System.Globalization;
 
 namespace StardewGenetics.Host;
@@ -8,9 +9,9 @@ namespace StardewGenetics.Host;
 /// <summary>发现当前可见的原版容器；不保证全世界覆盖。</summary>
 internal static class SmapiContainerDiscovery
 {
-    internal static InventoryContainers Discover(SpeciesBindings bindings)
+    internal static InventoryContainers Discover(SpeciesBindings bindings,CarrierService carriers)
     {
-        var registry=new InventoryContainers(SmapiInventoryScanner.AdapterId);
+        var registry=new InventoryContainers(SmapiInventoryScanner.AdapterId,carriers);
         void Add(IInventoryContainer container)
         {
             if(!registry.Register(container))throw new InvalidOperationException("Duplicate container: "+container.Id);

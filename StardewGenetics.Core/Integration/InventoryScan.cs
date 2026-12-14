@@ -1,10 +1,11 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Engineering;
 
 namespace StardewGenetics.Core.Integration;
 
 public sealed record ObservedInventorySlot(InventoryAddress Address,string? Binding,int Quantity,
-    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null,bool RequireSpeciesMapping=false);
+    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null,bool RequireSpeciesMapping=false,string? CarrierDefinitionId=null);
 public sealed record InventoryScanIssue(InventoryAddress Address,string Code);
 public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IReadOnlyList<InventoryScanIssue> Issues);
 
@@ -12,7 +13,7 @@ public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IRea
 public static class InventoryScan
 {
     public static InventoryScanResult Scan(string adapterId,long revision,string saveId,
-        IEnumerable<ObservedInventorySlot> observed,Func<string,TrackedMaterial?> find)
+        IEnumerable<ObservedInventorySlot> observed,Func<string,TrackedMaterial?> find,CarrierService? carriers=null)
     {
         if(string.IsNullOrWhiteSpace(adapterId)||revision<0||string.IsNullOrWhiteSpace(saveId))
             throw new ArgumentException("Invalid scan scope.");
@@ -25,12 +26,16 @@ public static class InventoryScan
             var a=item.Address;
             if(a.AdapterId!=adapterId||string.IsNullOrWhiteSpace(a.ContainerId)||string.IsNullOrWhiteSpace(a.SlotId)||!addresses.Add(a))
             {issues.Add(new(a,"invalid-address"));continue;}
+            if(item.CarrierDefinitionId!=null && (carriers==null || !carriers.IsValid(new GeneticCarrier("scan",item.CarrierDefinitionId))))
+            {issues.Add(new(a,"invalid-carrier-definition"));continue;}
             if(item.Binding==null)continue;
-            if(item.RequireSpeciesMapping&&string.IsNullOrWhiteSpace(item.SpeciesId))
+            if(item.RequireSpeciesMapping&&item.CarrierDefinitionId==null&&string.IsNullOrWhiteSpace(item.SpeciesId))
             {issues.Add(new(a,"unmapped-species"));continue;}
             var result=MaterialBindingCodec.Resolve(item.Binding,saveId,item.Quantity,find,item.SpeciesId,item.Kind);
             if(result.Status!=MaterialBindingStatus.Resolved)
             {issues.Add(new(a,result.Status.ToString()));continue;}
+            if(item.CarrierDefinitionId!=null && !carriers!.IsValid(new GeneticCarrier("scan",item.CarrierDefinitionId,result.Material!.Record)))
+            {issues.Add(new(a,"invalid-carrier-content"));continue;}
             var id=result.Material!.Record.MaterialId!;
             if(identities.TryGetValue(id,out var first))
             {

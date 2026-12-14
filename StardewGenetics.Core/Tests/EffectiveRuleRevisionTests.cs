@@ -14,7 +14,7 @@ public sealed class EffectiveRuleRevisionTests
                 new EffectDefinition("pack.b",EffectAggregation.Product)};
             foreach(var e in reverse?effects.Reverse():effects)Assert.True(core.Phenotypes.Register(e));
             core.FreezeRules();
-            Assert.StartsWith("sg-effective-v1:",core.EffectiveRuleFingerprint);
+            Assert.StartsWith("sg-effective-v2:",core.EffectiveRuleFingerprint);
             return core.EffectiveRuleFingerprint!;
         }
         Assert.Equal(Build(false,10),Build(true,10));

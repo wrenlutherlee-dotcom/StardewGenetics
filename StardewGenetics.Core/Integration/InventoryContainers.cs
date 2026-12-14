@@ -1,4 +1,5 @@
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Engineering;
 
 namespace StardewGenetics.Core.Integration;
 
@@ -13,11 +14,12 @@ public interface IInventoryContainer
 public sealed class InventoryContainers
 {
     private readonly string adapterId;
+    private readonly CarrierService? carriers;
     private readonly SortedDictionary<string,IInventoryContainer> containers=new(StringComparer.Ordinal);
-    public InventoryContainers(string adapterId)
+    public InventoryContainers(string adapterId,CarrierService? carriers=null)
     {
         if(string.IsNullOrWhiteSpace(adapterId))throw new ArgumentException("Missing adapter ID.");
-        this.adapterId=adapterId;
+        this.adapterId=adapterId;this.carriers=carriers;
     }
     public bool Register(IInventoryContainer container)=>container!=null&&
         !string.IsNullOrWhiteSpace(container.Id)&&containers.TryAdd(container.Id,container);
@@ -45,7 +47,7 @@ public sealed class InventoryContainers
             {issues.Add(new(address,"container-read-failed"));}
         }
         observations=Array.AsReadOnly(observed.ToArray());
-        var scan=InventoryScan.Scan(adapterId,revision,saveId,observed,find);
+        var scan=InventoryScan.Scan(adapterId,revision,saveId,observed,find,carriers);
         issues.AddRange(scan.Issues);
         return new(issues.Count==0?scan.Snapshot:null,Array.AsReadOnly(issues.ToArray()));
     }
