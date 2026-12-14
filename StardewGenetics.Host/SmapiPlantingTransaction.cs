@@ -41,7 +41,7 @@ internal sealed class SmapiPlantingTransaction
     {
         if(!IsManagedSeed(seed)||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player)||!ReferenceEquals(location,Game1.currentLocation)||
-            !ReferenceEquals(player.currentLocation,location)||!ReferenceEquals(player.ActiveObject,seed)||pixelX<0||pixelY<0||
+            !ReferenceEquals(player.currentLocation,location)||!ReferenceEquals(player.ActiveObject,seed)||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return JointCommitStatus.Rejected;
@@ -65,8 +65,8 @@ internal sealed class SmapiPlantingTransaction
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         var seedAddress=new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
             itemIndex.ToString(CultureInfo.InvariantCulture));
-        int tileX=pixelX/64;
-        int tileY=pixelY/64;
+        if(!HostPlantingInputPolicy.TryGetTileCoordinates(pixelX,pixelY,out int tileX,out int tileY))
+            return JointCommitStatus.Rejected;
         var proof=SmapiPlantingSlotPreparation.Observe(player,location,tileX,tileY,
             seedAddress,saveId,core.Bindings,currentState.Lifecycle.Find);
         if(proof==null)return JointCommitStatus.Rejected;
