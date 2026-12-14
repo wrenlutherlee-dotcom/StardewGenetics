@@ -93,6 +93,7 @@ internal static partial class CropBinding
             !TryLoadBank(out var bank) || bank == null) return 0;
         var slots = player.Items.Select(item => (Item: item, Count: item?.Stack ?? 0)).ToArray();
         long total = 0;
+        var pending = new List<(GeneBankEntry Entry, long Remaining)>();
         foreach (var part in bank.Plan(scope, quantity))
         {
             var entry = bank.Entries.First(e => e.Id == part.Id);
@@ -107,6 +108,16 @@ internal static partial class CropBinding
                 slots[i].Count += count;
                 remaining -= count;
             }
+            // 空格分配延后，先为所有计划记录保留已有堆叠容量。
+            long stacked = part.Quantity - remaining;
+            if (stacked > 0 && !bank.Debit(part.Id, stacked)) return 0;
+            total += stacked;
+            pending.Add((entry, remaining));
+        }
+        foreach (var part in pending)
+        {
+            var entry = part.Entry;
+            long remaining = part.Remaining;
             for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
                 if (slots[i].Item != null) continue;
@@ -117,10 +128,10 @@ internal static partial class CropBinding
                 slots[i] = (copy, count);
                 remaining -= count;
             }
-            long delivered = part.Quantity - remaining;
+            long delivered = part.Remaining - remaining;
             if (delivered > 0)
             {
-                if (!bank.Debit(part.Id, delivered)) return 0;
+                if (!bank.Debit(entry.Id, delivered)) return 0;
                 total += delivered;
             }
         }
