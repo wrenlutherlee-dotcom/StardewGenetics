@@ -130,5 +130,35 @@ public sealed class HostRecoveryJournalTests : IDisposable
         }
     }
 
+    [Fact]
+    public void CompletedIntentCanAppendWithoutDiscardingEarlierReceipt()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var first).Status);
+        var journal=Open();
+        Assert.True(journal.TryBegin(new(first!,Intent().Inventory)));
+        journal.MarkApplying("tx");journal.MarkApplied("tx");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        journal.Complete("tx");
+        var checkpoint=session.Capture();
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("next","fp2",1,_=>true,out var second).Status);
+        var next=new JointInventoryIntent(second!,Intent().Inventory with {TransactionId="next"});
+        Assert.False(journal.TryAppend(next,"broken"));
+        Assert.True(journal.TryAppend(next,checkpoint));
+        Assert.False(Open().TryAppend(next,checkpoint));
+        journal.MarkApplying("next");journal.MarkApplied("next");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(second!).Status);
+        journal.Complete("next");
+        var final=session.Capture();
+        Assert.True(Open().MatchesCheckpoint(final));
+        Assert.False(Open().TryConfirmCheckpoint("next",_=>true));
+        Assert.True(TransactionCheckpointCodec.TryDecode(final,out var decoded));
+        var missing=decoded! with {Receipts=decoded!.Receipts.Where(x=>x.Id!="tx").ToArray()};
+        Assert.False(Open().MatchesCheckpoint(TransactionCheckpointCodec.Encode(missing)));
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
