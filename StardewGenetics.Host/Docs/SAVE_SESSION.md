@@ -1,0 +1,5 @@
+# Development save session / 开发存档会话
+
+The host now creates an installation-local 32-byte random secret and per-save core checkpoint under its own mod directory. Only the main player opens a checkpoint. The save ID is hashed for the filename, and the checkpoint validates the original ID. Returning to title on screen zero releases the lease. Invalid checkpoints and malformed secrets block access; missing secrets with existing checkpoints are not regenerated. Keep the secret and checkpoint together when moving installations. This is development storage, not synchronized with vanilla save/rollback or cloud backups. No gameplay writes, public save API or inventory transactions are enabled. Do not distribute the secret. Local SMAPI compilation and split-screen lifecycle testing are required.
+
+宿主在自身模组目录创建安装级 32 字节随机密钥及按存档隔离的核心检查点。仅主机打开检查点，文件名使用存档 ID 哈希，检查点验证原始 ID。主屏返回标题释放文件锁。损坏检查点或密钥阻止访问，已有检查点时密钥丢失不重新生成。迁移安装时密钥和检查点须一起保留，不得公开密钥。此为开发存储，尚未与原版存档保存、回档或云备份同步。未开放玩法写入、存档 API 或库存事务。需本地 SMAPI 编译及分屏生命周期测试。

@@ -2,22 +2,23 @@ using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Content;
+using StardewGenetics.Core.Operations;
+using System.Security.Cryptography;
 
 namespace StardewGenetics.Host;
 
-/// <summary>开发阶段宿主入口；当前只验证生命周期，不接管游戏存档或物品。</summary>
+/// <summary>开发宿主入口，初始化规则并管理主机存档会话。</summary>
 public sealed class ModEntry : Mod
 {
     private GeneticsCore? core;
     private StartupApi? startup;
+    private HostSaveSession? save;
     private bool blocked;
-    private string? activeSaveId;
 
-    /// <summary>订阅游戏生命周期事件，不自动部署或修改游戏资源。</summary>
+    /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
-        helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -26,12 +27,9 @@ public sealed class ModEntry : Mod
     /// <summary>返回启动能力，不暴露核心实例。</summary>
     public override object GetApi()=>startup??throw new InvalidOperationException("Host not initialized.");
 
-    private void OnGameLaunched(object? sender,GameLaunchedEventArgs e) { }
-
     private void OnFirstTick(object? sender,UpdateTickedEventArgs e)
     {
         Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
-        // 旧预览版使用此 ID。开发宿主禁止同时启用，避免两个引擎竞争。
         if(Helper.ModRegistry.IsLoaded("StardewGenetics.Core"))
         {
             blocked=true;
@@ -41,15 +39,25 @@ public sealed class ModEntry : Mod
         }
         try
         {
-            var candidate=new GeneticsCore();
-            // 后续阶段在此加载内容包及注册处理器；当前没有 Base 内容。
-            candidate.FreezeRules();
-            core=candidate;
+            var key=HostRandomSecret.LoadOrCreate(Path.Combine(Helper.DirectoryPath,"host-secret.bin"));
+            var loaded=ContentPackLoader.Load(SmapiContentDiscovery.Read(Helper),
+                ()=>new GeneticsCore(logger:new SmapiGeneticsLogger(Monitor),calculationRandom:new CalculationRandom(key)));
+            if(loaded.Core==null)
+            {
+                foreach(var error in loaded.Errors)
+                    Monitor.Log($"Content error: {error.OwnerId} / {error.Stage} / {error.Index} / {error.Code}",LogLevel.Error);
+                blocked=true;
+                startup?.Abort();
+                return;
+            }
+            startup!.Complete(loaded.Core);
+            core=loaded.Core;
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
         {
             blocked=true;
+            startup?.Abort();
             Monitor.Log($"Genetics host initialization failed: {ex}",LogLevel.Error);
         }
     }
@@ -57,13 +65,25 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
         if(blocked||core==null||!Context.IsMainPlayer)return;
-        activeSaveId=Constants.SaveFolderName;
-        Monitor.Log($"Host lifecycle entered: {activeSaveId}. No genetic save or inventory writes enabled.",LogLevel.Trace);
+        CloseSave();
+        try
+        {
+            var saveId=Constants.SaveFolderName;
+            if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
+            save=HostSaveSession.Open(core,saveId,Path.Combine(Helper.DirectoryPath,"host-state"));
+            Monitor.Log($"Genetics checkpoint opened: {saveId}. Gameplay writes disabled.",LogLevel.Info);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
+        }
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
-        if(!Context.IsMainPlayer && Context.IsSplitScreen)return;
-        activeSaveId=null;
+        if(Context.ScreenId!=0)return;
+        CloseSave();
     }
+
+    private void CloseSave(){save?.Dispose();save=null;}
 }
