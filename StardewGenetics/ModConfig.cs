@@ -134,6 +134,8 @@ public sealed class ModConfig
     public string GeneBankKey { get; set; } = "F8";
     /// <summary>Free、PlacedTerminal 或 PhysicalOnly。</summary>
     public string GeneBankAccess { get; set; } = "PlacedTerminal";
+    /// <summary>资源库按可见家系与世代细分；默认仅显示基因型分组。</summary>
+    public bool GeneBankDetailedClassification { get; set; } = false;
     /// <summary>指向植株并按此键提取，None 禁用。</summary>
     public string UprootKey { get; set; } = "MouseRight";
     /// <summary>提取实验植株时需要按住的修饰键。</summary>
