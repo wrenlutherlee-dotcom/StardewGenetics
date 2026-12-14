@@ -18,14 +18,16 @@ public sealed class PollinationService
     private readonly GameteFusion fusion;
     private readonly Func<string,GeneticKernelAdapter?> kernel;
     private readonly Random random;
+    private readonly OffspringDevelopment offspring;
     private readonly Dictionary<string,PollenTransfer> pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> consumed = new(StringComparer.Ordinal);
 
     public PollinationService(DefinitionRegistry definitions,ReproductionRegistry rules,
         DevelopmentRules development,GametePermissions permissions,
-        Func<string,GeneticKernelAdapter?> kernel,Random random)
+        Func<string,GeneticKernelAdapter?> kernel,Random random,OffspringDevelopment? offspring=null)
     {
         this.rules=rules; this.development=development; this.kernel=kernel; this.random=random;
+        this.offspring=offspring??new OffspringDevelopment(development);
         eligibility=new(rules,new MaterialValidation(definitions),r=>development.Evaluate(r).Viable);
         fusion=new(definitions,permissions);
     }
@@ -73,13 +75,7 @@ public sealed class PollinationService
         var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
             (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal));
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
-        var child=result.Offspring!;
-        child=child with { Annotations=child.Annotations with {
-            Origin=new GeneticOrigin(t.RuleId,Array.AsReadOnly(new[]{t.RecipientId,t.DonorId}))
-        }};
-        if(!development.Evaluate(child).Valid) return new(ReproductionStatus.DevelopmentUnresolved,child);
-        child=development.RecordBirthOutcome(child,random);
-        return new(ReproductionStatus.Formed,child,development.Evaluate(child));
+        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},random);
     }
 
     public int Expire(long now)
