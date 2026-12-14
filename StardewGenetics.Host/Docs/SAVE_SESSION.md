@@ -33,3 +33,9 @@ The journal can now compare a decoded checkpoint with its completed intent, incl
 SaveLoaded inspects the per-save journal under joint-recovery (SHA-256 of save identity as filename). Only Clear permits opening a writable session. Matching checkpoint, preceding revision, uncertain evidence and invalid evidence all suspend genetics writes and preserve the journal and existing checkpoint. Crop hooks also respect the session transaction gate. This is detection and containment, not automatic reconciliation; the executor is not yet wired to gameplay.
 
 SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。仅无日志状态允许开启可写会话；检查点匹配、前置版本、证据不确定或无效均暂停遗传写入并保留日志及原检查点。作物钩子也遵循会话事务门禁。本阶段仅检测和隔离，不自动协调；执行器尚未接入玩法。
+
+## Inventory recovery evidence / 库存恢复证据
+
+Reload now scans the main player's genetic inventory against the restored checkpoint when checkpoint evidence is matching or preceding. A valid scan is compared against affected slots in the journal and classified as before, after, mixed/different or invalid. This is diagnostic only: unbound items, exact physical fingerprints, flower color and other containers are not established by this comparison. A failed scan is invalid evidence, not an empty inventory. No journal is cleared or inventory replayed.
+
+重新加载时，检查点匹配或处于前置版本的情况下，按恢复的检查点扫描主机玩家遗传库存。有效扫描与日志受影响槽位比较，分类为前置、后置、混合或不同、无效。仅用于诊断：不证明未绑定物品、精确实体指纹、花色及其他容器一致性。扫描失败视为无效证据，而非空库存。不清除日志或重放库存。
