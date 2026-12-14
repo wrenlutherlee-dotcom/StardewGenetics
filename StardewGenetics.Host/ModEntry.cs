@@ -96,6 +96,7 @@ public sealed class ModEntry : Mod
             if(recovery!=HostRecoveryStatus.Clear)
             {
                 var evidence=HostInventoryEvidence.Invalid;
+                bool reconciled=false;
                 if(saved!=null&&(recovery==HostRecoveryStatus.CheckpointMatches||
                     recovery==HostRecoveryStatus.CheckpointBeforeIntent))
                 {
@@ -105,12 +106,35 @@ public sealed class ModEntry : Mod
                     {
                         var observed=SmapiItemContainer.Player(Game1.player,core.Bindings).Read();
                         var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,observed,state.Lifecycle.Find);
-                        evidence=scan.Snapshot==null?HostInventoryEvidence.Invalid:journal.InspectInventory(scan.Snapshot);
+                        if(scan.Snapshot!=null)
+                        {
+                            if(recovery==HostRecoveryStatus.CheckpointMatches)
+                            {
+                                evidence=journal.InspectInventory(scan.Snapshot);
+                                reconciled=evidence==HostInventoryEvidence.After&&
+                                    journal.TryConfirmCommit(saved,scan.Snapshot);
+                            }
+                            else
+                            {
+                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,IsCurrentPlayerSlot);
+                                if(evidence==HostInventoryEvidence.Before&&
+                                    journal.TryConfirmRollback(saved,scan.Snapshot,IsCurrentPlayerSlot))
+                                {
+                                    // 若存在此前已持久化的事务链，再独立确认并清除该历史。
+                                    reconciled=journal.Read()==null||
+                                        journal.TryConfirmCommit(saved,scan.Snapshot);
+                                }
+                            }
+                        }
                         Monitor.Log($"Genetics inventory recovery evidence: {evidence}; scan issues: {scan.Issues.Count}.",LogLevel.Warn);
                     }
                 }
-                Monitor.Log($"Genetics recovery required: {saveId} / {recovery} / {HostJointRecoveryJournal.Decide(recovery,evidence)}. Existing checkpoint and journal preserved.",LogLevel.Error);
-                return;
+                if(!reconciled)
+                {
+                    Monitor.Log($"Genetics recovery required: {saveId} / {recovery} / {HostJointRecoveryJournal.Decide(recovery,evidence)}. Existing checkpoint and journal preserved.",LogLevel.Error);
+                    return;
+                }
+                Monitor.Log($"Genetics recovery reconciled from the loaded save: {saveId} / {recovery}.",LogLevel.Info);
             }
             save=HostSaveSession.Open(core,saveId,saved);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
@@ -119,6 +143,18 @@ public sealed class ModEntry : Mod
         {
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
+    }
+
+    private static bool IsCurrentPlayerSlot(InventoryAddress address)
+    {
+        if(address.AdapterId!=SmapiInventoryScanner.AdapterId||
+            address.ContainerId!="player:"+Game1.player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture)||
+            !int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out int index))
+            return false;
+        return index>=0&&index<Game1.player.Items.Count&&
+            index.ToString(System.Globalization.CultureInfo.InvariantCulture)==address.SlotId;
     }
 
     private void ApplyGrowth(HoeDirt dirt)
