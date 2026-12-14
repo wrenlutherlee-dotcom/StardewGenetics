@@ -22,9 +22,11 @@ public sealed class ModEntry : Mod
     private HostSaveLifecycle? saveLifecycle;
     private SmapiFounderBootstrap? founderBootstrap;
     private SmapiPlantingTransaction? planting;
+    private SmapiPlantRemovalTransaction? plantRemoval;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
+    private bool plantRemovalBlocked;
     private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
@@ -75,6 +77,7 @@ public sealed class ModEntry : Mod
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
+            SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -153,7 +156,9 @@ public sealed class ModEntry : Mod
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
+            plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             plantingBlocked=false;
+            plantRemovalBlocked=false;
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
@@ -202,6 +207,39 @@ public sealed class ModEntry : Mod
         }
 
         return true;
+    }
+
+    /// <summary>对可确认的工具破坏执行植株生命周期与田间实体联合移除。</summary>
+    private SmapiPlantRemovalDecision InterceptManagedCropRemoval(HoeDirt dirt,
+        StardewValley.Tools.Tool? tool,int damage,Microsoft.Xna.Framework.Vector2 tile)
+    {
+        if(dirt.crop is not Crop crop||
+            !crop.modData.ContainsKey(SmapiMaterialBinding.Key))
+            return SmapiPlantRemovalDecision.NotManaged;
+
+        if(blocked||plantRemovalBlocked||core==null||save==null||
+            plantRemoval==null||!Context.IsMainPlayer||!save.CanBeginTransaction)
+            return SmapiPlantRemovalDecision.Blocked;
+
+        try
+        {
+            var reason=crop.dead.Value
+                ?PlantRemovalReason.Death
+                :PlantRemovalReason.Destruction;
+            var decision=plantRemoval.TryRemove(dirt,tile,reason,showAnimation:true);
+            if(decision==SmapiPlantRemovalDecision.Removed)
+                Monitor.Log($"Managed crop lifecycle removal committed at {Game1.currentLocation.NameOrUniqueName} ({(int)tile.X},{(int)tile.Y}).",LogLevel.Trace);
+            else if(decision==SmapiPlantRemovalDecision.Blocked)
+                Monitor.Log($"Managed crop removal was blocked; the vanilla action was not allowed to orphan its genetic record at ({(int)tile.X},{(int)tile.Y}).",LogLevel.Warn);
+            return decision;
+        }
+        catch(Exception ex)
+        {
+            plantRemovalBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Managed crop removal failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return SmapiPlantRemovalDecision.Blocked;
+        }
     }
 
     private void OnFounderBootstrapTick(object? sender,UpdateTickedEventArgs e)
@@ -342,6 +380,7 @@ public sealed class ModEntry : Mod
         saveLifecycle=null;
         founderBootstrap=null;
         planting=null;
+        plantRemoval=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
         founderBootstrapPending=false;
