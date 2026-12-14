@@ -9,23 +9,33 @@ namespace StardewGenetics.Host;
 public sealed class ModEntry : Mod
 {
     private GeneticsCore? core;
+    private StartupApi? startup;
     private bool blocked;
     private string? activeSaveId;
 
     /// <summary>订阅游戏生命周期事件，不自动部署或修改游戏资源。</summary>
     public override void Entry(IModHelper helper)
     {
+        startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
+        helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
     }
 
-    private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
+    /// <summary>返回启动能力，不暴露核心实例。</summary>
+    public override object GetApi()=>startup??throw new InvalidOperationException("Host not initialized.");
+
+    private void OnGameLaunched(object? sender,GameLaunchedEventArgs e) { }
+
+    private void OnFirstTick(object? sender,UpdateTickedEventArgs e)
     {
+        Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
         // 旧预览版使用此 ID。开发宿主禁止同时启用，避免两个引擎竞争。
         if(Helper.ModRegistry.IsLoaded("StardewGenetics.Core"))
         {
             blocked=true;
+            startup?.Abort();
             Monitor.Log("Legacy preview detected. Development host disabled.",LogLevel.Warn);
             return;
         }
