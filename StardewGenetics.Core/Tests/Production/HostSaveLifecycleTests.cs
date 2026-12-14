@@ -67,7 +67,8 @@ public sealed class HostSaveLifecycleTests
         {
             lifecycle.OnSaved();
             Assert.True(session.CanBeginTransaction);
-            lifecycle.StageCheckpoint(_=>throw new IOException("Staging failed."));
+            Assert.Throws<IOException>(()=>lifecycle.StageCheckpoint(_=>
+                throw new IOException("Staging failed.")));
             lifecycle.OnSaved();
             Assert.False(session.CanBeginTransaction);
         }
