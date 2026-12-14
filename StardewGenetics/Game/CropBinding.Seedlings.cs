@@ -28,7 +28,13 @@ internal static partial class CropBinding
             var who = Game1.player;
             var item = who.CurrentItem;
             bool planting = item?.ItemId == SeedlingId && e.Button.IsActionButton();
-            if (!planting && (uprootKey == SButton.None || e.Button != uprootKey)) return;
+            if (!planting)
+            {
+                if (uprootKey == SButton.None || e.Button != uprootKey) return;
+                if (!Enum.TryParse<SButton>(settings.UprootModifier, true, out var modifier) ||
+                    !Enum.IsDefined(modifier)) return;
+                if (modifier != SButton.None && !mod.Helper.Input.IsDown(modifier)) return;
+            }
             var map = who.currentLocation;
             // 鼠标只处理实际指向的地块，避免远处点击误拔脚边的植株。
             var tile = Game1.options.gamepadControls ? e.Cursor.GrabTile : e.Cursor.Tile;
