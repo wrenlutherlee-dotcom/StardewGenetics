@@ -658,7 +658,7 @@ internal static partial class CropBinding
                     mod.Helper.Multiplayer.SendMessage(new BankStatusReply
                     {
                         RequestId = request.RequestId,
-                        Available = BankRemoteAccessAllowed() && TryLoadBank(out _)
+                        Available = BankRemoteAccessAllowed() && TryLoadBank(out GeneBank? _)
                     }, BankStatusResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankFlagsResponse &&
