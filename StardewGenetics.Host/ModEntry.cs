@@ -15,6 +15,7 @@ namespace StardewGenetics.Host;
 /// <summary>开发宿主入口，初始化规则并管理主机存档会话。</summary>
 public sealed class ModEntry : Mod
 {
+    private const string EmbeddedCheckpointKey="StardewGenetics.Host/CheckpointV1";
     private GeneticsCore? core;
     private StartupApi? startup;
     private HostSaveSession? save;
@@ -84,7 +85,11 @@ public sealed class ModEntry : Mod
         {
             var saveId=Constants.SaveFolderName;
             if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
-            var saved=Helper.Data.ReadSaveData<string>("genetics-checkpoint");
+            // 内嵌检查点存在时绝不回退到独立文件，包括内容损坏的情况。
+            var embedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var value);
+            var saved=embedded?value:Helper.Data.ReadSaveData<string>("genetics-checkpoint");
+            if(embedded&&string.IsNullOrWhiteSpace(saved))
+                throw new InvalidDataException("Empty embedded genetics checkpoint.");
             var journalKey=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(saveId)));
             var journalDirectory=Path.Combine(Helper.DirectoryPath,"joint-recovery");
             Directory.CreateDirectory(journalDirectory);
@@ -138,7 +143,10 @@ public sealed class ModEntry : Mod
         // 核心检查点随游戏保存。
         try
         {
-            Helper.Data.WriteSaveData("genetics-checkpoint",save.CaptureForSaving());
+            var checkpoint=save.CaptureForSaving();
+            Game1.player.modData[EmbeddedCheckpointKey]=checkpoint;
+            if(!Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)||staged!=checkpoint)
+                throw new InvalidOperationException("Embedded checkpoint staging failed.");
         }
         catch(Exception ex)
         {
