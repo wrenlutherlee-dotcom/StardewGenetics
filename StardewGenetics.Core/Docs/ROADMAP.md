@@ -74,33 +74,44 @@ Host 作物绑定适配器仅向刚创建的精确 Crop 的 ModData 写入候选
 
 ## Current integration gate (2026-12-15)
 
-The current PR head is `1c5848997b4d37415bf852669abf252bddfb2eb7`. Core Tests #781 and Full Game Build #316 passed on this exact commit. These checks establish compilation and automated contract coverage only.
+The live Host planting path is code-wired for mapped ordinary seeds, but is not yet accepted in a local game. The current development focus is save/reload recovery parity: planting changes both a player seed slot and a field-crop slot, so recovery must inspect the same combined inventory projection used by the transaction.
 
-The next implementation slice is deliberately ordered:
+A recovery defect was found: `SaveLoaded` previously scanned only the main player's backpack. A successfully planted crop could therefore be absent from the recovery evidence even when its HoeDirt tile was loaded, causing a valid committed transaction to be quarantined. The Host now scans the combined main-player backpack plus bound ordinary HoeDirt crops in loaded locations. Recovery accepts canonical crop addresses only when the referenced location is loaded and the tile still contains HoeDirt; missing/unloaded evidence remains fail-closed. Both commit confirmation and rollback-tail confirmation use this same address validator.
 
-1. **Founder initialization:** maintain the `SmapiFounderBootstrap` integration with a controlled save/inventory lifecycle. Ordinary mapped seeds become tracked founders only after the exact player slot, species mapping, physical fingerprint and existing bindings are revalidated. Items that cannot be mapped or (for colored flowers) cannot match a declared initial RGB population remain unbound; no guessed genotype is allowed. The bootstrap is now called after `SaveLoaded` on the next update tick and after the main player's `InventoryChanged` event. It limits candidates to actual seed objects (category `-74`) with matching `item` and `seed` mappings; harvested produce and ambiguous mappings are excluded. Its transaction baseline uses the same combined player-backpack/loaded-field-crop snapshot as the production adapter. Pure candidate-selection tests were added. Coverage is limited to the host's local player backpack; chests and farmhand inventories are not included. This is code-wired automatic registration, but real SMAPI save-failure testing, in-game acceptance and save durability remain pending.
-2. **Player planting entry:** implemented in Host. The Harmony prefix intercepts `Object.placementAction` for mapped ordinary seeds, performs preflight and calls `HostJointTransactionExecutor.ExecutePlanting`. The authoritative eligibility check remains the target `HoeDirt.plant`. The intercepted vanilla method returns false to suppress the original seed-consumption branch; the joint transaction performs the exact decrement. The code commit `c5a2dc3` passed Core Tests #851 (265 production tests) and Full Game Build #351 (independent Host build). The current documentation-only HEAD has CI running. In-game acceptance remains pending; normal planting must not be advertised as accepted until the local end-to-end tests pass.
-3. **Save/failure recovery:** exercise actual SMAPI `Saving/Saved/SaveLoaded` callbacks, injected failures, process interruption and reload against the embedded checkpoint and recovery journal. A test-only simulation is not evidence of disk durability. Unknown or mixed evidence must remain quarantined; never replay or reverse physical inventory speculatively.
+Production regression coverage now includes a crop-slot journal projection test for before/after evidence and rejection of invalid or unrecognized crop addresses. The planting adapter also has failure-boundary tests proving that an exception during physical mutation, or failure to persist the journal's Applied state after physical mutation, cannot trigger a second planting attempt after adapter recreation.
 
-Founder registration is now wired to the host player's save-load and inventory-change lifecycle, but remains unaccepted in a live game until save-failure and reload scenarios are tested. Only after these gates pass should maturity, harvest and product inheritance be enabled. The live planting input hook is code-wired but remains unaccepted in a real game. The user must perform local game acceptance before merge; no master merge or release is implied.
+Validation:
+- Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
+- Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
+- Current recovery fix and new crop-slot test are on a later HEAD; its Core Tests and Full Game Build must be checked before claiming validation.
+- No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
+
+Next:
+1. Verify current Core Tests and Full Game Build.
+2. Add/complete controlled real-SMAPI save/reload and failure-injection acceptance.
+3. Have the user test mapped single and stacked seeds, invalid soil/season, rollback, save/reload and compatibility in a local game.
+4. Only after those gates pass, proceed to maturity, regrowth and harvest integration.
+
+Founder bootstrap and planting are code-wired but remain unaccepted in a real game. No maturity or harvest Host hook is enabled. User approval is still required for master merge and release.
 
 ## 当前集成门禁（2026-12-15）
 
-当前 PR 分支 HEAD 为 `d793183e94d5a6a4ae89488c5672262948de9c7e`。种植输入实现代码提交 `c5a2dc38885f2c22352c7c3bf05323b098e44084` 的 Core Tests #851 通过全部 265 项生产测试，Full Game Build #351 的独立 Host 构建也通过。当前 HEAD 仅包含后续文档更新，其 CI 正在运行。这些检查仅证明自动化测试和编译通过，不代表真实游戏流程已经验收。
+Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收。当前重点转向保存/重新加载恢复证据的一致性：种植事务同时修改玩家种子槽和田间作物槽，因此恢复时必须检查与事务执行阶段相同范围的联合库存投影。
 
-下一阶段按以下顺序推进：
+本轮发现并修复一项恢复缺陷：此前 `SaveLoaded` 只扫描主玩家背包。即使成功种下的 Crop 仍存在于已加载的 HoeDirt 瓦片，恢复证据也看不到作物槽，可能把有效的已提交事务错误隔离。现在 Host 改为扫描主玩家背包及已加载地图中已绑定的普通 HoeDirt 作物。只有引用地图已加载且目标瓦片仍为 HoeDirt 时，规范作物地址才有效；缺失或未加载的证据继续 fail-closed。提交确认和未持久化日志尾项回滚确认统一使用该地址验证器。
 
-1. **始祖初始化：** 完善 `SmapiFounderBootstrap` 的受控存档/库存生命周期接入。只有重新核验玩家精确槽位、物种映射、实体指纹及既有绑定后，普通映射种子才能登记为始祖。无法映射的物品，以及无法匹配声明初始 RGB 群体的有色花卉，必须保持未绑定；禁止猜测基因型。始祖登记现会在 `SaveLoaded` 后的下一次 UpdateTicked 及主玩家 `InventoryChanged` 事件后调用。候选限制为真正的种子物品（类别 `-74`），且必须同时具有一致的 `item` 与 `seed` 映射；收获物及映射不明确的物品会被排除。事务基线使用与生产适配器相同的玩家背包/已加载田间作物联合快照。新增纯候选筛选测试。覆盖范围仅限主机本地玩家背包，不包括箱子和农场工人库存。代码已接入自动登记，但真实 SMAPI 保存故障测试、实机验收及存档持久性验证仍待完成。
-2. **玩家种植入口：** Host 代码接入已完成。Harmony 前缀接管具有映射的普通种子 `Object.placementAction`，执行预检并调用 `HostJointTransactionExecutor.ExecutePlanting`。最终种植资格仍由目标 `HoeDirt.plant` 权威判定。被接管的原版方法返回 false，阻止原版扣种子分支；精确扣减由联合事务完成。代码提交 `c5a2dc3` 已通过独立 Host 构建及 265 项生产测试；当前文档 HEAD 的 CI 正在运行。实机验收及本地端到端测试仍待完成，不得宣称普通种植已验收。
-3. **保存/故障恢复：** 使用真实 SMAPI `Saving/Saved/SaveLoaded` 回调、故障注入、进程中断和重新加载，验证内嵌检查点与恢复日志。仅模拟测试不能证明磁盘持久性。未知或混合证据必须继续隔离；禁止猜测性重放或逆转实体库存。
+新增生产回归测试，覆盖作物槽日志投影的前置/后置证据，以及无效或未识别作物地址的拒绝。种植适配器故障测试也覆盖实体变更异常，以及实体修改成功但恢复日志 Applied 标记持久化失败；适配器重建后均不得再次执行种植。
 
-始祖登记现已接入主机玩家的存档加载和背包变化生命周期，但在完成保存故障及重新加载场景测试前，仍未通过实机验收。只有这些门禁通过后，才启用成熟、收获及产物遗传继承。实时种植输入钩子已接入代码，但尚未通过实机验收。合并前仍须由用户本地实机验收；本次不涉及合并 master 或发布。
+验证状态：
+- Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
+- Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
+- 当前恢复修复及作物槽新测试位于更新后的 HEAD；必须重新检查其 Core Tests 和 Full Game Build，之后才能报告通过。
+- 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
-### Player planting input integration (2026-12-15)
+下一步：
+1. 验证当前 HEAD 的 Core Tests 和 Full Game Build。
+2. 完成真实 SMAPI 保存/重新加载及故障注入验收。
+3. 用户本地测试映射种子单粒/堆叠种植、无效土壤/季节、失败补偿、保存/重新加载和模组兼容性。
+4. 以上门禁通过后，再进入成熟、再生和收获接入。
 
-- Added `SmapiPlantingInputHook`, targeting the exact `Object.placementAction(GameLocation,int,int,Farmer)` overload. Pixel coordinates are converted to tile coordinates before preflight.
-- Only ordinary seeds (category `-74`) with an explicit `seed` role mapping are intercepted. Unmapped seeds retain vanilla behavior.
-- Added `SmapiPlantingTransaction`: revalidates the main player, active-item reference and exact inventory slot; observes the target HoeDirt; scans the combined backpack/loaded-crop inventory; prepares the Core seed-to-crop lifecycle plan; builds the physical guard; and invokes `ExecutePlanting`.
-- The intercepted vanilla `placementAction` returns false. This is intentional: the vanilla placement helper only consumes the held seed when `placementAction` returns true, while the helper still treats the interaction as handled. The joint transaction is the sole seed-consumption owner. A failed managed attempt is blocked rather than falling through to vanilla and creating an unbound crop.
-- Farmhand and unavailable-session paths fail closed. This deliberately does not claim multiplayer planting support.
-- Added pure routing-policy and pixel-to-tile conversion tests. Core Tests #851 passed all 265 production tests and Full Game Build #351 passed the independent Host build on code commit `c5a2dc38885f2c22352c7c3bf05323b098e44084`. The current documentation-only HEAD has CI in progress. Live game acceptance remains pending.
+始祖初始化和种植目前均为代码接入，尚未通过实机验收。没有启用成熟或收获 Host Hook。合并 master 和正式发布仍由用户决定。
