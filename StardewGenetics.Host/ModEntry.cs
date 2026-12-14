@@ -21,6 +21,7 @@ public sealed class ModEntry : Mod
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
+        helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
     }
 
@@ -70,13 +71,21 @@ public sealed class ModEntry : Mod
         {
             var saveId=Constants.SaveFolderName;
             if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
-            save=HostSaveSession.Open(core,saveId,Path.Combine(Helper.DirectoryPath,"host-state"));
+            var saved=Helper.Data.ReadSaveData<string>("genetics-checkpoint");
+            save=HostSaveSession.Open(core,saveId,saved);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Gameplay writes disabled.",LogLevel.Info);
         }
         catch(Exception ex)
         {
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
+    }
+
+    private void OnSaving(object? sender,SavingEventArgs e)
+    {
+        if(!Context.IsMainPlayer||save==null)return;
+        // 当前仍禁止玩法写入；先验证 SMAPI 存档数据的保存与回档行为。
+        Helper.Data.WriteSaveData("genetics-checkpoint",save.Capture());
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
