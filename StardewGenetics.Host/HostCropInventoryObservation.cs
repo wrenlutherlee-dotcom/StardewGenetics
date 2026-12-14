@@ -9,14 +9,17 @@ internal static class HostCropInventoryObservation
     internal static ObservedInventorySlot Create(string locationUniqueName,int tileX,int tileY,
         string seedObjectId,string? binding,string physicalFingerprint,SpeciesBindings bindings)
     {
-        if(string.IsNullOrWhiteSpace(seedObjectId)||string.IsNullOrWhiteSpace(physicalFingerprint)||
+        if(string.IsNullOrWhiteSpace(locationUniqueName)||tileX<0||tileY<0||
+            string.IsNullOrWhiteSpace(seedObjectId)||string.IsNullOrWhiteSpace(physicalFingerprint)||
             bindings==null)
             throw new ArgumentException("Invalid crop observation evidence.");
 
+        var address=HostPlantSlotAddress.Create(locationUniqueName,tileX,tileY);
+        if(!HostPlantSlotAddress.TryParse(address,out _,out _,out _))
+            throw new ArgumentException("Invalid crop slot address.");
         var mapping=bindings.Find("stardew",seedObjectId,MaterialRoles.Plant);
         string? speciesId=mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null;
-        return HostPlantSlotAddress.Observe(
-            HostPlantSlotAddress.Create(locationUniqueName,tileX,tileY),
-            binding??string.Empty,speciesId??string.Empty,physicalFingerprint);
+        return new ObservedInventorySlot(address,binding,1,speciesId,
+            GeneticMaterialKind.Individual,physicalFingerprint,RequireSpeciesMapping:true);
     }
 }
