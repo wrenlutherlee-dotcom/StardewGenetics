@@ -17,14 +17,16 @@ internal static class SmapiPlayerInventoryPreparation
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
         var container=SmapiItemContainer.Player(player,bindings);
-        var observations=container.Read();
-        var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,snapshot.Revision,saveId,observations,current);
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,
+            bindings,current,out var observations);
         if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=snapshot.Slots.Count||
             !scan.Snapshot.Slots.ToHashSet().SetEquals(snapshot.Slots))return null;
         var expected=PhysicalInventoryGuard.ForPlan(snapshot,plan,observations);
         if(expected==null||guard.Revision!=expected.Revision||
             !guard.Requirements.ToHashSet().SetEquals(expected.Requirements)||
-            !guard.Matches(snapshot.Revision,observations,new[]{container.Id},snapshot.AdapterId))return null;
+            !guard.Matches(snapshot.Revision,observations,
+                observations.Select(slot=>slot.Address.ContainerId).Append(container.Id)
+                    .Distinct(StringComparer.Ordinal).ToArray(),snapshot.AdapterId))return null;
         var writes=new List<PlayerSlotWrite>();
         foreach(var change in plan.Changes)
         {
