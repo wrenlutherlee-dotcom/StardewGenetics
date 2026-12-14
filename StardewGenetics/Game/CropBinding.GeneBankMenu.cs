@@ -14,10 +14,15 @@ internal static partial class CropBinding
         private string message = "";
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private Guid? selected;
+        private long quantity = 1;
+        private Rectangle Less => new(xPositionOnScreen + 24, yPositionOnScreen + height - 112, 44, 36);
+        private Rectangle More => new(xPositionOnScreen + 170, yPositionOnScreen + height - 112, 44, 36);
+        private Rectangle Favorite => new(xPositionOnScreen + 230, yPositionOnScreen + height - 112, 150, 36);
+        private Rectangle Lock => new(xPositionOnScreen + 390, yPositionOnScreen + height - 112, 150, 36);
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Row(int i) => new(xPositionOnScreen + 24, yPositionOnScreen + 65 + i * 48, width - 48, 44);
-        private int VisibleRows => Math.Max(1, (height - 150) / 48);
+        private int VisibleRows => Math.Max(1, (height - 195) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -55,6 +60,19 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
+            if (Less.Contains(x, y)) { quantity = Math.Max(1, quantity - 1); return; }
+            if (More.Contains(x, y)) { if (quantity < long.MaxValue) quantity++; return; }
+            if (selected is Guid flagId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
+            {
+                if (TryLoadBank(out var bank) && bank != null && bank.Entries.FirstOrDefault(e => e.Id == flagId) is { } entry)
+                {
+                    bank.SetFlags(flagId, Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
+                        Lock.Contains(x, y) ? !entry.Locked : entry.Locked);
+                    Game1.getFarm().modData[BankKey] = bank.Encode();
+                    Refresh();
+                }
+                return;
+            }
             if (DepositAll.Contains(x, y))
             {
                 message = DepositAllBankMaterials(Game1.player).ToString();
@@ -63,12 +81,12 @@ internal static partial class CropBinding
             }
             if (Withdraw.Contains(x, y) && selected is Guid id)
             {
-                message = WithdrawBankSafe(Game1.player, new[] { id }, 1).ToString();
+                message = WithdrawBankSafe(Game1.player, new[] { id }, quantity).ToString();
                 Refresh();
                 return;
             }
             for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
-                if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; return; }
+                if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; quantity = 1; return; }
         }
 
         public override void draw(SpriteBatch b)
@@ -82,11 +100,16 @@ internal static partial class CropBinding
                 var item = RestoreBankItem(entry.Snapshot);
                 IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                     selected == entry.Id ? Color.Wheat : Color.White);
-                b.DrawString(Game1.smallFont, (item?.DisplayName ?? L.T("bank.unavailable")) + " × " + entry.Quantity,
+                b.DrawString(Game1.smallFont, (item?.DisplayName ?? L.T("bank.unavailable")) + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
+            DrawButton(b, Less, "-");
+            DrawButton(b, More, "+");
+            DrawButton(b, Favorite, L.T("bank.favorite"));
+            DrawButton(b, Lock, L.T("bank.lock"));
+            b.DrawString(Game1.smallFont, quantity.ToString(), new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
             DrawButton(b, DepositAll, L.T("bank.deposit-all"));
-            DrawButton(b, Withdraw, L.T("bank.withdraw-one"));
+            DrawButton(b, Withdraw, L.T("bank.withdraw"));
             b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 410, yPositionOnScreen + height - 52), Game1.textColor);
             base.draw(b);
             drawMouse(b);
