@@ -254,6 +254,17 @@ internal static partial class CropBinding
             change.Count < 0 || (change.Count > 0 && (change.Item == null ||
                 change.Count > change.Item.maximumStackSize()))) ||
             changes.Select(change => change.Slot).Distinct().Count() != changes.Count) return false;
+        if (!TryReadBank(out var current) || current == null ||
+            !GeneBank.TryDecode(encoded, out var proposed) || proposed == null) return false;
+        decimal bankDelta = proposed.Entries.Sum(e => (decimal)e.Quantity) -
+            current.Entries.Sum(e => (decimal)e.Quantity);
+        decimal slotDelta = changes.Sum(change => (decimal)change.Count -
+            (player.Items[change.Slot]?.Stack ?? 0));
+        if (bankDelta + slotDelta != 0 ||
+            (changes.Count > 0 && (bankDelta == 0 ||
+                changes.Any(change => bankDelta > 0
+                    ? change.Count >= (player.Items[change.Slot]?.Stack ?? 0)
+                    : change.Count <= (player.Items[change.Slot]?.Stack ?? 0))))) return false;
         var store = Game1.getFarm().modData;
         bool existed = store.TryGetValue(BankKey, out var previous);
         var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
