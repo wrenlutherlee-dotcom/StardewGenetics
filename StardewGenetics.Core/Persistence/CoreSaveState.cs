@@ -1,0 +1,85 @@
+using System.Text.Json;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Lineage;
+
+namespace StardewGenetics.Core.Persistence;
+
+public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
+    LineageSnapshot Lineage,LifecycleSnapshot Lifecycle);
+
+/// <summary>统一恢复边界：候选服务全部通过验证后才返回，宿主负责替换及原子写入。</summary>
+public sealed class CoreSaveState
+{
+    public string SaveId {get;}
+    public LineageService Lineage {get;}
+    public LifecycleService Lifecycle {get;}
+    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle)
+    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;}
+
+    public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
+        Action<LifecycleService>? configureLifecycle=null)
+    {
+        if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
+        var lifecycle=new LifecycleService(definitions);
+        configureLifecycle?.Invoke(lifecycle);
+        return new(saveId,new LineageService(definitions),lifecycle);
+    }
+
+    public CoreSaveSnapshot Export(long revision)
+    {
+        if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export());
+        if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
+        return snapshot;
+    }
+
+    public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
+        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null)
+    {
+        state=null;
+        if(snapshot==null || snapshot.Version!=1 || snapshot.Revision<0 ||
+            string.IsNullOrWhiteSpace(expectedSaveId) || snapshot.SaveId!=expectedSaveId) return false;
+        var candidate=Create(definitions,expectedSaveId,configureLifecycle);
+        if(!candidate.Lineage.Restore(snapshot.Lineage) || !candidate.Lifecycle.Restore(snapshot.Lifecycle) ||
+            !ReferencesValid(snapshot,candidate.Lineage)) return false;
+        state=candidate;
+        return true;
+    }
+
+    private static bool ReferencesValid(CoreSaveSnapshot snapshot,LineageService lineage)
+    {
+        bool Valid(GeneticRecord record)
+        {
+            var reference=record.Lineage;
+            if(reference==null) return true;
+            if(reference.NodeId==null) return reference.Status!=LineageStatus.Known && reference.Generation==null;
+            return lineage.TryGet(reference.NodeId,out var node) && node!=null &&
+                node.FamilyId==reference.FamilyId && node.SpeciesId==record.Material.Identity.SpeciesId &&
+                node.Generation==reference.Generation && node.Status==reference.Status;
+        }
+        return snapshot.Lifecycle.Materials.All(m=>Valid(m.Record)) &&
+            snapshot.Lifecycle.GeneticChanges.All(e=>Valid(e.Before)&&Valid(e.After));
+    }
+}
+
+public static class CoreSaveCodec
+{
+    public static string Encode(CoreSaveSnapshot snapshot)=>JsonSerializer.Serialize(snapshot);
+    public static bool TryDecode(string json,out CoreSaveSnapshot? snapshot)
+    {
+        snapshot=null;
+        if(string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            var value=JsonSerializer.Deserialize<CoreSaveSnapshot>(json);
+            if(value==null || value.Version!=1 || string.IsNullOrWhiteSpace(value.SaveId) ||
+                value.Revision<0 || value.Lineage==null || value.Lifecycle==null) return false;
+            snapshot=value;
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+    }
+}
