@@ -14,6 +14,8 @@ internal static partial class CropBinding
     private const string BankWithdrawRequest = "GeneBank/3/WithdrawRequest";
     private const string BankHandoff = "GeneBank/1/Handoff";
     private const string BankHandoffAck = "GeneBank/1/HandoffAck";
+    private const string BankRecoveryProbe = "GeneBank/1/RecoveryProbe";
+    private const string BankRecoveryStopped = "GeneBank/1/RecoveryStopped";
     private const string BankTransferReply = "GeneBank/1/TransferReply";
     private static Guid pendingBankTransfer;
     private static bool? pendingBankTransferApplied;
@@ -37,7 +39,7 @@ internal static partial class CropBinding
     }
 
     // 超时只停止重试，不释放客户端事务身份或允许再次存取。
-    private static void CheckBankTransferTimeouts()
+    private static void CheckBankTransferTimeouts(bool probe)
     {
         if (!Context.IsWorldReady) return;
         if (!Context.IsMainPlayer)
@@ -64,6 +66,13 @@ internal static partial class CropBinding
                     TryAdvanceBankTransfer(record.Id, record.PlayerId, record.Phase, GeneBankTransferPhase.RecoveryRequired);
                     hostTransferStarted.Remove(record.Id);
                 }
+            }
+            else if (record.Phase == GeneBankTransferPhase.RecoveryRequired && probe &&
+                Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == record.PlayerId))
+            {
+                if (!TryRecoverBankHandoff(record))
+                    SendTransferMessage(new BankRecoveryQuery { Id = record.Id, Slots = record.Slots, ReceiptRequired = record.ReceiptRequired },
+                        BankRecoveryProbe, record.PlayerId);
             }
             else hostTransferStarted.Remove(record.Id);
         }
@@ -260,7 +269,7 @@ internal static partial class CropBinding
         }
         var direction = request.Favorite ? GeneBankTransferDirection.DepositFavorite : GeneBankTransferDirection.Deposit;
         record = new GeneBankTransferRecord(request.RequestId, sender, direction,
-            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray());
+            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray()) { ReceiptRequired = true };
         return true;
     }
 
@@ -296,7 +305,7 @@ internal static partial class CropBinding
         }
         if (BankEvidence(player, changes) is not { Length: > 0 } evidence) return false;
         record = new GeneBankTransferRecord(request.RequestId, sender, BankWithdrawalDirection(request.Mix),
-            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence);
+            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence) { ReceiptRequired = true };
         return true;
     }
 
@@ -348,6 +357,13 @@ internal static partial class CropBinding
         public bool OfferMix { get; set; }
     }
 
+    private sealed class BankRecoveryQuery
+    {
+        public Guid Id { get; set; }
+        public GeneBankSlotEvidence[] Slots { get; set; } = Array.Empty<GeneBankSlotEvidence>();
+        public bool ReceiptRequired { get; set; }
+    }
+
     private static void RegisterBankNetwork(ModEntry mod)
     {
         bankNetworkMod = mod;
@@ -357,30 +373,10 @@ internal static partial class CropBinding
                 args.Length != 3 || !Guid.TryParse(args[0], out var id) ||
                 (args[1] != "commit" && args[1] != "cancel") || args[2] != "confirm") return;
             var data = Game1.getFarm().modData;
-            if (!data.TryGetValue(BankJournalKey, out var raw) ||
-                !GeneBankTransferJournal.TryDecode(raw, out var records) ||
-                !TryReadBank(out var bank) || bank == null) return;
-            var record = records.SingleOrDefault(r => r.Id == id);
-            if (record == null) return;
-            // 取消必须证明客户端已停止交接；主机超时本身不能证明这一点。
-            if (args[1] == "cancel" && !hostStoppedHandoffs.Contains((record.PlayerId, record.Id)))
-            {
-                log.Log("Gene Bank recovery cancellation requires a client quiescence proof; preserve the save.", LogLevel.Warn);
-                return;
-            }
-            var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == record.PlayerId);
-            if (player == null || !GeneBankTransferJournal.TryResolve(raw, id, record.PlayerId,
-                args[1] == "commit", bank.Encode(), BankTransferSlotsMatch(player, record, false),
-                BankTransferSlotsMatch(player, record, true), out var updated))
-            {
+            var record = data.TryGetValue(BankJournalKey, out var raw) &&
+                GeneBankTransferJournal.TryDecode(raw, out var records) ? records.SingleOrDefault(r => r.Id == id) : null;
+            if (record == null || !TryRecoverBankHandoff(record, args[1] == "commit"))
                 log.Log("Gene Bank recovery refused: evidence does not match requested outcome.", LogLevel.Warn);
-                return;
-            }
-            data[BankJournalKey] = updated;
-            bankJournalWarningLogged = false;
-            SendTransferMessage(new BankStatusReply { RequestId = id, Available = args[1] == "commit" },
-                BankTransferReply, record.PlayerId);
-            log.Log("Gene Bank recovery resolved: " + id, LogLevel.Info);
         });
         mod.Helper.ConsoleCommands.Add("sg_bank_recovery", "Inspect unresolved Gene Bank transactions (host only).", (_, _) =>
         {
@@ -425,7 +421,7 @@ internal static partial class CropBinding
         mod.Helper.Events.GameLoop.UpdateTicked += (_, e) =>
         {
             if (!e.IsMultipleOf(60)) return;
-            CheckBankTransferTimeouts();
+            CheckBankTransferTimeouts(e.IsMultipleOf(300));
             if (Context.IsWorldReady && !Context.IsMainPlayer && pendingBankFlags != null &&
                 DateTime.UtcNow - bankFlagsStarted >= TimeSpan.FromSeconds(60))
             {
@@ -512,14 +508,33 @@ internal static partial class CropBinding
                     if (reply.Available && TryConfirmHostBankHandoff(record.Id, e.FromPlayerID))
                         SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = true },
                             BankTransferReply, e.FromPlayerID);
-                    else if (!reply.Available && (record.Phase == GeneBankTransferPhase.HandoffStarted ||
-                        record.Phase == GeneBankTransferPhase.RecoveryRequired))
+                    else if (!reply.Available && record.Phase == GeneBankTransferPhase.HandoffStarted)
+                        TryAdvanceBankTransfer(record.Id, e.FromPlayerID, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                }
+                else if (!Context.IsMainPlayer && e.Type == BankRecoveryProbe &&
+                    e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
+                {
+                    var probe = e.ReadAs<BankRecoveryQuery>();
+                    if (probe == null || probe.Id == Guid.Empty || probe.Slots is not { Length: > 0 } ||
+                        HasBankAppliedReceipt(Game1.player, probe.Id)) return;
+                    if (!probe.ReceiptRequired && probe.Id != pendingBankTransfer) return;
+                    if (probe.Id == pendingBankTransfer)
                     {
-                        // 客户端已锁定失败结果，重复交接只会返回相同回执。
-                        hostStoppedHandoffs.Add((e.FromPlayerID, record.Id));
-                        if (record.Phase == GeneBankTransferPhase.HandoffStarted)
-                            TryAdvanceBankTransfer(record.Id, e.FromPlayerID, record.Phase, GeneBankTransferPhase.RecoveryRequired);
+                        if (pendingBankTransferApplied == true) return;
+                        // 先停止本机交接，再证明背包前态。晚到的旧交接只能返回失败。
+                        pendingBankTransferApplied = false;
                     }
+                    if (BankSlotsMatch(Game1.player, probe.Slots, false))
+                        SendTransferMessage(new BankStatusQuery { RequestId = probe.Id },
+                            BankRecoveryStopped, e.FromPlayerID);
+                }
+                else if (Context.IsMainPlayer && e.Type == BankRecoveryStopped)
+                {
+                    var reply = e.ReadAs<BankStatusQuery>();
+                    if (reply == null || FindHostBankTransfer(reply.RequestId, e.FromPlayerID) is not
+                        { Phase: GeneBankTransferPhase.RecoveryRequired } record) return;
+                    hostStoppedHandoffs.Add((record.PlayerId, record.Id));
+                    TryRecoverBankHandoff(record);
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankTransferReply &&
                     e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)

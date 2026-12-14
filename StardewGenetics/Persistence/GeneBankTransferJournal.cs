@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace StardewGenetics.Persistence;
 
@@ -10,7 +11,12 @@ public sealed record GeneBankSlotEvidence(int Slot, string? Before, int BeforeCo
 
 /// <summary>版本化事务日志记录；库存快照保留原始编码。</summary>
 public sealed record GeneBankTransferRecord(Guid Id, long PlayerId, GeneBankTransferDirection Direction,
-    GeneBankTransferPhase Phase, string BankBefore, string BankAfter, GeneBankSlotEvidence[] Slots);
+    GeneBankTransferPhase Phase, string BankBefore, string BankAfter, GeneBankSlotEvidence[] Slots)
+{
+    /// <summary>新交接在背包持有者的存档数据中留存执行回执。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReceiptRequired { get; init; }
+}
 
 /// <summary>事务日志编码及严格恢复；损坏数据不得覆盖。</summary>
 public static class GeneBankTransferJournal
@@ -128,6 +134,18 @@ public static class GeneBankTransferJournal
         return true;
     }
 
+    /// <summary>根据已同步的交接回执与库存证据判断恢复结果。空值表示仍需保留事务。</summary>
+    public static bool? RecoveryOutcome(GeneBankTransferRecord record, string currentBank,
+        bool appliedReceipt, bool stopped, bool slotsBefore, bool slotsAfter)
+    {
+        if (record.Phase != GeneBankTransferPhase.RecoveryRequired ||
+            (currentBank != record.BankBefore && currentBank != record.BankAfter)) return null;
+        if (record.ReceiptRequired ? appliedReceipt :
+            currentBank == record.BankAfter && slotsAfter && !slotsBefore) return true;
+        if (stopped && slotsBefore && !slotsAfter && currentBank == record.BankBefore) return false;
+        return null;
+    }
+
     /// <summary>显式恢复仅接受唯一匹配的完整前态或后态，不修改物品或库存。</summary>
     public static bool TryResolve(string raw, Guid id, long playerId, bool commit,
         string currentBank, bool slotsBefore, bool slotsAfter, out string updated)
@@ -165,7 +183,12 @@ public static class GeneBankTransferJournal
             if (!Exact(root, "Version", "Records") || root.GetProperty("Records").ValueKind != JsonValueKind.Array) return false;
             foreach (var record in root.GetProperty("Records").EnumerateArray())
             {
-                if (!Exact(record, "Id", "PlayerId", "Direction", "Phase", "BankBefore", "BankAfter", "Slots") ||
+                bool exact = record.ValueKind == JsonValueKind.Object &&
+                    record.TryGetProperty("ReceiptRequired", out var receipt)
+                    ? receipt.ValueKind == JsonValueKind.True &&
+                        Exact(record, "Id", "PlayerId", "Direction", "Phase", "BankBefore", "BankAfter", "Slots", "ReceiptRequired")
+                    : Exact(record, "Id", "PlayerId", "Direction", "Phase", "BankBefore", "BankAfter", "Slots");
+                if (!exact ||
                     record.GetProperty("Slots").ValueKind != JsonValueKind.Array) return false;
                 foreach (var slot in record.GetProperty("Slots").EnumerateArray())
                     if (!Exact(slot, "Slot", "Before", "BeforeCount", "After", "AfterCount")) return false;

@@ -47,6 +47,48 @@ internal static partial class CropBinding
         }
     }
 
+    private const string BankAppliedReceiptKey = "StardewGenetics.Core/GeneBankApplied1";
+
+    private static bool HasBankAppliedReceipt(Farmer player, Guid id) =>
+        player.modData.TryGetValue(BankAppliedReceiptKey, out var raw) &&
+        Guid.TryParse(raw, out var applied) && applied == id;
+
+    // 库存先写入后态，保留日志直至提交完成。中途保存后可以按相同证据继续。
+    private static bool TryRecoverBankHandoff(GeneBankTransferRecord record, bool? requested = null)
+    {
+        if (!Context.IsMainPlayer || bankTransactionFaulted ||
+            Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == record.PlayerId) is not { } player ||
+            !TryReadBank(out var bank) || bank == null) return false;
+        var data = Game1.getFarm().modData;
+        if (!data.TryGetValue(BankJournalKey, out var raw)) return false;
+        string current = bank.Encode();
+        bool receipt = HasBankAppliedReceipt(player, record.Id);
+        bool before = BankTransferSlotsMatch(player, record, false);
+        bool after = BankTransferSlotsMatch(player, record, true);
+        bool stopped = hostStoppedHandoffs.Contains((record.PlayerId, record.Id));
+        bool? outcome = GeneBankTransferJournal.RecoveryOutcome(record, current, receipt, stopped, before, after);
+        if (outcome is not bool commit || requested is bool choice && choice != commit) return false;
+        string desired = commit ? record.BankAfter : record.BankBefore;
+        if (!GeneBankTransferJournal.TryResolve(raw, record.Id, record.PlayerId, commit, desired,
+            !commit, commit, out var updated)) return false;
+
+        try
+        {
+            if (current != desired) data[BankKey] = desired;
+            data[BankJournalKey] = updated;
+        }
+        catch (Exception error)
+        {
+            log.Log("Gene Bank recovery interrupted; journal retained: " + error, LogLevel.Error);
+            return false;
+        }
+        hostStoppedHandoffs.Remove((record.PlayerId, record.Id));
+        bankJournalWarningLogged = false;
+        SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = commit },
+            BankTransferReply, record.PlayerId);
+        return true;
+    }
+
     // 恢复诊断只读；槽位证据不足时不推断物品去向。
     private static string DescribeBankRecovery(GeneBankTransferRecord record)
     {
@@ -60,10 +102,12 @@ internal static partial class CropBinding
     }
 
     // 核对真实背包；不使用客户端声明替代实际物品证据。
-    private static bool BankTransferSlotsMatch(Farmer player, GeneBankTransferRecord record, bool after)
+    private static bool BankTransferSlotsMatch(Farmer player, GeneBankTransferRecord record, bool after) =>
+        player.UniqueMultiplayerID == record.PlayerId && BankSlotsMatch(player, record.Slots, after);
+
+    private static bool BankSlotsMatch(Farmer player, IEnumerable<GeneBankSlotEvidence> slots, bool after)
     {
-        if (player.UniqueMultiplayerID != record.PlayerId) return false;
-        foreach (var slot in record.Slots)
+        foreach (var slot in slots)
         {
             if (slot.Slot < 0 || slot.Slot >= BankInventorySize(player)) return false;
             var item = player.Items[slot.Slot];
@@ -112,8 +156,10 @@ internal static partial class CropBinding
         {
             foreach (var replacement in replacements)
                 player.Items[replacement.Slot] = replacement.Item;
-            if (BankTransferSlotsMatch(player, record, true)) return true;
-            throw new InvalidOperationException("Handoff evidence mismatch");
+            if (!BankTransferSlotsMatch(player, record, true))
+                throw new InvalidOperationException("Handoff evidence mismatch");
+            player.modData[BankAppliedReceiptKey] = record.Id.ToString("D");
+            return true;
         }
         catch (Exception error)
         {

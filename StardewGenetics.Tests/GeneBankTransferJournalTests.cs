@@ -211,4 +211,22 @@ public class GeneBankTransferJournalTests
             record with { Direction = GeneBankTransferDirection.WithdrawExact }
         }));
     }
+    [Fact]
+    public void ReconnectRequiresDurableReceiptToCommitAnUnwrittenBank()
+    {
+        var legacy = Record() with { Phase = GeneBankTransferPhase.RecoveryRequired };
+        var current = legacy with { ReceiptRequired = true };
+        var raw = GeneBankTransferJournal.Encode(new[] { current });
+        Assert.True(GeneBankTransferJournal.TryDecode(raw, out var records));
+        Assert.True(Assert.Single(records).ReceiptRequired);
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankBefore, false, false, false, true));
+        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankAfter, false, false, false, true));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, false, false, true));
+        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, true, false, false, false));
+        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, true, false, false, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, false, true, false));
+        Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, true, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, false, true, true, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, "different", true, false, false, false));
+    }
 }

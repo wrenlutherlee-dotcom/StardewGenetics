@@ -174,5 +174,5 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 - `GeneBankView` 将独立库存投影为按作物、可见基因型及可见详细字段分组的列表。品质用于计数和临时筛选。界面仅使用已授权的遗传字段，因此研究未解锁时相应材料可显示在同一行。底层身份仍是独立库存记录。
 - `CropBinding.GeneBankMenu` 使用原版 InventoryMenu 绘制并命中背包；鼠标事件映射到事务槽位，物品在库和背包之间直接转移。菜单不会持有物品。可用槽位不足时，扣除已交付的数量。
 - `GeneBankCapacity` 与游戏物品适配层按品质升序、同品质足量单条优先并结合存入顺序规划可交付数量。默认只占用空格并保留完整快照。背包已满且存在兼容堆叠时，玩家可确认混合继续取出。混合复用手动堆叠的遗传及物品限制。预演只改副本，事务在确认后按实时状态重算，并记录槽位前后快照及实际库存扣减。
-- `CropBinding.GeneBankNetwork` 和 `CropBinding.GeneBankHandoff` 负责主机授权、背包所有者交接、回执去重和异常隔离。`GeneBankTransferJournal` 校验库存身份、槽位证据与快照数量守恒，并继续读取历史交接。农场 modData 随游戏存档保存。
+- `CropBinding.GeneBankNetwork` 和 `CropBinding.GeneBankHandoff` 负责主机授权、背包所有者交接、回执去重和异常隔离。`GeneBankTransferJournal` 校验库存身份、槽位证据与快照数量守恒，并继续读取历史交接。农场 modData 随游戏存档保存。新版交接在客机背包变更的同一流程中记录持久回执。重连后可凭已同步回执补写库存后态，或在客机确认停止交接且双方可见背包前态一致时取消。证据不全时保留日志。
 - 仅支持可等价恢复的普通对象。完整游戏编译、联机和界面验收以当前提交的 Actions 和实机结果为准。
