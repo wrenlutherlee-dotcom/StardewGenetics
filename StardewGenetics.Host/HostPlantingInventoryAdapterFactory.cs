@@ -16,8 +16,10 @@ internal static class HostPlantingInventoryAdapterFactory
             !ReferenceEquals(context.Player,proof.Player)||
             !ReferenceEquals(context.Player.currentLocation,proof.Location)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
-            context.SaveId!=context.Baseline.Slots
-                .Select(slot=>slot.MaterialId).FirstOrDefault()&&string.IsNullOrWhiteSpace(context.SaveId))
+            string.IsNullOrWhiteSpace(context.SaveId)||
+            !GeneticInventoryValidation.Valid(context.Baseline)||
+            !GeneticInventoryValidation.TryProject(context.Baseline,context.Plan,out _)||
+            context.Guard==null||context.Journal==null)
             return null;
 
         var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
