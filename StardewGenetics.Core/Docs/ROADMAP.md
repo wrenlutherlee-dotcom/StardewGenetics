@@ -91,16 +91,18 @@ Production tests cover the occupancy policy's valid empty/bound states and rejec
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Core Tests #946 passed 279/279 production tests on current branch HEAD `7fb42731f67e9cc20dbb5dd1abb3d77277d27fbe`. Full Game Build #400 passed the independent Host build on that same HEAD.
+- Core Tests #988/#989 passed 279/279 production tests on current branch HEAD `ec169e2730144af52895f6ca0537122a4cb44ef5`.
+- Full Game Build #421 passed the independent Host build on that same HEAD.
+- The crop-removal code itself was compiled and passed Core Tests #984/#985 (279/279) and Full Game Build #419 before the latest documentation-only update.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
-1. Verify current Core Tests and Full Game Build.
-2. Add/complete controlled real-SMAPI save/reload and failure-injection acceptance.
-3. Have the user test mapped single and stacked seeds, invalid soil/season, rollback, save/reload and compatibility in a local game.
-4. Only after those gates pass, proceed to maturity, regrowth and harvest integration.
+1. Complete maturity-cycle persistence and the host maturity transaction.
+2. Implement normal harvest/product inheritance and remaining crop-removal causes, preserving the fail-closed guard until the replacement transaction is ready.
+3. Complete regrowth-cycle handling and the full crop lifecycle transaction boundaries.
+4. Run one comprehensive in-game integration test after the lifecycle implementation is complete; do not split it into separate manual test phases.
 
-Founder bootstrap and planting are code-wired but remain unaccepted in a real game. No maturity or harvest Host hook is enabled. User approval is still required for master merge and release.
+No new standalone unit-test suite was added during this crop-removal phase; existing CI production checks continue to run. Founder bootstrap, planting and the partial destruction path are code-wired but remain unaccepted in a real game. Vanilla harvest of bound crops is temporarily blocked until harvest inheritance is transactional. User approval is still required for master merge and release.
 
 ## 当前集成门禁（2026-12-15）
 
@@ -115,13 +117,15 @@ Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收
 验证状态：
 - Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
 - Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
-- Core Tests #946 在当前分支 HEAD `7fb42731f67e9cc20dbb5dd1abb3d77277d27fbe` 通过全部 279/279 项生产测试。Full Game Build #400 在同一 HEAD 上通过独立 Host 构建。
+- Core Tests #988/#989 在当前分支 HEAD `ec169e2730144af52895f6ca0537122a4cb44ef5` 通过全部 279/279 项生产测试。
+- Full Game Build #421 在同一 HEAD 上通过独立 Host 构建。
+- 植株移除代码本身已在最新文档更新前通过 Core Tests #984/#985（279/279）及 Full Game Build #419。
 - 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
 下一步：
-1. 验证当前 HEAD 的 Core Tests 和 Full Game Build。
-2. 完成真实 SMAPI 保存/重新加载及故障注入验收。
-3. 用户本地测试映射种子单粒/堆叠种植、无效土壤/季节、失败补偿、保存/重新加载和模组兼容性。
-4. 以上门禁通过后，再进入成熟、再生和收获接入。
+1. 完成熟周期持久化及 Host 成熟事务。
+2. 实现普通收获/产物遗传继承及剩余植株移除原因；替代事务就绪前，继续保留 fail-closed 保护。
+3. 完成再生周期管理及完整作物生命周期事务边界。
+4. 生命周期实现完成后，只进行一次综合实机集成测试，不拆分为多个独立实机测试阶段。
 
-始祖初始化和种植目前均为代码接入，尚未通过实机验收。没有启用成熟或收获 Host Hook。合并 master 和正式发布仍由用户决定。
+本轮植株移除开发没有新增独立单元测试套件；现有 CI 生产检查仍照常运行。始祖初始化、种植和部分破坏路径均已接入代码，但尚未通过实机验收。收获遗传继承事务完成前，已绑定作物的原版收获会被临时阻止。合并 master 和正式发布仍由用户决定。
