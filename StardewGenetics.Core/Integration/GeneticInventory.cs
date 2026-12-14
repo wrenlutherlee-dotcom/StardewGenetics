@@ -5,7 +5,11 @@ namespace StardewGenetics.Core.Integration;
 public sealed record InventoryAddress(string AdapterId,string ContainerId,string SlotId);
 public sealed record GeneticInventorySlot(InventoryAddress Address,string MaterialId,int Quantity);
 public sealed record GeneticInventorySnapshot(string AdapterId,long Revision,IReadOnlyList<GeneticInventorySlot> Slots);
-public sealed record InventorySlotChange(InventoryAddress Address,GeneticInventorySlot? Before,GeneticInventorySlot? After);
+public sealed record InventorySlotChange(InventoryAddress Address,GeneticInventorySlot? Before,GeneticInventorySlot? After)
+{
+    /// <summary>Optional exact flower color to apply atomically when creating a new output.</summary>
+    public FlowerColor? OutputFlowerColor {get;init;}
+}
 public sealed record GeneticInventoryPlan(string TransactionId,string AdapterId,long ExpectedRevision,
     IReadOnlyList<InventorySlotChange> Changes);
 
@@ -43,6 +47,7 @@ public static class GeneticInventoryValidation
         {
             if(change==null||!Address(change.Address,snapshot.AdapterId)||!changed.Add(change.Address)||
                 change.Before!=slots.GetValueOrDefault(change.Address)||change.Before==change.After||
+                change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)||
                 change.After!=null&&(!Slot(change.After,snapshot.AdapterId)||change.After.Address!=change.Address))return false;
             if(change.After==null)slots.Remove(change.Address);else slots[change.Address]=change.After;
         }
