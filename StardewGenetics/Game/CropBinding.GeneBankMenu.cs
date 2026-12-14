@@ -13,6 +13,11 @@ internal static partial class CropBinding
         private int offset;
         private string message = "";
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
+        private readonly Dictionary<Guid, string> rowNames = new();
+        private bool favoritesOnly;
+        private bool quantityOrder;
+        private Rectangle FilterFavorites => new(xPositionOnScreen + width - 220, yPositionOnScreen + 18, 90, 36);
+        private Rectangle SortQuantity => new(xPositionOnScreen + width - 124, yPositionOnScreen + 18, 100, 36);
         private Guid? selected;
         private long quantity = 1;
         private Guid? pendingMix;
@@ -46,6 +51,12 @@ internal static partial class CropBinding
         private void Refresh()
         {
             rows = TryLoadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
+            if (favoritesOnly) rows = rows.Where(e => e.Favorite).ToArray();
+            rowNames.Clear();
+            foreach (var entry in rows)
+                rowNames[entry.Id] = RestoreBankItem(entry.Snapshot)?.DisplayName ?? L.T("bank.unavailable");
+            rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
+                rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
             offset = Math.Clamp(offset, 0, Math.Max(0, rows.Count - VisibleRows));
             if (!rows.Any(e => e.Id == selected)) selected = null;
         }
@@ -82,6 +93,8 @@ internal static partial class CropBinding
                 }
                 return;
             }
+            if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
+            if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
             if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
             { quantity = chosen.Quantity; return; }
             if (Less.Contains(x, y)) { quantity = Math.Max(1, quantity - 1); return; }
@@ -132,12 +145,13 @@ internal static partial class CropBinding
             {
                 var entry = rows[offset + i];
                 var rect = Row(i);
-                var item = RestoreBankItem(entry.Snapshot);
                 IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                     selected == entry.Id ? Color.Wheat : Color.White);
-                b.DrawString(Game1.smallFont, (item?.DisplayName ?? L.T("bank.unavailable")) + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
+                b.DrawString(Game1.smallFont, rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
+            DrawButton(b, FilterFavorites, favoritesOnly ? "★" : "☆");
+            DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             DrawButton(b, All, L.T("bank.all"));
             DrawButton(b, Less, "-");
             DrawButton(b, More, "+");
