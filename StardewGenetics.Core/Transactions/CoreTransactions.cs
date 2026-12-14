@@ -1,11 +1,18 @@
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Events;
 
 namespace StardewGenetics.Core.Transactions;
 
 public enum TransactionStatus { Prepared, Committed, Reused, Conflict, Rejected }
-public sealed record TransactionReceipt(string Id,string Fingerprint,long Revision);
+public sealed record TransactionReceipt(string Id,string Fingerprint,long Revision)
+{
+    public IReadOnlyList<GeneticEvent> Events {get;init;}=Array.Empty<GeneticEvent>();
+}
 public sealed record TransactionResult(TransactionStatus Status,TransactionReceipt? Receipt=null);
-public sealed record PreparedTransaction(string Id,string Fingerprint,long ExpectedRevision,string CandidateJson);
+public sealed record PreparedTransaction(string Id,string Fingerprint,long ExpectedRevision,string CandidateJson)
+{
+    public IReadOnlyList<GeneticEventDraft> Events {get;init;}=Array.Empty<GeneticEventDraft>();
+}
 
 /// <summary>宿主提供原子比较交换存储；必须同时保存快照与提交凭证。</summary>
 public interface ICoreTransactionStore
@@ -24,7 +31,7 @@ public sealed class CoreTransactions
     {this.store=store;this.restore=restore;}
 
     public TransactionResult Prepare(string id,string fingerprint,long expectedRevision,
-        Func<CoreSaveState,bool> apply,out PreparedTransaction? prepared)
+        Func<CoreSaveState,bool> apply,out PreparedTransaction? prepared,IReadOnlyList<GeneticEventDraft>? events=null)
     {
         prepared=null;
         if(string.IsNullOrWhiteSpace(id)||string.IsNullOrWhiteSpace(fingerprint)||apply==null ||
@@ -37,7 +44,9 @@ public sealed class CoreTransactions
         if(candidate==null || !apply(candidate)) return new(TransactionStatus.Rejected);
         var next=candidate.Export(expectedRevision+1);
         if(next.SaveId!=current.SaveId || restore(next)==null) return new(TransactionStatus.Rejected);
-        prepared=new(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next));
+        var drafts=events?.ToArray()??Array.Empty<GeneticEventDraft>();
+        if(!ValidEvents(drafts)) return new(TransactionStatus.Rejected);
+        prepared=new(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next)) {Events=Array.AsReadOnly(drafts)};
         return new(TransactionStatus.Prepared);
     }
 
@@ -53,11 +62,17 @@ public sealed class CoreTransactions
         if(!CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next) || next==null ||
             next.SaveId!=current.SaveId || next.Revision!=prepared.ExpectedRevision+1 ||
             restore(next)==null) return new(TransactionStatus.Rejected);
-        var receipt=new TransactionReceipt(prepared.Id,prepared.Fingerprint,next.Revision);
+        if(!ValidEvents(prepared.Events)) return new(TransactionStatus.Rejected);
+        var receipt=new TransactionReceipt(prepared.Id,prepared.Fingerprint,next.Revision) {
+            Events=Array.AsReadOnly(prepared.Events.Select((e,i)=>new GeneticEvent(prepared.Id,i,next.Revision,e.Type,e.SubjectId,e.Payload)).ToArray())
+        };
         if(store.TryCommit(prepared.ExpectedRevision,next,receipt)) return new(TransactionStatus.Committed,receipt);
         previous=store.Find(prepared.Id);
         return previous==null?new(TransactionStatus.Conflict):Existing(previous,prepared.Fingerprint);
     }
+
+    private static bool ValidEvents(IReadOnlyList<GeneticEventDraft>? events)=>events!=null && events.All(e=>e!=null &&
+        !string.IsNullOrWhiteSpace(e.Type) && !string.IsNullOrWhiteSpace(e.SubjectId) && e.Payload!=null);
 
     private static TransactionResult Existing(TransactionReceipt receipt,string fingerprint)=>
         receipt.Fingerprint==fingerprint?new(TransactionStatus.Reused,receipt):new(TransactionStatus.Conflict);
