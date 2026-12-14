@@ -10,6 +10,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
 {
     private readonly Farmer player;
     private readonly string saveId;
+    private readonly string checkpoint;
     private readonly SpeciesBindings bindings;
     private readonly HostJointRecoveryJournal journal;
     private readonly GeneticInventorySnapshot baseline;
@@ -22,18 +23,18 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
     internal SmapiJointPlayerInventory(Farmer player,string saveId,SpeciesBindings bindings,
         HostJointRecoveryJournal journal,GeneticInventorySnapshot baseline,GeneticInventoryPlan expected,
         PhysicalInventoryGuard guard,Func<string,TrackedMaterial?> current,
-        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId)
+        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint)
     {
-        this.player=player;this.saveId=saveId;this.bindings=bindings;this.journal=journal;
+        this.checkpoint=checkpoint;this.player=player;this.saveId=saveId;this.bindings=bindings;this.journal=journal;
         this.baseline=baseline;this.expected=expected;this.guard=guard;
         this.current=current;this.candidate=candidate;this.outputItemId=outputItemId;
-        if(journal.Read()!=null)throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
+        if(journal.ForNext(checkpoint).Read()!=null)throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
     }
     public string Id=>SmapiInventoryScanner.AdapterId;
     public InventoryApplyState GetApplyState(string transactionId)
     {
         if(faulted||transactionId!=expected.TransactionId)return InventoryApplyState.Unknown;
-        var state=journal.GetApplyState(transactionId);
+        var state=journal.GetApplyStateForNext(transactionId,checkpoint);
         return state==InventoryApplyState.Applied&&!applied?InventoryApplyState.Unknown:state;
     }
     public GeneticInventorySnapshot Read()
