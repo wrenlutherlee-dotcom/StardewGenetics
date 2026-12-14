@@ -1,0 +1,207 @@
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Host;
+
+namespace StardewGenetics.Tests;
+
+public sealed class HostTransactionFaultInjectionTests
+{
+    private sealed class ItemState
+    {
+        internal string Id { get; }
+        internal int Stack { get; }
+        internal Dictionary<string,string> ModData { get; }=new(StringComparer.Ordinal);
+        internal ItemState(string id,int stack){Id=id;Stack=stack;}
+        internal string Fingerprint()=>Id+":"+Stack+":"+string.Join("|",
+            ModData.OrderBy(x=>x.Key,StringComparer.Ordinal).Select(x=>x.Key+"="+x.Value));
+    }
+
+    private static HostSlotMutation Binding(ItemState item,string key,string value,string before)
+        =>new(
+            ()=>
+            {
+                if(item.Fingerprint()!=before||item.ModData.ContainsKey(key))return false;
+                item.ModData[key]=value;
+                return item.Fingerprint()!=before;
+            },
+            ()=>
+            {
+                if(!item.ModData.TryGetValue(key,out var actual))
+                    return item.Fingerprint()==before;
+                if(actual!=value)return false;
+                item.ModData.Remove(key);
+                return item.Fingerprint()==before;
+            });
+
+    [Fact]
+    public void InPlaceBindingBatchPreservesOriginalItemAndUnrelatedModData()
+    {
+        var item=new ItemState("(O)24",7);
+        item.ModData["Other.Mod/metadata"]="keep";
+        var originalFingerprint=item.Fingerprint();
+        var mutation=Binding(item,"StardewGenetics.Host/material","encoded-id",originalFingerprint);
+
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostSlotMutationBatch.Apply(new[]{mutation}));
+        Assert.Same(item,item);
+        Assert.Equal(7,item.Stack);
+        Assert.Equal("keep",item.ModData["Other.Mod/metadata"]);
+        Assert.Equal("encoded-id",item.ModData["StardewGenetics.Host/material"]);
+    }
+
+    [Fact]
+    public void LaterReplacementFailureRollsBackEarlierInPlaceBindingAndRestoresSlotReference()
+    {
+        var originalItem=new ItemState("(O)24",5);
+        originalItem.ModData["custom"]="preserve";
+        var originalFingerprint=originalItem.Fingerprint();
+        ItemState? slot=originalItem;
+        var replacement=new ItemState("(O)Stone",1);
+        var mutations=new[]
+        {
+            Binding(originalItem,"StardewGenetics.Host/material","founder-id",originalFingerprint),
+            new HostSlotMutation(
+                ()=>
+                {
+                    slot=replacement;
+                    throw new IOException("Injected failure after slot replacement.");
+                },
+                ()=>
+                {
+                    if(!ReferenceEquals(slot,replacement)&&!ReferenceEquals(slot,originalItem))return false;
+                    slot=originalItem;
+                    return ReferenceEquals(slot,originalItem);
+                })
+        };
+
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.Apply(mutations));
+        Assert.Same(originalItem,slot);
+        Assert.Equal(originalFingerprint,originalItem.Fingerprint());
+        Assert.Equal("preserve",originalItem.ModData["custom"]);
+        Assert.False(originalItem.ModData.ContainsKey("StardewGenetics.Host/material"));
+    }
+
+    [Fact]
+    public void BindingRollbackConflictRequiresRecoveryInsteadOfClaimingSuccess()
+    {
+        var item=new ItemState("(O)24",2);
+        var fingerprint=item.Fingerprint();
+        var mutation=new HostSlotMutation(
+            ()=>
+            {
+                item.ModData["StardewGenetics.Host/material"]="founder-id";
+                item.ModData["StardewGenetics.Host/material"]="unexpected-id";
+                throw new IOException("Injected concurrent binding change.");
+            },
+            ()=>
+            {
+                if(!item.ModData.TryGetValue("StardewGenetics.Host/material",out var value))
+                    return item.Fingerprint()==fingerprint;
+                if(value!="founder-id")return false;
+                item.ModData.Remove("StardewGenetics.Host/material");
+                return item.Fingerprint()==fingerprint;
+            });
+
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostSlotMutationBatch.Apply(new[]{mutation}));
+        Assert.Equal("unexpected-id",item.ModData["StardewGenetics.Host/material"]);
+    }
+
+    [Fact]
+    public void SuccessfulBatchAppliesAllMutationsExactlyOnce()
+    {
+        int first=0,second=0;
+        var mutations=new[]
+        {
+            new HostSlotMutation(()=>{first++;return true;},()=>{first--;return true;}),
+            new HostSlotMutation(()=>{second++;return true;},()=>{second--;return true;})
+        };
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostSlotMutationBatch.Apply(mutations));
+        Assert.Equal(1,first);
+        Assert.Equal(1,second);
+    }
+
+    [Fact]
+    public void RecoveryRequiredResultBlocksSessionAndFutureExecutions()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int blocked=0,executed=0;
+        var first=gate.Execute(true,()=>false,()=>false,
+            ()=>{executed++;return JointCommitStatus.RecoveryRequired;},
+            ()=>true,()=>blocked++);
+        var second=gate.Execute(true,()=>false,()=>false,
+            ()=>{executed++;return JointCommitStatus.Committed;},
+            ()=>true,()=>blocked++);
+
+        Assert.Equal(JointCommitStatus.RecoveryRequired,first);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,second);
+        Assert.Equal(1,executed);
+        Assert.Equal(1,blocked);
+        Assert.True(gate.IsBlocked);
+        Assert.False(gate.IsExecuting);
+    }
+
+    [Fact]
+    public void ExceptionsBlockSessionAndPropagateOriginalFailure()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int blocked=0;
+        var error=Assert.Throws<IOException>(()=>gate.Execute(true,()=>false,()=>false,
+            ()=>throw new IOException("Injected core commit failure."),
+            ()=>true,()=>blocked++));
+        Assert.Equal("Injected core commit failure.",error.Message);
+        Assert.Equal(1,blocked);
+        Assert.True(gate.IsBlocked);
+        Assert.False(gate.IsExecuting);
+    }
+
+    [Fact]
+    public void CommitWithoutMatchingCheckpointIsDowngradedToRecoveryRequired()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int blocked=0;
+        var result=gate.Execute(true,()=>false,()=>false,
+            ()=>JointCommitStatus.Committed,()=>false,()=>blocked++);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,result);
+        Assert.Equal(1,blocked);
+        Assert.True(gate.IsBlocked);
+    }
+
+    [Fact]
+    public void ExistingUnconfirmedJournalBlocksBeforeStartingAnotherTransaction()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int blocked=0,executed=0;
+        var result=gate.Execute(true,()=>true,()=>false,
+            ()=>{executed++;return JointCommitStatus.Committed;},
+            ()=>true,()=>blocked++);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,result);
+        Assert.Equal(0,executed);
+        Assert.Equal(1,blocked);
+    }
+
+    [Fact]
+    public void OnlyPreviouslyConfirmedInSessionJournalCanBeAppended()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int blocked=0,executed=0;
+        JointCommitStatus Run(bool pending,bool matching)=>gate.Execute(true,()=>pending,()=>matching,
+            ()=>{executed++;return JointCommitStatus.Committed;},
+            ()=>true,()=>blocked++);
+
+        Assert.Equal(JointCommitStatus.Committed,Run(false,false));
+        Assert.Equal(JointCommitStatus.Committed,Run(true,true));
+        Assert.Equal(2,executed);
+        Assert.Equal(0,blocked);
+    }
+
+    [Fact]
+    public void UnavailableSaveSessionDoesNotRunOperation()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int executed=0,blocked=0;
+        var result=gate.Execute(false,()=>false,()=>false,
+            ()=>{executed++;return JointCommitStatus.Committed;},
+            ()=>true,()=>blocked++);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,result);
+        Assert.Equal(0,executed);
+        Assert.Equal(0,blocked);
+    }
+}
