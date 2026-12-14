@@ -6,7 +6,7 @@ Genetic contracts and definitions; segregation, reproduction, development, mutat
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
-Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. Core now exposes an idempotent tracked-founder registration primitive for isolated candidate save states, verified by Core Tests #598; Host item discovery and physical binding are still pending.
+Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. A read-only player-inventory discovery pass now identifies mapped unbound candidates after validating existing bindings; it does not initialize or bind them. Core now exposes an idempotent tracked-founder registration primitive for isolated candidate save states, verified by Core Tests #598; Host item discovery and physical binding are still pending.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -26,7 +26,7 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
-开发宿主此前构建通过（c9ca8ef8 的 Full Game Build #87）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。
+开发宿主此前构建通过（c9ca8ef8 的 Full Game Build #87）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。玩家库存现可在验证既有绑定后只读发现已映射的未绑定候选，但不会初始化或绑定材料。
 
 实现启动注册与内容发现、存档生命周期、稳定物品/个体绑定、主机随机密钥与检查点、真实库存验证与持久恢复、联机身份认证和传输、受限 API 发放。验证卸载、重连及分屏。实际游戏集成测试前不发布。
 
