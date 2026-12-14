@@ -1,0 +1,56 @@
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
+
+namespace StardewGenetics.Core.Persistence;
+
+public enum ProtectedLoadStatus { Ready, MissingDefinitions, InvalidData, WrongSave }
+public sealed record DefinitionProblem(string Location,string SpeciesId,IReadOnlyList<MaterialError> Errors);
+public sealed record ProtectedLoadResult(ProtectedLoadStatus Status,string Original,
+    CoreSaveState? State=null,IReadOnlyList<DefinitionProblem>? Problems=null);
+
+/// <summary>缺失定义时保留完整原始存档并阻止覆盖；不构造部分可写核心。</summary>
+public static class ProtectedSaveLoader
+{
+    public static ProtectedLoadResult Load(DefinitionRegistry definitions,string saveId,string raw,
+        Action<LifecycleService>? configureLifecycle=null)
+    {
+        if(!CoreSaveCodec.TryDecode(raw,out var snapshot))
+            return new(ProtectedLoadStatus.InvalidData,raw);
+        if(snapshot!.SaveId!=saveId) return new(ProtectedLoadStatus.WrongSave,raw);
+        if(snapshot.Lineage.Nodes==null || snapshot.Lifecycle.Materials==null ||
+            snapshot.Lifecycle.GeneticChanges==null) return new(ProtectedLoadStatus.InvalidData,raw);
+        var problems=new List<DefinitionProblem>();
+        var validator=new MaterialValidation(definitions);
+        bool invalid=false;
+        void Check(string location,GeneticRecord? record)
+        {
+            if(record==null || ContractValidation.Validate(record).Count!=0){invalid=true;return;}
+            var errors=validator.Validate(record);
+            if(errors.Count==0) return;
+            if(errors.Any(e=>e is MaterialError.UnknownSpecies or MaterialError.UnknownSchema or
+                MaterialError.SpeciesSchemaMismatch or MaterialError.UnknownChromosome or
+                MaterialError.UnknownLocus or MaterialError.UnknownAllele))
+                problems.Add(new(location,record.Material.Identity.SpeciesId,errors));
+            else invalid=true;
+        }
+        foreach(var n in snapshot.Lineage.Nodes)
+        {
+            if(n==null || string.IsNullOrWhiteSpace(n.SpeciesId)){invalid=true;continue;}
+            if(!definitions.TryGetSpecies(n.SpeciesId,out _))
+                problems.Add(new("lineage:"+n.Id,n.SpeciesId,new[]{MaterialError.UnknownSpecies}));
+        }
+        foreach(var m in snapshot.Lifecycle.Materials)
+            Check("material:"+m?.Record?.MaterialId,m?.Record);
+        foreach(var e in snapshot.Lifecycle.GeneticChanges)
+        {
+            Check("before:"+e?.EventId,e?.Before);
+            Check("after:"+e?.EventId,e?.After);
+        }
+        if(invalid) return new(ProtectedLoadStatus.InvalidData,raw,Problems:problems.AsReadOnly());
+        if(problems.Count!=0) return new(ProtectedLoadStatus.MissingDefinitions,raw,Problems:problems.AsReadOnly());
+        return CoreSaveState.TryRestore(definitions,saveId,snapshot,out var state,configureLifecycle)
+            ?new(ProtectedLoadStatus.Ready,raw,state)
+            :new(ProtectedLoadStatus.InvalidData,raw);
+    }
+}
