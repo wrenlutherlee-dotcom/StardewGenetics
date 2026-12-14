@@ -13,8 +13,18 @@ public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dicti
     public static bool TryDecode(string raw, out GeneBankSnapshot? snapshot)
     {
         snapshot = null;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
         try
         {
+            using var document = JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !UniqueProperties(root) ||
+                !root.TryGetProperty("QualifiedItemId", out _) ||
+                !root.TryGetProperty("Quality", out _) ||
+                !root.TryGetProperty("Metadata", out var metadata) ||
+                metadata.ValueKind != JsonValueKind.Object || !UniqueProperties(metadata))
+                return false;
             var value = JsonSerializer.Deserialize<GeneBankSnapshot>(raw);
             if (value is not { QualifiedItemId.Length: > 3, Metadata: not null } ||
                 !value.QualifiedItemId.StartsWith("(O)", StringComparison.Ordinal) ||
@@ -24,5 +34,10 @@ public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dicti
             return true;
         }
         catch (JsonException) { return false; }
+    }
+    private static bool UniqueProperties(JsonElement element)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        return element.EnumerateObject().All(property => names.Add(property.Name));
     }
 }
