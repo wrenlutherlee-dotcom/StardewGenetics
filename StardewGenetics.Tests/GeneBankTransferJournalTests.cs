@@ -31,6 +31,31 @@ public class GeneBankTransferJournalTests
         Assert.Equal(record.BankBefore, Assert.Single(records).BankBefore);
     }
 
+    [Theory]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(false, true, false, false, true)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(false, true, false, true, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(false, false, false, false, false)]
+    public void RecoveryRequiresMatchingCompleteEvidence(bool commit, bool before, bool after, bool bankAfter, bool expected)
+    {
+        var record = Record() with { Phase = GeneBankTransferPhase.RecoveryRequired };
+        var raw = GeneBankTransferJournal.Encode(new[] { record });
+        Assert.Equal(expected, GeneBankTransferJournal.TryResolve(raw, record.Id, record.PlayerId,
+            commit, bankAfter ? record.BankAfter : record.BankBefore, before, after, out var updated));
+        if (!expected) Assert.Equal(raw, updated);
+        else
+        {
+            Assert.True(GeneBankTransferJournal.TryDecode(updated, out var records));
+            Assert.Equal(record with { Phase = commit ? GeneBankTransferPhase.Committed : GeneBankTransferPhase.Cancelled },
+                Assert.Single(records) with { Slots = record.Slots });
+            Assert.False(GeneBankTransferJournal.TryResolve(updated, record.Id, record.PlayerId,
+                commit, bankAfter ? record.BankAfter : record.BankBefore, before, after, out _));
+        }
+    }
+
     [Fact]
     public void RoundTripPreservesUncertainPhaseAndEvidence()
     {
