@@ -42,3 +42,14 @@ jobs:
           name: genetics-core-test-results
           path: StardewGenetics.Core/Tests/TestResults/*.trx
           if-no-files-found: warn
+
+  genetics-core-production-build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.428'
+      - name: Build core without legacy reference implementation
+        run: dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release -p:IncludeLegacyReference=false
