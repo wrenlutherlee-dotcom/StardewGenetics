@@ -11,6 +11,11 @@ internal static partial class CropBinding
     private sealed class GeneBankMenu : IClickableMenu
     {
         private int offset;
+        private bool depositMode;
+        private readonly Dictionary<int, Item> depositSelection = new();
+        private int[] DepositSlots => Enumerable.Range(0, Game1.player.Items.Count)
+            .Where(i => Game1.player.Items[i] is Item item && TryBankSnapshot(item, out _)).ToArray();
+        private Rectangle DepositMode => new(xPositionOnScreen + 24, yPositionOnScreen + height - 160, 180, 36);
         private string message = "";
         private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
         private readonly Dictionary<Guid, string> rowNames = new();
@@ -37,7 +42,7 @@ internal static partial class CropBinding
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Row(int i) => new(xPositionOnScreen + 24, yPositionOnScreen + 112 + i * 48, width - 48, 44);
-        private int VisibleRows => Math.Max(1, (height - 242) / 48);
+        private int VisibleRows => Math.Max(1, (height - 282) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -91,7 +96,7 @@ internal static partial class CropBinding
 
         public override void receiveScrollWheelAction(int direction)
         {
-            offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, rows.Count - VisibleRows));
+            offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, (depositMode ? DepositSlots.Length : rows.Count) - VisibleRows));
         }
 
         public override void receiveLeftClick(int x, int y, bool playSound = true)
@@ -116,6 +121,37 @@ internal static partial class CropBinding
                     message = "";
                     Refresh();
                 }
+                return;
+            }
+            if (DepositMode.Contains(x, y))
+            {
+                depositMode = !depositMode;
+                depositSelection.Clear();
+                offset = 0;
+                search.Selected = false;
+                Refresh();
+                return;
+            }
+            if (depositMode)
+            {
+                if (DepositAll.Contains(x, y))
+                {
+                    message = DepositBankSlots(Game1.player, depositSelection
+                        .Where(p => p.Key < Game1.player.Items.Count && ReferenceEquals(Game1.player.Items[p.Key], p.Value))
+                        .Select(p => (p.Key, p.Value.Stack))).ToString();
+                    depositSelection.Clear();
+                    offset = 0;
+                    return;
+                }
+                var slots = DepositSlots;
+                for (int i = 0; i < VisibleRows && offset + i < slots.Length; i++)
+                    if (Row(i).Contains(x, y))
+                    {
+                        int slot = slots[offset + i];
+                        if (!depositSelection.Remove(slot) && Game1.player.Items[slot] is Item item)
+                            depositSelection[slot] = item;
+                        return;
+                    }
                 return;
             }
             search.Update();
@@ -188,7 +224,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (pendingMix != null) return;
+            if (pendingMix != null || depositMode) return;
             for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
                 if (Row(i).Contains(x, y))
                 {
@@ -202,6 +238,26 @@ internal static partial class CropBinding
         {
             IClickableMenu.drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, width, height, Color.White);
             b.DrawString(Game1.dialogueFont, L.T("bank.title"), new Vector2(xPositionOnScreen + 24, yPositionOnScreen + 16), Game1.textColor);
+            if (depositMode)
+            {
+                var slots = DepositSlots;
+                for (int i = 0; i < VisibleRows && offset + i < slots.Length; i++)
+                {
+                    int slot = slots[offset + i];
+                    var item = Game1.player.Items[slot];
+                    var rect = Row(i);
+                    IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
+                        depositSelection.ContainsKey(slot) ? Color.Wheat : Color.White);
+                    b.DrawString(Game1.smallFont, item.DisplayName + " × " + item.Stack,
+                        new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
+                }
+                DrawButton(b, DepositMode, L.T("bank.title"));
+                DrawButton(b, DepositAll, L.T("bank.deposit-selected") + " (" + depositSelection.Count + ")");
+                b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 240, DepositAll.Y + 10), Game1.textColor);
+                base.draw(b);
+                drawMouse(b);
+                return;
+            }
             for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
             {
                 var entry = rows[offset + i];
@@ -229,6 +285,7 @@ internal static partial class CropBinding
             }
             else
             {
+                DrawButton(b, DepositMode, L.T("bank.deposit-select"));
                 DrawButton(b, DepositAll, L.T("bank.deposit-all"));
                 DrawButton(b, Withdraw, L.T("bank.withdraw"));
                 DrawButton(b, BatchWithdraw, L.T("bank.batch-withdraw") + " (" + batchSelection.Count + ")");
