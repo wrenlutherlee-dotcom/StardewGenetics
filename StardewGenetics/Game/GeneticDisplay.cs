@@ -332,7 +332,7 @@ public sealed class GeneticDisplay
             }
             string legend = string.Join("      ", locus.Alleles.Where(a => discovered.Contains(a.Id)).Select(a => $"{a.Id} · {L.Label(a.Name)}"));
             bool resistance = id is "Cold" or "Heat" or "Drought";
-            string heading = resistance ? L.Label(title) : $"{L.Label(title)}（{id}）";
+            string heading = L.Label(title);
             foreach (var group in rows.Chunk(3))
                 yield return new Chapter(heading, group, legend);
             if (!resistance) continue;
