@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.TerrainFeatures;
+using StardewValley.Characters;
 using StardewValley.Tools;
 
 namespace StardewGenetics.Host;
@@ -11,6 +12,36 @@ namespace StardewGenetics.Host;
 internal static class SmapiPlantRemovalHook
 {
     private static Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision>? callback;
+    [ThreadStatic] private static HoeDirt? authorizedDirt;
+    [ThreadStatic] private static Crop? authorizedCrop;
+
+    private sealed class RemovalAuthorization : IDisposable
+    {
+        private readonly HoeDirt? previousDirt;
+        private readonly Crop? previousCrop;
+        private bool disposed;
+        internal RemovalAuthorization(HoeDirt dirt,Crop crop)
+        {
+            previousDirt=authorizedDirt;
+            previousCrop=authorizedCrop;
+            authorizedDirt=dirt;
+            authorizedCrop=crop;
+        }
+        public void Dispose()
+        {
+            if(disposed)return;
+            authorizedDirt=previousDirt;
+            authorizedCrop=previousCrop;
+            disposed=true;
+        }
+    }
+
+    internal static IDisposable Authorize(HoeDirt dirt,Crop crop)
+    {
+        ArgumentNullException.ThrowIfNull(dirt);
+        ArgumentNullException.ThrowIfNull(crop);
+        return new RemovalAuthorization(dirt,crop);
+    }
 
     internal static void Install(Harmony harmony,
         Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision> handle)
@@ -21,9 +52,37 @@ internal static class SmapiPlantRemovalHook
             new[]{typeof(Tool),typeof(int),typeof(Vector2)});
         if(target==null)
             throw new InvalidOperationException("Vanilla HoeDirt.performToolAction(Tool,int,Vector2) is unavailable.");
+        var destroy=AccessTools.Method(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
+        var harvest=AccessTools.Method(typeof(Crop),nameof(Crop.harvest),
+            new[]{typeof(int),typeof(int),typeof(HoeDirt),typeof(JunimoHarvester),typeof(bool)});
+        if(destroy==null||harvest==null)
+            throw new InvalidOperationException("Vanilla crop removal/harvest methods are unavailable.");
         callback=handle;
         harmony.Patch(target,prefix:new HarmonyMethod(
             typeof(SmapiPlantRemovalHook),nameof(Prefix)));
+        harmony.Patch(destroy,prefix:new HarmonyMethod(
+            typeof(SmapiPlantRemovalHook),nameof(DestroyCropPrefix)));
+        harmony.Patch(harvest,prefix:new HarmonyMethod(
+            typeof(SmapiPlantRemovalHook),nameof(HarvestPrefix)));
+    }
+
+    /// <summary>禁止未经过联合事务授权的原版流程直接清除已绑定 Crop。</summary>
+    private static bool DestroyCropPrefix(HoeDirt __instance)
+    {
+        if(__instance.crop is not Crop crop||
+            !crop.modData.ContainsKey(SmapiMaterialBinding.Key))
+            return true;
+        return ReferenceEquals(authorizedDirt,__instance)&&
+            ReferenceEquals(authorizedCrop,crop);
+    }
+
+    /// <summary>收获联合事务尚未接入前，阻止原版收获先产出物品再移除遗传植株。</summary>
+    private static bool HarvestPrefix(Crop __instance,ref bool __result)
+    {
+        if(!__instance.modData.ContainsKey(SmapiMaterialBinding.Key))
+            return true;
+        __result=false;
+        return false;
     }
 
     private static bool Prefix(HoeDirt __instance,Tool? t,int damage,
