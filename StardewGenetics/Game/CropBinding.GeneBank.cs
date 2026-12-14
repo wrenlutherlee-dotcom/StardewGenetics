@@ -82,11 +82,20 @@ internal static partial class CropBinding
     private static Item? RestoreBankItem(string raw)
     {
         if (!GeneBankSnapshot.TryDecode(raw, out var snapshot) || snapshot == null) return null;
-        var item = ItemRegistry.Create(snapshot.QualifiedItemId, 1, snapshot.Quality, allowNull: true);
-        if (item == null || item.GetType() != typeof(SObject)) return null;
-        item.modData.Clear();
-        foreach (var pair in snapshot.Metadata) item.modData[pair.Key] = pair.Value;
-        return TryBankSnapshot(item, out var restored) && restored == snapshot.Encode() ? item : null;
+        try
+        {
+            var item = ItemRegistry.Create(snapshot.QualifiedItemId, 1, snapshot.Quality, allowNull: true);
+            if (item == null || item.GetType() != typeof(SObject)) return null;
+            item.modData.Clear();
+            foreach (var pair in snapshot.Metadata) item.modData[pair.Key] = pair.Value;
+            return TryBankSnapshot(item, out var restored) && restored == snapshot.Encode() ? item : null;
+        }
+        catch (Exception error)
+        {
+            // 注册表或其他模组恢复失败时，不扣除库存或背包中的原始材料。
+            log.Log("Gene Bank item restoration failed: " + error, LogLevel.Warn);
+            return null;
+        }
     }
 
     // 只处理完全一致的合法堆叠与空格。混合确认由后续独立流程处理。
