@@ -20,6 +20,19 @@ public static class GeneBankTransferJournal
     private static bool ValidSlot(string? snapshot, int count) =>
         count == 0 ? snapshot == null : count > 0 && !string.IsNullOrWhiteSpace(snapshot);
 
+    // 使用 decimal 累加，避免多个 long 库存记录相加溢出。
+    private static bool ConservesQuantity(GeneBankTransferRecord record)
+    {
+        if (!GeneBank.TryDecode(record.BankBefore, out var before) || before == null ||
+            !GeneBank.TryDecode(record.BankAfter, out var after) || after == null) return false;
+        decimal bankDelta = after.Entries.Sum(e => (decimal)e.Quantity) - before.Entries.Sum(e => (decimal)e.Quantity);
+        decimal slotDelta = record.Slots.Sum(s => (decimal)s.AfterCount - s.BeforeCount);
+        return bankDelta + slotDelta == 0 &&
+            (record.Direction == GeneBankTransferDirection.Deposit
+                ? bankDelta > 0 && record.Slots.All(s => s.AfterCount < s.BeforeCount)
+                : bankDelta < 0 && record.Slots.All(s => s.AfterCount > s.BeforeCount));
+    }
+
     private static bool Valid(GeneBankTransferRecord record) =>
         record != null && record.Id != Guid.Empty &&
         Enum.IsDefined(typeof(GeneBankTransferDirection), record.Direction) &&
@@ -28,7 +41,7 @@ public static class GeneBankTransferJournal
         record.Slots != null && record.Slots.Length > 0 &&
         record.Slots.All(s => s != null && s.Slot >= 0 &&
             ValidSlot(s.Before, s.BeforeCount) && ValidSlot(s.After, s.AfterCount)) &&
-        record.Slots.Select(s => s.Slot).Distinct().Count() == record.Slots.Length;
+        record.Slots.Select(s => s.Slot).Distinct().Count() == record.Slots.Length && ConservesQuantity(record);
 
     private static bool ValidRecords(GeneBankTransferRecord[] records) =>
         records.All(Valid) && records.Select(r => r.Id).Distinct().Count() == records.Length;
