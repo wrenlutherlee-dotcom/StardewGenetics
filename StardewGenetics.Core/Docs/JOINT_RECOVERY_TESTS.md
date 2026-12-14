@@ -15,3 +15,10 @@ Host 恢复日志现使用可注入文件系统边界。生产实现采用同目
 Host 事务边界现增加纯故障注入接口，并由生产槽位写入和联合事务执行门禁实际调用。测试验证原位绑定保留原 Item 引用及其他 ModData；后续槽位失败时按逆序撤销此前绑定并恢复已替换槽位引用；绑定冲突或补偿失败返回 RecoveryRequired。执行门禁测试覆盖协调器不确定结果、核心提交异常、提交后检查点不匹配、未确认日志阻止后续事务、重入和会话不可用。
 
 这些测试验证确定性的 Host 逻辑，但不实例化真实 StardewValley Item/Farmer，也不模拟真实 SMAPI 序列化器、操作系统进程终止、所有文件系统上的目录元数据持久性或实机每个崩溃点。真实 SMAPI 保存失败注入和游戏内验收仍是明确门禁。
+
+
+## Save callback lifecycle / 保存回调生命周期
+
+The production Host now routes Saving/Saved through `HostSaveLifecycle`. Tests cover successful stage followed by Saved, staging exceptions, a missing Saved callback followed by another Saving, an unpaired/late Saved, duplicate Saved and explicit failure. The invariant is fail-closed: only one successfully staged save paired with its completion callback can release the save gate. This is a deterministic state-machine test; it does not execute SMAPI's real save pipeline or prove disk durability.
+
+生产 Host 现通过 `HostSaveLifecycle` 路由 Saving/Saved。测试覆盖成功暂存后收到 Saved、暂存异常、缺失 Saved 后再次 Saving、无配对/迟到 Saved、重复 Saved 及显式失败。核心不变量是 fail-closed：只有成功暂存且收到对应完成回调，才能解除保存门禁。这是确定性状态机测试，不执行 SMAPI 真实保存流程，也不证明磁盘持久性。
