@@ -41,9 +41,9 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
     {
         if(faulted||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
             throw new InvalidOperationException("Inventory session unavailable.");
-        var observations=SmapiItemContainer.Player(player,bindings).Read();
-        var scan=InventoryScan.Scan(Id,applied?checked(baseline.Revision+1):baseline.Revision,
-            saveId,observations,applied?candidate:current);
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,
+            applied?checked(baseline.Revision+1):baseline.Revision,bindings,
+            applied?candidate:current,out _);
         return scan.Snapshot??throw new InvalidOperationException("Invalid physical inventory.");
     }
     public bool TryApply(GeneticInventoryPlan plan)
