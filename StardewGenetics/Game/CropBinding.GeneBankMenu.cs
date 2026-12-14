@@ -345,7 +345,7 @@ internal static partial class CropBinding
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (pendingMix != null || depositMode || (ReadOnly && pendingBankTransfer != Guid.Empty)) return;
+            if (pendingMix != null || depositMode || (ReadOnly && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null || pendingRemoteMix != null))) return;
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
                 if (Row(i).Contains(x, y))
                 {
@@ -360,7 +360,7 @@ internal static partial class CropBinding
         public override void draw(SpriteBatch b)
         {
             IClickableMenu.drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, width, height, Color.White);
-            b.DrawString(Game1.dialogueFont, L.T("bank.title"), new Vector2(xPositionOnScreen + 24, yPositionOnScreen + 16), Game1.textColor);
+            DrawFitted(b, new Rectangle(xPositionOnScreen + 24, yPositionOnScreen + 12, Math.Max(1, width - 300), 40), L.T("bank.title"));
             if (depositMode)
             {
                 var slots = DepositSlots;
@@ -369,12 +369,11 @@ internal static partial class CropBinding
                     int slot = slots[offset + i];
                     var item = Game1.player.Items[slot];
                     var rect = Row(i);
-                    IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
-                        depositSelection.ContainsKey(slot) ? Color.Wheat : Color.White);
+                    b.Draw(Game1.staminaRect, rect, depositSelection.ContainsKey(slot) ? Color.Wheat : Color.Bisque);
+                    item.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
                     string countLabel = depositSelection.TryGetValue(slot, out var picked) && ReferenceEquals(picked.Item, item)
                         ? picked.Count + "/" + item.Stack : item.Stack.ToString();
-                    b.DrawString(Game1.smallFont, item.DisplayName + " × " + countLabel,
-                        new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
+                    DrawFitted(b, new Rectangle(rect.X + 56, rect.Y, Math.Max(1, rect.Width - 60), rect.Height), item.DisplayName + " × " + countLabel);
                 }
                 if (activeDepositSlot is int active && depositSelection.TryGetValue(active, out var chosenDeposit))
                 {
@@ -466,7 +465,7 @@ internal static partial class CropBinding
             }
             DrawFitted(b, FooterCell(3, 4, 65, 44), message);
             base.draw(b);
-            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
+            for (int i = 0; selected == null && i < VisibleRows && offset + i < VisibleEntries.Length; i++)
                 if (Row(i).Contains(Game1.getMouseX(), Game1.getMouseY()) &&
                     rowItems.TryGetValue(VisibleEntries[offset + i].Id, out var hovered))
                 {
