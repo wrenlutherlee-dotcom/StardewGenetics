@@ -30,6 +30,7 @@ public sealed partial class LifecycleService
         RecordBatch(sourceId,source,source.Quantity-quantity,source.State,time,sourceEvent,"core.batch.split",newId);
         materials.Add(newId,new(child,source.State,quantity,source.Level,time,time));
         Append(newId,newEvent,time,"core.batch.split_created",null,source.State,quantity,sourceId,source.Level!=HistoryLevel.Off);
+        RecordOrigin(newId,BatchOriginKind.Split,new BatchContribution(sourceId,quantity));
         return OperationRegistry.Snapshot(child);
     }
     /// <summary>合并两个完整批次。旧批次保留为已消耗历史记录。</summary>
@@ -49,6 +50,7 @@ public sealed partial class LifecycleService
         materials.Add(newId,new(child,first.State,first.Quantity+second.Quantity,level,time,time));
         Append(newId,newEvent,time,"core.batch.merge_created",null,first.State,first.Quantity+second.Quantity,
             System.Text.Json.JsonSerializer.Serialize(new[]{firstId,secondId}),level!=HistoryLevel.Off);
+        RecordOrigin(newId,BatchOriginKind.Merge,new BatchContribution(firstId,first.Quantity),new BatchContribution(secondId,second.Quantity));
         return OperationRegistry.Snapshot(child);
     }
     /// <summary>部分消耗保留剩余数量；全部消耗保留终止批次历史数量。</summary>

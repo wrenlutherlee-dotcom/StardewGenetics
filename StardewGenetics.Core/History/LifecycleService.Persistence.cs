@@ -4,7 +4,10 @@ namespace StardewGenetics.Core.History;
 
 public sealed record LifecycleSnapshot(int Version,long Sequence,IReadOnlyList<TrackedMaterial> Materials,
     IReadOnlyList<string> EventIds,IReadOnlyList<MaterialHistoryEntry> History,
-    IReadOnlyList<GeneticChangeEntry> GeneticChanges);
+    IReadOnlyList<GeneticChangeEntry> GeneticChanges)
+{
+    public IReadOnlyList<BatchOrigin> BatchOrigins {get;init;}=Array.Empty<BatchOrigin>();
+}
 
 public sealed partial class LifecycleService
 {
@@ -17,7 +20,7 @@ public sealed partial class LifecycleService
         Array.AsReadOnly(materials.OrderBy(p=>p.Key,StringComparer.Ordinal)
             .Select(p=>p.Value with {Record=OperationRegistry.Snapshot(p.Value.Record)}).ToArray()),
         Array.AsReadOnly(eventIds.OrderBy(x=>x,StringComparer.Ordinal).ToArray()),
-        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.Select(CopyChange).ToArray()));
+        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.Select(CopyChange).ToArray())) {BatchOrigins=Array.AsReadOnly(batchOrigins.Values.OrderBy(x=>x.Sequence).ToArray())};
 
     /// <summary>仅向空服务恢复；先完整验证并复制，再提交。自定义状态须提前注册。</summary>
     public bool Restore(LifecycleSnapshot snapshot)
@@ -73,6 +76,8 @@ public sealed partial class LifecycleService
                 return false;
             changes.Add(CopyChange(e));last=e.Sequence;
         }
+        if(!ValidateOrigins(snapshot.BatchOrigins,restored,snapshot.Sequence,out var origins))return false;
+        foreach(var p in origins)batchOrigins.Add(p.Key,p.Value);
         foreach(var p in restored) materials.Add(p.Key,p.Value);
         eventIds.UnionWith(ids);
         history.AddRange(byEvent.Values.OrderBy(e=>e.Sequence));

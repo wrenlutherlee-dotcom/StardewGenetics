@@ -17,7 +17,7 @@ public sealed class BatchLifecycleTests
             new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
         var save=core.CreateSave("save");
         var time=new GeneticTime("game",1);
-        save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"a",10,time,"e0");
+        save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"a",10,time,"e0",HistoryLevel.Off);
         Assert.NotNull(save.Lifecycle.SplitBatch("a","b",3,time,"e1","e2"));
         Assert.Equal(7,save.Lifecycle.Find("a")!.Quantity);
         Assert.Equal(3,save.Lifecycle.Find("b")!.Quantity);
@@ -28,5 +28,8 @@ public sealed class BatchLifecycleTests
         Assert.Equal(6,save.Lifecycle.Find("c")!.Quantity);
         Assert.True(core.TryRestoreSave("save",save.Export(1),out var restored));
         Assert.Equal(6,restored!.Lifecycle.Find("c")!.Quantity);
+        Assert.Empty(restored.Lifecycle.History("c"));
+        Assert.Equal(BatchOriginKind.Merge,restored.Lifecycle.FindBatchOrigin("c")!.Kind);
+        Assert.Equal(3,restored.Lifecycle.FindBatchOrigin("b")!.Sources.Single().Quantity);
     }
 }
