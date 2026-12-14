@@ -94,7 +94,8 @@ public class GeneBankTests
         var scope = new[] { gold, normal, silver, laterNormal };
         string before = bank.Encode();
         Assert.Equal(new[] { (normal, 2L) }, bank.Plan(scope, 2));
-        Assert.Equal(new[] { (silver, 4L) }, bank.Plan(scope, 4));
+        Assert.Equal(new[] { (normal, 3L), (laterNormal, 1L) }, bank.Plan(scope, 4));
+        Assert.Equal(new[] { (normal, 3L), (laterNormal, 3L), (silver, 1L) }, bank.Plan(scope, 7));
         Assert.Equal(new[] { (normal, 3L), (laterNormal, 3L), (silver, 5L), (gold, 1L) }, bank.Plan(scope, 12));
         Assert.Equal(before, bank.Encode());
     }
