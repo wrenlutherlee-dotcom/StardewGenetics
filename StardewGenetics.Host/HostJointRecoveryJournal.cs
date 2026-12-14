@@ -5,6 +5,15 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
+internal interface IHostRecoveryFileSystem
+{
+    bool Exists(string path);
+    string ReadAllText(string path);
+    void WriteTemporaryAndFlush(string path,string contents);
+    void ReplaceTemporary(string path);
+    void Delete(string path);
+}
+
 internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
 
 internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
@@ -19,11 +28,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private readonly string path;
     private readonly string saveId;
+    private readonly IHostRecoveryFileSystem files;
     private bool faulted;
-    internal HostJointRecoveryJournal(string path,string saveId)
+    internal HostJointRecoveryJournal(string path,string saveId,IHostRecoveryFileSystem? files=null)
     {
         this.path=path;
         this.saveId=saveId;
+        this.files=files??new PhysicalHostRecoveryFileSystem();
         if(string.IsNullOrWhiteSpace(saveId))throw new ArgumentException("Missing save ID.");
     }
     private Entry? Load()
@@ -32,9 +43,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         try
         {
             // 不猜测中断的替换是否成功；保留两个文件供恢复检查。
-            if(File.Exists(path+".tmp"))throw new InvalidDataException("Interrupted journal replacement.");
-            if(!File.Exists(path))return null;
-            var entry=JsonSerializer.Deserialize<Entry>(File.ReadAllText(path));
+            if(files.Exists(path+".tmp"))throw new InvalidDataException("Interrupted journal replacement.");
+            if(!files.Exists(path))return null;
+            var entry=JsonSerializer.Deserialize<Entry>(files.ReadAllText(path));
             if(entry==null||entry.SaveId!=saveId||entry.Intent==null||
                 entry.Intent.Core==null||entry.Intent.Inventory==null||
                 entry.Intent.Core.Id!=entry.Intent.Inventory.TransactionId||
@@ -51,15 +62,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     }
     private void Persist(Entry entry)
     {
-        var temporary=path+".tmp";
         try
         {
-            using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            {
-                JsonSerializer.Serialize(stream,entry);
-                stream.Flush(true);
-            }
-            File.Move(temporary,path,true);
+            var contents=JsonSerializer.Serialize(entry);
+            files.WriteTemporaryAndFlush(path,contents);
+            files.ReplaceTemporary(path);
         }
         catch{faulted=true;throw;}
     }
@@ -255,7 +262,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         if(entry==null||!MatchesCheckpoint(savedCheckpoint))return false;
         var intents=HistoryOf(entry).Append(entry).Select(item=>item.Intent).ToArray();
         if(intents.Length==0||!verifyDurableJournal(Array.AsReadOnly(intents)))return false;
-        try{File.Delete(path);return true;}
+        try{files.Delete(path);return true;}
         catch{faulted=true;throw;}
     }
 
@@ -265,7 +272,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         var entry=Load();
         if(entry==null||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
             entry.State!=InventoryApplyState.Applied||HistoryOf(entry).Length!=0||!verifyDurableCheckpoint(entry.Intent))return false;
-        try{File.Delete(path);return true;}
+        try{files.Delete(path);return true;}
         catch{faulted=true;throw;}
     }
 }
