@@ -83,3 +83,14 @@ A blocked session now rejects checkpoint staging, preserving the previous embedd
 The journal now exposes an explicit chain-wide confirmation gate. It first validates the supplied final checkpoint against every retained intent and receipt, then passes the ordered complete intent chain to a caller-provided durable-evidence verifier. Only a positive verifier result permits journal deletion. This is deliberately not wired to SMAPI Saved, an in-memory checkpoint, or inventory counts; production activation still requires a verifier backed by independently reopened save and physical-inventory evidence.
 
 日志现提供整条事务链的显式确认门禁。它先将传入的最终检查点与所有保留事务及回执逐项核验，再把按顺序排列的完整事务链交给调用方提供的持久化证据验证器。只有验证器明确通过才允许删除日志。该机制刻意不与 SMAPI Saved、内存检查点或库存数量绑定；生产启用仍要求验证器基于独立重新读取的存档和实体库存证据。
+
+
+## Callback ordering and failure containment / 回调顺序与失败隔离
+
+SMAPI `Saving` now routes through `HostSaveLifecycle.StageCheckpoint`: the session is frozen before checkpoint capture, and the checkpoint is marked staged only after the ModData write and read-back verification return successfully. Only a subsequent `Saved` callback paired with that successful staging releases the in-memory save gate. An unpaired or duplicate `Saved` callback cannot release it. A staging exception, explicit failure notification, or a second `Saving` before the prior `Saved` permanently blocks the current session; even a late `Saved` cannot reopen it. A missing `Saved` therefore fails closed rather than allowing another genetics write. The next save reload is required to establish a new session.
+
+This is a testable callback-state contract, not a simulation of SMAPI's serializer or an operating-system crash. A successful `Saved` callback still does not prove atomic persistence with vanilla inventory or backup files. Real game save failure, process termination, backup restore and save/reload acceptance remain outstanding.
+
+现在 SMAPI `Saving` 通过 `HostSaveLifecycle.StageCheckpoint` 执行：先冻结会话，再捕获检查点；只有 ModData 写入及回读验证均成功后，才标记为已暂存。只有与该次成功暂存配对的后续 `Saved` 回调才能解除内存保存门禁。无配对或重复的 `Saved` 不得解除门禁。暂存异常、显式失败通知，或上一次 `Saved` 尚未到达就再次触发 `Saving`，都会永久冻结当前会话；即使迟到的 `Saved` 到达也不能重新开放。缺失 `Saved` 时采取 fail-closed，禁止继续遗传写入；必须重新加载存档才能建立新会话。
+
+这是一套可测试的回调状态契约，不是对 SMAPI 序列化器或操作系统崩溃的模拟。成功收到 `Saved` 仍不证明它与原版库存或备份文件原子持久化。真实游戏保存失败、进程终止、备份恢复及保存/重新加载验收仍待完成。
