@@ -4,6 +4,7 @@ using StardewValley;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
