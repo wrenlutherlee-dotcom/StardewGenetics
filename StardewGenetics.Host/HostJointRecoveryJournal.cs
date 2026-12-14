@@ -14,7 +14,9 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
 {
-    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null);
+    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null);
+    private const int MaxIntents=128;
+    private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private readonly string path;
     private readonly string saveId;
     private bool faulted;
@@ -39,6 +41,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
                 !Enum.IsDefined(typeof(InventoryApplyState),entry.State)||
                 (entry.CoreCompleted&&entry.State!=InventoryApplyState.Applied))
                 throw new InvalidDataException("Invalid recovery journal.");
+            if(entry.Previous!=null)throw new InvalidDataException("Recursive prototype journal requires reconciliation.");
+            var history=HistoryOf(entry);
+            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null))
+                throw new InvalidDataException("Invalid journal history.");
             return entry;
         }
         catch{faulted=true;throw;}
@@ -71,9 +77,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         if(previous==null||!MatchesCheckpoint(currentCheckpoint)||
             intent.Core.Id!=intent.Inventory.TransactionId||
             intent.Core.ExpectedRevision!=previous.Intent.Core.ExpectedRevision+1)return false;
-        for(var item=previous;item!=null;item=item.Previous)
-            if(item.Intent.Core.Id==intent.Core.Id)return false;
-        Persist(new(saveId,intent,InventoryApplyState.NotApplied,Previous:previous));
+        var history=HistoryOf(previous);
+        if(history.Length>=MaxIntents-1||previous.Intent.Core.Id==intent.Core.Id||history.Any(x=>x.Intent.Core.Id==intent.Core.Id))return false;
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,History:history.Append(previous with {History=null}).ToArray()));
         return true;
     }
 
@@ -125,7 +131,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         }
         var revision=prepared.ExpectedRevision;
         var ids=new HashSet<string>(StringComparer.Ordinal){prepared.Id};
-        for(var prior=entry.Previous;prior!=null;prior=prior.Previous)
+        foreach(var prior in HistoryOf(entry).Reverse())
         {
             if(prior.SaveId!=saveId||!prior.CoreCompleted||prior.State!=InventoryApplyState.Applied||
                 prior.Intent.Core.ExpectedRevision!=revision-1||!ids.Add(prior.Intent.Core.Id))return false;
@@ -175,7 +181,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
                 checkpoint.State.SaveId!=saveId)return HostRecoveryStatus.InvalidEvidence;
             if(MatchesCheckpoint(saved))return HostRecoveryStatus.CheckpointMatches;
-            if(checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
+            if(HistoryOf(entry).Length==0&&checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
                 !checkpoint.Receipts.Any(r=>r.Id==entry.Intent.Core.Id))
                 return HostRecoveryStatus.CheckpointBeforeIntent;
             return HostRecoveryStatus.Uncertain;
@@ -198,7 +204,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     {
         var entry=Load();
         if(entry==null||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
-            entry.State!=InventoryApplyState.Applied||entry.Previous!=null||!verifyDurableCheckpoint(entry.Intent))return false;
+            entry.State!=InventoryApplyState.Applied||HistoryOf(entry).Length!=0||!verifyDurableCheckpoint(entry.Intent))return false;
         try{File.Delete(path);return true;}
         catch{faulted=true;throw;}
     }
