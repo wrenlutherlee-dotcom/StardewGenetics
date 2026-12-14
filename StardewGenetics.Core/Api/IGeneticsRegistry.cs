@@ -3,6 +3,7 @@ using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Core.Api;
 
@@ -13,6 +14,7 @@ public interface IGeneticsRegistry
 {
     RegistrationStatus RegisterSchema(GenomeSchema schema);
     RegistrationStatus RegisterSpecies(SpeciesDefinition definition);
+    RegistrationStatus RegisterBinding(SpeciesBinding binding);
     RegistrationStatus RegisterReproduction(ReproductionDefinition rule);
     RegistrationStatus RegisterDevelopment(DevelopmentRule rule);
     RegistrationStatus RegisterMutation(MutationDefinition rule);
@@ -57,6 +59,7 @@ public sealed class RegistrationSession
         }
         public RegistrationStatus RegisterSchema(GenomeSchema schema)=>Add(schema?.Identity?.Id,()=>core.Definitions.RegisterSchema(schema).Count==0);
         public RegistrationStatus RegisterSpecies(SpeciesDefinition definition)=>Add(definition?.Id,()=>core.Definitions.RegisterSpecies(definition).Count==0);
+        public RegistrationStatus RegisterBinding(SpeciesBinding binding)=>Add(binding?.SpeciesId,()=>core.Bindings.Register(binding!));
         public RegistrationStatus RegisterReproduction(ReproductionDefinition rule)=>Add(rule?.Id,()=>core.ReproductionRules.Register(rule).Count==0,rule?.SpeciesId,true);
         public RegistrationStatus RegisterDevelopment(DevelopmentRule rule)=>Add(rule?.SpeciesId,()=>core.Development.Register(rule));
         public RegistrationStatus RegisterMutation(MutationDefinition rule)=>Add(rule?.Id,()=>core.Mutations.Register(rule),rule?.Schema?.Id,true);

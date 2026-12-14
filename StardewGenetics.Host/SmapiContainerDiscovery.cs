@@ -8,7 +8,7 @@ namespace StardewGenetics.Host;
 /// <summary>发现当前可见的原版容器；不保证全世界覆盖。</summary>
 internal static class SmapiContainerDiscovery
 {
-    internal static InventoryContainers Discover()
+    internal static InventoryContainers Discover(SpeciesBindings bindings)
     {
         var registry=new InventoryContainers(SmapiInventoryScanner.AdapterId);
         void Add(IInventoryContainer container)
@@ -16,7 +16,7 @@ internal static class SmapiContainerDiscovery
             if(!registry.Register(container))throw new InvalidOperationException("Duplicate container: "+container.Id);
         }
         foreach(var player in Game1.getOnlineFarmers())
-            Add(SmapiItemContainer.Player(player));
+            Add(SmapiItemContainer.Player(player,bindings));
         foreach(var location in Game1.locations)
         {
             foreach(var pair in location.Objects.Pairs)
@@ -29,10 +29,10 @@ internal static class SmapiContainerDiscovery
                 if(obj is Chest chest)
                 {
                     if(chest.SpecialChestType==Chest.SpecialChestTypes.None)
-                        Add(new SmapiItemContainer(id+":chest",()=>chest.Items));
+                        Add(new SmapiItemContainer(id+":chest",()=>chest.Items,bindings));
                 }
                 else if(obj.heldObject.Value!=null)
-                    Add(new SmapiItemContainer(id+":held",()=>new Item?[]{obj.heldObject.Value}));
+                    Add(new SmapiItemContainer(id+":held",()=>new Item?[]{obj.heldObject.Value},bindings));
             }
         }
         return registry;

@@ -4,7 +4,7 @@ using StardewGenetics.Core.History;
 namespace StardewGenetics.Core.Integration;
 
 public sealed record ObservedInventorySlot(InventoryAddress Address,string? Binding,int Quantity,
-    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null);
+    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null,bool RequireSpeciesMapping=false);
 public sealed record InventoryScanIssue(InventoryAddress Address,string Code);
 public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IReadOnlyList<InventoryScanIssue> Issues);
 
@@ -26,6 +26,8 @@ public static class InventoryScan
             if(a.AdapterId!=adapterId||string.IsNullOrWhiteSpace(a.ContainerId)||string.IsNullOrWhiteSpace(a.SlotId)||!addresses.Add(a))
             {issues.Add(new(a,"invalid-address"));continue;}
             if(item.Binding==null)continue;
+            if(item.RequireSpeciesMapping&&string.IsNullOrWhiteSpace(item.SpeciesId))
+            {issues.Add(new(a,"unmapped-species"));continue;}
             var result=MaterialBindingCodec.Resolve(item.Binding,saveId,item.Quantity,find,item.SpeciesId,item.Kind);
             if(result.Status!=MaterialBindingStatus.Resolved)
             {issues.Add(new(a,result.Status.ToString()));continue;}

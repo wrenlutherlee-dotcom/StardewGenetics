@@ -6,6 +6,7 @@ using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Core.Content;
 
@@ -17,6 +18,7 @@ public sealed record GeneticContentPack
     public IReadOnlyList<string> Dependencies {get;init;}=Array.Empty<string>();
     public IReadOnlyList<GenomeSchema> Schemas {get;init;}=Array.Empty<GenomeSchema>();
     public IReadOnlyList<SpeciesDefinition> Species {get;init;}=Array.Empty<SpeciesDefinition>();
+    public IReadOnlyList<SpeciesBinding> Bindings {get;init;}=Array.Empty<SpeciesBinding>();
     public IReadOnlyList<EffectDefinition> Effects {get;init;}=Array.Empty<EffectDefinition>();
     public IReadOnlyList<DevelopmentRule> Development {get;init;}=Array.Empty<DevelopmentRule>();
     public IReadOnlyList<ReproductionDefinition> Reproduction {get;init;}=Array.Empty<ReproductionDefinition>();
@@ -58,7 +60,7 @@ public static class ContentPackLoader
                 string.IsNullOrWhiteSpace(pack.OwnerId)||!System.Version.TryParse(pack.Version,out _) ||
                 pack.Dependencies==null || pack.Dependencies.Any(string.IsNullOrWhiteSpace) ||
                 pack.Dependencies.Distinct(StringComparer.Ordinal).Count()!=pack.Dependencies.Count ||
-                pack.Schemas==null || pack.Species==null || pack.Effects==null || pack.Development==null || pack.Reproduction==null || pack.Mutations==null || pack.Interactions==null || pack.Traits==null || pack.Dosage==null || pack.Carriers==null || pack.Recipes==null ||
+                pack.Schemas==null || pack.Species==null || pack.Bindings==null || pack.Effects==null || pack.Development==null || pack.Reproduction==null || pack.Mutations==null || pack.Interactions==null || pack.Traits==null || pack.Dosage==null || pack.Carriers==null || pack.Recipes==null ||
                 !packs.TryAdd(pack.OwnerId,pack))
                 errors.Add(new(source.OwnerId,"manifest",-1,"invalid_or_duplicate"));
         }
@@ -108,6 +110,8 @@ public static class ContentPackLoader
             Stage("Schemas",p=>p.Schemas,(r,v)=>r.RegisterSchema(v));
             if(errors.Count!=0)return Fail();
             Stage("Species",p=>p.Species,(r,v)=>r.RegisterSpecies(v));
+            if(errors.Count!=0)return Fail();
+            Stage("Bindings",p=>p.Bindings,(r,v)=>r.RegisterBinding(v));
             if(errors.Count!=0)return Fail();
             Stage("Effects",p=>p.Effects,(r,v)=>r.RegisterEffect(v));
             if(errors.Count!=0)return Fail();
