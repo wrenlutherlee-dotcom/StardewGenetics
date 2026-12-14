@@ -56,22 +56,27 @@ internal static partial class CropBinding
         private bool quantityOrder;
         private readonly HashSet<Guid> batchSelection = new();
         private Guid[]? pendingScope;
-        private Rectangle BatchWithdraw => new(xPositionOnScreen + 404, yPositionOnScreen + height - 65, 180, 44);
+        private Rectangle FooterCell(int index, int columns, int bottom, int h)
+        {
+            int cell = Math.Max(1, (width - 48) / columns);
+            return new Rectangle(xPositionOnScreen + 24 + index * cell, yPositionOnScreen + height - bottom, Math.Max(1, cell - 4), h);
+        }
+        private Rectangle BatchWithdraw => FooterCell(2, 4, 65, 44);
         private Rectangle FilterFavorites => new(xPositionOnScreen + width - 220, yPositionOnScreen + 18, 90, 36);
         private Rectangle SortQuantity => new(xPositionOnScreen + width - 124, yPositionOnScreen + 18, 100, 36);
         private Guid? selected;
         private long quantity = 1;
         private Guid? pendingMix;
         private long pendingQuantity;
-        private Rectangle ConfirmMix => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle CancelMix => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle All => new(xPositionOnScreen + 550, yPositionOnScreen + height - 112, 90, 36);
-        private Rectangle Less => new(xPositionOnScreen + 24, yPositionOnScreen + height - 112, 44, 36);
-        private Rectangle More => new(xPositionOnScreen + 170, yPositionOnScreen + height - 112, 44, 36);
-        private Rectangle Favorite => new(xPositionOnScreen + 230, yPositionOnScreen + height - 112, 150, 36);
-        private Rectangle Lock => new(xPositionOnScreen + 390, yPositionOnScreen + height - 112, 150, 36);
-        private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
-        private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
+        private Rectangle ConfirmMix => FooterCell(0, 4, 65, 44);
+        private Rectangle CancelMix => FooterCell(1, 4, 65, 44);
+        private Rectangle All => FooterCell(5, 6, 112, 36);
+        private Rectangle Less => FooterCell(0, 6, 112, 36);
+        private Rectangle More => FooterCell(2, 6, 112, 36);
+        private Rectangle Favorite => FooterCell(3, 6, 112, 36);
+        private Rectangle Lock => FooterCell(4, 6, 112, 36);
+        private Rectangle DepositAll => FooterCell(0, 4, 65, 44);
+        private Rectangle Withdraw => FooterCell(1, 4, 65, 44);
         private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 154 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
         private int VisibleRows => Math.Max(1, (height - 324 - (depositMode ? 0 : DetailHeight)) / 48);
 
@@ -372,12 +377,11 @@ internal static partial class CropBinding
                     DrawButton(b, Less, "-");
                     DrawButton(b, More, "+");
                     DrawButton(b, All, L.T("bank.all"));
-                    b.DrawString(Game1.smallFont, chosenDeposit.Count.ToString(),
-                        new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
+                    DrawFitted(b, FooterCell(1, 6, 112, 36), chosenDeposit.Count.ToString());
                 }
                 DrawButton(b, DepositMode, L.T("bank.title"));
                 DrawButton(b, DepositAll, L.T("bank.deposit-selected") + " (" + depositSelection.Count + ")");
-                b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 240, DepositAll.Y + 10), Game1.textColor);
+                DrawFitted(b, FooterCell(1, 2, 65, 44), message);
                 base.draw(b);
                 drawMouse(b);
                 return;
@@ -430,9 +434,10 @@ internal static partial class CropBinding
             DrawButton(b, All, L.T("bank.all"));
             DrawButton(b, Less, "-");
             DrawButton(b, More, "+");
-            DrawButton(b, Favorite, L.T("bank.favorite"));
-            DrawButton(b, Lock, L.T("bank.lock"));
-            b.DrawString(Game1.smallFont, quantity.ToString(), new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
+            var activeEntry = VisibleEntries.FirstOrDefault(e => e.Id == selected);
+            DrawButton(b, Favorite, L.T("bank.favorite") + (activeEntry?.Favorite == true ? " ✓" : ""));
+            DrawButton(b, Lock, L.T("bank.lock") + (activeEntry?.Locked == true ? " ✓" : ""));
+            DrawFitted(b, FooterCell(1, 6, 112, 36), quantity.ToString());
             if (ReadOnly && pendingRemoteMix != null)
             {
                 DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
@@ -455,7 +460,7 @@ internal static partial class CropBinding
                 DrawButton(b, Withdraw, L.T("bank.withdraw"));
                 DrawButton(b, BatchWithdraw, L.T("bank.batch-withdraw") + " (" + batchSelection.Count + ")");
             }
-            b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 590, yPositionOnScreen + height - 52), Game1.textColor);
+            DrawFitted(b, FooterCell(3, 4, 65, 44), message);
             base.draw(b);
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
                 if (Row(i).Contains(Game1.getMouseX(), Game1.getMouseY()) &&
