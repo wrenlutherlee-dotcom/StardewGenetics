@@ -124,7 +124,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var plan=new GeneticInventoryPlan("plant-tx","adapter",0,
             new[]{new InventorySlotChange(address,null,crop)});
         var journal=Open();
-        Assert.True(journal.TryBegin(new(Intent().Core with {Id="plant-tx"},plan)));
+        Assert.True(journal.TryBegin(new(
+            new PreparedTransaction("plant-tx","plant-fingerprint",0,"candidate"),plan)));
 
         var before=new GeneticInventorySnapshot("adapter",0,Array.Empty<GeneticInventorySlot>());
         var after=new GeneticInventorySnapshot("adapter",1,new[]{crop});
