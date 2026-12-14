@@ -13,8 +13,6 @@ internal sealed record PlayerSlotWrite(InventoryAddress Address,Item? ExpectedIt
     GeneticMaterialKind? BindKind=null,string? ExpectedBinding=null,
     Func<string,TrackedMaterial?>? FindMaterial=null);
 
-internal enum PlayerSlotWriteStatus { Applied, Rejected, RecoveryRequired }
-
 /// <summary>仅主机本地背包的同步槽位写入；支持原物品就地绑定及新物品替换。</summary>
 internal static class SmapiWritablePlayerSlots
 {
@@ -63,55 +61,34 @@ internal static class SmapiWritablePlayerSlots
             prepared.Add((index,write));
         }
 
-        var attempted=new List<(int Index,PlayerSlotWrite Write)>();
-        try
+        var mutations=prepared.Select(entry=>
         {
-            foreach(var entry in prepared)
-            {
-                attempted.Add(entry);
-                var write=entry.Write;
-                if(write.BindMaterialId!=null)
+            var write=entry.Write;
+            return new HostSlotMutation(
+                ()=>
                 {
-                    if(!SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
-                        write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
-                        write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)||
-                        !ReferenceEquals(player.Items[entry.Index],write.ExpectedItem))
-                        throw new InvalidOperationException("In-place material binding failed.");
-                }
-                else
-                {
-                    player.Items[entry.Index]=write.Replacement;
-                    if(!ReferenceEquals(player.Items[entry.Index],write.Replacement))
-                        throw new InvalidOperationException("Slot replacement not retained.");
-                }
-            }
-            return PlayerSlotWriteStatus.Applied;
-        }
-        catch(Exception)
-        {
-            bool restored=true;
-            foreach(var entry in attempted.AsEnumerable().Reverse())
-            {
-                try
-                {
-                    var write=entry.Write;
                     if(write.BindMaterialId!=null)
-                    {
-                        if(!SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
-                            write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding!,
-                            write.ExpectedFingerprint!))restored=false;
-                        if(!ReferenceEquals(player.Items[entry.Index],write.ExpectedItem))restored=false;
-                        continue;
-                    }
+                        return SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
+                            write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
+                            write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
+                            ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
+                    player.Items[entry.Index]=write.Replacement;
+                    return ReferenceEquals(player.Items[entry.Index],write.Replacement);
+                },
+                ()=>
+                {
+                    if(write.BindMaterialId!=null)
+                        return SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
+                            write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
+                            write.ExpectedFingerprint!)&&
+                            ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
                     var current=player.Items[entry.Index];
                     if(!ReferenceEquals(current,write.Replacement)&&!ReferenceEquals(current,write.ExpectedItem))
-                    {restored=false;continue;}
+                        return false;
                     player.Items[entry.Index]=write.ExpectedItem;
-                    if(!ReferenceEquals(player.Items[entry.Index],write.ExpectedItem))restored=false;
-                }
-                catch(Exception){restored=false;}
-            }
-            return restored?PlayerSlotWriteStatus.Rejected:PlayerSlotWriteStatus.RecoveryRequired;
-        }
+                    return ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
+                });
+        }).ToArray();
+        return HostSlotMutationBatch.Apply(mutations);
     }
 }
