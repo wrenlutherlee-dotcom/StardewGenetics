@@ -16,6 +16,22 @@ public class GeneBankTransferJournalTests
     }
 
     [Fact]
+    public void AppendAndAdvanceRequireMatchingIdentityAndPhase()
+    {
+        var record = Record() with { Phase = GeneBankTransferPhase.Prepared };
+        var empty = GeneBankTransferJournal.Encode(Array.Empty<GeneBankTransferRecord>());
+        Assert.True(GeneBankTransferJournal.TryAppend(empty, record, out var prepared));
+        Assert.False(GeneBankTransferJournal.TryAppend(prepared, record with { Id = Guid.NewGuid() }, out var unchanged));
+        Assert.Equal(prepared, unchanged);
+        Assert.False(GeneBankTransferJournal.TryAdvance(prepared, record.Id, 99, record.Phase, GeneBankTransferPhase.HandoffStarted, out _));
+        Assert.False(GeneBankTransferJournal.TryAdvance(prepared, record.Id, 42, record.Phase, GeneBankTransferPhase.Committed, out _));
+        Assert.True(GeneBankTransferJournal.TryAdvance(prepared, record.Id, 42, record.Phase, GeneBankTransferPhase.HandoffStarted, out var started));
+        Assert.False(GeneBankTransferJournal.TryAdvance(started, record.Id, 42, record.Phase, GeneBankTransferPhase.HandoffStarted, out _));
+        Assert.True(GeneBankTransferJournal.TryDecode(started, out var records));
+        Assert.Equal(record.BankBefore, Assert.Single(records).BankBefore);
+    }
+
+    [Fact]
     public void RoundTripPreservesUncertainPhaseAndEvidence()
     {
         var record = Record();
