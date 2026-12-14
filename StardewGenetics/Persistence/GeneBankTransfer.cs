@@ -28,16 +28,20 @@ public sealed class GeneBankTransfer
     /// <summary>仅允许合法阶段迁移；终态不能重新执行。</summary>
     public bool TryAdvance(GeneBankTransferPhase next)
     {
-        bool allowed = (Phase, next) switch
+        if (!CanAdvance(Phase, next)) return false;
+        Phase = next;
+        return true;
+    }
+
+    /// <summary>验证已保存阶段的合法迁移。</summary>
+    public static bool CanAdvance(GeneBankTransferPhase current, GeneBankTransferPhase next) =>
+        (current, next) switch
         {
             (GeneBankTransferPhase.Prepared, GeneBankTransferPhase.HandoffStarted or GeneBankTransferPhase.Cancelled) => true,
             (GeneBankTransferPhase.HandoffStarted, GeneBankTransferPhase.HandoffConfirmed or GeneBankTransferPhase.RecoveryRequired) => true,
             (GeneBankTransferPhase.HandoffConfirmed, GeneBankTransferPhase.Committed or GeneBankTransferPhase.RecoveryRequired) => true,
             _ => false
         };
-        if (allowed) Phase = next;
-        return allowed;
-    }
 
     /// <summary>连接中断时，仅未开始交接的事务可以直接取消。</summary>
     public void Interrupt()
