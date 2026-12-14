@@ -65,3 +65,9 @@ The journal can append a new intent after verifying the preceding completed inte
 History is now a flat collection limited to 128 intents including the active intent. Recursive prototype files are quarantined without modification. Inventory diagnostics project the first before and last after values across all affected slots and reject discontinuous slot transitions. Intermediate checkpoints are not classified as rollback proof for multi-intent journals. This remains diagnostic and does not establish physical persistence or enable the executor.
 
 历史记录现为扁平集合，含当前意图最多 128 笔。旧递归原型文件隔离保留。库存诊断投影所有受影响槽位的首次前置值及末次后置值，拒绝不连续的槽位变化。多笔日志的中间检查点不视为回滚证明。仍仅用于诊断，不证明实体持久化，也不启用执行器。
+
+## Same-session executor integration / 同会话执行器接入
+
+The internal executor now uses a per-intent coordinator view over the retained journal. Only a completed intent produced by the same executor instance and matching the current checkpoint permits another transaction. RecoveryRequired or exceptions freeze the session. Existing journals on reload remain quarantined; no gameplay caller or automatic durable confirmation is enabled. The earlier single-intent restriction is superseded only within this internal prototype.
+
+内部执行器现通过逐笔协调器视图访问保留的日志。仅同一执行器实例完成且匹配当前检查点的事务允许继续追加。恢复要求或异常冻结会话。重新加载时已有日志仍隔离；尚未启用玩法调用或自动持久确认。此前单笔限制仅在内部原型范围内解除。
