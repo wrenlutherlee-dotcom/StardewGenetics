@@ -248,7 +248,7 @@ internal static partial class CropBinding
         private static void Postfix(SObject __instance, ref string __result)
         {
             if (__instance.ItemId == SeedlingId && ReadSeedling(__instance, out var plant))
-                __result += $"（{ItemRegistry.GetData("(O)" + plant.SourceId)?.DisplayName ?? plant.SourceId}）";
+                __result += $"（{CropName(plant.SourceId)}）";
             if (__instance.ItemId != AbnormalId && __instance.modData.TryGetValue(LabelKey, out string label))
                 __result = $"{label}（{__result}）";
         }
