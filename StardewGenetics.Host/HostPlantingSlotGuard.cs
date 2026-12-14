@@ -26,7 +26,7 @@ internal static class HostPlantingSlotGuard
             evidence.TerrainFeatureExists&&evidence.IsHoeDirt&&
             !evidence.HasCrop;
 
-    /// <summary>提交前必须重新取得证据；任一身份、指纹或可种植条件变化均拒绝。</summary>
+    /// <summary>提交前必须重新取得证据；任一身份、指纹或空槽状态变化均拒绝。</summary>
     internal static bool Matches(HostPlantingSlotEvidence? expected,
         HostPlantingSlotEvidence? actual)
         =>IsValid(expected)&&IsValid(actual)&&
