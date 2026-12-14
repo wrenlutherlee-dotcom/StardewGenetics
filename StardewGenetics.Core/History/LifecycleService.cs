@@ -13,7 +13,7 @@ public sealed record TrackedMaterial(GeneticRecord Record,string State,int Quant
     GeneticTime CreatedAt,GeneticTime UpdatedAt);
 
 /// <summary>材料状态独立于家系。时间由宿主提供，事件序号由服务分配。</summary>
-public sealed class LifecycleService
+public sealed partial class LifecycleService
 {
     private readonly MaterialValidation validation;
     private readonly Dictionary<string,LifecycleState> states=new(StringComparer.Ordinal);
