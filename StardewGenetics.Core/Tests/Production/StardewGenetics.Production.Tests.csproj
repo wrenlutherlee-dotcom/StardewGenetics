@@ -24,6 +24,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostPlantingInventoryAdapter.cs" Link="Host/HostPlantingInventoryAdapter.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostFounderCandidateSelection.cs" Link="Host/HostFounderCandidateSelection.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingInputPolicy.cs" Link="Host/HostPlantingInputPolicy.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostMaturityCycleMarker.cs" Link="Host/HostMaturityCycleMarker.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropInventoryObservation.cs" Link="Host/HostCropInventoryObservation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropBindingGuard.cs" Link="Host/HostCropBindingGuard.cs" />
     <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
