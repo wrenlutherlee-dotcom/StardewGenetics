@@ -43,6 +43,32 @@ public class GeneBankTests
         Assert.Empty(bank.Entries);
     }
 
+    [Fact]
+    public void LockedRecordsCannotBeWithdrawnAndScopeIsRespected()
+    {
+        var bank = new GeneBank();
+        var locked = bank.Deposit("locked", 100);
+        var allowed = bank.Deposit("allowed", 3);
+        var outside = bank.Deposit("outside", 100);
+        Assert.True(bank.SetFlags(locked, true, true));
+        Assert.Equal(new[] { (allowed, 3L) }, bank.Plan(new[] { locked, allowed, allowed }, 10));
+        Assert.False(bank.Debit(locked, 1));
+        Assert.True(bank.Debit(allowed, 3));
+        Assert.Equal(100L, bank.Entries.Single(e => e.Id == outside).Quantity);
+        Assert.Equal(100L, bank.Entries.Single(e => e.Id == locked).Quantity);
+    }
+
+    [Fact]
+    public void RejectedDebitDoesNotChangeEncodedInventory()
+    {
+        var bank = new GeneBank();
+        var id = bank.Deposit("original", 5);
+        var before = bank.Encode();
+        Assert.False(bank.Debit(id, 6));
+        Assert.False(bank.Debit(Guid.NewGuid(), 1));
+        Assert.Equal(before, bank.Encode());
+    }
+
     [Theory]
     [InlineData("broken")]
     [InlineData("{\"Version\":2,\"Entries\":[]}")]
