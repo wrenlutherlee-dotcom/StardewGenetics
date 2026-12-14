@@ -1,6 +1,7 @@
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Content;
 
 namespace StardewGenetics.Host;
 
@@ -34,7 +35,7 @@ public sealed class ModEntry : Mod
             // 后续阶段在此加载内容包及注册处理器；当前没有 Base 内容。
             candidate.FreezeRules();
             core=candidate;
-            Monitor.Log("Independent genetics host initialized (development only).",LogLevel.Info);
+            Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
         {

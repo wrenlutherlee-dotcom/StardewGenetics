@@ -43,7 +43,7 @@ public static class ContentPackLoader
         Converters={new JsonStringEnumConverter(null,false)}
     };
 
-    public static ContentLoadResult Load(IEnumerable<ContentPackSource> sources)
+    public static ContentLoadResult Load(IEnumerable<ContentPackSource> sources,Func<GeneticsCore>? createCore=null)
     {
         var errors=new List<ContentPackError>();
         ContentLoadResult Fail()=>new(null,errors.AsReadOnly());
@@ -76,7 +76,7 @@ public static class ContentPackLoader
             if(ready.Length==0){errors.Add(new("","dependencies",-1,"cycle"));return Fail();}
             foreach(var id in ready){ordered.Add(packs[id]);remaining.Remove(id);}
         }
-        var core=new GeneticsCore();
+        var core=createCore?.Invoke()??new GeneticsCore();
         var session=new RegistrationSession(core);
         var registries=new Dictionary<string,IGeneticsRegistry>(StringComparer.Ordinal);
         foreach(var pack in ordered)
