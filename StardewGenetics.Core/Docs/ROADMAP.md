@@ -2,11 +2,11 @@
 
 ## A — Independent core (implemented, final verification pending)
 
-Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #526 passed with 110 of 121 top-level suites included. Three legacy-adapter suites now have standalone equivalents in Production/ (new CI pending); eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
+Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #598 passed with 110 of 121 top-level suites included; Full Game Build #142 is pending for the latest Host/Core head. Three legacy-adapter suites now have standalone equivalents in Production/ (new CI pending); eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
-Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. Core now exposes an idempotent tracked-founder registration primitive for isolated candidate save states; Host item discovery and physical binding are still pending.
+Development host previously built successfully (Full Game Build #87 at c9ca8ef8). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending. Core now exposes an idempotent tracked-founder registration primitive for isolated candidate save states, verified by Core Tests #598; Host item discovery and physical binding are still pending.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -22,7 +22,7 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## A — 独立核心（已有实现，待最终验证）
 
-遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #526 已通过，纳入 121 个顶层测试文件中的 110 个。另三个旧适配器测试已在 Production/ 建立新版等价测试（新 CI 待确认），八个纯旧版测试保留参考。新增生产目录测试自动发现。
+遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #598 已通过，纳入 121 个顶层测试文件中的 110 个；最新 Host/Core HEAD 的 Full Game Build #142 待完成。另三个旧适配器测试已在 Production/ 建立新版等价测试（新 CI 待确认），八个纯旧版测试保留参考。新增生产目录测试自动发现。
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
