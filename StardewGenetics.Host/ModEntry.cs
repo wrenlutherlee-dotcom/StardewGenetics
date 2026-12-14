@@ -121,15 +121,15 @@ public sealed class ModEntry : Mod
                         {
                             if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {
-                                evidence=journal.InspectInventory(scan.Snapshot,IsCurrentInventoryAddress);
+                                evidence=journal.InspectInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 reconciled=evidence==HostInventoryEvidence.After&&
-                                    journal.TryConfirmCommit(saved,scan.Snapshot,IsCurrentInventoryAddress);
+                                    journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                             }
                             else
                             {
-                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,IsCurrentInventoryAddress);
+                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 if(evidence==HostInventoryEvidence.Before&&
-                                    journal.TryConfirmRollback(saved,scan.Snapshot,IsCurrentInventoryAddress))
+                                    journal.TryConfirmRollback(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
                                 {
                                     // 若存在此前已持久化的事务链，再独立确认并清除该历史。
                                     reconciled=journal.Read()==null||
@@ -250,32 +250,46 @@ public sealed class ModEntry : Mod
         }
     }
 
-    /// <summary>验证恢复日志中的背包槽或已加载 HoeDirt 作物槽仍属于当前实体库存范围。</summary>
-    private static bool IsCurrentInventoryAddress(InventoryAddress address)
+    /// <summary>验证恢复地址对应的物理槽位与联合扫描结果一致；拒绝未绑定实体伪装成空槽。</summary>
+    private static bool IsCurrentInventoryAddress(InventoryAddress address,
+        StardewGenetics.Core.Integration.GeneticInventorySnapshot snapshot)
     {
-        if(IsCurrentPlayerSlot(address))return true;
+        bool observed=snapshot.Slots.Any(slot=>slot.Address==address);
+        if(IsPlayerInventoryAddress(address))
+        {
+            if(!int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out int index)||
+                index<0||index>=Game1.player.Items.Count||
+                index.ToString(System.Globalization.CultureInfo.InvariantCulture)!=address.SlotId)
+                return false;
+            var item=Game1.player.Items[index];
+            bool hasItem=item!=null;
+            bool hasBinding=item!=null&&item.modData.ContainsKey(SmapiMaterialBinding.Key);
+            return HostInventoryAddressEvidence.IsConsistent(
+                containerExists:true,hasPhysicalItem:hasItem,hasBinding,observed);
+        }
+
         if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY))
             return false;
-
         var location=Game1.locations.FirstOrDefault(candidate=>
             candidate!=null&&candidate.NameOrUniqueName==locationName);
         if(location==null&&Game1.player.currentLocation?.NameOrUniqueName==locationName)
             location=Game1.player.currentLocation;
-        return location!=null&&location.terrainFeatures.TryGetValue(
-            new Microsoft.Xna.Framework.Vector2(tileX,tileY),out var feature)&&feature is HoeDirt;
+        if(location==null||!location.terrainFeatures.TryGetValue(
+            new Microsoft.Xna.Framework.Vector2(tileX,tileY),out var feature)||
+            feature is not HoeDirt dirt)
+            return false;
+        var crop=dirt.crop;
+        bool hasCrop=crop!=null;
+        bool hasBinding=crop!=null&&crop.modData.ContainsKey(SmapiMaterialBinding.Key);
+        return HostInventoryAddressEvidence.IsConsistent(
+            containerExists:true,hasPhysicalItem:hasCrop,hasBinding,observed);
     }
 
-    private static bool IsCurrentPlayerSlot(InventoryAddress address)
-    {
-        if(address.AdapterId!=SmapiInventoryScanner.AdapterId||
-            address.ContainerId!="player:"+Game1.player.UniqueMultiplayerID.ToString(
-                System.Globalization.CultureInfo.InvariantCulture)||
-            !int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,out int index))
-            return false;
-        return index>=0&&index<Game1.player.Items.Count&&
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture)==address.SlotId;
-    }
+    private static bool IsPlayerInventoryAddress(InventoryAddress address)
+        =>address.AdapterId==SmapiInventoryScanner.AdapterId&&
+          address.ContainerId=="player:"+Game1.player.UniqueMultiplayerID.ToString(
+              System.Globalization.CultureInfo.InvariantCulture);
 
     private void ApplyGrowth(HoeDirt dirt)
     {
