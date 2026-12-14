@@ -5,15 +5,15 @@ Stardew Genetics — Development Status & Community Feedback
 
 Post body
 
-[b]Current version: 0.8.2 — Germplasm Bank[/b]
-[b]Next planned update: 0.8.3 — UI & Interaction Overhaul[/b]
+[b]Current development target: 0.8.2 — Germplasm Bank[/b]
+[b]Next planned update: 0.8.3 — Flower Color Genetics & UI Improvements[/b]
 
 [b]Development Roadmap[/b]
 ✔ 0.8.0 — Core Genetics Framework
 ✔ 0.8.1 — Genetics Refinements & Bug Fixes
 ✔ 0.8.1.1 — Hotfix & Quality of Life Improvements
 ➜ 0.8.2 — Germplasm Bank (Gene Bank in game)
-○ 0.8.3 — UI & Interaction Overhaul
+○ 0.8.3 — Flower Color Genetics & UI Improvements
 ○ 0.8.4 — Lineage & Variety Registration Overhaul
 ○ 0.8.5 — Crop Appraisal Overhaul
 ○ 0.9.0 — Research Professions
@@ -28,12 +28,12 @@ Once I started breeding several lines at once, the hardest part was finding the 
 
 [b]What I’m working toward[/b]
 [list]
-[*][b]0.8.3–0.8.5.[/b] Make the workbenches, Research Center, and guide easier to navigate. Then improve pedigree browsing and variety registration, followed by crop appraisal so you can compare what different lines are good for.
+[*][b]0.8.3–0.8.5.[/b] First refine flower color genetics: inherited genotypes should determine species-specific colors, and existing unbound flowers should receive compatible genotypes without changing their colors. Improve navigation in the workbenches, Research Center, and guide as capacity allows. Then improve pedigree browsing and variety registration, followed by crop appraisal so you can compare what different lines are good for.
 [*][b]0.9.0–0.9.3.[/b] Develop more distinct research professions, explore NPC preferences for inherited traits, and bring breeding requests into the vanilla quest system where feasible. Then tune how research, appraisal, commissions, and the farm economy work together.
 [*][b]1.0.0.[/b] Focus on long-term save stability, performance on large breeding farms, and clear guidance in game and in the player documentation.
 [/list]
 
-I’m also looking at ways to support fruit tree breeding, selected forage, and better asexual propagation. These are longer-term ideas without assigned versions. Remote multiplayer is available for testing in 0.8.2. Split-screen and interrupted transfers still need more in-game coverage.
+Full genetics support for fungi, forage, fruit trees and other trees is a longer-term goal without assigned versions. Existing mushroom cloning is experimental and does not cover all mushroom production paths. Remote multiplayer is available for testing in 0.8.2. Split-screen and interrupted transfers still need more in-game coverage.
 
 [b]Community Feedback[/b]
 
@@ -50,15 +50,15 @@ Stardew Genetics — 开发进度与社区反馈
 
 帖子正文
 
-[b]当前版本 0.8.2 · 种质资源库[/b]
-[b]下一计划版本 0.8.3 · UI 与交互重构[/b]
+[b]当前开发目标 0.8.2 · 种质资源库[/b]
+[b]下一计划版本 0.8.3 · 花色遗传完善与 UI 交互优化[/b]
 
 [b]开发路线图[/b]
 ✔ 0.8.0 — 核心遗传机制
 ✔ 0.8.1 — 遗传机制修正与问题修复
 ✔ 0.8.1.1 — 热修复与体验优化
 ➜ 0.8.2 — 种质资源库
-○ 0.8.3 — UI 与交互重构
+○ 0.8.3 — 花色遗传完善与 UI 交互优化
 ○ 0.8.4 — 家系与品种登记系统重构
 ○ 0.8.5 — 品鉴系统重构
 ○ 0.9.0 — 科研职业系统
@@ -73,12 +73,12 @@ Stardew Genetics — 开发进度与社区反馈
 
 [b]接下来做什么[/b]
 [list]
-[*][b]0.8.3–0.8.5[/b]　先改善工作台、科研中心和图鉴的操作，再重构家系浏览和品种登记，最后改进品鉴，让玩家更容易比较不同品系各自适合什么用途。
+[*][b]0.8.3–0.8.5[/b]　优先完善花色遗传：基因型决定物种花色，已有未绑定花卉按原色初始化相容基因型；视开发成本改善工作台、科研中心和图鉴的操作，再重构家系浏览和品种登记，最后改进品鉴，让玩家更容易比较不同品系各自适合什么用途。
 [*][b]0.9.0–0.9.3[/b]　完善不同科研职业的玩法，探索 NPC 对遗传性状的喜好，并在可行时把育种委托融入原版任务系统。随后统一调整科研、品鉴、委托和农场经济之间的节奏。
 [*][b]1.0.0[/b]　重点验证长期存档、改善大规模育种的性能，并完善游戏内引导和玩家文档。
 [/list]
 
-果树育种、部分采集物和更完整的无性扩繁也在探索范围里，暂未安排到具体版本。0.8.2 的远程联机功能已可供测试，分屏和断线交接还需要更多实机验证。
+蘑菇、采集物、果树及普通树木的完整遗传支持属于远期物种扩展，暂未安排具体版本。现有蘑菇克隆仅为实验性扩繁，不覆盖全部生产途径。0.8.2 的远程联机功能已可供测试，分屏和断线交接还需要更多实机验证。
 
 [b]社区反馈[/b]
 
