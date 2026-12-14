@@ -18,6 +18,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostSaveSession.cs" Link="Host/HostSaveSession.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveLifecycle.cs" Link="Host/HostSaveLifecycle.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostPlantSlotAddress.cs" Link="Host/HostPlantSlotAddress.cs" />
     <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
     <Compile Include="../AlleleExpressionTests.cs;../BatchJointPreparationTests.cs;../BatchLifecycleTests.cs;../CalculationJournalTests.cs;../CalculationRandomTests.cs" />
     <Compile Include="../InitialPopulationTests.cs;../FlowerFounderSelectionTests.cs;../HarvestFlowerInventoryTests.cs;../BatchInventoryPlanTests.cs;../CoreTransactionTests.cs" />
