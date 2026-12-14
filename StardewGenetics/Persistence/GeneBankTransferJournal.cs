@@ -65,6 +65,23 @@ public static class GeneBankTransferJournal
         return true;
     }
 
+    /// <summary>显式恢复仅接受唯一匹配的完整前态或后态，不修改物品或库存。</summary>
+    public static bool TryResolve(string raw, Guid id, long playerId, bool commit,
+        string currentBank, bool slotsBefore, bool slotsAfter, out string updated)
+    {
+        updated = raw;
+        if (!TryDecode(raw, out var records)) return false;
+        int index = Array.FindIndex(records, r => r.Id == id && r.PlayerId == playerId &&
+            r.Phase == GeneBankTransferPhase.RecoveryRequired);
+        if (index < 0 || slotsBefore == slotsAfter) return false;
+        var record = records[index];
+        if (commit ? !slotsAfter || currentBank != record.BankAfter :
+            !slotsBefore || currentBank != record.BankBefore) return false;
+        records[index] = record with { Phase = commit ? GeneBankTransferPhase.Committed : GeneBankTransferPhase.Cancelled };
+        updated = Encode(records);
+        return true;
+    }
+
     /// <summary>编码前检查记录完整性。</summary>
     public static string Encode(IEnumerable<GeneBankTransferRecord> records)
     {
