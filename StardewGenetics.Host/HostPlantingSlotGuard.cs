@@ -12,8 +12,7 @@ internal sealed record HostPlantingSlotEvidence(
     string DirtFingerprint,
     bool TerrainFeatureExists,
     bool IsHoeDirt,
-    bool HasCrop,
-    bool CanPlant);
+    bool HasCrop);
 
 internal static class HostPlantingSlotGuard
 {
@@ -25,7 +24,7 @@ internal static class HostPlantingSlotGuard
             evidence.SeedQuantity>0&&
             !string.IsNullOrWhiteSpace(evidence.DirtFingerprint)&&
             evidence.TerrainFeatureExists&&evidence.IsHoeDirt&&
-            !evidence.HasCrop&&evidence.CanPlant;
+            !evidence.HasCrop;
 
     /// <summary>提交前必须重新取得证据；任一身份、指纹或可种植条件变化均拒绝。</summary>
     internal static bool Matches(HostPlantingSlotEvidence? expected,
