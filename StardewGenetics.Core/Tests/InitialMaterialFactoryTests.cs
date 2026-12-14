@@ -1,6 +1,8 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Runtime;
 
 namespace StardewGenetics.Tests;
 
@@ -30,5 +32,34 @@ public sealed class InitialMaterialFactoryTests
         var kernel=new ContractGeneticKernel(defs,new ChromosomeSegregation(defs),
             new SegregationOptions(SegregationMode.SingleGamete,OddSplit.LowerFirst),new Random(1));
         Assert.Equal(1,kernel.Extract(record).Material.Ploidy);
+    }
+
+    [Fact]
+    public void TrackedFounderIsIdempotentAndPersistsLineageAndHistory()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("Pack.Schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,
+            new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("L",1,10,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("Pack.Plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["L"]=new[]{"A","a"}})));
+        var save=core.CreateSave("save");
+        var factory=core.InitialMaterials;
+        var first=factory.CreateTrackedFounder(save,"Pack.Plant","material-1",3,
+            new GeneticTime("game",10),"event-1","node-1","family-1",new Random(17));
+        var second=factory.CreateTrackedFounder(save,"Pack.Plant","material-1",3,
+            new GeneticTime("game",10),"event-1","node-1","family-1",new Random(999));
+        Assert.Equal(first.Material.Genes["L"],second.Material.Genes["L"]);
+        Assert.Equal("node-1",second.Lineage!.NodeId);
+        Assert.Equal(3,save.Lifecycle.Find("material-1")!.Quantity);
+        Assert.Single(save.Lifecycle.History("material-1"));
+        var snapshot=save.Export(1);
+        Assert.True(core.TryRestoreSave("save",snapshot,out var restored));
+        Assert.Equal(first.Material.Genes["L"],restored!.Lifecycle.Find("material-1")!.Record.Material.Genes["L"]);
+        Assert.Equal("family-1",restored.Lifecycle.Find("material-1")!.Record.Lineage!.FamilyId);
+        Assert.Throws<InvalidOperationException>(()=>factory.CreateTrackedFounder(save,
+            "Pack.Plant","material-1",4,new GeneticTime("game",11),"event-2",
+            "node-1","family-1",new Random(1)));
     }
 }
