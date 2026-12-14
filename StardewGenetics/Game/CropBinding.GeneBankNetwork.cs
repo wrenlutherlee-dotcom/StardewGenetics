@@ -18,6 +18,62 @@ internal static partial class CropBinding
     private static Guid pendingBankTransfer;
     private static bool? pendingBankTransferApplied;
     private static bool? bankTransferResult;
+    private static BankDepositQuery? pendingDepositRequest;
+    private static BankWithdrawQuery? pendingWithdrawRequest;
+    private static DateTime bankTransferSent;
+
+    private static bool SendRemoteBankDeposit(IEnumerable<(int Slot, int Quantity)> requested)
+    {
+        if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer != Guid.Empty ||
+            pendingBankFlags != null) return false;
+        var slots = new List<BankDepositSlot>();
+        foreach (var part in requested)
+        {
+            if (part.Slot < 0 || part.Slot >= Game1.player.Items.Count ||
+                Game1.player.Items[part.Slot] is not Item item || part.Quantity <= 0 ||
+                part.Quantity > item.Stack || !TryBankSnapshot(item, out var raw)) return false;
+            slots.Add(new BankDepositSlot { Slot = part.Slot, Quantity = part.Quantity,
+                ExpectedStack = item.Stack, Snapshot = raw });
+        }
+        if (slots.Count == 0 || slots.Count > 36 || slots.Select(s => s.Slot).Distinct().Count() != slots.Count) return false;
+        pendingBankTransfer = Guid.NewGuid();
+        pendingDepositRequest = new BankDepositQuery { RequestId = pendingBankTransfer, Slots = slots.ToArray() };
+        pendingWithdrawRequest = null;
+        pendingBankTransferApplied = null;
+        bankTransferResult = null;
+        RetryRemoteBankTransfer();
+        return true;
+    }
+
+    private static bool SendRemoteBankWithdrawal(IEnumerable<Guid> scope, long quantity)
+    {
+        if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer != Guid.Empty ||
+            pendingBankFlags != null || quantity <= 0) return false;
+        var ids = scope.Distinct().ToArray();
+        if (ids.Length == 0 || ids.Any(id => id == Guid.Empty)) return false;
+        pendingBankTransfer = Guid.NewGuid();
+        pendingWithdrawRequest = new BankWithdrawQuery { RequestId = pendingBankTransfer, Scope = ids, Quantity = quantity };
+        pendingDepositRequest = null;
+        pendingBankTransferApplied = null;
+        bankTransferResult = null;
+        RetryRemoteBankTransfer();
+        return true;
+    }
+
+    // 重试始终使用原事务身份；交接执行后仅重发回执。
+    private static void RetryRemoteBankTransfer()
+    {
+        if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer == Guid.Empty) return;
+        bankTransferSent = DateTime.UtcNow;
+        long host = Game1.MasterPlayer.UniqueMultiplayerID;
+        if (pendingBankTransferApplied.HasValue)
+            SendTransferMessage(new BankStatusReply { RequestId = pendingBankTransfer,
+                Available = pendingBankTransferApplied.Value }, BankHandoffAck, host);
+        else if (pendingDepositRequest != null)
+            SendTransferMessage(pendingDepositRequest, BankDepositRequest, host);
+        else if (pendingWithdrawRequest != null)
+            SendTransferMessage(pendingWithdrawRequest, BankWithdrawRequest, host);
+    }
 
     private static void SendTransferMessage<T>(T message, string type, long player)
     {
@@ -47,7 +103,7 @@ internal static partial class CropBinding
 
     private static void SendBankFlags(GeneBankEntry entry, bool favorite, bool locked)
     {
-        if (Context.IsMainPlayer || !Context.IsWorldReady) return;
+        if (Context.IsMainPlayer || !Context.IsWorldReady || pendingBankTransfer != Guid.Empty) return;
         if (pendingBankFlags != null)
         {
             if (DateTime.UtcNow - bankFlagsSent < TimeSpan.FromSeconds(5)) return;
@@ -264,6 +320,8 @@ internal static partial class CropBinding
         bankNetworkMod = mod;
         mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
+            pendingDepositRequest = null;
+            pendingWithdrawRequest = null;
             pendingBankTransfer = Guid.Empty;
             pendingBankTransferApplied = null;
             bankTransferResult = null;
@@ -273,6 +331,12 @@ internal static partial class CropBinding
             bankJournalWarningLogged = false;
             pendingBankFlags = null;
             bankFlagsResult = null;
+        };
+        mod.Helper.Events.GameLoop.UpdateTicked += (_, e) =>
+        {
+            if (e.IsMultipleOf(60) && Context.IsWorldReady && !Context.IsMainPlayer &&
+                pendingBankTransfer != Guid.Empty && DateTime.UtcNow - bankTransferSent >= TimeSpan.FromSeconds(5))
+                RetryRemoteBankTransfer();
         };
         mod.Helper.Events.Multiplayer.ModMessageReceived += (_, e) =>
         {
@@ -307,6 +371,8 @@ internal static partial class CropBinding
                             previous.Phase == GeneBankTransferPhase.Cancelled)
                             SendTransferMessage(new BankStatusReply { RequestId = id,
                                 Available = previous.Phase == GeneBankTransferPhase.Committed }, BankTransferReply, e.FromPlayerID);
+                        else if (previous.Phase == GeneBankTransferPhase.HandoffStarted)
+                            SendTransferMessage(previous, BankHandoff, e.FromPlayerID);
                         return;
                     }
                     if (planned && record != null) BeginHostBankHandoff(record);
@@ -346,6 +412,8 @@ internal static partial class CropBinding
                     var reply = e.ReadAs<BankStatusReply>();
                     if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
                     bankTransferResult = reply.Available;
+                    pendingDepositRequest = null;
+                    pendingWithdrawRequest = null;
                     pendingBankTransfer = Guid.Empty;
                     pendingBankTransferApplied = null;
                 }
