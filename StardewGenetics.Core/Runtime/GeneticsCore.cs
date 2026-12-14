@@ -103,10 +103,13 @@ public sealed class GeneticsCore
             ?new ContractGeneticKernel(Definitions,Segregation,(FrozenReproductionSettings?.GetSegregation(species)??segregationOptions(species)),random):null;
 
     private OffspringDevelopment Birth()=>new(Development,Mutations,rule=>RulesFrozen?FrozenReproductionSettings!.GetBirthTrigger(rule):birthMutationTrigger?.Invoke(rule));
-    private PollinationService CreatePollination()
+    private PollinationService CreatePollination(string saveId)
     {
         var random=randomFactory();
-        return new(Definitions,ReproductionRules,Development,Permissions,KernelResolver(random),random,Birth());
+        return new(Definitions,ReproductionRules,Development,Permissions,KernelResolver(random),random,Birth(),
+            calculationRandom==null?null:(domain,id,fingerprint)=>calculationRandom.Create(saveId,domain,id,fingerprint),
+            (draw,species)=>KernelResolver(draw)(species),
+            ()=>EffectiveRuleFingerprint??throw new InvalidOperationException("Freeze rules before deterministic pollination."));
     }
     private ReproductionPipeline Pipeline(Random random)=>new(Definitions,ReproductionRules,Development,Permissions,
         KernelResolver(random),random,Birth());
@@ -116,14 +119,14 @@ public sealed class GeneticsCore
         calculationRandom==null?null:(id,fingerprint)=>calculationRandom.Create(saveId,"engineering",id,fingerprint));
 
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
-        CoreSaveState.Create(Definitions,saveId,configureLifecycle,CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+        CoreSaveState.Create(Definitions,saveId,configureLifecycle,()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,out CoreSaveState? state,
         Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,configureLifecycle,
-            CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public ProtectedLoadResult LoadSave(string saveId,string raw,Action<LifecycleService>? configureLifecycle=null)=>
         ProtectedSaveLoader.Load(Definitions,saveId,raw,configureLifecycle,
-            CreatePollination,()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 }

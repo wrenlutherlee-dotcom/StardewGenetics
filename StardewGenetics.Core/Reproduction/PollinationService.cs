@@ -1,5 +1,7 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Operations;
+using System.Globalization;
 
 namespace StardewGenetics.Core.Reproduction;
 
@@ -20,14 +22,20 @@ public sealed partial class PollinationService
     private readonly GameteFusion fusion;
     private readonly Func<string,IGeneticKernel?> kernel;
     private readonly Random random;
+    private readonly Func<string,string,string,Random>? requestRandom;
+    private readonly Func<Random,string,IGeneticKernel?>? requestKernel;
+    private readonly Func<string>? rulesRevision;
     private readonly OffspringDevelopment offspring;
     private readonly Dictionary<string,PollenTransfer> pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> consumed = new(StringComparer.Ordinal);
 
     public PollinationService(DefinitionRegistry definitions,ReproductionRegistry rules,
         DevelopmentRules development,GametePermissions permissions,
-        Func<string,IGeneticKernel?> kernel,Random random,OffspringDevelopment? offspring=null)
+        Func<string,IGeneticKernel?> kernel,Random random,OffspringDevelopment? offspring=null,
+        Func<string,string,string,Random>? requestRandom=null,Func<Random,string,IGeneticKernel?>? requestKernel=null,Func<string>? rulesRevision=null)
     {
+        if(requestRandom!=null && (requestKernel==null || rulesRevision==null))throw new ArgumentException("Replay requires kernel and rules revision.");
+        this.requestRandom=requestRandom;this.requestKernel=requestKernel;this.rulesRevision=rulesRevision;
         this.definitions=definitions; validation=new(definitions);
         this.rules=rules; this.development=development; this.kernel=kernel; this.random=random;
         this.offspring=offspring??new OffspringDevelopment(development);
@@ -46,13 +54,28 @@ public sealed partial class PollinationService
             development.Evaluate(recipient.Record).Fertile && development.Evaluate(c.Donor.Record).Fertile)
             .ToArray();
         if (eligible.Length==0) return new(PollinationStatus.NoDonor);
+        var draw=random;
+        if(requestRandom!=null)
+        {
+            eligible=eligible.OrderBy(c=>c.Donor.IndividualId,StringComparer.Ordinal).ToArray();
+            if(eligible.Select(c=>c.Donor.IndividualId).Distinct(StringComparer.Ordinal).Count()!=eligible.Length)
+                return new(PollinationStatus.Rejected);
+            var parameters=new Dictionary<string,string>{
+                ["now"]=now.ToString(CultureInfo.InvariantCulture),["expires"]=expiresAt.ToString(CultureInfo.InvariantCulture)
+            };
+            for(int i=0;i<eligible.Length;i++)parameters["weight:"+i.ToString(CultureInfo.InvariantCulture)]=eligible[i].Weight.ToString("R",CultureInfo.InvariantCulture);
+            var fingerprint=RequestFingerprint.Compute("core.pollination.transfer."+ruleId,rulesRevision!(),
+                new[]{recipient.Record}.Concat(eligible.Select(c=>c.Donor.Record)).ToArray(),parameters,
+                new[]{recipient.IndividualId}.Concat(eligible.Select(c=>c.Donor.IndividualId)).ToArray());
+            draw=requestRandom("pollination.transfer",id,fingerprint);
+        }
         // 归一化避免权重求和溢出。
         double max=eligible.Max(c=>c.Weight);
-        double pick=random.NextDouble()*eligible.Sum(c=>c.Weight/max);
+        double pick=draw.NextDouble()*eligible.Sum(c=>c.Weight/max);
         var chosen=eligible[^1];
         foreach(var c in eligible) { pick-=c.Weight/max; if(pick<0) { chosen=c; break; } }
         var donor=rule.Mode==ReproductionMode.SelfFertilization?recipient:chosen.Donor;
-        var k=kernel(donor.Record.Material.Identity.SpeciesId);
+        var k=requestRandom==null?kernel(donor.Record.Material.Identity.SpeciesId):requestKernel!(draw,donor.Record.Material.Identity.SpeciesId);
         if(k==null) return new(PollinationStatus.KernelUnavailable);
         var pollen=k.Extract(donor.Record);
         if(pollen.Material.Genes.Count==0) return new(PollinationStatus.NoGamete);
@@ -64,13 +87,26 @@ public sealed partial class PollinationService
 
     /// <summary>受精使用已保存花粉，不重新读取供体。尝试融合后消耗花粉。</summary>
     public ReproductionOutcome Fertilize(string id,ReproductionParent recipient,long now,
-        Func<GeneticRecord,GeneticRecord,string?>? resolveOffspring=null)
+        Func<GeneticRecord,GeneticRecord,string?>? resolveOffspring=null,string? resolverRevision=null)
     {
         if (!pending.TryGetValue(id,out var t) || now<t.CreatedAt || now>=t.ExpiresAt ||
             recipient.IndividualId!=t.RecipientId || recipient.Record.Material.Identity.SpeciesId!=t.RecipientSpecies ||
             !rules.TryGet(t.RuleId,out var rule) || !development.Evaluate(recipient.Record).Fertile)
             return new(ReproductionStatus.Rejected);
-        var k=kernel(t.RecipientSpecies);
+        var draw=random;
+        if(requestRandom!=null)
+        {
+            if(resolveOffspring!=null && string.IsNullOrWhiteSpace(resolverRevision))
+                return new(ReproductionStatus.Rejected);
+            var fingerprint=RequestFingerprint.Compute("core.pollination.fertilize."+t.RuleId,rulesRevision!(),
+                new[]{recipient.Record,t.Pollen},new Dictionary<string,string>{
+                    ["now"]=now.ToString(CultureInfo.InvariantCulture),
+                    ["donorPloidy"]=t.DonorPloidy.ToString(CultureInfo.InvariantCulture),
+                    ["resolverRevision"]=resolverRevision??"",["hasResolver"]=resolveOffspring==null?"false":"true"
+                },new[]{t.RecipientId,t.DonorId});
+            draw=requestRandom("pollination.fertilize",id,fingerprint);
+        }
+        var k=requestRandom==null?kernel(t.RecipientSpecies):requestKernel!(draw,t.RecipientSpecies);
         if(k==null) return new(ReproductionStatus.KernelUnavailable);
         var egg=k.Extract(recipient.Record);
         pending.Remove(id); consumed.Add(id);
@@ -78,7 +114,7 @@ public sealed partial class PollinationService
         var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
             (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),rule.Fusion);
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
-        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},random,rule!.ParentPloidy,
+        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},draw,rule!.ParentPloidy,
             recipient.Record.Material.Ploidy,t.DonorPloidy);
     }
 
