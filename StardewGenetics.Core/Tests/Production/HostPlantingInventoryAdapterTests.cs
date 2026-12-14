@@ -94,6 +94,42 @@ public sealed class HostPlantingInventoryAdapterTests
     }
 
     [Fact]
+    public void PhysicalMutationExceptionLeavesIntentUnknownAndCannotBeRetried()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        int calls=0;
+        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{calls++;throw new IOException("Injected physical mutation failure.");});
+
+        Assert.Throws<IOException>(()=>adapter.TryApply(plan));
+        Assert.Equal(InventoryApplyState.Unknown,adapter.GetApplyState(plan.TransactionId));
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(1,calls);
+    }
+
+    [Fact]
+    public void JournalAppliedFailureCannotReplayPhysicalPlantingAfterAdapterRecreation()
+    {
+        var (baseline,plan,after)=CreatePlan();
+        var journal=new FakeJournal(plan){ThrowOnMarkApplied=true};
+        var actual=baseline;
+        int calls=0;
+        var first=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>actual,_=>{calls++;actual=after;return PlayerSlotWriteStatus.Applied;});
+
+        Assert.Throws<IOException>(()=>first.TryApply(plan));
+        Assert.Equal(InventoryApplyState.Unknown,first.GetApplyState(plan.TransactionId));
+
+        var reopened=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>actual,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
+        Assert.Equal(InventoryApplyState.Unknown,reopened.GetApplyState(plan.TransactionId));
+        Assert.False(reopened.TryApply(plan));
+        Assert.Equal(1,calls);
+        Assert.True(actual.Slots.ToHashSet().SetEquals(after.Slots));
+    }
+
+    [Fact]
     public void UnexpectedPhysicalProjectionRequiresRecovery()
     {
         var (baseline,plan,_)=CreatePlan();
@@ -129,6 +165,7 @@ public sealed class HostPlantingInventoryAdapterTests
         private readonly GeneticInventoryPlan expected;
         private InventoryApplyState state=InventoryApplyState.NotApplied;
         internal bool HasIntent=true;
+        internal bool ThrowOnMarkApplied;
         internal FakeJournal(GeneticInventoryPlan expected)=>this.expected=expected;
         public bool MatchesIntent(GeneticInventoryPlan plan)=>HasIntent&&
             plan.TransactionId==expected.TransactionId&&plan.AdapterId==expected.AdapterId&&
@@ -146,6 +183,7 @@ public sealed class HostPlantingInventoryAdapterTests
         {
             if(id!=expected.TransactionId||state!=InventoryApplyState.Unknown)
                 throw new InvalidOperationException();
+            if(ThrowOnMarkApplied)throw new IOException("Injected journal completion failure.");
             state=InventoryApplyState.Applied;
         }
     }
