@@ -19,7 +19,7 @@ If a binding write fails, the adapter removes only the exact binding it just add
 
 ## Deliberate integration gate
 
-This service is not yet called automatically from save loading or gameplay events. The current recovery journal does not yet provide automatic cross-session confirmation of a durable game checkpoint and inventory receipt. Automatically bootstrapping on load before that recovery path is complete could leave a valid item binding paired with an unconfirmed Core checkpoint after a crash. Keep the entry point dormant until durable checkpoint confirmation, recovery reconciliation and Host-level fault-injection tests are complete.
+This service is not yet called automatically from save loading or gameplay events. The Host now reconciles a pending transaction on a later save load only when the loaded embedded checkpoint and physical inventory independently prove the same committed state, or prove that the pending tail was not persisted. Mixed or unknown states remain quarantined; no physical inventory replay or reversal is attempted. This is conservative cross-session reconciliation, not proof of every SMAPI crash boundary. Keep founder bootstrap dormant until live SMAPI save-failure and transaction-executor/in-place-binding fault-injection tests are complete.
 
 Flower-specific founder selection also remains separate: color-bearing `ColoredObject` items are skipped by the generic bootstrap. A mapped flower with an observed color must use `FlowerFounderSelection` to condition the initial population on exact RGB. The generic inventory bootstrap does not infer flower identity from color and must not be used as a substitute for mature-flower migration.
 
