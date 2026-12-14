@@ -2,7 +2,7 @@ namespace StardewGenetics.Persistence;
 
 /// <summary>由游戏层解析的展示属性，不参与库存记录身份。</summary>
 public sealed record GeneBankDisplay(string Crop, string Resource, string Genotype, int Ploidy,
-    bool Abnormal, string Family, string Strain);
+    bool Abnormal, string Family, string Strain, int Quality = 0, int? Generation = null);
 
 /// <summary>展示分组键；关闭高级分组时忽略家系及品系。</summary>
 public sealed record GeneBankGroupKey(string Crop, string Resource, string Genotype, int Ploidy,
@@ -24,7 +24,7 @@ public static class GeneBankView
     public static IReadOnlyList<GeneBankGroup> Build(IEnumerable<GeneBankEntry> entries,
         Func<GeneBankEntry, GeneBankDisplay?> describe, bool family, bool strain,
         string search = "", string? resource = null, int? ploidy = null,
-        bool? abnormal = null, bool favoritesOnly = false, bool quantityOrder = false)
+        bool? abnormal = null, bool favoritesOnly = false, bool quantityOrder = false, int? quality = null, bool generation = false)
     {
         var rows = entries.Select(e => (Entry: e, Display: describe(e) ??
             new GeneBankDisplay("", "unknown", e.Id.ToString(), 0, false, "", "")))
@@ -32,10 +32,12 @@ public static class GeneBankView
                 (string.IsNullOrWhiteSpace(search) || x.Display.Crop.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)) &&
                 (resource == null || x.Display.Resource == resource) &&
                 (ploidy == null || x.Display.Ploidy == ploidy) &&
-                (abnormal == null || x.Display.Abnormal == abnormal));
+                (abnormal == null || x.Display.Abnormal == abnormal) &&
+                (quality == null || x.Display.Quality == quality));
         var groups = rows.GroupBy(x => new GeneBankGroupKey(x.Display.Crop, x.Display.Resource,
             x.Display.Genotype, x.Display.Ploidy, x.Display.Abnormal,
-            family ? x.Display.Family : "", strain ? x.Display.Strain : ""))
+            family ? x.Display.Family : "", strain ? x.Display.Strain : "",
+            generation ? x.Display.Generation : null))
             .Select(g => new GeneBankGroup(g.Key, g.Select(x => x.Entry).ToArray()));
         return (quantityOrder ? groups.OrderByDescending(g => g.Quantity) :
             groups.OrderBy(g => g.Key.Crop, StringComparer.OrdinalIgnoreCase)).ToArray();
