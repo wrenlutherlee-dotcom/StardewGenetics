@@ -23,12 +23,14 @@ public sealed class GeneBank
         return id;
     }
 
-    /// <summary>在指定展示分组中优先选择足量单条记录，否则按先进先出规划。锁定记录不参与。</summary>
+    /// <summary>在指定展示分组中优先选择足量单条记录，同等条件按品质升序及先进先出规划。锁定记录不参与。</summary>
     public IReadOnlyList<(Guid Id, long Quantity)> Plan(IEnumerable<Guid> scope, long quantity)
     {
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
         var ids = scope.ToHashSet();
-        var eligible = entries.Where(e => !e.Locked && ids.Contains(e.Id)).ToArray();
+        var eligible = entries.Where(e => !e.Locked && ids.Contains(e.Id))
+            .OrderBy(e => GeneBankSnapshot.TryDecode(e.Snapshot, out var snapshot) && snapshot != null
+                ? snapshot.Quality : int.MaxValue).ToArray();
         var single = eligible.FirstOrDefault(e => e.Quantity >= quantity);
         if (single != null) return new[] { (single.Id, quantity) };
         var result = new List<(Guid, long)>();
