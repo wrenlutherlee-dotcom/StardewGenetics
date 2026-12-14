@@ -116,5 +116,19 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.NotNull(Open().Read());
     }
 
+    [Fact]
+    public void RecoveryDecisionMatrixNeverAuthorizesUnprovenWrites()
+    {
+        foreach(var checkpoint in Enum.GetValues<HostRecoveryStatus>())
+        foreach(var inventory in Enum.GetValues<HostInventoryEvidence>())
+        {
+            var expected=checkpoint==HostRecoveryStatus.Clear?HostRecoveryDecision.OpenSession:
+                checkpoint==HostRecoveryStatus.CheckpointMatches&&inventory==HostInventoryEvidence.After?HostRecoveryDecision.AwaitCommitProof:
+                checkpoint==HostRecoveryStatus.CheckpointBeforeIntent&&inventory==HostInventoryEvidence.Before?HostRecoveryDecision.AwaitRollbackProof:
+                HostRecoveryDecision.Quarantine;
+            Assert.Equal(expected,HostJointRecoveryJournal.Decide(checkpoint,inventory));
+        }
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
