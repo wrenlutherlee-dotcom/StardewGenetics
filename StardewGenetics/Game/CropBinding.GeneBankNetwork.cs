@@ -359,6 +359,31 @@ internal static partial class CropBinding
     private static void RegisterBankNetwork(ModEntry mod)
     {
         bankNetworkMod = mod;
+        mod.Helper.ConsoleCommands.Add("sg_bank_resolve", "Resolve matching evidence: <transaction-id> <commit|cancel> confirm (host only).", (_, args) =>
+        {
+            if (!Context.IsWorldReady || !Context.IsMainPlayer || bankTransactionFaulted ||
+                args.Length != 3 || !Guid.TryParse(args[0], out var id) ||
+                (args[1] != "commit" && args[1] != "cancel") || args[2] != "confirm") return;
+            var data = Game1.getFarm().modData;
+            if (!data.TryGetValue(BankJournalKey, out var raw) ||
+                !GeneBankTransferJournal.TryDecode(raw, out var records) ||
+                !TryReadBank(out var bank) || bank == null) return;
+            var record = records.SingleOrDefault(r => r.Id == id);
+            if (record == null) return;
+            var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == record.PlayerId);
+            if (player == null || !GeneBankTransferJournal.TryResolve(raw, id, record.PlayerId,
+                args[1] == "commit", bank.Encode(), BankTransferSlotsMatch(player, record, false),
+                BankTransferSlotsMatch(player, record, true), out var updated))
+            {
+                log.Log("Gene Bank recovery refused: evidence does not match requested outcome.", LogLevel.Warn);
+                return;
+            }
+            data[BankJournalKey] = updated;
+            bankJournalWarningLogged = false;
+            SendTransferMessage(new BankStatusReply { RequestId = id, Available = args[1] == "commit" },
+                BankTransferReply, record.PlayerId);
+            log.Log("Gene Bank recovery resolved: " + id, LogLevel.Info);
+        });
         mod.Helper.ConsoleCommands.Add("sg_bank_recovery", "Inspect unresolved Gene Bank transactions (host only).", (_, _) =>
         {
             if (!Context.IsWorldReady || !Context.IsMainPlayer) return;
