@@ -247,6 +247,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             _=>HostRecoveryDecision.Quarantine
         };
 
+    /// <summary>仅在可信检查确认整个事务链及最终检查点均已持久化后清除日志。</summary>
+    internal bool TryConfirmJournal(string savedCheckpoint,Func<IReadOnlyList<JointInventoryIntent>,bool> verifyDurableJournal)
+    {
+        ArgumentNullException.ThrowIfNull(verifyDurableJournal);
+        var entry=Load();
+        if(entry==null||!MatchesCheckpoint(savedCheckpoint))return false;
+        var intents=HistoryOf(entry).Append(entry).Select(item=>item.Intent).ToArray();
+        if(intents.Length==0||!verifyDurableJournal(Array.AsReadOnly(intents)))return false;
+        try{File.Delete(path);return true;}
+        catch{faulted=true;throw;}
+    }
+
     /// <summary>仅在可信的持久化检查确认同一事务后清除日志；不使用内存快照代替磁盘确认。</summary>
     internal bool TryConfirmCheckpoint(string transactionId,Func<JointInventoryIntent,bool> verifyDurableCheckpoint)
     {
