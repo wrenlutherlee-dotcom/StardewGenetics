@@ -6,6 +6,36 @@ using StardewGenetics.Core.Runtime;
 namespace StardewGenetics.Tests;
 public sealed class FlowerFounderSelectionTests
 {
+    private sealed class Journal:IJointInventoryRecoveryStore
+    {
+        private JointInventoryIntent? pending;
+        public JointInventoryIntent? Read()=>pending;
+        public bool TryBegin(JointInventoryIntent intent)
+        {
+            if(pending!=null)return false;
+            pending=intent;return true;
+        }
+        public void Complete(string transactionId)=>pending=null;
+    }
+    private sealed class Inventory:IRecoverableGeneticInventoryAdapter
+    {
+        private GeneticInventorySnapshot snapshot;
+        private readonly HashSet<string> applied=new();
+        public int ApplyCount {get;private set;}
+        public FlowerColor? Color {get;private set;}
+        public Inventory(GeneticInventorySnapshot snapshot)=>this.snapshot=snapshot;
+        public string Id=>snapshot.AdapterId;
+        public GeneticInventorySnapshot Read()=>snapshot;
+        public InventoryApplyState GetApplyState(string transactionId)=>applied.Contains(transactionId)?InventoryApplyState.Applied:InventoryApplyState.NotApplied;
+        public bool TryApply(GeneticInventoryPlan plan)
+        {
+            if(applied.Contains(plan.TransactionId))return true;
+            if(!GeneticInventoryValidation.TryProject(snapshot,plan,out var next))return false;
+            snapshot=next!;
+            Color=plan.Changes.Single(c=>c.OutputFlowerColor!=null).OutputFlowerColor;
+            applied.Add(plan.TransactionId);ApplyCount++;return true;
+        }
+    }
     private sealed class Handler:ITraitEffectHandler
     {
         public string EffectId=>"pack.color";
@@ -76,8 +106,19 @@ public sealed class FlowerFounderSelectionTests
             Assert.False(colors.Validate(tampered,"output"));
         }
         Assert.Null(Restore(store.Read())!.Lifecycle.Find("output"));
-        var transactions=new StardewGenetics.Core.Transactions.CoreTransactions(store,Restore);
-        Assert.Equal(StardewGenetics.Core.Transactions.TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
+        var adapter=new Inventory(inventory);
+        var journal=new Journal();
+        var joint=new JointInventoryTransaction(store,adapter,journal,Restore,i=>colors.Validate(i,"output"));
+        var missing=intent with {Inventory=intent.Inventory with {Changes=new[]{change with {OutputFlowerColor=null}}}};
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(missing.Core,missing.Inventory));
+        Assert.Equal(0,adapter.ApplyCount);
+        Assert.True(journal.TryBegin(intent));
+        Assert.True(adapter.TryApply(intent.Inventory));
+        Assert.Null(Restore(store.Read())!.Lifecycle.Find("output"));
+        Assert.Equal(JointCommitStatus.Committed,joint.Recover());
+        Assert.Equal(1,adapter.ApplyCount);
+        Assert.Equal(new FlowerColor(255,0,0),adapter.Color);
+        Assert.Null(journal.Read());
         var after=Restore(store.Read())!;
         Assert.Equal(5,after.Lifecycle.Find("output")!.Quantity);
         Assert.Equal(new[]{"A","a"},after.Lifecycle.Find("output")!.Record.Material.Genes["A"].ToArray());
