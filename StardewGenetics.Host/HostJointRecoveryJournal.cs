@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
@@ -23,9 +25,10 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
 {
-    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null);
+    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,string? BeforeCheckpointFingerprint=null);
     private const int MaxIntents=128;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
+    private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
     private readonly string path;
     private readonly string saveId;
     private readonly IHostRecoveryFileSystem files;
@@ -71,10 +74,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         catch{faulted=true;throw;}
     }
     public JointInventoryIntent? Read()=>Load()?.Intent;
-    public bool TryBegin(JointInventoryIntent intent)
+    public bool TryBegin(JointInventoryIntent intent)=>TryBeginCore(intent,null);
+
+    internal bool TryBegin(JointInventoryIntent intent,string beforeCheckpoint)
+        =>TryBeginCore(intent,CheckpointFingerprint(beforeCheckpoint));
+
+    private bool TryBeginCore(JointInventoryIntent intent,string? beforeCheckpointFingerprint)
     {
         if(Load()!=null||intent.Core.Id!=intent.Inventory.TransactionId)return false;
-        Persist(new(saveId,intent,InventoryApplyState.NotApplied));
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,BeforeCheckpointFingerprint:beforeCheckpointFingerprint));
         return true;
     }
     /// <summary>仅在同一会话已核验前笔完成时追加；保留全部恢复证据。</summary>
@@ -86,7 +94,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             intent.Core.ExpectedRevision!=previous.Intent.Core.ExpectedRevision+1)return false;
         var history=HistoryOf(previous);
         if(history.Length>=MaxIntents-1||previous.Intent.Core.Id==intent.Core.Id||history.Any(x=>x.Intent.Core.Id==intent.Core.Id))return false;
-        Persist(new(saveId,intent,InventoryApplyState.NotApplied,History:history.Append(previous with {History=null}).ToArray()));
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,History:history.Append(previous with {History=null}).ToArray(),BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint)));
         return true;
     }
 
@@ -106,7 +114,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         public bool TryBegin(JointInventoryIntent intent)
         {
             if(started)return false;
-            started=owner.Read()==null?owner.TryBegin(intent):owner.TryAppend(intent,checkpoint);
+            started=owner.Read()==null?owner.TryBegin(intent,checkpoint):owner.TryAppend(intent,checkpoint);
             return started;
         }
         public void Complete(string transactionId)
@@ -225,6 +233,75 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
         return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
     }
 
+    /// <summary>验证当前待处理事务之前的精确检查点；旧日志缺少基线指纹时拒绝确认。</summary>
+    internal bool MatchesBeforeCheckpoint(string saved)
+    {
+        var entry=Load();
+        return entry?.BeforeCheckpointFingerprint is {Length:64} fingerprint&&
+            string.Equals(fingerprint,CheckpointFingerprint(saved),StringComparison.Ordinal);
+    }
+
+    /// <summary>只比较当前待处理事务涉及的槽位；地址必须由宿主确认仍存在。</summary>
+    internal HostInventoryEvidence InspectCurrentIntentInventory(
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(addressExists);
+        var entry=Load();
+        if(entry==null||!GeneticInventoryValidation.Valid(snapshot)||
+            snapshot.AdapterId!=entry.Intent.Inventory.AdapterId||
+            entry.Intent.Inventory.Changes==null||entry.Intent.Inventory.Changes.Count==0)
+            return HostInventoryEvidence.Invalid;
+        var slots=snapshot.Slots.ToDictionary(slot=>slot.Address);
+        bool before=true,after=true;
+        var addresses=new HashSet<InventoryAddress>();
+        foreach(var change in entry.Intent.Inventory.Changes)
+        {
+            if(change==null||change.Address==null||!addresses.Add(change.Address)||
+                change.Address.AdapterId!=snapshot.AdapterId||!addressExists(change.Address)||
+                change.Before==change.After||
+                (change.Before!=null&&change.Before.Address!=change.Address)||
+                (change.After!=null&&change.After.Address!=change.Address))
+                return HostInventoryEvidence.Invalid;
+            var actual=slots.GetValueOrDefault(change.Address);
+            before &= actual==change.Before;
+            after &= actual==change.After;
+        }
+        return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
+    }
+
+    /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
+    internal bool TryConfirmCommit(string savedCheckpoint,GeneticInventorySnapshot inventory)
+    {
+        if(!MatchesCheckpoint(savedCheckpoint)||InspectInventory(inventory)!=HostInventoryEvidence.After)
+            return false;
+        try{files.Delete(path);return true;}
+        catch{faulted=true;throw;}
+    }
+
+    /// <summary>仅在加载的游戏存档证明待处理事务的检查点与库存均未应用时撤销日志尾项。</summary>
+    internal bool TryConfirmRollback(string savedCheckpoint,GeneticInventorySnapshot inventory,
+        Func<InventoryAddress,bool> addressExists)
+    {
+        var entry=Load();
+        if(entry==null||!MatchesBeforeCheckpoint(savedCheckpoint)||
+            InspectCurrentIntentInventory(inventory,addressExists)!=HostInventoryEvidence.Before)
+            return false;
+        var history=HistoryOf(entry);
+        try
+        {
+            if(history.Length==0)files.Delete(path);
+            else
+            {
+                var previous=history[^1];
+                if(!previous.CoreCompleted||previous.State!=InventoryApplyState.Applied)
+                    return false;
+                Persist(previous with {History=history.Length==1?null:history[..^1]});
+            }
+            return true;
+        }
+        catch{faulted=true;throw;}
+    }
+
     /// <summary>跨会话只读分类；除无日志外均须人工或独立库存证据协调。</summary>
     internal HostRecoveryStatus Inspect(string? saved)
     {
@@ -236,8 +313,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
                 checkpoint.State.SaveId!=saveId)return HostRecoveryStatus.InvalidEvidence;
             if(MatchesCheckpoint(saved))return HostRecoveryStatus.CheckpointMatches;
-            if(HistoryOf(entry).Length==0&&checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
-                !checkpoint.Receipts.Any(r=>r.Id==entry.Intent.Core.Id))
+            if(MatchesBeforeCheckpoint(saved)||
+                (HistoryOf(entry).Length==0&&entry.BeforeCheckpointFingerprint==null&&
+                 checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
+                 !checkpoint.Receipts.Any(r=>r.Id==entry.Intent.Core.Id)))
                 return HostRecoveryStatus.CheckpointBeforeIntent;
             return HostRecoveryStatus.Uncertain;
         }
