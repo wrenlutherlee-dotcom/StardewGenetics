@@ -22,7 +22,19 @@ internal static partial class CropBinding
         private string? selectedGroup;
         private (string Key, GeneBankEntry[] Entries)[] groups = Array.Empty<(string, GeneBankEntry[])>();
         private GeneBankEntry[] VisibleEntries => groups.FirstOrDefault(g => g.Key == selectedGroup).Entries ?? Array.Empty<GeneBankEntry>();
-        private string GroupKey(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item) ? item.QualifiedItemId : e.Id.ToString();
+        private string? BankSource(Item item)
+        {
+            if (item.ItemId == GameteId)
+                return ReadGamete(item, out var gamete) ? gamete.SourceId : null;
+            return item.modData.TryGetValue(GenomeKey, out var raw) && binding.TryDecode(raw, out var genome)
+                ? genome.SourceId : null;
+        }
+        private string GroupKey(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item)
+            ? BankSource(item) is string source && !string.IsNullOrWhiteSpace(source)
+                ? "crop:" + source : "item:" + item.QualifiedItemId
+            : "entry:" + e.Id;
+        private string GroupName(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item) && BankSource(item) is string source
+            ? CropName(source) : rowNames[e.Id];
         private Rectangle GroupRow(int i) => new(xPositionOnScreen + 24, Row(i).Y, (width - 64) / 2, 44);
         private string? lastBankRaw;
         private bool ReadOnly => !Context.IsMainPlayer;
@@ -95,17 +107,17 @@ internal static partial class CropBinding
             }
             if (category != 0) rows = rows.Where(e => rowItems.TryGetValue(e.Id, out var item) && CategoryOf(item) == category).ToArray();
             if (!string.IsNullOrWhiteSpace(search.Text))
-                rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
+                rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) || GroupName(e).Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
             rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
             groups = rows.GroupBy(GroupKey).Select(g => (g.Key, g.ToArray())).ToArray();
             if (!groups.Any(g => g.Key == selectedGroup)) selectedGroup = groups.FirstOrDefault().Key;
             groupOffset = Math.Clamp(groupOffset, 0, Math.Max(0, groups.Length - VisibleRows));
             offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
-            if (rows.FirstOrDefault(e => e.Id == selected) is { } current)
+            if (VisibleEntries.FirstOrDefault(e => e.Id == selected) is { } current)
                 quantity = Math.Clamp(quantity, 1, current.Quantity);
             else { selected = null; quantity = 1; }
-            batchSelection.IntersectWith(rows.Select(e => e.Id));
+            batchSelection.IntersectWith(rows.Where(e => !e.Locked).Select(e => e.Id));
         }
 
         public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
@@ -320,7 +332,9 @@ internal static partial class CropBinding
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
                 if (Row(i).Contains(x, y))
                 {
-                    var id = VisibleEntries[offset + i].Id;
+                    var entry = VisibleEntries[offset + i];
+                    if (entry.Locked) return;
+                    var id = entry.Id;
                     if (!batchSelection.Add(id)) batchSelection.Remove(id);
                     return;
                 }
@@ -367,7 +381,7 @@ internal static partial class CropBinding
                 var first = group.Entries[0];
                 b.Draw(Game1.staminaRect, rect, group.Key == selectedGroup ? Color.Wheat : Color.Bisque);
                 if (rowItems.TryGetValue(first.Id, out var groupIcon)) groupIcon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
-                DrawFitted(b, new Rectangle(rect.X + 52, rect.Y, Math.Max(1, rect.Width - 52), rect.Height), rowNames[first.Id] + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
+                DrawFitted(b, new Rectangle(rect.X + 52, rect.Y, Math.Max(1, rect.Width - 52), rect.Height), GroupName(first) + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
             }
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
             {
