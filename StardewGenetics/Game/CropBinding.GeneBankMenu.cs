@@ -18,6 +18,9 @@ internal static partial class CropBinding
         private string lastSearch = "";
         private bool favoritesOnly;
         private bool quantityOrder;
+        private readonly HashSet<Guid> batchSelection = new();
+        private Guid[]? pendingScope;
+        private Rectangle BatchWithdraw => new(xPositionOnScreen + 404, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle FilterFavorites => new(xPositionOnScreen + width - 220, yPositionOnScreen + 18, 90, 36);
         private Rectangle SortQuantity => new(xPositionOnScreen + width - 124, yPositionOnScreen + 18, 100, 36);
         private Guid? selected;
@@ -66,6 +69,7 @@ internal static partial class CropBinding
                 rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
             offset = Math.Clamp(offset, 0, Math.Max(0, rows.Count - VisibleRows));
             if (!rows.Any(e => e.Id == selected)) selected = null;
+            batchSelection.IntersectWith(rows.Select(e => e.Id));
         }
 
         public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
@@ -98,9 +102,10 @@ internal static partial class CropBinding
             {
                 if (ConfirmMix.Contains(x, y))
                 {
-                    long moved = WithdrawBankMixed(Game1.player, new[] { pending }, pendingQuantity, true);
+                    long moved = WithdrawBankMixed(Game1.player, pendingScope ?? new[] { pending }, pendingQuantity, true);
                     message = moved.ToString();
                     pendingMix = null;
+                    pendingScope = null;
                     Refresh();
                 }
                 else if (CancelMix.Contains(x, y))
@@ -136,6 +141,27 @@ internal static partial class CropBinding
                 Refresh();
                 return;
             }
+            if (BatchWithdraw.Contains(x, y) && batchSelection.Count > 0)
+            {
+                var scope = rows.Where(e => batchSelection.Contains(e.Id) && !e.Locked).Select(e => e.Id).ToArray();
+                long requested = (long)Math.Min(long.MaxValue, rows.Where(e => scope.Contains(e.Id)).Sum(e => (decimal)e.Quantity));
+                if (requested <= 0) return;
+                long safe = WithdrawBankSafe(Game1.player, scope, requested);
+                message = safe.ToString();
+                long remainder = requested - safe;
+                if (remainder > 0)
+                {
+                    long possible = WithdrawBankMixed(Game1.player, scope, remainder, false);
+                    if (possible > 0)
+                    {
+                        pendingMix = scope[0];
+                        pendingScope = scope;
+                        pendingQuantity = possible;
+                    }
+                }
+                Refresh();
+                return;
+            }
             if (Withdraw.Contains(x, y) && selected is Guid id)
             {
                 long safe = WithdrawBankSafe(Game1.player, new[] { id }, quantity);
@@ -157,6 +183,18 @@ internal static partial class CropBinding
                 if (Row(i).Contains(x, y)) { selected = rows[offset + i].Id; quantity = 1; return; }
         }
 
+        public override void receiveRightClick(int x, int y, bool playSound = true)
+        {
+            if (pendingMix != null) return;
+            for (int i = 0; i < VisibleRows && offset + i < rows.Count; i++)
+                if (Row(i).Contains(x, y))
+                {
+                    var id = rows[offset + i].Id;
+                    if (!batchSelection.Add(id)) batchSelection.Remove(id);
+                    return;
+                }
+        }
+
         public override void draw(SpriteBatch b)
         {
             IClickableMenu.drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, width, height, Color.White);
@@ -167,7 +205,7 @@ internal static partial class CropBinding
                 var rect = Row(i);
                 IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
                     selected == entry.Id ? Color.Wheat : Color.White);
-                b.DrawString(Game1.smallFont, rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
+                b.DrawString(Game1.smallFont, (batchSelection.Contains(entry.Id) ? "[+] " : "") + rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
                     new Vector2(rect.X + 12, rect.Y + 10), Game1.textColor);
             }
             search.Draw(b);
@@ -190,8 +228,9 @@ internal static partial class CropBinding
             {
                 DrawButton(b, DepositAll, L.T("bank.deposit-all"));
                 DrawButton(b, Withdraw, L.T("bank.withdraw"));
+                DrawButton(b, BatchWithdraw, L.T("bank.batch-withdraw") + " (" + batchSelection.Count + ")");
             }
-            b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 410, yPositionOnScreen + height - 52), Game1.textColor);
+            b.DrawString(Game1.smallFont, message, new Vector2(xPositionOnScreen + 590, yPositionOnScreen + height - 52), Game1.textColor);
             base.draw(b);
             drawMouse(b);
         }
