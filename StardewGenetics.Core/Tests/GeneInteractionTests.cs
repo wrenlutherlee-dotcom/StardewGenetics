@@ -25,5 +25,16 @@ public sealed class GeneInteractionTests
             InteractionAction.Multiply,0)));
         Assert.Equal(0d,interactions.Evaluate(Record(new[]{"B","b"}),"mutation","chance",0.5).Value);
         Assert.Equal(0.5,interactions.Evaluate(Record(new[]{"b","B"}),"mutation","chance",0.5).Value);
+        var dense=Record(new[]{"B","b"});
+        var sparse=dense with { Material=dense.Material with {
+            Kind=GeneticMaterialKind.Gamete,
+            Genes=new Dictionary<string,IReadOnlyList<string>>{["L1"]=new[]{"A"},["L2"]=new[]{"B","b"}},
+            CopyIndices=new Dictionary<string,IReadOnlyList<int>>{["L1"]=new[]{1}}
+        }};
+        Assert.Equal(0.5,interactions.Evaluate(sparse,"mutation","chance",0.5).Value);
+        sparse=sparse with { Material=sparse.Material with {
+            CopyIndices=new Dictionary<string,IReadOnlyList<int>>{["L1"]=new[]{0}}
+        }};
+        Assert.Equal(0d,interactions.Evaluate(sparse,"mutation","chance",0.5).Value);
     }
 }

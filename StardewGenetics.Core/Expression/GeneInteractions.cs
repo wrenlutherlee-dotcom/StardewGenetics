@@ -49,13 +49,14 @@ public sealed class GeneInteractions
     private static bool MatchesPhase(GeneticMaterial material,GenomeSchema schema,PhaseCondition phase)
     {
         int chromosome=schema.Loci.Single(l=>l.Id==phase.Alleles[0].LocusId).Chromosome;
-        int count=material.Chromosomes.GetValueOrDefault(chromosome,material.Ploidy);
-        // 不完整配子无法可靠推断相位，拒绝匹配而不是猜测。
-        if(phase.Alleles.Any(a=>!material.Genes.TryGetValue(a.LocusId,out var copies) || copies.Count!=count))
-            return false;
-        for(int i=0;i<count;i++)
-            if(phase.Alleles.All(a=>material.Genes[a.LocusId][i]==a.AlleleId)) return true;
-        return false;
+        var matches=new List<HashSet<int>>();
+        foreach(var allele in phase.Alleles)
+        {
+            if(!material.Genes.TryGetValue(allele.LocusId,out var copies) ||
+                !CopyPositions.TryGet(material,allele.LocusId,chromosome,out var positions)) return false;
+            matches.Add(positions.Where((p,i)=>copies[i]==allele.AlleleId).ToHashSet());
+        }
+        return matches[0].Any(p=>matches.All(set=>set.Contains(p)));
     }
 
     public InteractionResult Evaluate(GeneticRecord record,string stageId,string targetId,double initialValue)

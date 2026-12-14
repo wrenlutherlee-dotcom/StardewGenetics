@@ -65,6 +65,12 @@ public sealed class GameteFusion
         {
             var x = a.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
             var y = b.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
+            // 未明确位置的局部缺失不能参与融合；完整缺失位点仍交给存活规则。
+            if(!CopyPositions.TryGet(a,locus.Id,locus.Chromosome,out _) ||
+                !CopyPositions.TryGet(b,locus.Id,locus.Chromosome,out _) ||
+                x.Count>0 && x.Count!=a.Chromosomes.GetValueOrDefault(locus.Chromosome,a.Ploidy) ||
+                y.Count>0 && y.Count!=b.Chromosomes.GetValueOrDefault(locus.Chromosome,b.Ploidy))
+                return new(FusionStatus.IncompatibleCopies);
             long total = (long)x.Count + y.Count;
             if (total == 0) continue; // 缺失位点由后续存活规则判定。
             if (total != counts[locus.Chromosome]) return new(FusionStatus.IncompatibleCopies);

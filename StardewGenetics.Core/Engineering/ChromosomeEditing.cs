@@ -84,7 +84,8 @@ public sealed class ChromosomeEditing
         Dictionary<string,IReadOnlyList<string>> genes,string operation)
     {
         var result=source with { Material=source.Material with {
-            Ploidy=counts.Values.DefaultIfEmpty(0).Max(), Chromosomes=counts, Genes=genes
+            Ploidy=counts.Values.DefaultIfEmpty(0).Max(), Chromosomes=counts, Genes=genes,
+            CopyIndices=new Dictionary<string,IReadOnlyList<int>>()
         }, Annotations=source.Annotations with {
             Modifications=source.Annotations.Modifications.Append(new GeneticModification(operation)).ToArray()
         }};
