@@ -236,4 +236,14 @@ internal static partial class CropBinding
             (Slot: i, Item: slots[i], Count: slots[i]!.Stack)).ToArray();
         return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
     }
+
+    // 开发者入口用于集成验证，不绕过正式玩家访问模式。
+    private static void RegisterBankDiagnostics(ModEntry mod)
+    {
+        mod.Helper.ConsoleCommands.Add("sg_bank", "Open the development Gene Bank menu.", (_, _) =>
+        {
+            if (!settings.DeveloperMode || !Context.IsPlayerFree || !Context.IsMainPlayer) return;
+            Game1.activeClickableMenu = new GeneBankMenu();
+        });
+    }
 }
