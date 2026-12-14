@@ -12,7 +12,7 @@ using StardewGenetics.Core.Integration;
 namespace StardewGenetics.Host;
 
 /// <summary>
-/// 对已存在的 HoeDirt 空槽执行只读种植资格预检；不消耗种子、不创建 Crop、不写入遗传绑定。
+/// 对已存在的 HoeDirt 空槽和种子身份执行只读预检；不消耗种子、不创建 Crop、不写入遗传绑定。
 /// </summary>
 internal sealed record SmapiPlantingSlotProof(
     HostPlantingSlotEvidence Evidence,
