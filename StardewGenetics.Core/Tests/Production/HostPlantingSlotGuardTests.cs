@@ -29,7 +29,7 @@ public sealed class HostPlantingSlotGuardTests
             "missing-terrain"=>evidence with {TerrainFeatureExists=false},
             "not-hoe-dirt"=>evidence with {IsHoeDirt=false},
             "occupied"=>evidence with {HasCrop=true},
-            "season-or-seed-rejected"=>evidence with {CanPlant=false},
+            "missing-species"=>evidence with {SpeciesId=""},
             "missing-seed-fingerprint"=>evidence with {SeedFingerprint=""},
             "missing-dirt-fingerprint"=>evidence with {DirtFingerprint=""},
             "invalid-address"=>evidence with {Address=new("wrong","location:Farm","crop:12,8")},
@@ -59,7 +59,7 @@ public sealed class HostPlantingSlotGuardTests
             "seed-quantity"=>expected with {SeedQuantity=2},
             "dirt-fingerprint"=>expected with {DirtFingerprint="changed"},
             "crop-appeared"=>expected with {HasCrop=true},
-            "seed-no-longer-eligible"=>expected with {CanPlant=false},
+            "missing-species"=>expected with {CanPlant=false},
             _=>expected
         };
         Assert.False(HostPlantingSlotGuard.Matches(expected,actual));
