@@ -47,9 +47,11 @@ public sealed class ResourceSession
             if(string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Resource ID required.");
             if(!session.authorize(owner,kind,id)) throw new UnauthorizedAccessException();
         }
-        private static LineageNode Snapshot(LineageNode node)=>node with {
-            Parents=Array.AsReadOnly(node.Parents.ToArray())
-        };
+        private LineageNode Snapshot(LineageNode node)
+        {
+            foreach(var parent in node.Parents) Check("lineage",parent);
+            return node with {Parents=Array.AsReadOnly(node.Parents.ToArray())};
+        }
         public BatchOrigin? FindBatchOrigin(string materialId)
         {
             Check("material",materialId);
@@ -60,7 +62,9 @@ public sealed class ResourceSession
         public TrackedMaterial? FindMaterial(string materialId)
         {
             Check("material",materialId);
-            return session.read().Lifecycle.Find(materialId);
+            var material=session.read().Lifecycle.Find(materialId);
+            if(material?.Record.Lineage is { } lineage) Check("lineage",lineage.NodeId);
+            return material;
         }
         public IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId)
         {
