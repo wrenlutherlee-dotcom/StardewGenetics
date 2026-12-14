@@ -65,10 +65,15 @@ internal static partial class CropBinding
             left.preservedParentSheetIndex.Value == right.preservedParentSheetIndex.Value;
     }
 
+    // 所有背包事务统一经过权限边界；远程背包尚未建立所有权交接协议。
+    private static bool CanCommitBankPlayer(Farmer player) =>
+        Context.IsWorldReady && Context.IsMainPlayer && !bankTransactionFaulted &&
+        ReferenceEquals(player, Game1.player);
+
     // 批量与一键存入共用入口。先准备所有快照，再提交库存及背包变更。
     private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested)
     {
-        if (!Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
+        if (!CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
         var changes = new List<(int Slot, Item Item, int Quantity)>();
         foreach (var request in requested.GroupBy(r => r.Slot))
@@ -120,7 +125,7 @@ internal static partial class CropBinding
     // 只处理完全一致的合法堆叠与空格。混合确认由后续独立流程处理。
     private static long WithdrawBankSafe(Farmer player, IEnumerable<Guid> scope, long quantity)
     {
-        if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
+        if (quantity <= 0 || !CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
         var slots = player.Items.Select(item => (Item: item, Count: item?.Stack ?? 0)).ToArray();
         long total = 0;
@@ -190,7 +195,11 @@ internal static partial class CropBinding
     private static bool CommitBankInventory(Farmer player, string encoded,
         IReadOnlyList<(int Slot, Item? Item, int Count)> changes)
     {
-        if (!Context.IsWorldReady || !Context.IsMainPlayer || bankTransactionFaulted) return false;
+        if (!CanCommitBankPlayer(player)) return false;
+        if (changes.Any(change => change.Slot < 0 || change.Slot >= player.Items.Count ||
+            change.Count < 0 || (change.Count > 0 && (change.Item == null ||
+                change.Count > change.Item.maximumStackSize()))) ||
+            changes.Select(change => change.Slot).Distinct().Count() != changes.Count) return false;
         var store = Game1.getFarm().modData;
         bool existed = store.TryGetValue(BankKey, out var previous);
         var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
@@ -279,7 +288,7 @@ internal static partial class CropBinding
     // 确认前只生成计划，确认后重新读取库存及背包并重新验证。
     private static long WithdrawBankMixed(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
     {
-        if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
+        if (quantity <= 0 || !CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
         // 若确认期间出现空格，先重新执行无损转移，不直接混合。
         if (confirmed)
@@ -294,7 +303,7 @@ internal static partial class CropBinding
 
     private static long WithdrawBankMixedCore(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
     {
-        if (quantity <= 0 || !TryLoadBank(out var bank) || bank == null) return 0;
+        if (quantity <= 0 || !CanCommitBankPlayer(player) || !TryLoadBank(out var bank) || bank == null) return 0;
         var slots = player.Items.ToArray();
         var changed = new HashSet<int>();
         long total = 0;
