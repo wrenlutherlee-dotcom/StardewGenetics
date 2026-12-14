@@ -7,7 +7,10 @@ using StardewGenetics.Core.Lineage;
 namespace StardewGenetics.Core.Persistence;
 
 public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
-    LineageSnapshot Lineage,LifecycleSnapshot Lifecycle);
+    LineageSnapshot Lineage,LifecycleSnapshot Lifecycle)
+{
+    public ExtensionDataSnapshot Extensions {get;init;}=new(1,Array.Empty<ExtensionData>());
+}
 
 /// <summary>统一恢复边界：候选服务全部通过验证后才返回，宿主负责替换及原子写入。</summary>
 public sealed class CoreSaveState
@@ -15,6 +18,7 @@ public sealed class CoreSaveState
     public string SaveId {get;}
     public LineageService Lineage {get;}
     public LifecycleService Lifecycle {get;}
+    public ExtensionDataStore Extensions {get;}=new();
     private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle)
     {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;}
 
@@ -30,7 +34,7 @@ public sealed class CoreSaveState
     public CoreSaveSnapshot Export(long revision)
     {
         if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
-        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export());
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export()};
         if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
         return snapshot;
     }
@@ -43,7 +47,7 @@ public sealed class CoreSaveState
             string.IsNullOrWhiteSpace(expectedSaveId) || snapshot.SaveId!=expectedSaveId) return false;
         var candidate=Create(definitions,expectedSaveId,configureLifecycle);
         if(!candidate.Lineage.Restore(snapshot.Lineage) || !candidate.Lifecycle.Restore(snapshot.Lifecycle) ||
-            !ReferencesValid(snapshot,candidate.Lineage)) return false;
+            !candidate.Extensions.Restore(snapshot.Extensions) || !ReferencesValid(snapshot,candidate.Lineage)) return false;
         state=candidate;
         return true;
     }
