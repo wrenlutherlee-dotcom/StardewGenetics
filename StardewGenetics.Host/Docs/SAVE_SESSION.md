@@ -61,3 +61,7 @@ Checkpoint selection and staging now share a game-independent validator for form
 The journal can append a new intent after verifying the preceding completed intent against the current checkpoint, preserving prior intents and checking their receipt identities, revisions and events. Duplicate transaction IDs and incomplete predecessors are rejected. The existing single-intent confirmation cannot delete a chain. This prototype is not yet connected to the executor; chain-wide physical inventory reconciliation, bounded serialization and durable confirmation remain required.
 
 日志原型可在当前检查点核验前笔已完成意图后追加新意图，保留历史意图并核验回执身份、版本和事件。拒绝重复事务 ID 及未完成前置事务。原有单笔确认接口不能删除事务链。原型尚未接入执行器，仍需全链实体库存协调、有界序列化和持久确认。
+
+History is now a flat collection limited to 128 intents including the active intent. Recursive prototype files are quarantined without modification. Inventory diagnostics project the first before and last after values across all affected slots and reject discontinuous slot transitions. Intermediate checkpoints are not classified as rollback proof for multi-intent journals. This remains diagnostic and does not establish physical persistence or enable the executor.
+
+历史记录现为扁平集合，含当前意图最多 128 笔。旧递归原型文件隔离保留。库存诊断投影所有受影响槽位的首次前置值及末次后置值，拒绝不连续的槽位变化。多笔日志的中间检查点不视为回滚证明。仍仅用于诊断，不证明实体持久化，也不启用执行器。
