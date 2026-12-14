@@ -7,13 +7,14 @@ namespace StardewGenetics.Game;
 
 internal static partial class CropBinding
 {
+    private static bool bankTransactionFaulted;
     private const string BankKey = "StardewGenetics.Core/GeneBank1";
 
     // 不缓存跨存档库存；损坏数据保持原样，禁止写入。
     private static bool TryLoadBank(out GeneBank? bank)
     {
         bank = null;
-        if (!Context.IsWorldReady || !Context.IsMainPlayer) return false;
+        if (bankTransactionFaulted || !Context.IsWorldReady || !Context.IsMainPlayer) return false;
         if (!Game1.getFarm().modData.TryGetValue(BankKey, out var raw))
         {
             bank = new GeneBank();
@@ -181,20 +182,35 @@ internal static partial class CropBinding
         }
         catch (Exception error)
         {
+            var failures = new List<Exception>();
             foreach (var slot in before)
             {
-                if (slot.Item != null)
+                try
                 {
-                    slot.Item.Stack = slot.Count;
-                    slot.Item.modData.Clear();
-                    if (slot.Metadata != null)
-                        foreach (var pair in slot.Metadata) slot.Item.modData[pair.Key] = pair.Value;
+                    if (slot.Item != null)
+                    {
+                        slot.Item.Stack = slot.Count;
+                        slot.Item.modData.Clear();
+                        if (slot.Metadata != null)
+                            foreach (var pair in slot.Metadata) slot.Item.modData[pair.Key] = pair.Value;
+                    }
+                    player.Items[slot.Slot] = slot.Item;
                 }
-                player.Items[slot.Slot] = slot.Item;
+                catch (Exception rollbackError) { failures.Add(rollbackError); }
             }
-            if (existed) store[BankKey] = previous!;
-            else store.Remove(BankKey);
-            log.Log("Gene Bank transaction rolled back: " + error, LogLevel.Error);
+            try
+            {
+                if (existed) store[BankKey] = previous!;
+                else store.Remove(BankKey);
+            }
+            catch (Exception rollbackError) { failures.Add(rollbackError); }
+            if (failures.Count > 0)
+            {
+                bankTransactionFaulted = true;
+                log.Log("Gene Bank rollback incomplete; further bank access disabled: " +
+                    new AggregateException(failures.Prepend(error)), LogLevel.Error);
+            }
+            else log.Log("Gene Bank transaction rolled back: " + error, LogLevel.Error);
             return false;
         }
     }
