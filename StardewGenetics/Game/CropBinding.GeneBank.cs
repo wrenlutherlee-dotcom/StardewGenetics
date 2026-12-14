@@ -77,4 +77,58 @@ internal static partial class CropBinding
     private static long DepositAllBankMaterials(Farmer player) =>
         DepositBankSlots(player, Enumerable.Range(0, player.Items.Count)
             .Select(i => (i, player.Items[i]?.Stack ?? 0)));
+
+    // 恢复失败时保留库存；不使用默认模板替换原始遗传数据。
+    private static Item? RestoreBankItem(string raw)
+    {
+        if (!GeneBankSnapshot.TryDecode(raw, out var snapshot) || snapshot == null) return null;
+        var item = ItemRegistry.Create(snapshot.QualifiedItemId, 1, snapshot.Quality, allowNull: true);
+        if (item == null || item.GetType() != typeof(SObject)) return null;
+        item.modData.Clear();
+        foreach (var pair in snapshot.Metadata) item.modData[pair.Key] = pair.Value;
+        return TryBankSnapshot(item, out var restored) && restored == snapshot.Encode() ? item : null;
+    }
+
+    // 只处理完全一致的合法堆叠与空格。混合确认由后续独立流程处理。
+    private static long WithdrawBankSafe(Farmer player, IEnumerable<Guid> scope, long quantity)
+    {
+        if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
+            !TryLoadBank(out var bank) || bank == null) return 0;
+        long total = 0;
+        foreach (var part in bank.Plan(scope, quantity))
+        {
+            var entry = bank.Entries.First(e => e.Id == part.Id);
+            var source = RestoreBankItem(entry.Snapshot);
+            if (source == null) continue;
+            long remaining = part.Quantity;
+            for (int i = 0; i < player.Items.Count && remaining > 0; i++)
+            {
+                if (player.Items[i] is not Item target || !TryBankSnapshot(target, out var raw) ||
+                    raw != entry.Snapshot || !target.canStackWith(source)) continue;
+                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - target.Stack));
+                if (count <= 0) continue;
+                target.Stack += count;
+                remaining -= count;
+            }
+            for (int i = 0; i < player.Items.Count && remaining > 0; i++)
+            {
+                if (player.Items[i] != null) continue;
+                var copy = RestoreBankItem(entry.Snapshot);
+                if (copy == null) break;
+                int count = (int)Math.Min(remaining, copy.maximumStackSize());
+                if (count <= 0) break;
+                copy.Stack = count;
+                player.Items[i] = copy;
+                remaining -= count;
+            }
+            long delivered = part.Quantity - remaining;
+            if (delivered > 0)
+            {
+                bank.Debit(part.Id, delivered);
+                total += delivered;
+                Game1.getFarm().modData[BankKey] = bank.Encode();
+            }
+        }
+        return total;
+    }
 }
