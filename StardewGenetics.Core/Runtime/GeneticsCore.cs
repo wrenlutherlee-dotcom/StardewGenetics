@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
@@ -12,6 +13,7 @@ namespace StardewGenetics.Core.Runtime;
 /// <summary>Alpha 内部组合根；所有服务共享同一套定义。尚非稳定公共 API。</summary>
 public sealed class GeneticsCore
 {
+    public IGeneticsQuery Query {get;}
     public DefinitionRegistry Definitions {get;}=new();
     public MaterialValidation Validation {get;}
     public InitialMaterialFactory InitialMaterials {get;}
@@ -55,6 +57,7 @@ public sealed class GeneticsCore
             throw new InvalidOperationException("Built-in segregation registration failed.");
         Carriers=new(Definitions);Recipes=new(Engineering);
         Equivalence=new(Definitions);Merge=new(Definitions);
+        Query=new GeneticsQuery(this);
     }
 
     private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>
