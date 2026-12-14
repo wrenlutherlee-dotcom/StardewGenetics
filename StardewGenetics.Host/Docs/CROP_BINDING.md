@@ -16,7 +16,7 @@ Before writing, Host verifies:
 - The crop's complete ModData snapshot still matches the preflight snapshot and has no existing material binding.
 - The candidate lifecycle contains the exact material ID as an active, quantity-one Individual of the mapped species.
 
-Only then is a versioned binding reference written. The rollback handle removes that key only if the same Crop remains at the same tile and all other ModData entries still exactly match the original snapshot. Any unexpected mutation yields RecoveryRequired; Host must quarantine the transaction instead of overwriting unrelated state.
+Only then is a versioned binding reference written. The binding rollback removes that key only if the same Crop remains at the same tile and all other ModData entries still exactly match the original snapshot. The enclosing vanilla-Crop rollback also compares against the ModData captured immediately after Crop creation, so it will not delete a Crop whose unrelated ModData changed during the transaction. Any unexpected mutation yields RecoveryRequired; Host must quarantine the transaction instead of overwriting unrelated state.
 
 ## Current boundary
 

@@ -67,7 +67,7 @@ internal static class SmapiPlantingPhysicalMutationFactory
                 Crop crop=vanillaAttempt.Crop;
                 // 不允许将随机解析成其他种子的混合种子误绑定到预检物种。
                 if(crop.netSeedIndex.Value!=proof.Seed.ItemId)return false;
-                var original=SmapiCropMaterialBinding.ReadModData(crop);
+                var original=vanillaAttempt.OriginalCropModData;
                 bindingStatus=SmapiCropMaterialBinding.TryBind(
                     proof.Location,proof.Tile,crop,crop.netSeedIndex.Value,saveId,
                     cropMaterialId,proof.Evidence.SpeciesId,original,bindings,candidate,

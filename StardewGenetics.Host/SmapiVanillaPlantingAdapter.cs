@@ -14,9 +14,15 @@ internal sealed class SmapiVanillaPlantingAttempt
     private readonly string? originalFertilizer;
     private readonly int originalPaddyWaterCache;
     private readonly uint originalSeedsSown;
+    private readonly IReadOnlyDictionary<string,string>? originalCropModData;
+    private static readonly IReadOnlyDictionary<string,string> EmptyModData =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(
+            new Dictionary<string,string>(StringComparer.Ordinal));
 
     internal Crop Crop => createdCrop
         ?? throw new InvalidOperationException("Vanilla planting did not produce a crop.");
+    internal IReadOnlyDictionary<string,string> OriginalCropModData =>
+        originalCropModData ?? EmptyModData;
 
     internal SmapiVanillaPlantingAttempt(SmapiPlantingSlotProof proof, Crop? createdCrop,
         int originalDirtState, string? originalFertilizer, int originalPaddyWaterCache,
@@ -28,6 +34,7 @@ internal sealed class SmapiVanillaPlantingAttempt
         this.originalFertilizer=originalFertilizer;
         this.originalPaddyWaterCache=originalPaddyWaterCache;
         this.originalSeedsSown=originalSeedsSown;
+        originalCropModData=createdCrop==null?null:SmapiCropMaterialBinding.ReadModData(createdCrop);
     }
 
     /// <summary>确认原实体未被替换后，恢复原版种植产生的可逆状态。</summary>
@@ -48,6 +55,11 @@ internal sealed class SmapiVanillaPlantingAttempt
 
         try
         {
+            // 不覆盖创建后由其他模组写入的 ModData；只有仍等于创建时快照才移除 Crop。
+            if(createdCrop!=null&&!HostCropBindingGuard.MatchesOriginal(
+                originalCropModData!,SmapiCropMaterialBinding.ReadModData(createdCrop)))
+                return false;
+
             proof.Dirt.crop=null;
             proof.Dirt.state.Value=originalDirtState;
             proof.Dirt.fertilizer.Value=originalFertilizer;
