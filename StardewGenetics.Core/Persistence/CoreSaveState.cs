@@ -15,6 +15,7 @@ public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
     public IReadOnlyList<CalculationEntry<OperationResult>>? OperationJournal {get;init;}
     public IReadOnlyList<CalculationEntry<ReproductionOutcome>>? ReproductionJournal {get;init;}
     public PollinationSnapshot? Pollination {get;init;}
+    public IReadOnlyList<FulfillmentReceipt> Fulfillments {get;init;}=Array.Empty<FulfillmentReceipt>();
     public ExtensionDataSnapshot Extensions {get;init;}=new(1,Array.Empty<ExtensionData>());
 }
 
@@ -28,6 +29,7 @@ public sealed class CoreSaveState
     public JournaledReproduction? Reproduction {get;}
     public PollinationService? Pollination {get;}
     public ExtensionDataStore Extensions {get;}=new();
+    public CalculationFulfillment Fulfillments {get;}=new();
     private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination,JournaledOperations? operations,JournaledReproduction? reproduction)
     {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;Operations=operations;Reproduction=reproduction;}
 
@@ -44,7 +46,7 @@ public sealed class CoreSaveState
     public CoreSaveSnapshot Export(long revision)
     {
         if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
-        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export(),OperationJournal=Operations?.Export(),ReproductionJournal=Reproduction?.Export()};
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export(),OperationJournal=Operations?.Export(),ReproductionJournal=Reproduction?.Export(),Fulfillments=Fulfillments.Export()};
         if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
         return snapshot;
     }
@@ -64,6 +66,7 @@ public sealed class CoreSaveState
         if(!JournalSaveValidation.Valid(snapshot,definitions)) return false;
         if(snapshot.OperationJournal!=null && (candidate.Operations==null || !candidate.Operations.Restore(snapshot.OperationJournal))) return false;
         if(snapshot.ReproductionJournal!=null && (candidate.Reproduction==null || !candidate.Reproduction.Restore(snapshot.ReproductionJournal))) return false;
+        if(!candidate.Fulfillments.Restore(snapshot))return false;
         state=candidate;
         return true;
     }
