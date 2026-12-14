@@ -106,6 +106,49 @@ public sealed class HostTransactionFaultInjectionTests
     }
 
     [Fact]
+    public void RollbackAttemptsEveryEarlierMutationEvenWhenOneCompensationThrows()
+    {
+        var order=new List<string>();
+        var mutations=new[]
+        {
+            new HostSlotMutation(
+                ()=>{order.Add("apply-1");return true;},
+                ()=>{order.Add("rollback-1");return true;}),
+            new HostSlotMutation(
+                ()=>{order.Add("apply-2");return true;},
+                ()=>{order.Add("rollback-2");throw new IOException("Injected rollback failure.");}),
+            new HostSlotMutation(
+                ()=>{order.Add("apply-3");throw new IOException("Injected apply failure.");},
+                ()=>{order.Add("rollback-3");return true;})
+        };
+
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostSlotMutationBatch.Apply(mutations));
+        Assert.Equal(new[]{"apply-1","apply-2","apply-3","rollback-3","rollback-2","rollback-1"},order);
+    }
+
+    [Fact]
+    public void ReentrantExecutionIsRejectedWithoutStartingNestedOperation()
+    {
+        var gate=new HostTransactionExecutionGate();
+        int nestedCalls=0;
+        JointCommitStatus nested=JointCommitStatus.Rejected;
+        var outer=gate.Execute(true,()=>false,()=>false,
+            ()=>
+            {
+                nested=gate.Execute(true,()=>false,()=>false,
+                    ()=>{nestedCalls++;return JointCommitStatus.Committed;},
+                    ()=>true,()=>{});
+                return nested;
+            },
+            ()=>true,()=>{});
+
+        Assert.Equal(JointCommitStatus.RecoveryRequired,outer);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,nested);
+        Assert.Equal(0,nestedCalls);
+        Assert.False(gate.IsExecuting);
+    }
+
+    [Fact]
     public void SuccessfulBatchAppliesAllMutationsExactlyOnce()
     {
         int first=0,second=0;
