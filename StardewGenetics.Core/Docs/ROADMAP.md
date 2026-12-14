@@ -2,7 +2,7 @@
 
 ## A — Independent core (implemented, final verification pending)
 
-Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #648 passed on latest implementation HEAD `a2948fb`; Core compiled without the legacy implementation and all 179 production tests passed. Full Game Build #192 passed on the same HEAD, including the independent Host build. Three legacy-adapter suites have standalone equivalents in Production/; eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
+Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #663 passed on latest PR HEAD `2bd2f45`; Core compiled without the legacy implementation and all 191 production tests passed. Full Game Build #207 passed on the same HEAD, including the independent Host build. Three legacy-adapter suites have standalone equivalents in Production/; eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
@@ -22,7 +22,7 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## A — 独立核心（已有实现，待最终验证）
 
-遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #648 已在最新实现 HEAD `a2948fb` 通过；Core 在不引用旧版实现的情况下完成编译，179 项生产测试全部通过。同一 HEAD 的 Full Game Build #192 也已通过，包含独立 Host 构建。三个旧适配器测试已在 Production/ 建立新版等价测试；八个纯旧版测试仍保留参考。新增生产目录测试自动发现。
+遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。最新 PR HEAD `2bd2f45` 的 Core Tests #663 已通过；Core 在不引用旧版实现的情况下完成编译，191 项生产测试全部通过。同一 HEAD 的 Full Game Build #207 也已通过，包含独立 Host 构建。三个旧适配器测试已在 Production/ 建立新版等价测试；八个纯旧版测试仍保留参考。新增生产目录测试自动发现。
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
@@ -40,6 +40,6 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## Current Host transaction gate / 当前 Host 事务门禁
 
-Save-bound sessions reject new joint transactions during checkpoint staging and after uncertain transaction or staging failure. This is a defensive implementation, not completion of the transaction loop. Cross-session reconciliation now confirms only exact loaded-save checkpoint plus inventory evidence for commit, or exact pre-transaction evidence to discard an unpersisted journal tail; mixed/unknown states are quarantined. The production Host executor now routes through a testable execution gate, and physical slot mutations through a reverse-order compensation batch; injected tests cover uncertainty, exceptions, re-entry, checkpoint mismatch, in-place binding and compensation failure. Live SMAPI save-failure injection and gameplay caller integration remain pending. The journal file-system boundary has injected write/replace/delete failures and a physical reopen test. Latest edits require CI verification and in-game save-failure acceptance.
+Save-bound sessions reject new joint transactions during checkpoint staging and after uncertain transaction or staging failure. This is a defensive implementation, not completion of the transaction loop. Cross-session reconciliation now confirms only exact loaded-save checkpoint plus inventory evidence for commit, or exact pre-transaction evidence to discard an unpersisted journal tail; mixed/unknown states are quarantined. The production Host executor now routes through a testable execution gate, and physical slot mutations through a reverse-order compensation batch; injected tests cover uncertainty, exceptions, re-entry, checkpoint mismatch, in-place binding and compensation failure. Live SMAPI save-failure injection and gameplay caller integration remain pending. The journal file-system boundary has injected write/replace/delete failures and a physical reopen test. Latest HEAD `2bd2f45` passed Core Tests #663 (191 production tests) and Full Game Build #207 (independent Host build). Real SMAPI save-failure injection and in-game acceptance remain pending.
 
-存档会话在检查点暂存期间及事务不确定或暂存失败后拒绝新联合事务。这属于防御性实现，不是事务闭环完成。跨会话协调现已实现：仅在加载存档的检查点与库存证据精确匹配提交后状态时确认提交，或在精确匹配事务前状态时丢弃未持久化日志尾项；混合/未知状态进入隔离。生产 Host 执行器现经过可测试执行门禁，实体槽位变更现经过逆序补偿批次；注入测试覆盖不确定状态、异常、重入、检查点不匹配、原位绑定及补偿失败。真实 SMAPI 保存失败注入及玩法调用接入仍待完成。恢复日志文件系统边界已具备写入/替换/删除故障注入和真实文件重新打开测试。最新修改仍需 CI 验证及游戏内保存失败验收。
+存档会话在检查点暂存期间及事务不确定或暂存失败后拒绝新联合事务。这属于防御性实现，不是事务闭环完成。跨会话协调现已实现：仅在加载存档的检查点与库存证据精确匹配提交后状态时确认提交，或在精确匹配事务前状态时丢弃未持久化日志尾项；混合/未知状态进入隔离。生产 Host 执行器现经过可测试执行门禁，实体槽位变更现经过逆序补偿批次；注入测试覆盖不确定状态、异常、重入、检查点不匹配、原位绑定及补偿失败。真实 SMAPI 保存失败注入及玩法调用接入仍待完成。恢复日志文件系统边界已具备写入/替换/删除故障注入和真实文件重新打开测试。最新 HEAD `2bd2f45` 的 Core Tests #663（191 项生产测试）和 Full Game Build #207（独立 Host 构建）均已通过。真实 SMAPI 保存失败注入及实机验收仍待完成。
