@@ -17,6 +17,19 @@ public sealed class HarvestPreparation
     public HarvestPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,SpeciesBindings bindings)
     {this.store=store;this.restore=restore;this.bindings=bindings;}
 
+    /// <summary>Prepare a flower harvest; missing or ambiguous genetic color rejects the intent.</summary>
+    public JointInventoryIntent? PrepareFlower(HarvestFlowerColorPlanning colors,
+        string rulesRevision,long coreRevision,GeneticInventorySnapshot inventory,
+        InventoryAddress plant,InventoryAddress output,string adapterId,string plantObjectId,
+        string harvestObjectId,string outputId,long cycle,int quantity,int maximumStack,
+        bool regrows,GeneticTime time)
+    {
+        if(colors==null)return null;
+        var intent=Prepare(rulesRevision,coreRevision,inventory,plant,output,adapterId,
+            plantObjectId,harvestObjectId,outputId,cycle,quantity,maximumStack,regrows,time);
+        return intent==null?null:colors.Bind(intent,outputId);
+    }
+
     public JointInventoryIntent? Prepare(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,InventoryAddress output,
         string adapterId,string plantObjectId,string harvestObjectId,string outputId,
