@@ -33,10 +33,10 @@ public sealed class ChromosomeSegregation
             !definitions.TryGetSchema(parent.Material.Identity.Schema,out var schema))
             throw new ArgumentException("Invalid segregation input.");
         var m=parent.Material;
-        // 当前重组算法仅支持连续副本；禁止将稀疏个体错误压缩。
-        if(schema!.Loci.Any(l=>m.Genes.TryGetValue(l.Id,out var copies) &&
-            copies.Count!=m.Chromosomes.GetValueOrDefault(l.Chromosome,m.Ploidy)))
-            throw new ArgumentException("Sparse individual segregation is not supported.",nameof(parent));
+        // 缺失位置必须明确，不能猜测相位。
+        if(schema!.Loci.Any(l=>!CopyPositions.TryGet(m,l.Id,l.Chromosome,out _)))
+            throw new ArgumentException("Unknown copy positions.",nameof(parent));
+        var positions=Enumerable.Range(0,3).Select(_=>new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal)).ToArray();
         var counts=Enumerable.Range(0,3).Select(_=>new Dictionary<int,int>()).ToArray();
         var genes=Enumerable.Range(0,3).Select(_=>new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal)).ToArray();
         var abnormal=new List<int>();
@@ -50,7 +50,14 @@ public sealed class ChromosomeSegregation
             for(int i=n-1;i>0;i--) { int j=random.Next(i+1); (order[i],order[j])=(order[j],order[i]); }
             var loci=schema.Loci.Where(l=>l.Chromosome==chromosome.Number && m.Genes.ContainsKey(l.Id))
                 .OrderBy(l=>l.Position).ThenBy(l=>l.Id,StringComparer.Ordinal).ToArray();
-            var recombinant=loci.ToDictionary(l=>l.Id,l=>m.Genes[l.Id].ToArray(),StringComparer.Ordinal);
+            var recombinant=new Dictionary<string,string?[]>(StringComparer.Ordinal);
+            foreach(var locus in loci)
+            {
+                var slots=new string?[n];
+                CopyPositions.TryGet(m,locus.Id,locus.Chromosome,out var indices);
+                for(int i=0;i<indices.Count;i++) slots[indices[i]]=m.Genes[locus.Id][i];
+                recombinant.Add(locus.Id,slots);
+            }
             // 互惠交换：每对同源副本在相邻位点之间交换后续来源，保留每个位点的等位基因总量。
             var rateEffect=interactions?.Evaluate(parent,"segregation","recombination_rate",options.RecombinationPer100);
             double rate=rateEffect==null?options.RecombinationPer100:rateEffect.Blocked?0:Math.Max(0,rateEffect.Value);
@@ -95,14 +102,23 @@ public sealed class ChromosomeSegregation
                 counts[g][chromosome.Number]=groups[g].Count;
                 foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chromosome.Number))
                     if(recombinant.TryGetValue(locus.Id,out var copies) && groups[g].Count>0)
-                        genes[g][locus.Id]=Array.AsReadOnly(groups[g].Select(i=>copies[i]).ToArray());
+                    {
+                        var selected=groups[g].Select(i=>copies[i]).ToArray();
+                        var present=Enumerable.Range(0,selected.Length).Where(i=>selected[i]!=null).ToArray();
+                        if(present.Length==0) continue;
+                        genes[g][locus.Id]=Array.AsReadOnly(present.Select(i=>selected[i]!).ToArray());
+                        if(present.Length!=selected.Length)
+                            positions[g][locus.Id]=Array.AsReadOnly(present);
+                    }
             }
         }
         GeneticRecord Product(int g)
         {
             var record=new GeneticRecord(parent.DataVersion,new GeneticMaterial(m.Identity,GeneticMaterialKind.Gamete,
                 counts[g].Values.DefaultIfEmpty(0).Max(),new ReadOnlyDictionary<int,int>(counts[g]),
-                new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes[g])));
+                new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes[g])) {
+                CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(positions[g])
+            });
             if(validation.Validate(record).Count!=0) throw new InvalidOperationException("Invalid segregation product.");
             return record;
         }

@@ -28,6 +28,20 @@ public sealed class SparseFusionTests
         Assert.Equal(new[]{1},child.Material.CopyIndices["L"].ToArray());
         Assert.Equal(2,child.Material.Ploidy);
         Assert.Contains(new StructureAssessment(defs).Evaluate(child).Issues,i=>i.Type=="locus_copy_missing");
-        Assert.Throws<ArgumentException>(()=>new ChromosomeSegregation(defs).Split(child,new(SegregationMode.SingleGamete),new Random(1)));
+        var split=new ChromosomeSegregation(defs).Split(child,new(SegregationMode.Complete),new Random(1));
+        Assert.Single(split.Products.Where(p=>p.Material.Genes.ContainsKey("L")));
+        Assert.All(split.Products,p=>Assert.Single(p.Material.Genes["M"]));
+        for(int seed=0;seed<100;seed++)
+        {
+            var crossed=new ChromosomeSegregation(defs).Split(child,
+                new(SegregationMode.Complete,RecombinationPer100:5),new Random(seed));
+            Assert.Single(crossed.Products.Where(p=>p.Material.Genes.ContainsKey("L")));
+            Assert.All(crossed.Products,p=>Assert.Empty(new MaterialValidation(defs).Validate(p)));
+        }
+        var residual=new ChromosomeSegregation(defs).Split(child,
+            new(SegregationMode.Partial,LossChance:1),new Random(1)).Residual!;
+        Assert.Equal(2,residual.Material.Ploidy);
+        Assert.Single(residual.Material.Genes["L"]);
+        Assert.Single(residual.Material.CopyIndices["L"]);
     }
 }
