@@ -47,6 +47,10 @@ public class GeneBankTests
     [InlineData("broken")]
     [InlineData("{\"Version\":2,\"Entries\":[]}")]
     [InlineData("{\"Version\":1,\"Entries\":[null]}")]
+    [InlineData("{\"Version\":1}")]
+    [InlineData("{\"Version\":1,\"Entries\":[],\"Entries\":[]}")]
+    [InlineData("{\"Version\":1,\"Entries\":[{\"Id\":\"11111111-1111-1111-1111-111111111111\",\"Snapshot\":\"a\",\"Quantity\":1,\"Favorite\":false}]}")]
+    [InlineData("")]
     public void InvalidSaveFailsClosed(string raw)
     {
         Assert.False(GeneBank.TryDecode(raw, out var bank));
