@@ -251,8 +251,12 @@ internal static partial class CropBinding
             }
             for (int i = 0; i < 5; i++)
                 if (CategoryTab(i).Contains(x, y)) { category = i; offset = groupOffset = 0; selected = null; search.Selected = false; Refresh(); return; }
-            search.Update();
-            if (search.Selected) return;
+            if (new Rectangle(search.X, search.Y, search.Width, 36).Contains(x, y))
+            {
+                search.Selected = true;
+                return;
+            }
+            search.Selected = false;
             if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
             if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
             if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
@@ -307,7 +311,7 @@ internal static partial class CropBinding
                 Refresh();
                 return;
             }
-            if (Withdraw.Contains(x, y) && selected is Guid id)
+            if (Withdraw.Contains(x, y) && selected is Guid id && VisibleEntries.Any(e => e.Id == id && !e.Locked))
             {
                 if (ReadOnly) { SendRemoteBankWithdrawal(new[] { id }, quantity); return; }
                 long safe = WithdrawBankSafe(Game1.player, new[] { id }, quantity);
@@ -411,7 +415,7 @@ internal static partial class CropBinding
                 string detail = EntryDetails(detailItem);
                 var area = DetailArea;
                 b.Draw(Game1.staminaRect, area, Color.Bisque);
-                DrawFitted(b, new Rectangle(area.X, area.Y, area.Width, 28), rowNames[detailId]);
+                DrawFitted(b, new Rectangle(area.X, area.Y, area.Width, 28), rowNames[detailId] + " · " + L.T("bank.detail-scroll"));
                 var lines = detail.Split('\n');
                 int count = Math.Max(1, (area.Height - 30) / 24);
                 detailOffset = Math.Clamp(detailOffset, 0, Math.Max(0, lines.Length - count));
@@ -422,7 +426,7 @@ internal static partial class CropBinding
             b.Draw(Game1.staminaRect, searchRect, Color.Wheat);
             DrawFitted(b, searchRect, string.IsNullOrEmpty(search.Text) && !search.Selected ? L.T("bank.search") : search.Text + (search.Selected ? "|" : ""));
             DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
-            DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
+            DrawButton(b, SortQuantity, L.T(quantityOrder ? "bank.sort-quantity" : "bank.sort-name"));
             if (ReadOnly)
             {
                 message = pendingBankTransfer != Guid.Empty
