@@ -65,10 +65,10 @@ public sealed class HostCropBindingGuardTests
         var after=HostCropBindingGuard.AddBinding(original,key,encoded);
         Assert.True(HostCropBindingGuard.MatchesNewBinding(original,after,key,encoded));
         Assert.True(HostCropBindingGuard.MatchesOriginal(original,original));
-        var changed=new Dictionary<string,string>(after,StringComparer.Ordinal)
+        var changed=after.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal)
             {["other/key"]="changed"};
         Assert.False(HostCropBindingGuard.MatchesNewBinding(original,changed,key,encoded));
-        changed=new(after,StringComparer.Ordinal);changed["unexpected"]="mutation";
+        changed=after.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);changed["unexpected"]="mutation";
         Assert.False(HostCropBindingGuard.MatchesNewBinding(original,changed,key,encoded));
         Assert.False(HostCropBindingGuard.MatchesNewBinding(original,original,key,encoded));
     }

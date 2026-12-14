@@ -47,7 +47,7 @@ internal static class HostCropBindingGuard
     internal static IReadOnlyDictionary<string,string> AddBinding(
         IReadOnlyDictionary<string,string> original,string key,string encoded)
     {
-        var result=new Dictionary<string,string>(original,StringComparer.Ordinal);
+        var result=original.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
         result.Add(key,encoded);
         return result;
     }
