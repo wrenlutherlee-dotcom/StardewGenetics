@@ -39,3 +39,9 @@ SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。�
 Reload now scans the main player's genetic inventory against the restored checkpoint when checkpoint evidence is matching or preceding. A valid scan is compared against affected slots in the journal and classified as before, after, mixed/different or invalid. This is diagnostic only: unbound items, exact physical fingerprints, flower color and other containers are not established by this comparison. A failed scan is invalid evidence, not an empty inventory. No journal is cleared or inventory replayed.
 
 重新加载时，检查点匹配或处于前置版本的情况下，按恢复的检查点扫描主机玩家遗传库存。有效扫描与日志受影响槽位比较，分类为前置、后置、混合或不同、无效。仅用于诊断：不证明未绑定物品、精确实体指纹、花色及其他容器一致性。扫描失败视为无效证据，而非空库存。不清除日志或重放库存。
+
+## Recovery decision / 恢复决策
+
+Reload diagnostics combine checkpoint and inventory evidence. Matching post-state awaits commit proof; matching pre-state awaits rollback proof; inconsistent or missing evidence is quarantined. Only an absent journal permits opening the session. The complete decision matrix is covered by independent regression tests. No automatic resolution is authorized by diagnostic evidence alone.
+
+重新加载诊断合并检查点与库存证据。后置状态匹配等待提交证明，前置状态匹配等待回滚证明，证据缺失或不一致则隔离。仅无日志允许开启会话。独立回归测试覆盖完整决策矩阵。诊断证据本身不授权自动恢复。
