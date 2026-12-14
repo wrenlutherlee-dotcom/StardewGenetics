@@ -1,0 +1,69 @@
+using System.Collections.ObjectModel;
+using StardewGenetics.Core.Contracts;
+
+namespace StardewGenetics.Core.Definitions;
+
+public enum DefinitionError
+{
+    InvalidIdentity, DuplicateIdentity, InvalidChromosome, InvalidLocus,
+    InvalidAllele, MissingSchema, InvalidTemplate
+}
+
+/// <summary>注册时复制定义；查询返回不可修改的集合。注册阶段由宿主串行执行。</summary>
+public sealed class DefinitionRegistry
+{
+    private readonly Dictionary<SchemaReference,GenomeSchema> schemas = new();
+    private readonly Dictionary<string,SpeciesDefinition> species = new(StringComparer.Ordinal);
+
+    public bool TryGetSchema(SchemaReference id, out GenomeSchema? schema) => schemas.TryGetValue(id, out schema);
+    public bool TryGetSpecies(string id, out SpeciesDefinition? definition) => species.TryGetValue(id, out definition);
+
+    public IReadOnlyList<DefinitionError> RegisterSchema(GenomeSchema? schema)
+    {
+        if (schema?.Identity is not { IsValid: true }) return new[] { DefinitionError.InvalidIdentity };
+        if (schemas.ContainsKey(schema.Identity)) return new[] { DefinitionError.DuplicateIdentity };
+        if (schema.Chromosomes == null || schema.Chromosomes.Count == 0 ||
+            schema.Chromosomes.Any(c => c == null || c.Number <= 0 || c.Length <= 0) ||
+            schema.Chromosomes.Select(c => c.Number).Distinct().Count() != schema.Chromosomes.Count)
+            return new[] { DefinitionError.InvalidChromosome };
+        var chromosomes = schema.Chromosomes.ToDictionary(c => c.Number);
+        if (schema.Loci == null || schema.Loci.Count == 0 ||
+            schema.Loci.Any(l => l == null || string.IsNullOrWhiteSpace(l.Id) ||
+                !chromosomes.TryGetValue(l.Chromosome, out var c) || l.Position < 0 || l.Position > c.Length) ||
+            schema.Loci.Select(l => l.Id).Distinct(StringComparer.Ordinal).Count() != schema.Loci.Count)
+            return new[] { DefinitionError.InvalidLocus };
+        if (schema.Loci.Any(l => l.Alleles == null || l.Alleles.Count == 0 ||
+            l.Alleles.Any(a => a == null || string.IsNullOrWhiteSpace(a.Id)) ||
+            l.Alleles.Select(a => a.Id).Distinct(StringComparer.Ordinal).Count() != l.Alleles.Count))
+            return new[] { DefinitionError.InvalidAllele };
+        var snapshot = schema with
+        {
+            Chromosomes = Array.AsReadOnly(schema.Chromosomes.ToArray()),
+            Loci = Array.AsReadOnly(schema.Loci.Select(l => l with
+            { Alleles = Array.AsReadOnly(l.Alleles.ToArray()) }).ToArray())
+        };
+        schemas.Add(snapshot.Identity, snapshot);
+        return Array.Empty<DefinitionError>();
+    }
+
+    public IReadOnlyList<DefinitionError> RegisterSpecies(SpeciesDefinition? definition)
+    {
+        if (definition == null || string.IsNullOrWhiteSpace(definition.Id) ||
+            definition.Schema is not { IsValid: true })
+            return new[] { DefinitionError.InvalidIdentity };
+        if (species.ContainsKey(definition.Id)) return new[] { DefinitionError.DuplicateIdentity };
+        if (!schemas.TryGetValue(definition.Schema, out var schema)) return new[] { DefinitionError.MissingSchema };
+        if (definition.InitialPloidy <= 0 || definition.InitialGenes == null || definition.InitialGenes.Count == 0)
+            return new[] { DefinitionError.InvalidTemplate };
+        var loci = schema.Loci.ToDictionary(l => l.Id, StringComparer.Ordinal);
+        foreach (var (id, copies) in definition.InitialGenes)
+            if (!loci.TryGetValue(id, out var locus) || copies == null || copies.Count != definition.InitialPloidy ||
+                copies.Any(a => !locus.Alleles.Any(x => x.Id == a)))
+                return new[] { DefinitionError.InvalidTemplate };
+        var genes = definition.InitialGenes.ToDictionary(p => p.Key,
+            p => (IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()), StringComparer.Ordinal);
+        species.Add(definition.Id, definition with
+        { InitialGenes = new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes) });
+        return Array.Empty<DefinitionError>();
+    }
+}
