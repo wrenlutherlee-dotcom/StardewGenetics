@@ -18,14 +18,27 @@ Before writing, Host verifies:
 
 Only then is a versioned binding reference written. The binding rollback removes that key only if the same Crop remains at the same tile and all other ModData entries still exactly match the original snapshot. The enclosing vanilla-Crop rollback also compares against the ModData captured immediately after Crop creation, so it will not delete a Crop whose unrelated ModData changed during the transaction. Any unexpected mutation yields RecoveryRequired; Host must quarantine the transaction instead of overwriting unrelated state.
 
-## Current boundary
+## Current integration
 
-This adapter does not commit Core state, consume the seed, invoke vanilla planting, or expose a gameplay entry point. It must be composed into the existing planting order:
+The Crop binding adapter is composed into the production planting mutation batch:
 
-1. Call vanilla HoeDirt.plant and capture the created Crop.
+1. Call vanilla `HoeDirt.plant` and capture the exact created Crop.
 2. Bind the candidate Core individual to that Crop.
 3. Consume exactly one seed from the preflighted player slot.
 4. Rescan combined player/loaded-crop inventory and compare the exact Core projection.
 5. Commit or enter recovery isolation.
 
-No gameplay planting is enabled until the complete joint transaction and real SMAPI acceptance are finished.
+The main-player `Object.placementAction` hook routes explicitly mapped ordinary seeds through this joint transaction. The vanilla placement helper's independent seed decrement is suppressed; the joint transaction is the sole seed-consumption owner. This is code-wired, not live-game accepted.
+
+## Recovery evidence
+
+A missing entry in the genetic inventory snapshot is not, by itself, proof that a physical slot is empty. The recovery address validator now cross-checks each affected physical slot against the snapshot:
+
+- Empty physical slot + no binding + no observed genetic slot is valid empty evidence.
+- Occupied physical slot + valid binding + matching observed genetic slot is valid material evidence.
+- An occupied but unbound item or Crop is invalid evidence, not an empty slot.
+- A binding that cannot be resolved into the complete inventory snapshot is also invalid.
+
+This prevents an unbound Crop left behind by a failed binding/rollback from being mistaken for an empty crop slot, which could otherwise falsely confirm rollback and clear the recovery journal. The same rule applies to player inventory slots, preventing an unrelated or unbound item from being mistaken for a consumed seed.
+
+This validation remains limited to the host player's backpack and loaded ordinary HoeDirt crops. Containers, unloaded locations, garden pots and multiplayer inventories are not included. Real SMAPI save-failure, process-interruption and local gameplay acceptance remain pending.
