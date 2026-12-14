@@ -7,6 +7,8 @@ public sealed class ModConfig
 {
     /// <summary>用于补写旧版玩家配置中新增加的繁殖设置。</summary>
     public int ReproductionVersion { get; set; }
+    /// <summary>快捷键默认值迁移版本。</summary>
+    public int ShortcutVersion { get; set; }
     /// <summary>启动或读档时选择有效难度。</summary>
     public string Difficulty { get; set; } = "Normal";
     /// <summary>自定义难度继承的预设。</summary>
@@ -133,7 +135,9 @@ public sealed class ModConfig
     /// <summary>Free、PlacedTerminal 或 PhysicalOnly。</summary>
     public string GeneBankAccess { get; set; } = "PlacedTerminal";
     /// <summary>指向植株并按此键提取，None 禁用。</summary>
-    public string UprootKey { get; set; } = "F7";
+    public string UprootKey { get; set; } = "MouseRight";
+    /// <summary>提取实验植株时需要按住的修饰键。</summary>
+    public string UprootModifier { get; set; } = "LeftShift";
     /// <summary>提取前至少经历的实际生长天数，不能低于一天。</summary>
     public int UprootDays { get; set; } = 1;
 
@@ -183,6 +187,13 @@ public sealed class ModConfig
     {
         bool updated = ReproductionVersion < 5 || AbnormalSegregationChance == null || AbnormalSeedChance == null || BaseMutationChance == null
             || AdditionalSeedMakerIds == null || string.IsNullOrWhiteSpace(ResearchCenterKey);
+        if (ShortcutVersion < 1)
+        {
+            if (ResearchCenterKey == "F8") ResearchCenterKey = "F7";
+            if (UprootKey == "F7") UprootKey = "MouseRight";
+            ShortcutVersion = 1;
+            updated = true;
+        }
         if (ReproductionVersion < 2)
         {
             if (ReproductionVersion == 1)
