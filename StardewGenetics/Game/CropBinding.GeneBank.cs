@@ -118,6 +118,17 @@ internal static partial class CropBinding
         {
             var entry = part.Entry;
             long remaining = part.Remaining;
+            var source = RestoreBankItem(entry.Snapshot);
+            if (source == null) continue;
+            // 复用本次事务中新建的同快照堆叠，避免重复占用空格。
+            for (int i = 0; i < slots.Length && remaining > 0; i++)
+            {
+                if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
+                    raw != entry.Snapshot || !target.canStackWith(source)) continue;
+                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
+                slots[i].Count += count;
+                remaining -= count;
+            }
             for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
                 if (slots[i].Item != null) continue;
