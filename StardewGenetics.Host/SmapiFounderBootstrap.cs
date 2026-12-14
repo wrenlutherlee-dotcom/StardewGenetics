@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Objects;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
@@ -71,6 +72,14 @@ internal sealed class SmapiFounderBootstrap
                 observed.PhysicalFingerprint!=initialCandidate.PhysicalFingerprint||
                 observed.Quantity!=initialCandidate.Quantity||
                 observed.SpeciesId!=initialCandidate.SpeciesId)
+                continue;
+
+            // 有颜色的游戏物品必须走花色感知的专用始祖筛选，不能随机赋予不匹配的基因型。
+            if(!int.TryParse(observed.Address.SlotId,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out var itemIndex)||
+                itemIndex<0||itemIndex>=player.Items.Count||
+                player.Items[itemIndex] is ColoredObject)
                 continue;
 
             var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,inventoryRevision,
