@@ -74,12 +74,10 @@ internal sealed class SmapiFounderBootstrap
                 observed.SpeciesId!=initialCandidate.SpeciesId)
                 continue;
 
-            // 有颜色的游戏物品必须走花色感知的专用始祖筛选，不能随机赋予不匹配的基因型。
             if(!int.TryParse(observed.Address.SlotId,
                 System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture,out var itemIndex)||
-                itemIndex<0||itemIndex>=player.Items.Count||
-                player.Items[itemIndex] is ColoredObject)
+                itemIndex<0||itemIndex>=player.Items.Count)
                 continue;
 
             var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,inventoryRevision,
@@ -110,6 +108,23 @@ internal sealed class SmapiFounderBootstrap
             long tick=checked(day*10000L+Game1.timeOfDay);
             var time=new GeneticTime("stardew:"+saveId,tick);
             var founderRandom=random.Create(saveId,"founder",materialId,transactionFingerprint);
+            Func<GeneticRecord,bool>? founderPredicate=null;
+            if(player.Items[itemIndex] is ColoredObject colored)
+            {
+                // 花色只作为初始群体的精确表型约束，不允许按最近颜色猜测基因型。
+                var observedColor=colored.color.Value;
+                var flowerColor=new FlowerColor(observedColor.R,observedColor.G,observedColor.B);
+                var flowerSelection=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects);
+                var selected=flowerSelection.Select(core.InitialMaterials,observed.SpeciesId!,
+                    flowerColor,founderRandom);
+                if(selected==null)continue;
+                founderPredicate=candidate=>
+                    candidate.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
+                    candidate.Material.Genes.Count==selected.Material.Genes.Count&&
+                    candidate.Material.Genes.All(pair=>
+                        selected.Material.Genes.TryGetValue(pair.Key,out var alleles)&&
+                        pair.Value.SequenceEqual(alleles));
+            }
             var preparedResult=new CoreTransactions(session.Store,Restore).Prepare(
                 transactionId,transactionFingerprint,currentSnapshot.Revision,state=>
                 {
@@ -117,7 +132,7 @@ internal sealed class SmapiFounderBootstrap
                     {
                         var founder=core.InitialMaterials.CreateTrackedFounder(state,
                             observed.SpeciesId!,materialId,observed.Quantity,time,eventId,
-                            nodeId,familyId,founderRandom,HistoryLevel.Basic);
+                            nodeId,familyId,founderRandom,HistoryLevel.Basic,founderPredicate);
                         return founder.Material.Kind==GeneticMaterialKind.Individual&&
                             founder.Material.Identity.SpeciesId==observed.SpeciesId;
                     }
