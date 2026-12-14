@@ -4,7 +4,7 @@ using StardewGenetics.Core.Reproduction;
 
 namespace StardewGenetics.Core.Engineering;
 
-public sealed record OperationRequest(string OperationId,IReadOnlyList<GeneticRecord> Inputs);
+public sealed record OperationRequest(string OperationId,IReadOnlyList<GeneticRecord> Inputs, IReadOnlyDictionary<string,string>? Parameters=null);
 public sealed record OperationResult(bool Success,IReadOnlyList<GeneticRecord> Products,string? Error=null);
 public sealed record OperationDefinition(string Id,int InputCount,GeneticMaterialKind InputKind,
     Func<OperationRequest,OperationResult> Execute);
@@ -31,7 +31,7 @@ public sealed class OperationRegistry
             request.Inputs.Any(r=>validation.Validate(r).Count!=0 || r.Material.Kind!=operation.InputKind))
             return Reject("core.operation.invalid_input");
         // 深复制输入集合，避免处理器直接改变调用者的遗传记录。
-        var safe=request with { Inputs=Array.AsReadOnly(request.Inputs.Select(Snapshot).ToArray()) };
+        var safe=request with { Inputs=Array.AsReadOnly(request.Inputs.Select(Snapshot).ToArray()), Parameters=request.Parameters==null?null:new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(request.Parameters.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)) };
         var result=operation.Execute(safe);
         if(result==null || !result.Success) return Reject(result?.Error??"core.operation.failed");
         if(result.Products==null || result.Products.Count==0 || result.Products.Any(r=>validation.Validate(r).Count!=0))

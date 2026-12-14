@@ -6,7 +6,7 @@ public sealed record ResourceRequirement(string ResourceId,int Quantity,bool Con
 public sealed record GeneticInputRequirement(GeneticMaterialKind Kind,bool Consume);
 public sealed record OperationRecipe(string Id,string OperationId,
     IReadOnlyList<GeneticInputRequirement> Inputs,IReadOnlyList<ResourceRequirement> Resources,
-    int OutputCount);
+    int OutputCount, IReadOnlyDictionary<string,string>? Parameters=null);
 public sealed record RecipeOutcome(bool Success,OperationResult? Operation=null,
     IReadOnlyList<int>? ConsumedInputs=null,IReadOnlyList<ResourceRequirement>? ConsumedResources=null,
     string? Error=null);
@@ -28,7 +28,8 @@ public sealed class OperationRecipes
             return false;
         return recipes.TryAdd(recipe.Id,recipe with {
             Inputs=Array.AsReadOnly(recipe.Inputs.ToArray()),
-            Resources=Array.AsReadOnly(recipe.Resources.ToArray())
+            Resources=Array.AsReadOnly(recipe.Resources.ToArray()),
+            Parameters=recipe.Parameters==null?null:new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(recipe.Parameters.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal))
         });
     }
 
@@ -42,7 +43,7 @@ public sealed class OperationRecipes
             return Reject("core.recipe.invalid_inputs");
         if(available==null || recipe.Resources.Any(r=>!available.TryGetValue(r.ResourceId,out int count) || count<r.Quantity))
             return Reject("core.recipe.insufficient_resources");
-        var result=operations.Execute(new(recipe.OperationId,inputs));
+        var result=operations.Execute(new(recipe.OperationId,inputs,recipe.Parameters));
         if(!result.Success) return Reject(result.Error??"core.recipe.operation_failed");
         if(result.Products.Count!=recipe.OutputCount) return Reject("core.recipe.output_count");
         return new(true,result,
