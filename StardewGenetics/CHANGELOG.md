@@ -4,6 +4,7 @@
 
 ### English
 
+- Search visible full genotypes or individual alleles, inspect genetic details by hovering over bank backpack slots, and store colored flowers without losing their color.
 - Added the Gene Bank Terminal and F8 shortcut. F7 is the default Research Center shortcut.
 - Browse inventory by crop and visible genotype, with optional family and generation grouping. Added search, quality filters, and quantities by quality on hover.
 - Deposit and withdraw directly through the backpack grid. Added single-item and stack transfers, Shift-click transfers, and a Deposit All button for eligible items.
@@ -15,6 +16,7 @@
 
 ### 简体中文
 
+- 支持检索可见的完整基因型或单个等位基因。悬停资源库背包格可查看遗传详情，染色花朵存取会保留颜色。
 - 新增种质资源库终端和 F8 快捷入口。科研中心默认按键为 F7。
 - 按作物和可见基因型浏览库存，可选按家系和世代细分。新增搜索、品质筛选及悬停显示各品质数量。
 - 在资源库界面使用背包格直接存取，支持单件、整叠、Shift 快速转移和一键存入全部合格材料。

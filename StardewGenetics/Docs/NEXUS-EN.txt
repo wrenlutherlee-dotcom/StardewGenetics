@@ -21,7 +21,7 @@ Start with visible traits in Casual, inspect genotypes and ploidy in Normal, or 
 
 [b]New in 0.8.2 — Germplasm Bank[/b]
 
-Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Withdrawals into empty backpack slots preserve the original records. If you accept a full-backpack merge, the original family or generation records may be permanently lost.
+Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Search for whole genotypes or individual alleles and hover over the backpack grid to inspect genetic details. Stored flowers keep their original color. Withdrawals into empty backpack slots preserve the original records. If you accept a full-backpack merge, the original family or generation records may be permanently lost.
 
 F8 opens the Gene Bank once its access requirements are met. F7 opens the Research Center. Remote multiplayer testing includes host-authorized bank transfers and farmhand crop uprooting. Use matching builds and gameplay settings, and expect split-screen and interrupted transfers to need further testing.
 

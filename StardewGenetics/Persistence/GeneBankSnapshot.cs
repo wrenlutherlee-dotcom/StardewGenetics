@@ -1,10 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace StardewGenetics.Persistence;
 
-/// <summary>普通遗传物品的独立快照，保留全部附加数据而非仅保存基因型。</summary>
+/// <summary>原版染色物品的颜色和图层绘制方式。</summary>
+public sealed record GeneBankTint(uint PackedColor, bool SameSpriteIndex);
+
+/// <summary>遗传物品的独立快照，保留附加数据及原版染色状态。</summary>
 public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dictionary<string,string> Metadata)
 {
+    /// <summary>仅染色物品保存此字段，旧快照保持原样。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GeneBankTint? Tint { get; init; }
+
     internal const string FamilyKey = "StardewGenetics.Core/Family1";
     internal const string OriginKey = "StardewGenetics.Core/Origin";
     internal const string GenomeKey = "StardewGenetics.Core/Genome";
@@ -32,8 +40,10 @@ public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dicti
     }
 
     /// <summary>以稳定键顺序保存原始字段，不解析或重写遗传内容。</summary>
-    public string Encode() => JsonSerializer.Serialize(new GeneBankSnapshot(QualifiedItemId, Quality,
-        Metadata.OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value)));
+    public string Encode() => JsonSerializer.Serialize(this with
+    {
+        Metadata = Metadata.OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value)
+    });
 
     /// <summary>校验快照格式；游戏层仍需验证实际物品类型和完整恢复能力。</summary>
     public static bool TryDecode(string raw, out GeneBankSnapshot? snapshot)
@@ -45,12 +55,17 @@ public sealed record GeneBankSnapshot(string QualifiedItemId, int Quality, Dicti
             using var document = JsonDocument.Parse(raw);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                !UniqueProperties(root) || root.EnumerateObject().Count() != 3 ||
+                !UniqueProperties(root) ||
                 !root.TryGetProperty("QualifiedItemId", out _) ||
                 !root.TryGetProperty("Quality", out _) ||
                 !root.TryGetProperty("Metadata", out var metadata) ||
                 metadata.ValueKind != JsonValueKind.Object || !UniqueProperties(metadata))
                 return false;
+            bool hasTint = root.TryGetProperty("Tint", out var tint);
+            if (root.EnumerateObject().Count() != (hasTint ? 4 : 3) ||
+                hasTint && (tint.ValueKind != JsonValueKind.Object || !UniqueProperties(tint) ||
+                    tint.EnumerateObject().Count() != 2 || !tint.TryGetProperty("PackedColor", out _) ||
+                    !tint.TryGetProperty("SameSpriteIndex", out _))) return false;
             var value = JsonSerializer.Deserialize<GeneBankSnapshot>(raw);
             if (value is not { QualifiedItemId.Length: > 3, Metadata: not null } ||
                 !value.QualifiedItemId.StartsWith("(O)", StringComparison.Ordinal) ||

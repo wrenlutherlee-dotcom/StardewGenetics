@@ -36,6 +36,23 @@ public static class GeneBankView
             Chromosomes = layout != null && chromosomes != null ? new SortedDictionary<int, int>(chromosomes) : null
         });
 
+    /// <summary>单字母及其加减号变体使用区分大小写的等位基因检索。</summary>
+    public static bool IsAlleleQuery(string query) =>
+        (query.Length is 1 or 2) && (query[0] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z')) &&
+        (query.Length == 1 || query[1] is '+' or '-');
+
+    /// <summary>按可见等位基因或完整展示基因型过滤库存。</summary>
+    public static bool MatchesGenotype(string query, string summary,
+        IEnumerable<List<AlleleDefinition>> genes)
+    {
+        if (query.Length == 0 || summary.Length == 0) return false;
+        if (IsAlleleQuery(query))
+            return genes.SelectMany(copies => copies).Any(allele => allele.Id == query);
+
+        static string Compact(string value) => new(value.Where(c => !char.IsWhiteSpace(c) && c != '/').ToArray());
+        return Compact(query) == Compact(summary);
+    }
+
     /// <summary>构建展示分组，不改变原始记录或数量。无法解析的记录单独保留。</summary>
     public static IReadOnlyList<GeneBankGroup> Build(IEnumerable<GeneBankEntry> entries,
         Func<GeneBankEntry, GeneBankDisplay?> describe, bool family, bool strain,

@@ -30,6 +30,22 @@ public class GeneBankSnapshotTests
         Assert.Equal(first.Encode(), second.Encode());
     }
 
+    [Fact]
+    public void ColoredFlowerPreservesTintQualityAndFullMetadata()
+    {
+        const string old = "{\"QualifiedItemId\":\"(O)591\",\"Quality\":2,\"Metadata\":{\"family\":\"original\"}}";
+        Assert.True(GeneBankSnapshot.TryDecode(old, out var legacy));
+        Assert.Equal(old, legacy!.Encode());
+        Assert.Null(legacy.Tint);
+
+        var original = legacy with { Tint = new(0xff321499, true) };
+        Assert.True(GeneBankSnapshot.TryDecode(original.Encode(), out var restored));
+        Assert.Equal(original.Tint, restored!.Tint);
+        Assert.Equal(2, restored.Quality);
+        Assert.Equal("original", restored.Metadata["family"]);
+        Assert.Equal(original.Encode(), restored.Encode());
+    }
+
     [Theory]
     [InlineData("null")]
     [InlineData("{}")]
@@ -42,6 +58,8 @@ public class GeneBankSnapshotTests
     [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{},\"Metadata\":{}}")]
     [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{\"family\":null}}")]
     [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{},\"FutureState\":1}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)591\",\"Quality\":0,\"Metadata\":{},\"Tint\":null}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)591\",\"Quality\":0,\"Metadata\":{},\"Tint\":{\"PackedColor\":1}}")]
     public void InvalidSnapshotsAreRejected(string raw)
     {
         Assert.False(GeneBankSnapshot.TryDecode(raw, out var snapshot));

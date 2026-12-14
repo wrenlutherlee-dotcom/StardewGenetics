@@ -26,7 +26,7 @@ Start with visible traits in Casual, inspect genotypes and ploidy in Normal, or 
 
 [b]New in 0.8.2 — Germplasm Bank[/b]
 
-Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Withdrawals into empty backpack slots preserve the original records. If you accept a full-backpack merge, the original family or generation records may be permanently lost.
+Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Search for whole genotypes or individual alleles and hover over the backpack grid to inspect genetic details. Stored flowers keep their original color. Withdrawals into empty backpack slots preserve the original records. If you accept a full-backpack merge, the original family or generation records may be permanently lost.
 
 F8 opens the Gene Bank once its access requirements are met. F7 opens the Research Center. Remote multiplayer testing includes host-authorized bank transfers and farmhand crop uprooting. Use matching builds and gameplay settings, and expect split-screen and interrupted transfers to need further testing.
 
@@ -42,6 +42,7 @@ Download the separate [b]StardewGenetics-Guide[/b] archive from the Files tab fo
 
 CHANGELOG — 0.8.2
 
+- Search visible full genotypes or individual alleles, inspect genetic details by hovering over bank backpack slots, and store colored flowers without losing their color.
 - Added the Gene Bank Terminal and F8 shortcut. F7 is the default Research Center shortcut.
 - Browse inventory by crop and visible genotype, with optional family and generation grouping. Added search, quality filters, and quantities by quality on hover.
 - Deposit and withdraw directly through the backpack grid. Added single-item and stack transfers, Shift-click transfers, and a Deposit All button for eligible items.
@@ -76,7 +77,7 @@ CHANGELOG — 0.8.2
 
 [b]0.8.2 新增种质资源库[/b]
 
-种子、收获物、实验植株和配子可以集中保存。按作物和可见基因型浏览库存，用品质筛选和收藏找回重要材料，在权限允许时也能按家系和世代细分。取出到背包空格时保留原记录，满包时确认混合才可能永久丢失家系或世代记录。
+种子、收获物、实验植株和配子可以集中保存。按作物和可见基因型浏览库存，用品质筛选和收藏找回重要材料，在权限允许时也能按家系和世代细分。支持按完整基因型或单个等位基因检索，悬停背包格可查看遗传详情。存入的花朵保留原有颜色。取出到背包空格时保留原记录，满包时确认混合才可能永久丢失家系或世代记录。
 
 满足访问条件后按 F8 打开资源库，按 F7 打开科研中心。远程联机支持测试由主机授权的库存交接和客机取苗。建议联机各端使用同一构建与玩法配置。分屏和断线交接仍待实机验证。
 
@@ -92,6 +93,7 @@ CHANGELOG — 0.8.2
 
 更新日志 — 0.8.2
 
+- 支持检索可见的完整基因型或单个等位基因。悬停资源库背包格可查看遗传详情，染色花朵存取会保留颜色。
 - 新增种质资源库终端和 F8 快捷入口。科研中心默认按键为 F7。
 - 按作物和可见基因型浏览库存，可选按家系和世代细分。新增搜索、品质筛选及悬停显示各品质数量。
 - 在资源库界面使用背包格直接存取，支持单件、整叠、Shift 快速转移和一键存入全部合格材料。

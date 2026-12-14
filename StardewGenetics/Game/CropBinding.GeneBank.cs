@@ -1,6 +1,8 @@
+using Microsoft.Xna.Framework;
 using StardewGenetics.Persistence;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Objects;
 using SObject = StardewValley.Object;
 
 namespace StardewGenetics.Game;
@@ -92,21 +94,27 @@ internal static partial class CropBinding
             (item.ItemId == crop.HarvestItemId || item.QualifiedItemId == crop.HarvestItemId);
     }
 
-    // 当前仅接受普通对象；带特殊原生状态的子类不进入基础快照。
+    // 仅接受能完整恢复的原版对象类型。
     private static bool TryBankSnapshot(Item item, out string raw)
     {
         raw = "";
-        if (item.GetType() != typeof(SObject) || !BankMaterial(item)) return false;
+        if (!BankMaterial(item) || item.GetType() != typeof(SObject) && item.GetType() != typeof(ColoredObject))
+            return false;
         var snapshot = new GeneBankSnapshot(item.QualifiedItemId, item.Quality,
-            item.modData.Pairs.ToDictionary(p => p.Key, p => p.Value));
+            item.modData.Pairs.ToDictionary(p => p.Key, p => p.Value)) { Tint = BankItemTint(item) };
         raw = snapshot.Encode();
         return true;
     }
 
+    private static GeneBankTint? BankItemTint(Item item) => item is ColoredObject colored
+        ? new(colored.color.Value.PackedValue, colored.ColorSameIndexAsParentSheetIndex)
+        : null;
+
     // 基础快照不保存加工来源、价格等原生状态；无法等价恢复时保留背包原件。
     private static bool BankNativeStateMatches(Item original, Item restored)
     {
-        if (original is not SObject left || restored is not SObject right) return false;
+        if (original is not SObject left || restored is not SObject right ||
+            left.GetType() != right.GetType() || BankItemTint(left) != BankItemTint(right)) return false;
         return left.Name == right.Name && left.Category == right.Category &&
             left.questItem.Value == right.questItem.Value && left.questId.Value == right.questId.Value &&
             left.uses.Value == right.uses.Value && left.orderData.Value == right.orderData.Value &&
@@ -168,6 +176,12 @@ internal static partial class CropBinding
         {
             var item = ItemRegistry.Create(snapshot.QualifiedItemId, 1, snapshot.Quality, allowNull: true);
             if (item == null || item.GetType() != typeof(SObject)) return null;
+            if (snapshot.Tint is { } tint)
+                item = new ColoredObject(item.ItemId, 1, new Color { PackedValue = tint.PackedColor })
+                {
+                    Quality = snapshot.Quality,
+                    ColorSameIndexAsParentSheetIndex = tint.SameSpriteIndex
+                };
             item.modData.Clear();
             foreach (var pair in snapshot.Metadata) item.modData[pair.Key] = pair.Value;
             return TryBankSnapshot(item, out var restored) && restored == snapshot.Encode() ? item : null;

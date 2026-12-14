@@ -10,6 +10,8 @@
 
 用 40 木材、2 铁锭和 1 精炼石英制作终端并放置，按 F8 或右键终端打开资源库。配方在读档时加入，默认要求已放置终端。左侧选作物，右侧查看库存和品质统计。点击背包格存入，点击库存行取出。左键转移一叠，右键转移一个，按住 Shift 点击库存行可尽量取出。背包旁的「一键存入」会存入全部合格材料。收藏视图内存入会自动收藏，也可悬停后按 F 调整单条记录的收藏状态。联机由主机授权。超时后会查询原请求结果，重连时按交接证据恢复。证据不一致时保留日志并暂停库存写入。
 
+搜索框支持作物名、登记品系名与可见基因型。输入 `aabbcc` 或 `aa bb cc` 查找完整基因型，输入 `A` 查找含该等位基因的材料，区分大小写。悬停下方背包格可查看遗传详情。入库的染色花朵会保留原色和品质。
+
 取出默认占用空背包格，保留原家系与世代。满包时，只有存在可混合的同基因型、同倍性、同作物来源堆叠才会询问。原版品质等堆叠条件和品系保护仍有效。确认混合后原家系或世代不可恢复，拆堆也不会恢复。拒绝时已取出的物品仍留在背包，余量留在库内。
 
 
@@ -222,7 +224,9 @@ C 耐寒、T 耐暑、D 抗旱分别按有效等位基因数累计，每份 60%�
 
 ### Gene Bank (v0.8.2)
 
-Craft a Gene Bank Terminal with 40 Wood, 2 Iron Bars, and 1 Refined Quartz. The recipe is added when you load your save. With a terminal placed, press F8 or right-click the terminal to open the bank. Choose a crop on the left. Click backpack slots to deposit or bank rows to withdraw. Left-click moves a stack, right-click moves one, and Shift-clicking a stock row withdraws as much as fits. Deposit All stores every eligible item in the backpack. Withdrawals normally use empty slots and preserve family and generation. When the backpack is full, compatible stacks can be mixed only after confirming the irreversible loss of family or generation records. Declining keeps anything already withdrawn in the backpack and leaves the rest in the bank. Deposits made on the Favorites tab are favorited. Hover a stock row and press F to manage favorites. The host authorizes multiplayer transfers. After a timeout, the farmhand checks the original request. Rejoining can resolve the transfer when the evidence matches. Unresolved handoffs pause bank writes.
+Craft a Gene Bank Terminal with 40 Wood, 2 Iron Bars, and 1 Refined Quartz. The recipe is added when you load your save. With a terminal placed, press F8 or right-click the terminal to open the bank. Choose a crop on the left. Click backpack slots to deposit or bank rows to withdraw. Left-click moves a stack, right-click moves one, and Shift-clicking a stock row withdraws as much as fits. Deposit All stores every eligible item in the backpack. Search by crop or registered variety, enter `aabbcc` or `aa bb cc` for a whole visible genotype, or enter `A` to find items carrying that exact allele. Genetic searches are case-sensitive. Hover over backpack slots for genetic details. Stored colored flowers keep their color and quality.
+
+Withdrawals normally use empty slots and preserve family and generation. When the backpack is full, compatible stacks can be mixed only after confirming the irreversible loss of family or generation records. Declining keeps anything already withdrawn in the backpack and leaves the rest in the bank. Deposits made on the Favorites tab are favorited. Hover a stock row and press F to manage favorites. The host authorizes multiplayer transfers. After a timeout, the farmhand checks the original request. Rejoining can resolve the transfer when the evidence matches. Unresolved handoffs pause bank writes.
 
 
 ### Difficulty

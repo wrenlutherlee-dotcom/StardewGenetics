@@ -128,8 +128,9 @@ internal static partial class CropBinding
         private static int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 :
             item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
 
-        private GeneBankDisplay DescribeEntry(GeneBankEntry entry, Item? item)
+        private GeneBankDisplay DescribeEntry(GeneBankEntry entry, Item? item, string query, out bool genotypeMatch)
         {
+            genotypeMatch = false;
             if (item == null)
             {
                 string unavailable = "unavailable:" + entry.Id;
@@ -151,7 +152,7 @@ internal static partial class CropBinding
             {
                 bool showComposition = settings.Visible(GeneticInfo.GameteComposition, level) && level >= settings.Required("Extract");
                 if (showComposition)
-                    genotype = DescribeGenotype(entry.Id, gamete.SourceId, gamete.Genes, gamete.Chromosomes, showChromosomes);
+                    genotype = DescribeGenotype(entry.Id, gamete.SourceId, gamete.Genes, gamete.Chromosomes, showChromosomes, query, out genotypeMatch);
                 if (showPloidy && settings.ShowGenotype && level >= settings.Required("Extract")) ploidy = gamete.Ploidy;
                 if (showComposition && showPloidy && settings.Visible(GeneticInfo.CompatibilityDetails, level))
                     abnormal = !gamete.IsEmpty && (!gamete.IsBalanced || !genetics.ValidateGamete(gamete));
@@ -160,7 +161,7 @@ internal static partial class CropBinding
             {
                 if (settings.Visible(GeneticInfo.Genotype, level))
                     genotype = DescribeGenotype(entry.Id, genome.SourceId, genome.Genes.ToDictionary(p => p.Key, p => p.Value.Alleles),
-                        genome.Chromosomes, showChromosomes);
+                        genome.Chromosomes, showChromosomes, query, out genotypeMatch);
                 if (showPloidy && settings.ShowGenotype) ploidy = genome.Ploidy;
                 if (settings.CanDiagnose(level)) abnormal |= genome.IsAbnormalSeed;
             }
@@ -181,9 +182,11 @@ internal static partial class CropBinding
         }
 
         private string DescribeGenotype(Guid id, string source, Dictionary<string, List<Core.Data.AlleleDefinition>> genes,
-            Dictionary<int, int> chromosomes, bool showChromosomes)
+            Dictionary<int, int> chromosomes, bool showChromosomes, string query, out bool genotypeMatch)
         {
-            summaries[id] = GeneticDisplay.BankGenotype(genes.Select(p => (p.Key, p.Value)));
+            string summary = GeneticDisplay.BankGenotype(genes.Select(p => (p.Key, p.Value)));
+            summaries[id] = summary;
+            genotypeMatch = GeneBankView.MatchesGenotype(query, summary, genes.Values);
             if (showChromosomes) chromosomeDetails.Add(id);
             return GeneBankView.GenotypeIdentity(genes, showChromosomes ? genetics.LayoutFor(source) : null, chromosomes);
         }
@@ -214,7 +217,7 @@ internal static partial class CropBinding
             {
                 var item = RestoreBankItem(entry.Snapshot);
                 if (item != null) items[entry.Id] = item;
-                var description = DescribeEntry(entry, item);
+                var description = DescribeEntry(entry, item, query, out bool genotypeMatch);
                 descriptions[entry.Id] = description;
                 if (CanSeeFamily && item != null && item.ItemId != GameteId &&
                     description.Family is not ("" or FamilyStack.Mixed or FamilyStack.Unknown) &&
@@ -222,9 +225,11 @@ internal static partial class CropBinding
                     journal?.Entries.FirstOrDefault(e => e.Family == description.Family && binding.CanStack(e.Genome, raw)) is { } registered)
                     registeredNames[entry.Id] = registered.Name;
                 if (resource != 0 && (item == null || CategoryOf(item) != resource)) continue;
-                if (query.Length != 0 && !cropNames[description.Crop].Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
-                    !(item?.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false) &&
-                    !(registeredNames.GetValueOrDefault(entry.Id)?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false))
+                if (query.Length != 0 && !genotypeMatch &&
+                    (GeneBankView.IsAlleleQuery(query) ||
+                        !cropNames[description.Crop].Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
+                        !(item?.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false) &&
+                        !(registeredNames.GetValueOrDefault(entry.Id)?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false)))
                     continue;
                 matching.Add(entry);
             }
@@ -613,7 +618,11 @@ internal static partial class CropBinding
             else
             {
                 int index = inventory.getInventoryPositionOfClick(x, y);
-                if (index >= 0 && inventoryPage[index] is Item item) text = item.DisplayName;
+                if (index >= 0 && index < inventoryPage.Length && inventoryPage[index] is Item item)
+                {
+                    string details = EntryDetails(item);
+                    text = string.IsNullOrWhiteSpace(details) ? item.DisplayName : item.DisplayName + "\n" + details;
+                }
                 for (int i = 0; i < VisibleRows && cropOffset + i < crops.Length; i++)
                     if (CropRow(i).Contains(x, y)) text = cropNames[crops[cropOffset + i]];
             }

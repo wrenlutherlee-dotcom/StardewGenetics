@@ -6,6 +6,29 @@ namespace StardewGenetics.Tests;
 
 public class GeneBankViewTests
 {
+    [Theory]
+    [InlineData("aabbcc", "aa bb cc", true)]
+    [InlineData("aa bb cc", "aa bb cc", true)]
+    [InlineData("aabb", "aa bb cc", false)]
+    [InlineData("AAbbcc", "aa bb cc", false)]
+    [InlineData("A", "aa bb cc", false)]
+    [InlineData("A", "Aa bb cc", true)]
+    [InlineData("A+", "A+/a bb cc", true)]
+    [InlineData("A", "A+/a bb cc", false)]
+    [InlineData("A", "", false)]
+    public void SearchesWholeVisibleGenotypesAndIndividualAlleles(string query, string summary, bool matches)
+    {
+        static AlleleDefinition Allele(string id) => new() { Id = id };
+        var growth = summary.StartsWith("A+", StringComparison.Ordinal) ? "A+" :
+            summary.StartsWith("A", StringComparison.Ordinal) ? "A" : "a";
+        var genes = new List<AlleleDefinition>[] {
+            new() { Allele(growth), Allele("a") },
+            new() { Allele("b"), Allele("b") },
+            new() { Allele("c"), Allele("c") }
+        };
+        Assert.Equal(matches, GeneBankView.MatchesGenotype(query, summary, genes));
+    }
+
     [Fact]
     public void GroupingDoesNotChangeInventory()
     {
