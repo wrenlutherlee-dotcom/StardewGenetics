@@ -282,14 +282,17 @@ internal static partial class CropBinding
 
     // 远程取出必须整批无损放入；容量不足时不生成事务。
     private static bool TryPlanRemoteWithdrawal(long sender, BankWithdrawQuery request,
-        out GeneBankTransferRecord? record)
+        out GeneBankTransferRecord? record, bool mixed = false)
     {
         record = null;
         if (!TryValidateRemoteWithdrawal(sender, request, out var player, out _) ||
             player == null || !TryLoadBank(out var bank) || bank == null) return false;
         string before = bank.Encode();
-        if (PlanBankSafeWithdrawal(player, bank, request.Scope, request.Quantity, out var changes) != request.Quantity)
-            return false;
+        (int Slot, Item? Item, int Count)[] changes;
+        long delivered = mixed
+            ? PlanBankMixedWithdrawal(player, bank, request.Scope, request.Quantity, out changes)
+            : PlanBankSafeWithdrawal(player, bank, request.Scope, request.Quantity, out changes);
+        if (delivered != request.Quantity) return false;
         var evidence = new List<GeneBankSlotEvidence>();
         foreach (var change in changes)
         {
