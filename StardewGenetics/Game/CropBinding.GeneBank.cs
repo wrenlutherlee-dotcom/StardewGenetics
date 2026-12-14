@@ -209,6 +209,20 @@ internal static partial class CropBinding
     {
         if (quantity <= 0 || !Context.IsMainPlayer || !ReferenceEquals(player, Game1.player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
+        // 若确认期间出现空格，先重新执行无损转移，不直接混合。
+        if (confirmed)
+        {
+            var ids = scope.ToArray();
+            long safe = WithdrawBankSafe(player, ids, quantity);
+            if (safe == quantity) return safe;
+            return safe + WithdrawBankMixedCore(player, ids, quantity - safe, true);
+        }
+        return WithdrawBankMixedCore(player, scope, quantity, false);
+    }
+
+    private static long WithdrawBankMixedCore(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
+    {
+        if (quantity <= 0 || !TryLoadBank(out var bank) || bank == null) return 0;
         var slots = player.Items.ToArray();
         var changed = new HashSet<int>();
         long total = 0;
