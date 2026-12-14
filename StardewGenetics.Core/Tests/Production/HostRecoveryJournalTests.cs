@@ -180,5 +180,69 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(Open().Read());
     }
 
+    [Fact]
+    public void LoadedAfterCheckpointAndInventoryConfirmCommitAndClearJournal()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var beforeCheckpoint=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("durable","durable-fp",0,_=>true,out var prepared).Status);
+
+        var address=new InventoryAddress("adapter","bag","0");
+        var beforeSlot=new GeneticInventorySlot(address,"before-material",4);
+        var afterSlot=new GeneticInventorySlot(address,"after-material",3);
+        var beforeInventory=new GeneticInventorySnapshot("adapter",0,new[]{beforeSlot});
+        var afterInventory=new GeneticInventorySnapshot("adapter",1,new[]{afterSlot});
+        var plan=new GeneticInventoryPlan("durable","adapter",0,
+            new[]{new InventorySlotChange(address,beforeSlot,afterSlot)});
+        var journal=Open();
+        var scoped=journal.ForNext(beforeCheckpoint);
+        Assert.True(scoped.TryBegin(new(prepared!,plan)));
+        journal.MarkApplying("durable");
+        journal.MarkApplied("durable");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        scoped.Complete("durable");
+        var afterCheckpoint=session.Capture();
+
+        Assert.False(Open().TryConfirmCommit(afterCheckpoint,beforeInventory));
+        Assert.True(Open().TryConfirmCommit(afterCheckpoint,afterInventory));
+        Assert.Null(Open().Read());
+    }
+
+    [Fact]
+    public void LoadedBeforeCheckpointAndInventoryRollBackOnlyPendingJournalTail()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var beforeCheckpoint=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("unpersisted","unpersisted-fp",0,_=>true,out var prepared).Status);
+
+        var address=new InventoryAddress("adapter","bag","0");
+        var beforeSlot=new GeneticInventorySlot(address,"before-material",4);
+        var afterSlot=new GeneticInventorySlot(address,"after-material",3);
+        var beforeInventory=new GeneticInventorySnapshot("adapter",0,new[]{beforeSlot});
+        var afterInventory=new GeneticInventorySnapshot("adapter",1,new[]{afterSlot});
+        var plan=new GeneticInventoryPlan("unpersisted","adapter",0,
+            new[]{new InventorySlotChange(address,beforeSlot,afterSlot)});
+        var journal=Open();
+        var scoped=journal.ForNext(beforeCheckpoint);
+        Assert.True(scoped.TryBegin(new(prepared!,plan)));
+        journal.MarkApplying("unpersisted");
+        journal.MarkApplied("unpersisted");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        scoped.Complete("unpersisted");
+
+        Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,Open().Inspect(beforeCheckpoint));
+        Assert.Equal(HostInventoryEvidence.Before,Open().InspectCurrentIntentInventory(beforeInventory,_=>true));
+        Assert.False(Open().TryConfirmRollback("wrong-checkpoint",beforeInventory,_=>true));
+        Assert.False(Open().TryConfirmRollback(beforeCheckpoint,afterInventory,_=>true));
+        Assert.True(Open().TryConfirmRollback(beforeCheckpoint,beforeInventory,_=>true));
+        Assert.Null(Open().Read());
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
