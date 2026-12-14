@@ -3,8 +3,10 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
 
