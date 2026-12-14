@@ -13,6 +13,8 @@ internal static partial class CropBinding
     {
         private int offset;
         private int groupOffset;
+        private Rectangle CheckRow(int i) => new(Row(i).Right - 44, Row(i).Y, 44, Row(i).Height);
+        private Rectangle DetailArea => new(xPositionOnScreen + 24, yPositionOnScreen + height - 210, width - 48, 46);
         private int category;
         private Rectangle CategoryTab(int i) => new(xPositionOnScreen + 24 + i * ((width - 48) / 5), yPositionOnScreen + 58, (width - 48) / 5 - 4, 36);
         private int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 : item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
@@ -57,7 +59,7 @@ internal static partial class CropBinding
         private Rectangle DepositAll => new(xPositionOnScreen + 24, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Withdraw => new(xPositionOnScreen + 214, yPositionOnScreen + height - 65, 180, 44);
         private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 154 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
-        private int VisibleRows => Math.Max(1, (height - 324) / 48);
+        private int VisibleRows => Math.Max(1, (height - 370) / 48);
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -301,7 +303,14 @@ internal static partial class CropBinding
             for (int i = 0; i < VisibleRows && groupOffset + i < groups.Length; i++)
                 if (GroupRow(i).Contains(x, y)) { selectedGroup = groups[groupOffset + i].Key; selected = null; quantity = 1; offset = 0; return; }
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
-                if (Row(i).Contains(x, y)) { selected = VisibleEntries[offset + i].Id; quantity = 1; return; }
+                if (Row(i).Contains(x, y))
+                {
+                    var entry = VisibleEntries[offset + i];
+                    selected = entry.Id; quantity = 1;
+                    if (CheckRow(i).Contains(x, y) && !entry.Locked)
+                        if (!batchSelection.Add(entry.Id)) batchSelection.Remove(entry.Id);
+                    return;
+                }
         }
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
@@ -365,10 +374,16 @@ internal static partial class CropBinding
                     selected == entry.Id ? Color.Wheat : Color.White);
                 if (rowItems.TryGetValue(entry.Id, out var icon))
                     icon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
-                b.DrawString(Game1.smallFont, (batchSelection.Contains(entry.Id) ? "[+] " : "") + rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : "") + (entry.Locked ? " [L]" : ""),
-                    new Vector2(rect.X + 56, rect.Y + 10), Game1.textColor);
+                DrawFitted(b, new Rectangle(rect.X + 56, rect.Y, Math.Max(1, rect.Width - 104), rect.Height), rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : ""));
+                DrawButton(b, CheckRow(i), entry.Locked ? "—" : batchSelection.Contains(entry.Id) ? "[X]" : "[ ]");
             }
             for (int i = 0; i < 5; i++) DrawButton(b, CategoryTab(i), (category == i ? "[" : "") + CategoryLabel(i) + (category == i ? "]" : ""));
+            if (selected is Guid detailId && rowItems.TryGetValue(detailId, out var detailItem))
+            {
+                string detail = EntryDetails(detailItem);
+                string summary = string.Join(" · ", detail.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
+                DrawFitted(b, DetailArea, rowNames[detailId] + " · " + summary);
+            }
             search.Draw(b);
             DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
@@ -441,8 +456,13 @@ internal static partial class CropBinding
         private static void DrawButton(SpriteBatch b, Rectangle rect, string label)
         {
             IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height, Color.White);
+            DrawFitted(b, rect, label);
+        }
+
+        private static void DrawFitted(SpriteBatch b, Rectangle rect, string label)
+        {
             Vector2 size = Game1.smallFont.MeasureString(label);
-            float scale = Math.Min(1f, (rect.Width - 12f) / Math.Max(1f, size.X));
+            float scale = Math.Min(1f, Math.Max(1f, rect.Width - 12f) / Math.Max(1f, size.X));
             b.DrawString(Game1.smallFont, label, new Vector2(rect.Center.X - size.X * scale / 2, rect.Center.Y - size.Y * scale / 2), Game1.textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
     }
