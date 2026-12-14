@@ -36,9 +36,9 @@ SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。�
 
 ## Inventory recovery evidence / 库存恢复证据
 
-Reload recovery scans a combined snapshot of the main player's backpack and bound ordinary HoeDirt crops in loaded locations, matching the inventory scope used by planting transactions. It compares every affected seed and crop slot in the journal and classifies the projection as before, after, mixed/different or invalid. Canonical crop addresses are accepted only when their location is currently loaded and the referenced tile is still HoeDirt; an absent or unloaded crop slot is not treated as proof of emptiness. A failed or incomplete scan is invalid evidence. No inventory is replayed; a journal is cleared only after checkpoint and complete inventory evidence pass the explicit recovery gate.
+Reload recovery scans a combined snapshot of the main player's backpack and bound ordinary HoeDirt crops in loaded locations, matching the inventory scope used by planting transactions. It compares every affected seed and crop slot in the journal and classifies the projection as before, after, mixed/different or invalid. Canonical crop addresses are accepted only when their location is currently loaded and the referenced tile is still HoeDirt; an absent or unloaded crop slot is not treated as proof of emptiness. A failed or incomplete scan is invalid evidence. No inventory is replayed; a journal is cleared only after checkpoint and complete inventory evidence pass the explicit recovery gate. The physical address validator also checks occupancy: an empty physical slot must have no binding and no observed genetic item, while an occupied slot must have a binding and appear in the combined scan. An unbound item or Crop is invalid evidence, never an empty slot.
 
-重新加载恢复现扫描主机玩家背包及已加载地图中的已绑定普通 HoeDirt 作物，形成与种植事务相同范围的联合快照。它逐项比较日志中的种子槽与作物槽，并分类为前置、后置、混合/不同或无效。只有地图当前已加载且引用瓦片仍为 HoeDirt 时，规范作物地址才有效；缺失或未加载的作物槽不能被当作空槽证据。扫描失败或不完整均视为无效证据。不重放库存；只有检查点与完整库存证据通过显式恢复门禁后才允许清除日志。
+重新加载恢复现扫描主机玩家背包及已加载地图中的已绑定普通 HoeDirt 作物，形成与种植事务相同范围的联合快照。它逐项比较日志中的种子槽与作物槽，并分类为前置、后置、混合/不同或无效。只有地图当前已加载且引用瓦片仍为 HoeDirt 时，规范作物地址才有效；缺失或未加载的作物槽不能被当作空槽证据。扫描失败或不完整均视为无效证据。不重放库存；只有检查点与完整库存证据通过显式恢复门禁后才允许清除日志。 实体地址验证还会核对物理占用状态：物理空槽必须没有绑定且未出现在遗传库存扫描中；非空槽必须具有绑定并出现在联合扫描中。未绑定物品或 Crop 均属于无效证据，绝不会被视为物理空槽。
 
 ## Recovery decision / 恢复决策
 
