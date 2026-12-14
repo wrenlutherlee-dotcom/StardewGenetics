@@ -576,5 +576,6 @@
   "bank.withdraw": "取出",
   "config.bank-key": "种质资源库快捷键",
   "config.uproot-modifier": "取苗修饰键",
-  "config.bank-access": "资源库访问模式"
+  "config.bank-access": "资源库访问模式",
+  "bank.batch-withdraw": "批量取出"
 }
