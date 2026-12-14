@@ -121,14 +121,14 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         var address=HostPlantSlotAddress.Create("Farm",4,7);
         var crop=new GeneticInventorySlot(address,"planted-material",1);
-        var plan=new GeneticInventoryPlan("plant-tx","adapter",0,
+        var plan=new GeneticInventoryPlan("plant-tx","stardew.inventory",0,
             new[]{new InventorySlotChange(address,null,crop)});
         var journal=Open();
         Assert.True(journal.TryBegin(new(
             new PreparedTransaction("plant-tx","plant-fingerprint",0,"candidate"),plan)));
 
-        var before=new GeneticInventorySnapshot("adapter",0,Array.Empty<GeneticInventorySlot>());
-        var after=new GeneticInventorySnapshot("adapter",1,new[]{crop});
+        var before=new GeneticInventorySnapshot("stardew.inventory",0,Array.Empty<GeneticInventorySlot>());
+        var after=new GeneticInventorySnapshot("stardew.inventory",1,new[]{crop});
         bool IsCanonicalCropAddress(InventoryAddress candidate)
             =>HostPlantSlotAddress.TryParse(candidate,out _,out _,out _);
 
