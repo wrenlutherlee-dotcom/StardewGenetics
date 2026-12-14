@@ -131,7 +131,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
                 prior.Intent.Core.ExpectedRevision!=revision-1||!ids.Add(prior.Intent.Core.Id))return false;
             var old=checkpoint.Receipts.SingleOrDefault(r=>r.Id==prior.Intent.Core.Id);
             if(old==null||old.Fingerprint!=prior.Intent.Core.Fingerprint||old.Revision!=revision||
-                !old.Events.SequenceEqual(prior.Intent.Core.Events))return false;
+                prior.Intent.Core.Events==null||old.Events.Count!=prior.Intent.Core.Events.Count||
+                !old.Events.Zip(prior.Intent.Core.Events,(actual,expected)=>expected!=null&&
+                    actual.Type==expected.Type&&actual.SubjectId==expected.SubjectId&&actual.Payload==expected.Payload).All(match=>match))return false;
             revision--;
         }
         return true;
