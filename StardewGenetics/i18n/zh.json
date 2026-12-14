@@ -581,4 +581,6 @@
 ,
   "bank.deposit-select": "选择材料",
   "bank.deposit-selected": "存入所选"
+,
+  "bank.read-only": "只读（库存由主机管理）"
 }
