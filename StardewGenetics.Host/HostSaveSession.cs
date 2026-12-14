@@ -29,7 +29,7 @@ internal sealed class HostSaveSession : IDisposable
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
     internal string CaptureForSaving()
     {
-        if(disposed||saving)throw new InvalidOperationException("Save session unavailable.");
+        if(disposed||saving||writeBlocked)throw new InvalidOperationException("Save session unavailable.");
         saving=true;
         try{return checkpoint.Capture();}
         catch{writeBlocked=true;throw;}
