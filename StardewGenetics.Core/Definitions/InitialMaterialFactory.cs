@@ -14,14 +14,48 @@ public sealed class InitialMaterialFactory
     public GeneticRecord CreateFounder(string speciesId,Lineage.LineageService lineage,string nodeId,string familyId)
         =>lineage.Found(Create(speciesId),nodeId,familyId);
 
-    public GeneticRecord Create(string speciesId)
+    public GeneticRecord Create(string speciesId) => CreateTemplate(speciesId, null);
+
+    /// <summary>Choose an untracked founder using relative weights after optional filtering.</summary>
+    public GeneticRecord? Select(string speciesId, Random random, Func<GeneticRecord,bool>? predicate = null)
+    {
+        ArgumentNullException.ThrowIfNull(random);
+        if (!definitions.TryGetSpecies(speciesId, out var species))
+            throw new ArgumentException("Unknown species.", nameof(speciesId));
+        if (species!.InitialPopulation.Count == 0)
+        {
+            var fallback = Create(speciesId);
+            return predicate == null || predicate(fallback) ? fallback : null;
+        }
+        var candidates = new List<(GeneticRecord Record, int Weight)>();
+        long total = 0;
+        foreach (var entry in species.InitialPopulation)
+        {
+            var record = CreateTemplate(speciesId, entry.Genes);
+            if (predicate != null && !predicate(record)) continue;
+            candidates.Add((record, entry.Weight));
+            total += entry.Weight;
+        }
+        if (candidates.Count == 0) return null;
+        if (candidates.Count == 1) return candidates[0].Record;
+        long ticket = random.NextInt64(total);
+        foreach (var candidate in candidates)
+        {
+            if (ticket < candidate.Weight) return candidate.Record;
+            ticket -= candidate.Weight;
+        }
+        throw new InvalidOperationException("Invalid population weight.");
+    }
+
+    private GeneticRecord CreateTemplate(string speciesId,
+        IReadOnlyDictionary<string,IReadOnlyList<string>>? template)
     {
         if(string.IsNullOrWhiteSpace(speciesId) ||
             !definitions.TryGetSpecies(speciesId,out var species) ||
             !definitions.TryGetSchema(species!.Schema,out var schema))
             throw new ArgumentException("Unknown species or schema.",nameof(speciesId));
         var counts=schema!.Chromosomes.ToDictionary(c=>c.Number,c=>species.InitialPloidy);
-        var genes=species.InitialGenes.ToDictionary(p=>p.Key,
+        var genes=(template ?? species.InitialGenes).ToDictionary(p=>p.Key,
             p=>(IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()),StringComparer.Ordinal);
         var material=new GeneticMaterial(
             new GeneticIdentity(species.Id,species.Schema,DefinitionFingerprint.Compute(schema,species)),
