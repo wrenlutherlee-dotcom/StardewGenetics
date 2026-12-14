@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Host;
 
@@ -8,8 +9,16 @@ public sealed class HostCropInventoryObservationTests
 {
     private static SpeciesBindings CreateBindings()
     {
-        var bindings=new SpeciesBindings();
-        bindings.Register("test.owner","stardew","O123",MaterialRoles.Plant,"Test.Crop");
+        var registry=new DefinitionRegistry();
+        var schema=new SchemaReference("test.schema",1);
+        Assert.Empty(registry.RegisterSchema(new GenomeSchema(schema,
+            new[]{new ChromosomeSpec(1,1)},
+            new[]{new LocusSpec("L",1,0,new[]{new AlleleSpec("A",1)})})));
+        Assert.Empty(registry.RegisterSpecies(new SpeciesDefinition("Test.Crop",schema,2,
+            new Dictionary<string,IReadOnlyList<string>> { ["L"]=new[]{"A","A"} })));
+        var bindings=new SpeciesBindings(registry);
+        Assert.True(bindings.Register(new SpeciesBinding(
+            "stardew","O123",MaterialRoles.Plant,"Test.Crop")));
         return bindings;
     }
 
@@ -42,10 +51,10 @@ public sealed class HostCropInventoryObservationTests
     }
 
     [Fact]
-    public void UnmappedCropDoesNotReceiveInventedSpeciesIdentity()
+    public void UnmappedCropIsObservedWithoutInventingSpeciesIdentity()
     {
         var observed=HostCropInventoryObservation.Create(
-            "Farm",4,7,"Unknown.Seed","binding","physical-fingerprint",CreateBindings());
+            "Farm",4,7,"Unknown.Seed",null,"physical-fingerprint",CreateBindings());
 
         Assert.Null(observed.SpeciesId);
         Assert.True(observed.RequireSpeciesMapping);
@@ -53,6 +62,7 @@ public sealed class HostCropInventoryObservationTests
 
     [Theory]
     [InlineData("",0,0,"O123","fingerprint")]
+    [InlineData("Farm",-1,0,"O123","fingerprint")]
     [InlineData("Farm",0,0,"","fingerprint")]
     [InlineData("Farm",0,0,"O123","")]
     public void InvalidCropIdentityEvidenceIsRejected(
