@@ -104,14 +104,14 @@ public class GeneBankTransferJournalTests
     {
         var bank = new GeneBank();
         var id = bank.Deposit("snapshot", 2);
-        bank.SetFlags(id, false, true);
+        bank = GeneBankTests.WithLegacyLock(bank, id);
         var record = Record() with {
             Direction = GeneBankTransferDirection.Withdraw,
             BankBefore = bank.Encode(), BankAfter = new GeneBank().Encode(),
             Slots = new[] { new GeneBankSlotEvidence(0, null, 0, "snapshot", 2) }
         };
         Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] { record }));
-        bank.SetFlags(id, false, false);
+        Assert.True(bank.ClearLegacyLocks());
         Assert.NotEmpty(GeneBankTransferJournal.Encode(new[] { record with { BankBefore = bank.Encode() } }));
     }
 
@@ -134,4 +134,41 @@ public class GeneBankTransferJournalTests
         Assert.False(GeneBankTransferJournal.TryDecode(raw, out var records));
         Assert.Empty(records);
     }
+    [Fact]
+    public void FavoriteDepositRequiresItsOwnDirectionAndPreservesExistingRecords()
+    {
+        var record = Record();
+        var bank = new GeneBank();
+        bank.Deposit("snapshot", 2, favorite: true);
+        var favorite = record with { Direction = GeneBankTransferDirection.DepositFavorite, BankAfter = bank.Encode() };
+        Assert.NotEmpty(GeneBankTransferJournal.Encode(new[] { favorite }));
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            favorite with { Direction = GeneBankTransferDirection.Deposit }
+        }));
+    }
+
+    [Fact]
+    public void ExactWithdrawalRejectsSubstitutionAndKeepsLegacyRecoveryEvidenceReadable()
+    {
+        var bank = new GeneBank();
+        var locked = bank.Deposit("legacy", 1);
+        var delivered = bank.Deposit("actual", 2, favorite: true);
+        bank = GeneBankTests.WithLegacyLock(bank, locked);
+        string before = bank.Encode();
+        Assert.True(bank.Debit(delivered, 2));
+        var record = new GeneBankTransferRecord(Guid.NewGuid(), 42, GeneBankTransferDirection.WithdrawExact,
+            GeneBankTransferPhase.RecoveryRequired, before, bank.Encode(),
+            new[] { new GeneBankSlotEvidence(0, null, 0, "actual", 2) });
+        string raw = GeneBankTransferJournal.Encode(new[] { record });
+        Assert.True(GeneBankTransferJournal.TryDecode(raw, out var decoded));
+        Assert.True(bank.ClearLegacyLocks());
+        Assert.False(GeneBankTransferJournal.TryResolve(raw, record.Id, 42, true, bank.Encode(), false, true, out _));
+        Assert.Equal(before, Assert.Single(decoded).BankBefore);
+        Assert.True(GeneBankTransferJournal.TryResolve(raw, record.Id, 42, true, record.BankAfter, false, true, out _));
+
+        var changed = record with { Slots = new[] { new GeneBankSlotEvidence(0, null, 0, "mixed", 2) } };
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] { changed }));
+        Assert.NotEmpty(GeneBankTransferJournal.Encode(new[] { changed with { Direction = GeneBankTransferDirection.Withdraw } }));
+    }
+
 }

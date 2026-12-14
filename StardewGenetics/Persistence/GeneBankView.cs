@@ -2,7 +2,7 @@ namespace StardewGenetics.Persistence;
 
 /// <summary>由游戏层解析的展示属性，不参与库存记录身份。</summary>
 public sealed record GeneBankDisplay(string Crop, string Resource, string Genotype, int Ploidy,
-    bool Abnormal, string Family, string Strain, int Quality = 0, int? Generation = null);
+    bool Abnormal, string Family, string Strain, int? Quality = 0, int? Generation = null);
 
 /// <summary>展示分组键；关闭高级分组时忽略家系及品系。</summary>
 public sealed record GeneBankGroupKey(string Crop, string Resource, string Genotype, int Ploidy,
@@ -15,6 +15,10 @@ public sealed record GeneBankGroup(GeneBankGroupKey Key, IReadOnlyList<GeneBankE
     public decimal Quantity => Entries.Sum(e => (decimal)e.Quantity);
     /// <summary>可取出的数量，不包含锁定记录。</summary>
     public decimal Available => Entries.Where(e => !e.Locked).Sum(e => (decimal)e.Quantity);
+
+    /// <summary>按原始快照统计各品质的数量。</summary>
+    public IReadOnlyDictionary<int, decimal> QualityCounts => Entries
+        .GroupBy(GeneBank.QualityOf).ToDictionary(g => g.Key, g => g.Sum(e => (decimal)e.Quantity));
 }
 
 /// <summary>独立于存档的搜索、筛选和展示分组。</summary>
@@ -27,7 +31,8 @@ public static class GeneBankView
         bool? abnormal = null, bool favoritesOnly = false, bool quantityOrder = false, int? quality = null, bool generation = false)
     {
         var rows = entries.Select(e => (Entry: e, Display: describe(e) ??
-            new GeneBankDisplay("", "unknown", e.Id.ToString(), 0, false, "", "")))
+            new GeneBankDisplay("", "unknown", e.Id.ToString(), 0, false, "", "",
+                GeneBankSnapshot.TryDecode(e.Snapshot, out var snapshot) ? snapshot?.Quality : null)))
             .Where(x => (!favoritesOnly || x.Entry.Favorite) &&
                 (string.IsNullOrWhiteSpace(search) || x.Display.Crop.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)) &&
                 (resource == null || x.Display.Resource == resource) &&

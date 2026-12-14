@@ -47,6 +47,7 @@ internal static class ConfigMenu
         api.AddTextOption(id, () => Current().GeneBankAccess, v => Current().GeneBankAccess = v,
             () => L.T("config.bank-access"), null, new[] { "Free", "PlacedTerminal", "PhysicalOnly" });
         reset.Add(() => Current().GeneBankAccess = defaults.GeneBankAccess);
+        Toggle("config.bank-detailed", c => c.GeneBankDetailedClassification, (c,v) => c.GeneBankDetailedClassification = v);
         Key("config.research", c => c.ResearchCenterKey, (c,v) => c.ResearchCenterKey = v);
         Toggle("config.traits", c => c.ShowPhenotype, (c,v) => c.ShowPhenotype = v);
         Toggle("config.ignore-coordinates", c => c.IgnoreCoordinates ?? false, (c,v) => c.IgnoreCoordinates = v);

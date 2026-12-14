@@ -1,9 +1,10 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using StardewValley;
-using StardewModdingAPI;
-using StardewValley.Menus;
+using Microsoft.Xna.Framework.Input;
 using StardewGenetics.Persistence;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.Menus;
 
 namespace StardewGenetics.Game;
 
@@ -11,74 +12,69 @@ internal static partial class CropBinding
 {
     private sealed class GeneBankMenu : IClickableMenu
     {
-        private int offset;
-        private int groupOffset;
-        private Rectangle CheckRow(int i) => new(Row(i).Right - 44, Row(i).Y, 44, Row(i).Height);
-        private int detailOffset;
-        private int DetailHeight => Math.Clamp(height / 4, 72, 180);
-        private Rectangle DetailArea => new(xPositionOnScreen + 24, yPositionOnScreen + height - 164 - DetailHeight, width - 48, DetailHeight);
-        private int category;
-        private Rectangle CategoryTab(int i) => new(xPositionOnScreen + 24 + i * ((width - 48) / 5), yPositionOnScreen + 58, (width - 48) / 5 - 4, 36);
-        private int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 : item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
-        private string CategoryLabel(int i) => L.T("bank.category-" + i);
-        private string? selectedGroup;
-        private (string Key, GeneBankEntry[] Entries)[] groups = Array.Empty<(string, GeneBankEntry[])>();
-        private GeneBankEntry[] VisibleEntries => groups.FirstOrDefault(g => g.Key == selectedGroup).Entries ?? Array.Empty<GeneBankEntry>();
-        private string? BankSource(Item item)
-        {
-            if (item.ItemId == GameteId)
-                return ReadGamete(item, out var gamete) ? gamete.SourceId : null;
-            return item.modData.TryGetValue(GenomeKey, out var raw) && binding.TryDecode(raw, out var genome)
-                ? genome.SourceId : null;
-        }
-        private string GroupKey(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item)
-            ? BankSource(item) is string source && !string.IsNullOrWhiteSpace(source)
-                ? "crop:" + source : "item:" + item.QualifiedItemId
-            : "entry:" + e.Id;
-        private string GroupName(GeneBankEntry e) => rowItems.TryGetValue(e.Id, out var item) && BankSource(item) is string source
-            ? CropName(source) : rowNames[e.Id];
-        private Rectangle GroupRow(int i) => new(xPositionOnScreen + 24, Row(i).Y, (width - 64) / 2, 44);
-        private string? lastBankRaw;
-        private bool ReadOnly => !Context.IsMainPlayer;
-        private bool depositMode;
-        private readonly Dictionary<int, (Item Item, int Count)> depositSelection = new();
-        private int? activeDepositSlot;
-        private int[] DepositSlots => Enumerable.Range(0, Game1.player.Items.Count)
-            .Where(i => Game1.player.Items[i] is Item item && TryBankSnapshot(item, out _)).ToArray();
-        private Rectangle DepositMode => new(xPositionOnScreen + 24, yPositionOnScreen + height - 160, 180, 36);
-        private string message = "";
-        private IReadOnlyList<GeneBankEntry> rows = Array.Empty<GeneBankEntry>();
-        private readonly Dictionary<Guid, string> rowNames = new();
-        private readonly Dictionary<Guid, Item> rowItems = new();
+        private const int SlotSize = 64;
+        private const int SlotPitchY = 68;
+        private static readonly int?[] Qualities = { null, 0, 1, 2, 4 };
         private readonly TextBox search = new(null, null, Game1.smallFont, Game1.textColor) { textLimit = 64 };
-        private string lastSearch = "";
+        private readonly Dictionary<Guid, Item> items = new();
+        private readonly Dictionary<string, string> cropNames = new(StringComparer.Ordinal);
+        private readonly Dictionary<Guid, string> registeredNames = new();
+        private readonly Dictionary<Guid, string> summaries = new();
+        private InventoryMenu inventory = null!;
+        private Item[] inventoryPage = Array.Empty<Item>();
+        private string[] crops = Array.Empty<string>();
+        private ILookup<string, GeneBankGroup> groups = Array.Empty<GeneBankGroup>().ToLookup(g => g.Key.Crop);
+        private GeneBankGroup[] visible = Array.Empty<GeneBankGroup>();
+        private string? selectedCrop;
+        private GeneBankGroupKey? recordsOf;
+        private int cropOffset, rowOffset, inventoryOffset, columns, inventoryRows;
+        private int quality, resource;
         private bool favoritesOnly;
-        private bool quantityOrder;
-        private readonly HashSet<Guid> batchSelection = new();
-        private Guid[]? pendingScope;
-        private Rectangle FooterCell(int index, int columns, int bottom, int h)
+        private string? lastBankRaw;
+        private string lastSearch = "", status = "";
+        private int lastLevel = -1;
+        private bool lastDetailed, lastGenotype, lastPhenotype;
+
+        private bool Compact => height < 390;
+        private int Pad => Compact ? 6 : 22;
+        private int Control => Compact ? 20 : 34;
+        private int TitleHeight => Compact ? 22 : 40;
+        private int RowHeight => Compact ? 24 : 42;
+        private int Left => xPositionOnScreen + Pad;
+        private int Right => xPositionOnScreen + width - Pad;
+        private int BodyWidth => Math.Max(2, Right - Left);
+        private int Divider => Left + BodyWidth / 3;
+        private int Top => yPositionOnScreen + Pad;
+        private int FilterTop => Top + TitleHeight + Control;
+        private int BodyTop => FilterTop + Control + 3;
+        private int StatusY => yPositionOnScreen + height - Pad - Control;
+        private int InventoryY => StatusY - inventoryRows * SlotPitchY;
+        private int InventoryControlsY => InventoryY - Control - 2;
+        private Rectangle DepositAll => new(Left, InventoryControlsY, Math.Max(1, BodyWidth / 2), Control);
+        private Rectangle PageBack => new(Right - 102, InventoryControlsY, 28, Control);
+        private Rectangle PageNext => new(Right - 28, InventoryControlsY, 28, Control);
+        private Rectangle Category => new(Right - BodyWidth / 3, Top + TitleHeight, BodyWidth / 3, Control - 2);
+        private Rectangle SearchBox => new(Left, Top + TitleHeight, Math.Max(1, BodyWidth / 3 - 3), Control - 2);
+        private Rectangle Tab(int index)
         {
-            int cell = Math.Max(1, (width - 48) / columns);
-            return new Rectangle(xPositionOnScreen + 24 + index * cell, yPositionOnScreen + height - bottom, Math.Max(1, cell - 4), h);
+            int tabWidth = Math.Max(1, BodyWidth / 6);
+            return new(SearchBox.Right + 3 + tabWidth * index, SearchBox.Y, tabWidth - 2, SearchBox.Height);
         }
-        private Rectangle BatchWithdraw => FooterCell(2, 4, 65, 44);
-        private Rectangle FilterFavorites => new(xPositionOnScreen + width - 220, yPositionOnScreen + 18, 90, 36);
-        private Rectangle SortQuantity => new(xPositionOnScreen + width - 124, yPositionOnScreen + 18, 100, 36);
-        private Guid? selected;
-        private long quantity = 1;
-        private Guid? pendingMix;
-        private long pendingQuantity;
-        private Rectangle ConfirmMix => FooterCell(0, 4, 65, 44);
-        private Rectangle CancelMix => FooterCell(1, 4, 65, 44);
-        private Rectangle All => FooterCell(5, 6, 112, 36);
-        private Rectangle Less => FooterCell(0, 6, 112, 36);
-        private Rectangle More => FooterCell(2, 6, 112, 36);
-        private Rectangle Favorite => FooterCell(3, 6, 112, 36);
-        private Rectangle Lock => FooterCell(4, 6, 112, 36);
-        private Rectangle DepositAll => FooterCell(0, 4, 65, 44);
-        private Rectangle Withdraw => FooterCell(1, 4, 65, 44);
-        private Rectangle Row(int i) => new(xPositionOnScreen + (depositMode ? 24 : width / 2 + 8), yPositionOnScreen + 154 + i * 48, depositMode ? width - 48 : (width - 64) / 2, 44);
-        private int VisibleRows => Math.Max(1, (height - 324 - (depositMode ? 0 : DetailHeight)) / 48);
+        private Rectangle QualityTab(int index)
+        {
+            int start = Left + BodyWidth * index / Qualities.Length;
+            return new(start, FilterTop, Left + BodyWidth * (index + 1) / Qualities.Length - start - 2, Control - 2);
+        }
+        private Rectangle CropRow(int index) => new(Left + 2, BodyTop + index * RowHeight, Divider - Left - 5, RowHeight - 2);
+        private Rectangle StockRow(int index) => new(Divider + 4, BodyTop + index * RowHeight, Right - Divider - 6, RowHeight - 2);
+        private int VisibleRows => Math.Max(0, (InventoryControlsY - BodyTop - 3) / RowHeight);
+        private int InventoryCount => BankInventorySize(Game1.player);
+        private int PageCapacity => inventoryPage.Length;
+        private int LastInventoryPage => Math.Max(0, (InventoryCount - 1) / PageCapacity);
+        private bool Remote => !Context.IsMainPlayer;
+        private bool Busy => Remote && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null);
+        private GeneBankGroup? RecordGroup => recordsOf == null ? null : visible.FirstOrDefault(g => g.Key == recordsOf);
+        private int StockCount => RecordGroup?.Entries.Count ?? visible.Length;
 
         internal GeneBankMenu() : base(0, 0, 700, 520, true)
         {
@@ -88,52 +84,160 @@ internal static partial class CropBinding
 
         private void Layout()
         {
-            width = Math.Min(1000, Game1.uiViewport.Width - 32);
-            height = Math.Min(800, Game1.uiViewport.Height - 32);
+            width = Math.Max(1, Math.Min(1020, Game1.uiViewport.Width - 16));
+            height = Math.Max(1, Math.Min(760, Game1.uiViewport.Height - 16));
             xPositionOnScreen = (Game1.uiViewport.Width - width) / 2;
             yPositionOnScreen = (Game1.uiViewport.Height - height) / 2;
-            search.X = xPositionOnScreen + 24;
-            search.Y = yPositionOnScreen + 106;
-            search.Width = Math.Max(80, width - 48);
-            search.Height = 36;
+            columns = Math.Clamp(BodyWidth / SlotSize, 1, 12);
+            int inventorySpace = StatusY - BodyTop - Control - RowHeight - 5;
+            inventoryRows = Math.Clamp(inventorySpace / SlotPitchY, 1, 3);
+            inventoryPage = new Item[columns * inventoryRows];
+            inventoryOffset = Math.Clamp(inventoryOffset, 0, LastInventoryPage);
+            // 原版绘制和命中判定共用同一页映射，所有写入交由库存事务。
+            inventory = new InventoryMenu(Left + (BodyWidth - columns * SlotSize) / 2, InventoryY + 4,
+                false, inventoryPage, BankMaterial, PageCapacity, inventoryRows);
+            SyncInventoryPage();
+            search.X = SearchBox.X;
+            search.Y = SearchBox.Y;
+            search.Width = SearchBox.Width;
+            search.Height = SearchBox.Height;
             initializeUpperRightCloseButton();
+            upperRightCloseButton.bounds = new Rectangle(Right - 34, yPositionOnScreen + 2, 38, 38);
+            upperRightCloseButton.scale = upperRightCloseButton.baseScale = 3f;
         }
+
+        private void SyncInventoryPage()
+        {
+            int first = inventoryOffset * PageCapacity;
+            for (int i = 0; i < PageCapacity; i++)
+                inventoryPage[i] = first + i < InventoryCount ? Game1.player.Items[first + i] : null!;
+        }
+
+        private string? EntrySource(Item item)
+        {
+            if (ReadGamete(item, out var gamete)) return gamete.SourceId;
+            return item.modData.TryGetValue(GenomeKey, out var raw) && binding.TryDecode(raw, out var genome)
+                ? genome.SourceId : null;
+        }
+
+        private static int CategoryOf(Item item) => item.ItemId == SeedlingId ? 1 : item.ItemId == GameteId ? 4 :
+            item.ItemId == AbnormalId || IsSeed(item) ? 2 : 3;
+
+        private GeneBankDisplay DescribeEntry(GeneBankEntry entry, Item? item)
+        {
+            if (item == null)
+            {
+                string unavailable = "unavailable:" + entry.Id;
+                cropNames[unavailable] = L.T("bank.unavailable");
+                int? storedQuality = GeneBankSnapshot.TryDecode(entry.Snapshot, out var snapshot) ? snapshot?.Quality : null;
+                return new(unavailable, "", "", 0, false, "", "", storedQuality);
+            }
+
+            int level = ViewLevel;
+            string? source = EntrySource(item);
+            string cropKey = string.IsNullOrWhiteSpace(source) ? "item:" + item.QualifiedItemId : "crop:" + source;
+            cropNames[cropKey] = string.IsNullOrWhiteSpace(source) ? item.DisplayName : CropName(source);
+            string summary = "";
+            int ploidy = -1;
+            bool abnormal = item.ItemId == AbnormalId;
+            bool showPloidy = settings.Visible(GeneticInfo.Ploidy, level);
+            if (ReadGamete(item, out var gamete))
+            {
+                bool showComposition = settings.Visible(GeneticInfo.GameteComposition, level) && level >= settings.Required("Extract");
+                if (showComposition) summary = display.BankGenotype(gamete.Genes.Select(p => (p.Key, p.Value)));
+                if (showPloidy && settings.ShowGenotype && level >= settings.Required("Extract")) ploidy = gamete.Ploidy;
+                if (showComposition && showPloidy && settings.Visible(GeneticInfo.CompatibilityDetails, level))
+                    abnormal = !gamete.IsEmpty && (!gamete.IsBalanced || !genetics.ValidateGamete(gamete));
+            }
+            else if (item.modData.TryGetValue(GenomeKey, out var raw) && binding.TryDecode(raw, out var genome))
+            {
+                if (settings.Visible(GeneticInfo.Genotype, level))
+                    summary = display.BankGenotype(genome.Genes.Select(p => (p.Key, p.Value.Alleles)));
+                if (showPloidy && settings.ShowGenotype) ploidy = genome.Ploidy;
+                if (settings.CanDiagnose(level)) abnormal |= genome.IsAbnormalSeed;
+            }
+            summaries[entry.Id] = summary;
+
+            // 按已获授权的可见字段分组，隐藏信息不会通过额外行或家系标签泄露。
+            string family = "";
+            int? generation = null;
+            if (CanSeeFamily && Line(item) is { } line)
+            {
+                family = line;
+                if (settings.Visible(GeneticInfo.MutationDetails, level) && line is not (FamilyStack.Unknown or FamilyStack.Mixed))
+                {
+                    Game1.getFarm().modData.TryGetValue(NodePrefix + line, out var familyRaw);
+                    generation = FamilyNode.Read(line, familyRaw)?.Generation;
+                }
+            }
+            return new(cropKey, item.QualifiedItemId, summary, ploidy, abnormal, family, "", item.Quality, generation);
+        }
+
+        private bool CanSeeFamily => (settings.ShowGenotype || settings.ShowPhenotype) &&
+            settings.Visible(GeneticInfo.Pedigree, ViewLevel);
 
         private void Refresh()
         {
-            lastBankRaw = Game1.getFarm().modData.TryGetValue(BankKey, out var raw) ? raw : null;
-            rows = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
-            if (favoritesOnly) rows = rows.Where(e => e.Favorite).ToArray();
-            rowNames.Clear();
-            rowItems.Clear();
+            lastBankRaw = ReadBankRaw();
+            lastLevel = ViewLevel;
+            lastDetailed = settings.GeneBankDetailedClassification;
+            lastGenotype = settings.ShowGenotype;
+            lastPhenotype = settings.ShowPhenotype;
+            items.Clear();
+            cropNames.Clear();
+            registeredNames.Clear();
+            summaries.Clear();
+
+            var entries = TryReadBank(out var bank) && bank != null ? bank.Entries : Array.Empty<GeneBankEntry>();
             Game1.player.modData.TryGetValue(JournalKey, out var journalRaw);
             var journal = BreedingJournal.Read(journalRaw);
-            foreach (var entry in rows)
+            var descriptions = new Dictionary<Guid, GeneBankDisplay>();
+            var matching = new List<GeneBankEntry>();
+            string query = search.Text.Trim();
+            foreach (var entry in entries)
             {
                 var item = RestoreBankItem(entry.Snapshot);
-                if (item != null) rowItems[entry.Id] = item;
-                rowNames[entry.Id] = item?.DisplayName ?? L.T("bank.unavailable");
-                if (item != null && item.ItemId != GameteId && (settings.ShowGenotype || settings.ShowPhenotype) &&
-                    settings.Visible(GeneticInfo.Pedigree, ViewLevel) &&
-                    Line(item) is string family && family is not ("" or FamilyStack.Mixed or FamilyStack.Unknown) &&
-                    item.modData.TryGetValue(GenomeKey, out var genomeRaw) && binding.TryDecode(genomeRaw, out _) &&
-                    journal.Entries.FirstOrDefault(e => e.Family == family && binding.CanStack(e.Genome, genomeRaw)) is { } registered)
-                    rowNames[entry.Id] += " · " + registered.Name;
+                if (item != null) items[entry.Id] = item;
+                var description = DescribeEntry(entry, item);
+                descriptions[entry.Id] = description;
+                if (CanSeeFamily && item != null && item.ItemId != GameteId &&
+                    description.Family is not ("" or FamilyStack.Mixed or FamilyStack.Unknown) &&
+                    item.modData.TryGetValue(GenomeKey, out var raw) &&
+                    journal.Entries.FirstOrDefault(e => e.Family == description.Family && binding.CanStack(e.Genome, raw)) is { } registered)
+                    registeredNames[entry.Id] = registered.Name;
+                if (resource != 0 && (item == null || CategoryOf(item) != resource)) continue;
+                if (query.Length != 0 && !cropNames[description.Crop].Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
+                    !(item?.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false) &&
+                    !(registeredNames.GetValueOrDefault(entry.Id)?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false))
+                    continue;
+                matching.Add(entry);
             }
-            if (category != 0) rows = rows.Where(e => rowItems.TryGetValue(e.Id, out var item) && CategoryOf(item) == category).ToArray();
-            if (!string.IsNullOrWhiteSpace(search.Text))
-                rows = rows.Where(e => rowNames[e.Id].Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) || GroupName(e).Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
-            rows = (quantityOrder ? rows.OrderByDescending(e => e.Quantity) :
-                rows.OrderBy(e => rowNames[e.Id], StringComparer.CurrentCultureIgnoreCase)).ToArray();
-            groups = rows.GroupBy(GroupKey).Select(g => (g.Key, g.ToArray())).ToArray();
-            if (!groups.Any(g => g.Key == selectedGroup)) selectedGroup = groups.FirstOrDefault().Key;
-            groupOffset = Math.Clamp(groupOffset, 0, Math.Max(0, groups.Length - VisibleRows));
-            offset = Math.Clamp(offset, 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
-            if (VisibleEntries.FirstOrDefault(e => e.Id == selected) is { } current)
-                quantity = Math.Clamp(quantity, 1, current.Quantity);
-            else { selected = null; quantity = 1; }
-            batchSelection.IntersectWith(rows.Where(e => !e.Locked).Select(e => e.Id));
+            var result = GeneBankView.Build(matching, e => descriptions[e.Id], lastDetailed && CanSeeFamily, false,
+                favoritesOnly: favoritesOnly, quality: Qualities[quality], generation: lastDetailed && CanSeeFamily);
+            groups = result.ToLookup(g => g.Key.Crop);
+            crops = groups.Select(g => g.Key).OrderBy(k => cropNames[k], StringComparer.CurrentCultureIgnoreCase).ToArray();
+            if (selectedCrop == null || !groups.Contains(selectedCrop))
+            {
+                selectedCrop = crops.FirstOrDefault();
+                recordsOf = null;
+                rowOffset = 0;
+            }
+            SelectCropRows();
+            cropOffset = Math.Clamp(cropOffset, 0, Math.Max(0, crops.Length - VisibleRows));
         }
+
+        private void SelectCropRows()
+        {
+            visible = selectedCrop == null ? Array.Empty<GeneBankGroup>() : groups[selectedCrop]
+                .OrderBy(g => g.Key.Resource, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.Ploidy).ThenBy(g => g.Key.Genotype, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.Family, StringComparer.Ordinal).ThenBy(g => g.Key.Generation).ToArray();
+            if (RecordGroup == null) recordsOf = null;
+            rowOffset = Math.Clamp(rowOffset, 0, Math.Max(0, StockCount - VisibleRows));
+        }
+
+        private static string? ReadBankRaw() =>
+            Game1.getFarm().modData.TryGetValue(BankKey, out var raw) ? raw : null;
 
         public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
         {
@@ -144,355 +248,319 @@ internal static partial class CropBinding
         public override void update(GameTime time)
         {
             base.update(time);
-            if (Context.IsWorldReady)
-            {
-                string? raw = Game1.getFarm().modData.TryGetValue(BankKey, out var value) ? value : null;
-                if (!string.Equals(raw, lastBankRaw, StringComparison.Ordinal)) Refresh();
-            }
+            if (!Context.IsWorldReady) return;
             if (lastSearch != search.Text)
             {
                 lastSearch = search.Text;
-                offset = 0;
-                Refresh();
+                ResetFilters();
             }
+            else if (lastBankRaw != ReadBankRaw() || lastLevel != ViewLevel || lastDetailed != settings.GeneBankDetailedClassification ||
+                lastGenotype != settings.ShowGenotype || lastPhenotype != settings.ShowPhenotype) Refresh();
+            inventoryOffset = Math.Clamp(inventoryOffset, 0, LastInventoryPage);
+            SyncInventoryPage();
+        }
+
+        private void ResetFilters()
+        {
+            rowOffset = cropOffset = 0;
+            recordsOf = null;
+            Refresh();
+        }
+
+        private void ScrollInventory(int direction)
+        {
+            inventoryOffset = Math.Clamp(inventoryOffset + direction, 0, LastInventoryPage);
+            SyncInventoryPage();
         }
 
         public override void receiveScrollWheelAction(int direction)
         {
-            if (!depositMode && DetailArea.Contains(Game1.getMouseX(), Game1.getMouseY()))
+            int step = -Math.Sign(direction);
+            int y = Game1.getMouseY();
+            if (y >= InventoryControlsY && y < StatusY) ScrollInventory(step);
+            else if (y >= BodyTop && y < InventoryControlsY)
             {
-                if (selected is Guid id && rowItems.TryGetValue(id, out var item))
-                    detailOffset = Math.Clamp(detailOffset - Math.Sign(direction), 0, Math.Max(0, EntryDetails(item).Split('\n').Length - Math.Max(1, (DetailHeight - 30) / 24)));
+                if (Game1.getMouseX() < Divider)
+                    cropOffset = Math.Clamp(cropOffset + step, 0, Math.Max(0, crops.Length - VisibleRows));
+                else rowOffset = Math.Clamp(rowOffset + step, 0, Math.Max(0, StockCount - VisibleRows));
+            }
+        }
+
+        public override bool readyToClose() => !Remote || pendingBankTransfer == Guid.Empty || bankTransferTimedOut;
+
+        protected override void cleanupBeforeExit()
+        {
+            search.Selected = false;
+            base.cleanupBeforeExit();
+        }
+
+        public override void receiveKeyPress(Keys key)
+        {
+            if (key == Keys.Escape)
+            {
+                if (search.Selected) { search.Selected = false; return; }
+                if (recordsOf != null) { recordsOf = null; rowOffset = 0; return; }
+            }
+            if (key == Keys.F && !search.Selected && !Busy)
+            {
+                int row = RowAt(Game1.getMouseX(), Game1.getMouseY());
+                if (row < 0) return;
+                if (RecordGroup is { } records) ToggleFavorite(records.Entries[row]);
+                else if (visible[row].Entries.Count == 1) ToggleFavorite(visible[row].Entries[0]);
+                else { recordsOf = visible[row].Key; rowOffset = 0; }
                 return;
             }
-            if (!depositMode && Game1.getMouseX() < xPositionOnScreen + width / 2)
-                groupOffset = Math.Clamp(groupOffset - Math.Sign(direction), 0, Math.Max(0, groups.Length - VisibleRows));
-            else offset = Math.Clamp(offset - Math.Sign(direction), 0, Math.Max(0, (depositMode ? DepositSlots.Length : VisibleEntries.Length) - VisibleRows));
+            base.receiveKeyPress(key);
+        }
+
+        private void ToggleFavorite(GeneBankEntry entry)
+        {
+            if (Remote) SendBankFlags(entry, !entry.Favorite);
+            else
+            {
+                status = L.T(TrySetBankFavorite(Game1.player, entry.Id, entry.Favorite, !entry.Favorite)
+                    ? "bank.favorite-updated" : "bank.operation-failed");
+                Refresh();
+            }
         }
 
         public override void receiveLeftClick(int x, int y, bool playSound = true)
         {
             base.receiveLeftClick(x, y, playSound);
-            if (Game1.activeClickableMenu != this) return;
-            if (ReadOnly && pendingRemoteMix != null)
+            if (Game1.activeClickableMenu != this || upperRightCloseButton.bounds.Contains(x, y)) return;
+            search.Selected = SearchBox.Contains(x, y);
+            if (search.Selected) return;
+            if (Tab(0).Contains(x, y) || Tab(1).Contains(x, y))
             {
-                if (ConfirmMix.Contains(x, y)) DecideRemoteBankMix(true);
-                else if (CancelMix.Contains(x, y)) DecideRemoteBankMix(false);
+                favoritesOnly = Tab(1).Contains(x, y);
+                ResetFilters();
                 return;
             }
-            if (ReadOnly && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null)) return;
-            if (pendingMix is Guid pending)
+            if (Category.Contains(x, y))
             {
-                if (ConfirmMix.Contains(x, y))
-                {
-                    long moved = WithdrawBankMixed(Game1.player, pendingScope ?? new[] { pending }, pendingQuantity, true);
-                    message = moved.ToString();
-                    pendingMix = null;
-                    pendingScope = null;
-                    pendingQuantity = 0;
-                    Refresh();
-                }
-                else if (CancelMix.Contains(x, y))
-                {
-                    pendingMix = null;
-                    pendingScope = null;
-                    pendingQuantity = 0;
-                    message = "";
-                    Refresh();
-                }
+                resource = (resource + 1) % 5;
+                ResetFilters();
                 return;
             }
-            if (DepositMode.Contains(x, y))
-            {
-                depositMode = !depositMode;
-                depositSelection.Clear();
-                activeDepositSlot = null;
-                offset = 0;
-                search.Selected = false;
-                Refresh();
-                return;
-            }
-            if (depositMode)
-            {
-                if (activeDepositSlot is int active && depositSelection.TryGetValue(active, out var chosenDeposit) &&
-                    (Less.Contains(x, y) || More.Contains(x, y) || All.Contains(x, y)))
+            for (int i = 0; i < Qualities.Length; i++)
+                if (QualityTab(i).Contains(x, y))
                 {
-                    int limit = Math.Max(1, chosenDeposit.Item.Stack);
-                    int count = All.Contains(x, y) ? limit : (int)Math.Clamp(
-                        (long)chosenDeposit.Count + (Less.Contains(x, y) ? -1 : 1), 1, limit);
-                    depositSelection[active] = (chosenDeposit.Item, count);
+                    quality = i;
+                    ResetFilters();
                     return;
                 }
-                if (DepositAll.Contains(x, y))
+            if (PageBack.Contains(x, y)) { ScrollInventory(-1); return; }
+            if (PageNext.Contains(x, y)) { ScrollInventory(1); return; }
+            for (int i = 0; i < VisibleRows && cropOffset + i < crops.Length; i++)
+                if (CropRow(i).Contains(x, y))
                 {
-                    var requested = depositSelection
-                        .Where(p => p.Key < Game1.player.Items.Count && ReferenceEquals(Game1.player.Items[p.Key], p.Value.Item))
-                        .Select(p => (p.Key, p.Value.Count)).ToArray();
-                    if (ReadOnly)
-                    {
-                        if (!SendRemoteBankDeposit(requested)) return;
-                        depositMode = false;
-                    }
-                    else message = DepositBankSlots(Game1.player, requested).ToString();
-                    depositSelection.Clear();
-                    activeDepositSlot = null;
-                    offset = 0;
-                    Refresh();
+                    selectedCrop = crops[cropOffset + i];
+                    recordsOf = null;
+                    rowOffset = 0;
+                    SelectCropRows();
                     return;
                 }
-                var slots = DepositSlots;
-                for (int i = 0; i < VisibleRows && offset + i < slots.Length; i++)
-                    if (Row(i).Contains(x, y))
-                    {
-                        int slot = slots[offset + i];
-                        if (activeDepositSlot == slot && depositSelection.Remove(slot))
-                            activeDepositSlot = null;
-                        else if (Game1.player.Items[slot] is Item item)
-                        {
-                            if (!depositSelection.TryGetValue(slot, out var previous) || !ReferenceEquals(previous.Item, item))
-                                depositSelection[slot] = (item, item.Stack);
-                            activeDepositSlot = slot;
-                        }
-                        return;
-                    }
-                return;
-            }
-            for (int i = 0; i < 5; i++)
-                if (CategoryTab(i).Contains(x, y)) { category = i; offset = groupOffset = 0; selected = null; search.Selected = false; Refresh(); return; }
-            if (new Rectangle(search.X, search.Y, search.Width, 36).Contains(x, y))
-            {
-                search.Selected = true;
-                return;
-            }
-            search.Selected = false;
-            if (FilterFavorites.Contains(x, y)) { favoritesOnly = !favoritesOnly; offset = 0; Refresh(); return; }
-            if (SortQuantity.Contains(x, y)) { quantityOrder = !quantityOrder; offset = 0; Refresh(); return; }
-            if (All.Contains(x, y) && rows.FirstOrDefault(e => e.Id == selected) is { } chosen)
-            { quantity = chosen.Quantity; return; }
-            if (Less.Contains(x, y)) { quantity = Math.Max(1, quantity - 1); return; }
-            if (More.Contains(x, y)) { long limit = rows.FirstOrDefault(e => e.Id == selected)?.Quantity ?? 1; if (quantity < limit) quantity++; return; }
-            if (selected is Guid flagId && (Favorite.Contains(x, y) || Lock.Contains(x, y)))
-            {
-                if (ReadOnly)
-                {
-                    var remote = rows.FirstOrDefault(e => e.Id == flagId);
-                    if (remote != null) SendBankFlags(remote,
-                        Favorite.Contains(x, y) ? !remote.Favorite : remote.Favorite,
-                        Lock.Contains(x, y) ? !remote.Locked : remote.Locked);
-                    return;
-                }
-                if (TryLoadBank(out var bank) && bank != null && bank.Entries.FirstOrDefault(e => e.Id == flagId) is { } entry)
-                {
-                    bank.SetFlags(flagId, Favorite.Contains(x, y) ? !entry.Favorite : entry.Favorite,
-                        Lock.Contains(x, y) ? !entry.Locked : entry.Locked);
-                    CommitBankInventory(Game1.player, bank.Encode(), Array.Empty<(int Slot, Item? Item, int Count)>());
-                    Refresh();
-                }
-                return;
-            }
+            if (Busy) return;
             if (DepositAll.Contains(x, y))
             {
-                if (ReadOnly) SendRemoteBankDeposit(DepositSlots.Select(slot => (slot, Game1.player.Items[slot].Stack)));
-                else message = DepositAllBankMaterials(Game1.player).ToString();
-                Refresh();
+                Deposit(Enumerable.Range(0, InventoryCount).Where(i => Game1.player.Items[i] is Item item && CanDepositBankItem(item))
+                    .Select(i => (i, Game1.player.Items[i].Stack)).ToArray());
                 return;
             }
-            if (BatchWithdraw.Contains(x, y) && batchSelection.Count > 0)
-            {
-                var scope = rows.Where(e => batchSelection.Contains(e.Id) && !e.Locked).Select(e => e.Id).ToArray();
-                long requested = (long)Math.Min(long.MaxValue, rows.Where(e => scope.Contains(e.Id)).Sum(e => (decimal)e.Quantity));
-                if (requested <= 0) return;
-                if (ReadOnly) { SendRemoteBankWithdrawal(scope, requested); return; }
-                long safe = WithdrawBankSafe(Game1.player, scope, requested);
-                message = safe.ToString();
-                long remainder = requested - safe;
-                if (remainder > 0)
-                {
-                    long possible = WithdrawBankMixed(Game1.player, scope, remainder, false);
-                    if (possible > 0)
-                    {
-                        pendingMix = scope[0];
-                        pendingScope = scope;
-                        pendingQuantity = possible;
-                    }
-                }
-                Refresh();
-                return;
-            }
-            if (Withdraw.Contains(x, y) && selected is Guid id && VisibleEntries.Any(e => e.Id == id && !e.Locked))
-            {
-                if (ReadOnly) { SendRemoteBankWithdrawal(new[] { id }, quantity); return; }
-                long safe = WithdrawBankSafe(Game1.player, new[] { id }, quantity);
-                message = safe.ToString();
-                long remainder = quantity - safe;
-                if (remainder > 0)
-                {
-                    long possible = WithdrawBankMixed(Game1.player, new[] { id }, remainder, false);
-                    if (possible > 0)
-                    {
-                        pendingMix = id;
-                        pendingScope = new[] { id };
-                        pendingQuantity = possible;
-                    }
-                }
-                Refresh();
-                return;
-            }
-            for (int i = 0; i < VisibleRows && groupOffset + i < groups.Length; i++)
-                if (GroupRow(i).Contains(x, y)) { selectedGroup = groups[groupOffset + i].Key; selected = null; quantity = 1; offset = 0; return; }
-            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
-                if (Row(i).Contains(x, y))
-                {
-                    var entry = VisibleEntries[offset + i];
-                    selected = entry.Id; quantity = 1; detailOffset = 0;
-                    if (CheckRow(i).Contains(x, y) && !entry.Locked)
-                        if (!batchSelection.Add(entry.Id)) batchSelection.Remove(entry.Id);
-                    return;
-                }
+            TransferAt(x, y, single: false);
         }
 
         public override void receiveRightClick(int x, int y, bool playSound = true)
         {
-            if (pendingMix != null || depositMode || (ReadOnly && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null || pendingRemoteMix != null))) return;
-            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
-                if (Row(i).Contains(x, y))
-                {
-                    var entry = VisibleEntries[offset + i];
-                    if (entry.Locked) return;
-                    var id = entry.Id;
-                    if (!batchSelection.Add(id)) batchSelection.Remove(id);
-                    return;
-                }
+            if (!Busy) TransferAt(x, y, single: !ShiftDown);
+        }
+
+        private static bool ShiftDown => Game1.oldKBState.IsKeyDown(Keys.LeftShift) || Game1.oldKBState.IsKeyDown(Keys.RightShift);
+
+        private int RowAt(int x, int y)
+        {
+            for (int i = 0; i < VisibleRows && rowOffset + i < StockCount; i++)
+                if (StockRow(i).Contains(x, y)) return rowOffset + i;
+            return -1;
+        }
+
+        private void TransferAt(int x, int y, bool single)
+        {
+            int index = inventory.getInventoryPositionOfClick(x, y);
+            if (index >= 0)
+            {
+                int slot = inventoryOffset * PageCapacity + index;
+                if (slot < InventoryCount && Game1.player.Items[slot] is Item item && CanDepositBankItem(item))
+                    Deposit(new[] { (slot, single ? 1 : item.Stack) });
+                return;
+            }
+            int row = RowAt(x, y);
+            if (row < 0) return;
+            IReadOnlyList<GeneBankEntry> entries = RecordGroup is { } records
+                ? new[] { records.Entries[row] } : visible[row].Entries;
+            var eligible = entries.Where(e => items.ContainsKey(e.Id)).OrderBy(GeneBank.QualityOf).ToArray();
+            if (eligible.Length == 0) return;
+            var scope = eligible.Select(e => e.Id).ToArray();
+            long quantity = single ? 1 : ShiftDown ? long.MaxValue :
+                Math.Max(1, items[eligible[0].Id].maximumStackSize());
+            if (Remote) SendRemoteBankWithdrawal(scope, quantity, favoritesOnly);
+            else
+            {
+                long moved = WithdrawBankSafe(Game1.player, scope, quantity, favoritesOnly);
+                status = moved > 0 ? L.T("bank.moved", moved) : L.T("bank.withdraw-blocked");
+                Refresh();
+            }
+        }
+
+        private void Deposit((int Slot, int Quantity)[] requested)
+        {
+            if (requested.Length == 0) { status = L.T("bank.no-material"); return; }
+            if (Remote) SendRemoteBankDeposit(requested, favoritesOnly);
+            else
+            {
+                long moved = DepositBankSlots(Game1.player, requested, favoritesOnly);
+                status = moved > 0 ? L.T("bank.moved", moved) : L.T("bank.operation-failed");
+                Refresh();
+            }
         }
 
         public override void draw(SpriteBatch b)
         {
-            IClickableMenu.drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, width, height, Color.White);
-            DrawFitted(b, new Rectangle(xPositionOnScreen + 24, yPositionOnScreen + 12, Math.Max(1, width - 300), 40), L.T("bank.title"));
-            if (depositMode)
+            drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, width, height, Color.White);
+            DrawText(b, new Rectangle(Left, Top, Right - Left - 44, TitleHeight), L.T("bank.title"));
+            DrawControl(b, SearchBox, search.Text.Length == 0 && !search.Selected ? L.T("bank.search") : search.Text + (search.Selected ? "|" : ""), search.Selected);
+            DrawControl(b, Tab(0), L.T("bank.view-all"), !favoritesOnly);
+            DrawControl(b, Tab(1), L.T("bank.favorite"), favoritesOnly);
+            DrawControl(b, Category, L.T("bank.category-" + resource), resource != 0);
+            for (int i = 0; i < Qualities.Length; i++) DrawControl(b, QualityTab(i), QualityLabel(Qualities[i]), i == quality);
+
+            if (InventoryControlsY > BodyTop)
             {
-                var slots = DepositSlots;
-                for (int i = 0; i < VisibleRows && offset + i < slots.Length; i++)
-                {
-                    int slot = slots[offset + i];
-                    var item = Game1.player.Items[slot];
-                    var rect = Row(i);
-                    b.Draw(Game1.staminaRect, rect, depositSelection.ContainsKey(slot) ? Color.Wheat : Color.Bisque);
-                    item.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
-                    string countLabel = depositSelection.TryGetValue(slot, out var picked) && ReferenceEquals(picked.Item, item)
-                        ? picked.Count + "/" + item.Stack : item.Stack.ToString();
-                    DrawFitted(b, new Rectangle(rect.X + 56, rect.Y, Math.Max(1, rect.Width - 60), rect.Height), item.DisplayName + " × " + countLabel);
-                }
-                if (activeDepositSlot is int active && depositSelection.TryGetValue(active, out var chosenDeposit))
-                {
-                    DrawButton(b, Less, "-");
-                    DrawButton(b, More, "+");
-                    DrawButton(b, All, L.T("bank.all"));
-                    DrawFitted(b, FooterCell(1, 6, 112, 36), chosenDeposit.Count.ToString());
-                }
-                DrawButton(b, DepositMode, L.T("bank.title"));
-                DrawButton(b, DepositAll, L.T("bank.deposit-selected") + " (" + depositSelection.Count + ")");
-                DrawFitted(b, FooterCell(1, 2, 65, 44), message);
-                base.draw(b);
-                drawMouse(b);
-                return;
+                b.Draw(Game1.staminaRect, new Rectangle(Left, BodyTop, BodyWidth, InventoryControlsY - BodyTop - 1), new Color(163, 101, 58));
+                b.Draw(Game1.staminaRect, new Rectangle(Left + 1, BodyTop + 1, Divider - Left - 1, InventoryControlsY - BodyTop - 3), new Color(240, 198, 141));
+                b.Draw(Game1.staminaRect, new Rectangle(Divider + 1, BodyTop + 1, Right - Divider - 2, InventoryControlsY - BodyTop - 3), new Color(252, 219, 170));
             }
-            for (int i = 0; i < VisibleRows && groupOffset + i < groups.Length; i++)
+            for (int i = 0; i < VisibleRows && cropOffset + i < crops.Length; i++)
             {
-                var group = groups[groupOffset + i];
-                var rect = GroupRow(i);
-                var first = group.Entries[0];
-                b.Draw(Game1.staminaRect, rect, group.Key == selectedGroup ? Color.Wheat : Color.Bisque);
-                if (rowItems.TryGetValue(first.Id, out var groupIcon)) groupIcon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
-                DrawFitted(b, new Rectangle(rect.X + 52, rect.Y, Math.Max(1, rect.Width - 52), rect.Height), GroupName(first) + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
+                string crop = crops[cropOffset + i];
+                DrawControl(b, CropRow(i), cropNames[crop], crop == selectedCrop, centered: false);
             }
-            for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
+            var records = RecordGroup;
+            for (int i = 0; i < VisibleRows && rowOffset + i < StockCount; i++)
             {
-                var entry = VisibleEntries[offset + i];
-                var rect = Row(i);
-                b.Draw(Game1.staminaRect, rect, selected == entry.Id ? Color.Wheat : Color.Bisque);
-                if (rowItems.TryGetValue(entry.Id, out var icon))
-                    icon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
-                DrawFitted(b, new Rectangle(rect.X + 56, rect.Y, Math.Max(1, rect.Width - 104), rect.Height), rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : ""));
-                DrawButton(b, CheckRow(i), entry.Locked ? "—" : batchSelection.Contains(entry.Id) ? "[X]" : "[ ]");
+                var rect = StockRow(i);
+                var group = records ?? visible[rowOffset + i];
+                var entry = records == null ? null : records.Entries[rowOffset + i];
+                DrawStock(b, rect, group, entry);
             }
-            for (int i = 0; i < 5; i++) DrawButton(b, CategoryTab(i), (category == i ? "[" : "") + CategoryLabel(i) + (category == i ? "]" : ""));
-            if (selected is Guid detailId && rowItems.TryGetValue(detailId, out var detailItem))
+            if (StockCount == 0 && VisibleRows > 0)
+                DrawText(b, StockRow(0), L.T("bank.empty"));
+
+            DrawControl(b, DepositAll, L.T("bank.deposit-all"), false);
+            if (LastInventoryPage > 0)
             {
-                string detail = EntryDetails(detailItem);
-                var area = DetailArea;
-                b.Draw(Game1.staminaRect, area, Color.Bisque);
-                DrawFitted(b, new Rectangle(area.X, area.Y, area.Width, 28), rowNames[detailId] + " · " + L.T("bank.detail-scroll"));
-                var lines = detail.Split('\n');
-                int count = Math.Max(1, (area.Height - 30) / 24);
-                detailOffset = Math.Clamp(detailOffset, 0, Math.Max(0, lines.Length - count));
-                for (int i = 0; i < count && i + detailOffset < lines.Length; i++)
-                    DrawFitted(b, new Rectangle(area.X, area.Y + 28 + i * 24, area.Width, 24), lines[i + detailOffset]);
+                DrawControl(b, PageBack, "‹", false);
+                DrawText(b, new Rectangle(PageBack.Right, PageBack.Y, PageNext.Left - PageBack.Right, Control),
+                    $"{inventoryOffset + 1}/{LastInventoryPage + 1}", centered: true);
+                DrawControl(b, PageNext, "›", false);
             }
-            var searchRect = new Rectangle(search.X, search.Y, search.Width, 36);
-            b.Draw(Game1.staminaRect, searchRect, Color.Wheat);
-            DrawFitted(b, searchRect, string.IsNullOrEmpty(search.Text) && !search.Selected ? L.T("bank.search") : search.Text + (search.Selected ? "|" : ""));
-            DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
-            DrawButton(b, SortQuantity, L.T(quantityOrder ? "bank.sort-quantity" : "bank.sort-name"));
-            if (ReadOnly)
+            SyncInventoryPage();
+            inventory.draw(b);
+            string currentStatus = Remote && pendingBankTransfer != Guid.Empty
+                ? L.T(bankTransferTimedOut ? "bank.remote-timeout" : "bank.remote-wait")
+                : Remote && pendingBankFlags != null ? L.T("bank.remote-wait")
+                : Remote && (bankTransferResult ?? bankFlagsResult) is bool ok
+                    ? L.T(ok ? "bank.remote-ok" : "bank.remote-rejected") : status;
+            DrawText(b, new Rectangle(Left, StatusY, BodyWidth, Control),
+                currentStatus.Length > 0 ? currentStatus : L.T(records == null ? "bank.transfer-help" : "bank.record-help"));
+            base.draw(b);
+            DrawHover(b);
+            drawMouse(b);
+        }
+
+        private void DrawStock(SpriteBatch b, Rectangle rect, GeneBankGroup group, GeneBankEntry? entry)
+        {
+            var first = entry ?? group.Entries[0];
+            bool hovered = rect.Contains(Game1.getMouseX(), Game1.getMouseY());
+            b.Draw(Game1.staminaRect, rect, hovered ? new Color(255, 235, 180) : new Color(250, 211, 156));
+            int iconWidth = Compact ? 25 : 35;
+            if (items.TryGetValue(first.Id, out var item))
+                item.drawInMenu(b, new Vector2(rect.X - 15, rect.Center.Y - 32), Compact ? 0.42f : 0.55f);
+            string count = "× " + (entry?.Quantity is long quantity ? (decimal)quantity : group.Quantity);
+            int countWidth = Math.Min(rect.Width / 2, (int)Game1.smallFont.MeasureString(count).X + 10);
+            string label = entry == null ? GroupLabel(group) :
+                QualityLabel(GeneBank.QualityOf(entry)) + " · " + L.T("bank.record", rowOffset + (rect.Y - BodyTop) / RowHeight + 1);
+            if (entry?.Favorite == true || entry == null && group.Entries.Any(e => e.Favorite)) label = "★ " + label;
+            DrawText(b, new Rectangle(rect.X + iconWidth, rect.Y, Math.Max(1, rect.Width - iconWidth - countWidth), rect.Height), label);
+            DrawText(b, new Rectangle(rect.Right - countWidth, rect.Y, countWidth, rect.Height), count, centered: true);
+        }
+
+        private string GroupLabel(GeneBankGroup group)
+        {
+            var first = group.Entries[0];
+            if (!items.TryGetValue(first.Id, out var item)) return L.T("bank.unavailable");
+            int category = CategoryOf(item);
+            string text = L.T("bank.category-" + category) + " · " +
+                (summaries[first.Id].Length > 0 ? summaries[first.Id] : L.T("ui.info-unknown"));
+            if (group.Key.Ploidy >= 0) text += " · " + L.T("ui.info-ploidy", group.Key.Ploidy);
+            if (group.Key.Abnormal) text += " · " + L.T("ui.abnormal");
+            if (group.Key.Family.Length > 0)
             {
-                message = pendingBankTransfer != Guid.Empty
-                    ? L.T(bankTransferTimedOut ? "bank.remote-rejected" : "bank.remote-wait")
-                    : bankTransferResult is bool transferred ? L.T(transferred ? "bank.remote-ok" : "bank.remote-rejected")
-                    : pendingBankFlags != null ? L.T("bank.remote-wait")
-                    : bankFlagsResult is bool applied ? L.T(applied ? "bank.remote-ok" : "bank.remote-rejected") : "";
+                string family = group.Key.Family;
+                string familyName = family is FamilyStack.Mixed or FamilyStack.Unknown
+                    ? L.T(family == FamilyStack.Mixed ? "ui.mixed-origins-generation-unknown" : "ui.unknown-origin-generation-unknown")
+                    : L.T("ui.info-family", family[..Math.Min(6, family.Length)]);
+                text += " · " + (registeredNames.GetValueOrDefault(first.Id) ?? familyName);
+                if (group.Key.Generation is int generation) text += $" · F{generation}";
             }
-            DrawButton(b, All, L.T("bank.all"));
-            DrawButton(b, Less, "-");
-            DrawButton(b, More, "+");
-            var activeEntry = VisibleEntries.FirstOrDefault(e => e.Id == selected);
-            DrawButton(b, Favorite, L.T("bank.favorite") + (activeEntry?.Favorite == true ? " ✓" : ""));
-            DrawButton(b, Lock, L.T("bank.lock") + (activeEntry?.Locked == true ? " ✓" : ""));
-            DrawFitted(b, FooterCell(1, 6, 112, 36), quantity.ToString());
-            if (ReadOnly && pendingRemoteMix != null)
+            return text;
+        }
+
+        private static string QualityLabel(int? value) => L.T(value switch
+        {
+            null => "bank.quality-all", 0 => "bank.quality-regular", 1 => "bank.quality-silver",
+            2 => "bank.quality-gold", 4 => "bank.quality-iridium", _ => "bank.quality-other"
+        });
+
+        private void DrawHover(SpriteBatch b)
+        {
+            int x = Game1.getMouseX(), y = Game1.getMouseY();
+            string? text = null;
+            int row = RowAt(x, y);
+            if (row >= 0)
             {
-                DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
-                DrawButton(b, CancelMix, L.T("bank.cancel-mix"));
-                long mixedQuantity = pendingRemoteMix.Slots.Sum(s => (long)s.AfterCount - s.BeforeCount);
-                b.DrawString(Game1.smallFont, L.T("bank.mix-warning", mixedQuantity),
-                    new Vector2(xPositionOnScreen + 24, Less.Y - 24), Game1.textColor);
-            }
-            else if (pendingMix != null)
-            {
-                DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
-                DrawButton(b, CancelMix, L.T("bank.cancel-mix"));
-                b.DrawString(Game1.smallFont, L.T("bank.mix-warning", pendingQuantity),
-                    new Vector2(xPositionOnScreen + 24, Less.Y - 24), Game1.textColor);
+                var records = RecordGroup;
+                var group = records ?? visible[row];
+                var entry = records?.Entries[row];
+                var counts = entry != null
+                    ? QualityLabel(GeneBank.QualityOf(entry)) + " × " + entry.Quantity
+                    : string.Join(" · ", group.QualityCounts.OrderBy(p => p.Key).Select(p => QualityLabel(p.Key) + " × " + p.Value));
+                string details = "";
+                var focus = entry ?? (group.Entries.Count == 1 ? group.Entries[0] : null);
+                if (focus != null && items.TryGetValue(focus.Id, out var item)) details = EntryDetails(item);
+                text = string.Join("\n", new[] { GroupLabel(group), counts, details,
+                    L.T(entry == null && group.Entries.Count > 1 ? "bank.records-help" : "bank.favorite-help") }
+                    .Where(line => !string.IsNullOrWhiteSpace(line)));
             }
             else
             {
-                DrawButton(b, DepositMode, L.T("bank.deposit-select"));
-                DrawButton(b, DepositAll, L.T("bank.deposit-all"));
-                DrawButton(b, Withdraw, L.T("bank.withdraw"));
-                DrawButton(b, BatchWithdraw, L.T("bank.batch-withdraw") + " (" + batchSelection.Count + ")");
+                int index = inventory.getInventoryPositionOfClick(x, y);
+                if (index >= 0 && inventoryPage[index] is Item item) text = item.DisplayName;
+                for (int i = 0; i < VisibleRows && cropOffset + i < crops.Length; i++)
+                    if (CropRow(i).Contains(x, y)) text = cropNames[crops[cropOffset + i]];
             }
-            DrawFitted(b, FooterCell(3, 4, 65, 44), message);
-            base.draw(b);
-            for (int i = 0; selected == null && i < VisibleRows && offset + i < VisibleEntries.Length; i++)
-                if (Row(i).Contains(Game1.getMouseX(), Game1.getMouseY()) &&
-                    rowItems.TryGetValue(VisibleEntries[offset + i].Id, out var hovered))
-                {
-                    string detail = EntryDetails(hovered);
-                    if (!string.IsNullOrWhiteSpace(detail))
-                        IClickableMenu.drawHoverText(b, detail, Game1.smallFont);
-                    break;
-                }
-            drawMouse(b);
+            if (!string.IsNullOrEmpty(text))
+                drawHoverText(b, Game1.parseText(text, Game1.smallFont, Math.Clamp(width - 80, 140, 520)), Game1.smallFont);
         }
 
         private string EntryDetails(Item item)
         {
             if (item.ItemId == GameteId)
-                return ViewLevel >= settings.Required("Extract") ? DescribeGamete(item) : L.T("ui.info-unknown");
+                return ViewLevel >= settings.Required("Extract") ? DescribeGamete(item) : "";
             if (!item.modData.TryGetValue(GenomeKey, out var raw) || !binding.TryDecode(raw, out var genome))
-                return L.T("ui.info-unknown");
+                return "";
             string info = display.Describe(genome, Crop.TryGetData(genome.SourceId, out var crop) && crop.RegrowDays > 0, ViewLevel);
-            if (settings.Visible(GeneticInfo.Pedigree, ViewLevel) && Line(item) is string id)
+            if (CanSeeFamily && Line(item) is string id)
             {
                 Game1.getFarm().modData.TryGetValue(NodePrefix + id, out var record);
                 info += "\n" + (settings.Visible(GeneticInfo.MutationDetails, ViewLevel)
@@ -501,18 +569,34 @@ internal static partial class CropBinding
             return info;
         }
 
-        private static void DrawButton(SpriteBatch b, Rectangle rect, string label)
+        private static void DrawControl(SpriteBatch b, Rectangle rect, string text, bool selected, bool centered = true)
         {
-            b.Draw(Game1.staminaRect, rect, Color.Tan);
-            b.Draw(Game1.staminaRect, new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2)), Color.Wheat);
-            DrawFitted(b, rect, label);
+            b.Draw(Game1.staminaRect, rect, selected ? new Color(128, 65, 28) : new Color(181, 116, 61));
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2),
+                Math.Max(1, rect.Height - 2)), selected ? new Color(255, 225, 152) : new Color(247, 202, 137));
+            DrawText(b, rect, text, centered);
         }
 
-        private static void DrawFitted(SpriteBatch b, Rectangle rect, string label)
+        private static void DrawText(SpriteBatch b, Rectangle rect, string text, bool centered = false)
         {
-            Vector2 size = Game1.smallFont.MeasureString(label);
-            float scale = Math.Min(1f, Math.Max(1f, rect.Width - 12f) / Math.Max(1f, size.X));
-            b.DrawString(Game1.smallFont, label, new Vector2(rect.Center.X - size.X * scale / 2, rect.Center.Y - size.Y * scale / 2), Game1.textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            const int inset = 5;
+            float scale = Math.Min(1f, (rect.Height - 2f) / Game1.smallFont.LineSpacing);
+            float limit = Math.Max(0, rect.Width - inset * 2);
+            if (limit <= 0 || scale <= 0) return;
+            if (Game1.smallFont.MeasureString(text).X * scale > limit)
+            {
+                int lo = 0, hi = text.Length;
+                while (lo < hi)
+                {
+                    int mid = (lo + hi + 1) / 2;
+                    if (Game1.smallFont.MeasureString(text[..mid] + "…").X * scale <= limit) lo = mid;
+                    else hi = mid - 1;
+                }
+                text = text[..lo] + "…";
+            }
+            Vector2 size = Game1.smallFont.MeasureString(text) * scale;
+            b.DrawString(Game1.smallFont, text, new Vector2(centered ? rect.Center.X - size.X / 2 : rect.X + inset,
+                rect.Center.Y - size.Y / 2), Game1.textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
     }
 }

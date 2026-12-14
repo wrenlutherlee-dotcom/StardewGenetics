@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.8.2 · 开发中 / In development
+
+- 种质资源库改为按作物与基因型浏览。GMCM 可展开家系与世代，新增品质筛选和悬停统计。
+- 在原版背包格中直接存取。按低品质优先交付，可一键存入，容量不足时保留未交付的资源和原始家系。
+- 新增全部和收藏视图。收藏视图中的存入自动收藏，F 键调整单条库存记录。旧锁定记录在事务日志安全后恢复使用。
+- Browse by crop and visible genotype, with optional family and generation grouping in GMCM. Filter by quality and hover to see quantities.
+- Deposit or withdraw directly through the backpack grid. Withdrawals preserve exact item snapshots and deliver lower qualities first.
+- Use the All and Favorites tabs or press F over stock to manage favorites. Old inventory locks are cleared once the transfer journal is safe.
+
 ## 0.8.1+hotfix.1 · 待实机验收 / Pending playtest
 
 - 田间提示区分游戏本地化作物名和已登记品种。修正图鉴翻页，补齐未登记时的抗性说明。

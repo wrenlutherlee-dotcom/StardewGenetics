@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace StardewGenetics.Persistence;
 
 /// <summary>物品交接方向。</summary>
-public enum GeneBankTransferDirection { Deposit, Withdraw }
+public enum GeneBankTransferDirection { Deposit, Withdraw, DepositFavorite, WithdrawExact }
 
 /// <summary>交接前后的槽位证据；空槽以 null 快照和零数量表示。</summary>
 public sealed record GeneBankSlotEvidence(int Slot, string? Before, int BeforeCount, string? After, int AfterCount);
@@ -20,17 +20,20 @@ public static class GeneBankTransferJournal
     private static bool ValidSlot(string? snapshot, int count) =>
         count == 0 ? snapshot == null : count > 0 && !string.IsNullOrWhiteSpace(snapshot);
 
+    internal static bool IsDeposit(GeneBankTransferDirection direction) =>
+        direction is GeneBankTransferDirection.Deposit or GeneBankTransferDirection.DepositFavorite;
+
     // 使用 decimal 累加，避免多个 long 库存记录相加溢出。
-    private static bool ConservesQuantity(GeneBankTransferRecord record)
+    internal static bool ConservesQuantity(GeneBankTransferRecord record)
     {
         if (!GeneBank.TryDecode(record.BankBefore, out var before) || before == null ||
             !GeneBank.TryDecode(record.BankAfter, out var after) || after == null) return false;
         decimal bankDelta = after.Entries.Sum(e => (decimal)e.Quantity) - before.Entries.Sum(e => (decimal)e.Quantity);
         decimal slotDelta = record.Slots.Sum(s => (decimal)s.AfterCount - s.BeforeCount);
-        if (record.Direction == GeneBankTransferDirection.Deposit && record.Slots.Any(s => s.Before == null)) return false;
+        if (IsDeposit(record.Direction) && record.Slots.Any(s => s.Before == null)) return false;
         var oldEntries = before.Entries.ToDictionary(e => e.Id);
         var newEntries = after.Entries.ToDictionary(e => e.Id);
-        if (record.Direction == GeneBankTransferDirection.Deposit)
+        if (IsDeposit(record.Direction))
         {
             if (oldEntries.Values.Any(e => !newEntries.TryGetValue(e.Id, out var next) || next != e))
                 return false;
@@ -38,7 +41,8 @@ public static class GeneBankTransferJournal
             var removed = record.Slots.GroupBy(s => s.Before!).ToDictionary(g => g.Key,
                 g => g.Sum(s => (decimal)s.BeforeCount - s.AfterCount), StringComparer.Ordinal);
             var added = newEntries.Values.Where(e => !oldEntries.ContainsKey(e.Id)).ToArray();
-            if (added.Any(e => e.Favorite || e.Locked)) return false;
+            bool favorite = record.Direction == GeneBankTransferDirection.DepositFavorite;
+            if (added.Any(e => e.Favorite != favorite || e.Locked)) return false;
             var deposited = added.GroupBy(e => e.Snapshot).ToDictionary(g => g.Key,
                 g => g.Sum(e => (decimal)e.Quantity), StringComparer.Ordinal);
             if (removed.Count != deposited.Count ||
@@ -51,9 +55,22 @@ public static class GeneBankTransferJournal
                 e.Favorite != old.Favorite || e.Locked != old.Locked)) return false;
             if (oldEntries.Values.Any(e => e.Locked &&
                 (!newEntries.TryGetValue(e.Id, out var next) || next != e))) return false;
+            // 历史 Withdraw 可能含旧版明确确认的混合记录；新取出要求逐快照守恒。
+            if (record.Direction == GeneBankTransferDirection.WithdrawExact)
+            {
+                if (record.Slots.Any(s => s.After == null || s.Before != null && s.Before != s.After)) return false;
+                var debited = oldEntries.Values
+                    .Select(e => (e.Snapshot, Quantity: e.Quantity - (newEntries.GetValueOrDefault(e.Id)?.Quantity ?? 0)))
+                    .Where(e => e.Quantity > 0).GroupBy(e => e.Snapshot)
+                    .ToDictionary(g => g.Key, g => g.Sum(e => (decimal)e.Quantity), StringComparer.Ordinal);
+                var delivered = record.Slots.GroupBy(s => s.After!).ToDictionary(g => g.Key,
+                    g => g.Sum(s => (decimal)s.AfterCount - s.BeforeCount), StringComparer.Ordinal);
+                if (debited.Count != delivered.Count ||
+                    debited.Any(p => !delivered.TryGetValue(p.Key, out var count) || count != p.Value)) return false;
+            }
         }
         return bankDelta + slotDelta == 0 &&
-            (record.Direction == GeneBankTransferDirection.Deposit
+            (IsDeposit(record.Direction)
                 ? bankDelta > 0 && record.Slots.All(s => s.AfterCount < s.BeforeCount)
                 : bankDelta < 0 && record.Slots.All(s => s.AfterCount > s.BeforeCount));
     }

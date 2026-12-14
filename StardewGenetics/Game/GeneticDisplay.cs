@@ -40,6 +40,13 @@ public sealed class GeneticDisplay
             (Names.ContainsKey(g.Id) ? "" : g.Id + "=") + Copies(g.Copies)));
     }
 
+    // 资源库使用与详情相同的位点顺序，但单独按显示权限处理倍性。
+    internal static string BankGenotype(IEnumerable<(string Id, List<AlleleDefinition> Copies)> genes)
+    {
+        string prefix = L.T("ui.genotype");
+        return GenotypeLine(-1, genes)[prefix.Length..].Trim();
+    }
+
     private static string Resistance(GenomeData genome)
     {
         var env = GeneticsService.EnvironmentOf(genome);

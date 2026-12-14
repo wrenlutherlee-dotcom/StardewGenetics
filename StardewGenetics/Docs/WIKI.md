@@ -8,7 +8,7 @@
 
 ### 种质资源库（v0.8.2）
 
-默认 F8 打开资源库（默认要求已放置终端）。可选择背包材料及数量存入，也可一键存入适合保存的遗传材料。取出优先无损堆叠，混合需确认；锁定记录不可取出。联机由主机授权，异常交接可能暂时阻止写入。当前开发版仍待实机验证。
+默认 F8 打开资源库（默认要求已放置终端）。左侧选作物，右侧查看库存和品质统计。点击背包格存入，点击库存行取出。左键转移一叠，右键转移一个，按住 Shift 快速转移可交付数量。收藏视图内存入会自动收藏，也可悬停后按 F 调整单条记录的收藏状态。联机由主机授权，待恢复交接期间会暂停库存写入。
 
 
 ### 先选难度
@@ -220,7 +220,7 @@ C 耐寒、T 耐暑、D 抗旱分别按有效等位基因数累计，每份 60%�
 
 ### Gene Bank (v0.8.2)
 
-Press F8 to open the bank when its access requirements are met. Select eligible inventory materials and quantities or deposit all eligible materials. Withdrawal prefers lossless stacking; mixing requires confirmation and locked entries cannot be withdrawn. Multiplayer transfers require host authorization. In-game verification is pending.
+Press F8 when the bank’s access requirements are met. Choose a crop on the left. Click backpack slots to deposit or bank rows to withdraw. Left-click moves a stack, right-click moves one, and Shift-click moves as much as fits. Deposits made on the Favorites tab are favorited. Hover a stock row and press F to manage favorites. Multiplayer transfers require host authorization and unresolved handoffs pause bank writes.
 
 
 ### Difficulty

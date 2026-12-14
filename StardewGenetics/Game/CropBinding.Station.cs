@@ -234,7 +234,7 @@ internal static partial class CropBinding
             {
                 if (__instance.ItemId == BankTerminalId)
                 {
-                    if (BankRemoteAccessAllowed()) Game1.activeClickableMenu = new GeneBankMenu();
+                    if (BankRemoteAccessAllowed(__0)) Game1.activeClickableMenu = new GeneBankMenu();
                 }
                 else OpenBreeding(__instance);
             }

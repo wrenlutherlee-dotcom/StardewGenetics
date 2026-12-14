@@ -65,7 +65,7 @@ internal static partial class CropBinding
         if (player.UniqueMultiplayerID != record.PlayerId) return false;
         foreach (var slot in record.Slots)
         {
-            if (slot.Slot < 0 || slot.Slot >= player.Items.Count) return false;
+            if (slot.Slot < 0 || slot.Slot >= BankInventorySize(player)) return false;
             var item = player.Items[slot.Slot];
             int count = after ? slot.AfterCount : slot.BeforeCount;
             string? snapshot = after ? slot.After : slot.Before;

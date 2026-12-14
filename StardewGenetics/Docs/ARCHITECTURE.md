@@ -170,11 +170,9 @@ ResearchProgress 保留原发现集合，用 SettledScore 和 EarnedExperience �
 
 ## v0.8.2 种质资源库（开发分支）
 
-- `Persistence/GeneBank.cs` 保存独立库存记录、数量、收藏及锁定状态；`GeneBankSnapshot.cs` 保存物品 ID、品质和 modData。
-- `Game/CropBinding.GeneBank.cs` 负责游戏物品适配、存取规划、混合预演及主机本地提交与回滚；不改变既有遗传计算规则。
-- `Game/CropBinding.GeneBankMenu.cs` 提供按遗传来源作物分组的双栏视图、五类筛选、名称搜索、独立滚动、显式多选及固定遗传详情。分组仅用于显示，不合并库存记录；详情沿用 GeneticDisplay 和科研信息权限。选择存入、一键存入、取出及混合确认仍使用原有事务入口。
-- `Game/CropBinding.GeneBankNetwork.cs` 与 `CropBinding.GeneBankHandoff.cs` 负责主机授权、客户端背包交接、重复请求识别及异常隔离。
-- `GeneBankTransferJournal.cs` 保存交接前后证据，校验数量守恒及库存身份；未完成或损坏日志阻止普通写入。农场 modData 随游戏存档保存，不是即时磁盘事务日志。
-- 快照仅支持可等价恢复的普通对象；特殊原生状态、跨模组兼容及联机同步仍需游戏环境验证。
-- CoreTestsOnly 仅验证独立核心，不代表游戏适配层编译通过。开发分支完整游戏构建及核心测试已通过；实体终端交互、多人异常恢复和实机验收尚未确认。
-
+- `GeneBank` 保存每次存入的快照、数量、收藏及存入顺序。快照包括物品 ID、品质和完整 modData。旧 `Locked` 字段继续读写，仅在主机确认交接日志无未决事务时清除当前库存中的旧标记。历史日志中的前态、后态和槽位证据保持原文；育种日志的家系保护继续生效。
+- `GeneBankView` 将独立库存投影为按作物、可见基因型及可见详细字段分组的列表。品质用于计数和临时筛选。界面仅使用已授权的遗传字段，因此研究未解锁时相应材料可显示在同一行。底层身份仍是独立库存记录。
+- `CropBinding.GeneBankMenu` 使用原版 InventoryMenu 绘制并命中背包；鼠标事件映射到事务槽位，物品在库和背包之间直接转移。菜单不会持有物品。可用槽位不足时，扣除已交付的数量。
+- `GeneBankCapacity` 与游戏物品适配层按品质升序、同品质足量单条优先并结合存入顺序规划可交付数量。转移时仅允许完整快照相同且符合原版堆叠规则的堆叠；空位不足时保留未交付库存。
+- `CropBinding.GeneBankNetwork` 和 `CropBinding.GeneBankHandoff` 负责主机授权、背包所有者交接、回执去重和异常隔离。`GeneBankTransferJournal` 校验库存身份、槽位证据与快照数量守恒，并继续读取历史交接。农场 modData 随游戏存档保存。
+- 仅支持可等价恢复的普通对象。完整游戏编译、联机和界面验收以当前提交的 Actions 和实机结果为准。

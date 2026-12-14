@@ -59,7 +59,11 @@ internal static partial class CropBinding
     {
         bank = null;
         if (!BankJournalAllowsWrites()) return false;
-        return TryReadBank(out bank);
+        if (!TryReadBank(out bank) || bank == null) return false;
+        if (!bank.ClearLegacyLocks()) return true;
+        // 日志中的历史 BankBefore/BankAfter 保持原文，仅迁移当前库存。
+        Game1.getFarm().modData[BankKey] = bank.Encode();
+        return true;
     }
 
     // 客户端仅读取农场同步数据，不获得库存写入权限。
@@ -103,7 +107,12 @@ internal static partial class CropBinding
     private static bool BankNativeStateMatches(Item original, Item restored)
     {
         if (original is not SObject left || restored is not SObject right) return false;
-        return left.Price == right.Price &&
+        return left.Name == right.Name && left.Category == right.Category &&
+            left.questItem.Value == right.questItem.Value && left.questId.Value == right.questId.Value &&
+            left.uses.Value == right.uses.Value && left.orderData.Value == right.orderData.Value &&
+            left.heldObject.Value == null && right.heldObject.Value == null &&
+            left.lastInputItem.Value == null && right.lastInputItem.Value == null &&
+            left.Price == right.Price &&
             left.Edibility == right.Edibility &&
             left.preserve.Value == right.preserve.Value &&
             left.preservedParentSheetIndex.Value == right.preservedParentSheetIndex.Value;
@@ -112,10 +121,10 @@ internal static partial class CropBinding
     // 主机本地背包事务统一经过权限边界；远程背包使用独立交接协议。
     private static bool CanCommitBankPlayer(Farmer player) =>
         Context.IsWorldReady && Context.IsMainPlayer && !bankTransactionFaulted &&
-        ReferenceEquals(player, Game1.player) && BankRemoteAccessAllowed() && BankJournalAllowsWrites();
+        ReferenceEquals(player, Game1.player) && BankRemoteAccessAllowed(player) && BankJournalAllowsWrites();
 
     // 批量与一键存入共用入口。先准备所有快照，再提交库存及背包变更。
-    private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested)
+    private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested, bool favorite)
     {
         if (!CanCommitBankPlayer(player) ||
             !TryLoadBank(out var bank) || bank == null) return 0;
@@ -123,7 +132,7 @@ internal static partial class CropBinding
         foreach (var request in requested.GroupBy(r => r.Slot))
         {
             int slot = request.Key;
-            if (slot < 0 || slot >= player.Items.Count || player.Items[slot] is not Item item ||
+            if (slot < 0 || slot >= BankInventorySize(player) || player.Items[slot] is not Item item ||
                 !TryBankSnapshot(item, out var raw)) continue;
             // 在扣除背包之前验证当前物品注册表能够恢复该快照。
             var restored = RestoreBankItem(raw);
@@ -131,20 +140,25 @@ internal static partial class CropBinding
             long wanted = request.Sum(r => (long)Math.Max(0, r.Quantity));
             int count = (int)Math.Min(item.Stack, wanted);
             if (count == 0) continue;
-            bank.Deposit(raw, count);
+            bank.Deposit(raw, count, favorite);
             changes.Add((slot, item, count));
         }
         if (changes.Count == 0) return 0;
-        string encoded = bank.Encode();
-        if (!CommitBankInventory(player, encoded, changes.Select(change =>
-            (change.Slot, (Item?)change.Item, change.Item.Stack - change.Quantity)).ToArray()))
-            return 0;
-        return changes.Sum(c => (long)c.Quantity);
+        var direction = favorite ? GeneBankTransferDirection.DepositFavorite : GeneBankTransferDirection.Deposit;
+        var replacements = changes.Select(change =>
+            (change.Slot, (Item?)change.Item, change.Item.Stack - change.Quantity)).ToArray();
+        return CommitBankInventory(player, bank.Encode(), direction, replacements)
+            ? changes.Sum(c => (long)c.Quantity) : 0;
     }
 
-    private static long DepositAllBankMaterials(Farmer player) =>
-        DepositBankSlots(player, Enumerable.Range(0, player.Items.Count)
-            .Select(i => (i, player.Items[i]?.Stack ?? 0)));
+    private static int BankInventorySize(Farmer player) => Math.Min(player.Items.Count, player.MaxItems);
+
+    private static bool CanDepositBankItem(Item item)
+    {
+        if (!TryBankSnapshot(item, out var raw)) return false;
+        var restored = RestoreBankItem(raw);
+        return restored != null && BankNativeStateMatches(item, restored);
+    }
 
     // 恢复失败时保留库存；不使用默认模板替换原始遗传数据。
     private static Item? RestoreBankItem(string raw)
@@ -166,105 +180,98 @@ internal static partial class CropBinding
         }
     }
 
-    // 只处理完全一致的合法堆叠与空格。混合确认由后续独立流程处理。
-    private static long WithdrawBankSafe(Farmer player, IEnumerable<Guid> scope, long quantity)
+    private static long WithdrawBankSafe(Farmer player, IReadOnlyCollection<Guid> scope, long quantity, bool favoritesOnly)
     {
         if (quantity <= 0 || !CanCommitBankPlayer(player) ||
-            !TryLoadBank(out var bank) || bank == null) return 0;
+            !TryLoadBank(out var bank) || bank == null || !BankScopeMatches(bank, scope, favoritesOnly)) return 0;
         long total = PlanBankSafeWithdrawal(player, bank, scope, quantity, out var changes);
-        return total > 0 && CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
+        return total > 0 && CommitBankInventory(player, bank.Encode(), GeneBankTransferDirection.WithdrawExact, changes)
+            ? total : 0;
     }
 
-    // 只修改独立库存模型与模拟槽位，不修改真实背包。
-    private static long PlanBankSafeWithdrawal(Farmer player, GeneBank bank, IEnumerable<Guid> scope,
+    private static bool BankScopeMatches(GeneBank bank, IReadOnlyCollection<Guid> scope, bool favoritesOnly)
+    {
+        var ids = scope.ToHashSet();
+        return ids.Count > 0 && bank.Entries.Count(e => ids.Contains(e.Id) && !e.Locked &&
+            (!favoritesOnly || e.Favorite)) == ids.Count;
+    }
+
+    // 无损堆叠使用当前游戏相容性和背包容量。规划阶段不修改玩家背包。
+    private static long PlanBankSafeWithdrawal(Farmer player, GeneBank bank, IReadOnlyCollection<Guid> scope,
         long quantity, out (int Slot, Item? Item, int Count)[] changes)
     {
         changes = Array.Empty<(int, Item?, int)>();
         if (quantity <= 0) return 0;
-        var slots = player.Items.Select(item => (Item: item, Count: item?.Stack ?? 0)).ToArray();
-        long total = 0;
-        var pending = new List<(GeneBankEntry Entry, long Remaining)>();
-        foreach (var part in bank.Plan(scope, quantity))
+        var ids = scope.ToHashSet();
+        var sources = bank.Entries.Where(e => ids.Contains(e.Id)).Select(e => e.Snapshot).Distinct()
+            .ToDictionary(raw => raw, RestoreBankItem);
+        var limits = sources.Where(p => p.Value != null)
+            .ToDictionary(p => p.Key, p => p.Value!.maximumStackSize());
+        var slots = new GeneBankSlot[BankInventorySize(player)];
+        for (int i = 0; i < slots.Length; i++)
         {
-            var entry = bank.Entries.First(e => e.Id == part.Id);
-            var source = RestoreBankItem(entry.Snapshot);
-            if (source == null) continue;
-            long remaining = part.Quantity;
-            for (int i = 0; i < slots.Length && remaining > 0; i++)
-            {
-                if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
-                    raw != entry.Snapshot || !BankNativeStateMatches(target, source) ||
-                    !target.canStackWith(source)) continue;
-                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
-                slots[i].Count += count;
-                remaining -= count;
-            }
-            // 空格分配延后，先为所有计划记录保留已有堆叠容量。
-            long stacked = part.Quantity - remaining;
-            if (stacked > 0 && !bank.Debit(part.Id, stacked)) return 0;
-            total += stacked;
-            pending.Add((entry, remaining));
+            var target = player.Items[i];
+            if (target == null) slots[i] = new(null, 0, int.MaxValue);
+            else if (TryBankSnapshot(target, out var raw) &&
+                sources.TryGetValue(raw, out var source) && source != null &&
+                BankNativeStateMatches(target, source) && target.canStackWith(source))
+                slots[i] = new(raw, target.Stack, target.maximumStackSize());
+            else slots[i] = new("", target.Stack, target.Stack);
         }
-        foreach (var part in pending)
+        var plan = GeneBankCapacity.Plan(bank, scope, quantity, slots, limits);
+        var replacements = new List<(int Slot, Item? Item, int Count)>();
+        for (int i = 0; i < slots.Length; i++)
         {
-            var entry = part.Entry;
-            long remaining = part.Remaining;
-            var source = RestoreBankItem(entry.Snapshot);
-            if (source == null) continue;
-            // 复用本次事务中新建的同快照堆叠，避免重复占用空格。
-            for (int i = 0; i < slots.Length && remaining > 0; i++)
-            {
-                if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
-                    raw != entry.Snapshot || !BankNativeStateMatches(target, source) ||
-                    !target.canStackWith(source)) continue;
-                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
-                slots[i].Count += count;
-                remaining -= count;
-            }
-            for (int i = 0; i < slots.Length && remaining > 0; i++)
-            {
-                if (slots[i].Item != null) continue;
-                var copy = RestoreBankItem(entry.Snapshot);
-                if (copy == null) break;
-                int count = (int)Math.Min(remaining, copy.maximumStackSize());
-                if (count <= 0) break;
-                slots[i] = (copy, count);
-                remaining -= count;
-            }
-            long delivered = part.Remaining - remaining;
-            if (delivered > 0)
-            {
-                if (!bank.Debit(entry.Id, delivered)) return 0;
-                total += delivered;
-            }
+            var slot = plan.Slots[i];
+            if (slot.Count == slots[i].Count) continue;
+            var item = player.Items[i] ?? RestoreBankItem(slot.Snapshot!);
+            if (item == null) return 0;
+            replacements.Add((i, item, slot.Count));
         }
-        if (total == 0) return 0;
-        changes = slots.Select((slot, i) => (Slot: i, Item: (Item?)slot.Item, slot.Count))
-            .Where(change => !ReferenceEquals(player.Items[change.Slot], change.Item) ||
-                (change.Item?.Stack ?? 0) != change.Count).ToArray();
-        return total;
+        foreach (var debit in plan.Debits)
+            if (!bank.Debit(debit.Id, debit.Quantity)) return 0;
+        changes = replacements.ToArray();
+        return plan.Debits.Sum(d => d.Quantity);
+    }
+
+    // 将计划转换为独立的槽位证据，供两种交接路径共用。
+    private static GeneBankSlotEvidence[]? BankEvidence(Farmer player,
+        IReadOnlyList<(int Slot, Item? Item, int Count)> changes)
+    {
+        var evidence = new List<GeneBankSlotEvidence>();
+        foreach (var change in changes)
+        {
+            if (change.Slot < 0 || change.Slot >= BankInventorySize(player) || change.Count < 0 ||
+                (change.Count > 0 && (change.Item == null || change.Count > change.Item.maximumStackSize())))
+                return null;
+            var original = player.Items[change.Slot];
+            string? before = null, after = null;
+            if (original != null && !TryBankSnapshot(original, out before)) return null;
+            if (change.Count > 0 && !TryBankSnapshot(change.Item!, out after)) return null;
+            evidence.Add(new(change.Slot, before, original?.Stack ?? 0, after, change.Count));
+        }
+        return evidence.ToArray();
+    }
+
+    private static bool TrySetBankFavorite(Farmer player, Guid id, bool expected, bool favorite)
+    {
+        if (!BankRemoteAccessAllowed(player) || !TryLoadBank(out var bank) || bank == null ||
+            !bank.TrySetFavorite(id, expected, favorite)) return false;
+        Game1.getFarm().modData[BankKey] = bank.Encode();
+        return true;
     }
 
     // 主线程同步提交；失败时恢复原槽位、数量及库存原文。
-    private static bool CommitBankInventory(Farmer player, string encoded,
+    private static bool CommitBankInventory(Farmer player, string encoded, GeneBankTransferDirection direction,
         IReadOnlyList<(int Slot, Item? Item, int Count)> changes)
     {
-        if (!CanCommitBankPlayer(player)) return false;
-        if (changes.Any(change => change.Slot < 0 || change.Slot >= player.Items.Count ||
-            change.Count < 0 || (change.Count > 0 && (change.Item == null ||
-                change.Count > change.Item.maximumStackSize()))) ||
-            changes.Select(change => change.Slot).Distinct().Count() != changes.Count) return false;
-        if (!TryReadBank(out var current) || current == null ||
-            !GeneBank.TryDecode(encoded, out var proposed) || proposed == null) return false;
-        decimal bankDelta = proposed.Entries.Sum(e => (decimal)e.Quantity) -
-            current.Entries.Sum(e => (decimal)e.Quantity);
-        decimal slotDelta = changes.Sum(change => (decimal)change.Count -
-            (player.Items[change.Slot]?.Stack ?? 0));
-        if (bankDelta + slotDelta != 0 ||
-            (changes.Count > 0 && (bankDelta == 0 ||
-                changes.Any(change => bankDelta > 0
-                    ? change.Count >= (player.Items[change.Slot]?.Stack ?? 0)
-                    : change.Count <= (player.Items[change.Slot]?.Stack ?? 0))))) return false;
+        if (!CanCommitBankPlayer(player) || changes.Count == 0 ||
+            changes.Select(change => change.Slot).Distinct().Count() != changes.Count ||
+            !TryReadBank(out var current) || current == null || BankEvidence(player, changes) is not { } evidence)
+            return false;
+        var transfer = new GeneBankTransferRecord(Guid.NewGuid(), player.UniqueMultiplayerID, direction,
+            GeneBankTransferPhase.Prepared, current.Encode(), encoded, evidence);
+        if (!GeneBankTransferJournal.ConservesQuantity(transfer)) return false;
         var store = Game1.getFarm().modData;
         bool existed = store.TryGetValue(BankKey, out var previous);
         var before = changes.Select(change => (change.Slot, Item: player.Items[change.Slot],
@@ -318,95 +325,6 @@ internal static partial class CropBinding
             else log.Log("Gene Bank transaction rolled back: " + error, LogLevel.Error);
             return false;
         }
-    }
-
-    // 只对指定物品对启用既有手动堆叠规则，退出时恢复上下文。
-    private static bool BankManualStackAllowed(Item target, Item source)
-    {
-        var previous = click;
-        try
-        {
-            click = (source, target);
-            return target.canStackWith(source);
-        }
-        finally { click = previous; }
-    }
-
-    // 在副本上预演混合；真实物品和供体保持不变。
-    private static Item? PreviewBankMix(Item target, Item source, int quantity)
-    {
-        if (quantity <= 0 || !BankManualStackAllowed(target, source) ||
-            quantity > target.maximumStackSize() - target.Stack) return null;
-        if (!TryBankSnapshot(target, out var raw)) return null;
-        var copy = RestoreBankItem(raw);
-        if (copy == null || !BankNativeStateMatches(target, copy) ||
-            !BankNativeStateMatches(target, source)) return null;
-        int before = target.Stack;
-        copy.Stack = before + quantity;
-        MergeOrigin(copy, source, before);
-        // 只有实际丢失供体或接收方家系时才进入混合确认。
-        string? merged = StackLine(copy);
-        if (merged == StackLine(target) && merged == StackLine(source)) return null;
-        return copy;
-    }
-
-    // 确认前只生成计划，确认后重新读取库存及背包并重新验证。
-    private static long WithdrawBankMixed(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
-    {
-        if (quantity <= 0 || !CanCommitBankPlayer(player) ||
-            !TryLoadBank(out var bank) || bank == null) return 0;
-        // 若确认期间出现空格，先重新执行无损转移，不直接混合。
-        if (confirmed)
-        {
-            var ids = scope.ToArray();
-            long safe = WithdrawBankSafe(player, ids, quantity);
-            if (safe == quantity) return safe;
-            return safe + WithdrawBankMixedCore(player, ids, quantity - safe, true);
-        }
-        return WithdrawBankMixedCore(player, scope, quantity, false);
-    }
-
-    private static long WithdrawBankMixedCore(Farmer player, IEnumerable<Guid> scope, long quantity, bool confirmed)
-    {
-        if (quantity <= 0 || !CanCommitBankPlayer(player) || !TryLoadBank(out var bank) || bank == null) return 0;
-        long total = PlanBankMixedWithdrawal(player, bank, scope, quantity, out var changes);
-        if (!confirmed || total == 0) return total;
-        return CommitBankInventory(player, bank.Encode(), changes) ? total : 0;
-    }
-
-    // 仅修改独立库存与模拟槽位，供主机及远程确认流程共用。
-    private static long PlanBankMixedWithdrawal(Farmer player, GeneBank bank, IEnumerable<Guid> scope,
-        long quantity, out (int Slot, Item? Item, int Count)[] changes)
-    {
-        changes = Array.Empty<(int Slot, Item? Item, int Count)>();
-        var slots = player.Items.ToArray();
-        var changed = new HashSet<int>();
-        long total = 0;
-        foreach (var part in bank.Plan(scope, quantity))
-        {
-            var entry = bank.Entries.First(e => e.Id == part.Id);
-            var source = RestoreBankItem(entry.Snapshot);
-            if (source == null) continue;
-            long remaining = part.Quantity;
-            for (int i = 0; i < slots.Length && remaining > 0; i++)
-            {
-                if (slots[i] is not Item target) continue;
-                int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - target.Stack));
-                if (count <= 0) continue;
-                var preview = PreviewBankMix(target, source, count);
-                if (preview == null) continue;
-                slots[i] = preview;
-                changed.Add(i);
-                remaining -= count;
-            }
-            long delivered = part.Quantity - remaining;
-            if (delivered == 0) continue;
-            if (!bank.Debit(part.Id, delivered)) return 0;
-            total += delivered;
-        }
-        changes = changed.OrderBy(i => i).Select(i =>
-            (Slot: i, Item: (Item?)slots[i], Count: slots[i]!.Stack)).ToArray();
-        return total;
     }
 
     // 开发者入口用于集成验证，不绕过正式玩家访问模式。

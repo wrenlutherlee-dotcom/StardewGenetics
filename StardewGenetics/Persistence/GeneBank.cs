@@ -14,38 +14,45 @@ public sealed class GeneBank
     public IReadOnlyList<GeneBankEntry> Entries => entries.ToArray();
 
     /// <summary>存入完整物品快照。独立记录保留原始存入顺序。</summary>
-    public Guid Deposit(string snapshot, long quantity)
+    public Guid Deposit(string snapshot, long quantity, bool favorite = false)
     {
         if (string.IsNullOrWhiteSpace(snapshot)) throw new ArgumentException(nameof(snapshot));
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
         var id = Guid.NewGuid();
-        entries.Add(new(id, snapshot, quantity, false, false));
+        entries.Add(new(id, snapshot, quantity, favorite, false));
         return id;
     }
 
-    /// <summary>在指定展示分组中按品质升序规划，最低可用品质内优先选择足量单条记录，否则先进先出。锁定记录不参与。</summary>
+    /// <summary>读取快照品质。无法读取的旧记录排在最后。</summary>
+    internal static int QualityOf(GeneBankEntry entry) =>
+        GeneBankSnapshot.TryDecode(entry.Snapshot, out var snapshot) && snapshot != null
+            ? snapshot.Quality : int.MaxValue;
+
+    internal IEnumerable<IGrouping<int, GeneBankEntry>> QualityTiers(IEnumerable<Guid> scope)
+    {
+        var ids = scope.ToHashSet();
+        return entries.Where(e => !e.Locked && ids.Contains(e.Id)).GroupBy(QualityOf).OrderBy(g => g.Key);
+    }
+
+    /// <summary>按品质升序规划。每个品质内优先使用足量单条记录，否则先进先出。</summary>
     public IReadOnlyList<(Guid Id, long Quantity)> Plan(IEnumerable<Guid> scope, long quantity)
     {
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
-        var ids = scope.ToHashSet();
-        var eligible = entries.Where(e => !e.Locked && ids.Contains(e.Id))
-            .OrderBy(e => GeneBankSnapshot.TryDecode(e.Snapshot, out var snapshot) && snapshot != null
-                ? snapshot.Quality : int.MaxValue).ToArray();
-        // 仅在最低可用品质内优先保留单条记录，不能跳过低品质库存。
-        var lowest = eligible.FirstOrDefault();
-        int Quality(GeneBankEntry entry) =>
-            GeneBankSnapshot.TryDecode(entry.Snapshot, out var snapshot) && snapshot != null
-                ? snapshot.Quality : int.MaxValue;
-        var single = lowest == null ? null : eligible.FirstOrDefault(e =>
-            Quality(e) == Quality(lowest) && e.Quantity >= quantity);
-        if (single != null) return new[] { (single.Id, quantity) };
         var result = new List<(Guid, long)>();
-        foreach (var entry in eligible)
+        foreach (var tier in QualityTiers(scope))
         {
-            long take = Math.Min(quantity, entry.Quantity);
-            result.Add((entry.Id, take));
-            quantity -= take;
-            if (quantity == 0) break;
+            if (tier.FirstOrDefault(e => e.Quantity >= quantity) is { } single)
+            {
+                result.Add((single.Id, quantity));
+                break;
+            }
+            foreach (var entry in tier)
+            {
+                long take = Math.Min(quantity, entry.Quantity);
+                result.Add((entry.Id, take));
+                quantity -= take;
+                if (quantity == 0) return result;
+            }
         }
         return result;
     }
@@ -61,13 +68,26 @@ public sealed class GeneBank
         return true;
     }
 
-    /// <summary>设置独立库存记录的收藏和锁定状态，不修改物品快照。</summary>
-    public bool SetFlags(Guid id, bool favorite, bool locked)
+    /// <summary>按预期状态更新单条记录的收藏标记，不改变原始快照。</summary>
+    public bool TrySetFavorite(Guid id, bool expected, bool favorite)
     {
         int i = entries.FindIndex(e => e.Id == id);
-        if (i < 0) return false;
-        entries[i] = entries[i] with { Favorite = favorite, Locked = locked };
+        if (i < 0 || entries[i].Locked || entries[i].Favorite != expected) return false;
+        entries[i] = entries[i] with { Favorite = favorite };
         return true;
+    }
+
+    /// <summary>解除旧版库存标记，调用者必须先确认所有联机交接已结束。</summary>
+    public bool ClearLegacyLocks()
+    {
+        bool changed = false;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (!entries[i].Locked) continue;
+            entries[i] = entries[i] with { Locked = false };
+            changed = true;
+        }
+        return changed;
     }
 
     // 缺失字段或重复字段不能静默降级为默认值。

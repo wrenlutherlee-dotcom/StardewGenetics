@@ -8,28 +8,10 @@ internal static partial class CropBinding
 {
     private const string BankStatusRequest = "GeneBank/1/StatusRequest";
     private const string BankStatusResponse = "GeneBank/1/StatusResponse";
-    private const string BankFlagsRequest = "GeneBank/1/FlagsRequest";
-    private const string BankFlagsResponse = "GeneBank/1/FlagsResponse";
-    private const string BankDepositRequest = "GeneBank/1/DepositRequest";
-    private const string BankWithdrawRequest = "GeneBank/1/WithdrawRequest";
-    private const string BankMixPreview = "GeneBank/1/MixPreview";
-    private const string BankMixDecision = "GeneBank/1/MixDecision";
-    private static GeneBankTransferRecord? pendingRemoteMix;
-    private static BankStatusReply? pendingMixDecision;
-    private static readonly Dictionary<long, DateTime> hostMixPreviewCreated = new();
-    private static readonly HashSet<(long Player, Guid Id)> rejectedMixRequests = new();
-    private static readonly Dictionary<long, GeneBankTransferRecord> hostMixPreviews = new();
-
-    private static void DecideRemoteBankMix(bool accept)
-    {
-        if (pendingRemoteMix == null || pendingRemoteMix.Id != pendingBankTransfer ||
-            !Context.IsWorldReady || Context.IsMainPlayer) return;
-        pendingMixDecision = new BankStatusReply { RequestId = pendingBankTransfer, Available = accept };
-        SendTransferMessage(pendingMixDecision, BankMixDecision, Game1.MasterPlayer.UniqueMultiplayerID);
-        pendingRemoteMix = null;
-        bankTransferStarted = DateTime.UtcNow;
-    }
-
+    private const string BankFlagsRequest = "GeneBank/2/FlagsRequest";
+    private const string BankFlagsResponse = "GeneBank/2/FlagsResponse";
+    private const string BankDepositRequest = "GeneBank/2/DepositRequest";
+    private const string BankWithdrawRequest = "GeneBank/2/WithdrawRequest";
     private const string BankHandoff = "GeneBank/1/Handoff";
     private const string BankHandoffAck = "GeneBank/1/HandoffAck";
     private const string BankTransferReply = "GeneBank/1/TransferReply";
@@ -43,6 +25,15 @@ internal static partial class CropBinding
     private static readonly Dictionary<Guid, DateTime> hostTransferStarted = new();
     private static bool bankTransferTimedOut;
     private static readonly HashSet<(long Player, Guid Id)> hostStoppedHandoffs = new();
+    private static readonly HashSet<(long Player, Guid Id)> hostRejectedTransfers = new();
+    private const int BankRejectedTransferLimit = 4096;
+
+    private static void RejectHostBankTransfer(long player, Guid id)
+    {
+        if (hostRejectedTransfers.Count < BankRejectedTransferLimit)
+            hostRejectedTransfers.Add((player, id));
+        SendTransferMessage(new BankStatusReply { RequestId = id, Available = false }, BankTransferReply, player);
+    }
 
     // 超时只停止重试，不释放客户端事务身份或允许再次存取。
     private static void CheckBankTransferTimeouts()
@@ -54,13 +45,6 @@ internal static partial class CropBinding
                 DateTime.UtcNow - bankTransferStarted >= TimeSpan.FromSeconds(60))
                 bankTransferTimedOut = true;
             return;
-        }
-        foreach (var pair in hostMixPreviewCreated.ToArray())
-        {
-            if (DateTime.UtcNow - pair.Value < TimeSpan.FromSeconds(60)) continue;
-            if (hostMixPreviews.Remove(pair.Key, out var expired))
-                rejectedMixRequests.Add((pair.Key, expired.Id));
-            hostMixPreviewCreated.Remove(pair.Key);
         }
         if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw) ||
             !GeneBankTransferJournal.TryDecode(raw, out var records)) return;
@@ -84,14 +68,14 @@ internal static partial class CropBinding
         }
     }
 
-    private static bool SendRemoteBankDeposit(IEnumerable<(int Slot, int Quantity)> requested)
+    private static bool SendRemoteBankDeposit(IEnumerable<(int Slot, int Quantity)> requested, bool favorite)
     {
         if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer != Guid.Empty ||
             pendingBankFlags != null) return false;
         var slots = new List<BankDepositSlot>();
         foreach (var part in requested)
         {
-            if (part.Slot < 0 || part.Slot >= Game1.player.Items.Count ||
+            if (part.Slot < 0 || part.Slot >= BankInventorySize(Game1.player) ||
                 Game1.player.Items[part.Slot] is not Item item || part.Quantity <= 0 ||
                 part.Quantity > item.Stack || !TryBankSnapshot(item, out var raw)) return false;
             slots.Add(new BankDepositSlot { Slot = part.Slot, Quantity = part.Quantity,
@@ -101,15 +85,16 @@ internal static partial class CropBinding
         pendingBankTransfer = Guid.NewGuid();
         bankTransferStarted = DateTime.UtcNow;
         bankTransferTimedOut = false;
-        pendingDepositRequest = new BankDepositQuery { RequestId = pendingBankTransfer, Slots = slots.ToArray() };
+        pendingDepositRequest = new BankDepositQuery { RequestId = pendingBankTransfer, Slots = slots.ToArray(), Favorite = favorite };
         pendingWithdrawRequest = null;
         pendingBankTransferApplied = null;
         bankTransferResult = null;
+        bankFlagsResult = null;
         RetryRemoteBankTransfer();
         return true;
     }
 
-    private static bool SendRemoteBankWithdrawal(IEnumerable<Guid> scope, long quantity)
+    private static bool SendRemoteBankWithdrawal(IEnumerable<Guid> scope, long quantity, bool favoritesOnly)
     {
         if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer != Guid.Empty ||
             pendingBankFlags != null || quantity <= 0) return false;
@@ -118,10 +103,11 @@ internal static partial class CropBinding
         pendingBankTransfer = Guid.NewGuid();
         bankTransferStarted = DateTime.UtcNow;
         bankTransferTimedOut = false;
-        pendingWithdrawRequest = new BankWithdrawQuery { RequestId = pendingBankTransfer, Scope = ids, Quantity = quantity };
+        pendingWithdrawRequest = new BankWithdrawQuery { RequestId = pendingBankTransfer, Scope = ids, Quantity = quantity, FavoritesOnly = favoritesOnly };
         pendingDepositRequest = null;
         pendingBankTransferApplied = null;
         bankTransferResult = null;
+        bankFlagsResult = null;
         RetryRemoteBankTransfer();
         return true;
     }
@@ -135,8 +121,6 @@ internal static partial class CropBinding
         if (pendingBankTransferApplied.HasValue)
             SendTransferMessage(new BankStatusReply { RequestId = pendingBankTransfer,
                 Available = pendingBankTransferApplied.Value }, BankHandoffAck, host);
-        else if (pendingMixDecision != null)
-            SendTransferMessage(pendingMixDecision, BankMixDecision, host);
         else if (pendingDepositRequest != null)
             SendTransferMessage(pendingDepositRequest, BankDepositRequest, host);
         else if (pendingWithdrawRequest != null)
@@ -155,8 +139,7 @@ internal static partial class CropBinding
             !TryAdvanceBankTransfer(record.Id, record.PlayerId, GeneBankTransferPhase.Prepared,
                 GeneBankTransferPhase.HandoffStarted))
         {
-            SendTransferMessage(new BankStatusReply { RequestId = record.Id, Available = false },
-                BankTransferReply, record.PlayerId);
+            RejectHostBankTransfer(record.PlayerId, record.Id);
             return;
         }
         hostTransferStarted[record.Id] = DateTime.UtcNow;
@@ -171,7 +154,7 @@ internal static partial class CropBinding
     private static DateTime bankFlagsStarted;
     private static bool? bankFlagsResult;
 
-    private static void SendBankFlags(GeneBankEntry entry, bool favorite, bool locked)
+    private static void SendBankFlags(GeneBankEntry entry, bool favorite)
     {
         if (Context.IsMainPlayer || !Context.IsWorldReady || pendingBankTransfer != Guid.Empty) return;
         if (pendingBankFlags != null)
@@ -184,11 +167,11 @@ internal static partial class CropBinding
             pendingBankFlags = new BankFlagsQuery
             {
                 RequestId = Guid.NewGuid(), EntryId = entry.Id,
-                ExpectedFavorite = entry.Favorite, ExpectedLocked = entry.Locked,
-                Favorite = favorite, Locked = locked
+                ExpectedFavorite = entry.Favorite, Favorite = favorite
             };
         }
         bankFlagsResult = null;
+        bankTransferResult = null;
         bankFlagsSent = DateTime.UtcNow;
         bankNetworkMod.Helper.Multiplayer.SendMessage(pendingBankFlags, BankFlagsRequest,
             new[] { bankNetworkMod.ModManifest.UniqueID }, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
@@ -204,7 +187,7 @@ internal static partial class CropBinding
         if (bankFlagResults.Count >= BankFlagRequestLimit) return false;
         // 先登记失败结果；即使执行异常也不允许相同请求再次写入。
         bankFlagResults.Add(key, false);
-        bool applied = ApplyRemoteBankFlags(request);
+        bool applied = ApplyRemoteBankFlags(player, request);
         bankFlagResults[key] = applied;
         return applied;
     }
@@ -221,6 +204,7 @@ internal static partial class CropBinding
     {
         public Guid RequestId { get; set; }
         public BankDepositSlot[] Slots { get; set; } = Array.Empty<BankDepositSlot>();
+        public bool Favorite { get; set; }
     }
 
     // 仅验证主机可见的真实背包；客户端快照不能直接成为库存记录。
@@ -229,16 +213,15 @@ internal static partial class CropBinding
     {
         player = null;
         plan = Array.Empty<(int, int)>();
-        if (!Context.IsWorldReady || !Context.IsMainPlayer || !BankRemoteAccessAllowed() ||
-            !TryLoadBank(out _) || request.RequestId == Guid.Empty || request.Slots == null ||
+        if (!Context.IsWorldReady || !Context.IsMainPlayer || request.RequestId == Guid.Empty || request.Slots == null ||
             request.Slots.Length == 0 || request.Slots.Length > 36) return false;
         var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender);
-        if (farmer == null || sender == Game1.player.UniqueMultiplayerID) return false;
+        if (farmer == null || sender == Game1.player.UniqueMultiplayerID || !BankRemoteAccessAllowed(farmer)) return false;
         var seen = new HashSet<int>();
         var validated = new List<(int Slot, int Quantity)>();
         foreach (var slot in request.Slots)
         {
-            if (slot == null || slot.Slot < 0 || slot.Slot >= farmer.Items.Count ||
+            if (slot == null || slot.Slot < 0 || slot.Slot >= BankInventorySize(farmer) ||
                 !seen.Add(slot.Slot) || slot.Quantity <= 0 ||
                 farmer.Items[slot.Slot] is not Item item || item.Stack != slot.ExpectedStack ||
                 slot.Quantity > item.Stack || !TryBankSnapshot(item, out var raw) ||
@@ -272,9 +255,10 @@ internal static partial class CropBinding
             int remaining = item.Stack - part.Quantity;
             evidence.Add(new GeneBankSlotEvidence(part.Slot, raw, item.Stack,
                 remaining == 0 ? null : raw, remaining));
-            bank.Deposit(raw, part.Quantity);
+            bank.Deposit(raw, part.Quantity, request.Favorite);
         }
-        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.Deposit,
+        var direction = request.Favorite ? GeneBankTransferDirection.DepositFavorite : GeneBankTransferDirection.Deposit;
+        record = new GeneBankTransferRecord(request.RequestId, sender, direction,
             GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray());
         return true;
     }
@@ -284,63 +268,28 @@ internal static partial class CropBinding
         public Guid RequestId { get; set; }
         public Guid[] Scope { get; set; } = Array.Empty<Guid>();
         public long Quantity { get; set; }
+        public bool FavoritesOnly { get; set; }
     }
 
-    // 仅规划无损取出；混合取出需要另行确认，不能由客户端直接授权。
-    private static bool TryValidateRemoteWithdrawal(long sender, BankWithdrawQuery request,
-        out Farmer? player, out IReadOnlyList<(Guid Id, long Quantity)> plan)
-    {
-        player = null;
-        plan = Array.Empty<(Guid, long)>();
-        if (!Context.IsWorldReady || !Context.IsMainPlayer || !BankRemoteAccessAllowed() ||
-            request.RequestId == Guid.Empty || request.Quantity <= 0 ||
-            request.Scope == null || request.Scope.Length == 0 ||
-            request.Scope.Any(id => id == Guid.Empty) ||
-            request.Scope.Distinct().Count() != request.Scope.Length ||
-            !TryLoadBank(out var bank) || bank == null) return false;
-        var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender);
-        if (farmer == null || sender == Game1.player.UniqueMultiplayerID) return false;
-        var entries = bank.Entries.ToDictionary(e => e.Id);
-        if (request.Scope.Any(id => !entries.ContainsKey(id) || entries[id].Locked)) return false;
-        var proposed = bank.Plan(request.Scope, request.Quantity);
-        if (proposed.Count == 0 || proposed.Sum(part => part.Quantity) != request.Quantity ||
-            proposed.Any(part => RestoreBankItem(entries[part.Id].Snapshot) == null)) return false;
-        player = farmer;
-        plan = proposed;
-        return true;
-    }
-
-    // 远程取出必须整批无损放入；容量不足时不生成事务。
+    // 主机以实时库存及背包计算实际可无损放入的数量；零容量不发起交接。
     private static bool TryPlanRemoteWithdrawal(long sender, BankWithdrawQuery request,
-        out GeneBankTransferRecord? record, bool mixed = false)
+        out GeneBankTransferRecord? record)
     {
         record = null;
-        if (!TryValidateRemoteWithdrawal(sender, request, out var player, out _) ||
-            player == null || !TryLoadBank(out var bank) || bank == null) return false;
+        if (!Context.IsWorldReady || !Context.IsMainPlayer ||
+            request.RequestId == Guid.Empty || request.Quantity <= 0 || request.Scope == null)
+            return false;
+
+        var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender);
+        if (player == null || sender == Game1.player.UniqueMultiplayerID || !BankRemoteAccessAllowed(player) ||
+            !TryLoadBank(out var bank) || bank == null || !BankScopeMatches(bank, request.Scope, request.FavoritesOnly))
+            return false;
         string before = bank.Encode();
-        (int Slot, Item? Item, int Count)[] changes;
-        long delivered = mixed
-            ? PlanBankMixedWithdrawal(player, bank, request.Scope, request.Quantity, out changes)
-            : PlanBankSafeWithdrawal(player, bank, request.Scope, request.Quantity, out changes);
-        if (delivered != request.Quantity) return false;
-        var evidence = new List<GeneBankSlotEvidence>();
-        foreach (var change in changes)
-        {
-            var original = player.Items[change.Slot];
-            string? originalRaw = null;
-            if (original != null)
-            {
-                if (!TryBankSnapshot(original, out var raw)) return false;
-                originalRaw = raw;
-            }
-            if (change.Item == null || !TryBankSnapshot(change.Item, out var afterRaw) ||
-                change.Count <= (original?.Stack ?? 0)) return false;
-            evidence.Add(new GeneBankSlotEvidence(change.Slot, originalRaw, original?.Stack ?? 0,
-                afterRaw, change.Count));
-        }
-        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.Withdraw,
-            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence.ToArray());
-        return evidence.Count > 0;
+        long delivered = PlanBankSafeWithdrawal(player, bank, request.Scope, request.Quantity, out var changes);
+        if (delivered <= 0 || BankEvidence(player, changes) is not { Length: > 0 } evidence) return false;
+        record = new GeneBankTransferRecord(request.RequestId, sender, GeneBankTransferDirection.WithdrawExact,
+            GeneBankTransferPhase.Prepared, before, bank.Encode(), evidence);
+        return true;
     }
 
     private sealed class BankFlagsQuery
@@ -348,14 +297,20 @@ internal static partial class CropBinding
         public Guid RequestId { get; set; }
         public Guid EntryId { get; set; }
         public bool ExpectedFavorite { get; set; }
-        public bool ExpectedLocked { get; set; }
         public bool Favorite { get; set; }
-        public bool Locked { get; set; }
     }
 
-    private static bool BankRemoteAccessAllowed()
+    private static bool BankRemoteAccessAllowed(Farmer? player = null)
     {
         if (settings.GeneBankAccess == "Free") return true;
+        if (settings.GeneBankAccess == "PhysicalOnly")
+        {
+            if (player?.currentLocation == null) return false;
+            var tile = player.Tile;
+            return player.currentLocation.objects.Pairs.Any(p => p.Value.bigCraftable.Value &&
+                p.Value.ItemId == BankTerminalId &&
+                Math.Abs(p.Key.X - tile.X) <= 2 && Math.Abs(p.Key.Y - tile.Y) <= 2);
+        }
         if (settings.GeneBankAccess != "PlacedTerminal") return false;
         bool found = false;
         Utility.ForEachLocation(location =>
@@ -366,16 +321,11 @@ internal static partial class CropBinding
         return found;
     }
 
-    private static bool ApplyRemoteBankFlags(BankFlagsQuery request)
-    {
-        if (request.RequestId == Guid.Empty || request.EntryId == Guid.Empty ||
-            !BankRemoteAccessAllowed() || !TryLoadBank(out var bank) || bank == null) return false;
-        var entry = bank.Entries.FirstOrDefault(e => e.Id == request.EntryId);
-        if (entry == null || entry.Favorite != request.ExpectedFavorite ||
-            entry.Locked != request.ExpectedLocked) return false;
-        if (!bank.SetFlags(request.EntryId, request.Favorite, request.Locked)) return false;
-        return CommitBankInventory(Game1.player, bank.Encode(), Array.Empty<(int Slot, Item? Item, int Count)>());
-    }
+    private static bool ApplyRemoteBankFlags(long sender, BankFlagsQuery request) =>
+        request.RequestId != Guid.Empty &&
+        Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == sender) is { } player &&
+        TrySetBankFavorite(player, request.EntryId, request.ExpectedFavorite, request.Favorite);
+
     private static bool? remoteBankAvailable;
 
     private sealed class BankStatusQuery
@@ -448,11 +398,7 @@ internal static partial class CropBinding
         {
             hostTransferStarted.Clear();
             hostStoppedHandoffs.Clear();
-            hostMixPreviews.Clear();
-            hostMixPreviewCreated.Clear();
-            rejectedMixRequests.Clear();
-            pendingMixDecision = null;
-            pendingRemoteMix = null;
+            hostRejectedTransfers.Clear();
             bankTransferTimedOut = false;
             pendingDepositRequest = null;
             pendingWithdrawRequest = null;
@@ -483,7 +429,7 @@ internal static partial class CropBinding
                 bankFlagsSent = DateTime.UtcNow;
                 SendTransferMessage(pendingBankFlags, BankFlagsRequest, Game1.MasterPlayer.UniqueMultiplayerID);
             }
-            if (Context.IsWorldReady && !Context.IsMainPlayer && !bankTransferTimedOut && pendingRemoteMix == null &&
+            if (Context.IsWorldReady && !Context.IsMainPlayer && !bankTransferTimedOut &&
                 pendingBankTransfer != Guid.Empty && DateTime.UtcNow - bankTransferSent >= TimeSpan.FromSeconds(5))
                 RetryRemoteBankTransfer();
         };
@@ -496,44 +442,10 @@ internal static partial class CropBinding
                 {
                     if (e.FromPlayerID == Game1.player.UniqueMultiplayerID ||
                         !Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID)) return;
-                    GeneBankTransferRecord? record;
-                    Guid id;
-                    bool planned;
-                    if (e.Type == BankDepositRequest)
-                    {
-                        var request = e.ReadAs<BankDepositQuery>();
-                        if (request == null) return;
-                        id = request.RequestId;
-                        planned = TryPlanRemoteDeposit(e.FromPlayerID, request, out record);
-                    }
-                    else
-                    {
-                        var request = e.ReadAs<BankWithdrawQuery>();
-                        if (request == null) return;
-                        id = request.RequestId;
-                        if (rejectedMixRequests.Contains((e.FromPlayerID, id)))
-                        {
-                            SendTransferMessage(new BankStatusReply { RequestId = id, Available = false }, BankTransferReply, e.FromPlayerID);
-                            return;
-                        }
-                        if (hostMixPreviews.TryGetValue(e.FromPlayerID, out var outstanding) && outstanding.Id == id)
-                        {
-                            SendTransferMessage(outstanding, BankMixPreview, e.FromPlayerID);
-                            return;
-                        }
-                        planned = TryPlanRemoteWithdrawal(e.FromPlayerID, request, out record);
-                        if (!planned && FindHostBankTransfer(id, e.FromPlayerID) == null &&
-                            TryPlanRemoteWithdrawal(e.FromPlayerID, request, out var preview, true) && preview != null)
-                        {
-                            if (!hostMixPreviews.TryGetValue(e.FromPlayerID, out var existing) || existing.Id != id)
-                            {
-                                hostMixPreviews[e.FromPlayerID] = preview;
-                                hostMixPreviewCreated[e.FromPlayerID] = DateTime.UtcNow;
-                            }
-                            SendTransferMessage(hostMixPreviews[e.FromPlayerID], BankMixPreview, e.FromPlayerID);
-                            return;
-                        }
-                    }
+                    var deposit = e.Type == BankDepositRequest ? e.ReadAs<BankDepositQuery>() : null;
+                    var withdraw = e.Type == BankWithdrawRequest ? e.ReadAs<BankWithdrawQuery>() : null;
+                    Guid id = deposit?.RequestId ?? withdraw?.RequestId ?? Guid.Empty;
+                    if (id == Guid.Empty) return;
                     var previous = FindHostBankTransfer(id, e.FromPlayerID);
                     if (previous != null)
                     {
@@ -545,47 +457,18 @@ internal static partial class CropBinding
                             SendTransferMessage(previous, BankHandoff, e.FromPlayerID);
                         return;
                     }
+                    if (hostRejectedTransfers.Contains((e.FromPlayerID, id)) ||
+                        hostRejectedTransfers.Count >= BankRejectedTransferLimit)
+                    {
+                        RejectHostBankTransfer(e.FromPlayerID, id);
+                        return;
+                    }
+                    GeneBankTransferRecord? record = null;
+                    bool planned = deposit != null
+                        ? TryPlanRemoteDeposit(e.FromPlayerID, deposit, out record)
+                        : withdraw != null && TryPlanRemoteWithdrawal(e.FromPlayerID, withdraw, out record);
                     if (planned && record != null) BeginHostBankHandoff(record);
-                    else SendTransferMessage(new BankStatusReply { RequestId = id, Available = false },
-                        BankTransferReply, e.FromPlayerID);
-                }
-                else if (Context.IsMainPlayer && e.Type == BankMixDecision)
-                {
-                    var decision = e.ReadAs<BankStatusReply>();
-                    if (decision == null) return;
-                    var previous = FindHostBankTransfer(decision.RequestId, e.FromPlayerID);
-                    if (previous?.Phase == GeneBankTransferPhase.HandoffStarted)
-                    {
-                        SendTransferMessage(previous, BankHandoff, e.FromPlayerID);
-                        return;
-                    }
-                    if (previous?.Phase == GeneBankTransferPhase.Committed || rejectedMixRequests.Contains((e.FromPlayerID, decision.RequestId)))
-                    {
-                        SendTransferMessage(new BankStatusReply { RequestId = decision.RequestId,
-                            Available = previous?.Phase == GeneBankTransferPhase.Committed }, BankTransferReply, e.FromPlayerID);
-                        return;
-                    }
-                    if (!hostMixPreviews.TryGetValue(e.FromPlayerID, out var preview) || preview.Id != decision.RequestId) return;
-                    hostMixPreviews.Remove(e.FromPlayerID);
-                    hostMixPreviewCreated.Remove(e.FromPlayerID);
-                    var player = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID);
-                    if (decision.Available && player != null && BankRemoteAccessAllowed() &&
-                        BankTransferSlotsMatch(player, preview, false) &&
-                        TryLoadBank(out var bank) && bank != null && bank.Encode() == preview.BankBefore)
-                        BeginHostBankHandoff(preview);
-                    else
-                    {
-                        rejectedMixRequests.Add((e.FromPlayerID, preview.Id));
-                        SendTransferMessage(new BankStatusReply { RequestId = preview.Id, Available = false }, BankTransferReply, e.FromPlayerID);
-                    }
-                }
-                else if (!Context.IsMainPlayer && e.Type == BankMixPreview &&
-                    e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
-                {
-                    var preview = e.ReadAs<GeneBankTransferRecord>();
-                    if (preview != null && pendingWithdrawRequest != null && preview.Id == pendingBankTransfer &&
-                        preview.PlayerId == Game1.player.UniqueMultiplayerID && pendingBankTransferApplied == null && pendingMixDecision == null)
-                        pendingRemoteMix = preview;
+                    else RejectHostBankTransfer(e.FromPlayerID, id);
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankHandoff &&
                     e.FromPlayerID == Game1.MasterPlayer.UniqueMultiplayerID)
@@ -597,8 +480,10 @@ internal static partial class CropBinding
                     {
                         // 先记录失败，异常时也不重复执行。
                         pendingBankTransferApplied = false;
-                        if (!bankTransferTimedOut && pendingRemoteMix == null &&
-                            (pendingMixDecision == null || pendingMixDecision.Available))
+                        var expected = pendingDepositRequest is { } deposit
+                            ? deposit.Favorite ? GeneBankTransferDirection.DepositFavorite : GeneBankTransferDirection.Deposit
+                            : GeneBankTransferDirection.WithdrawExact;
+                        if (!bankTransferTimedOut && Game1.activeClickableMenu is GeneBankMenu && record.Direction == expected)
                             pendingBankTransferApplied = TryApplyOwnedBankHandoff(record);
                     }
                     SendTransferMessage(new BankStatusReply { RequestId = record.Id,
@@ -627,8 +512,6 @@ internal static partial class CropBinding
                 {
                     var reply = e.ReadAs<BankStatusReply>();
                     if (reply == null || pendingBankTransfer == Guid.Empty || reply.RequestId != pendingBankTransfer) return;
-                    pendingRemoteMix = null;
-                    pendingMixDecision = null;
                     bankTransferResult = reply.Available;
                     bankTransferTimedOut = false;
                     pendingDepositRequest = null;
@@ -658,7 +541,7 @@ internal static partial class CropBinding
                     mod.Helper.Multiplayer.SendMessage(new BankStatusReply
                     {
                         RequestId = request.RequestId,
-                        Available = BankRemoteAccessAllowed() && TryLoadBank(out GeneBank? _)
+                        Available = BankRemoteAccessAllowed(Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID)) && TryLoadBank(out GeneBank? _)
                     }, BankStatusResponse, new[] { mod.ModManifest.UniqueID }, new[] { e.FromPlayerID });
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankFlagsResponse &&

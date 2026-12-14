@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StardewGenetics.Persistence;
 using Xunit;
 
@@ -21,9 +22,9 @@ public class GeneBankTests
     public void RoundTripPreservesRawDataOrderAndFlags()
     {
         var bank = new GeneBank();
-        var a = bank.Deposit("{\"family\":\"mixed\",\"extra\":\"原文\"}", long.MaxValue);
+        var a = bank.Deposit("{\"family\":\"mixed\",\"extra\":\"原文\"}", long.MaxValue, favorite: true);
         var b = bank.Deposit("family-b", 3);
-        Assert.True(bank.SetFlags(a, true, true));
+        bank = WithLegacyLock(bank, a);
         Assert.True(GeneBank.TryDecode(bank.Encode(), out var restored));
         Assert.Equal(bank.Entries.ToArray(), restored!.Entries.ToArray());
         Assert.Equal(new[] { (b, 3L) }, restored.Plan(new[] { a,b }, 4));
@@ -50,7 +51,7 @@ public class GeneBankTests
         var locked = bank.Deposit("locked", 100);
         var allowed = bank.Deposit("allowed", 3);
         var outside = bank.Deposit("outside", 100);
-        Assert.True(bank.SetFlags(locked, true, true));
+        bank = WithLegacyLock(bank, locked);
         Assert.Equal(new[] { (allowed, 3L) }, bank.Plan(new[] { locked, allowed, allowed }, 10));
         Assert.False(bank.Debit(locked, 1));
         Assert.True(bank.Debit(allowed, 3));
@@ -99,4 +100,40 @@ public class GeneBankTests
         Assert.Equal(new[] { (normal, 3L), (laterNormal, 3L), (silver, 5L), (gold, 1L) }, bank.Plan(scope, 12));
         Assert.Equal(before, bank.Encode());
     }
+    [Fact]
+    public void MigrationPreservesLegacySnapshotFavoriteAndOrder()
+    {
+        var bank = new GeneBank();
+        var first = bank.Deposit("original snapshot", 4, favorite: true);
+        var second = bank.Deposit("other snapshot", 3);
+        var legacy = WithLegacyLock(bank, first);
+        Assert.True(legacy.ClearLegacyLocks());
+        Assert.False(legacy.ClearLegacyLocks());
+        Assert.Equal(bank.Entries, legacy.Entries);
+        Assert.Equal(new[] { (first, 2L) }, legacy.Plan(new[] { first, second }, 2));
+    }
+
+    [Fact]
+    public void FavoriteChangesAreConditionalAndDoNotFollowRedepositedMaterial()
+    {
+        var bank = new GeneBank();
+        var id = bank.Deposit("snapshot", 2, favorite: true);
+        Assert.False(bank.TrySetFavorite(id, false, false));
+        Assert.True(bank.TrySetFavorite(id, true, false));
+        Assert.True(bank.TrySetFavorite(id, false, true));
+        Assert.True(bank.Debit(id, 1));
+        var ordinary = bank.Deposit("snapshot", 1);
+        Assert.Equal(new GeneBankEntry(id, "snapshot", 1, true, false), bank.Entries[0]);
+        Assert.Equal(new GeneBankEntry(ordinary, "snapshot", 1, false, false), bank.Entries[1]);
+    }
+
+    internal static GeneBank WithLegacyLock(GeneBank bank, Guid id)
+    {
+        string raw = JsonSerializer.Serialize(new {
+            Version = 1, Entries = bank.Entries.Select(e => e.Id == id ? e with { Locked = true } : e)
+        });
+        Assert.True(GeneBank.TryDecode(raw, out var legacy));
+        return legacy!;
+    }
+
 }

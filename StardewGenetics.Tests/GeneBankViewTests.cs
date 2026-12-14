@@ -10,8 +10,8 @@ public class GeneBankViewTests
     {
         var bank = new GeneBank();
         var a = bank.Deposit("A", 120);
-        var b = bank.Deposit("B", 80);
-        bank.SetFlags(b, true, true);
+        var b = bank.Deposit("B", 80, favorite: true);
+        bank = GeneBankTests.WithLegacyLock(bank, b);
         string before = bank.Encode();
         GeneBankDisplay Describe(GeneBankEntry e) =>
             new("crop", "seed", "AA", 2, false, e.Snapshot, "strain");
@@ -62,4 +62,40 @@ public class GeneBankViewTests
         Assert.Equal(20m, filtered.Quantity);
         Assert.Equal(before, bank.Encode());
     }
+    [Fact]
+    public void SnapshotQualityBreakdownDoesNotSplitGroups()
+    {
+        var bank = new GeneBank();
+        string Snapshot(int quality) => new GeneBankSnapshot("(O)192", quality, new()).Encode();
+        bank.Deposit(Snapshot(0), 10);
+        bank.Deposit(Snapshot(4), 5);
+        bank.Deposit(Snapshot(4), 7, favorite: true);
+        GeneBankDisplay Describe(GeneBankEntry entry)
+        {
+            Assert.True(GeneBankSnapshot.TryDecode(entry.Snapshot, out var snapshot));
+            return new("crop", "seed", "AA", 2, false, "family", "", snapshot!.Quality, 3);
+        }
+        var group = Assert.Single(GeneBankView.Build(bank.Entries, Describe, false, false));
+        Assert.Equal(22m, group.Quantity);
+        Assert.Equal(10m, group.QualityCounts[0]);
+        Assert.Equal(12m, group.QualityCounts[4]);
+        var favorites = Assert.Single(GeneBankView.Build(bank.Entries, Describe, true, false,
+            favoritesOnly: true, quality: 4, generation: true));
+        Assert.Equal(7m, favorites.Quantity);
+        Assert.Equal(3, favorites.Key.Generation);
+    }
+
+    [Fact]
+    public void ResourcePloidyAndAbnormalStateKeepGroupsSeparate()
+    {
+        var bank = new GeneBank();
+        bank.Deposit("seed", 1);
+        bank.Deposit("crop", 1);
+        bank.Deposit("tetraploid", 1);
+        bank.Deposit("abnormal", 1);
+        GeneBankDisplay Describe(GeneBankEntry e) => new("crop", e.Snapshot == "crop" ? "crop" : "seed",
+            "AA", e.Snapshot == "tetraploid" ? 4 : 2, e.Snapshot == "abnormal", "", "");
+        Assert.Equal(4, GeneBankView.Build(bank.Entries, Describe, false, false).Count);
+    }
+
 }
