@@ -1,8 +1,8 @@
 # Save-bound session / 存档绑定会话
 
-The host uses an in-memory transaction store restored from SMAPI save data (genetics-checkpoint). Saving captures state and receipts together; returning to title discards unsaved session state. The previous development external checkpoints are not imported or deleted. The installation secret remains separate. SMAPI save data and vanilla inventory crash/backup atomicity are not established by this change. Verify actual save, rollback, backup restore, missing secret and save failure behavior before enabling gameplay writes. No inventory or public save API is enabled.
+The host uses an in-memory transaction store restored preferentially from the main farmer's embedded modData checkpoint (StardewGenetics.Host/CheckpointV1). The previous SMAPI save data (genetics-checkpoint) is read only when the embedded key is absent. Saving captures state and receipts together; returning to title discards unsaved session state. The previous development external checkpoints are not imported or deleted. The installation secret remains separate. SMAPI save data and vanilla inventory crash/backup atomicity are not established by this change. Verify actual save, rollback, backup restore, missing secret and save failure behavior before enabling gameplay writes. No inventory or public save API is enabled.
 
-宿主从 SMAPI 存档数据 genetics-checkpoint 恢复内存事务存储，Saving 捕获状态及回执，返回标题丢弃未保存会话。旧开发外部检查点不导入也不删除。安装密钥仍独立保存。本次修改不证明 SMAPI 存档数据与原版库存具有崩溃或备份原子性。开放玩法写入前必须实测保存、回档、备份恢复、密钥丢失及保存失败行为。未开放库存或存档级公共 API。
+宿主优先从主机玩家 modData 内嵌检查点 StardewGenetics.Host/CheckpointV1 恢复内存事务存储，仅在内嵌键不存在时读取旧 SMAPI 存档数据 genetics-checkpoint。Saving 捕获状态及回执，返回标题丢弃未保存会话。旧开发外部检查点不导入也不删除。安装密钥仍独立保存。本次修改不证明 SMAPI 存档数据与原版库存具有崩溃或备份原子性。开放玩法写入前必须实测保存、回档、备份恢复、密钥丢失及保存失败行为。未开放库存或存档级公共 API。
 
 ## Joint transaction prototype / 联合事务原型
 
@@ -45,3 +45,9 @@ Reload now scans the main player's genetic inventory against the restored checkp
 Reload diagnostics combine checkpoint and inventory evidence. Matching post-state awaits commit proof; matching pre-state awaits rollback proof; inconsistent or missing evidence is quarantined. Only an absent journal permits opening the session. The complete decision matrix is covered by independent regression tests. No automatic resolution is authorized by diagnostic evidence alone.
 
 重新加载诊断合并检查点与库存证据。后置状态匹配等待提交证明，前置状态匹配等待回滚证明，证据缺失或不一致则隔离。仅无日志允许开启会话。独立回归测试覆盖完整决策矩阵。诊断证据本身不授权自动恢复。
+
+## Embedded checkpoint staging / 内嵌检查点暂存
+
+Saving stages the complete checkpoint in the main farmer's modData and verifies the staged value. The sidecar is no longer written or deleted. An existing invalid embedded checkpoint is never replaced by the legacy sidecar. This development format puts inventory and checkpoint into the same farmer serialization boundary, but actual disk atomicity, backup behavior, network replication cost and missing-key rollback ambiguity remain unverified. Journal recovery and gameplay writes remain gated.
+
+Saving 将完整检查点暂存至主机玩家 modData 并核验暂存值。不再写入或删除旧独立文件。已有但无效的内嵌检查点绝不回退到旧文件。此开发格式使库存和检查点进入同一玩家序列化边界，但实际磁盘原子性、备份行为、网络同步开销及键缺失时的回档歧义尚未验证。恢复日志及玩法写入仍受门禁限制。
