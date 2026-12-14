@@ -9,9 +9,73 @@ public sealed record ObservedInventorySlot(InventoryAddress Address,string? Bind
 public sealed record InventoryScanIssue(InventoryAddress Address,string Code);
 public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IReadOnlyList<InventoryScanIssue> Issues);
 
+/// <summary>尚未登记但已由内容映射明确归属物种的实体材料候选。</summary>
+public sealed record UnboundMaterialCandidate(
+    InventoryAddress Address,string SpeciesId,int Quantity,string PhysicalFingerprint);
+
+/// <summary>只读发现结果；任何异常都会阻止调用方使用候选列表。</summary>
+public sealed record UnboundMaterialDiscoveryResult(
+    IReadOnlyList<UnboundMaterialCandidate> Candidates,
+    IReadOnlyList<InventoryScanIssue> Issues);
+
 /// <summary>只读扫描指定容器范围；存在异常时不产生可提交快照。</summary>
 public static class InventoryScan
 {
+    /// <summary>
+    /// 从一次完整观察中发现尚未绑定、且具有显式物种映射的实体材料。
+    /// 已绑定物品必须先通过 Scan 验证；本方法不创建遗传记录，也不修改物品。
+    /// </summary>
+    public static UnboundMaterialDiscoveryResult DiscoverUnbound(
+        string adapterId,
+        IEnumerable<ObservedInventorySlot> observed,
+        Func<string,bool> speciesExists)
+    {
+        if(string.IsNullOrWhiteSpace(adapterId))
+            throw new ArgumentException("Invalid adapter ID.",nameof(adapterId));
+        ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(speciesExists);
+
+        var candidates=new List<UnboundMaterialCandidate>();
+        var issues=new List<InventoryScanIssue>();
+        var addresses=new HashSet<InventoryAddress>();
+        foreach(var item in observed)
+        {
+            var address=item.Address;
+            if(address==null||address.AdapterId!=adapterId||
+                string.IsNullOrWhiteSpace(address.ContainerId)||
+                string.IsNullOrWhiteSpace(address.SlotId)||!addresses.Add(address))
+            {
+                issues.Add(new(address??new(adapterId,string.Empty,string.Empty),"invalid-address"));
+                continue;
+            }
+
+            // 已绑定对象由常规扫描器负责解析及验证；通用配子承载物也不是始祖。
+            if(item.Binding!=null||item.CarrierDefinitionId!=null||
+                !item.RequireSpeciesMapping||string.IsNullOrWhiteSpace(item.SpeciesId))
+                continue;
+
+            if(item.Quantity<=0)
+            {
+                issues.Add(new(address,"invalid-quantity"));
+                continue;
+            }
+            if(!speciesExists(item.SpeciesId))
+            {
+                issues.Add(new(address,"unknown-species"));
+                continue;
+            }
+            if(string.IsNullOrWhiteSpace(item.PhysicalFingerprint))
+            {
+                issues.Add(new(address,"missing-physical-fingerprint"));
+                continue;
+            }
+            candidates.Add(new(address,item.SpeciesId,item.Quantity,item.PhysicalFingerprint));
+        }
+
+        return new(Array.AsReadOnly(candidates.ToArray()),
+            Array.AsReadOnly(issues.Distinct().ToArray()));
+    }
+
     public static InventoryScanResult Scan(string adapterId,long revision,string saveId,
         IEnumerable<ObservedInventorySlot> observed,Func<string,TrackedMaterial?> find,CarrierService? carriers=null)
     {
