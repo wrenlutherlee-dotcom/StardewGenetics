@@ -27,6 +27,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.Saving+=OnSaving;
+        helper.Events.GameLoop.Saved+=OnSaved;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
     }
 
@@ -109,7 +110,22 @@ public sealed class ModEntry : Mod
     {
         if(!Context.IsMainPlayer||save==null)return;
         // 核心检查点随游戏保存。
-        Helper.Data.WriteSaveData("genetics-checkpoint",save.Capture());
+        try
+        {
+            Helper.Data.WriteSaveData("genetics-checkpoint",save.CaptureForSaving());
+        }
+        catch(Exception ex)
+        {
+            save.OnSaveFailed();
+            Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
+            throw;
+        }
+    }
+
+    /// <summary>游戏保存结束只退出内存保存阶段，不确认磁盘事务原子性。</summary>
+    private void OnSaved(object? sender,SavedEventArgs e)
+    {
+        if(Context.IsMainPlayer)save?.OnSaved();
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
