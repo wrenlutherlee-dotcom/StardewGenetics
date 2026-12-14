@@ -196,7 +196,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     }
 
     /// <summary>比较已验证遗传库存视图与日志中的受影响槽位；不作为持久化证明。</summary>
-    internal HostInventoryEvidence InspectInventory(GeneticInventorySnapshot snapshot)
+    internal HostInventoryEvidence InspectInventory(GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool>? addressExists=null)
     {
         var entry=Load();
         if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return HostInventoryEvidence.Invalid;
@@ -211,6 +211,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
             foreach(var change in plan.Changes)
             {
                 if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                    addressExists!=null&&!addressExists(change.Address)||
                     !addresses.Add(change.Address)||change.Before==change.After||
                     (change.Before!=null&&change.Before.Address!=change.Address)||
                     (change.After!=null&&change.After.Address!=change.Address))
@@ -270,9 +271,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore
     }
 
     /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
-    internal bool TryConfirmCommit(string savedCheckpoint,GeneticInventorySnapshot inventory)
+    internal bool TryConfirmCommit(string savedCheckpoint,GeneticInventorySnapshot inventory,
+        Func<InventoryAddress,bool> addressExists)
     {
-        if(!MatchesCheckpoint(savedCheckpoint)||InspectInventory(inventory)!=HostInventoryEvidence.After)
+        ArgumentNullException.ThrowIfNull(addressExists);
+        if(!MatchesCheckpoint(savedCheckpoint)||InspectInventory(inventory,addressExists)!=HostInventoryEvidence.After)
             return false;
         try{files.Delete(path);return true;}
         catch{faulted=true;throw;}
