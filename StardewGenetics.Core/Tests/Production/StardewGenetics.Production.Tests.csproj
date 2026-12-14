@@ -21,6 +21,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostPlantSlotAddress.cs" Link="Host/HostPlantSlotAddress.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingSlotGuard.cs" Link="Host/HostPlantingSlotGuard.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingMutationBatch.cs" Link="Host/HostPlantingMutationBatch.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostPlantingInventoryAdapter.cs" Link="Host/HostPlantingInventoryAdapter.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropInventoryObservation.cs" Link="Host/HostCropInventoryObservation.cs" />
     <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
     <Compile Include="../AlleleExpressionTests.cs;../BatchJointPreparationTests.cs;../BatchLifecycleTests.cs;../CalculationJournalTests.cs;../CalculationRandomTests.cs" />
