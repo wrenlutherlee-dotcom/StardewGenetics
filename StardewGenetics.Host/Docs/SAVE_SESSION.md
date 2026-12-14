@@ -6,15 +6,15 @@ The host uses an in-memory transaction store restored preferentially from the ma
 
 ## Joint transaction prototype / 联合事务原型
 
-The internal HostJointTransactionExecutor connects the save session, candidate lifecycle, physical player inventory adapter and core coordinator. It allows only a single outstanding transaction, retains the external journal after core completion and blocks further writes. No gameplay event calls it yet. Cross-session reconciliation and durable checkpoint verification remain prerequisites for activation; a successful core commit does not establish a successful game save.
+The internal HostJointTransactionExecutor connects the save session, candidate lifecycle, physical inventory adapter and Core coordinator. The main-player planting input hook now calls it for explicitly mapped ordinary seeds, using one joint plan for the seed stack and the new HoeDirt crop slot. It allows only one outstanding transaction, retains the external journal after Core completion and blocks further writes until the same executor proves the prior checkpoint. A successful Core commit does not establish a successful game save; live SMAPI save-failure and process-restart acceptance remain pending.
 
-内部 HostJointTransactionExecutor 已连接存档会话、候选生命周期、实体背包适配器和核心协调器。仅允许一笔未清理事务，核心完成后保留外部日志并阻止后续写入。尚无玩法事件调用；跨会话协调和持久检查点验证仍是启用前置条件，核心提交成功不代表游戏存档成功。
+内部 HostJointTransactionExecutor 已连接存档会话、候选生命周期、实体库存适配器和 Core 协调器。主玩家种植输入钩子现会对明确映射的普通种子调用该执行器，使用一笔联合计划同时处理种子堆叠槽与新建 HoeDirt 作物槽。执行器仅允许一笔未清理事务，Core 完成后保留外部日志，并要求同一执行器证明前笔检查点后才允许继续。Core 提交成功不代表游戏存档成功；真实 SMAPI 保存故障及进程重启验收仍待完成。
 
 ## Save lifecycle guard (development-only) / 保存生命周期门禁（仅开发）
 
-The Host save session now freezes joint transaction entry while a SMAPI Saving callback stages the checkpoint, releases the staging gate on Saved, and permanently disables further session transactions after a staging failure or uncertain joint transaction. Saved is not a durable transaction confirmation. The journal is not deleted or replayed automatically. There is still no gameplay transaction caller, validated cross-session recovery, or proof that vanilla inventory and SMAPI checkpoint persist atomically. Real inventory operations remain disabled.
+The Host save session freezes joint transaction entry while a SMAPI Saving callback stages the checkpoint, releases the staging gate on the paired Saved callback, and permanently disables further session transactions after a staging failure or uncertain joint transaction. Saved is not a durable transaction confirmation. The planting caller is code-wired, but a real SMAPI save failure, process termination, backup restore and reload cycle have not been validated. The Host attempts cross-session reconciliation only when the loaded checkpoint and the complete affected inventory projection independently match the journal; otherwise it preserves evidence and quarantines the session. Vanilla inventory and checkpoint disk atomicity remain unproven.
 
-现在 Host 存档会话在 SMAPI Saving 回调暂存检查点时冻结联合事务入口，Saved 仅解除保存阶段门禁；暂存失败或出现不确定的联合事务后，本会话禁止继续发起遗传事务。Saved 不代表持久事务确认。不自动删除或重放外部日志。尚无玩法事务调用者、经过验证的跨会话恢复，也未证明原版库存与 SMAPI 检查点原子保存。实际库存玩法写入仍未开放。
+Host 存档会话在 SMAPI Saving 回调暂存检查点时冻结联合事务入口，仅配对的 Saved 回调才能解除保存阶段门禁；暂存失败或事务不确定后，本会话永久禁止继续发起遗传事务。Saved 不代表持久事务确认。种植调用入口已接入代码，但真实 SMAPI 保存失败、进程终止、备份恢复及重新加载循环尚未验收。Host 仅在加载检查点与完整受影响库存投影分别精确匹配恢复日志时尝试跨会话协调；否则保留证据并隔离会话。原版库存与检查点的磁盘原子性仍未得到证明。
 
 ## Journal regression tests / 日志回归测试
 
@@ -30,15 +30,15 @@ The journal can now compare a decoded checkpoint with its completed intent, incl
 
 ## Reload recovery gate / 重新加载恢复门禁
 
-SaveLoaded inspects the per-save journal under joint-recovery (SHA-256 of save identity as filename). Only Clear permits opening a writable session. Matching checkpoint, preceding revision, uncertain evidence and invalid evidence all suspend genetics writes and preserve the journal and existing checkpoint. Crop hooks also respect the session transaction gate. This is detection and containment, not automatic reconciliation; the executor is not yet wired to gameplay.
+SaveLoaded inspects the per-save journal under joint-recovery (SHA-256 of save identity as filename). A clear journal permits opening a writable session. For a matching committed checkpoint, Host scans the combined player/crop inventory and clears the journal only after the exact post-state is confirmed. For a preceding checkpoint, it removes only the unpersisted journal tail after the exact pre-state is confirmed; any earlier committed history must then be independently confirmed. Uncertain, mixed or invalid evidence preserves the journal and blocks the session. This is conservative evidence-based reconciliation, not blind replay or rollback.
 
-SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。仅无日志状态允许开启可写会话；检查点匹配、前置版本、证据不确定或无效均暂停遗传写入并保留日志及原检查点。作物钩子也遵循会话事务门禁。本阶段仅检测和隔离，不自动协调；执行器尚未接入玩法。
+SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。无日志时可开启可写会话。对于匹配的已提交检查点，Host 扫描玩家/作物联合库存，只有精确确认后置状态后才清除日志。对于前置检查点，仅在精确确认前置状态后移除未持久化的日志尾项；若存在更早的已提交历史，还必须独立确认该历史。证据不确定、混合或无效时保留日志并冻结会话。这是基于证据的保守协调，不是盲目重放或回滚。
 
 ## Inventory recovery evidence / 库存恢复证据
 
-Reload now scans the main player's genetic inventory against the restored checkpoint when checkpoint evidence is matching or preceding. A valid scan is compared against affected slots in the journal and classified as before, after, mixed/different or invalid. This is diagnostic only: unbound items, exact physical fingerprints, flower color and other containers are not established by this comparison. A failed scan is invalid evidence, not an empty inventory. No journal is cleared or inventory replayed.
+Reload recovery scans a combined snapshot of the main player's backpack and bound ordinary HoeDirt crops in loaded locations, matching the inventory scope used by planting transactions. It compares every affected seed and crop slot in the journal and classifies the projection as before, after, mixed/different or invalid. Canonical crop addresses are accepted only when their location is currently loaded and the referenced tile is still HoeDirt; an absent or unloaded crop slot is not treated as proof of emptiness. A failed or incomplete scan is invalid evidence. No inventory is replayed; a journal is cleared only after checkpoint and complete inventory evidence pass the explicit recovery gate.
 
-重新加载时，检查点匹配或处于前置版本的情况下，按恢复的检查点扫描主机玩家遗传库存。有效扫描与日志受影响槽位比较，分类为前置、后置、混合或不同、无效。仅用于诊断：不证明未绑定物品、精确实体指纹、花色及其他容器一致性。扫描失败视为无效证据，而非空库存。不清除日志或重放库存。
+重新加载恢复现扫描主机玩家背包及已加载地图中的已绑定普通 HoeDirt 作物，形成与种植事务相同范围的联合快照。它逐项比较日志中的种子槽与作物槽，并分类为前置、后置、混合/不同或无效。只有地图当前已加载且引用瓦片仍为 HoeDirt 时，规范作物地址才有效；缺失或未加载的作物槽不能被当作空槽证据。扫描失败或不完整均视为无效证据。不重放库存；只有检查点与完整库存证据通过显式恢复门禁后才允许清除日志。
 
 ## Recovery decision / 恢复决策
 
