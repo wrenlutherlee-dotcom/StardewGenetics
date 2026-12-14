@@ -92,6 +92,7 @@ public sealed class ModEntry : Mod
             var recovery=journal.Inspect(saved);
             if(recovery!=HostRecoveryStatus.Clear)
             {
+                var evidence=HostInventoryEvidence.Invalid;
                 if(saved!=null&&(recovery==HostRecoveryStatus.CheckpointMatches||
                     recovery==HostRecoveryStatus.CheckpointBeforeIntent))
                 {
@@ -101,11 +102,11 @@ public sealed class ModEntry : Mod
                     {
                         var observed=SmapiItemContainer.Player(Game1.player,core.Bindings).Read();
                         var scan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,observed,state.Lifecycle.Find);
-                        var evidence=scan.Snapshot==null?HostInventoryEvidence.Invalid:journal.InspectInventory(scan.Snapshot);
+                        evidence=scan.Snapshot==null?HostInventoryEvidence.Invalid:journal.InspectInventory(scan.Snapshot);
                         Monitor.Log($"Genetics inventory recovery evidence: {evidence}; scan issues: {scan.Issues.Count}.",LogLevel.Warn);
                     }
                 }
-                Monitor.Log($"Genetics recovery required: {saveId} / {recovery}. Existing checkpoint and journal preserved.",LogLevel.Error);
+                Monitor.Log($"Genetics recovery required: {saveId} / {recovery} / {HostJointRecoveryJournal.Decide(recovery,evidence)}. Existing checkpoint and journal preserved.",LogLevel.Error);
                 return;
             }
             save=HostSaveSession.Open(core,saveId,saved);
