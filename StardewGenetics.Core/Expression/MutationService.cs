@@ -1,0 +1,65 @@
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+
+namespace StardewGenetics.Core.Expression;
+
+public sealed record MutationDefinition(string Id,SchemaReference Schema,string TriggerId,string LocusId,
+    string From,string To,double Chance,IReadOnlyList<AlleleCondition> Conditions);
+public sealed record MutationEvent(string RuleId,string LocusId,int CopyIndex,string From,string To);
+public sealed record MutationOutcome(GeneticRecord Record,IReadOnlyList<MutationEvent> Events);
+
+/// <summary>按触发器执行突变；每个副本最多一次，所有条件读取突变前快照。</summary>
+public sealed class MutationService
+{
+    private readonly DefinitionRegistry definitions;
+    private readonly MaterialValidation validation;
+    private readonly Dictionary<string,MutationDefinition> rules=new(StringComparer.Ordinal);
+    public MutationService(DefinitionRegistry definitions)
+    { this.definitions=definitions; validation=new(definitions); }
+
+    public bool Register(MutationDefinition rule)
+    {
+        if(rule==null || string.IsNullOrWhiteSpace(rule.Id) || string.IsNullOrWhiteSpace(rule.TriggerId) ||
+            !definitions.TryGetSchema(rule.Schema,out var schema) || rule.From==rule.To ||
+            !double.IsFinite(rule.Chance) || rule.Chance is <0 or >1 || rule.Conditions==null ||
+            !schema!.Loci.Any(l=>l.Id==rule.LocusId && l.Alleles.Any(a=>a.Id==rule.From) && l.Alleles.Any(a=>a.Id==rule.To)) ||
+            rule.Conditions.Any(c=>c==null || c.Minimum<0 || c.Maximum<c.Minimum ||
+                !schema.Loci.Any(l=>l.Id==c.LocusId && l.Alleles.Any(a=>a.Id==c.AlleleId))))
+            return false;
+        return rules.TryAdd(rule.Id,rule with { Conditions=Array.AsReadOnly(rule.Conditions.ToArray()) });
+    }
+
+    public MutationOutcome Apply(GeneticRecord record,string triggerId,Random random,double environmentFactor=1)
+    {
+        if(validation.Validate(record).Count!=0 || string.IsNullOrWhiteSpace(triggerId) ||
+            !double.IsFinite(environmentFactor) || environmentFactor<0)
+            throw new ArgumentException("Invalid mutation input.");
+        var applicable=rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema && r.TriggerId==triggerId &&
+            GeneticConditions.Matches(record.Material,r.Conditions)).OrderBy(r=>r.Id,StringComparer.Ordinal).ToArray();
+        var genes=new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal);
+        var events=new List<MutationEvent>();
+        foreach(var (id,original) in record.Material.Genes.OrderBy(p=>p.Key,StringComparer.Ordinal))
+        {
+            var copies=original.ToArray();
+            for(int i=0;i<copies.Length;i++)
+            {
+                var options=applicable.Where(r=>r.LocusId==id && r.From==original[i] && r.Chance>0).ToArray();
+                if(options.Length==0 || environmentFactor==0) continue;
+                double total=options.Sum(r=>r.Chance);
+                if(random.NextDouble()>=Math.Min(1,total*environmentFactor)) continue;
+                double pick=random.NextDouble()*total;
+                var chosen=options[^1];
+                foreach(var option in options) { pick-=option.Chance; if(pick<0){chosen=option;break;} }
+                copies[i]=chosen.To;
+                events.Add(new(chosen.Id,id,i,original[i],chosen.To));
+            }
+            genes.Add(id,Array.AsReadOnly(copies));
+        }
+        if(events.Count==0) return new(record,events.AsReadOnly());
+        var changed=record with { Material=record.Material with {
+            Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes)
+        }};
+        if(validation.Validate(changed).Count!=0) throw new InvalidOperationException("Mutation produced invalid material.");
+        return new(changed,events.AsReadOnly());
+    }
+}
