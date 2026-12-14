@@ -66,8 +66,8 @@ public static class BasicOperations
     {
         registry.Register(new(Copy,1,GeneticMaterialKind.Gamete,r=>{
             var source=r.Inputs[0];
-            var product=source with { Annotations=source.Annotations with {
-                Modifications=Array.AsReadOnly(source.Annotations.Modifications.Append(new GeneticModification(Copy)).ToArray())
+            var product=source with { MaterialId=null, Annotations=source.Annotations with {
+                Modifications=Array.AsReadOnly(source.Annotations.Modifications.Append(new GeneticModification(Copy,source.MaterialId)).ToArray())
             }};
             return new(true,new[]{product});
         }));

@@ -15,9 +15,9 @@ public static class RequestFingerprint
             inputIdentities!=null && (inputIdentities.Count!=inputs.Count || inputIdentities.Any(string.IsNullOrWhiteSpace)))
             throw new ArgumentException("Invalid fingerprint input.");
         var payload=new {
-            Format="sg-request-v1",Operation=operationId,Rules=rulesRevision,
+            Format="sg-request-v2",Operation=operationId,Rules=rulesRevision,
             Inputs=inputs.Select(r=>new {
-                r.DataVersion,r.Material.Identity,r.Material.Kind,r.Material.Ploidy,
+                r.DataVersion,r.MaterialId,r.Material.Identity,r.Material.Kind,r.Material.Ploidy,
                 Chromosomes=r.Material.Chromosomes.OrderBy(p=>p.Key).ToArray(),
                 Genes=r.Material.Genes.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray(),
                 CopyIndices=r.Material.CopyIndices.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray(),
@@ -26,6 +26,6 @@ public static class RequestFingerprint
             InputIdentities=inputIdentities?.ToArray(),
             Parameters=parameters?.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray()
         };
-        return "sg-request-v1:"+Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
+        return "sg-request-v2:"+Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
     }
 }

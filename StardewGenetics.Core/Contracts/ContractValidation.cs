@@ -4,7 +4,7 @@ namespace StardewGenetics.Core.Contracts;
 public enum ContractError
 {
     InvalidVersion, InvalidIdentity, InvalidKind, InvalidPloidy,
-    InvalidChromosome, InvalidLocus, InvalidAllele, InvalidLineage, InvalidAnnotations
+    InvalidChromosome, InvalidLocus, InvalidAllele, InvalidLineage, InvalidAnnotations, InvalidMaterialId
 }
 
 public static class ContractValidation
@@ -40,6 +40,8 @@ public static class ContractValidation
              string.IsNullOrWhiteSpace(lineage.FamilyId) ||
              lineage.Status != LineageStatus.Known && lineage.Generation != null))
             errors.Add(ContractError.InvalidLineage);
+        if (record?.MaterialId != null && string.IsNullOrWhiteSpace(record.MaterialId))
+            errors.Add(ContractError.InvalidMaterialId);
         if (record != null && !GeneticAnnotations.IsValid(record.Annotations, material?.Kind))
             errors.Add(ContractError.InvalidAnnotations);
         return errors.AsReadOnly();
