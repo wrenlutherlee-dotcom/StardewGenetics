@@ -76,6 +76,18 @@ public class GeneBankTransferJournalTests
     }
 
     [Fact]
+    public void RejectsQuantityMismatchAndWrongDirection()
+    {
+        var record = Record();
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            record with { Slots = new[] { new GeneBankSlotEvidence(0, "snapshot", 3, null, 0) } } }));
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            record with { Direction = GeneBankTransferDirection.Withdraw } }));
+        Assert.Throws<ArgumentException>(() => GeneBankTransferJournal.Encode(new[] {
+            record with { BankAfter = record.BankBefore } }));
+    }
+
+    [Fact]
     public void RejectsInvalidEvidence()
     {
         var record = Record();
