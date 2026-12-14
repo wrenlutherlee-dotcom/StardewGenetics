@@ -576,5 +576,6 @@
   "bank.withdraw": "Withdraw",
   "config.bank-key": "Gene Bank shortcut",
   "config.uproot-modifier": "Sampling modifier",
-  "config.bank-access": "Gene Bank access"
+  "config.bank-access": "Gene Bank access",
+  "bank.batch-withdraw": "Batch withdraw"
 }
