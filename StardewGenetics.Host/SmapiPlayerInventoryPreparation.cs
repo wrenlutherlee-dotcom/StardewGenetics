@@ -33,18 +33,39 @@ internal static class SmapiPlayerInventoryPreparation
                 index<0||index>=player.Items.Count||
                 index.ToString(CultureInfo.InvariantCulture)!=change.Address.SlotId)return null;
             var old=player.Items[index];
-            // 初始范围只允许整批消耗或新槽产出，避免丢失现有物品的额外游戏状态。
+            // 已存在的映射物品登记为始祖时只写入 ModData，保留原 Item 实例及全部游戏属性。
+            if(change.Before==null&&change.After!=null&&old!=null)
+            {
+                var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
+                var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
+                var material=candidate(change.After.MaterialId);
+                if(observed==null||observed.Binding!=null||observed.Quantity!=change.After.Quantity||
+                    string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||mapping==null||
+                    mapping.CarrierDefinitionId!=null||material==null||
+                    material.State!="core.active"||material.Quantity!=change.After.Quantity||
+                    material.Record.MaterialId!=change.After.MaterialId||
+                    material.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
+                    material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId)
+                    return null;
+                writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
+                    saveId,change.After.MaterialId,mapping.SpeciesId,
+                    StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual,observed.Binding,candidate));
+                continue;
+            }
+
+            // 其余情况只允许整批消耗或真正空槽产出，避免覆盖现有物品的额外游戏状态。
             if(change.Before!=null&&change.After!=null)return null;
             Item? replacement=null;
             if(change.After!=null)
             {
+                if(old!=null)return null;
                 var id=outputItemId(change);
                 if(string.IsNullOrWhiteSpace(id))return null;
                 replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
                 if(replacement==null)return null;
             }
-            var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
-            writes.Add(new(change.Address,old,observed?.PhysicalFingerprint,observed?.Quantity??0,replacement));
+            var observedSlot=observations.SingleOrDefault(s=>s.Address==change.Address);
+            writes.Add(new(change.Address,old,observedSlot?.PhysicalFingerprint,observedSlot?.Quantity??0,replacement));
         }
         return writes.AsReadOnly();
     }
