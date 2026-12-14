@@ -50,3 +50,10 @@ Save-bound sessions reject new joint transactions during checkpoint staging and 
 The Host now has a read-only scanner for ordinary HoeDirt crops in caller-supplied loaded locations. Each crop is represented as one individual inventory observation at a canonical location/tile address. Species identity comes only from an explicit plant-role mapping for the crop's seed ID. Unbound and unmapped crops remain observable without fabricated identity. The physical fingerprint covers location, tile, seed ID and crop ModData. This is not yet part of the production inventory snapshot or joint transaction adapter; unloaded building interiors, founder bootstrap, planting writes, maturity and harvest remain out of scope. Production tests cover the mapping/observation factory, not live SMAPI map traversal.
 
 Host 现提供普通 HoeDirt 作物的只读扫描器，扫描范围由调用方传入的已加载地图决定。每株作物按规范地图/瓦片地址表示为一个单体库存观察。物种身份仅来自作物种子 ID 对应的显式植株角色映射；未绑定及未映射作物仍可被观察，不会伪造遗传身份。实体指纹包含地图、瓦片、种子 ID 和作物 ModData。该能力尚未并入生产库存快照或联合事务适配器；未加载的建筑内部地图、始祖登记、种植写入、成熟及收获仍未实现。生产测试覆盖映射/观察工厂，不代表真实 SMAPI 地图遍历已验证。
+
+
+## Latest Host inventory milestone / 最新 Host 库存阶段
+
+The production Host inventory adapter now reads one combined snapshot containing the main player's backpack and ordinary HoeDirt crops from Game1.locations plus the player's current location. Existing player-slot transactions re-read this combined snapshot, so bound crop material identities participate in duplicate-ID and lifecycle consistency checks even when the current plan only changes backpack slots. The physical write preparation remains strictly backpack-only: any plan targeting a crop address is rejected. Empty HoeDirt tiles are not material observations, unloaded locations and non-player containers are not covered, and the scan is not a world-wide ownership proof. This is read-side integration, not planting/removal/harvest write support.
+
+生产 Host 库存适配器现读取统一快照，包含主玩家背包，以及 Game1.locations 和玩家当前地图中的普通 HoeDirt 作物。现有玩家槽位事务在写入前重新读取该联合快照，因此即使当前计划只修改背包，已绑定田间植株的材料身份也会参与重复 ID 和生命周期一致性校验。实体写入准备仍严格限制为玩家背包：任何指向田间植株地址的计划都会被拒绝。空 HoeDirt 瓦片不作为材料观察对象，未加载地图及非玩家容器不在覆盖范围内，该扫描也不能证明全世界所有权。这是读取侧集成，不代表种植/移除/收获写入已经支持。
