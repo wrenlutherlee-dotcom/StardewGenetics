@@ -588,5 +588,10 @@
   "bank.remote-retry": "Click a flag button to retry pending request",
   "bank.remote-ok": "Host accepted",
   "bank.remote-rejected": "Host rejected",
-  "bank.remote-flags": "Remote flags only"
+  "bank.remote-flags": "Remote flags only",
+  "bank.category-0": "All",
+  "bank.category-1": "Seedlings",
+  "bank.category-2": "Seeds",
+  "bank.category-3": "Crops",
+  "bank.category-4": "Gametes"
 }
