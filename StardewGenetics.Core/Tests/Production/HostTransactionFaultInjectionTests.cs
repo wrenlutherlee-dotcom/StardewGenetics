@@ -38,10 +38,11 @@ public sealed class HostTransactionFaultInjectionTests
         var item=new ItemState("(O)24",7);
         item.ModData["Other.Mod/metadata"]="keep";
         var originalFingerprint=item.Fingerprint();
+        ItemState? slot=item;
         var mutation=Binding(item,"StardewGenetics.Host/material","encoded-id",originalFingerprint);
 
         Assert.Equal(PlayerSlotWriteStatus.Applied,HostSlotMutationBatch.Apply(new[]{mutation}));
-        Assert.Same(item,item);
+        Assert.Same(item,slot);
         Assert.Equal(7,item.Stack);
         Assert.Equal("keep",item.ModData["Other.Mod/metadata"]);
         Assert.Equal("encoded-id",item.ModData["StardewGenetics.Host/material"]);
