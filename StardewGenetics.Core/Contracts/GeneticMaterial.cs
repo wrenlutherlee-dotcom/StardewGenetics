@@ -12,7 +12,10 @@ public sealed record GeneticMaterial(
     IReadOnlyDictionary<string, IReadOnlyList<string>> Genes);
 
 /// <summary>持久化格式版本与遗传结构版本分别管理。</summary>
-public sealed record GeneticRecord(int DataVersion, GeneticMaterial Material, LineageReference? Lineage = null);
+public sealed record GeneticRecord(int DataVersion, GeneticMaterial Material, LineageReference? Lineage = null)
+{
+    public GeneticAnnotations Annotations { get; init; } = new();
+}
 
 /// <summary>引用家系节点而非内嵌全部祖先；未知世代用 null。</summary>
 public sealed record LineageReference(string FamilyId, string? NodeId, int? Generation, LineageStatus Status);
