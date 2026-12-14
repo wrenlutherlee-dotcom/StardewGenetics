@@ -88,6 +88,9 @@ internal static partial class CropBinding
     {
         if (!Context.IsWorldReady || record.Phase != GeneBankTransferPhase.HandoffStarted ||
             !BankTransferSlotsMatch(Game1.player, record, false)) return false;
+        // 交接前再次验证完整事务证据及数量守恒，避免无效计划修改背包。
+        if (!GeneBankTransferJournal.TryDecode(GeneBankTransferJournal.Encode(new[] { record }), out _))
+            return false;
         var player = Game1.player;
         var replacements = new List<(int Slot, Item? Item)>();
         foreach (var slot in record.Slots)
@@ -117,6 +120,8 @@ internal static partial class CropBinding
             try
             {
                 foreach (var original in originals) player.Items[original.Slot] = original.Item;
+                if (!BankTransferSlotsMatch(player, record, false))
+                    log.Log("Gene Bank handoff rollback evidence mismatch; host recovery required.", LogLevel.Error);
             }
             catch (Exception rollback)
             {
