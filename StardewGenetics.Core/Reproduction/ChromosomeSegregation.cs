@@ -1,0 +1,80 @@
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Expression;
+using System.Collections.ObjectModel;
+
+namespace StardewGenetics.Core.Reproduction;
+
+public enum SegregationMode { SingleGamete, Complete, Partial }
+public enum OddSplit { Random, LowerFirst, UpperFirst }
+public sealed record SegregationOptions(SegregationMode Mode,OddSplit Odd=OddSplit.Random,
+    double NondisjunctionChance=0,double LossChance=0);
+public sealed record SegregationOutcome(IReadOnlyList<GeneticRecord> Products,GeneticRecord? Residual,
+    IReadOnlyList<int> NondisjunctionChromosomes);
+
+/// <summary>按同源染色体副本分配；不独立打乱位点。残留材料显式返回。</summary>
+public sealed class ChromosomeSegregation
+{
+    private readonly DefinitionRegistry definitions;
+    private readonly MaterialValidation validation;
+    private readonly GeneInteractions? interactions;
+    public ChromosomeSegregation(DefinitionRegistry definitions,GeneInteractions? interactions=null)
+    { this.definitions=definitions; validation=new(definitions); this.interactions=interactions; }
+
+    public SegregationOutcome Split(GeneticRecord parent,SegregationOptions options,Random random)
+    {
+        if(validation.Validate(parent).Count!=0 || parent.Material.Kind!=GeneticMaterialKind.Individual ||
+            options==null || !Enum.IsDefined(typeof(SegregationMode),options.Mode) ||
+            !Enum.IsDefined(typeof(OddSplit),options.Odd) ||
+            !double.IsFinite(options.NondisjunctionChance) || options.NondisjunctionChance is <0 or >1 ||
+            !double.IsFinite(options.LossChance) || options.LossChance is <0 or >1 ||
+            options.Mode!=SegregationMode.Partial && options.LossChance!=0 ||
+            !definitions.TryGetSchema(parent.Material.Identity.Schema,out var schema))
+            throw new ArgumentException("Invalid segregation input.");
+        var m=parent.Material;
+        var counts=Enumerable.Range(0,3).Select(_=>new Dictionary<int,int>()).ToArray();
+        var genes=Enumerable.Range(0,3).Select(_=>new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal)).ToArray();
+        var abnormal=new List<int>();
+        var effect=interactions?.Evaluate(parent,"segregation","nondisjunction_chance",options.NondisjunctionChance);
+        double chance=effect==null?options.NondisjunctionChance:effect.Blocked?0:Math.Clamp(effect.Value,0,1);
+        bool upper=options.Odd==OddSplit.UpperFirst || options.Odd==OddSplit.Random && random.Next(2)==1;
+        foreach(var chromosome in schema!.Chromosomes.OrderBy(c=>c.Number))
+        {
+            int n=m.Chromosomes.GetValueOrDefault(chromosome.Number,m.Ploidy);
+            var order=Enumerable.Range(0,n).ToArray();
+            for(int i=n-1;i>0;i--) { int j=random.Next(i+1); (order[i],order[j])=(order[j],order[i]); }
+            int first=n/2+(upper?n%2:0);
+            if(n>=2 && chance>0 && random.NextDouble()<chance)
+            {
+                first=random.Next(2)==0?0:n;
+                abnormal.Add(chromosome.Number);
+            }
+            var groups=new[]{new List<int>(),new List<int>(),new List<int>()};
+            for(int i=0;i<n;i++)
+            {
+                int group=i<first?0:1;
+                if(options.Mode==SegregationMode.Partial && options.LossChance>0 && random.NextDouble()<options.LossChance)
+                    group=2;
+                groups[group].Add(order[i]);
+            }
+            for(int g=0;g<3;g++)
+            {
+                counts[g][chromosome.Number]=groups[g].Count;
+                foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chromosome.Number))
+                    if(m.Genes.TryGetValue(locus.Id,out var copies) && groups[g].Count>0)
+                        genes[g][locus.Id]=Array.AsReadOnly(groups[g].Select(i=>copies[i]).ToArray());
+            }
+        }
+        GeneticRecord Product(int g)
+        {
+            var record=new GeneticRecord(parent.DataVersion,new GeneticMaterial(m.Identity,GeneticMaterialKind.Gamete,
+                counts[g].Values.DefaultIfEmpty(0).Max(),new ReadOnlyDictionary<int,int>(counts[g]),
+                new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes[g])));
+            if(validation.Validate(record).Count!=0) throw new InvalidOperationException("Invalid segregation product.");
+            return record;
+        }
+        var products=options.Mode==SegregationMode.SingleGamete?new[]{Product(0)}:new[]{Product(0),Product(1)};
+        return new(Array.AsReadOnly(products),options.Mode==SegregationMode.Partial && counts[2].Values.Any(n=>n>0)?Product(2):null,
+            abnormal.AsReadOnly());
+    }
+}
