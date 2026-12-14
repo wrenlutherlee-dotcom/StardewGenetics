@@ -76,5 +76,16 @@ public sealed class FlowerFounderSelectionTests
             Assert.False(colors.Validate(tampered,"output"));
         }
         Assert.Null(Restore(store.Read())!.Lifecycle.Find("output"));
+        var transactions=new StardewGenetics.Core.Transactions.CoreTransactions(store,Restore);
+        Assert.Equal(StardewGenetics.Core.Transactions.TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
+        var after=Restore(store.Read())!;
+        Assert.Equal(5,after.Lifecycle.Find("output")!.Quantity);
+        Assert.Equal(new[]{"A","a"},after.Lifecycle.Find("output")!.Record.Material.Genes["A"].ToArray());
+        var nextInventory=new GeneticInventorySnapshot("game",1,new[]{
+            new GeneticInventorySlot(plant,"plant",1),new GeneticInventorySlot(output,"output",5)});
+        var nextOutput=new InventoryAddress("game","player","1");
+        Assert.Null(harvest.Prepare("rules",1,nextInventory,plant,nextOutput,"game","plant","flower","second",1,5,999,true,time));
+        Assert.Null(harvest.PrepareFlower(colors,"rules",1,nextInventory,plant,nextOutput,"game","plant","flower","second",1,5,999,true,time));
+        Assert.NotNull(harvest.PrepareFlower(colors,"rules",1,nextInventory,plant,nextOutput,"game","plant","flower","second",2,5,999,true,time));
     }
 }
