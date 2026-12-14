@@ -18,6 +18,7 @@ internal static partial class CropBinding
     private const string BankHandoffAck = "GeneBank/1/HandoffAck";
     private const string BankRecoveryProbe = "GeneBank/1/RecoveryProbe";
     private const string BankRecoveryStopped = "GeneBank/1/RecoveryStopped";
+    private const string BankTransferStatus = "GeneBank/1/TransferStatus";
     private const string BankTransferReply = "GeneBank/1/TransferReply";
     private static Guid pendingBankTransfer;
     private static bool? pendingBankTransferApplied;
@@ -30,7 +31,7 @@ internal static partial class CropBinding
     private static DateTime bankTransferStarted;
     private static readonly Dictionary<Guid, DateTime> hostTransferStarted = new();
     private static bool bankTransferTimedOut;
-    private static readonly HashSet<(long Player, Guid Id)> hostStoppedHandoffs = new();
+    private static readonly Dictionary<(long Player, Guid Id), bool> hostStoppedHandoffs = new();
     private static readonly Dictionary<(long Player, Guid Id), bool> hostRejectedTransfers = new();
     private const int BankRejectedTransferLimit = 4096;
 
@@ -205,7 +206,9 @@ internal static partial class CropBinding
         if (!Context.IsWorldReady || Context.IsMainPlayer || pendingBankTransfer == Guid.Empty) return;
         bankTransferSent = DateTime.UtcNow;
         long host = Game1.MasterPlayer.UniqueMultiplayerID;
-        if (pendingBankTransferApplied.HasValue)
+        if (bankTransferTimedOut)
+            SendTransferMessage(new BankStatusQuery { RequestId = pendingBankTransfer }, BankTransferStatus, host);
+        else if (pendingBankTransferApplied.HasValue)
             SendTransferMessage(new BankStatusReply { RequestId = pendingBankTransfer,
                 Available = pendingBankTransferApplied.Value }, BankHandoffAck, host);
         else if (pendingDepositRequest != null)
@@ -443,6 +446,12 @@ internal static partial class CropBinding
         public bool ReceiptRequired { get; set; }
     }
 
+    private sealed class BankStoppedReply
+    {
+        public Guid RequestId { get; set; }
+        public bool InCurrentSession { get; set; }
+    }
+
     private static void RegisterBankNetwork(ModEntry mod)
     {
         bankNetworkMod = mod;
@@ -516,7 +525,7 @@ internal static partial class CropBinding
                 bankFlagsSent = DateTime.UtcNow;
                 SendTransferMessage(pendingBankFlags, BankFlagsRequest, Game1.MasterPlayer.UniqueMultiplayerID);
             }
-            if (Context.IsWorldReady && !Context.IsMainPlayer && !bankTransferTimedOut &&
+            if (Context.IsWorldReady && !Context.IsMainPlayer &&
                 pendingBankTransfer != Guid.Empty && DateTime.UtcNow - bankTransferSent >= TimeSpan.FromSeconds(5))
                 RetryRemoteBankTransfer();
         };
@@ -585,6 +594,21 @@ internal static partial class CropBinding
                     SendTransferMessage(new BankStatusReply { RequestId = record.Id,
                         Available = pendingBankTransferApplied == true }, BankHandoffAck, e.FromPlayerID);
                 }
+                else if (Context.IsMainPlayer && e.Type == BankTransferStatus)
+                {
+                    var query = e.ReadAs<BankStatusQuery>();
+                    if (query == null || query.RequestId == Guid.Empty ||
+                        !Game1.getOnlineFarmers().Any(f => f.UniqueMultiplayerID == e.FromPlayerID)) return;
+                    var previous = FindHostBankTransfer(query.RequestId, e.FromPlayerID);
+                    if (previous is { Phase: GeneBankTransferPhase.Committed or GeneBankTransferPhase.Cancelled })
+                        SendTransferMessage(new BankStatusReply { RequestId = query.RequestId,
+                            Available = previous.Phase == GeneBankTransferPhase.Committed }, BankTransferReply, e.FromPlayerID);
+                    else if (previous == null && BankJournalAllowsWrites())
+                    {
+                        // 登记超时拒绝，抵达较晚的原请求也不能再开启交接。
+                        RejectHostBankTransfer(e.FromPlayerID, query.RequestId);
+                    }
+                }
                 else if (Context.IsMainPlayer && e.Type == BankHandoffAck)
                 {
                     var reply = e.ReadAs<BankStatusReply>();
@@ -604,23 +628,23 @@ internal static partial class CropBinding
                     if (probe == null || probe.Id == Guid.Empty || probe.Slots is not { Length: > 0 } ||
                         HasBankAppliedReceipt(Game1.player, probe.Id) ||
                         HasBankApplyingReceipt(Game1.player, probe.Id)) return;
-                    if (!probe.ReceiptRequired && probe.Id != pendingBankTransfer) return;
-                    if (probe.Id == pendingBankTransfer)
+                    bool currentSession = probe.Id == pendingBankTransfer;
+                    if (currentSession)
                     {
                         if (pendingBankTransferApplied == true) return;
                         // 先停止本机交接，晚到的旧交接只能返回失败。
                         pendingBankTransferApplied = false;
                     }
-                    if (probe.ReceiptRequired || BankSlotsMatch(Game1.player, probe.Slots, false))
-                        SendTransferMessage(new BankStatusQuery { RequestId = probe.Id },
+                    if (currentSession && probe.ReceiptRequired || BankSlotsMatch(Game1.player, probe.Slots, false))
+                        SendTransferMessage(new BankStoppedReply { RequestId = probe.Id, InCurrentSession = currentSession },
                             BankRecoveryStopped, e.FromPlayerID);
                 }
                 else if (Context.IsMainPlayer && e.Type == BankRecoveryStopped)
                 {
-                    var reply = e.ReadAs<BankStatusQuery>();
+                    var reply = e.ReadAs<BankStoppedReply>();
                     if (reply == null || FindHostBankTransfer(reply.RequestId, e.FromPlayerID) is not
                         { Phase: GeneBankTransferPhase.RecoveryRequired } record) return;
-                    hostStoppedHandoffs.Add((record.PlayerId, record.Id));
+                    hostStoppedHandoffs[(record.PlayerId, record.Id)] = reply.InCurrentSession;
                     TryRecoverBankHandoff(record);
                 }
                 else if (!Context.IsMainPlayer && e.Type == BankTransferReply &&

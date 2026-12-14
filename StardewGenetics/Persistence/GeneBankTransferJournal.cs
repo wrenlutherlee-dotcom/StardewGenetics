@@ -145,15 +145,15 @@ public static class GeneBankTransferJournal
 
     /// <summary>根据已同步的交接回执与库存证据判断恢复结果。空值表示仍需保留事务。</summary>
     public static bool? RecoveryOutcome(GeneBankTransferRecord record, string currentBank,
-        bool appliedReceipt, bool stopped, bool slotsBefore, bool slotsAfter)
+        bool appliedReceipt, bool stopped, bool slotsBefore, bool slotsAfter, bool stoppedInSession = false)
     {
         if (record.Phase != GeneBankTransferPhase.RecoveryRequired ||
             (currentBank != record.BankBefore && currentBank != record.BankAfter)) return null;
-        if (record.ReceiptRequired ? appliedReceipt :
-            currentBank == record.BankAfter && slotsAfter && !slotsBefore) return true;
-        // 新版由背包所有者证明交接从未执行或已完整回滚。原槽位后来被占用也可安全取消。
-        if (stopped && currentBank == record.BankBefore &&
-            (record.ReceiptRequired || (slotsBefore && !slotsAfter))) return false;
+        if (slotsAfter && !slotsBefore &&
+            (record.ReceiptRequired ? appliedReceipt : currentBank == record.BankAfter)) return true;
+        // 跨会话恢复还要核对背包，避免把只同步了一部分的数据当成完整交接。
+        if (!appliedReceipt && stopped && currentBank == record.BankBefore &&
+            ((slotsBefore && !slotsAfter) || (record.ReceiptRequired && stoppedInSession))) return false;
         return null;
     }
 

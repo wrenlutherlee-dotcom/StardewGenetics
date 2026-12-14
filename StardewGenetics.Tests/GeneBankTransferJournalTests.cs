@@ -222,11 +222,15 @@ public class GeneBankTransferJournalTests
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankBefore, false, false, false, true));
         Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankAfter, false, false, false, true));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, false, false, true));
-        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, true, false, false, false));
-        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, true, false, false, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, true, true, true, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, true, false, false, false));
+        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, true, false, false, true));
+        Assert.Equal(true, GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, true, false, false, true));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, false, true, false));
         Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, true, false));
-        Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, false, false));
+        Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, false, false));
+        Assert.Equal(false, GeneBankTransferJournal.RecoveryOutcome(current, current.BankBefore, false, true, false, false,
+            stoppedInSession: true));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(legacy, legacy.BankBefore, false, true, false, false));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, current.BankAfter, false, true, true, false));
         Assert.Null(GeneBankTransferJournal.RecoveryOutcome(current, "different", true, false, false, false));

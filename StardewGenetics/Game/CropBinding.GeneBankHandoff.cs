@@ -70,9 +70,9 @@ internal static partial class CropBinding
         bool receipt = HasBankAppliedReceipt(player, record.Id);
         bool before = BankTransferSlotsMatch(player, record, false);
         bool after = BankTransferSlotsMatch(player, record, true);
-        bool stopped = hostStoppedHandoffs.Contains((record.PlayerId, record.Id)) &&
+        bool stopped = hostStoppedHandoffs.TryGetValue((record.PlayerId, record.Id), out bool stoppedInSession) &&
             !HasBankApplyingReceipt(player, record.Id);
-        bool? outcome = GeneBankTransferJournal.RecoveryOutcome(record, current, receipt, stopped, before, after);
+        bool? outcome = GeneBankTransferJournal.RecoveryOutcome(record, current, receipt, stopped, before, after, stoppedInSession);
         if (outcome is not bool commit || requested is bool choice && choice != commit) return false;
         string desired = commit ? record.BankAfter : record.BankBefore;
         if (!GeneBankTransferJournal.TryResolve(raw, record.Id, record.PlayerId, commit, desired,

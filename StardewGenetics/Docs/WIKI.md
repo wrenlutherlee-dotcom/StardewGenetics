@@ -271,7 +271,7 @@ Breeders preview gene combinations and can repeatedly purify and copy. Each othe
 
 **Goal: breed a potato with two copies of the fast-growth allele.** Bring several harvested potatoes and leave some space in your inventory. Keep one potato in reserve. Extraction consumes the produce.
 
-1. Collect seeds from natural pollination. At level 1, use Nursery to raise experimental seedlings. Each costs one harvested crop and 20g by default. Plant ordinary seeds first. The host can also point at an adjacent immature crop and hold Shift and right-click to uproot it after at least one day of growth. Both the key and the minimum age are configurable.
+1. Collect seeds from natural pollination. At level 1, use Nursery to raise experimental seedlings. Each costs one harvested crop and 20g by default. Plant ordinary seeds first. Point at an adjacent immature crop and hold Shift while right-clicking to uproot it after at least one day of growth. Farmhands need an empty backpack slot. If the host uproots a plant but delivery is interrupted, the farmhand receives it automatically after reconnecting with a free slot. Both the key and the minimum age are configurable.
 2. Select 自交 for selfing or 杂交 for two separate stacks of experimental seedlings from the same crop.
 3. Breed once or in bulk. Failed attempts consume produce.
 4. Select offspring by growth, then inspect genotypes according to the chosen information rules. Use the engineering bench for extraction at level 5 and pairing at level 6.
