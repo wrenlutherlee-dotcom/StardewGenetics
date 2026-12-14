@@ -20,8 +20,6 @@ public sealed class ModEntry : Mod
     private StartupApi? startup;
     private HostSaveSession? save;
     private HostSaveLifecycle? saveLifecycle;
-    private HostJointRecoveryJournal? recoveryJournal;
-    private HostJointTransactionExecutor? transactions;
     private SmapiFounderBootstrap? founderBootstrap;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
@@ -147,10 +145,9 @@ public sealed class ModEntry : Mod
             }
             save=HostSaveSession.Open(core,saveId,saved);
             saveLifecycle=new HostSaveLifecycle(save);
-            recoveryJournal=journal;
-            transactions=new HostJointTransactionExecutor(core,save,journal);
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
-            founderBootstrap=new SmapiFounderBootstrap(core,save,transactions,hostSecret);
+            var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
+            founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
@@ -269,8 +266,6 @@ public sealed class ModEntry : Mod
         save?.Dispose();
         save=null;
         saveLifecycle=null;
-        recoveryJournal=null;
-        transactions=null;
         founderBootstrap=null;
         founderBootstrapBlocked=false;
         founderBootstrapPending=false;
