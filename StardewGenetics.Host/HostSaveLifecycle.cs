@@ -15,6 +15,7 @@ internal sealed class HostSaveLifecycle
         ArgumentNullException.ThrowIfNull(stage);
         if(checkpointStaged)
         {
+            checkpointStaged=false;
             session.OnSaveFailed();
             throw new InvalidOperationException("Previous save did not report completion.");
         }
