@@ -9,7 +9,7 @@ public sealed record ReproductionOutcome(ReproductionStatus Status,
     GeneticRecord? Offspring = null, DevelopmentAssessment? Assessment = null,
     FusionStatus? Fusion = null, IReadOnlyList<ReproductionError>? Errors = null);
 
-/// <summary>宿主提供授粉传递确认；核心不负责地图、时间或物品消耗。</summary>
+/// <summary>直接生殖入口；授粉必须经 PollinationService 保存花粉后受精。</summary>
 public sealed class ReproductionPipeline
 {
     private readonly ReproductionRegistry rules;
@@ -44,7 +44,7 @@ public sealed class ReproductionPipeline
         if (!clonal && (!development.Evaluate(first.Record).Fertile ||
             second != null && !development.Evaluate(second.Record).Fertile))
             return new(ReproductionStatus.ParentInfertile);
-        if (rule.Transfer == TransferMode.Pollination && !transferConfirmed)
+        if (rule.Transfer == TransferMode.Pollination)
             return new(ReproductionStatus.TransferRequired);
         var a = kernel(first.Record.Material.Identity.SpeciesId);
         var b = second == null ? null : kernel(second.Record.Material.Identity.SpeciesId);

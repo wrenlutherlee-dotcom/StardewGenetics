@@ -42,7 +42,7 @@ public sealed class MaterialValidation
                 errors.Add(MaterialError.UnknownAllele);
             int expected = material.Chromosomes.TryGetValue(locus.Chromosome, out int count)
                 ? count : material.Ploidy;
-            // 编辑中的配子允许不完整或不均衡，个体必须匹配实际染色体副本数。
+            // 编辑中的配子允许不完整或不均衡，但显式位置仍须合法。
             if (material.Kind == GeneticMaterialKind.Individual && copies.Count != expected)
                 errors.Add(MaterialError.CopyCountMismatch);
         }

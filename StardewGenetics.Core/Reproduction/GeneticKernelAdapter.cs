@@ -64,6 +64,14 @@ public sealed class GeneticKernelAdapter
             record.Material.Kind != GeneticMaterialKind.Individual || record.Material.Ploidy < 2)
             throw new ArgumentException("Invalid or unsupported parent.", nameof(record));
         var m = record.Material;
+        // 旧内核仅接受完整、可明确映射的位点，不能压缩稀疏副本。
+        foreach(var locus in schema.Loci)
+        {
+            int expected=m.Chromosomes.GetValueOrDefault(locus.Chromosome,m.Ploidy);
+            if(m.Genes.TryGetValue(locus.Id,out var copies) &&
+                (copies.Count!=expected || !CopyPositions.TryGet(m,locus.Id,locus.Chromosome,out _)))
+                throw new ArgumentException("Unsupported copy positions.",nameof(record));
+        }
         var genome = new GenomeData
         {
             SourceId = species.Id, SchemaId = engine.SchemaId, Ploidy = m.Ploidy,
@@ -84,7 +92,7 @@ public sealed class GeneticKernelAdapter
 
     private GeneticMaterial Material(GeneticMaterialKind kind, int ploidy, Dictionary<int,int> counts,
         Dictionary<string,IReadOnlyList<string>> genes) => new(
-        new GeneticIdentity(species.Id, schema.Identity), kind, ploidy,
+        new GeneticIdentity(species.Id, schema.Identity, DefinitionFingerprint.Compute(schema,species)), kind, ploidy,
         new System.Collections.ObjectModel.ReadOnlyDictionary<int,int>(
             schema.Chromosomes.ToDictionary(c => c.Number, c => counts.GetValueOrDefault(c.Number, ploidy))),
         new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes));
