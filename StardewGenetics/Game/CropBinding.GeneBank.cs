@@ -239,7 +239,7 @@ internal static partial class CropBinding
             }
         }
         if (total == 0) return 0;
-        changes = slots.Select((slot, i) => (Slot: i, slot.Item, slot.Count))
+        changes = slots.Select((slot, i) => (Slot: i, Item: (Item?)slot.Item, slot.Count))
             .Where(change => !ReferenceEquals(player.Items[change.Slot], change.Item) ||
                 (change.Item?.Stack ?? 0) != change.Count).ToArray();
         return total;
@@ -405,7 +405,7 @@ internal static partial class CropBinding
             total += delivered;
         }
         changes = changed.OrderBy(i => i).Select(i =>
-            (Slot: i, Item: slots[i], Count: slots[i]!.Stack)).ToArray();
+            (Slot: i, Item: (Item?)slots[i], Count: slots[i]!.Stack)).ToArray();
         return total;
     }
 
