@@ -14,6 +14,7 @@ internal static class SmapiItemFingerprint
         var bytes=JsonSerializer.SerializeToUtf8Bytes(new {
             item.QualifiedItemId,
             Quality=item is StardewValley.Object obj?obj.Quality:0,
+            Color=item is StardewValley.Objects.ColoredObject colored?colored.color.Value.PackedValue:(uint?)null,
             Data=data
         });
         return Convert.ToHexString(SHA256.HashData(bytes));
