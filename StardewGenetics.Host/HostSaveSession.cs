@@ -8,6 +8,9 @@ namespace StardewGenetics.Host;
 internal sealed class HostSaveSession : IDisposable
 {
     private readonly SaveBoundCheckpoint checkpoint;
+    private bool disposed;
+    private bool saving;
+    private bool writeBlocked;
     internal ICoreTransactionStore Store=>checkpoint.Store;
     private HostSaveSession(SaveBoundCheckpoint checkpoint)=>this.checkpoint=checkpoint;
     internal static HostSaveSession Open(GeneticsCore core,string saveId,string? saved)
@@ -16,6 +19,36 @@ internal sealed class HostSaveSession : IDisposable
         CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>core.TryRestoreSave(saveId,snapshot,out var state)?state:null;
         return new(SaveBoundCheckpoint.Open(core.CreateSave(saveId).Export(0),saved,Restore));
     }
+
+    /// <summary>只允许在存档已加载且没有保存或恢复故障时发起事务。</summary>
+    internal bool CanBeginTransaction=>!disposed&&!saving&&!writeBlocked;
+
+    /// <summary>事务期间出现不确定状态时禁止继续写入，直到重新加载并核验存档。</summary>
+    internal void BlockTransactions()=>writeBlocked=true;
+
+    /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
+    internal string CaptureForSaving()
+    {
+        if(disposed||saving)throw new InvalidOperationException("Save session unavailable.");
+        saving=true;
+        try{return checkpoint.Capture();}
+        catch{writeBlocked=true;throw;}
+    }
+
+    /// <summary>SMAPI 报告保存完成后仅释放保存中门禁；持久化一致性仍待验证。</summary>
+    internal void OnSaved()=>saving=false;
+
+    /// <summary>保存失败不能被当成持久确认；本会话后续遗传事务保持冻结。</summary>
+    internal void OnSaveFailed()
+    {
+        saving=false;
+        writeBlocked=true;
+    }
+
     internal string Capture()=>checkpoint.Capture();
-    public void Dispose(){}
+    public void Dispose()
+    {
+        disposed=true;
+        writeBlocked=true;
+    }
 }
