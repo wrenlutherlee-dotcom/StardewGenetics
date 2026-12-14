@@ -15,7 +15,7 @@
 
 HoeDirt.canPlantThisSeedHere 不是权威提交判定：它使用 Game1.currentLocation 和玩家位置等上下文，不能单独证明指定目标地块可以种植。提交阶段必须调用目标地块实例的 plant。
 
-HoeDirt.plant 本身不会扣减玩家背包种子。原版玩家交互在成功后另行扣减当前手持堆叠。因此本模组事务必须自行精确扣减预检锁定的背包槽位，不能再调用原版手持扣减路径。种子与植株物种映射也应使用 ItemId，而不是 ParentSheetIndex，以支持非数字的自定义种子 ID。
+HoeDirt.plant 本身不会扣减玩家背包种子。原版输入链通过 `Utility.tryToPlaceItem` 调用 `Object.placementAction`，并且只在该方法返回 true 时调用 `Farmer.reduceActiveItemByOne`。因此遗传输入钩子在接管后必须跳过原版 `placementAction` 并将其结果设为 false：原版输入链仍将这次放置视为已处理，但不会再次扣种子；联合事务负责精确扣减预检锁定的背包槽位。种子与植株物种映射使用 ItemId，而不是 ParentSheetIndex，以支持非数字的自定义种子 ID。
 
 ## Host 适配边界
 
@@ -26,7 +26,19 @@ SmapiVanillaPlantingAdapter 目前只负责：
 - 返回真实创建的 Crop 引用。
 - 捕获并补偿可逆的地块状态、稻田缓存及 SeedsSown 统计变化。
 
-该适配器不扣种子、不登记遗传身份、不触发 Core 提交，也不注册玩家种植事件。它必须由后续联合事务调用，不能直接作为独立玩法入口。
+该适配器不单独扣种子、不登记遗传身份、不触发 Core 提交。它由 `SmapiPlantingPhysicalMutationFactory` 组合进联合事务，不能直接作为独立玩法入口。
+
+
+
+## 玩家输入接入 / Player input integration
+
+Host 现通过 Harmony 前缀拦截 `StardewValley.Object.placementAction(GameLocation,int,int,Farmer)`。该入口的 `x/y` 是像素坐标，钩子按 64 像素换算为目标瓦片。只有类别为普通种子（-74）且存在显式 `seed` 物种映射的物品会被接管；未映射种子继续走原版逻辑。
+
+受管理种子一旦进入钩子，即使 Host 会话不可用、种子未绑定、位置不支持或事务被拒绝，也会阻止原版 `placementAction`，避免生成没有遗传身份的作物。主机本地玩家路径会重新验证当前地图、精确背包槽、种子绑定、土壤及联合库存，准备 Core 候选后调用 `HostJointTransactionExecutor.ExecutePlanting`。农场工人端目前 fail-closed，不允许绕过主机事务。
+
+钩子将原版 `placementAction` 的返回值固定为 false。这样 `Utility.tryToPlaceItem` 不会执行其后续 `reduceActiveItemByOne`；但输入处理仍会结束本次放置尝试。实体事务已自行完成精确扣种子，因此不会发生双重扣减。若事务失败，种子与地块应保持原状；若补偿无法证明成功，Host 写入被冻结并要求恢复。
+
+该接入目前通过 CI 编译和契约测试仍待验证，且尚未进行真实游戏输入、季节/地图限制、其他种植模组兼容及多人联机验收。实机验收前不要把它视为已发布功能。
 
 ## 已知补偿边界
 
