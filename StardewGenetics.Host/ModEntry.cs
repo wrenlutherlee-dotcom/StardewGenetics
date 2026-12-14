@@ -211,7 +211,7 @@ public sealed class ModEntry : Mod
 
     /// <summary>对可确认的工具破坏执行植株生命周期与田间实体联合移除。</summary>
     private SmapiPlantRemovalDecision InterceptManagedCropRemoval(HoeDirt dirt,
-        StardewValley.Tools.Tool? tool,int damage,Microsoft.Xna.Framework.Vector2 tile)
+        StardewValley.Tool? tool,int damage,Microsoft.Xna.Framework.Vector2 tile)
     {
         if(dirt.crop is not Crop crop||
             !crop.modData.ContainsKey(SmapiMaterialBinding.Key))
