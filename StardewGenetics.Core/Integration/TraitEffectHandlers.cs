@@ -16,6 +16,7 @@ public sealed class TraitEffectHandlers
     public bool IsFrozen {get;private set;}
     public bool Register(ITraitEffectHandler handler)=>!IsFrozen && handler!=null &&
         !string.IsNullOrWhiteSpace(handler.EffectId)&&handlers.TryAdd(handler.EffectId,handler);
+    public bool Contains(string effectId)=>handlers.ContainsKey(effectId);
     public void Freeze()=>IsFrozen=true;
     public bool TryPlan(TraitEffectContext context,out IReadOnlyList<TraitEffectIntent> intents)
     {

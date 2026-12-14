@@ -19,6 +19,7 @@ public sealed class GeneticsCore
     public IGeneticsLogger Logger {get;}
     public SpeciesBindings Bindings {get;}
     public TraitEffectHandlers EffectHandlers {get;}=new();
+    public EffectExecution Effects {get;}
     public DefinitionRegistry Definitions {get;}=new();
     public MaterialValidation Validation {get;}
     public InitialMaterialFactory InitialMaterials {get;}
@@ -46,6 +47,7 @@ public sealed class GeneticsCore
     {
         Logger=logger??NullGeneticsLogger.Instance;
         Bindings=new(Definitions);
+        Effects=new(EffectHandlers,Logger);
         this.randomFactory=randomFactory??(()=>new Random());
         this.segregationOptions=segregationOptions??(_=>new(SegregationMode.SingleGamete));
         this.birthMutationTrigger=birthMutationTrigger;
