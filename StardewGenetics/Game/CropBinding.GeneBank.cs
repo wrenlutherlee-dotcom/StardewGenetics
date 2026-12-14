@@ -9,12 +9,31 @@ internal static partial class CropBinding
 {
     private static bool bankTransactionFaulted;
     private const string BankKey = "StardewGenetics.Core/GeneBank1";
+    private const string BankJournalKey = "StardewGenetics.Core/GeneBankTransferJournal1";
+    private static bool bankJournalWarningLogged;
+
+    // 未完成交接与损坏日志均隔离写入；不覆盖原始日志。
+    private static bool BankJournalAllowsWrites()
+    {
+        if (!Context.IsWorldReady || !Context.IsMainPlayer) return false;
+        if (!Game1.getFarm().modData.TryGetValue(BankJournalKey, out var raw)) return true;
+        bool valid = GeneBankTransferJournal.TryDecode(raw, out var records);
+        bool safe = valid && records.All(record =>
+            record.Phase == GeneBankTransferPhase.Committed ||
+            record.Phase == GeneBankTransferPhase.Cancelled);
+        if (!safe && !bankJournalWarningLogged)
+        {
+            bankJournalWarningLogged = true;
+            log.Log("Gene Bank writes blocked: transfer journal is invalid or contains unresolved transactions. Original data preserved.", LogLevel.Error);
+        }
+        return safe;
+    }
 
     // 不缓存跨存档库存；损坏数据保持原样，禁止写入。
     private static bool TryLoadBank(out GeneBank? bank)
     {
         bank = null;
-        if (!Context.IsMainPlayer) return false;
+        if (!BankJournalAllowsWrites()) return false;
         return TryReadBank(out bank);
     }
 
@@ -68,7 +87,7 @@ internal static partial class CropBinding
     // 所有背包事务统一经过权限边界；远程背包尚未建立所有权交接协议。
     private static bool CanCommitBankPlayer(Farmer player) =>
         Context.IsWorldReady && Context.IsMainPlayer && !bankTransactionFaulted &&
-        ReferenceEquals(player, Game1.player);
+        ReferenceEquals(player, Game1.player) && BankJournalAllowsWrites();
 
     // 批量与一键存入共用入口。先准备所有快照，再提交库存及背包变更。
     private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested)
