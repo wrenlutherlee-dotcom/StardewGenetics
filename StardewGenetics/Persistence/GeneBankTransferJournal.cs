@@ -27,6 +27,31 @@ public static class GeneBankTransferJournal
             !GeneBank.TryDecode(record.BankAfter, out var after) || after == null) return false;
         decimal bankDelta = after.Entries.Sum(e => (decimal)e.Quantity) - before.Entries.Sum(e => (decimal)e.Quantity);
         decimal slotDelta = record.Slots.Sum(s => (decimal)s.AfterCount - s.BeforeCount);
+        if (record.Direction == GeneBankTransferDirection.Deposit && record.Slots.Any(s => s.Before == null)) return false;
+        var oldEntries = before.Entries.ToDictionary(e => e.Id);
+        var newEntries = after.Entries.ToDictionary(e => e.Id);
+        if (record.Direction == GeneBankTransferDirection.Deposit)
+        {
+            if (oldEntries.Values.Any(e => !newEntries.TryGetValue(e.Id, out var next) || next != e))
+                return false;
+            if (record.Slots.Any(s => s.AfterCount > 0 && s.Before != s.After)) return false;
+            var removed = record.Slots.GroupBy(s => s.Before!).ToDictionary(g => g.Key,
+                g => g.Sum(s => (decimal)s.BeforeCount - s.AfterCount), StringComparer.Ordinal);
+            var added = newEntries.Values.Where(e => !oldEntries.ContainsKey(e.Id)).ToArray();
+            if (added.Any(e => e.Favorite || e.Locked)) return false;
+            var deposited = added.GroupBy(e => e.Snapshot).ToDictionary(g => g.Key,
+                g => g.Sum(e => (decimal)e.Quantity), StringComparer.Ordinal);
+            if (removed.Count != deposited.Count ||
+                removed.Any(p => !deposited.TryGetValue(p.Key, out var count) || count != p.Value)) return false;
+        }
+        else
+        {
+            if (newEntries.Values.Any(e => !oldEntries.TryGetValue(e.Id, out var old) ||
+                e.Quantity > old.Quantity || e.Snapshot != old.Snapshot ||
+                e.Favorite != old.Favorite || e.Locked != old.Locked)) return false;
+            if (oldEntries.Values.Any(e => e.Locked &&
+                (!newEntries.TryGetValue(e.Id, out var next) || next != e))) return false;
+        }
         return bankDelta + slotDelta == 0 &&
             (record.Direction == GeneBankTransferDirection.Deposit
                 ? bankDelta > 0 && record.Slots.All(s => s.AfterCount < s.BeforeCount)
