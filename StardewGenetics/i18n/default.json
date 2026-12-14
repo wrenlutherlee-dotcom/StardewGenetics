@@ -583,4 +583,10 @@
   "bank.deposit-selected": "Deposit selected"
 ,
   "bank.read-only": "Read only (host controls inventory)"
+,
+  "bank.remote-wait": "Waiting for host",
+  "bank.remote-retry": "Click a flag button to retry pending request",
+  "bank.remote-ok": "Host accepted",
+  "bank.remote-rejected": "Host rejected",
+  "bank.remote-flags": "Remote flags only"
 }
