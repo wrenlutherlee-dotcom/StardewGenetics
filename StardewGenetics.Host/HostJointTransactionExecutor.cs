@@ -22,12 +22,12 @@ internal sealed class HostJointTransactionExecutor
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects)
     {
-        if(blocked||executing)return JointCommitStatus.RecoveryRequired;
+        if(blocked||executing||!session.CanBeginTransaction)return JointCommitStatus.RecoveryRequired;
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         executing=true;
         try
         {
-            if(journal.Read()!=null){blocked=true;return JointCommitStatus.RecoveryRequired;}
+            if(journal.Read()!=null){blocked=true;session.BlockTransactions();return JointCommitStatus.RecoveryRequired;}
             var snapshot=session.Store.Read();
             CoreSaveState? Restore(CoreSaveSnapshot value)=>
                 core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
@@ -41,10 +41,14 @@ internal sealed class HostJointTransactionExecutor
                 baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId);
             var coordinator=new JointInventoryTransaction(session.Store,adapter,journal,Restore,validateEffects);
             var result=coordinator.Begin(prepared,plan);
-            if(result!=JointCommitStatus.Rejected)blocked=true;
+            if(result!=JointCommitStatus.Rejected)
+            {
+                blocked=true;
+                session.BlockTransactions();
+            }
             return result;
         }
-        catch{blocked=true;throw;}
+        catch{blocked=true;session.BlockTransactions();throw;}
         finally{executing=false;}
     }
 }
