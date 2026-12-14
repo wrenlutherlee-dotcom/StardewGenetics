@@ -9,7 +9,7 @@ The Host prototype `SmapiFounderBootstrap.RegisterMappedPlayerItems` performs th
 1. Re-scan and validate all existing player-inventory bindings.
 2. Discover mapped unbound items and recheck the exact slot, stack and fingerprint.
 3. Derive stable material, lineage, event and transaction IDs from the installation secret and physical identity.
-4. Derive a request-scoped deterministic random source and select the species initial population.
+4. Derive a request-scoped deterministic random source and select the species initial population. For mapped `ColoredObject` items, first condition the population on the item's exact observed RGB through `FlowerFounderSelection`; items with no exact match are skipped, never assigned a nearest-color genotype.
 5. Register the founder, lineage root and lifecycle record in the Core candidate.
 6. Prepare an inventory plan and physical guard.
 7. Bind the identity into the existing item's ModData in place, preserving the original Item instance, stack, quality, color and other ModData.
@@ -21,7 +21,7 @@ If a binding write fails, the adapter removes only the exact binding it just add
 
 This service is not yet called automatically from save loading or gameplay events. The Host now reconciles a pending transaction on a later save load only when the loaded embedded checkpoint and physical inventory independently prove the same committed state, or prove that the pending tail was not persisted. Mixed or unknown states remain quarantined; no physical inventory replay or reversal is attempted. The executor now has an injected execution gate, and slot mutations run through a reverse-order compensation batch; tests cover uncertain results, exceptions, in-place binding preservation, partial application and compensation failure. This is deterministic Host logic coverage, not proof of every SMAPI crash boundary. Keep founder bootstrap dormant until live SMAPI save-failure injection and in-game acceptance are complete.
 
-Flower-specific founder selection also remains separate: color-bearing `ColoredObject` items are skipped by the generic bootstrap. A mapped flower with an observed color must use `FlowerFounderSelection` to condition the initial population on exact RGB. The generic inventory bootstrap does not infer flower identity from color and must not be used as a substitute for mature-flower migration.
+Flower-specific founder selection is now wired into this explicit bootstrap prototype: a mapped `ColoredObject` is eligible only when `FlowerFounderSelection` finds an exact RGB match in that species' declared initial population. The selected genotype is then registered through the same isolated Core candidate and joint inventory transaction. Nonmatching colors are skipped; no nearest-color fallback or color-to-genotype guess is allowed. This does not migrate already-planted mature crops.
 
 ## 当前实现
 
@@ -32,7 +32,7 @@ Host 原型 `SmapiFounderBootstrap.RegisterMappedPlayerItems` 在隔离候选存
 1. 重新扫描并验证玩家背包内所有已有绑定。
 2. 发现已映射的未绑定物品，并复核槽位、堆叠数量和实体指纹。
 3. 使用安装级密钥和实体身份派生稳定的材料、家系、事件及事务 ID。
-4. 派生请求级确定性随机源，按物种初始群体权重选择基因型。
+4. 派生请求级确定性随机源，按物种初始群体权重选择基因型。对于带颜色的 `ColoredObject`，先通过 `FlowerFounderSelection` 按物品实际 RGB 精确筛选物种初始群体；没有精确匹配时跳过，不允许分配最近颜色的基因型。
 5. 在 Core 候选状态中登记始祖、家系根节点和材料生命周期记录。
 6. 准备库存计划与实体库存保护条件。
 7. 直接向原物品 ModData 写入身份，保留原始 Item 实例、堆叠、品质、颜色及其他 ModData。
@@ -44,4 +44,4 @@ Host 原型 `SmapiFounderBootstrap.RegisterMappedPlayerItems` 在隔离候选存
 
 当前服务尚未从存档加载或玩法事件自动调用。Host 已能基于加载的检查点与实体库存证据执行保守的跨会话协调；联合事务执行器现具有注入式执行门禁，槽位变更通过逆序补偿批次执行。测试覆盖不确定结果、异常、原位绑定保留、部分应用及补偿失败。这些测试验证确定性 Host 逻辑，不代表真实 SMAPI 崩溃边界全部通过。真实 SMAPI 保存失败注入及实机验收完成前，始祖登记入口继续保持休眠。
 
-花朵始祖选择仍需单独处理：通用登记会跳过带颜色的 `ColoredObject`。具有已知颜色的花卉必须通过 `FlowerFounderSelection` 按精确 RGB 筛选初始群体。通用库存登记不会从颜色推断花卉身份，不能替代成熟花朵迁移。
+花卉始祖筛选现已接入显式 Host 原型：已映射的 `ColoredObject` 只有在 `FlowerFounderSelection` 从该物种声明的初始群体中找到 RGB 完全一致的候选时才允许登记。选中的基因型随后仍通过隔离 Core 候选状态及联合库存事务登记。颜色不匹配则跳过，不使用最近颜色回退，也不允许随意从颜色猜测基因型。本次不迁移已经种植的成熟植株。
