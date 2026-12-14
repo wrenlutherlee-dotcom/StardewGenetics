@@ -2,6 +2,8 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
+internal enum PlayerSlotWriteStatus { Applied, Rejected, RecoveryRequired }
+
 /// <summary>单个真实库存槽位的应用与精确补偿动作。</summary>
 internal sealed record HostSlotMutation(Func<bool> Apply,Func<bool> Rollback);
 
