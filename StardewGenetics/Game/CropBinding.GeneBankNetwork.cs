@@ -464,6 +464,12 @@ internal static partial class CropBinding
         {
             if (!e.IsMultipleOf(60)) return;
             CheckBankTransferTimeouts();
+            if (Context.IsWorldReady && !Context.IsMainPlayer && pendingBankFlags != null &&
+                DateTime.UtcNow - bankFlagsSent >= TimeSpan.FromSeconds(5))
+            {
+                bankFlagsSent = DateTime.UtcNow;
+                SendTransferMessage(pendingBankFlags, BankFlagsRequest, Game1.MasterPlayer.UniqueMultiplayerID);
+            }
             if (Context.IsWorldReady && !Context.IsMainPlayer && !bankTransferTimedOut && pendingRemoteMix == null &&
                 pendingBankTransfer != Guid.Empty && DateTime.UtcNow - bankTransferSent >= TimeSpan.FromSeconds(5))
                 RetryRemoteBankTransfer();
