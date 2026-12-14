@@ -2,11 +2,11 @@
 
 ## A — Independent core (implemented, final verification pending)
 
-Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Recent authorization and snapshot tests require final CI confirmation.
+Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #526 passed with 110 of 121 top-level suites included. Three legacy-adapter suites now have standalone equivalents in Production/ (new CI pending); eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
 
-## B — SMAPI host (started; local build pending)
+## B — SMAPI host (partial implementation; game acceptance pending)
 
-Development host project and read-only lifecycle entry added.
+Development host builds successfully (Full Game Build #70). Content startup, save checkpoints, read-only bindings and limited growth/flower hooks exist; authoritative physical inventory writes and planting/harvest transactions remain pending.
 
 Implement startup registration/content discovery, save lifecycle, stable item/individual binding, host-only random secret and checkpoints, actual inventory validation and durable recovery, authenticated multiplayer transport and scoped API delivery. Verify unload/reconnect/split-screen behavior. No release until real game integration is tested.
 
@@ -22,11 +22,11 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## A — 独立核心（已有实现，待最终验证）
 
-遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。近期权限及快照测试待最终 CI 确认。
+遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。Core Tests #526 已通过，纳入 121 个顶层测试文件中的 110 个。另三个旧适配器测试已在 Production/ 建立新版等价测试（新 CI 待确认），八个纯旧版测试保留参考。新增生产目录测试自动发现。
 
-## B — SMAPI 宿主（已开始，待本地编译）
+## B — SMAPI 宿主（部分实现，待实机验收）
 
-已新增开发宿主工程及只读生命周期入口。
+开发宿主构建通过（Full Game Build #70）。已有内容启动、存档检查点、只读绑定和有限生长/花色 Hook；权威库存写入与种植收获事务仍待接入。
 
 实现启动注册与内容发现、存档生命周期、稳定物品/个体绑定、主机随机密钥与检查点、真实库存验证与持久恢复、联机身份认证和传输、受限 API 发放。验证卸载、重连及分屏。实际游戏集成测试前不发布。
 
