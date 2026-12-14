@@ -1,6 +1,7 @@
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
