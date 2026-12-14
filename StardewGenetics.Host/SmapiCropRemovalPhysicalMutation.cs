@@ -21,25 +21,25 @@ internal sealed class SmapiCropRemovalAttempt
         originalPaddyWater=proof.Dirt.nearWaterForPaddy.Value;
     }
 
-    internal bool TryRemove()
+    internal PlayerSlotWriteStatus TryRemove()
     {
-        if(removed||!proof.IsCurrent())return false;
+        if(removed||!proof.IsCurrent())return PlayerSlotWriteStatus.Rejected;
         var destroy=AccessTools.Method(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
-        if(destroy==null)return false;
+        if(destroy==null)return PlayerSlotWriteStatus.Rejected;
         try
         {
             destroy.Invoke(proof.Dirt,new object[]{proof.ShowAnimation});
             if(!ReferenceEquals(proof.Dirt.crop,null))
                 throw new InvalidOperationException("Vanilla crop removal did not clear the exact Crop.");
             removed=true;
-            return true;
+            return PlayerSlotWriteStatus.Applied;
         }
         catch
         {
             if(ReferenceEquals(proof.Dirt.crop,proof.Crop)&&
                 proof.Dirt.nearWaterForPaddy.Value==originalPaddyWater)
-                return false;
-            return TryRestore();
+                return PlayerSlotWriteStatus.Rejected;
+            return TryRestore()?PlayerSlotWriteStatus.Rejected:PlayerSlotWriteStatus.RecoveryRequired;
         }
     }
 
@@ -102,8 +102,6 @@ internal static class SmapiCropRemovalPhysicalMutation
             return PlayerSlotWriteStatus.Rejected;
 
         var attempt=new SmapiCropRemovalAttempt(proof);
-        return attempt.TryRemove()
-            ?PlayerSlotWriteStatus.Applied
-            :PlayerSlotWriteStatus.Rejected;
+        return attempt.TryRemove();
     }
 }
