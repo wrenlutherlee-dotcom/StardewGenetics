@@ -1,18 +1,28 @@
 # 更新日志
 
-## 0.8.2 · 开发中 / In development
+## 0.8.2 · Gene Bank / 种质资源库
 
-- 联机客机可请求田间取苗，主机核对原株并防止重复取苗。中断时只向原请求者补交已取出的植株。
-- 资源库保留客机背包交接回执，证据匹配时重连可继续提交或取消。
-- Farmhands can uproot crops with host validation. Undelivered seedlings are held for the original requester.
-- Interrupted Gene Bank transfers can recover after rejoining when the saved evidence agrees.
+### English
 
-- 种质资源库改为按作物与基因型浏览。GMCM 可展开家系与世代，新增品质筛选和悬停统计。
-- 在原版背包格中直接存取。取出时按低品质优先占用空格并保留家系。满包后经确认可与兼容物品混合，未交付库存留在库内。
-- 新增全部和收藏视图。收藏视图中的存入自动收藏，F 键调整单条库存记录。旧锁定记录在事务日志安全后恢复使用。
-- Browse by crop and visible genotype, with optional family and generation grouping in GMCM. Filter by quality and hover to see quantities.
-- Deposit or withdraw directly through the backpack grid. Withdrawals fill empty slots by quality. With a full backpack, compatible stacks can be mixed after confirming irreversible loss of lineage records. Undelivered stock remains in the bank.
-- Use the All and Favorites tabs or press F over stock to manage favorites. Old inventory locks are cleared once the transfer journal is safe.
+- Added the Gene Bank Terminal and F8 shortcut. F7 is the default Research Center shortcut.
+- Browse inventory by crop and visible genotype, with optional family and generation grouping. Added search, quality filters, and quantities by quality on hover.
+- Deposit and withdraw directly through the backpack grid. Added single-item and stack transfers, Shift-click transfers, and a Deposit All button for eligible items.
+- Added All and Favorites views. Depositing in Favorites marks the new entry as a favorite. Press F over a stock row to manage favorites for individual entries.
+- Withdrawals use empty slots first and preserve family and generation. When full, you can confirm irreversible mixing of compatible stacks. Declining leaves any undelivered items in the bank.
+- Farmhands can now uproot eligible immature crops with host validation. If delivery is interrupted after uprooting, the seedling is held for the original requester and delivered when they have an empty slot.
+- Remote bank transfers record backpack handoffs. The host can complete or cancel an interrupted transfer when the stored evidence matches. Unresolved transfers pause bank writes.
+- Legacy inventory locks clear once the transfer journal has no unresolved entries.
+
+### 简体中文
+
+- 新增种质资源库终端和 F8 快捷入口。科研中心默认按键为 F7。
+- 按作物和可见基因型浏览库存，可选按家系和世代细分。新增搜索、品质筛选及悬停显示各品质数量。
+- 在资源库界面使用背包格直接存取，支持单件、整叠、Shift 快速转移和一键存入全部合格材料。
+- 新增「全部」和「收藏」视图。收藏视图内存入的条目自动收藏，悬停库存行按 F 可管理单条记录的收藏。
+- 取出先占空格并保留家系和世代。满包时可确认混合兼容堆叠，混合不可逆。拒绝后未交付的物品留在库内。
+- 客机可请求提取未成熟作物，由主机校验。原株已拔下但交接中断时，植株会保留给原请求者，背包有空格后可自动交付。
+- 联机资源库记录背包交接证据。重连后，主机可在证据一致时补交或取消原事务。存在未决交接时暂停资源库写入。
+- 无未决交接后，自动解除旧库存锁定标记。
 
 ## 0.8.1+hotfix.1 · 待实机验收 / Pending playtest
 

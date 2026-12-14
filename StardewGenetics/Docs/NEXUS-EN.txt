@@ -1,47 +1,38 @@
 Short description
 
-Breed faster potatoes or more valuable fruit across 46 vanilla crop profiles. Preserve your best harvest with the Seed Maker or transfer traits between crops with optional gene engineering. In-game UI primarily in Simplified Chinese.
+Breed crop varieties across 46 vanilla crop profiles. Select for inherited traits, clone your favorite harvests with the Seed Maker, and organize seeds, produce, seedlings, and gametes in the Gene Bank.
 
 Full description
 
-[b]Stardew Genetics[/b]
+[b]Stardew Genetics — Crop Breeding and Genetic Engineering[/b]
 
-What if the best potato you dug up this spring could become the start of next year's crop?
+Would you sell your best potato or plant its descendants next spring? Stardew Genetics gives crops inherited traits so you can select parents, compare offspring, and save the lines worth growing again. The mod includes starting genetics for 46 vanilla crops.
 
-With the default settings, potatoes carry one copy of A+, an allele for faster growth. Extract a gamete from each of two potatoes and you might get a pair that gives the next generation two copies of A+. Name the seeds, plant a small test plot, and decide which harvest deserves a whole field.
-
-[b]Language[/b]
-The mod's menus, item descriptions, and messages are primarily in Simplified Chinese. The English player guide includes the Chinese menu labels so you can follow along.
-
-[b]From a test plot to a full field[/b]
+[b]Breed, select, and multiply[/b]
 [list]
-[*]Inspect your crops. Hover over seeds and produce to see their genes and bonuses. Open the Research Center with F8 (configurable) to compare examples for each trait in the genetics guide.
-[*]Choose the parents. Right-click the breeding workbench to extract gametes from harvested produce and pair them at the breeding workbench. Check the result before planting. Some combinations produce nonviable seeds.
-[*]Watch for surprises. Natural mutations can appear at harvest. Check the actual produce before selling it. You might find a trait worth keeping.
-[*]Multiply a favorite. The vanilla Seed Maker gives 1–3 seeds with the exact genes and ploidy of the produce you put in. No random Mixed Seeds or Ancient Seeds from ordinary crops. Ancient Fruit still produces Ancient Seeds.
+[*]Start in the field. Mature crops can produce seeds through natural self-pollination or cross-pollination. The Breeding Workbench gives you more control over parent selection through experimental seedlings and controlled breeding.
+[*]Select for faster growth, shorter regrowth, extra yield, better quality, or higher raw produce prices. Other traits include food recovery, environmental resistance, flower color, and genetic stability. Natural mutations can introduce new variation.
+[*]Keep a successful line. By default, the Seed Maker copies the harvested item's genome and ploidy into the resulting seeds. Register promising lines and look up inherited traits in the Research Center.
+[*]Go deeper with optional genetic engineering. The Genetics Bench supports gamete extraction and combination, plus advanced editing as you progress. Research and difficulty shape which operations and genetic details you can access.
 [/list]
 
-[b]What would you grow?[/b]
+[b]New in 0.8.2 — Gene Bank[/b]
+[list]
+[*]Craft and place a Gene Bank Terminal, then press F8 or interact with the terminal. F7 opens the Research Center by default. Both hotkeys are configurable.
+[*]Browse compatible seeds, produce, experimental seedlings, and gametes by crop and visible genotype. Search the stock, filter by quality, and hover over a row to see quantities by quality. Enable detailed classification to group by family and generation where your research and display settings allow it.
+[*]Deposit from the backpack grid and withdraw from stock rows. Left-click transfers a stack, right-click transfers one, and Shift-clicking a stock row withdraws as much as fits. Use Favorites to find important stock again.
+[*]Withdrawals fill empty slots first and preserve lineage records. If the backpack is full, the game can ask whether to mix compatible stacks. Mixing can permanently erase family or generation data. Declining keeps items already withdrawn in your backpack and the remaining stock in the bank.
+[/list]
 
-The default library covers 46 vanilla crops and eight traits. Breed for faster first harvests, shorter regrowth times, extra produce, higher quality, or a better sale price. Grow food that restores more energy or health, or select for genetic stability to protect a variety from natural mutation.
+[b]Remote multiplayer[/b]
 
-Each crop starts with a selection of genes. Green Beans are a useful source of extra yield. Starfruit carries a bonus to its raw sale price. Ancient Fruit starts with SS, which prevents natural mutations. Most crops begin without a speed or yield bonus, leaving room for selective breeding.
+0.8.2 adds host-authorized Gene Bank transfers and allows farmhands to uproot eligible immature crops. Leave an empty backpack slot before using Shift + right-click to uproot. If delivery is interrupted after the crop is uprooted, the seedling is held for the original player. Bank transfers can recover after reconnecting when the saved evidence matches. Everyone should use the same mod build and gameplay settings. Multiplayer is available for testing, and split-screen and interrupted transfers still need in-game verification.
 
-[b]Optional gene engineering[/b]
-
-Want wheat that inherits a potato's fast growth? Choose a profession at research level 5 and craft the engineering bench. Purify a potato gamete carrying A+ and pair it with a compatible ordinary wheat gamete. The offspring will still be wheat.
-
-Both engineering recipes unlock at research level 5. Whole-crop separation requires the breeding path and level 7. Cut, copy, delete, or combine genetic material, split a gamete into two, induce a mutation, or remove a crop restriction. Some operations require craftable gene carriers. Standard breeding and seed production work with engineering turned off.
-
-[b]Installation and first steps[/b]
+[b]Requirements and installation[/b]
 [list=1]
-[*]For Stardew Valley 1.6, install a compatible version of SMAPI 4.0 or later. No other mods are required.
-[*]Extract the StardewGenetics folder into Mods. Check that manifest.json and StardewGenetics.dll are directly inside that folder. Launch through SMAPI. Back up your save and custom settings before updating.
-[*]Craft a workbench with 25 Wood and 10 Fiber, place it, and right-click. Bring two harvested items of the same crop. Extract once from each, then pair the gametes to make your first seed.
+[*]Stardew Valley 1.6 and a compatible SMAPI 4.0 or later. Generic Mod Config Menu is optional.
+[*]Extract the StardewGenetics folder into Mods, with manifest.json and StardewGenetics.dll directly inside it. Launch through SMAPI.
+[*]Open the Research Center with F7 or place a Breeding Workbench to start. Make a backup of your save and any customized configuration before updating.
 [/list]
 
-[b]Compatibility and feedback · 0.8.1[/b]
-
-Use config.json to hide gene symbols, adjust mutation rates, or customize starting crop profiles. Some upgraded Seed Makers are detected automatically. AdditionalSeedMakerIds can help identify machines with custom IDs. Machines that bypass the game's processing system may need a dedicated patch. Multiplayer and split-screen still need more in-game testing.
-
-For bug reports, please include your game, SMAPI, and mod versions, steps to reproduce the issue, and your SMAPI log. For machine issues, include the machine mod, the crop you used, and what came out.
+The in-game interface is available in English and Simplified Chinese. For bug reports, include your game, SMAPI and mod versions, your SMAPI log, and the steps to reproduce the issue. For multiplayer reports, specify whether the issue happened to the host or a farmhand.

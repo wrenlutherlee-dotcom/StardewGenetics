@@ -1,0 +1,106 @@
+STARDEW GENETICS 0.8.2 — NEXUS MODS
+English first · 简体中文版在后
+
+==================== ENGLISH ====================
+
+SHORT DESCRIPTION
+
+Breed crop varieties across 46 vanilla crop profiles. Select for inherited traits, clone your favorite harvests with the Seed Maker, and organize seeds, produce, seedlings, and gametes in the Gene Bank.
+
+FULL DESCRIPTION
+
+[b]Stardew Genetics — Crop Breeding and Genetic Engineering[/b]
+
+Would you sell your best potato or plant its descendants next spring? Stardew Genetics gives crops inherited traits so you can select parents, compare offspring, and save the lines worth growing again. The mod includes starting genetics for 46 vanilla crops.
+
+[b]Breed, select, and multiply[/b]
+[list]
+[*]Start in the field. Mature crops can produce seeds through natural self-pollination or cross-pollination. The Breeding Workbench gives you more control over parent selection through experimental seedlings and controlled breeding.
+[*]Select for faster growth, shorter regrowth, extra yield, better quality, or higher raw produce prices. Other traits include food recovery, environmental resistance, flower color, and genetic stability. Natural mutations can introduce new variation.
+[*]Keep a successful line. By default, the Seed Maker copies the harvested item's genome and ploidy into the resulting seeds. Register promising lines and look up inherited traits in the Research Center.
+[*]Go deeper with optional genetic engineering. The Genetics Bench supports gamete extraction and combination, plus advanced editing as you progress. Research and difficulty shape which operations and genetic details you can access.
+[/list]
+
+[b]New in 0.8.2 — Gene Bank[/b]
+[list]
+[*]Craft and place a Gene Bank Terminal, then press F8 or interact with the terminal. F7 opens the Research Center by default. Both hotkeys are configurable.
+[*]Browse compatible seeds, produce, experimental seedlings, and gametes by crop and visible genotype. Search the stock, filter by quality, and hover over a row to see quantities by quality. Enable detailed classification to group by family and generation where your research and display settings allow it.
+[*]Deposit from the backpack grid and withdraw from stock rows. Left-click transfers a stack, right-click transfers one, and Shift-clicking a stock row withdraws as much as fits. Use Favorites to find important stock again.
+[*]Withdrawals fill empty slots first and preserve lineage records. If the backpack is full, the game can ask whether to mix compatible stacks. Mixing can permanently erase family or generation data. Declining keeps items already withdrawn in your backpack and the remaining stock in the bank.
+[/list]
+
+[b]Remote multiplayer[/b]
+
+0.8.2 adds host-authorized Gene Bank transfers and allows farmhands to uproot eligible immature crops. Leave an empty backpack slot before using Shift + right-click to uproot. If delivery is interrupted after the crop is uprooted, the seedling is held for the original player. Bank transfers can recover after reconnecting when the saved evidence matches. Everyone should use the same mod build and gameplay settings. Multiplayer is available for testing, and split-screen and interrupted transfers still need in-game verification.
+
+[b]Requirements and installation[/b]
+[list=1]
+[*]Stardew Valley 1.6 and a compatible SMAPI 4.0 or later. Generic Mod Config Menu is optional.
+[*]Extract the StardewGenetics folder into Mods, with manifest.json and StardewGenetics.dll directly inside it. Launch through SMAPI.
+[*]Open the Research Center with F7 or place a Breeding Workbench to start. Make a backup of your save and any customized configuration before updating.
+[/list]
+
+The in-game interface is available in English and Simplified Chinese. For bug reports, include your game, SMAPI and mod versions, your SMAPI log, and the steps to reproduce the issue. For multiplayer reports, specify whether the issue happened to the host or a farmhand.
+
+CHANGELOG — 0.8.2
+
+- Added the Gene Bank Terminal and F8 shortcut. F7 is the default Research Center shortcut.
+- Browse inventory by crop and visible genotype, with optional family and generation grouping. Added search, quality filters, and quantities by quality on hover.
+- Deposit and withdraw directly through the backpack grid. Added single-item and stack transfers, Shift-click transfers, and a Deposit All button for eligible items.
+- Added All and Favorites views. Depositing in Favorites marks the new entry as a favorite. Press F over a stock row to manage favorites for individual entries.
+- Withdrawals use empty slots first and preserve family and generation. When full, you can confirm irreversible mixing of compatible stacks. Declining leaves any undelivered items in the bank.
+- Farmhands can now uproot eligible immature crops with host validation. If delivery is interrupted after uprooting, the seedling is held for the original requester and delivered when they have an empty slot.
+- Remote bank transfers record backpack handoffs. The host can complete or cancel an interrupted transfer when the stored evidence matches. Unresolved transfers pause bank writes.
+- Legacy inventory locks clear once the transfer journal has no unresolved entries.
+
+==================== 简体中文 ====================
+
+简短描述
+
+从 46 种原版作物中培育自己的品系。观察遗传性状、挑选亲本、用种子制造机克隆满意的收获物，再把种子、作物、实验植株和配子存进种质资源库。
+
+完整描述
+
+[b]Stardew Genetics｜星露谷遗传育种[/b]
+
+这季收获的好土豆，你会直接卖掉，还是留到明年春天当亲本？Stardew Genetics 为作物加入可遗传的性状。你可以观察亲本、比较后代，再把值得保留的品系扩繁到整片田里。模组内置 46 种原版作物的初始遗传配置。
+
+[b]从田间授粉到选育扩繁[/b]
+[list]
+[*]先从田里开始。成熟作物可通过自然自交或异交获得种子。想指定亲本，可以在育种工作台培育实验植株，再进行受控繁殖。
+[*]按目标选育。可以追求更快生长、更短的再生间隔、更高产量、品质或原产物售价，也可以培育食用恢复、环境抗性、花色和遗传稳定性。自然突变可能带来新的变异。
+[*]保留满意的品系。默认情况下，种子制造机生成的种子会复制投入收获物的基因组和倍性。你也可以登记品系，并在科研中心查阅图鉴。
+[*]可选的基因工程提供更细的遗传操作。基因工程工作台支持配子提取、组合及进阶编辑。科研等级和难度决定可使用的操作及可见信息。
+[/list]
+
+[b]0.8.2 新增种质资源库[/b]
+[list]
+[*]制作并放置种质资源库终端，再按 F8 或与终端交互。科研中心默认是 F7，两个按键都可修改。
+[*]按作物和可见基因型浏览合格的种子、收获物、实验植株和配子。支持搜索、品质筛选，悬停可看各品质库存。开启详细分类后，可在科研和显示权限允许时按家系与世代细分。
+[*]点击背包格存入，点击库存行取出。左键转移一叠，右键转移一个，按住 Shift 点击库存行可尽量取出。重要材料可以收藏。
+[*]取出时优先占用空背包格，保留家系和世代。满包后若存在可混合的堆叠，游戏会询问是否混合。混合可能永久丢失家系或世代信息。拒绝后已取出的物品留在背包，余量留在库内。
+[/list]
+
+[b]远程联机[/b]
+
+0.8.2 支持由主机授权的资源库存取，也允许客机从田间提取符合条件的未成熟植株。客机取苗前请留一个空背包格，再按 Shift + 右键。原株已拔下但交接中断时，植株会为原请求者保留。资源库在重连后可按已保存的证据恢复交接。联机各端请使用同一模组构建和玩法配置。远程联机现已可供测试，分屏和断线交接仍待实机验证。
+
+[b]安装与开始游玩[/b]
+[list=1]
+[*]需要星露谷物语 1.6 和与游戏兼容的 SMAPI 4.0 或以上版本。通用模组配置菜单（GMCM）可选。
+[*]将 StardewGenetics 文件夹解压到 Mods，确认 manifest.json 和 StardewGenetics.dll 直接位于该文件夹内，再通过 SMAPI 启动。
+[*]按 F7 打开科研中心，或放置育种工作台开始育种。更新前建议备份存档与自定义配置。
+[/list]
+
+游戏界面支持英语和简体中文。反馈问题时，请附游戏、SMAPI 和模组版本、SMAPI 日志及复现步骤。联机问题请注明发生在主机还是客机。
+
+更新日志 — 0.8.2
+
+- 新增种质资源库终端和 F8 快捷入口。科研中心默认按键为 F7。
+- 按作物和可见基因型浏览库存，可选按家系和世代细分。新增搜索、品质筛选及悬停显示各品质数量。
+- 在资源库界面使用背包格直接存取，支持单件、整叠、Shift 快速转移和一键存入全部合格材料。
+- 新增「全部」和「收藏」视图。收藏视图内存入的条目自动收藏，悬停库存行按 F 可管理单条记录的收藏。
+- 取出先占空格并保留家系和世代。满包时可确认混合兼容堆叠，混合不可逆。拒绝后未交付的物品留在库内。
+- 客机可请求提取未成熟作物，由主机校验。原株已拔下但交接中断时，植株会保留给原请求者，背包有空格后可自动交付。
+- 联机资源库记录背包交接证据。重连后，主机可在证据一致时补交或取消原事务。存在未决交接时暂停资源库写入。
+- 无未决交接后，自动解除旧库存锁定标记。
