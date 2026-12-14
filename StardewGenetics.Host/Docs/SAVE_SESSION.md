@@ -27,3 +27,9 @@ The independent production test project compiles the actual game-independent Hos
 The journal can now compare a decoded checkpoint with its completed intent, including save identity, exact candidate snapshot, revision, receipt fingerprint and event payloads. This is a read-only evidence check, not permission to delete the journal or replay inventory. Physical inventory persistence must be established independently.
 
 日志现在可以将解码后的检查点与已完成意图比较，核验存档身份、候选快照、版本、回执指纹及事件内容。这是只读证据检查，不授权删除日志或重放库存。实体库存持久化仍须独立验证。
+
+## Reload recovery gate / 重新加载恢复门禁
+
+SaveLoaded inspects the per-save journal under joint-recovery (SHA-256 of save identity as filename). Only Clear permits opening a writable session. Matching checkpoint, preceding revision, uncertain evidence and invalid evidence all suspend genetics writes and preserve the journal and existing checkpoint. Crop hooks also respect the session transaction gate. This is detection and containment, not automatic reconciliation; the executor is not yet wired to gameplay.
+
+SaveLoaded 检查 joint-recovery 下按存档身份 SHA-256 命名的日志。仅无日志状态允许开启可写会话；检查点匹配、前置版本、证据不确定或无效均暂停遗传写入并保留日志及原检查点。作物钩子也遵循会话事务门禁。本阶段仅检测和隔离，不自动协调；执行器尚未接入玩法。
