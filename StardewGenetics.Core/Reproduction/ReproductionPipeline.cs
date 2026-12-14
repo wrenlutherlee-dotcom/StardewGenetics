@@ -16,13 +16,13 @@ public sealed class ReproductionPipeline
     private readonly ReproductionEligibility eligibility;
     private readonly DevelopmentRules development;
     private readonly GameteFusion fusion;
-    private readonly Func<string,GeneticKernelAdapter?> kernel;
+    private readonly Func<string,IGeneticKernel?> kernel;
     private readonly Random random;
     private readonly OffspringDevelopment offspring;
 
     public ReproductionPipeline(DefinitionRegistry definitions, ReproductionRegistry rules,
         DevelopmentRules development, GametePermissions permissions,
-        Func<string,GeneticKernelAdapter?> kernel, Random random, OffspringDevelopment? offspring=null)
+        Func<string,IGeneticKernel?> kernel, Random random, OffspringDevelopment? offspring=null)
     {
         this.rules = rules;
         this.development = development;

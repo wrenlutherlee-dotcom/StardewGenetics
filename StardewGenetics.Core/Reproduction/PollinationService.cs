@@ -16,7 +16,7 @@ public sealed class PollinationService
     private readonly ReproductionEligibility eligibility;
     private readonly DevelopmentRules development;
     private readonly GameteFusion fusion;
-    private readonly Func<string,GeneticKernelAdapter?> kernel;
+    private readonly Func<string,IGeneticKernel?> kernel;
     private readonly Random random;
     private readonly OffspringDevelopment offspring;
     private readonly Dictionary<string,PollenTransfer> pending = new(StringComparer.Ordinal);
@@ -24,7 +24,7 @@ public sealed class PollinationService
 
     public PollinationService(DefinitionRegistry definitions,ReproductionRegistry rules,
         DevelopmentRules development,GametePermissions permissions,
-        Func<string,GeneticKernelAdapter?> kernel,Random random,OffspringDevelopment? offspring=null)
+        Func<string,IGeneticKernel?> kernel,Random random,OffspringDevelopment? offspring=null)
     {
         this.rules=rules; this.development=development; this.kernel=kernel; this.random=random;
         this.offspring=offspring??new OffspringDevelopment(development);
