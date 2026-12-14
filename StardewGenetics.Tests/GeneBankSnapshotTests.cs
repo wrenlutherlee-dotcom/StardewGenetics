@@ -35,6 +35,12 @@ public class GeneBankSnapshotTests
     [InlineData("{}")]
     [InlineData("{\"QualifiedItemId\":\"(BC)1\",\"Quality\":0,\"Metadata\":{}}")]
     [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":-1,\"Metadata\":{}}")]
+    [InlineData("")]
+    [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Metadata\":{}}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Quality\":4,\"Metadata\":{}}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{\"family\":\"a\",\"family\":\"b\"}}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{},\"Metadata\":{}}")]
+    [InlineData("{\"QualifiedItemId\":\"(O)472\",\"Quality\":0,\"Metadata\":{\"family\":null}}")]
     public void InvalidSnapshotsAreRejected(string raw)
     {
         Assert.False(GeneBankSnapshot.TryDecode(raw, out var snapshot));
