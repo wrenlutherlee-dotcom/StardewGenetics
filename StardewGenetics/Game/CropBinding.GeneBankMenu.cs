@@ -113,6 +113,12 @@ internal static partial class CropBinding
         {
             base.receiveLeftClick(x, y, playSound);
             if (Game1.activeClickableMenu != this) return;
+            if (ReadOnly && pendingRemoteMix != null)
+            {
+                if (ConfirmMix.Contains(x, y)) DecideRemoteBankMix(true);
+                else if (CancelMix.Contains(x, y)) DecideRemoteBankMix(false);
+                return;
+            }
             if (ReadOnly && (pendingBankTransfer != Guid.Empty || pendingBankFlags != null)) return;
             if (pendingMix is Guid pending)
             {
@@ -339,7 +345,15 @@ internal static partial class CropBinding
             DrawButton(b, Favorite, L.T("bank.favorite"));
             DrawButton(b, Lock, L.T("bank.lock"));
             b.DrawString(Game1.smallFont, quantity.ToString(), new Vector2(xPositionOnScreen + 78, Less.Y + 8), Game1.textColor);
-            if (pendingMix != null)
+            if (ReadOnly && pendingRemoteMix != null)
+            {
+                DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
+                DrawButton(b, CancelMix, L.T("bank.cancel-mix"));
+                long mixedQuantity = pendingRemoteMix.Slots.Sum(s => (long)s.AfterCount - s.BeforeCount);
+                b.DrawString(Game1.smallFont, L.T("bank.mix-warning", mixedQuantity),
+                    new Vector2(xPositionOnScreen + 24, Less.Y - 24), Game1.textColor);
+            }
+            else if (pendingMix != null)
             {
                 DrawButton(b, ConfirmMix, L.T("bank.confirm-mix"));
                 DrawButton(b, CancelMix, L.T("bank.cancel-mix"));
