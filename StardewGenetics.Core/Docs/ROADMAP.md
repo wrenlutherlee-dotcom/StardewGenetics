@@ -2,7 +2,7 @@
 
 ## A — Independent core (implemented, final verification pending)
 
-Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #663 passed on latest PR HEAD `2bd2f45`; Core compiled without the legacy implementation and all 191 production tests passed. Full Game Build #207 passed on the same HEAD, including the independent Host build. Three legacy-adapter suites have standalone equivalents in Production/; eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
+Genetic contracts and definitions; segregation, reproduction, development, mutation and phenotype; engineering and resource plans; lineage and batch history; persistence, journals, fulfillment, transactions and recovery contracts; multiplayer protocol and synchronization; content registration and scoped API. Production build excludes legacy engine. Core Tests #674 passed on latest PR HEAD `710e733`; Core compiled without the legacy implementation and all 197 production tests passed. Full Game Build #218 passed on the same HEAD, including the independent Host build. Three legacy-adapter suites have standalone equivalents in Production/; eight legacy-only suites remain reference-only. New production-local tests are discovered automatically.
 
 ## B — SMAPI host (partial implementation; game acceptance pending)
 
@@ -22,7 +22,7 @@ Run real game and multiplayer tests, fault recovery, performance and content pac
 
 ## A — 独立核心（已有实现，待最终验证）
 
-遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。最新 PR HEAD `2bd2f45` 的 Core Tests #663 已通过；Core 在不引用旧版实现的情况下完成编译，191 项生产测试全部通过。同一 HEAD 的 Full Game Build #207 也已通过，包含独立 Host 构建。三个旧适配器测试已在 Production/ 建立新版等价测试；八个纯旧版测试仍保留参考。新增生产目录测试自动发现。
+遗传契约与定义、分离、生殖、发育、突变与性状、工程及资源计划、家系及批次历史、持久化、日志、兑现、事务及恢复契约、联机协议与同步、内容注册及受限 API。生产构建默认排除旧引擎。最新 PR HEAD `710e733` 的 Core Tests #674 已通过；Core 在不引用旧版实现的情况下完成编译，197 项生产测试全部通过。同一 HEAD 的 Full Game Build #218 也已通过，包含独立 Host 构建。三个旧适配器测试已在 Production/ 建立新版等价测试；八个纯旧版测试仍保留参考。新增生产目录测试自动发现。
 
 ## B — SMAPI 宿主（部分实现，待实机验收）
 
