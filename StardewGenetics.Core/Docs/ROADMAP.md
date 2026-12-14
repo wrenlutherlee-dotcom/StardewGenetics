@@ -85,7 +85,7 @@ Production tests cover the occupancy policy's valid empty/bound states and rejec
 Validation:
 - Core Tests #903 passed on pre-recovery-fix HEAD `06403e692a4aec073e276ec070064935911e4e26`.
 - Core Tests #896 passed 267/267 production tests on code commit `eda66c7b2da47b82f71bb5f133a00b5bd295d81d`.
-- Core Tests #935 passed 278/278 production tests on code HEAD `44b47cd4c6480a5f490a034b8b58834725855d66`. The later Host recovery code commit is `339ec618a8babcee35e3c6061128b69316fdc421`; Core Tests #936 completed its test step successfully with 278/278 and #937 is running. Full Game Build #395 for this Host code commit is queued; do not claim the new Host changes compile until it completes.
+- Core Tests #937 passed 278/278 production tests on Host code HEAD `339ec618a8babcee35e3c6061128b69316fdc421`. Full Game Build #395 passed the independent Host build on the same code HEAD. The current branch HEAD is later documentation-only commit `aa40214cd0b1e82ff328f20aa2c04f3010af614c`; its Core Tests #940/#941 are running and Full Game Build #397 is queued.
 - No real SMAPI save-failure, process-termination, backup-restore or local gameplay acceptance has been performed.
 
 Next:
@@ -109,7 +109,7 @@ Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收
 验证状态：
 - Core Tests #903 在恢复修复前的 HEAD `06403e692a4aec073e276ec070064935911e4e26` 通过。
 - Core Tests #896 在代码提交 `eda66c7b2da47b82f71bb5f133a00b5bd295d81d` 通过全部 267 项生产测试。
-- Core Tests #935 在代码 HEAD `44b47cd4c6480a5f490a034b8b58834725855d66` 通过全部 278/278 项生产测试。后续 Host 恢复代码提交为 `339ec618a8babcee35e3c6061128b69316fdc421`；Core Tests #936 的测试步骤已通过 278/278，#937 仍在运行。该 Host 代码提交对应的 Full Game Build #395 仍在排队；完成前不得宣称新增 Host 代码已编译通过。
+- Core Tests #937 在 Host 代码 HEAD `339ec618a8babcee35e3c6061128b69316fdc421` 通过全部 278/278 项生产测试。Full Game Build #395 在同一代码 HEAD 上通过独立 Host 构建。当前分支 HEAD 为后续纯文档提交 `aa40214cd0b1e82ff328f20aa2c04f3010af614c`；其 Core Tests #940/#941 正在运行，Full Game Build #397 正在排队。
 - 尚未执行真实 SMAPI 保存失败、进程终止、备份恢复或本地游戏验收。
 
 下一步：
