@@ -6,41 +6,31 @@ Full description
 
 [b]Stardew Genetics — Crop Breeding and Genetic Engineering[/b]
 
-Would you sell your best potato or plant its descendants next spring? Stardew Genetics gives crops inherited traits so you can select parents, compare offspring, and save the lines worth growing again. The mod includes starting genetics for 46 vanilla crops.
+Suppose one line of potatoes matures early and another gives you more produce. Keep separate test plots, choose which plants to breed, and see which traits carry into the next generation. Once you find a line that suits your farm, name it, register it, and use the Seed Maker to multiply it. Stardew Genetics gives 46 vanilla crop profiles their own starting genetics.
 
-[b]Breed, select, and multiply[/b]
+[b]A breeding project from field to seed[/b]
 [list]
-[*]Start in the field. Mature crops can produce seeds through natural self-pollination or cross-pollination. The Breeding Workbench gives you more control over parent selection through experimental seedlings and controlled breeding.
-[*]Select for faster growth, shorter regrowth, extra yield, better quality, or higher raw produce prices. Other traits include food recovery, environmental resistance, flower color, and genetic stability. Natural mutations can introduce new variation.
-[*]Keep a successful line. By default, the Seed Maker copies the harvested item's genome and ploidy into the resulting seeds. Register promising lines and look up inherited traits in the Research Center.
-[*]Go deeper with optional genetic engineering. The Genetics Bench supports gamete extraction and combination, plus advanced editing as you progress. Research and difficulty shape which operations and genetic details you can access.
+[*][b]Find and select.[/b] Natural pollination and mutations can give you new material to work with. Save plants with traits you care about, from quicker regrowth and better harvest quality to drought tolerance or a different flower color.
+[*][b]Breed and compare.[/b] Let compatible plants cross in the field or use experimental seedlings for controlled breeding at the Breeding Workbench. Dominant and recessive alleles, chromosome linkage, and recombination affect what offspring inherit. Traits linked on a chromosome can travel together, and recombination can give you a different combination to work with.
+[*][b]Preserve and expand.[/b] Track the parents and generations behind a promising line, register it under your own name, and clone the harvest’s genetics with the Seed Maker. You can keep material for the next cross or grow enough to fulfill a breeding commission.
 [/list]
 
-[b]New in 0.8.2 — Gene Bank[/b]
-[list]
-[*]Craft and place a Gene Bank Terminal, then press F8 or interact with the terminal. F7 opens the Research Center by default. Both hotkeys are configurable.
-[*]Browse compatible seeds, produce, experimental seedlings, and gametes by crop and visible genotype. Search the stock, filter by quality, and hover over a row to see quantities by quality. Enable detailed classification to group by family and generation where your research and display settings allow it.
-[*]Deposit from the backpack grid and withdraw from stock rows. Left-click transfers a stack, right-click transfers one, and Shift-clicking a stock row withdraws as much as fits. Use Favorites to find important stock again.
-[*]Withdrawals fill empty slots first and preserve lineage records. If the backpack is full, the game can ask whether to mix compatible stacks. Mixing can permanently erase family or generation data. Declining keeps items already withdrawn in your backpack and the remaining stock in the bank.
-[/list]
+[b]Choose how deep to go[/b]
 
-[b]Remote multiplayer[/b]
+Start with visible traits in Casual, inspect genotypes and ploidy in Normal, or infer inheritance from observations and offspring in Hardcore. Hard and Custom offer other ways to tune the challenge. Discoveries and experiments advance your research, unlock more information, and open up optional gamete work and genetic engineering.
 
-0.8.2 adds host-authorized Gene Bank transfers and allows farmhands to uproot eligible immature crops. Leave an empty backpack slot before using Shift + right-click to uproot. If delivery is interrupted after the crop is uprooted, the seedling is held for the original player. Bank transfers can recover after reconnecting when the saved evidence matches. Everyone should use the same mod build and gameplay settings. Multiplayer is available for testing, and split-screen and interrupted transfers still need in-game verification.
+[b]New in 0.8.2 — Germplasm Bank[/b]
 
-[b]Requirements and installation[/b]
-[list=1]
-[*]Stardew Valley 1.6 and a compatible SMAPI 4.0 or later. Generic Mod Config Menu is optional.
-[*]Extract the StardewGenetics folder into Mods, with manifest.json and StardewGenetics.dll directly inside it. Launch through SMAPI.
-[*]Open the Research Center with F7 or place a Breeding Workbench to start. Make a backup of your save and any customized configuration before updating.
-[/list]
+Store seeds, produce, experimental seedlings, and gametes in the Gene Bank. Browse by crop and visible genotype, filter by quality, favorite important stock, and group by family and generation when those details are available to you. Withdrawals into empty backpack slots preserve the original records. If you accept a full-backpack merge, the original family or generation records may be permanently lost.
 
-The in-game interface is available in English and Simplified Chinese. For bug reports, include your game, SMAPI and mod versions, your SMAPI log, and the steps to reproduce the issue. For multiplayer reports, specify whether the issue happened to the host or a farmhand.
+F8 opens the Gene Bank once its access requirements are met. F7 opens the Research Center. Remote multiplayer testing includes host-authorized bank transfers and farmhand crop uprooting. Use matching builds and gameplay settings, and expect split-screen and interrupted transfers to need further testing.
 
-[b]Future development[/b]
-[list]
-[*]First, refine Gene Bank search and pedigree tracking, improve the guide and workbench interfaces, and test multiplayer, reconnects, older saves, and split-screen.
-[*]Then, add research experiments and sample identification, expand breeding commissions, and explore crop tastings and NPC preferences based on traits.
-[*]Longer term, explore fruit tree breeding and selected plantable forage, refine asexual propagation, check compatibility with upgraded Seed Makers, automation, and modded crops, and evaluate additional trait interactions.
-[/list]
-Priorities may change with playtesting. See the Posts tab for the roadmap and feedback discussion.
+[b]Installation & separate player guide[/b]
+
+Requires Stardew Valley 1.6 and a compatible version of SMAPI 4.0 or later. Generic Mod Config Menu is optional. Extract the StardewGenetics mod archive into Mods and launch through SMAPI. English and Simplified Chinese are available.
+
+Download the separate [b]StardewGenetics-Guide[/b] archive from the Files tab for the player guide, configuration reference, and crop genetics tables. Open it wherever you keep your guides. Only the mod archive goes into Mods.
+
+[b]Development roadmap[/b]
+
+[b]0.8.2[/b] brought the Germplasm Bank forward. [b]0.8.3–0.8.5[/b] are planned for interface and interaction, lineage and variety registration, and crop appraisal, in that order. [b]0.9.0–0.9.3[/b] follow with research professions, NPC trait preferences, vanilla quest integration, and balance. [b]1.0.0[/b] is planned as the full release. The Posts tab has the full roadmap and feedback discussion.
