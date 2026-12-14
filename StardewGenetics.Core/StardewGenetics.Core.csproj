@@ -3,13 +3,13 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <IncludeLegacyReference Condition="'$(IncludeLegacyReference)' == ''">true</IncludeLegacyReference>
+    <IncludeLegacyReference Condition="'$(IncludeLegacyReference)' == ''">false</IncludeLegacyReference>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
     <EmbeddedResource Include="i18n/zh.json" LogicalName="translations.zh" />
   </ItemGroup>
-  <!-- Alpha dependency audit: opt-in production-only build, preserving existing regression suite. -->
+  <!-- Production excludes reference engine by default; regression builds explicitly opt in. -->
   <ItemGroup Condition="'$(IncludeLegacyReference)' == 'false'">
     <Compile Remove="Core/Data/**/*.cs;Core/GeneticsService*.cs;Core/GeneEditingService*.cs;Core/GeneticsConfig.cs;Core/EffectiveSettings.cs;Reproduction/GeneticKernelAdapter.cs;Persistence/FamilyTree.cs;Persistence/GameteBinding.cs;Persistence/GenomeBinding.cs;Persistence/Pollination.cs;Localization/LineageText.cs" />
   </ItemGroup>

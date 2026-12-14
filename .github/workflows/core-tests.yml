@@ -34,7 +34,7 @@ jobs:
         with:
           dotnet-version: '6.0.428'
       - name: Build and test independent genetics core
-        run: dotnet test StardewGenetics.Core/Tests/StardewGenetics.Core.Tests.csproj -c Release --logger "trx;LogFileName=genetics-core-tests.trx"
+        run: dotnet test StardewGenetics.Core/Tests/StardewGenetics.Core.Tests.csproj -c Release -p:IncludeLegacyReference=true --logger "trx;LogFileName=genetics-core-tests.trx"
       - name: Upload independent core test results
         if: always()
         uses: actions/upload-artifact@v4
