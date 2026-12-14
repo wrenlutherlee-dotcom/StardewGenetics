@@ -2,9 +2,14 @@
 
 **0.8.1+hotfix.1** · Stardew Valley 1.6 · SMAPI 4.0+ · [English guide](#english-guide)
 
-想培育新品种，用 **育种工作台**。想完整复制收获物的基因留种，用 **种子制造机**。想知道基因有什么用，按 **F8** 打开科研中心。
+想培育新品种，用 **育种工作台**。想完整复制收获物的基因留种，用 **种子制造机**。想知道基因有什么用，按 **F7** 打开科研中心。
 
 ## 中文指南
+
+### 种质资源库（v0.8.2）
+
+默认 F8 打开资源库（默认要求已放置终端）。可选择背包材料及数量存入，也可一键存入适合保存的遗传材料。取出优先无损堆叠，混合需确认；锁定记录不可取出。联机由主机授权，异常交接可能暂时阻止写入。当前开发版仍待实机验证。
+
 
 ### 先选难度
 
@@ -29,7 +34,7 @@
 安装时只需解压 **StardewGenetics** 运行包。**StardewGenetics-Guide** 是独立帮助包，可解压到任意阅读目录。从本页开始，另见[设置指南](SETTINGS.md)和[作物对照表](CROPS.md)。
 
 1. 安装与游戏匹配的 SMAPI，将运行包解压到游戏的 `Mods` 目录。确认 `Mods/StardewGenetics/` 内有 `manifest.json`、`StardewGenetics.dll`、`genetics.json` 和包含 `default.json`、`zh.json` 的 `i18n` 文件夹。用 SMAPI 启动游戏。
-2. 进入存档，放置工作台后右键使用。自由行动时按 **F8** 打开科研中心查看等级、实验、职业和图鉴。在 `config.json` 修改 `ResearchCenterKey` 后重新读档即可改键。
+2. 进入存档，放置工作台后右键使用。自由行动时按 **F7** 打开科研中心查看等级、实验、职业和图鉴。在 `config.json` 修改 `ResearchCenterKey` 后重新读档即可改键。
 3. 更新前备份存档和自定义配置。首次启动生成 `config.json`，首次进入存档生成 `breeding-orders.json`。更新时保留这两份个人设置。以下范例使用随包默认值，改过配置时以自己的图鉴和物品提示为准。
 
 | 制作物 | 每件材料 | 用途 |
@@ -56,7 +61,7 @@
 
 **目标：培育带两份速生基因的土豆。** 准备几颗收获的土豆，留出背包空位。先留一颗备用，自交和杂交会消耗实验植株。
 
-1. 让作物自然授粉，收获时可能额外掉落种子。默认授粉范围为自身和周围八格。科研 1 级后在育种台用成熟收获物「育苗」，每株默认消耗一件收获物和 20 金。普通种子需先种下。农场主也可以指向相邻的未成熟作物按 F7 取苗。默认至少已生长一天，成功取苗后原株消失。按键和最低天数可在 GMCM 中修改。
+1. 让作物自然授粉，收获时可能额外掉落种子。默认授粉范围为自身和周围八格。科研 1 级后在育种台用成熟收获物「育苗」，每株默认消耗一件收获物和 20 金。普通种子需先种下。农场主也可以指向相邻的未成熟作物按住 Shift 并右键取苗。默认至少已生长一天，成功取苗后原株消失。按键和最低天数可在 GMCM 中修改。
 2. 在育种台选「自交」，选择一堆土豆实验植株。也可以选「杂交」，从两个格子各选一株。手持实验植株右键空耕地可移栽，默认少长一天，传统职业再省一天。移栽后正常参与田间授粉。
 3. 选择单次或整批，工作台随机受精。没有配子或受精失败时不结籽，异常种子不能种植。
 4. 先比较实际表现，再用科研 4 级完整检测筛选 `A+/A+`。若亲本都是 `A+/a`，正常分离时该位点有四分之一机会获得两份 `A+`。
@@ -186,7 +191,7 @@ C 耐寒、T 耐暑、D 抗旱分别按有效等位基因数累计，每份 60%�
 
 ### 配子互补与萌发
 
-按 F8 打开「科研中心 → 特殊发现」。独立提取和配子组合各有三类发现，首次达成会保留实例并奖励最多 150 经验。空万能配子或等位基因数量互补得到异常种子，也能记录互补现象。完整分离、操作预览和重复尝试同一现象不额外计分。
+按 F7 打开「科研中心 → 特殊发现」。独立提取和配子组合各有三类发现，首次达成会保留实例并奖励最多 150 经验。空万能配子或等位基因数量互补得到异常种子，也能记录互补现象。完整分离、操作预览和重复尝试同一现象不额外计分。
 
 - 正常独立提取时，偶数倍亲本通常给一半倍性，奇数倍向上或向下取整的机会相等。默认有 5% 概率发生异常分离。异常配子有时仍能互补，别急着丢。
 - 来源相同或至少一方万能时，把双方所有出现的位点分别相加，缺失算零。每个位点最终等位基因数量必须相同且大于零。这个数就是子代倍性。双方都空无法组合。
@@ -199,7 +204,7 @@ C 耐寒、T 耐暑、D 抗旱分别按有效等位基因数累计，每份 60%�
 
 | 遇到的问题 | 检查方法 |
 |---|---|
-| 找不到入口 | 右键两台设备，或按 F8 打开科研中心 |
+| 找不到入口 | 右键两台设备，或按 F7 打开科研中心 |
 | 材料是灰色 | 检查当前分页、已经选中的第一枚配子和剩余数量。提取需要成熟收获物，组合需要配子，工程承载物不能用于组合 |
 | 工程操作被锁定 | 检查职业、实习次数和材料。EnableGeneEngineering 是调试放行开关 |
 | 想隐藏基因字母 | `ShowGenotype` 设为 `false`，`ShowPhenotype` 保持 `true`，只看性状 |
@@ -212,6 +217,11 @@ C 耐寒、T 耐暑、D 抗旱分别按有效等位基因数累计，每份 60%�
 ---
 
 ## English guide
+
+### Gene Bank (v0.8.2)
+
+Press F8 to open the bank when its access requirements are met. Select eligible inventory materials and quantities or deposit all eligible materials. Withdrawal prefers lossless stacking; mixing requires confirmation and locked entries cannot be withdrawn. Multiplayer transfers require host authorization. In-game verification is pending.
+
 
 ### Difficulty
 
@@ -233,7 +243,7 @@ The Seed Maker propagates common, red and purple mushrooms, morels, chanterelles
 
 Each C, T or D contributes 60% to its own score, capped at 100% regardless of ploidy. Scores measure strength. Outside the normal season, winter checks cold and summer checks heat. Defaults require above 50% for survival and above 75% for planting. The daily growth check covers the first ceil(drought score × 1.5) dry days, one at 60% or two at 100%. Water resets the streak. Soil stays dry. D multiplies an existing first-growth bonus by 1.1 by default before interactions and caps. RequireSameCopy requires D and the active growth allele on the same homolog. FlowerColor mixes red (F+) and blue (F-) independently of quality.
 
-Use the breeding bench to breed a new variety, the research center (default F8, configurable via `ResearchCenterKey`) to compare traits, and the **Seed Maker** for cloning harvested crops. The interface follows the game language, with English and Simplified Chinese available. Install Generic Mod Config Menu to change controls and gameplay settings in-game.
+Use the breeding bench to breed a new variety, the research center (default F7, configurable via `ResearchCenterKey`) to compare traits, and the **Seed Maker** for cloning harvested crops. The interface follows the game language, with English and Simplified Chinese available. Install Generic Mod Config Menu to change controls and gameplay settings in-game.
 
 ### Installation and crafting
 
@@ -251,7 +261,7 @@ Place a workbench and right-click it. These examples use the default crop profil
 
 ### Research progression
 
-Register crops on the breeding bench for XP. Both engineering recipes unlock at level 5. Finish the breeding checklist (self-pollinate for viable seed, name and register) and earn 2,150 XP to choose a career in 科研中心 (F8). Choices are permanent in this build.
+Register crops on the breeding bench for XP. Both engineering recipes unlock at level 5. Finish the breeding checklist (self-pollinate for viable seed, name and register) and earn 2,150 XP to choose a career in 科研中心 (F7). Choices are permanent in this build.
 
 Breeders preview gene combinations and can repeatedly purify and copy. Each other operation gets one successful training use. Engineers can repeat all seven. Complete extraction, viable pairing, copying, cutting, separation, deletion and insertion and reach 15,000 XP for a specialization. Breeders choose double sampling or unlimited induction. Engineers waive the carrier cost for copying or induction. Research objectives award XP automatically and are separate from gold orders.
 
@@ -259,7 +269,7 @@ Breeders preview gene combinations and can repeatedly purify and copy. Each othe
 
 **Goal: breed a potato with two copies of the fast-growth allele.** Bring several harvested potatoes and leave some space in your inventory. Keep one potato in reserve. Extraction consumes the produce.
 
-1. Collect seeds from natural pollination. At level 1, use Nursery to raise experimental seedlings. Each costs one harvested crop and 20g by default. Plant ordinary seeds first. The host can also point at an adjacent immature crop and press F7 to uproot it after at least one day of growth. Both the key and the minimum age are configurable.
+1. Collect seeds from natural pollination. At level 1, use Nursery to raise experimental seedlings. Each costs one harvested crop and 20g by default. Plant ordinary seeds first. The host can also point at an adjacent immature crop and hold Shift and right-click to uproot it after at least one day of growth. Both the key and the minimum age are configurable.
 2. Select 自交 for selfing or 杂交 for two separate stacks of experimental seedlings from the same crop.
 3. Breed once or in bulk. Failed attempts consume produce.
 4. Select offspring by growth, then inspect genotypes according to the chosen information rules. Use the engineering bench for extraction at level 5 and pairing at level 6.
@@ -289,7 +299,7 @@ A locus is a position in the genetic profile. An allele is a particular version 
 | E | Energy | Boosts positive energy recovery when eaten |
 | H | Health | Boosts positive health recovery when eaten |
 
-Press F8 to open the research center for **育种图鉴**. Click a tab, scroll, or use the left and right arrows. The guide shows registered diploid combinations from your farm. Check the tooltip for your actual plant or item. Allele variants and the number of dominant copies affect bonuses, up to their caps.
+Press F7 to open the research center for **育种图鉴**. Click a tab, scroll, or use the left and right arrows. The guide shows registered diploid combinations from your farm. Check the tooltip for your actual plant or item. Allele variants and the number of dominant copies affect bonuses, up to their caps.
 
 Growth, regrowth, yield, and quality depend on the parent plant. Price and food bonuses use the harvested item's own genes. Gametes carry genes but have no mature plant traits. The bundled Chinese reference `CROPS.md` lists all 46 starting profiles by seed ID.
 
@@ -351,7 +361,7 @@ Splitting a haploid gamete is allowed and can produce an empty gamete. A zero-pl
 
 ### Compatibility and viability
 
-Open 科研中心 → 特殊发现 with F8 to review six discoveries from independent extraction and pairing. Each first example earns up to 150 XP. Successful complementary pairing can count even when the resulting seed cannot germinate.
+Open 科研中心 → 特殊发现 with F7 to review six discoveries from independent extraction and pairing. Each first example earns up to 150 XP. Successful complementary pairing can count even when the resulting seed cannot germinate.
 
 - Independent extraction normally halves even ploidy. For odd ploidy, rounding up and down are equally likely. The default abnormal segregation chance is 5%. An unusual gamete may still be useful.
 - If the crops match or at least one gamete is universal, count the combined copies at every locus present in either gamete. Missing copies count as zero. Every resulting locus must have the same positive count. That count determines offspring ploidy. Two empty gametes cannot combine.
@@ -364,7 +374,7 @@ After the first launch, return to the title screen, edit `config.json`, save, an
 
 | Problem | What to check |
 |---|---|
-| Missing menu | Right-click the benches or press F8 to open the research center |
+| Missing menu | Right-click the benches or press F7 to open the research center |
 | An item is grayed out | Check the active tab, first gamete, and remaining stack count. Extract from harvested produce and pair gametes only |
 | Locked action | Check your profession and training attempts. EnableGeneEngineering bypasses research restrictions for debugging |
 | I only want trait bonuses | Set `ShowGenotype` to `false` and leave `ShowPhenotype` on |
