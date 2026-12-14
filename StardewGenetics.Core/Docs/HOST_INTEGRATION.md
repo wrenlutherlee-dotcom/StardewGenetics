@@ -1,0 +1,15 @@
+# Host integration requirements / 宿主集成要求
+
+The pure core has no SMAPI dependency. IGeneticsLogger is an optional diagnostic sink with a no-op default; the host maps levels to IMonitor. SpeciesBindings maps adapter/object/role to registered species without creating game objects. TraitEffectHandlers plans typed action intents for host validation; it does not apply game effects. These registries are trusted-host APIs, not yet exposed to JSON or scoped extension registration.
+
+纯核心不依赖 SMAPI。IGeneticsLogger 为可选诊断接口，默认空实现，宿主映射到 IMonitor。SpeciesBindings 将适配器、对象、角色映射到已注册物种，不创建游戏对象。TraitEffectHandlers 生成供宿主验证的效果执行意图，不直接应用游戏效果。当前为可信宿主接口，尚未开放给 JSON 或作用域拓展注册。
+
+## Multiplayer release gate / 联机发布门槛
+
+Host authority is mandatory for mutations, random reproduction, engineering, resource consumption and save commits. Clients submit authenticated requests; host validates actual inventory, save identity, revision and rule fingerprint. Require duplicate-request handling, conflict rejection, join/reconnect snapshots, ordered deltas, split-screen isolation and mismatched-content protection. No transport implementation yet. Multiplayer and split-screen integration tests are required before 1.0.
+
+突变、随机生殖、工程、资源消耗和存档提交必须由主机权威执行。客户端提交经身份确认的请求；主机验证实际库存、存档身份、修订号及规则指纹。必须支持重复请求处理、冲突拒绝、加入及重连快照、有序增量、分屏隔离和内容不一致保护。当前尚未实现传输层。1.0 前必须完成联机及分屏集成测试。
+
+Next: compile verification, content pack binding registration, actual SMAPI logging adapter, game effect execution and multiplayer protocol. Handler code is trusted, not sandboxed; host must validate intents and handle exceptions.
+
+下一步：编译验证、内容包绑定注册、实际 SMAPI 日志适配、游戏效果执行及联机协议。处理器代码受信任而非沙箱执行；宿主必须验证意图并处理异常。

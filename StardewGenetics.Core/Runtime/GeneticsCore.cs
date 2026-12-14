@@ -1,5 +1,7 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Diagnostics;
+using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
@@ -14,6 +16,9 @@ namespace StardewGenetics.Core.Runtime;
 public sealed class GeneticsCore
 {
     public IGeneticsQuery Query {get;}
+    public IGeneticsLogger Logger {get;}
+    public SpeciesBindings Bindings {get;}
+    public TraitEffectHandlers EffectHandlers {get;}=new();
     public DefinitionRegistry Definitions {get;}=new();
     public MaterialValidation Validation {get;}
     public InitialMaterialFactory InitialMaterials {get;}
@@ -37,8 +42,10 @@ public sealed class GeneticsCore
     private readonly Func<string,string?>? birthMutationTrigger;
 
     public GeneticsCore(Func<Random>? randomFactory=null,Func<string,SegregationOptions>? segregationOptions=null,
-        Func<string,string?>? birthMutationTrigger=null)
+        Func<string,string?>? birthMutationTrigger=null,IGeneticsLogger? logger=null)
     {
+        Logger=logger??NullGeneticsLogger.Instance;
+        Bindings=new(Definitions);
         this.randomFactory=randomFactory??(()=>new Random());
         this.segregationOptions=segregationOptions??(_=>new(SegregationMode.SingleGamete));
         this.birthMutationTrigger=birthMutationTrigger;
@@ -58,6 +65,7 @@ public sealed class GeneticsCore
         Carriers=new(Definitions);Recipes=new(Engineering);
         Equivalence=new(Definitions);Merge=new(Definitions);
         Query=new GeneticsQuery(this);
+        Logger.Write(GeneticsLogLevel.Info,"Genetics core initialized (Alpha).");
     }
 
     private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>
