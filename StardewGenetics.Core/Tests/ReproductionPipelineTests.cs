@@ -25,11 +25,17 @@ public sealed class ReproductionPipelineTests
         var parent = new ReproductionParent("plant-1",kernel.CreateInitial());
         var pipeline = new ReproductionPipeline(defs,rules,development,new GametePermissions(),_ => kernel,new Random(2));
         Assert.Equal(ReproductionStatus.TransferRequired,pipeline.Execute("Pack.Self",parent,parent).Status);
-        var result = pipeline.Execute("Pack.Self",parent,parent,true);
+        // 布尔确认不能绕过真实花粉传递。
+        Assert.Equal(ReproductionStatus.TransferRequired,pipeline.Execute("Pack.Self",parent,parent,true).Status);
+        var pollination = new PollinationService(defs,rules,development,new GametePermissions(),_ => kernel,new Random(2));
+        Assert.Equal(PollinationStatus.Transferred,pollination.Transfer("self-pollen","Pack.Self",parent,
+            new[]{new PollenCandidate(parent,1)},10,20).Status);
+        var result = pollination.Fertilize("self-pollen",parent,11);
         Assert.Equal(ReproductionStatus.Formed,result.Status);
         Assert.True(result.Assessment!.Viable);
         Assert.Equal(2,result.Offspring!.Material.Ploidy);
         Assert.Equal("Pack.Self",result.Offspring.Annotations.Origin!.OperationId);
         Assert.Single(result.Offspring.Annotations.Modifications);
+        Assert.Equal(ReproductionStatus.Rejected,pollination.Fertilize("self-pollen",parent,12).Status);
     }
 }
