@@ -126,7 +126,8 @@ internal static partial class CropBinding
             for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
                 if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
-                    raw != entry.Snapshot || !target.canStackWith(source)) continue;
+                    raw != entry.Snapshot || !BankNativeStateMatches(target, source) ||
+                    !target.canStackWith(source)) continue;
                 int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
                 slots[i].Count += count;
                 remaining -= count;
@@ -147,7 +148,8 @@ internal static partial class CropBinding
             for (int i = 0; i < slots.Length && remaining > 0; i++)
             {
                 if (slots[i].Item is not Item target || !TryBankSnapshot(target, out var raw) ||
-                    raw != entry.Snapshot || !target.canStackWith(source)) continue;
+                    raw != entry.Snapshot || !BankNativeStateMatches(target, source) ||
+                    !target.canStackWith(source)) continue;
                 int count = (int)Math.Min(remaining, Math.Max(0, target.maximumStackSize() - slots[i].Count));
                 slots[i].Count += count;
                 remaining -= count;
@@ -254,7 +256,8 @@ internal static partial class CropBinding
             quantity > target.maximumStackSize() - target.Stack) return null;
         if (!TryBankSnapshot(target, out var raw)) return null;
         var copy = RestoreBankItem(raw);
-        if (copy == null) return null;
+        if (copy == null || !BankNativeStateMatches(target, copy) ||
+            !BankNativeStateMatches(target, source)) return null;
         int before = target.Stack;
         copy.Stack = before + quantity;
         MergeOrigin(copy, source, before);
@@ -317,6 +320,8 @@ internal static partial class CropBinding
     // 开发者入口用于集成验证，不绕过正式玩家访问模式。
     private static void RegisterBankDiagnostics(ModEntry mod)
     {
+        // 回滚故障只隔离当前加载的存档，不影响之后重新加载的存档。
+        mod.Helper.Events.GameLoop.ReturnedToTitle += (_, _) => bankTransactionFaulted = false;
         mod.Helper.Events.Input.ButtonPressed += (_, e) =>
         {
             if (!Context.IsPlayerFree || !Context.IsMainPlayer || mod.Helper.Input.IsSuppressed(e.Button) ||
