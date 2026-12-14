@@ -19,8 +19,8 @@ internal sealed record FounderBootstrapReport(
     IReadOnlyList<InventoryScanIssue> Issues);
 
 /// <summary>
-/// 将背包内已映射的未绑定个体登记为始祖，并通过现有联合事务写入物品身份。
-/// 本阶段仅提供显式宿主入口；在跨会话恢复与保存确认闭环完成前，不自动触发。
+/// 将背包内具有一致 item/seed 映射的未绑定种子登记为始祖，并通过现有联合事务写入物品身份。
+/// 仅由主玩家存档加载后的初始化及背包变化事件调用；其他来源物品不会因 item 映射而自动成为种子始祖。
 /// </summary>
 internal sealed class SmapiFounderBootstrap
 {
