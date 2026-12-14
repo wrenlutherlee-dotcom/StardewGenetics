@@ -77,3 +77,9 @@ The internal executor now uses a per-intent coordinator view over the retained j
 A blocked session now rejects checkpoint staging, preserving the previous embedded value when a joint transaction is uncertain. Saved cannot reopen a blocked session. Independent tests compile the actual session implementation and exercise normal staging, uncertain transactions, failed saves and disposal. This does not cancel the vanilla save or guarantee that physical inventory was rolled back; the external journal remains necessary.
 
 冻结会话现在拒绝暂存新检查点，联合事务不确定时保留原内嵌值。Saved 不会重新开放冻结会话。独立测试编译实际会话实现，覆盖正常暂存、不确定事务、保存失败和释放会话。此保护不取消原版保存，也不保证实体库存已回滚；仍需保留外部日志。
+
+## Chain-wide durable confirmation / 整条事务链持久化确认
+
+The journal now exposes an explicit chain-wide confirmation gate. It first validates the supplied final checkpoint against every retained intent and receipt, then passes the ordered complete intent chain to a caller-provided durable-evidence verifier. Only a positive verifier result permits journal deletion. This is deliberately not wired to SMAPI Saved, an in-memory checkpoint, or inventory counts; production activation still requires a verifier backed by independently reopened save and physical-inventory evidence.
+
+日志现提供整条事务链的显式确认门禁。它先将传入的最终检查点与所有保留事务及回执逐项核验，再把按顺序排列的完整事务链交给调用方提供的持久化证据验证器。只有验证器明确通过才允许删除日志。该机制刻意不与 SMAPI Saved、内存检查点或库存数量绑定；生产启用仍要求验证器基于独立重新读取的存档和实体库存证据。
