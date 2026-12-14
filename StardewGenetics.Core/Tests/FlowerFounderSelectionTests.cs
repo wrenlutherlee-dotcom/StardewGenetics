@@ -49,5 +49,32 @@ public sealed class FlowerFounderSelectionTests
         for(int i=0;i<100;i++)
             Assert.Contains("A",selection.Select(core.InitialMaterials,"pack.flower",new FlowerColor(255,0,0),random)!.Material.Genes["A"]);
         Assert.Empty(selection.Match("pack.flower",new FlowerColor(0,0,255),new[]{initial with {MaterialId="existing"}}));
+
+        var state=StardewGenetics.Core.Persistence.CoreSaveState.Create(core.Definitions,"save");
+        var time=new StardewGenetics.Core.History.GeneticTime("game",1);
+        state.Lifecycle.Track(Candidate("A","a"),"plant",1,time,"founder");
+        var store=new StardewGenetics.Core.Transactions.InMemoryCoreTransactionStore(state.Export(0));
+        StardewGenetics.Core.Persistence.CoreSaveState? Restore(StardewGenetics.Core.Persistence.CoreSaveSnapshot snapshot)=>
+            StardewGenetics.Core.Persistence.CoreSaveState.TryRestore(core.Definitions,"save",snapshot,out var restored)?restored:null;
+        var bindings=new SpeciesBindings(core.Definitions);
+        Assert.True(bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.flower")));
+        Assert.True(bindings.Register(new("game","flower",MaterialRoles.Harvest,"pack.flower")));
+        var plant=new InventoryAddress("game","farm","0");
+        var output=new InventoryAddress("game","player","0");
+        var inventory=new GeneticInventorySnapshot("game",0,new[]{new GeneticInventorySlot(plant,"plant",1)});
+        var colors=new HarvestFlowerColorPlanning(new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
+        var harvest=new HarvestPreparation(store,Restore,bindings);
+        var intent=harvest.PrepareFlower(colors,"rules",0,inventory,plant,output,"game","plant","flower","output",1,5,999,true,time);
+        Assert.NotNull(intent);
+        Assert.True(colors.Validate(intent!,"output"));
+        var change=Assert.Single(intent!.Inventory.Changes);
+        Assert.Equal(new FlowerColor(255,0,0),change.OutputFlowerColor);
+        Assert.Equal(5,change.After!.Quantity);
+        foreach(var color in new FlowerColor?[]{null,new(0,0,255)})
+        {
+            var tampered=intent with {Inventory=intent.Inventory with {Changes=new[]{change with {OutputFlowerColor=color}}}};
+            Assert.False(colors.Validate(tampered,"output"));
+        }
+        Assert.Null(Restore(store.Read())!.Lifecycle.Find("output"));
     }
 }
