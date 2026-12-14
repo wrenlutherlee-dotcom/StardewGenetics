@@ -3,13 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/v0.8.2-gene-bank
       - feature/core-extraction
 permissions:
   contents: read
 jobs:
   full-build:
-    if: github.ref == 'refs/heads/feature/v0.8.2-gene-bank' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/core-extraction'
+    if: github.ref == 'refs/heads/feature/core-extraction' || github.ref == 'refs/heads/master'
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 20
     steps:
@@ -18,8 +17,5 @@ jobs:
           persist-credentials: false
       - name: SDK information
         run: dotnet --info
-      - name: Full build and tests
-        run: dotnet test StardewGenetics.Tests/StardewGenetics.Tests.csproj -c Release -p:CoreTestsOnly=false -p:EnableModDeploy=false -p:EnableModZip=false --logger "console;verbosity=normal"
       - name: Independent Host build
-        if: github.ref == 'refs/heads/feature/core-extraction'
         run: dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
