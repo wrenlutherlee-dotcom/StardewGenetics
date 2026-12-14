@@ -1,3 +1,4 @@
+using StardewGenetics.Core.Events;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Persistence;
