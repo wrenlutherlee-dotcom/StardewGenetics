@@ -76,6 +76,7 @@ internal static partial class CropBinding
             search.X = xPositionOnScreen + 24;
             search.Y = yPositionOnScreen + 106;
             search.Width = Math.Max(80, width - 48);
+            search.Height = 36;
             initializeUpperRightCloseButton();
         }
 
@@ -364,14 +365,15 @@ internal static partial class CropBinding
                 var group = groups[groupOffset + i];
                 var rect = GroupRow(i);
                 var first = group.Entries[0];
-                DrawButton(b, rect, rowNames[first.Id] + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
+                b.Draw(Game1.staminaRect, rect, group.Key == selectedGroup ? Color.Wheat : Color.Bisque);
+                if (rowItems.TryGetValue(first.Id, out var groupIcon)) groupIcon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
+                DrawFitted(b, new Rectangle(rect.X + 52, rect.Y, Math.Max(1, rect.Width - 52), rect.Height), rowNames[first.Id] + " × " + group.Entries.Sum(e => (decimal)e.Quantity) + " (" + group.Entries.Length + ")");
             }
             for (int i = 0; i < VisibleRows && offset + i < VisibleEntries.Length; i++)
             {
                 var entry = VisibleEntries[offset + i];
                 var rect = Row(i);
-                IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height,
-                    selected == entry.Id ? Color.Wheat : Color.White);
+                b.Draw(Game1.staminaRect, rect, selected == entry.Id ? Color.Wheat : Color.Bisque);
                 if (rowItems.TryGetValue(entry.Id, out var icon))
                     icon.drawInMenu(b, new Vector2(rect.X + 4, rect.Y - 10), 0.65f);
                 DrawFitted(b, new Rectangle(rect.X + 56, rect.Y, Math.Max(1, rect.Width - 104), rect.Height), rowNames[entry.Id] + " × " + entry.Quantity + (entry.Favorite ? " *" : ""));
@@ -384,7 +386,9 @@ internal static partial class CropBinding
                 string summary = string.Join(" · ", detail.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
                 DrawFitted(b, DetailArea, rowNames[detailId] + " · " + summary);
             }
-            search.Draw(b);
+            var searchRect = new Rectangle(search.X, search.Y, search.Width, 36);
+            b.Draw(Game1.staminaRect, searchRect, Color.Wheat);
+            DrawFitted(b, searchRect, string.IsNullOrEmpty(search.Text) && !search.Selected ? L.T("bank.search") : search.Text + (search.Selected ? "|" : ""));
             DrawButton(b, FilterFavorites, favoritesOnly ? L.T("bank.favorite") + " ✓" : L.T("bank.favorite"));
             DrawButton(b, SortQuantity, quantityOrder ? "123 ↓" : "A–Z");
             if (ReadOnly)
@@ -455,7 +459,8 @@ internal static partial class CropBinding
 
         private static void DrawButton(SpriteBatch b, Rectangle rect, string label)
         {
-            IClickableMenu.drawTextureBox(b, rect.X, rect.Y, rect.Width, rect.Height, Color.White);
+            b.Draw(Game1.staminaRect, rect, Color.Tan);
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2)), Color.Wheat);
             DrawFitted(b, rect, label);
         }
 
