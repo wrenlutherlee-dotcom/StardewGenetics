@@ -59,14 +59,14 @@ public sealed class HostRecoveryFileSystemTests
         var files=new FaultingFileSystem();
         var journal=new HostJointRecoveryJournal("journal","save",files);
         Assert.True(journal.TryBegin(Intent()));
-        Assert.Equal(InventoryApplyState.NotApplied,new HostJointRecoveryJournal("journal","save",files).GetApplyState("tx"));
+        var original=files.ReadAllText("journal");
 
         files.FailReplace=true;
         Assert.Throws<IOException>(()=>journal.MarkApplying("tx"));
         Assert.True(files.Exists("journal"));
         Assert.True(files.Exists("journal.tmp"));
         Assert.Throws<InvalidDataException>(()=>new HostJointRecoveryJournal("journal","save",files).Read());
-        Assert.Equal(InventoryApplyState.NotApplied,new HostJointRecoveryJournal("journal","save",files).GetApplyState("tx"));
+        Assert.Equal(original,files.ReadAllText("journal"));
     }
 
     [Fact]
