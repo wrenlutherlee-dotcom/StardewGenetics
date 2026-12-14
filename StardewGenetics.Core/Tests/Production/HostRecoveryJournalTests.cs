@@ -1,6 +1,8 @@
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Host;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Persistence;
 
 namespace StardewGenetics.Tests;
 
@@ -56,6 +58,33 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Throws<InvalidOperationException>(()=>journal.Read());
         Assert.True(File.Exists(JournalPath));
         Assert.True(File.Exists(JournalPath+".tmp"));
+    }
+
+    [Fact]
+    public void CheckpointMustMatchCommittedIntentExactly()
+    {
+        var core=new GeneticsCore();
+        var initial=core.CreateSave("save").Export(0);
+        CoreSaveState? Restore(CoreSaveSnapshot s)=>core.TryRestoreSave("save",s,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(initial,null,Restore);
+        var before=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var prepared).Status);
+        var journal=Open();
+        Assert.True(journal.TryBegin(new(prepared!,Intent().Inventory)));
+        journal.MarkApplying("tx");
+        journal.MarkApplied("tx");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        var saved=session.Capture();
+        Assert.False(journal.MatchesCheckpoint(saved));
+        journal.Complete("tx");
+        Assert.True(Open().MatchesCheckpoint(saved));
+        Assert.False(journal.MatchesCheckpoint(before));
+        Assert.False(journal.MatchesCheckpoint("broken"));
+        Assert.True(TransactionCheckpointCodec.TryDecode(saved,out var checkpoint));
+        var wrong=checkpoint! with {Receipts=new[]{new TransactionReceipt("tx","wrong",1)}};
+        Assert.False(journal.MatchesCheckpoint(TransactionCheckpointCodec.Encode(wrong)));
+        Assert.NotNull(journal.Read());
     }
 
     public void Dispose()=>Directory.Delete(directory,true);
