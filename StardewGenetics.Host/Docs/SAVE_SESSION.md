@@ -15,3 +15,9 @@ The internal HostJointTransactionExecutor connects the save session, candidate l
 The Host save session now freezes joint transaction entry while a SMAPI Saving callback stages the checkpoint, releases the staging gate on Saved, and permanently disables further session transactions after a staging failure or uncertain joint transaction. Saved is not a durable transaction confirmation. The journal is not deleted or replayed automatically. There is still no gameplay transaction caller, validated cross-session recovery, or proof that vanilla inventory and SMAPI checkpoint persist atomically. Real inventory operations remain disabled.
 
 现在 Host 存档会话在 SMAPI Saving 回调暂存检查点时冻结联合事务入口，Saved 仅解除保存阶段门禁；暂存失败或出现不确定的联合事务后，本会话禁止继续发起遗传事务。Saved 不代表持久事务确认。不自动删除或重放外部日志。尚无玩法事务调用者、经过验证的跨会话恢复，也未证明原版库存与 SMAPI 检查点原子保存。实际库存玩法写入仍未开放。
+
+## Journal regression tests / 日志回归测试
+
+The independent production test project compiles the actual game-independent Host journal source. Tests exercise persisted transitions, reload, duplicate begin, explicit confirmation, incomplete intents, wrong save identity and interrupted replacement. These tests do not establish vanilla save atomicity; the confirmation callback is simulated. Gameplay writes remain disabled.
+
+独立生产测试工程直接编译不依赖游戏的 Host 日志源码，覆盖持久状态转换、重新加载、重复发起、显式确认、未完成意图、错误存档身份及中断替换。确认回调为测试模拟，不证明原版存档原子性；玩法写入仍未开放。
