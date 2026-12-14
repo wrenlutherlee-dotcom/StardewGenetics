@@ -16,6 +16,17 @@ public sealed class JournaledOperations
     }
     public CalculationReceipt<OperationResult> Calculate(string id,string fingerprint,OperationRequest request)
         =>journal.Calculate(id,fingerprint,()=>registry.Execute(request));
+    /// <summary>从请求快照自动生成指纹；规则修订号由宿主提供。</summary>
+    public CalculationReceipt<OperationResult> CalculateCanonical(string id,string rulesRevision,
+        OperationRequest request,IReadOnlyList<string>? inputIdentities=null)
+    {
+        var safe=request with {
+            Inputs=Array.AsReadOnly(request.Inputs.Select(OperationRegistry.Snapshot).ToArray()),
+            Parameters=request.Parameters?.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)
+        };
+        var fingerprint=RequestFingerprint.Compute(safe.OperationId,rulesRevision,safe.Inputs,safe.Parameters,inputIdentities);
+        return journal.Calculate(id,fingerprint,()=>registry.Execute(safe));
+    }
     public IReadOnlyList<CalculationEntry<OperationResult>> Export()=>journal.Export();
     public bool Restore(IEnumerable<CalculationEntry<OperationResult>> entries)=>journal.Restore(entries);
 }
