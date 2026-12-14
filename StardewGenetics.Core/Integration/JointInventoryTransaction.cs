@@ -30,6 +30,8 @@ public sealed class JointInventoryTransaction
     private bool EffectsValid(JointInventoryIntent intent)
     {
         // A colored plan must never execute without an authoritative effect validator.
+        if(intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal)&&
+            (validateEffects==null||intent.Inventory.Changes.Count(c=>c.OutputFlowerColor!=null)!=1))return false;
         if(validateEffects==null)return !intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null);
         return validateEffects(intent);
     }
