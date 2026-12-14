@@ -588,5 +588,10 @@
   "bank.remote-retry": "点击标记按钮重试原请求",
   "bank.remote-ok": "主机已确认",
   "bank.remote-rejected": "主机拒绝请求",
-  "bank.remote-flags": "仅支持远程收藏和锁定"
+  "bank.remote-flags": "仅支持远程收藏和锁定",
+  "bank.category-0": "全部",
+  "bank.category-1": "实验植株",
+  "bank.category-2": "种子",
+  "bank.category-3": "作物",
+  "bank.category-4": "配子"
 }
