@@ -83,6 +83,16 @@ public sealed class ModEntry : Mod
             var saveId=Constants.SaveFolderName;
             if(string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Missing save ID.");
             var saved=Helper.Data.ReadSaveData<string>("genetics-checkpoint");
+            var journalKey=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(saveId)));
+            var journalDirectory=Path.Combine(Helper.DirectoryPath,"joint-recovery");
+            Directory.CreateDirectory(journalDirectory);
+            var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
+            var recovery=journal.Inspect(saved);
+            if(recovery!=HostRecoveryStatus.Clear)
+            {
+                Monitor.Log($"Genetics recovery required: {saveId} / {recovery}. Existing checkpoint and journal preserved.",LogLevel.Error);
+                return;
+            }
             save=HostSaveSession.Open(core,saveId,saved);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
@@ -94,7 +104,7 @@ public sealed class ModEntry : Mod
 
     private void ApplyGrowth(HoeDirt dirt)
     {
-        if(blocked||growthBlocked||core==null||save==null)return;
+        if(blocked||growthBlocked||core==null||save==null||!save.CanBeginTransaction)return;
         try{SmapiGrowthHook.Apply(dirt,core,save);}
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
     }
