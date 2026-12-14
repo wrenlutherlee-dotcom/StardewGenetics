@@ -22,5 +22,13 @@
     <Compile Include="../EffectiveReproductionSettingsTests.cs;../EffectiveRuleRevisionTests.cs;../EngineeringRandomIsolationTests.cs;../ExpressionTests.cs;../ExtensionDataStoreTests.cs;../FileCoreTransactionStoreTests.cs;../FlowerColorSelectionTests.cs;../FounderGameteLineageTests.cs;../FusionPolicyTests.cs;../GameteFusionTests.cs" />
     <Compile Include="../PlantingPreparationTests.cs;../HarvestPreparationTests.cs;../PlantBindingTests.cs;../InventoryScanTests.cs;../InventoryRevisionTrackerTests.cs;../JointInventoryRecoveryTests.cs;../MultiplayerProtocolTests.cs;../PhysicalInventoryGuardTests.cs" />
     <Compile Include="../GeneInteractionTests.cs;../GeneticAnnotationsTests.cs;../GeneticEventTests.cs;../GeneticHistoryTests.cs;../GeneticInventoryTests.cs;../GeneticsApiSessionTests.cs;../GeneticsCoreTests.cs;../GeneticsQueryTests.cs" />
+    <Compile Include="../GrowthActionSelectionTests.cs;../GrowthBaselineStateTests.cs;../GrowthPhaseProjectionTests.cs;../InitialMaterialFactoryTests.cs;../InventoryContainersTests.cs;../LifecyclePersistenceTests.cs" />
+    <Compile Include="../LifecycleServiceTests.cs;../LineagePersistenceTests.cs;../LineageServiceTests.cs;../LocusEditingTests.cs;../MaterialBindingTests.cs;../MaterialMergeTests.cs" />
+    <Compile Include="../MaterialRolesTests.cs;../MaterialValidationTests.cs;../MaturityPreparationTests.cs;../NumericEffectProjectionTests.cs;../OffspringDevelopmentTests.cs;../OffspringRegistrationTests.cs" />
+    <Compile Include="../OperationRegistryTests.cs;../OperationSessionTests.cs;../ParentPloidyPolicyTests.cs;../PhenotypeEffectPlanningTests.cs;../PhenotypeServiceTests.cs;../PlantRemovalPreparationTests.cs" />
+    <Compile Include="../PropertyApplicationTests.cs;../PropertyBindingsTests.cs;../PropertyWritePlanTests.cs;../ProtectedSaveLoaderTests.cs;../RecombinationTests.cs;../RegisteredFusionPolicyTests.cs" />
+    <Compile Include="../RegistrationSessionTests.cs;../ReliableEventDeliveryTests.cs;../ReproductionRegistryTests.cs;../RequestFingerprintTests.cs;../ResourceSessionTests.cs;../RuleFreezeTests.cs" />
+    <Compile Include="../RuntimeEngineeringTests.cs;../SaveBoundCheckpointTests.cs;../SegregationOperationTests.cs;../SparseFusionTests.cs;../SparseLocusEditingTests.cs;../SpeciesBindingRegistrationTests.cs" />
+    <Compile Include="../StructureAssessmentTests.cs;../TransactionCheckpointTests.cs" />
   </ItemGroup>
 </Project>
