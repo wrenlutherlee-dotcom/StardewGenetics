@@ -47,6 +47,16 @@ internal static partial class CropBinding
         return true;
     }
 
+    // 基础快照不保存加工来源、价格等原生状态；无法等价恢复时保留背包原件。
+    private static bool BankNativeStateMatches(Item original, Item restored)
+    {
+        if (original is not SObject left || restored is not SObject right) return false;
+        return left.Price == right.Price &&
+            left.Edibility == right.Edibility &&
+            left.preserve.Value == right.preserve.Value &&
+            left.preservedParentSheetIndex.Value == right.preservedParentSheetIndex.Value;
+    }
+
     // 批量与一键存入共用入口。先准备所有快照，再提交库存及背包变更。
     private static long DepositBankSlots(Farmer player, IEnumerable<(int Slot, int Quantity)> requested)
     {
@@ -59,7 +69,8 @@ internal static partial class CropBinding
             if (slot < 0 || slot >= player.Items.Count || player.Items[slot] is not Item item ||
                 !TryBankSnapshot(item, out var raw)) continue;
             // 在扣除背包之前验证当前物品注册表能够恢复该快照。
-            if (RestoreBankItem(raw) == null) continue;
+            var restored = RestoreBankItem(raw);
+            if (restored == null || !BankNativeStateMatches(item, restored)) continue;
             long wanted = request.Sum(r => (long)Math.Max(0, r.Quantity));
             int count = (int)Math.Min(item.Stack, wanted);
             if (count == 0) continue;
