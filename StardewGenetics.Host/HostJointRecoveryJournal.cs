@@ -1010,6 +1010,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             chain[boundary].Intent.Core.Id==candidate.TransactionId;
     }
 
+    /// <summary>读取候选事务自身的作物证据，拒绝其他事务或已失效日志。</summary>
+    internal HostTransactionHistoryEvidence? ReadCandidateCropEvidence(
+        PartialRollbackCandidate candidate,string saved)
+    {
+        if(!MatchesPartialRollbackIdentity(candidate,saved))return null;
+        var history=ReadHistoryEvidence();
+        if(candidate.Boundary<0||candidate.Boundary>=history.Count)return null;
+        var evidence=history[candidate.Boundary];
+        if(evidence.TransactionId!=candidate.TransactionId||
+            !MatchesPartialRollbackIdentity(candidate,saved))return null;
+        return evidence;
+    }
+
     /// <summary>从已识别候选对应的日志事务生成库存补偿计划，不执行实体写入。</summary>
     internal IReadOnlyList<InventorySlotChange>? PlanCandidateInventoryRollback(
         PartialRollbackCandidate candidate,string saved,GeneticInventorySnapshot snapshot,
