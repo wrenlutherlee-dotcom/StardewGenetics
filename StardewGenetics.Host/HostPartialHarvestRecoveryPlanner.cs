@@ -117,7 +117,9 @@ internal static class HostPartialHarvestRecoveryPlanner
                 change.After.Quantity<=0||string.IsNullOrWhiteSpace(change.After.MaterialId)||
                 !outputMaterials.Add(change.After.MaterialId)||
                 change.OutputQuality is not (0 or 1 or 2 or 4)||
-                (change.OutputFlowerColor!=null)!=requiresFlowerColor||
+                (change.After.MaterialId==PollinationOffspringRegistration.MaterialId(sourceMaterialId,maturityCycle)
+                    ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
+                    :(change.OutputFlowerColor!=null)!=requiresFlowerColor)||
                 !evidenceByAddress.TryGetValue(change.Address,out var state)||
                 state is not (HostInventoryEvidence.Before or HostInventoryEvidence.After))
                 return false;
