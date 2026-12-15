@@ -103,6 +103,31 @@ internal sealed class SmapiHarvestCropMutationAttempt
         }
     }
 
+    /// <summary>核心事务提交后清除本次再生标记；未提交前不得调用。</summary>
+    internal bool TryComplete()
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
+            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
+            !ReferenceEquals(feature,proof.Dirt))return false;
+
+        if(!proof.Regrows)
+            return proof.Dirt.crop==null;
+
+        if(!ReferenceEquals(proof.Dirt.crop,proof.Crop)||
+            !TryReadOwnMarker(out var marker)||marker==null||
+            marker.Phase!="applied"||
+            !HarvestCropMutationMarkerCodec.MatchesTarget(marker,
+                proof.Crop.fullyGrown.Value,proof.Crop.dayOfCurrentPhase.Value,
+                proof.Crop.currentPhase.Value))return false;
+        try
+        {
+            proof.Crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
+            return !proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key);
+        }
+        catch{return false;}
+    }
+
     /// <summary>恢复同一 Crop 的原始再生字段、ModData 和稻田水缓存。</summary>
     internal bool TryRollback()
     {
