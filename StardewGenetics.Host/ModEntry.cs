@@ -120,6 +120,7 @@ public sealed class ModEntry : Mod
             var recovery=journal.Inspect(saved);
             HostSaveSession? recoveredSession=null;
             bool awaitingForwardCheckpoint=false;
+            bool awaitingRecoveryCheckpoint=false;
             if(recovery!=HostRecoveryStatus.Clear)
             {
                 var evidence=HostInventoryEvidence.Invalid;
@@ -251,7 +252,8 @@ public sealed class ModEntry : Mod
                                             // 这里只完成内存实体补偿；游戏存档尚未重新持久化，
                                             // 不确认、不截断、不删除日志，等待后续保存后重新加载证明。
                                             reconciled=true;
-                                            Monitor.Log($"Partial joint compensation applied; journal retained pending save confirmation: {partialCandidate.TransactionId}.",LogLevel.Warn);
+                                            awaitingRecoveryCheckpoint=true;
+                                            Monitor.Log($"Partial joint compensation applied; transactions remain blocked until the repaired save is persisted and reloaded: {partialCandidate.TransactionId}.",LogLevel.Warn);
                                         }
                                         else
                                             Monitor.Log($"Partial joint compensation was not safely executable: {partialCandidate.TransactionId}. Journal preserved.",LogLevel.Warn);
@@ -376,6 +378,8 @@ public sealed class ModEntry : Mod
                 return;
             }
             save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
+            if(awaitingRecoveryCheckpoint)
+                save.BlockForRecoveryCheckpoint();
             saveLifecycle=new HostSaveLifecycle(save);
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
