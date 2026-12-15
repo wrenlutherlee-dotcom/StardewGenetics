@@ -251,4 +251,47 @@ public sealed class HostRecoveryFileSystemTests
         }
         finally{Directory.Delete(directory,true);}
     }
+
+    private sealed class CommitThenThrowFileSystem : IHostRecoveryFileSystem
+    {
+        private readonly PhysicalHostRecoveryFileSystem physical=new();
+        internal bool ThrowAfterReplace { get; set; }
+        public bool Exists(string path)=>physical.Exists(path);
+        public string ReadAllText(string path)=>physical.ReadAllText(path);
+        public void WriteTemporaryAndFlush(string path,string contents)
+            =>physical.WriteTemporaryAndFlush(path,contents);
+        public void ReplaceTemporary(string path)
+        {
+            physical.ReplaceTemporary(path);
+            if(ThrowAfterReplace)
+                throw new IOException("Injected interruption after atomic replacement committed.");
+        }
+        public void Delete(string path)=>physical.Delete(path);
+    }
+
+    [Fact]
+    public void AtomicReplacementThatCommitsBeforeInterruptionIsRecognizedAfterReload()
+    {
+        var directory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path=Path.Combine(directory,"journal.json");
+            var files=new CommitThenThrowFileSystem();
+            var journal=new HostJointRecoveryJournal(path,"save",files);
+            Assert.True(journal.TryBegin(Intent()));
+            Assert.Equal(InventoryApplyState.NotApplied,journal.GetApplyState("tx"));
+
+            files.ThrowAfterReplace=true;
+            Assert.Throws<IOException>(()=>journal.MarkApplying("tx"));
+            Assert.False(File.Exists(path+".tmp"));
+
+            var reopened=new HostJointRecoveryJournal(path,"save",new PhysicalHostRecoveryFileSystem());
+            Assert.Equal("tx",reopened.Read()!.Core.Id);
+            Assert.Equal(InventoryApplyState.Unknown,reopened.GetApplyState("tx"));
+            Assert.Throws<InvalidOperationException>(()=>journal.Read());
+        }
+        finally{Directory.Delete(directory,true);}
+    }
+
 }
