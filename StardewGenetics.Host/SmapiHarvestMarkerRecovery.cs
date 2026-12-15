@@ -187,7 +187,7 @@ internal static class SmapiHarvestMarkerRecovery
 
     private static bool TryInspectRemovedCropMarker(string saveId,JointInventoryIntent intent,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
-        HostHarvestMutationEvidence evidence,out HarvestCropMutationMarker? marker)
+        HostHarvestMutationEvidence evidence,out HarvestCropMutationMarker? marker,bool jointMarkersValidated=false)
     {
         marker=null;
         var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
@@ -208,7 +208,7 @@ internal static class SmapiHarvestMarkerRecovery
             !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
                 intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
             return false;
-        if(!HasOnlyExpectedPhysicalMarker(evidence,marker)||
+        if((!jointMarkersValidated&&!HasOnlyExpectedPhysicalMarker(evidence,marker))||
             !TryFindDirt(evidence,out var location,out var tile,out var dirt)||dirt==null)
             return false;
         if(dirt.crop!=null||
@@ -326,17 +326,33 @@ internal static class SmapiHarvestMarkerRecovery
             InspectHistory(saveId,intent,bindings,find,evidence);
     }
 
+    /// <summary>仅在完整历史标记集合通过验证后执行只读多事务检查。</summary>
+    internal static HostHarvestEntityState InspectJointHistory(string saveId,string savedCheckpoint,
+        int index,string transactionId,StardewGenetics.Core.Runtime.GeneticsCore core,
+        SpeciesBindings bindings,HostJointRecoveryJournal journal,
+        IReadOnlyList<HostTransactionHistoryEvidence> history)
+    {
+        if(!Context.IsMainPlayer||journal==null||core==null||bindings==null||
+            !ValidateHistoricalPhysicalMarkers(saveId,history)||
+            !journal.TryOpenHistoricalEntity(core,savedCheckpoint,index,transactionId,
+                out var evidence,out var intent,out var find)||
+            evidence?.HarvestMutation==null||intent==null||find==null||
+            index<0||index>=history.Count||JsonSerializer.Serialize(history[index])!=JsonSerializer.Serialize(evidence))
+            return HostHarvestEntityState.Unknown;
+        return InspectHistory(saveId,intent,bindings,find,evidence.HarvestMutation,true);
+    }
+
     private static HostHarvestEntityState InspectHistory(string saveId,JointInventoryIntent intent,
-        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,HostHarvestMutationEvidence evidence)
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,HostHarvestMutationEvidence evidence,bool jointMarkersValidated=false)
     {
         var evt=intent.Core.Events?.SingleOrDefault(x=>x!=null&&x.Type=="core.harvest");
         if(evt==null||!HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
             intent.Core.Id,evt.SubjectId,ReadHarvestCycle(intent),out var marker)||marker==null||
-            !HasOnlyExpectedPhysicalMarker(evidence,marker)||
+            (!jointMarkersValidated&&!HasOnlyExpectedPhysicalMarker(evidence,marker))||
             !TryFindDirt(evidence,out _,out _,out var dirt)||dirt==null)
             return HostHarvestEntityState.Unknown;
         if(dirt.crop is not Crop crop)
-            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,evidence,out _)
+            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,evidence,out _,jointMarkersValidated)
                 ?HostHarvestEntityState.RemovedCandidate:HostHarvestEntityState.Unknown;
         string plantObjectId;
         try
