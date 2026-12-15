@@ -1,0 +1,78 @@
+using StardewModdingAPI;
+using StardewValley;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Integration;
+
+namespace StardewGenetics.Host;
+
+/// <summary>构造绑定精确田间 Crop、成熟周期和预留背包槽的收获适配器。</summary>
+internal static class HostHarvestInventoryAdapterFactory
+{
+    internal static IRecoverableGeneticInventoryAdapter? Create(
+        HostJointInventoryContext context,SmapiHarvestSlotProof proof)
+    {
+        if(context==null||proof==null||!Context.IsMainPlayer||
+            !ReferenceEquals(context.Player,Game1.player)||
+            !ReferenceEquals(context.Player,proof.Player)||
+            !ReferenceEquals(context.Player.currentLocation,proof.Location)||
+            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            context.SaveId!=proof.Evidence.SaveId||
+            string.IsNullOrWhiteSpace(context.SaveId)||
+            context.Guard==null||context.Journal==null||
+            !GeneticInventoryValidation.Valid(context.Baseline)||
+            !GeneticInventoryValidation.TryProject(context.Baseline,context.Plan,out _)||
+            context.Plan.AdapterId!=SmapiInventoryScanner.AdapterId||
+            !context.Plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal)||
+            !SmapiHarvestSlotPreparation.Revalidate(proof,context.SaveId,
+                context.Bindings,context.Current))
+            return null;
+
+        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+            (int)proof.Tile.X,(int)proof.Tile.Y);
+        if(proof.Evidence.PlantAddress!=cropAddress||
+            context.Plan.Changes.Count!=(proof.Regrows?1:2))
+            return null;
+
+        var outputChanges=context.Plan.Changes.Where(change=>
+            change.Address==proof.Evidence.OutputAddress&&
+            change.Before==null&&change.After!=null).ToArray();
+        if(outputChanges.Length!=1||
+            context.OutputItemId(outputChanges[0])!=proof.Evidence.HarvestObjectId)
+            return null;
+
+        var harvestMapping=context.Bindings.Find("stardew",
+            proof.Evidence.HarvestObjectId,MaterialRoles.Harvest);
+        var itemMapping=context.Bindings.Find("stardew",
+            proof.Evidence.HarvestObjectId,MaterialRoles.Item);
+        var outputMaterial=context.Candidate(outputChanges[0].After!.MaterialId);
+        if(harvestMapping==null||itemMapping==null||
+            harvestMapping.CarrierDefinitionId!=null||itemMapping.CarrierDefinitionId!=null||
+            harvestMapping.SpeciesId!=proof.Evidence.SpeciesId||
+            itemMapping.SpeciesId!=proof.Evidence.SpeciesId||
+            outputMaterial==null||outputMaterial.State!="core.active"||
+            outputMaterial.Quantity!=outputChanges[0].After.Quantity||
+            outputMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            outputMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
+            return null;
+
+        var plantChanges=context.Plan.Changes.Where(change=>
+            change.Address==proof.Evidence.PlantAddress).ToArray();
+        if(proof.Regrows)
+        {
+            if(plantChanges.Length!=0)return null;
+        }
+        else if(plantChanges.Length!=1||plantChanges[0].Before==null||
+            plantChanges[0].After!=null||
+            plantChanges[0].Before.MaterialId!=proof.Evidence.MaterialId||
+            plantChanges[0].Before.Quantity!=1)
+            return null;
+
+        try
+        {
+            var cropAttempt=new SmapiHarvestCropMutationAttempt(proof,context.SaveId,
+                context.Bindings,context.Current,context.Plan.TransactionId);
+            return new HostHarvestInventoryAdapter(context,proof,cropAttempt);
+        }
+        catch(ArgumentException){return null;}
+    }
+}
