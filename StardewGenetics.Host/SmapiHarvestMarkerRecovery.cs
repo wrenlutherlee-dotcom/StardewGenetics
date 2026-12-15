@@ -381,6 +381,11 @@ internal static class SmapiHarvestMarkerRecovery
     }
 
     /// <summary>只读核验全部物理收获标记是否各自对应唯一历史证明。</summary>
+    /// <summary>日志截断前必须确认没有任何遗留收获标记。</summary>
+    internal static bool HasNoPhysicalMarkers()
+        =>Context.IsMainPlayer&&Game1.player!=null&&
+            FindMarkers().Count==0&&FindRemovalMarkers().Count==0;
+
     internal static bool ValidateHistoricalPhysicalMarkers(string saveId,
         IReadOnlyList<HostTransactionHistoryEvidence> history)
     {
