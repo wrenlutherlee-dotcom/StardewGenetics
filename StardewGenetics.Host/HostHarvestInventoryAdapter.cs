@@ -9,6 +9,8 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
 {
     private readonly HostJointInventoryAdapter inventory;
     private readonly SmapiHarvestCropMutationAttempt cropAttempt;
+    private bool applied;
+    private bool completionFaulted;
 
     internal HostHarvestInventoryAdapter(HostJointInventoryContext context,
         SmapiHarvestSlotProof proof,SmapiHarvestCropMutationAttempt cropAttempt)
@@ -67,12 +69,23 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
     public string Id=>inventory.Id;
     public InventoryApplyState GetApplyState(string transactionId)=>inventory.GetApplyState(transactionId);
     public GeneticInventorySnapshot Read()=>inventory.Read();
-    public bool TryApply(GeneticInventoryPlan plan)=>inventory.TryApply(plan);
+    public bool TryApply(GeneticInventoryPlan plan)
+    {
+        bool result=inventory.TryApply(plan);
+        if(result)applied=true;
+        return result;
+    }
 
     /// <summary>联合 Core 与库存事务完成后清除再生 Crop 上的持久化恢复标记。</summary>
     public bool TryComplete()
     {
-        try{return cropAttempt.TryComplete();}
-        catch{return false;}
+        if(completionFaulted||!applied)return false;
+        try
+        {
+            if(cropAttempt.TryComplete())return true;
+        }
+        catch{}
+        completionFaulted=true;
+        return false;
     }
 }
