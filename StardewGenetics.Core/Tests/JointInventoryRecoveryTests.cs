@@ -15,8 +15,13 @@ public sealed class JointInventoryRecoveryTests
         public JointInventoryIntent? Read()=>intent;
         public bool TryBegin(JointInventoryIntent value)
         {if(intent!=null)return false;intent=value;return true;}
+        public bool FailComplete { get; set; }
         public void Complete(string id)
-        {if(intent?.Core.Id!=id)throw new InvalidOperationException();intent=null;}
+        {
+            if(intent?.Core.Id!=id)throw new InvalidOperationException();
+            if(FailComplete)throw new IOException("Injected interruption after Core commit.");
+            intent=null;
+        }
     }
     private sealed class Inventory:IRecoverableGeneticInventoryAdapter
     {
@@ -91,4 +96,51 @@ public sealed class JointInventoryRecoveryTests
         Assert.Equal(inventoryFailure?2:1,inventory.Calls);
         Assert.Equal(JointCommitStatus.Rejected,coordinator.Begin(prepared!,plan));
     }
+
+    [Fact]
+    public void RecoversAfterCoreCommitWhenJournalCompletionIsInterrupted()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,
+            new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var save=core.CreateSave("save");
+        var time=new GeneticTime("game",1);
+        save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"a",10,time,"e0");
+        CoreSaveState? Restore(CoreSaveSnapshot state)
+            =>core.TryRestoreSave("save",state,out var result)?result:null;
+
+        var store=new Store(save.Export(0));
+        var tx=new CoreTransactions(store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,
+            state=>state.Lifecycle.ConsumeBatch("a",4,time,"e1"),out var prepared).Status);
+
+        var address=new InventoryAddress("adapter","bag","1");
+        var old=new GeneticInventorySlot(address,"a",10);
+        var inventory=new Inventory(new("adapter",0,new[]{old}));
+        var plan=new GeneticInventoryPlan("tx","adapter",0,new[]{
+            new InventorySlotChange(address,old,old with {Quantity=6})});
+        var journal=new Journal{FailComplete=true};
+        var coordinator=new JointInventoryTransaction(store,inventory,journal,Restore);
+
+        Assert.Throws<IOException>(()=>coordinator.Begin(prepared!,plan));
+        Assert.NotNull(journal.Read());
+        Assert.Equal(1,store.Read().Revision);
+        Assert.Equal(1,inventory.Calls);
+        Assert.Equal(6,Restore(store.Read())!.Lifecycle.Find("a")!.Quantity);
+        Assert.Equal(6,Assert.Single(inventory.Read().Slots).Quantity);
+
+        journal.FailComplete=false;
+        coordinator=new JointInventoryTransaction(store,inventory,journal,Restore);
+        Assert.Equal(JointCommitStatus.Committed,coordinator.Recover());
+        Assert.Null(journal.Read());
+        Assert.Equal(1,store.Read().Revision);
+        Assert.Equal(1,inventory.Calls);
+        Assert.Equal(6,Restore(store.Read())!.Lifecycle.Find("a")!.Quantity);
+        Assert.Equal(6,Assert.Single(inventory.Read().Slots).Quantity);
+    }
+
 }
