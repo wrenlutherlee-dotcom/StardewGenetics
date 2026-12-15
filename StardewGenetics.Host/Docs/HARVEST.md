@@ -100,3 +100,9 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - 新增 `HarvestCropMutationRecovery` 纯决策器，不接触游戏实体，只根据存档/事务/植株/周期身份、未标记 ModData 完整性及 Crop 前态/目标态分类。已提交检查点必须对应精确的 applied 目标态；未提交检查点只允许从前态、部分写入态或完整目标字段安全回滚。纯决策测试覆盖两种方向并拒绝外部漂移。
 - 新增 `SmapiHarvestMarkerRecovery`：读档时扫描已加载田间 Crop，要求残留标记唯一，并与待处理收获日志、活跃植株绑定及成熟周期身份一致。只有检查点已提交且库存证明为后态时才清理标记；只有检查点未提交且库存证明为前态时才恢复原版再生字段。孤立、重复、损坏、身份不匹配或被外部修改的标记都会阻止存档开放。`ModEntry.OnSaveLoaded` 会在确认/删除联合日志前执行该对账。
 - 收获计算器、生产事务协调器及单件收获 `Crop.harvest` 路径已通过 CI 编译，但尚未进行游戏内收获或跨读档实测。下一步实现多槽/多品质产物（首件保留计算品质，额外产物使用默认品质），再审查副作用与不支持的作物类型，最后统一进行生命周期综合实机测试。
+
+## Multi-yield activation / 多产量开放
+
+The ordinary field Grab coordinator now accepts multiple deterministic output units, using the existing PrepareMany, per-slot quality/color planning, physical batch and recovery gates. Each unit currently requires a distinct empty backpack slot; vanilla debris overflow is not implemented. Unsupported partial crash states remain quarantined. Special byproducts, scythe, Junimo and forage routes remain excluded. Activation requires CI and final live acceptance.
+
+普通田间 Grab 收获协调器现允许确定性多产量，复用 PrepareMany、逐槽品质及花色规划、实体批次和恢复门禁。每件产物目前需要独立空背包槽，尚不支持原版溢出掉落。无法证明的部分中断状态继续隔离。特殊副产物、镰刀、Junimo 及采集收获仍未开放。本次开放仍需 CI 和最终实机验收。
