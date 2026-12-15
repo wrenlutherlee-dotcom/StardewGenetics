@@ -1,0 +1,180 @@
+using StardewModdingAPI;
+using StardewValley;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Host;
+
+/// <summary>验证完整收获实体结果后，将日志中的 Core 候选状态前向提交到当前会话。</summary>
+internal static class SmapiHarvestForwardRecovery
+{
+    internal static bool TryCommit(Farmer player,string saveId,string savedCheckpoint,
+        JointInventoryIntent intent,GeneticInventorySnapshot snapshot,
+        GeneticsCore core,SpeciesBindings bindings,
+        Func<string,TrackedMaterial?> current,HostJointRecoveryJournal journal,
+        Func<InventoryAddress,GeneticInventorySnapshot,bool> addressExists,
+        out HostSaveSession? recoveredSession)
+    {
+        recoveredSession=null;
+        if(!Context.IsMainPlayer||player==null||!ReferenceEquals(player,Game1.player)||
+            string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(savedCheckpoint)||
+            intent?.Core==null||intent.Inventory==null||core==null||bindings==null||
+            current==null||journal==null||addressExists==null||
+            intent.Core.Id!=intent.Inventory.TransactionId||
+            !journal.MatchesBeforeCheckpoint(savedCheckpoint)||
+            journal.Read()?.Core.Id!=intent.Core.Id||
+            intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal)==false&&
+            !intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal))
+            return false;
+
+        if(!SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
+            bindings,current,out var removalMarker)||removalMarker==null)return false;
+
+        var evidence=journal.InspectCurrentIntentChanges(snapshot,
+            address=>addressExists(address,snapshot));
+        if(evidence==null||evidence.Count!=intent.Inventory.Changes.Count||
+            evidence.Any(item=>item.State!=HostInventoryEvidence.After)||
+            journal.InspectCurrentIntentInventory(snapshot,
+                address=>addressExists(address,snapshot))!=HostInventoryEvidence.After)
+            return false;
+
+        var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
+        if(events==null||events.Length!=1||events[0].SubjectId!=removalMarker.MaterialId)
+            return false;
+        string plantObjectId,harvestObjectId;
+        long cycle;
+        bool regrows,requiresFlowerColor;
+        try
+        {
+            using var document=System.Text.Json.JsonDocument.Parse(events[0].Payload);
+            var root=document.RootElement;
+            plantObjectId=root.GetProperty("plantObjectId").GetString()??string.Empty;
+            harvestObjectId=root.GetProperty("harvestObjectId").GetString()??string.Empty;
+            cycle=root.GetProperty("cycle").GetInt64();
+            regrows=root.GetProperty("regrows").GetBoolean();
+            requiresFlowerColor=root.GetProperty("requiresFlowerColor").GetBoolean();
+        }
+        catch{return false;}
+        if(regrows||cycle!=removalMarker.Cycle||string.IsNullOrWhiteSpace(plantObjectId)||
+            string.IsNullOrWhiteSpace(harvestObjectId))return false;
+
+        GeneticInventoryPlan? payloadPlan;
+        try
+        {
+            using var document=System.Text.Json.JsonDocument.Parse(events[0].Payload);
+            payloadPlan=document.RootElement.GetProperty("plan")
+                .Deserialize<GeneticInventoryPlan>();
+        }
+        catch{return false;}
+        if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
+            payloadPlan.AdapterId!=intent.Inventory.AdapterId||
+            payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
+            !payloadPlan.Changes.SequenceEqual(intent.Inventory.Changes))return false;
+
+        var source=current(removalMarker.MaterialId);
+        if(source==null||source.State!="core.active"||source.Quantity!=1||
+            source.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        var plantMapping=bindings.Find("stardew",plantObjectId,MaterialRoles.Plant);
+        var harvestMapping=bindings.Find("stardew",harvestObjectId,MaterialRoles.Harvest);
+        var itemMapping=bindings.Find("stardew",harvestObjectId,MaterialRoles.Item);
+        if(plantMapping==null||harvestMapping==null||itemMapping==null||
+            plantMapping.SpeciesId!=source.Record.Material.Identity.SpeciesId||
+            harvestMapping.SpeciesId!=plantMapping.SpeciesId||
+            itemMapping.SpeciesId!=plantMapping.SpeciesId||
+            plantMapping.CarrierDefinitionId!=null||
+            harvestMapping.CarrierDefinitionId!=null||itemMapping.CarrierDefinitionId!=null)
+            return false;
+
+        var sourceChanges=intent.Inventory.Changes.Where(change=>
+            change.Before!=null&&change.After==null&&
+            change.Before.MaterialId==removalMarker.MaterialId).ToArray();
+        var outputChanges=intent.Inventory.Changes.Where(change=>
+            change.Before==null&&change.After!=null).ToArray();
+        if(sourceChanges.Length!=1||outputChanges.Length<2||
+            intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
+            outputChanges.Any(change=>(change.OutputFlowerColor!=null)!=requiresFlowerColor))
+            return false;
+
+        var verifiedSlots=new HashSet<int>();
+        foreach(var change in outputChanges)
+        {
+            if(change.Address.ContainerId!="player:"+player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture)||
+                !int.TryParse(change.Address.SlotId,System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,out int slot)||
+                slot<0||slot>=player.Items.Count||!verifiedSlots.Add(slot)||
+                change.After==null||change.OutputQuality is not (0 or 1 or 2 or 4)||
+                !addressExists(change.Address,snapshot))return false;
+
+            var expected=change.After;
+            var observed=snapshot.Slots.SingleOrDefault(item=>item.Address==change.Address);
+            var actual=player.Items[slot];
+            var materialCandidateId=expected.MaterialId;
+            if(observed!=expected||actual==null||
+                actual.QualifiedItemId!=harvestObjectId||actual.Stack!=expected.Quantity||
+                (actual is StardewValley.Object gameObject?gameObject.Quality:0)!=change.OutputQuality||
+                !addressExists(change.Address,snapshot))return false;
+
+            var material=core.TryRestoreSave(saveId,
+                CoreSaveCodec.Decode(intent.Core.CandidateJson),out var candidateState)
+                ?candidateState?.Lifecycle.Find(materialCandidateId):null;
+            if(material==null||material.State!="core.active"||
+                material.Quantity!=expected.Quantity||
+                material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                material.Record.Material.Identity.SpeciesId!=source.Record.Material.Identity.SpeciesId)
+                return false;
+
+            var resolved=SmapiMaterialBinding.Resolve(actual,saveId,
+                id=>candidateState!.Lifecycle.Find(id),
+                source.Record.Material.Identity.SpeciesId,GeneticMaterialKind.Individual);
+            if(resolved.Status!=MaterialBindingStatus.Resolved||
+                resolved.Material?.Record.MaterialId!=materialCandidateId||
+                resolved.Material.Quantity!=expected.Quantity)return false;
+
+            var reconstructed=SmapiGeneticItemFactory.Create(harvestObjectId,saveId,
+                expected,bindings,id=>candidateState!.Lifecycle.Find(id),
+                change.OutputFlowerColor,change.OutputQuality.Value);
+            if(reconstructed==null||
+                SmapiItemFingerprint.Compute(reconstructed)!=SmapiItemFingerprint.Compute(actual))
+                return false;
+        }
+
+        if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
+            !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null||
+            !GeneticInventoryValidation.MatchesLifecycle(snapshot,restoredCandidate.Lifecycle))
+            return false;
+
+        var session=HostSaveSession.Open(core,saveId,savedCheckpoint);
+        try
+        {
+            var applyState=journal.GetApplyState(intent.Core.Id);
+            if(applyState==InventoryApplyState.NotApplied)
+            {
+                journal.MarkApplying(intent.Core.Id);
+                applyState=InventoryApplyState.Unknown;
+            }
+            if(applyState==InventoryApplyState.Unknown)
+                journal.MarkApplied(intent.Core.Id);
+            else if(applyState!=InventoryApplyState.Applied)
+                return false;
+
+            CoreSaveState? Restore(CoreSaveSnapshot value)
+                =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+            var result=new CoreTransactions(session.Store,Restore).Commit(intent.Core);
+            if(result.Status is not (TransactionStatus.Committed or TransactionStatus.Reused))
+                return false;
+            journal.Complete(intent.Core.Id);
+            recoveredSession=session;
+            return true;
+        }
+        catch
+        {
+            session.Dispose();
+            return false;
+        }
+    }
+}
