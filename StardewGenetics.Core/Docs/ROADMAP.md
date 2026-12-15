@@ -5,10 +5,11 @@
 > 本节优先于本文后续较早的 Host 集成记录。后续历史阶段保留用于追溯，不代表当前实现状态。
 
 - Planting, maturity, partial crop removal and the supported single-yield harvest path are code-wired in Host; all remain pending comprehensive in-game acceptance.
+- Host multi-output preflight and physical mutation are implemented: one reserved empty player slot per vanilla output item, per-slot quality and unique Core material identity, with reverse-order compensation for attempted output writes followed by Crop compensation. Core Tests #1215/#1216 pass 311/311. The game entry point remains explicitly gated to single-yield because SaveLoaded recovery for process interruption during partial multi-output application is not yet implemented.
 - Ordinary and flower harvest use recoverable Core/Host transactions. Flower output applies the validated genetic RGB to a real `ColoredObject`. Non-regrowing and regrowing Crop lifecycle semantics are preserved.
 - Vanilla ordinary Grab quality/yield calculation is reproduced read-only. Multi-yield is intentionally rejected before mutation because vanilla's first item uses calculated quality while extra debris outputs use default quality.
 - Core now prepares multiple independently identified output batches in one harvest intent. Each physical slot preserves its quantity and vanilla quality; flower-color planning binds and validates the exact phenotype on every output. Production tests cover regrowing/non-regrowing lifecycle, genetic inheritance, separate quality batches, duplicate destinations/IDs and invalid stack/quality inputs. Host still has a single-output adapter; multi-yield remains blocked in the game.
-- Next: implement the Host multi-slot output adapter and transaction journal projection, then reverse-order rollback and reload recovery for partially applied output sets. Add failure-injection tests before changing the current single-yield gate. Special by-products, alternate harvest methods, remaining crop-removal causes and additional crop containers follow as separate guarded scopes.
+- Next: implement SaveLoaded recovery for partial multi-output application. It must distinguish each reserved slot as exact before/after evidence, verify output binding/fingerprint and the Crop marker/lifecycle evidence, and safely reverse or complete the entire output set without duplication. Add interruption/failure-injection tests; only then remove the single-yield gate. Special by-products, alternate harvest methods, remaining crop-removal causes and additional crop containers follow as separate guarded scopes.
 - Latest verified code before the documentation synchronization: Core Tests #1164 passed 306/306, Core Tests #1163 passed, and Full Game Build #511 passed on `ebe0cba3df29aad3d372df17085b925cdc02f368`. The immediately preceding flower-documentation commit was verified by Core Tests #1166 (306/306), Core Tests #1178 (307/307), and Full Game Build #521 (passed; independent Host build). The later roadmap-only commits do not change code; no new workflow run was triggered for those documentation paths.
 - CI does not establish live SMAPI save durability, process-termination recovery, backup restoration, multiplayer support or in-game acceptance.
 
@@ -16,7 +17,8 @@
 - 普通与花朵收获均使用可恢复 Core/Host 事务。花朵产物会将验证后的遗传 RGB 应用到真实 `ColoredObject`。非再生与再生 Crop 生命周期语义均予以保持。
 - 已只读复现原版普通 Grab 收获的品质/数量计算。多产量在实体变更前主动拒绝，因为原版首件使用计算品质，额外碎片产物使用默认品质。
 - Core 现可在单笔收获意图中准备多个独立材料批次。每个实体槽保留各自数量和原版品质；花色规划会为每个产物绑定并验证精确性状表达。生产测试覆盖再生/非再生生命周期、遗传继承、独立品质批次、重复槽位/ID 及无效堆叠/品质输入。Host 仍只有单产物适配器，游戏内多产量继续关闭。
-- 下一步：实现 Host 多槽产物适配器和事务日志投影，再完成部分产物写入时的逆序回滚及读档恢复。增加故障注入测试后，才能修改当前单产量门禁。特殊副产物、其他收获方式、剩余作物移除原因和更多作物容器随后分别按受控范围接入。
+- Host 多产物预检和实体变更已实现：每件原版产物预留独立玩家空槽，逐槽保留品质及唯一 Core 材料身份；产物写入失败时逆序补偿，再补偿 Crop。Core Tests #1215/#1216 通过 311/311。由于进程在多产物部分写入时中断后的 SaveLoaded 恢复尚未实现，游戏入口仍明确限制为单产量。
+- 下一步：实现多产物部分写入的 SaveLoaded 恢复。必须逐槽区分精确提交前/提交后证据，验证产物遗传绑定/指纹以及 Crop 标记/生命周期证据，并能安全逆序撤销或完整完成产物集合，避免重复发放。增加中断/故障注入测试后，才能移除单产量门禁。特殊副产物、其他收获方式、剩余作物移除原因和更多作物容器随后分别按受控范围接入。
 - 文档同步前最新代码验证：Core Tests #1164 通过 306/306，Core Tests #1163 通过，Full Game Build #511 通过，代码 HEAD 为 `ebe0cba3df29aad3d372df17085b925cdc02f368`。紧邻此前的花色文档提交已由 Core Tests #1179（307/307）、Core Tests #1178（307/307）；Full Game Build #521 已通过（独立 Host 构建） 验证。之后的路线图提交未修改代码；这些文档路径未触发新的工作流。
 - CI 不代表真实 SMAPI 存档持久性、进程终止恢复、备份恢复、多人联机或实机验收已通过。
 
