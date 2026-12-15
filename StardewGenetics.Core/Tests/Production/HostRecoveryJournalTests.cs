@@ -29,6 +29,33 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PlantingProofRequiresApplyingStateAndMatchingEventAndSurvivesReload()
+    {
+        var journal=Open();
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        var seed=new InventoryAddress(crop.AdapterId,"player:1","0");
+        var prepared=new PreparedTransaction("tx","fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.planting","plant",
+                System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))}
+        };
+        Assert.True(journal.TryBegin(new(prepared,new GeneticInventoryPlan("tx",crop.AdapterId,0,
+            new[]{new InventorySlotChange(seed,new GeneticInventorySlot(seed,"plant",1),null),
+                new InventorySlotChange(crop,null,new GeneticInventorySlot(crop,"plant",1))}))));
+        var proof=new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5);
+        Assert.False(journal.RecordPlantingMutationEvidence(proof));
+        journal.MarkApplying("tx");
+        Assert.False(journal.RecordPlantingMutationEvidence(proof with {PlantObjectId="25"}));
+        Assert.False(journal.RecordPlantingMutationEvidence(proof with {PlantMaterialId="other"}));
+        Assert.True(journal.RecordPlantingMutationEvidence(proof));
+        Assert.False(journal.RecordPlantingMutationEvidence(proof));
+        Assert.Equal(proof,Assert.Single(Open().ReadHistoryEvidence()).PlantingMutation);
+        journal.MarkApplied("tx");
+        journal.Complete("tx");
+        Assert.Equal(proof,Assert.Single(Open().ReadHistoryEvidence()).PlantingMutation);
+    }
+
+    [Fact]
     public void CompletionSurvivesReloadUntilExplicitConfirmation()
     {
         var journal=Open();
