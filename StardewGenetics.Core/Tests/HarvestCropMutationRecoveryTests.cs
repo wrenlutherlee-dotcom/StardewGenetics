@@ -106,4 +106,48 @@ public sealed class HarvestCropMutationRecoveryTests
             HarvestCropMutationMarkerCodec.Capture(true,7,3,OriginalModData),
             changedMarker,raw,out _));
     }
+
+    [Fact]
+    public void UnmarkedCropRecoveryAcceptsOnlyBeforeOrTransactionTargetFields()
+    {
+        var marker=Marker("prepared");
+        var before=HarvestCropMutationMarkerCodec.Capture(false,0,3,OriginalModData);
+        var partial=HarvestCropMutationMarkerCodec.Capture(true,0,3,OriginalModData);
+        var target=HarvestCropMutationMarkerCodec.Capture(true,7,3,OriginalModData);
+
+        foreach(var actual in new[]{before,partial,target})
+        {
+            Assert.True(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+                marker,false,actual,out var action));
+            Assert.Equal(HarvestCropRecoveryAction.RollbackUncommitted,action);
+        }
+
+        Assert.True(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker with {Phase="applied"},true,target,out var committed));
+        Assert.Equal(HarvestCropRecoveryAction.CompleteCommitted,committed);
+        Assert.False(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker,true,before,out _));
+    }
+
+    [Fact]
+    public void UnmarkedCropRecoveryRejectsForeignModDataAndUnexpectedFields()
+    {
+        var marker=Marker();
+        var changedModData=HarvestCropMutationMarkerCodec.Capture(true,7,3,
+            new Dictionary<string,string>(OriginalModData)
+            {
+                ["Other.Mod/metadata"]="foreign-change"
+            });
+        var changedPhase=HarvestCropMutationMarkerCodec.Capture(true,7,2,OriginalModData);
+        var unexpectedGrowth=HarvestCropMutationMarkerCodec.Capture(false,7,3,OriginalModData);
+
+        Assert.False(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker,false,changedModData,out _));
+        Assert.False(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker,false,changedPhase,out _));
+        Assert.False(HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker,false,unexpectedGrowth,out _));
+    }
+
+
 }
