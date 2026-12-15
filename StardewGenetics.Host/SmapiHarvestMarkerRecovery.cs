@@ -290,8 +290,8 @@ internal static class SmapiHarvestMarkerRecovery
         HarvestCropStateSnapshot actual;
         try
         {
-            actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
-                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
+            actual=HarvestCropMutationMarkerCodec.Capture(marker.Before.FullyGrown,
+                marker.Before.DayOfCurrentPhase,marker.Before.CurrentPhase,
                 fullData.Where(pair=>pair.Key!=HarvestCropMutationMarkerCodec.Key));
         }
         catch(ArgumentException){return false;}
