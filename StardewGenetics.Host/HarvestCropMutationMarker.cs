@@ -32,6 +32,7 @@ internal sealed record HarvestCropMutationMarker(
 internal static class HarvestCropMutationMarkerCodec
 {
     internal const string Key="StardewGenetics.Host/harvest-mutation";
+    internal const string RemovalKey="StardewGenetics.Host/harvest-removal";
     private const int CurrentVersion=1;
 
     internal static HarvestCropStateSnapshot Capture(bool fullyGrown,int dayOfCurrentPhase,
