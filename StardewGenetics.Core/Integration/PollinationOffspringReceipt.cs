@@ -51,7 +51,7 @@ public static class PollinationOffspringReceipt
         try
         {
             var result=JsonSerializer.Deserialize<ReproductionOutcome>(entry.Payload);
-            if(result==null||!Enum.IsDefined(result.Status)||
+            if(result==null||!Enum.IsDefined(typeof(ReproductionStatus),result.Status)||
                 (result.Status==ReproductionStatus.Formed&&result.Offspring==null))return false;
             outcome=result;
             return true;
