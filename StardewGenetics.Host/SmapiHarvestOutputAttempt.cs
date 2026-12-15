@@ -81,12 +81,13 @@ internal sealed class SmapiHarvestOutputAttempt
     /// <summary>只移除本次写入且身份指纹仍未变化的同一物品。</summary>
     internal bool TryRollback()
     {
-        if(created==null||createdFingerprint==null||
-            !Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            proof.Player.Items.Count<=proof.OutputSlot||
-            !ReferenceEquals(proof.Player.Items[proof.OutputSlot],created)||
-            SmapiItemFingerprint.Compute(created)!=createdFingerprint)
-            return !applied&&created==null;
+        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
+            proof.Player.Items.Count<=proof.OutputSlot)return false;
+        var actual=proof.Player.Items[proof.OutputSlot];
+        if(created==null)return !applied&&actual==null;
+        if(!ReferenceEquals(actual,created))return !applied&&actual==null;
+        if(createdFingerprint==null||SmapiItemFingerprint.Compute(created)!=createdFingerprint)
+            return false;
 
         try
         {
@@ -103,8 +104,7 @@ internal sealed class SmapiHarvestOutputAttempt
         change=null!;
         itemId=string.Empty;
         if(plan.AdapterId!=SmapiInventoryScanner.AdapterId||
-            plan.TransactionId!=proof.Evidence.MaterialId&&
-            !plan.TransactionId.StartsWith("core.harvest:",StringComparison.Ordinal))
+            !plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal))
             return false;
 
         var address=proof.Evidence.OutputAddress;
