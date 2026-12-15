@@ -860,6 +860,52 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         =>authorization!=null&&TryAuthorizeJointRollback(core,saved,snapshot,addressExists,
             collectCrops,validateMarkers,out var current)&&current==authorization;
 
+    /// <summary>仅截断已证明未应用的日志后缀；不修改 Core、库存或 Crop。</summary>
+    internal bool TryExecuteJointRollback(JointRollbackAuthorization authorization,
+        StardewGenetics.Core.Runtime.GeneticsCore core,Func<string> readCheckpoint,
+        Func<GeneticInventorySnapshot> captureInventory,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
+        Func<bool> noPhysicalMarkers,out int retainedIntentCount)
+    {
+        retainedIntentCount=0;
+        ArgumentNullException.ThrowIfNull(readCheckpoint);
+        ArgumentNullException.ThrowIfNull(captureInventory);
+        ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
+        if(authorization==null||!noPhysicalMarkers())return false;
+        string saved=readCheckpoint();
+        var inventory=captureInventory();
+        if(!RevalidateJointRollback(authorization,core,saved,inventory,addressExists,
+            collectCrops,validateMarkers))return false;
+        // 截断后不得遗留失去日志证明的实体标记。
+        if(!noPhysicalMarkers()||readCheckpoint()!=saved)return false;
+        var latest=captureInventory();
+        if(!MatchesInventoryAtBoundary(latest,authorization.Boundary,addressExists))return false;
+        var entry=Load();
+        if(entry==null||authorization.SaveId!=saveId||
+            authorization.CheckpointFingerprint!=CheckpointFingerprint(saved)||
+            authorization.JournalFingerprint!=CheckpointFingerprint(JsonSerializer.Serialize(entry))||
+            !TryGetCheckpointBoundary(saved,entry,out int boundary)||
+            boundary!=authorization.Boundary)return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(boundary>=chain.Length)return false;
+        try
+        {
+            if(boundary==0)files.Delete(path);
+            else Persist(chain[boundary-1] with
+            {
+                History=boundary==1?null:chain[..(boundary-1)]
+            });
+            retainedIntentCount=boundary;
+            return true;
+        }
+        catch
+        {
+            faulted=true;
+            throw;
+        }
+    }
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
