@@ -115,20 +115,16 @@ internal static class SmapiHarvestPartialOutputRecovery
                 SmapiItemFingerprint.Compute(actual)));
         }
 
-        // 先完成所有槽位的只读身份验证，再按逆序逐个移除。
-        foreach(var output in verified.AsEnumerable().Reverse())
-        {
-            if(output.Slot>=player.Items.Count||
-                !ReferenceEquals(player.Items[output.Slot],output.Item)||
-                SmapiItemFingerprint.Compute(output.Item)!=output.Fingerprint)
-                return false;
-            try
-            {
+        // 先完成所有槽位的只读身份验证，再通过可故障注入的逆序批次逐个移除。
+        var removals=verified.Select(output=>new HostPartialHarvestOutputRollback(
+            ()=>output.Slot<player.Items.Count&&
+                ReferenceEquals(player.Items[output.Slot],output.Item)&&
+                SmapiItemFingerprint.Compute(output.Item)==output.Fingerprint,
+            ()=>{
                 player.Items[output.Slot]=null;
-                if(player.Items[output.Slot]!=null)return false;
-            }
-            catch{return false;}
-        }
+                return player.Items[output.Slot]==null;
+            })).ToArray();
+        if(!HostPartialHarvestOutputRollbackBatch.Apply(removals))return false;
 
         var rescanned=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,
             bindings,current,out _);
