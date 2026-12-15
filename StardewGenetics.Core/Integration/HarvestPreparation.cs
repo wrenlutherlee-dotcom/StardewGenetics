@@ -82,10 +82,10 @@ public sealed class HarvestPreparation
     public JointInventoryIntent? PrepareMany(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,string adapterId,
         string plantObjectId,string harvestObjectId,IReadOnlyList<HarvestOutputRequest> outputs,
-        long cycle,bool regrows,GeneticTime time,bool requiresFlowerColor=false)
+        long cycle,bool regrows,GeneticTime time,bool requiresFlowerColor=false,InventoryAddress? offspringOutput=null)
     {
         if(!GeneticInventoryValidation.Valid(inventory)||plant==null||time==null||
-            outputs==null||outputs.Count<2||cycle<0||
+            outputs==null||outputs.Count<(offspringOutput==null?2:1)||cycle<0||
             string.IsNullOrWhiteSpace(rulesRevision)||string.IsNullOrWhiteSpace(adapterId)||
             string.IsNullOrWhiteSpace(plantObjectId)||string.IsNullOrWhiteSpace(harvestObjectId))
             return null;
@@ -123,6 +123,14 @@ public sealed class HarvestPreparation
             changes.Add(new(output.Address,null,
                 new GeneticInventorySlot(output.Address,output.MaterialId,output.Quantity))
                 {OutputQuality=output.Quality});
+        if(offspringOutput!=null)
+        {
+            var seedId=PollinationOffspringRegistration.MaterialId(source.MaterialId,cycle);
+            if(offspringOutput.AdapterId!=inventory.AdapterId||offspringOutput==plant||
+                addresses.Contains(offspringOutput)||materialIds.Contains(seedId)||
+                inventory.Slots.Any(x=>x.Address==offspringOutput||x.MaterialId==seedId))return null;
+            changes.Add(new(offspringOutput,null,new GeneticInventorySlot(offspringOutput,seedId,1)));
+        }
         var plan=new GeneticInventoryPlan(id,inventory.AdapterId,inventory.Revision,
             Array.AsReadOnly(changes.ToArray()));
         if(!GeneticInventoryValidation.TryProject(inventory,plan,out _))return null;
@@ -147,6 +155,7 @@ public sealed class HarvestPreparation
             if(!state.Lifecycle.ChangeState(source.MaterialId,
                 regrows?"core.active":"core.consumed",time,id+":plant","core.harvest",null))
                 return false;
+            if(offspringOutput!=null&&!PollinationOffspringRegistration.TryRegister(store,state,source.MaterialId,cycle,time))return false;
             foreach(var output in outputs)
                 state.Lifecycle.Track(material.Record with {MaterialId=null},
                     output.MaterialId,output.Quantity,time,id+":output:"+output.MaterialId,
