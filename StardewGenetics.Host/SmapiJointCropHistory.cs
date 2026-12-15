@@ -20,6 +20,19 @@ internal static class SmapiJointCropHistory
             history=>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history));
     }
 
+    /// <summary>仅在 SaveLoaded 的最终实体历史和库存均得到证明后清理持久化日志。</summary>
+    internal static bool TryConfirmCommitted(string saveId,string savedCheckpoint,
+        GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
+            snapshot==null||addressExists==null||string.IsNullOrWhiteSpace(saveId)||
+            string.IsNullOrWhiteSpace(savedCheckpoint))return false;
+        return journal.TryConfirmJointCommit(core,savedCheckpoint,snapshot,addressExists,
+            history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history),
+            SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers);
+    }
+
     /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>
     internal static bool TryIdentifyPartialRollback(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,

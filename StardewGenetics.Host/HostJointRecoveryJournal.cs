@@ -1378,6 +1378,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return Array.AsReadOnly(evidence.ToArray());
     }
 
+    /// <summary>仅在加载存档的最终 Core、库存及全部历史地块边界一致且无遗留标记时确认日志。</summary>
+    internal bool TryConfirmJointCommit(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string savedCheckpoint,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
+        Func<bool> noPhysicalMarkers)
+    {
+        ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
+        // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
+        // 不允许使用清理前的旧证据删除已被替换的日志。
+        return TryConfirmJournal(savedCheckpoint,intents=>
+        {
+            var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
+                collectCrops,_=>noPhysicalMarkers());
+            return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
+                analysis.CommonBoundaries.Count==1&&
+                analysis.CommonBoundaries[0]==intents.Count;
+        });
+    }
+
     /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
     internal bool TryConfirmCommit(string savedCheckpoint,GeneticInventorySnapshot inventory,
         Func<InventoryAddress,bool> addressExists)
@@ -1458,7 +1477,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         ArgumentNullException.ThrowIfNull(verifyDurableJournal);
         var entry=Load();
-        if(entry==null||!MatchesCheckpoint(savedCheckpoint))return false;
+        if(entry==null||!MatchesCheckpoint(savedCheckpoint,entry,HistoryOf(entry)))return false;
         var serialized=JsonSerializer.Serialize(entry);
         var intents=HistoryOf(entry).Append(entry).Select(item=>item.Intent).ToArray();
         if(intents.Length==0||!verifyDurableJournal(Array.AsReadOnly(intents)))return false;

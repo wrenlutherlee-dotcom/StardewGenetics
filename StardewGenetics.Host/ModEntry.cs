@@ -152,18 +152,29 @@ public sealed class ModEntry : Mod
                                 // Crop 标记属于游戏存档的一部分。当前加载时移除标记只改变内存；
                                 // 若此时清除日志，游戏在下一次保存前崩溃会留下无日志的旧标记。
                                 bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
-                                bool markerReconciled=evidence==HostInventoryEvidence.After&&
-                                    SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                                        checkpointCommitted:true,core.Bindings,state.Lifecycle.Find,journal);
-                                // 有标记时保留已提交日志，直到后续加载的存档本身证明标记清理已持久化。
-                                // 已提交日志仍允许 ForNext 在匹配检查点上追加后续事务。
-                                // 多事务历史的 Crop 边界必须与库存、Core 检查点共同证明。
-                                // 当前 TryConfirmCommit 只验证最终检查点与库存，不足以确认整段 Crop 历史；
-                                // 因此多事务日志保守保留，禁止仅凭库存匹配清理。
-                                reconciled=markerReconciled&&
-                                    (hadHarvestMarkers||journal.IntentCount>1||
-                                     journal.TryConfirmCommit(saved,scan.Snapshot,
-                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot)));
+                                // 多事务直接使用历史地块边界确认，而非仅检查末笔 Crop。
+                                // 只有加载时就没有标记，才能证明标记清理已经随存档持久化。
+                                bool multiIntent=journal.IntentCount>1;
+                                if(multiIntent&&!hadHarvestMarkers&&
+                                    SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                        journal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
+                                {
+                                    reconciled=true;
+                                    evidence=HostInventoryEvidence.After;
+                                }
+                                else
+                                {
+                                    bool markerReconciled=evidence==HostInventoryEvidence.After&&
+                                        SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                                            checkpointCommitted:true,core.Bindings,state.Lifecycle.Find,journal);
+                                    // 保留原有受限恢复路径；缺少完整历史证明时不清除多事务日志。
+                                    reconciled=markerReconciled&&
+                                        (hadHarvestMarkers||multiIntent||
+                                         journal.TryConfirmCommit(saved,scan.Snapshot,
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot)));
+                                    if(reconciled&&multiIntent)
+                                        Monitor.Log("Committed journal retained: full durable Crop history not confirmed.",LogLevel.Warn);
+                                }
                             }
                             else
                             {
@@ -289,6 +300,8 @@ public sealed class ModEntry : Mod
                                             // 截断只证明未持久化尾部已回滚；保留的前缀仍需独立的
                                             // 持久化实体确认，不能用库存匹配替代 Crop 历史证明。
                                             reconciled=retainedIntentCount==0||
+                                                SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                                    journal,freshView!,AddressExists)||
                                                 (journal.MatchesCheckpoint(saved)&&
                                                  journal.InspectInventory(freshView!,AddressExists)==HostInventoryEvidence.After);
                                         }
