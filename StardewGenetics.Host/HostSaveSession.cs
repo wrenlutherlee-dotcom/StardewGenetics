@@ -28,7 +28,12 @@ internal sealed class HostSaveSession : IDisposable
     internal void BlockTransactions()=>writeBlocked=true;
 
     /// <summary>前向恢复已提交内存候选；仅允许将该候选写入下一次游戏检查点。</summary>
-    internal void BlockForRecoveryCheckpoint()=>recoveryCheckpointPending=true;
+    internal void BlockForRecoveryCheckpoint()
+    {
+        if(disposed||saving||writeBlocked)
+            throw new InvalidOperationException("Recovery checkpoint gate cannot be applied to an unavailable save session.");
+        recoveryCheckpointPending=true;
+    }
 
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
     internal string CaptureForSaving()
