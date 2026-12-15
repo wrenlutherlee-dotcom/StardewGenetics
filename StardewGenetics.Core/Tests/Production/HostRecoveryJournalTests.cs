@@ -765,5 +765,51 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(Open().Read());
     }
 
+    [Fact]
+    public void NetZeroInventoryChainIsAmbiguousWithoutEntityProof()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var initialCheckpoint=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        var address=new InventoryAddress("adapter","bag","0");
+        var before=new GeneticInventorySlot(address,"before",4);
+        var afterFirst=new GeneticInventorySlot(address,"after-first",3);
+        var afterSecond=before;
+        var journal=Open();
+
+        Assert.Equal(TransactionStatus.Prepared,
+            tx.Prepare("tail-a","tail-a-fp",0,_=>true,out var first).Status);
+        var firstPlan=new GeneticInventoryPlan("tail-a","adapter",0,
+            new[]{new InventorySlotChange(address,before,afterFirst)});
+        var firstScope=journal.ForNext(initialCheckpoint);
+        Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
+        journal.MarkApplying("tail-a");journal.MarkApplied("tail-a");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        firstScope.Complete("tail-a");
+        var checkpointAfterFirst=session.Capture();
+
+        Assert.Equal(TransactionStatus.Prepared,
+            tx.Prepare("tail-b","tail-b-fp",1,_=>true,out var second).Status);
+        var secondPlan=new GeneticInventoryPlan("tail-b","adapter",1,
+            new[]{new InventorySlotChange(address,afterFirst,afterSecond)});
+        var secondScope=journal.ForNext(checkpointAfterFirst);
+        Assert.True(secondScope.TryBegin(new(second!,secondPlan)));
+        journal.MarkApplying("tail-b");journal.MarkApplied("tail-b");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(second!).Status);
+        secondScope.Complete("tail-b");
+
+        var loadedInventory=new GeneticInventorySnapshot("adapter",0,new[]{before});
+        var reopened=Open();
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,
+            reopened.InspectInventory(loadedInventory,_=>true));
+        Assert.False(reopened.TryConfirmCommit(session.Capture(),loadedInventory,_=>true));
+        Assert.Equal(2,reopened.IntentCount);
+        Assert.True(reopened.MatchesInventoryAtBoundary(loadedInventory,0,_=>true));
+        Assert.False(reopened.MatchesInventoryAtBoundary(loadedInventory,1,_=>true));
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
