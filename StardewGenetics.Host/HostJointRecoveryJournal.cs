@@ -826,6 +826,40 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>只读识别各槽位匹配的历史边界，不授权恢复操作。</summary>
     /// <summary>从同一日志视图采集持久化边界、可恢复 Core 候选及库存历史证据。</summary>
     /// <summary>联合只读诊断；采集期间日志发生变化则拒绝结果。</summary>
+    /// <summary>仅允许确认已持久化边界；候选前滚不得通过此授权。</summary>
+    internal sealed record JointRollbackAuthorization(string SaveId,string CheckpointFingerprint,
+        string JournalFingerprint,int Boundary);
+
+    internal bool TryAuthorizeJointRollback(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
+        out JointRollbackAuthorization? authorization)
+    {
+        authorization=null;
+        var entry=Load();
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted)||
+            persisted>=HistoryOf(entry).Length+1)return false;
+        string fingerprint=CheckpointFingerprint(JsonSerializer.Serialize(entry));
+        var analysis=AnalyzeJointHistory(core,saved,snapshot,addressExists,collectCrops,validateMarkers);
+        var finalEntry=Load();
+        if(analysis.Kind!=HostJointHistoryKind.UniqueBoundary||
+            analysis.CommonBoundaries.Count!=1||analysis.CommonBoundaries[0]!=persisted||
+            finalEntry==null||CheckpointFingerprint(JsonSerializer.Serialize(finalEntry))!=fingerprint)
+            return false;
+        authorization=new(saveId,CheckpointFingerprint(saved),fingerprint,persisted);
+        return true;
+    }
+
+    /// <summary>重新采集全部证据，不信任旧授权或旧库存快照。</summary>
+    internal bool RevalidateJointRollback(JointRollbackAuthorization authorization,
+        StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers)
+        =>authorization!=null&&TryAuthorizeJointRollback(core,saved,snapshot,addressExists,
+            collectCrops,validateMarkers,out var current)&&current==authorization;
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
