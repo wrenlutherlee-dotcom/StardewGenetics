@@ -12,6 +12,7 @@ namespace StardewGenetics.Host;
 internal static class SmapiPlantRemovalHook
 {
     private static Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision>? callback;
+    private static Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool>? harvestCallback;
     [ThreadStatic] private static HoeDirt? authorizedDirt;
     [ThreadStatic] private static Crop? authorizedCrop;
 
@@ -44,10 +45,12 @@ internal static class SmapiPlantRemovalHook
     }
 
     internal static void Install(Harmony harmony,
-        Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision> handle)
+        Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision> handle,
+        Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool> handleHarvest)
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
+        ArgumentNullException.ThrowIfNull(handleHarvest);
         var target=AccessTools.Method(typeof(HoeDirt),nameof(HoeDirt.performToolAction),
             new[]{typeof(Tool),typeof(int),typeof(Vector2)});
         if(target==null)
@@ -58,6 +61,7 @@ internal static class SmapiPlantRemovalHook
         if(destroy==null||harvest==null)
             throw new InvalidOperationException("Vanilla crop removal/harvest methods are unavailable.");
         callback=handle;
+        harvestCallback=handleHarvest;
         harmony.Patch(target,prefix:new HarmonyMethod(
             typeof(SmapiPlantRemovalHook),nameof(Prefix)));
         harmony.Patch(destroy,prefix:new HarmonyMethod(
@@ -77,11 +81,21 @@ internal static class SmapiPlantRemovalHook
     }
 
     /// <summary>收获联合事务尚未接入前，阻止原版收获先产出物品再移除遗传植株。</summary>
-    private static bool HarvestPrefix(Crop __instance,ref bool __result)
+    private static bool HarvestPrefix(Crop __instance,int xTile,int yTile,HoeDirt soil,
+        JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest,ref bool __result)
     {
         if(!__instance.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;
-        __result=false;
+        try
+        {
+            // 所有已绑定植株始终由 Host 接管；不支持或事务失败时返回 false，绝不回退原版产物路径。
+            __result=harvestCallback?.Invoke(__instance,xTile,yTile,soil,
+                junimoHarvester,isForcedScytheHarvest)??false;
+        }
+        catch
+        {
+            __result=false;
+        }
         return false;
     }
 
