@@ -99,6 +99,10 @@ internal static class SmapiHarvestForwardRecovery
             outputChanges.Any(change=>(change.OutputFlowerColor!=null)!=requiresFlowerColor))
             return false;
 
+        if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
+            !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null)
+            return false;
+
         var verifiedSlots=new HashSet<int>();
         foreach(var change in outputChanges)
         {
@@ -119,9 +123,8 @@ internal static class SmapiHarvestForwardRecovery
                 (actual is StardewValley.Object gameObject?gameObject.Quality:0)!=change.OutputQuality||
                 !addressExists(change.Address,snapshot))return false;
 
-            var material=core.TryRestoreSave(saveId,
-                CoreSaveCodec.Decode(intent.Core.CandidateJson),out var candidateState)
-                ?candidateState?.Lifecycle.Find(materialCandidateId):null;
+            var candidateState=restoredCandidate;
+            var material=candidateState.Lifecycle.Find(materialCandidateId);
             if(material==null||material.State!="core.active"||
                 material.Quantity!=expected.Quantity||
                 material.Record.Material.Kind!=GeneticMaterialKind.Individual||
@@ -143,9 +146,7 @@ internal static class SmapiHarvestForwardRecovery
                 return false;
         }
 
-        if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
-            !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null||
-            !GeneticInventoryValidation.MatchesLifecycle(snapshot,restoredCandidate.Lifecycle))
+        if(!GeneticInventoryValidation.MatchesLifecycle(snapshot,restoredCandidate.Lifecycle))
             return false;
 
         var session=HostSaveSession.Open(core,saveId,savedCheckpoint);
