@@ -1,5 +1,7 @@
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Host;
 
 namespace StardewGenetics.Tests;
@@ -39,6 +41,49 @@ public sealed class HostRecoveryFileSystemTests
     private static JointInventoryIntent Intent()=>new(
         new PreparedTransaction("tx","fingerprint",0,"candidate"),
         new GeneticInventoryPlan("tx","adapter",0,Array.Empty<InventorySlotChange>()));
+
+    private static (HostJointRecoveryJournal Journal,string CheckpointAfterFirst,
+        GeneticInventorySnapshot InventoryAfterFirst) CreateTwoIntentChain(
+        FaultingFileSystem files)
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var initialCheckpoint=session.Capture();
+        var transactions=new CoreTransactions(session.Store,Restore);
+        var address=new InventoryAddress("adapter","bag","0");
+        var before=new GeneticInventorySlot(address,"material-before",3);
+        var afterFirst=new GeneticInventorySlot(address,"material-first",2);
+        var afterSecond=new GeneticInventorySlot(address,"material-second",1);
+        var journal=new HostJointRecoveryJournal("journal","save",files);
+
+        Assert.Equal(TransactionStatus.Prepared,
+            transactions.Prepare("first","first-fingerprint",0,_=>true,out var first).Status);
+        var firstPlan=new GeneticInventoryPlan("first","adapter",0,
+            new[]{new InventorySlotChange(address,before,afterFirst)});
+        var firstScope=journal.ForNext(initialCheckpoint);
+        Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
+        journal.MarkApplying("first");
+        journal.MarkApplied("first");
+        Assert.Equal(TransactionStatus.Committed,transactions.Commit(first!).Status);
+        firstScope.Complete("first");
+        var checkpointAfterFirst=session.Capture();
+
+        Assert.Equal(TransactionStatus.Prepared,
+            transactions.Prepare("second","second-fingerprint",1,_=>true,out var second).Status);
+        var secondPlan=new GeneticInventoryPlan("second","adapter",1,
+            new[]{new InventorySlotChange(address,afterFirst,afterSecond)});
+        var secondScope=journal.ForNext(checkpointAfterFirst);
+        Assert.True(secondScope.TryBegin(new(second!,secondPlan)));
+        journal.MarkApplying("second");
+        journal.MarkApplied("second");
+        Assert.Equal(TransactionStatus.Committed,transactions.Commit(second!).Status);
+        secondScope.Complete("second");
+
+        return (journal,checkpointAfterFirst,
+            new GeneticInventorySnapshot("adapter",0,new[]{afterFirst}));
+    }
 
     [Fact]
     public void TemporaryFlushFailureLeavesEvidenceAndFaultsTheSession()
@@ -89,6 +134,23 @@ public sealed class HostRecoveryFileSystemTests
         var reloaded=new HostJointRecoveryJournal("journal","save",files);
         Assert.Equal("tx",reloaded.Read()!.Core.Id);
         Assert.Equal(InventoryApplyState.Applied,reloaded.GetApplyState("tx"));
+    }
+
+    [Fact]
+    public void FailedMultiIntentTailTrimPreservesOriginalJournalAndQuarantinesTemporaryFile()
+    {
+        var files=new FaultingFileSystem();
+        var chain=CreateTwoIntentChain(files);
+        string original=files.ReadAllText("journal");
+        files.FailReplace=true;
+
+        Assert.Throws<IOException>(()=>chain.Journal.TryConfirmRollbackToBoundary(
+            chain.CheckpointAfterFirst,chain.InventoryAfterFirst,_=>true,out _));
+        Assert.True(files.Exists("journal"));
+        Assert.True(files.Exists("journal.tmp"));
+        Assert.Equal(original,files.ReadAllText("journal"));
+        Assert.Throws<InvalidDataException>(()=>
+            new HostJointRecoveryJournal("journal","save",files).Read());
     }
 
     [Fact]
