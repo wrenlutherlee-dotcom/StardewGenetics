@@ -66,8 +66,8 @@ internal static class SmapiHarvestForwardRecovery
         try
         {
             using var document=System.Text.Json.JsonDocument.Parse(events[0].Payload);
-            payloadPlan=document.RootElement.GetProperty("plan")
-                .Deserialize<GeneticInventoryPlan>();
+            payloadPlan=System.Text.Json.JsonSerializer.Deserialize<GeneticInventoryPlan>(
+                document.RootElement.GetProperty("plan").GetRawText());
         }
         catch{return false;}
         if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
