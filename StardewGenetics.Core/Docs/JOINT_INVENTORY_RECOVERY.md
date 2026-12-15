@@ -63,3 +63,10 @@ A unique joint boundary can produce a provisional rollback authorization only wh
 The restricted execution helper now recaptures inventory, rereads the checkpoint, revalidates authorization and rejects all residual physical harvest markers before truncating an unapplied suffix. It does not mutate game entities or advance Core. Negative regression cases cover forged authorization and marker-blocked execution. Successful execution, storage fault injection and load-time dispatch remain unverified.
 
 受限执行辅助入口现已重新采集库存、读取检查点、复核授权，并在截断未应用日志后缀前拒绝所有残留物理收获标记。该入口不修改游戏实体或推进 Core。新增伪造授权与标记阻断执行的负向回归测试；成功执行、存储故障注入及加载时调度仍待验证。
+
+
+### Save-load dispatch / 存档加载调度
+
+The Host save-load handler now routes multi-intent rollback through joint authorization and fresh checkpoint/inventory capture. It no longer trims a multi-intent suffix solely on inventory projection or falls back to single-intent recovery when joint proof fails. Zero-boundary deletion and nonzero-prefix retention, including injected persistence failures, passed CI before dispatch integration. Dispatch itself requires build verification and comprehensive game acceptance. Unsupported or ambiguous histories remain quarantined.
+
+Host 存档加载入口现将多事务回滚交由联合授权及检查点、库存重新采集流程处理，不再仅凭库存投影截断多事务后缀，也不在联合证明失败后回退至单事务恢复。零边界删除、非零前缀保留及持久化故障注入测试在接入调度前已通过 CI。调度本身仍需构建验证与综合实机验收；不支持或存在歧义的历史继续隔离。
