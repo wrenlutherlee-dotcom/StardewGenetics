@@ -111,11 +111,11 @@ internal static class HostJointCompensationBatch
                 return false;
             foreach(var step in batch)
             {
-                if(!authorize()||!step.Revalidate())return false;
+                if(!authorize()||!step.Revalidate()||!authorize())return false;
                 attempted=true;
                 if(!step.Restore())return false;
             }
-            success=authorize()&&verifyRestored();
+            success=authorize()&&verifyRestored()&&authorize();
             return success;
         }
         catch

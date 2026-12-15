@@ -108,3 +108,7 @@ Partial rollback identification now binds the candidate to the journal fingerpri
 The partial compensation prototype now checks journal/checkpoint identity before and after independent physical authorization, and again after final physical verification. It retains the journal and does not activate SaveLoaded recovery.
 
 部分补偿原型现于独立实体授权前后复核日志及检查点身份，并在最终实体验证后再次复核。保留日志，不启用 SaveLoaded 恢复入口。
+
+The SMAPI crop history adapter exposes read-only partial candidate identification using physical plot observations and historical markers. The compensation batch also rechecks authorization after each step revalidation and final proof, before writing or reporting success. Automatic recovery remains disabled.
+
+SMAPI 作物历史适配器提供基于真实地块观察和历史标记的只读部分候选识别。补偿批次在逐项状态复核及最终证明后再次检查授权，才允许写入或报告成功。自动恢复仍未启用。

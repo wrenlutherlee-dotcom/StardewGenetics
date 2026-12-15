@@ -1406,6 +1406,29 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void JointCompensationRejectsAuthorizationLostDuringStepRevalidation()
+    {
+        bool authorized=true;
+        int checks=0,writes=0;
+        var steps=new[]{new HostJointCompensationBatch.Step(
+            ()=>{if(++checks==2)authorized=false;return true;},
+            ()=>{writes++;return true;})};
+        Assert.False(HostJointCompensationBatch.Apply(steps,()=>authorized,()=>true,()=>{}));
+        Assert.Equal(0,writes);
+    }
+
+    [Fact]
+    public void JointCompensationQuarantinesAuthorizationLostDuringFinalProof()
+    {
+        bool authorized=true;
+        int quarantines=0;
+        var steps=new[]{new HostJointCompensationBatch.Step(()=>true,()=>true)};
+        Assert.False(HostJointCompensationBatch.Apply(steps,()=>authorized,
+            ()=>{authorized=false;return true;},()=>quarantines++));
+        Assert.Equal(1,quarantines);
+    }
+
+    [Fact]
     public void JointCompensationRejectsFailedPreflightWithoutWrites()
     {
         int writes=0;
