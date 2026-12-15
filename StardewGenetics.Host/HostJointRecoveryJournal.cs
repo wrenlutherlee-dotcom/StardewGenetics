@@ -68,9 +68,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(entry.Previous!=null)throw new InvalidDataException("Recursive prototype journal requires reconciliation.");
             var history=HistoryOf(entry);
             if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
-                (x.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(x.HarvestMutation,x.Intent.Core.Id))))
+                (x.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(x.HarvestMutation,x.Intent))))
                 throw new InvalidDataException("Invalid journal history.");
-            if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent.Core.Id))
+            if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent))
                 throw new InvalidDataException("Invalid harvest mutation evidence.");
             var chain=history.Append(entry).ToArray();
             var transactionIds=new HashSet<string>(StringComparer.Ordinal);
@@ -99,26 +99,48 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{faulted=true;throw;}
     }
-    private bool IsValidHarvestMutationEvidence(HostHarvestMutationEvidence evidence,string transactionId)
+    private bool IsValidHarvestMutationEvidence(
+        HostHarvestMutationEvidence evidence,JointInventoryIntent intent)
     {
-        if(evidence==null||evidence.TransactionId!=transactionId||
-            string.IsNullOrWhiteSpace(evidence.LocationName)||evidence.TileX<0||evidence.TileY<0||
+        if(evidence==null||intent?.Core==null||intent.Inventory==null||
+            evidence.TransactionId!=intent.Core.Id||
+            intent.Core.Id!=intent.Inventory.TransactionId||
+            string.IsNullOrWhiteSpace(evidence.LocationName)||
+            evidence.TileX<0||evidence.TileY<0||
             !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
-                transactionId,ReadMarkerMaterialId(evidence.MarkerRaw),
+                intent.Core.Id,ReadMarkerMaterialId(evidence.MarkerRaw),
                 ReadMarkerCycle(evidence.MarkerRaw),out var marker)||marker==null)
             return false;
-        return true;
+        var harvestEvent=intent.Core.Events?.SingleOrDefault(item=>
+            item!=null&&item.Type=="core.harvest");
+        if(harvestEvent==null||harvestEvent.SubjectId!=marker.MaterialId)
+            return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(harvestEvent.Payload);
+            return payload.RootElement.GetProperty("cycle").GetInt64()==marker.Cycle&&
+                payload.RootElement.GetProperty("regrows").GetBoolean()==evidence.Regrows;
+        }
+        catch{return false;}
     }
 
     private static string ReadMarkerMaterialId(string raw)
     {
-        try{return System.Text.Json.JsonDocument.Parse(raw).RootElement.GetProperty("MaterialId").GetString()??string.Empty;}
+        try
+        {
+            using var document=JsonDocument.Parse(raw);
+            return document.RootElement.GetProperty("MaterialId").GetString()??string.Empty;
+        }
         catch{return string.Empty;}
     }
 
     private static long ReadMarkerCycle(string raw)
     {
-        try{return System.Text.Json.JsonDocument.Parse(raw).RootElement.GetProperty("Cycle").GetInt64();}
+        try
+        {
+            using var document=JsonDocument.Parse(raw);
+            return document.RootElement.GetProperty("Cycle").GetInt64();
+        }
         catch{return -1;}
     }
 
@@ -132,7 +154,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             entry.HarvestMutation!=null)return false;
         var evidence=new HostHarvestMutationEvidence(transactionId,markerRaw,
             locationName,tileX,tileY,regrows);
-        if(!IsValidHarvestMutationEvidence(evidence,transactionId))return false;
+        if(!IsValidHarvestMutationEvidence(evidence,entry.Intent))return false;
         Persist(entry with {HarvestMutation=evidence});
         return true;
     }
