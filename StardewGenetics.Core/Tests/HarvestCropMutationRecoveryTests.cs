@@ -46,6 +46,10 @@ public sealed class HarvestCropMutationRecoveryTests
         var before=HarvestCropMutationMarkerCodec.Capture(false,0,3,OriginalModData);
         var partial=HarvestCropMutationMarkerCodec.Capture(true,0,3,OriginalModData);
         var target=HarvestCropMutationMarkerCodec.Capture(true,7,3,OriginalModData);
+        var impossible=HarvestCropMutationMarkerCodec.Capture(false,7,3,OriginalModData);
+
+        Assert.False(HarvestCropMutationRecovery.TryClassify(marker,"save-1",
+            "core.harvest:tx-1","plant-1",4,false,impossible,modData,raw,out _));
 
         foreach(var actual in new[]{before,partial,target})
         {
