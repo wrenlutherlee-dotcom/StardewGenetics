@@ -36,6 +36,7 @@ public sealed class ModEntry : Mod
     private bool blocked;
     private bool growthBlocked;
     private bool colorBlocked;
+    private bool pollinationBlocked;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -43,6 +44,7 @@ public sealed class ModEntry : Mod
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
+        helper.Events.GameLoop.DayStarted+=OnDayStarted;
         helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.Saved+=OnSaved;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -99,6 +101,7 @@ public sealed class ModEntry : Mod
         if(blocked||core==null||!Context.IsMainPlayer)return;
         CloseSave();
         growthBlocked=false;
+        pollinationBlocked=false;
         maturityBlocked=false;
         colorBlocked=false;
         harvestBlocked=false;
@@ -531,6 +534,26 @@ public sealed class ModEntry : Mod
         if(blocked||colorBlocked||core==null||save==null||!save.CanBeginTransaction)return;
         try{SmapiFlowerColorHook.Apply(crop,core,save);}
         catch(Exception ex){colorBlocked=true;Monitor.Log($"Flower color writes suspended: {ex}",LogLevel.Error);}
+    }
+
+    /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>
+    private void OnDayStarted(object? sender,DayStartedEventArgs e)
+    {
+        if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||
+            !Context.IsMainPlayer||!save.CanBeginTransaction)return;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
+                throw new InvalidOperationException("Pollination snapshot unavailable.");
+            var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
+            Monitor.Log($"Daily mature pollination targets: {targets.Count}.",LogLevel.Trace);
+        }
+        catch(Exception ex)
+        {
+            pollinationBlocked=true;
+            Monitor.Log($"Daily pollination collection suspended: {ex}",LogLevel.Error);
+        }
     }
 
     private void OnSaving(object? sender,SavingEventArgs e)
