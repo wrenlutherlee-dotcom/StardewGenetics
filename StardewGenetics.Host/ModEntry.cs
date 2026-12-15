@@ -152,7 +152,6 @@ public sealed class ModEntry : Mod
                             }
                             else
                             {
-                                bool boundaryReconciled=false;
                                 bool boundaryTrimmed=false;
                                 if(journal.TryGetCheckpointBoundary(saved,out var persistedIntentCount)&&
                                     persistedIntentCount<journal.IntentCount&&
@@ -165,69 +164,75 @@ public sealed class ModEntry : Mod
                                 {
                                     boundaryTrimmed=true;
                                     evidence=HostInventoryEvidence.Before;
-                                    boundaryReconciled=retainedIntentCount==0||
+                                    reconciled=retainedIntentCount==0||
                                         journal.TryConfirmCommit(saved,scan.Snapshot,
                                             address=>IsCurrentInventoryAddress(address,scan.Snapshot));
-                                    reconciled=boundaryReconciled;
                                 }
 
                                 if(!reconciled&&!boundaryTrimmed)
                                 {
-                                    evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
-                                if(evidence==HostInventoryEvidence.After&&
-                                    journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
-                                    SmapiHarvestForwardRecovery.TryCommit(Game1.player,saveId,saved,
-                                        pendingForScan,scan.Snapshot,core,core.Bindings,
-                                        state.Lifecycle.Find,journal,
-                                        (address,view)=>IsCurrentInventoryAddress(address,view),
-                                        out recoveredSession)&&recoveredSession!=null)
-                                {
-                                    // 非再生 Crop 已由土壤标记证明移除；Core 候选已提交到会话。
-                                    // 标记和日志必须保留到下一次游戏保存并重新加载后再清理。
-                                    awaitingForwardCheckpoint=true;
-                                    reconciled=true;
-                                }
-                                bool markerReconciled=evidence==HostInventoryEvidence.Before&&
-                                    SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                                        checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
-                                if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
-                                    journal.TryConfirmRollback(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
-                                {
-                                    // 若存在此前已持久化的事务链，再独立确认并清除该历史。
-                                    reconciled=journal.Read()==null||
-                                        journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
-                                }
-                                else if(evidence==HostInventoryEvidence.MixedOrDifferent&&
-                                    journal.MatchesBeforeCheckpoint(saved))
-                                {
-                                    // 只处理输出优先批次中的严格部分写入：Crop 必须仍处于原态，
-                                    // 每件已写入产物必须与候选 Core 材料及实体指纹完全匹配。
-                                    var pending=journal.Read();
-                                    if(pending?.Core!=null&&
-                                        CoreSaveCodec.TryDecode(pending.Core.CandidateJson,out var candidateSnapshot)&&
-                                        candidateSnapshot!=null&&
-                                        core.TryRestoreSave(saveId,candidateSnapshot,out var candidateState)&&
-                                        candidateState!=null)
+                                    evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,
+                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    if(evidence==HostInventoryEvidence.After&&
+                                        journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
+                                        SmapiHarvestForwardRecovery.TryCommit(Game1.player,saveId,saved,
+                                            pendingForScan,scan.Snapshot,core,core.Bindings,
+                                            state.Lifecycle.Find,journal,
+                                            (address,view)=>IsCurrentInventoryAddress(address,view),
+                                            out recoveredSession)&&recoveredSession!=null)
                                     {
-                                        if(SmapiHarvestPartialOutputRecovery.TryRollback(Game1.player,
-                                            saveId,saved,pending,scan.Snapshot,core.Bindings,
-                                            state.Lifecycle.Find,candidateState.Lifecycle.Find,
-                                            journal,(address,view)=>IsCurrentInventoryAddress(address,view),
-                                            out var restoredInventory)&&restoredInventory!=null)
+                                        // 非再生 Crop 已由土壤标记证明移除；Core 候选已提交到会话。
+                                        // 标记和日志必须保留到下一次游戏保存并重新加载后再清理。
+                                        awaitingForwardCheckpoint=true;
+                                        reconciled=true;
+                                    }
+
+                                    bool markerReconciled=evidence==HostInventoryEvidence.Before&&
+                                        SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                                            checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
+                                    if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
+                                        journal.TryConfirmRollback(saved,scan.Snapshot,
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
+                                    {
+                                        // 若存在此前已持久化的事务链，再独立确认并清除该历史。
+                                        reconciled=journal.Read()==null||
+                                            journal.TryConfirmCommit(saved,scan.Snapshot,
+                                                address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    }
+                                    else if(evidence==HostInventoryEvidence.MixedOrDifferent&&
+                                        journal.MatchesBeforeCheckpoint(saved))
+                                    {
+                                        // 只处理输出优先批次中的严格部分写入：Crop 必须仍处于原态，
+                                        // 每件已写入产物必须与候选 Core 材料及实体指纹完全匹配。
+                                        var pending=journal.Read();
+                                        if(pending?.Core!=null&&
+                                            CoreSaveCodec.TryDecode(pending.Core.CandidateJson,
+                                                out var candidateSnapshot)&&candidateSnapshot!=null&&
+                                            core.TryRestoreSave(saveId,candidateSnapshot,
+                                                out var candidateState)&&candidateState!=null)
                                         {
-                                            bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
-                                                saveId,pending,checkpointCommitted:false,
-                                                core.Bindings,state.Lifecycle.Find);
-                                            if(noCropMarker&&journal.TryConfirmRollback(saved,
-                                                restoredInventory,address=>IsCurrentInventoryAddress(address,restoredInventory)))
+                                            if(SmapiHarvestPartialOutputRecovery.TryRollback(
+                                                Game1.player,saveId,saved,pending,scan.Snapshot,
+                                                core.Bindings,state.Lifecycle.Find,
+                                                candidateState.Lifecycle.Find,journal,
+                                                (address,view)=>IsCurrentInventoryAddress(address,view),
+                                                out var restoredInventory)&&restoredInventory!=null)
                                             {
-                                                evidence=HostInventoryEvidence.Before;
-                                                reconciled=journal.Read()==null||
-                                                    journal.TryConfirmCommit(saved,restoredInventory,
-                                                        address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                                bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
+                                                    saveId,pending,checkpointCommitted:false,
+                                                    core.Bindings,state.Lifecycle.Find);
+                                                if(noCropMarker&&journal.TryConfirmRollback(saved,
+                                                    restoredInventory,address=>
+                                                        IsCurrentInventoryAddress(address,restoredInventory)))
+                                                {
+                                                    evidence=HostInventoryEvidence.Before;
+                                                    reconciled=journal.Read()==null||
+                                                        journal.TryConfirmCommit(saved,restoredInventory,
+                                                            address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                                }
+                                                else
+                                                    evidence=HostInventoryEvidence.MixedOrDifferent;
                                             }
-                                            else
-                                                evidence=HostInventoryEvidence.MixedOrDifferent;
                                         }
                                     }
                                 }
