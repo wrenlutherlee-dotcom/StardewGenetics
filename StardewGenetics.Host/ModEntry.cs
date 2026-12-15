@@ -567,7 +567,7 @@ public sealed class ModEntry : Mod
                     var recovery=Restore(save.Store.Read());
                     if(recovery?.Pollination==null)
                         throw new InvalidOperationException("Pollination recovery state unavailable.");
-                    if(!recovery.Pollination.FindPending(target.MaterialId,now).Any(x=>x.Id==id))
+                    if(!recovery.Pollination.Export().Pending.Any(x=>x.Id==id&&x.RecipientId==target.MaterialId))
                     {
                         Monitor.Log($"Unresolved pollination cycle: {id}",LogLevel.Warn);
                         continue;
