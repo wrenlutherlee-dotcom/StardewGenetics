@@ -1,0 +1,25 @@
+# 内容注册与扩展
+
+## 分层
+Core 提供定义注册、校验和扩展数据契约；Host 负责 SMAPI 内容发现、可信所有者身份及游戏效果适配；Base 和 Extensions 实现玩法。果树及可种采集物当前仅要求扩展接口。
+
+## 内容包
+SMAPI manifest 使用独立 UniqueID，ContentPackFor.UniqueID 指向 StardewGenetics.Host，同目录放置 genetics.json。OwnerId 必须与 manifest UniqueID 一致，宿主独立提供可信身份。FormatVersion 为 1，Version 为数字 System.Version 字符串，Dependencies 为遗传包所有者 ID 而非任意 SMAPI 模组。
+
+可选数组：Schemas、Species、Effects、Development、Reproduction、Mutations、Interactions、Traits、Dosage、Carriers、Recipes。JSON 属性名不区分大小写，枚举支持名称。依赖拓扑排序，按定义类别跨包注册。错误包含所有者、类别、索引及错误码。缺文件或无效包阻止启动；失败不返回部分注册候选运行时。
+
+```json
+{"FormatVersion":1,"OwnerId":"Author.Plants","Version":"1.0.0","Dependencies":[]}
+```
+
+现有 DTO 不等于冻结 JSON Schema。依赖版本范围、本地化资产、未知属性拒绝、跨包引用强制校验、嵌套异常校验、自定义代码注入及热重载须按源码核查，不默认承诺支持。
+
+## 扩展存档
+不透明字符串按所有者 ID 和键隔离，独立格式版本及乐观修订号。写入要求预期修订号，拒绝降级；未注册所有者数据随存档保留，不自动删除。解释和迁移由扩展负责；不默认提供自动迁移回调。Host 执行授权、大小限制、串行访问和原子保存。此契约不替代缺失遗传定义保护。
+
+## 定义校验与缺失保护
+校验物种与结构关联、染色体及位点 ID、等位基因成员和个体副本数；不完整或不均衡配子可表达。必需位点、存活、生殖资格及工程权限另行判定。缺省染色体副本数的名义倍性回退及 Strict/Compatible/Ignore 指纹策略须结合现行规则核查；兼容模式不等于语义等价或自动迁移。结构及初始模板指纹使用版本化规范 JSON 和 SHA-256，排除显示文本、保留副本顺序；完整语义指纹还须覆盖生殖、突变、性状、互作和存活规则。
+
+缺失或变化定义、无效数据、错误存档 ID 时保留原始存档，完整恢复成功前不返回可写状态。恢复兼容定义后重试原文。Host 禁止覆盖受保护存档；不要求按物种选择性恢复。测试存档重新生成仅允许显式授权。
+
+实现状态统一在 REQUIREMENTS.md 核查。
