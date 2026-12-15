@@ -1055,6 +1055,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
             return new(index,id,index,InventoryApplyState.Applied,true,null,proof);
         }
         var history=new[]{Entry(0,4),Entry(1,5),Entry(2,4)};
+        Assert.Equal(2,HostCropHistoryAnalyzer.CountExpectedPlots(history));
+        Assert.Equal(0,HostCropHistoryAnalyzer.CountExpectedPlots(new[]{history[0],history[0]}));
+        Assert.Equal(0,HostCropHistoryAnalyzer.CountExpectedPlots(new[]{
+            history[0] with { PlantingMutation=null }}));
         HostCropHistoryObservation Inspect(HostTransactionHistoryEvidence item)
             =>new(item.Index,item.Index==2,item.Index!=2);
         var result=HostCropHistoryAnalyzer.CollectBoundaries(history,Inspect);
