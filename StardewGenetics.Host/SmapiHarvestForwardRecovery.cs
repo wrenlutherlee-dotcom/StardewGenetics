@@ -31,9 +31,6 @@ internal static class SmapiHarvestForwardRecovery
             !intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal))
             return false;
 
-        if(!SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
-            bindings,current,out var removalMarker)||removalMarker==null)return false;
-
         var evidence=journal.InspectCurrentIntentChanges(snapshot,
             address=>addressExists(address,snapshot));
         if(evidence==null||evidence.Count!=intent.Inventory.Changes.Count||
@@ -43,7 +40,7 @@ internal static class SmapiHarvestForwardRecovery
             return false;
 
         var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
-        if(events==null||events.Length!=1||events[0].SubjectId!=removalMarker.MaterialId)
+        if(events==null||events.Length!=1||events[0].SubjectId!=mutationMarker!.MaterialId)
             return false;
         string plantObjectId,harvestObjectId;
         long cycle;
@@ -59,8 +56,15 @@ internal static class SmapiHarvestForwardRecovery
             requiresFlowerColor=root.GetProperty("requiresFlowerColor").GetBoolean();
         }
         catch{return false;}
-        if(regrows||cycle!=removalMarker.Cycle||string.IsNullOrWhiteSpace(plantObjectId)||
-            string.IsNullOrWhiteSpace(harvestObjectId))return false;
+        if(string.IsNullOrWhiteSpace(plantObjectId)||string.IsNullOrWhiteSpace(harvestObjectId))
+            return false;
+        HarvestCropMutationMarker? mutationMarker;
+        bool markerMatches=regrows
+            ?SmapiHarvestMarkerRecovery.TryInspectAppliedRegrowthMarker(saveId,intent,
+                bindings,current,out mutationMarker)
+            :SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
+                bindings,current,out mutationMarker);
+        if(!markerMatches||mutationMarker==null||cycle!=mutationMarker.Cycle)return false;
 
         GeneticInventoryPlan? payloadPlan;
         try
@@ -75,7 +79,7 @@ internal static class SmapiHarvestForwardRecovery
             payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
             !payloadPlan.Changes.SequenceEqual(intent.Inventory.Changes))return false;
 
-        var source=current(removalMarker.MaterialId);
+        var source=current(mutationMarker!.MaterialId);
         if(source==null||source.State!="core.active"||source.Quantity!=1||
             source.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
         var plantMapping=bindings.Find("stardew",plantObjectId,MaterialRoles.Plant);
@@ -91,10 +95,10 @@ internal static class SmapiHarvestForwardRecovery
 
         var sourceChanges=intent.Inventory.Changes.Where(change=>
             change.Before!=null&&change.After==null&&
-            change.Before.MaterialId==removalMarker.MaterialId).ToArray();
+            change.Before.MaterialId==mutationMarker!.MaterialId).ToArray();
         var outputChanges=intent.Inventory.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
-        if(sourceChanges.Length!=1||outputChanges.Length<1||
+        if(sourceChanges.Length!=(regrows?0:1)||outputChanges.Length<1||
             intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
             outputChanges.Any(change=>(change.OutputFlowerColor!=null)!=requiresFlowerColor))
             return false;
