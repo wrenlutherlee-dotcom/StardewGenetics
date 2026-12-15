@@ -7,12 +7,31 @@ namespace StardewGenetics.Host;
 /// <summary>只读采集真实地块历史观察；不执行恢复。</summary>
 internal static class SmapiJointCropHistory
 {
+    /// <summary>统一游戏实体与联合库存的只读恢复诊断入口。</summary>
+    internal static HostJointHistoryAnalysis Analyze(string saveId,string savedCheckpoint,
+        GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
+            string.IsNullOrWhiteSpace(saveId))
+            return new(HostJointHistoryKind.Unknown,Array.Empty<int>());
+        return journal.AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
+            history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history),
+            history=>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history));
+    }
+
     internal static IReadOnlyList<IReadOnlyList<int>>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal)
     {
         if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
             string.IsNullOrWhiteSpace(saveId))return null;
-        var history=journal.ReadHistoryEvidence();
+        return Collect(saveId,savedCheckpoint,core,bindings,journal,journal.ReadHistoryEvidence());
+    }
+
+    private static IReadOnlyList<IReadOnlyList<int>>? Collect(string saveId,string savedCheckpoint,
+        GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
+        IReadOnlyList<HostTransactionHistoryEvidence> history)
+    {
         if(!SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history))
             return null;
         return HostCropHistoryAnalyzer.CollectBoundaries(history,item=>
