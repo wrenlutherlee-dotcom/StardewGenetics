@@ -32,6 +32,7 @@ internal sealed record SmapiHarvestSlotProof(
 {
     /// <summary>本次收获每个独立实体产物槽及其原版品质。</summary>
     internal SmapiHarvestOutputSlot? OffspringSlot { get; init; }
+    internal IEnumerable<SmapiHarvestOutputSlot> AllOutputSlots => OffspringSlot is { } seed ? OutputSlots.Append(seed) : OutputSlots;
 
     internal IReadOnlyList<SmapiHarvestOutputSlot> OutputSlots { get; init; }
         = Array.Empty<SmapiHarvestOutputSlot>();
@@ -232,6 +233,12 @@ internal static class SmapiHarvestSlotPreparation
             proof.OutputSlots.Count==0||proof.OutputSlots[0].Slot!=proof.OutputSlot||
             proof.OutputSlots.Select(slot=>slot.Slot).Distinct().Count()!=proof.OutputSlots.Count)
             return false;
+        if(proof.OffspringSlot is { } seed &&
+            (seed.Slot<0||seed.Slot>=proof.Player.Items.Count||proof.Player.Items[seed.Slot]!=null||
+             proof.OutputSlots.Any(x=>x.Slot==seed.Slot||x.Address==seed.Address)||
+             seed.Quality!=0||seed.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
+                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
+                seed.Slot.ToString(CultureInfo.InvariantCulture))))return false;
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
             saveId,bindings,find,reservedOutputSlots:proof.OutputSlots.Select(slot=>slot.Slot).ToArray());
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
