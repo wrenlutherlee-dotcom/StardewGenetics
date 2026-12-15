@@ -60,6 +60,14 @@ internal static class HostPlantingInventoryAdapterFactory
 
         PlayerSlotWriteStatus ApplyPhysical(GeneticInventoryPlan plan)
         {
+            var cropChange=plan.Changes.Single(change=>change.Address==cropAddress);
+            if(cropChange.After==null||proof.Dirt.crop!=null||
+                !SmapiPlantingSlotPreparation.Revalidate(proof,context.SaveId,context.Bindings,context.Current)||
+                !context.Journal.RecordPlantingMutationEvidence(new(
+                    plan.TransactionId,cropAddress,cropChange.After.MaterialId,proof.Seed.ItemId,
+                    proof.Dirt.state.Value,proof.Dirt.fertilizer.Value,
+                    proof.Dirt.nearWaterForPaddy.Value,Game1.stats.SeedsSown)))
+                return PlayerSlotWriteStatus.Rejected;
             var status=SmapiPlantingPhysicalMutationFactory.Apply(proof,plan,
                 context.SaveId,context.Bindings,context.Current,context.Candidate);
             if(status==PlayerSlotWriteStatus.Applied)physicalApplied=true;
