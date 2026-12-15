@@ -77,7 +77,9 @@ internal static class SmapiHarvestForwardRecovery
         if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
             payloadPlan.AdapterId!=intent.Inventory.AdapterId||
             payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
-            !payloadPlan.Changes.SequenceEqual(intent.Inventory.Changes))return false;
+            !payloadPlan.Changes.Select(change=>change with {OutputFlowerColor=null})
+                .SequenceEqual(intent.Inventory.Changes.Select(change=>change with {OutputFlowerColor=null}))||
+            payloadPlan.Changes.Any(change=>change.OutputFlowerColor!=null))return false;
 
         var source=current(mutationMarker!.MaterialId);
         if(source==null||source.State!="core.active"||source.Quantity!=1||
@@ -108,6 +110,18 @@ internal static class SmapiHarvestForwardRecovery
         if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
             !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null)
             return false;
+
+        if(requiresFlowerColor)
+        {
+            var colors=new HarvestFlowerColorPlanning(
+                new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),
+                value=>core.TryRestoreSave(saveId,value,out var restored)?restored:null);
+            var ids=outputChanges.Where(change=>change.After!.MaterialId!=
+                PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle))
+                .Select(change=>change.After!.MaterialId).ToArray();
+            if(ids.Length==0||!(ids.Length==1?colors.Validate(intent,ids[0]):colors.ValidateMany(intent,ids)))
+                return false;
+        }
 
         var verifiedSlots=new HashSet<int>();
         foreach(var change in outputChanges)
