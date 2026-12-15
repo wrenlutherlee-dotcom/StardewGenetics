@@ -231,6 +231,21 @@ internal sealed record HostJointHistoryAnalysis(HostJointHistoryKind Kind,
 /// <summary>只读求交 Core、库存及全部受影响地块的历史边界，不授权恢复。</summary>
 internal static class HostJointHistoryAnalyzer
 {
+    /// <summary>仅生成种植实体回滚候选；未绑定或缺少完整快照的植株不可删除。</summary>
+    internal static bool TryPlanPlantingRollback(HostPlantingMutationEvidence? proof,
+        HostPlantingEntityState observed,out bool removeCrop)
+    {
+        removeCrop=false;
+        if(proof==null||!HostPlantSlotAddress.TryParse(proof.CropAddress,out _,out _,out _)||
+            string.IsNullOrWhiteSpace(proof.TransactionId)||
+            string.IsNullOrWhiteSpace(proof.PlantMaterialId))return false;
+        if(observed==HostPlantingEntityState.Before)return true;
+        if(observed!=HostPlantingEntityState.AfterSnapshotMatches||proof.After==null||
+            !HarvestCropMutationMarkerCodec.IsValid(proof.After.Crop))return false;
+        removeCrop=true;
+        return true;
+    }
+
     /// <summary>根据单笔事务的精确槽位前后态生成只读回滚候选；不授权实体写入。</summary>
     internal static IReadOnlyList<InventorySlotChange>? PlanPartialInventoryRollback(
         GeneticInventoryPlan plan,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
