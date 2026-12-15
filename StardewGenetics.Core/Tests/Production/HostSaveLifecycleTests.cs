@@ -51,6 +51,24 @@ public sealed class HostSaveLifecycleTests
     }
 
     [Fact]
+    public void FailedRecoveryCheckpointSaveCannotBeUnlockedBySavedCallback()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            session.BlockForRecoveryCheckpoint();
+            Assert.Throws<IOException>(()=>lifecycle.StageCheckpoint(_=>
+                throw new IOException("Injected recovery checkpoint persistence failure.")));
+            Assert.False(session.CanBeginTransaction);
+
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+            Assert.Throws<InvalidOperationException>(()=>lifecycle.StageCheckpoint(_=>{}));
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
     public void StagingExceptionPermanentlyBlocksSessionEvenIfSavedArrivesLater()
     {
         var (session,lifecycle)=Open();
