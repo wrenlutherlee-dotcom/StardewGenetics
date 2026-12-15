@@ -42,7 +42,8 @@ internal sealed class HostJointTransactionExecutor
         string harvestObjectId=proof.Evidence.HarvestObjectId;
         var outputAddresses=proof.OutputSlots.Select(output=>output.Address).ToHashSet();
         return Execute(player,prepared,baseline,plan,guard,
-            change=>outputAddresses.Contains(change.Address)?harvestObjectId:null,
+            change=>proof.OffspringSlot?.Address==change.Address?"(O)"+proof.Evidence.SeedObjectId:
+                outputAddresses.Contains(change.Address)?harvestObjectId:null,
             validateEffects,
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
     }
