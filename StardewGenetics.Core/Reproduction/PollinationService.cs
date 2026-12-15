@@ -128,6 +128,16 @@ public sealed partial class PollinationService
             .OrderBy(t=>t.Id,StringComparer.Ordinal).Select(CopyTransfer).ToArray());
     }
 
+    /// <summary>仅终止指定受体已过期的花粉，不影响其他成熟周期。</summary>
+    public bool TryExpire(string id,string recipientId,long now)
+    {
+        if(!pending.TryGetValue(id,out var transfer)||transfer.RecipientId!=recipientId||
+            now<transfer.ExpiresAt)return false;
+        pending.Remove(id);
+        consumed.Add(id);
+        return true;
+    }
+
     public int Expire(long now)
     {
         var ids=pending.Values.Where(t=>now>=t.ExpiresAt).Select(t=>t.Id).ToArray();
