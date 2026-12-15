@@ -13,33 +13,32 @@ concurrency:
   cancel-in-progress: true
 jobs:
   genetics-core-production-build:
-    runs-on: windows-2022
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '6.0.428'
+          persist-credentials: false
       - name: Inspect SDK environment
         run: dotnet --info
       - name: Restore production test dependencies
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p ci-diagnostics
-          set -o pipefail
-          dotnet restore StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -p:IncludeLegacyReference=false 2>&1 | tee ci-diagnostics/restore.log
+          New-Item -ItemType Directory -Force ci-diagnostics | Out-Null
+          dotnet restore StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -p:IncludeLegacyReference=false 2>&1 | Tee-Object -FilePath ci-diagnostics/restore.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build legacy-free runtime
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p ci-diagnostics
-          set -o pipefail
-          dotnet build StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-restore 2>&1 | tee ci-diagnostics/build.log
+          New-Item -ItemType Directory -Force ci-diagnostics | Out-Null
+          dotnet build StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-restore 2>&1 | Tee-Object -FilePath ci-diagnostics/build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test legacy-free runtime
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p ci-diagnostics
-          set -o pipefail
-          dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-build --no-restore --logger "trx;LogFileName=production.trx" --results-directory "$PWD/ci-diagnostics" 2>&1 | tee ci-diagnostics/production.log
+          New-Item -ItemType Directory -Force ci-diagnostics | Out-Null
+          dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-build --no-restore --logger "trx;LogFileName=production.trx" --results-directory "$PWD/ci-diagnostics" 2>&1 | Tee-Object -FilePath ci-diagnostics/production.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
