@@ -100,7 +100,9 @@ internal static class SmapiHarvestForwardRecovery
             change.Before==null&&change.After!=null).ToArray();
         if(sourceChanges.Length!=(regrows?0:1)||outputChanges.Length<1||
             intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
-            outputChanges.Any(change=>(change.OutputFlowerColor!=null)!=requiresFlowerColor))
+            outputChanges.Any(change=>change.After!.MaterialId==PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle)
+                ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
+                :(change.OutputFlowerColor!=null)!=requiresFlowerColor))
             return false;
 
         if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
@@ -122,8 +124,11 @@ internal static class SmapiHarvestForwardRecovery
             var observed=snapshot.Slots.SingleOrDefault(item=>item.Address==change.Address);
             var actual=player.Items[slot];
             var materialCandidateId=expected.MaterialId;
+            bool offspring=materialCandidateId==PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle);
+            string itemId=offspring?"(O)"+plantObjectId:harvestObjectId;
+            if(offspring&&bindings.Find("stardew",itemId,MaterialRoles.Seed)?.SpeciesId!=plantMapping.SpeciesId)return false;
             if(observed!=expected||actual==null||
-                actual.QualifiedItemId!=harvestObjectId||actual.Stack!=expected.Quantity||
+                actual.QualifiedItemId!=itemId||actual.Stack!=expected.Quantity||
                 (actual is StardewValley.Object gameObject?gameObject.Quality:0)!=change.OutputQuality||
                 !addressExists(change.Address,snapshot))return false;
 
@@ -142,7 +147,7 @@ internal static class SmapiHarvestForwardRecovery
                 resolved.Material?.Record.MaterialId!=materialCandidateId||
                 resolved.Material.Quantity!=expected.Quantity)return false;
 
-            var reconstructed=SmapiGeneticItemFactory.Create(harvestObjectId,saveId,
+            var reconstructed=SmapiGeneticItemFactory.Create(itemId,saveId,
                 expected,bindings,id=>candidateState!.Lifecycle.Find(id),
                 change.OutputFlowerColor,change.OutputQuality.Value);
             if(reconstructed==null||
