@@ -918,6 +918,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
             reopened.InspectInventory(loadedInventory,_=>true));
         Assert.False(reopened.TryConfirmCommit(session.Capture(),loadedInventory,_=>true));
         Assert.Equal(2,reopened.IntentCount);
+        for(int boundary=0;boundary<=2;boundary++)
+        {
+            Assert.True(reopened.TryReadHistoricalCoreBoundary(initialCheckpoint,boundary,out var state));
+            Assert.Equal(boundary,state!.Revision);
+        }
+        Assert.True(reopened.TryReadHistoricalCoreBoundary(checkpointAfterFirst,2,out var latest));
+        Assert.Equal(2,latest!.Revision);
+        Assert.False(reopened.TryReadHistoricalCoreBoundary(checkpointAfterFirst,0,out _));
+        Assert.False(reopened.TryReadHistoricalCoreBoundary(initialCheckpoint,3,out _));
+        Assert.False(reopened.TryReadHistoricalCoreBoundary("invalid",1,out _));
         var entries=reopened.ReadHistoryEvidence();
         Assert.Equal(new[]{"tail-a","tail-b"},entries.Select(x=>x.TransactionId).ToArray());
         Assert.Equal(new[]{0,1},entries.Select(x=>x.Index).ToArray());
