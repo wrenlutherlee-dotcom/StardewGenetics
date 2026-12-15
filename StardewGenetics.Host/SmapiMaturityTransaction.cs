@@ -36,8 +36,8 @@ internal sealed class SmapiMaturityTransaction
 
         var location=dirt.Location;
         if(location==null)return false;
-        Vector2 tile=FindTile(location,dirt);
-        if(tile==InvalidTile)return false;
+        Vector2? tile=FindTile(location,dirt);
+        if(tile==null)return false;
         var snapshot=session.Store.Read();
         if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
             return false;
@@ -86,12 +86,10 @@ internal sealed class SmapiMaturityTransaction
         return true;
     }
 
-    private static readonly Vector2 InvalidTile=new(float.NaN,float.NaN);
-
-    private static Vector2 FindTile(GameLocation location,HoeDirt dirt)
+    private static Vector2? FindTile(GameLocation location,HoeDirt dirt)
     {
         foreach(var pair in location.terrainFeatures)
             if(ReferenceEquals(pair.Value,dirt))return pair.Key;
-        return InvalidTile;
+        return null;
     }
 }
