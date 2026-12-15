@@ -549,13 +549,14 @@ internal static class SmapiHarvestMarkerRecovery
                 if(!IsAfter())return false;
                 try
                 {
+                    // 只逆转本事务实际修改的 Crop 字段与恢复标记；
+                    // Before.ModData 已在 IsAfter 中逐项验证，不能清空并重写其他 Mod 的数据。
                     crop.fullyGrown.Value=marker.Before.FullyGrown;
                     crop.dayOfCurrentPhase.Value=marker.Before.DayOfCurrentPhase;
                     crop.currentPhase.Value=marker.Before.CurrentPhase;
-                    var keys=crop.modData.Pairs.Select(x=>x.Key).ToArray();
-                    foreach(var key in keys)crop.modData.Remove(key);
-                    foreach(var item in marker.Before.ModData)crop.modData[item.Key]=item.Value;
-                    return IsBefore();
+                    crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
+                    return IsBefore()&&
+                        !crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key);
                 }
                 catch{return false;}
             });
