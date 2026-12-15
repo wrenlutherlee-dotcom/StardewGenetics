@@ -25,14 +25,7 @@ internal static class HarvestCropMutationRecovery
             !MatchesOriginalModDataPlusMarker(marker,actualModData,markerRaw))
             return false;
 
-        bool fullyGrownAllowed=actual.FullyGrown==marker.Before.FullyGrown||
-            actual.FullyGrown==marker.TargetFullyGrown;
-        bool dayAllowed=actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
-            actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase;
-        bool phaseAllowed=actual.CurrentPhase==marker.Before.CurrentPhase||
-            actual.CurrentPhase==marker.TargetCurrentPhase;
-        if(!fullyGrownAllowed||!dayAllowed||!phaseAllowed||
-            !actual.ModData.SequenceEqual(marker.Before.ModData))return false;
+        if(!MatchesAllowedMutationState(marker,actual))return false;
 
         if(checkpointCommitted)
         {
@@ -62,13 +55,7 @@ internal static class HarvestCropMutationRecovery
             !actual.ModData.SequenceEqual(marker.Before.ModData))
             return false;
 
-        bool fullyGrownAllowed=actual.FullyGrown==marker.Before.FullyGrown||
-            actual.FullyGrown==marker.TargetFullyGrown;
-        bool dayAllowed=actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
-            actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase;
-        bool phaseAllowed=actual.CurrentPhase==marker.Before.CurrentPhase||
-            actual.CurrentPhase==marker.TargetCurrentPhase;
-        if(!fullyGrownAllowed||!dayAllowed||!phaseAllowed)return false;
+        if(!MatchesAllowedMutationState(marker,actual))return false;
 
         if(checkpointCommitted)
         {
@@ -81,6 +68,29 @@ internal static class HarvestCropMutationRecovery
 
         action=HarvestCropRecoveryAction.RollbackUncommitted;
         return true;
+    }
+
+    /// <summary>
+    /// 校验本实现实际执行的有序写入：先修改 FullyGrown，再修改 DayOfCurrentPhase。
+    /// 不接受把两个独立字段任意交叉组合出来的伪中间态。
+    /// </summary>
+    private static bool MatchesAllowedMutationState(
+        HarvestCropMutationMarker marker,HarvestCropStateSnapshot actual)
+    {
+        if(!HarvestCropMutationMarkerCodec.IsValid(marker)||
+            !HarvestCropMutationMarkerCodec.IsValid(actual)||
+            !actual.ModData.SequenceEqual(marker.Before.ModData))
+            return false;
+
+        bool before=HarvestCropMutationMarkerCodec.MatchesBefore(marker,actual);
+        bool afterFirstWrite=
+            actual.FullyGrown==marker.TargetFullyGrown&&
+            actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase&&
+            actual.CurrentPhase==marker.Before.CurrentPhase;
+        bool target=HarvestCropMutationMarkerCodec.MatchesTarget(
+            marker with {Phase="applied"},actual.FullyGrown,
+            actual.DayOfCurrentPhase,actual.CurrentPhase);
+        return before||afterFirstWrite||target;
     }
 
     /// <summary>仅为仍存在且带有精确事务标记的再生植株生成回滚快照；不重建已移除植株。</summary>
