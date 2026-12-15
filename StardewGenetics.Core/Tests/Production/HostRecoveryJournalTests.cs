@@ -1306,6 +1306,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
             3,1,coreBoundaries,restoredInventory,cropStillApplied,2,evidence,true));
         Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
             3,1,coreBoundaries,restoredInventory,unrelatedAdvanced,2,evidence,true));
+        Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,restoredInventory,cropStillApplied,2,
+            evidence with {ApplyState=InventoryApplyState.Applied},true));
+        Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,restoredInventory,cropStillApplied,2,
+            evidence with {CoreCompleted=true},true));
     }
 
     [Fact]
