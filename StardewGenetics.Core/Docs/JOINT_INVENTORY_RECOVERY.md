@@ -40,3 +40,7 @@ Per-tile boundary analysis intersects the nearest preceding mutation's after evi
 Historical Core snapshots can be read at or after the exact loaded checkpoint boundary. Later snapshots are journal candidates, checked for save identity, revision and completed intermediate intents; they are not committed authority until independently restored and validated. Earlier snapshots cannot be reconstructed by this interface.
 
 历史 Core 快照可从精确加载检查点边界向后读取。后续快照属于日志候选，核验存档身份、版本及中间事务完成状态；独立恢复和验证之前不属于已提交权威状态。此接口不反推更早快照。
+
+Historical boundary reads use one journal view and publish no snapshot on rejection. The Host can independently restore a selected snapshot through the normal Core restore path and expose only a defensive material lookup, with a separate persisted-boundary flag. Successful candidate restoration is not proof of physical application or recovery authorization. Entity inspector integration remains pending.
+
+历史边界读取使用同一日志视图，拒绝时不返回快照。Host 可通过常规 Core 恢复路径独立恢复选定快照，仅提供防御性材料查询，并单独标记已持久化边界。候选恢复成功不证明实体应用或授权恢复。实体检查器接入仍待完成。
