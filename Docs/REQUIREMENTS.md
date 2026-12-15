@@ -4,7 +4,7 @@
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-历史核验基线（非最新 CI 状态）：本次审查提交 `0a643a85d7bc229f1ced8965bc7cf4bc2bf255aa`。最近一次已完成的 Core Tests 成功提交为 `26a8b0c3f2809024e239004423f9b0bbbd89ec5f`；当前审查提交与该成功提交之间仅有文档变更，生产源码和测试未变化。其后的文档提交触发的 Core Tests 运行仍在进行中。未取得本轮对应的 Full Game Build 结果；实机验收未进行。
+核验基线：`feature/core-extraction`，提交 `cb7b6b7ca6251cad785ff45c2769e5c7a5987ba0`。该提交的 Core Tests #1750 已成功。最近一次 Full Game Build #814 在生产源码提交 `2146f9437a2b71cb51101357ff79ef172404e66b` 上成功；从该提交到当前核验基线只有文档变更，生产源码未变化，因此该构建结果适用于当前生产源码快照。综合实机验收尚未进行。
 
 ## Core
 
@@ -54,7 +54,7 @@
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
 | H09 | 必要恢复 | 部分实现 | HostJointRecoveryJournal、PhysicalHostRecoveryFileSystem、Harvest/Planting Recovery；覆盖有限恢复证据，不代表任意崩溃恢复。 |
-| H10 | 统一联合事务 | 部分实现 | HostJointTransactionExecutor、HostSlotMutationBatch 及种植/收获事务；多业务共用执行器，但完整路径仍待收敛和验收。 |
+| H10 | 统一联合事务 | 部分实现 | HostJointTransactionExecutor、HostTransactionExecutionGate、HostSlotMutationBatch 共用执行门禁与补偿基础；种植和植株移除已复用 HostJointInventoryAdapter，收获因需在联合提交后清理 Crop 恢复标记而保留 HostHarvestInventoryAdapter。业务专用适配器仍只负责实体证明及物理动作；全路径和崩溃边界尚未验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
 | H13 | 主机权威同步 | 未实现 | Core 授权及同步模型存在；Host 网络请求验证、权威执行及客户端状态同步尚无完整接入证据。 |
@@ -95,6 +95,13 @@
 | H48 | 满包原版行为 | 部分实现 | Core/Production 库存计划与槽位保护测试存在；Host 全部游戏背包满载、堆叠和掉落行为待实机验证。 |
 | H49 | 其他模组默认作物 | 部分实现 | ContentPack/物种注册与 Host 内容发现基础存在；自动为未知第三方作物安全赋默认规则尚未证实。 |
 | H50 | 综合生命周期验收 | 未实现 | 综合实机验收尚未完成；不得由单元测试或独立构建替代。 |
+
+## 本轮代码收敛核验
+
+- 种植与植株移除的库存兑现状态机已统一到 `HostJointInventoryAdapter`；二者通过各自 Factory 提供精确田间实体验证及物理变更。`HostJointTransactionExecutor` 统一承载联合事务执行，`HostTransactionExecutionGate` 与 `HostSlotMutationBatch` 提供会话门禁和批量补偿基础。
+- 收获继续使用 `HostHarvestInventoryAdapter`，因为它还负责多输出核验及联合提交后的 Crop 恢复标记清理。该差异属于真实业务职责，不应为减少类数量而强行合并。
+- `SmapiJointPlayerInventory` 处理普通玩家库存计划，与田间实体联合适配器的职责不同；当前没有依据将其合并为一个通用大型适配器。
+- 本轮未删除生产代码。旧版 `StardewGenetics/` 与 `StardewGenetics.Tests/` 继续作为冻结参考，不纳入新 Core/Host 的完成度判断。
 
 ## 核验边界与待办
 
