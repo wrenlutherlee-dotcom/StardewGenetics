@@ -1325,6 +1325,64 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(1,quarantines);
     }
 
+    [Theory]
+    [InlineData("success",2,false)]
+    [InlineData("checkpoint",1,true)]
+    [InlineData("journal",1,true)]
+    [InlineData("physical",1,true)]
+    [InlineData("final",2,true)]
+    public void PartialCompensationRechecksIdentityAndRetainsEvidence(
+        string failure,int expectedWrites,bool expectedQuarantine)
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        string saved=session.Capture();
+        string current=saved;
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var prepared).Status);
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        var seed=new InventoryAddress(crop.AdapterId,"player:1","0");
+        var before=new GeneticInventorySlot(seed,"plant",1);
+        var intent=new JointInventoryIntent(prepared! with {
+            Events=new[]{new GeneticEventDraft("core.planting","plant",
+                System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))}
+        },new GeneticInventoryPlan("tx",crop.AdapterId,0,new[]{
+            new InventorySlotChange(seed,before,null),
+            new InventorySlotChange(crop,null,new GeneticInventorySlot(crop,"plant",1))}));
+        var journal=Open();
+        Assert.True(journal.ForNext(saved).TryBegin(intent));
+        journal.MarkApplying("tx");
+        Assert.True(journal.RecordPlantingMutationEvidence(
+            new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
+        var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
+        Assert.True(journal.TryIdentifyPartialRollback(core,saved,inventory,_=>true,Crops,_=>true,
+            out var candidate));
+        Assert.NotNull(candidate);
+        Assert.True(journal.MatchesPartialRollbackIdentity(candidate!,saved));
+        string raw=File.ReadAllText(JournalPath);
+        int writes=0;
+        bool quarantined=false,physical=true;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{
+                writes++;
+                if(failure=="checkpoint")current=saved+" ";
+                if(failure=="journal")File.WriteAllText(JournalPath,"invalid");
+                if(failure=="physical")physical=false;
+                return true;
+            }),
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return true;})};
+        Assert.Equal(failure=="success",journal.TryExecutePartialCompensation(candidate!,
+            ()=>current,steps,()=>physical,()=>failure!="final",()=>quarantined=true));
+        Assert.Equal(expectedWrites,writes);
+        Assert.Equal(expectedQuarantine,quarantined);
+        Assert.Equal(failure=="journal"?"invalid":raw,File.ReadAllText(JournalPath));
+        Assert.Equal(saved,session.Capture());
+    }
+
     [Fact]
     public void PartialCompensationRejectsMissingJournalBeforeWriting()
     {
