@@ -934,6 +934,18 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(singleRead.TryReadHistoricalCoreBoundary(initialCheckpoint,2,out var isolated));
         Assert.Equal(2,isolated!.Revision);
         Assert.Equal(1,countingFiles.ReadCount);
+        Assert.True(reopened.TryOpenHistoricalLifecycle(core,initialCheckpoint,0,
+            out var persistedLookup,out var persistedBoundary));
+        Assert.True(persistedBoundary);
+        Assert.Null(persistedLookup!("missing"));
+        Assert.True(reopened.TryOpenHistoricalLifecycle(core,initialCheckpoint,2,
+            out var candidateLookup,out persistedBoundary));
+        Assert.False(persistedBoundary);
+        Assert.Null(candidateLookup!("missing"));
+        Assert.False(reopened.TryOpenHistoricalLifecycle(core,initialCheckpoint,3,
+            out var invalidLookup,out persistedBoundary));
+        Assert.Null(invalidLookup);
+        Assert.False(persistedBoundary);
 
         // 末项候选损坏时不得泄露已成功解码的中间快照。
         var raw=File.ReadAllText(JournalPath);
