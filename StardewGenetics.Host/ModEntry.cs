@@ -224,7 +224,10 @@ public sealed class ModEntry : Mod
                                         bool VerifyPartial()
                                         {
                                             var current=CaptureInventoryForPartial();
-                                            if(current==null||!CropRestored||!cropStep!.Revalidate())return false;
+                                            // 不能只验证候选 Crop：所有物理收获/移除标记都必须清空，
+                                            // 否则可能把其他事务遗留的实体证据带入“恢复完成”状态。
+                                            if(current==null||!CropRestored||!cropStep!.Revalidate()||
+                                                !SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers())return false;
                                             var remaining=journal.PlanCandidateInventoryRollback(
                                                 partialCandidate,saved,current,AddressExists);
                                             return remaining!=null&&remaining.Count==0;
