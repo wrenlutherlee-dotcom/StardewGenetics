@@ -48,6 +48,41 @@ internal static class HarvestCropMutationRecovery
         return true;
     }
 
+    /// <summary>
+    /// 实体标记已被清理但独立日志仍保留时，按日志前态与目标态验证未标记实体。
+    /// 仅允许本事务 Crop 字段处于前态/目标态，且所有 ModData 必须仍与前态完全一致。
+    /// </summary>
+    internal static bool TryClassifyWithoutPhysicalMarker(
+        HarvestCropMutationMarker marker,bool checkpointCommitted,
+        HarvestCropStateSnapshot actual,out HarvestCropRecoveryAction action)
+    {
+        action=default;
+        if(!HarvestCropMutationMarkerCodec.IsValid(marker)||
+            !HarvestCropMutationMarkerCodec.IsValid(actual)||
+            !actual.ModData.SequenceEqual(marker.Before.ModData))
+            return false;
+
+        bool fullyGrownAllowed=actual.FullyGrown==marker.Before.FullyGrown||
+            actual.FullyGrown==marker.TargetFullyGrown;
+        bool dayAllowed=actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
+            actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase;
+        bool phaseAllowed=actual.CurrentPhase==marker.Before.CurrentPhase||
+            actual.CurrentPhase==marker.TargetCurrentPhase;
+        if(!fullyGrownAllowed||!dayAllowed||!phaseAllowed)return false;
+
+        if(checkpointCommitted)
+        {
+            if(!HarvestCropMutationMarkerCodec.MatchesTarget(marker,
+                actual.FullyGrown,actual.DayOfCurrentPhase,actual.CurrentPhase))
+                return false;
+            action=HarvestCropRecoveryAction.CompleteCommitted;
+            return true;
+        }
+
+        action=HarvestCropRecoveryAction.RollbackUncommitted;
+        return true;
+    }
+
     /// <summary>仅为仍存在且带有精确事务标记的再生植株生成回滚快照；不重建已移除植株。</summary>
     internal static HarvestCropStateSnapshot? PlanRegrowingRollback(
         HostHarvestMutationEvidence evidence,string saveId,string materialId,long cycle,
