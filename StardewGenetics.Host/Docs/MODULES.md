@@ -12,6 +12,10 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 | Lifecycle Hooks | 原版种植、成熟/突变、自然授粉、收获、花色、再生及作物移除的事件和 Harmony 适配。 |
 | Multiplayer | 主机权威验证、客机请求/回执、授权资源视图、断线重连与恢复协调。 |
 
+## 启动与内容发现边界
+
+Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行当前已接入的普通作物生命周期及每日自然授粉调度。当前 `SmapiContentDiscovery` 只读取 Host 自有 SMAPI 内容包中的 `genetics.json`；尚未接入 Content Patcher 应用补丁后的最终资产映射。基础无 Base 运行不等于任意物种、容器或第三方资产已支持。
+
 ## 普通田间作物生命周期
 
 ### 始祖与种植

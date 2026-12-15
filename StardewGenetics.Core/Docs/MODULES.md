@@ -29,6 +29,10 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 
 权威规则、数据、持久化、扩展及多人协议分别见仓库级 [GENETICS](../../Docs/GENETICS.md)、[DATA_MODEL](../../Docs/DATA_MODEL.md)、[PERSISTENCE](../../Docs/PERSISTENCE.md)、[EXTENSIONS](../../Docs/EXTENSIONS.md)、[MULTIPLAYER](../../Docs/MULTIPLAYER.md)。需求状态只维护在 [REQUIREMENTS](../../Docs/REQUIREMENTS.md)。
 
+## 当前公共查询能力边界
+
+`IGeneticsQuery` 当前只提供材料校验、发育评估、表型效果计算和遗传等价；材料历史及家系/祖先查询位于 `IGeneticsResources`，事件订阅位于 `IGeneticsEvents`。当前尚无纯繁殖预测和独立稳定性评价查询 API。不得引用生产排除的旧 `GeneticsService.Prediction` 作为新 Core 能力。物种无关的材料角色已包含 seed、plant、harvest、gamete、spore 和 vegetative，但生殖执行策略仍由物种规则及 `IGeneticKernel` 提供；扩展重组策略须先核查当前生产内核能力。
+
 ## 扩展边界
 
 遗传材料生命周期、发育、生殖资格、授粉概率及遗传结果归 Core；空间环境、实际成熟时机与实体操作归 Host。不得强制所有物种遵循作物生命周期。扩展核查见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) C31/C32。

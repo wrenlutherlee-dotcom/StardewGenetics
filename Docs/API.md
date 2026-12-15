@@ -23,7 +23,7 @@ if (errors.Count == 0)
 }
 ```
 
-API 仍为 Alpha，不承诺稳定版本兼容。预测、版本协商、分页、引用脱敏、批次写入及结构化错误的实际覆盖须核查源码，不沿用原型状态。种质库和游戏库存不属于公共遗传资源查询本身。扩展见 EXTENSIONS.md，事件可靠性见 MULTIPLAYER.md，需求状态见 REQUIREMENTS.md。
+API 仍为 Alpha，不承诺稳定版本兼容。当前 `IGeneticsQuery` 仅提供 Validate、AssessDevelopment、EvaluatePhenotype、Equivalent；`IGeneticsResources` 提供材料历史与家系/祖先读取；`IGeneticsEvents` 提供订阅和投递时授权。当前没有独立的纯繁殖预测（不写计算日志、不消耗随机状态）及稳定性评价查询接口。旧版 `GeneticsService.Prediction` 被生产构建排除，不构成新 API 能力。预测、稳定性、版本协商、分页、引用脱敏、批次写入及结构化错误须按当前源码核验，不沿用原型状态。种质库和游戏库存不属于公共遗传资源查询本身。扩展见 EXTENSIONS.md，事件可靠性见 MULTIPLAYER.md，需求状态见 REQUIREMENTS.md。
 
 ## 扩展边界
 
