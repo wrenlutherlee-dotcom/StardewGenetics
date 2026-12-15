@@ -1044,5 +1044,31 @@ public sealed class HostRecoveryJournalTests : IDisposable
             2,0,new[]{0,1},inventory,crops,1,true).Kind);
     }
 
+    [Fact]
+    public void CropHistoryGroupsRepeatedPlotsAndRejectsIncompleteEvidence()
+    {
+        HostTransactionHistoryEvidence Entry(int index,int x)
+        {
+            string id="tx"+index;
+            var proof=new HostPlantingMutationEvidence(id,HostPlantSlotAddress.Create("Farm",x,7),
+                "plant"+index,"24",1,null,-1,5);
+            return new(index,id,index,InventoryApplyState.Applied,true,null,proof);
+        }
+        var history=new[]{Entry(0,4),Entry(1,5),Entry(2,4)};
+        HostCropHistoryObservation Inspect(HostTransactionHistoryEvidence item)
+            =>new(item.Index,item.Index==2,item.Index!=2);
+        var result=HostCropHistoryAnalyzer.CollectBoundaries(history,Inspect);
+        Assert.NotNull(result);
+        Assert.Equal(2,result!.Count);
+        Assert.Contains(result,x=>x.SequenceEqual(new[]{1,2}));
+        Assert.Contains(result,x=>x.SequenceEqual(new[]{2,3}));
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,
+            item=>item.Index==1?null:Inspect(item)));
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(
+            new[]{history[0],history[0]},Inspect));
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,
+            item=>new HostCropHistoryObservation(99,true,true)));
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
