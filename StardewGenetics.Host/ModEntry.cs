@@ -555,7 +555,7 @@ public sealed class ModEntry : Mod
             var snapshot=save.Store.Read();
             if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
                 throw new InvalidOperationException("Pollination snapshot unavailable.");
-            var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find,journal);
+            var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
             int committed=0;
             CoreSaveState? Restore(CoreSaveSnapshot value)=>
                 core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
