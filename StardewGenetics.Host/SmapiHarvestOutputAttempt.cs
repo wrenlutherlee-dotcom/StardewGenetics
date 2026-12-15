@@ -1,0 +1,137 @@
+using StardewModdingAPI;
+using StardewValley;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+
+namespace StardewGenetics.Host;
+
+/// <summary>一次精确收获产物写入；只写入预检时保留的空玩家槽，不合并现有堆叠。</summary>
+internal sealed class SmapiHarvestOutputAttempt
+{
+    private readonly SmapiHarvestSlotProof proof;
+    private readonly string saveId;
+    private readonly SpeciesBindings bindings;
+    private readonly Func<string,TrackedMaterial?> candidate;
+    private readonly Func<InventorySlotChange,string?> outputItemId;
+    private readonly GeneticInventoryPlan plan;
+    private Item? created;
+    private string? createdFingerprint;
+    private bool applied;
+
+    internal SmapiHarvestOutputAttempt(SmapiHarvestSlotProof proof,string saveId,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> candidate,
+        Func<InventorySlotChange,string?> outputItemId,GeneticInventoryPlan plan)
+    {
+        this.proof=proof??throw new ArgumentNullException(nameof(proof));
+        this.saveId=saveId??throw new ArgumentNullException(nameof(saveId));
+        this.bindings=bindings??throw new ArgumentNullException(nameof(bindings));
+        this.candidate=candidate??throw new ArgumentNullException(nameof(candidate));
+        this.outputItemId=outputItemId??throw new ArgumentNullException(nameof(outputItemId));
+        this.plan=plan??throw new ArgumentNullException(nameof(plan));
+    }
+
+    /// <summary>创建、绑定并写入本次事务唯一的产物物品。</summary>
+    internal PlayerSlotWriteStatus TryApply()
+    {
+        if(applied||!TryGetOutputChange(out var change,out var itemId)||
+            !CanWriteReservedSlot(requireEmpty:true))return PlayerSlotWriteStatus.Rejected;
+
+        try
+        {
+            var output=change.After!;
+            var mapping=bindings.Find("stardew",itemId,MaterialRoles.Harvest);
+            var itemMapping=bindings.Find("stardew",itemId,MaterialRoles.Item);
+            if(mapping==null||itemMapping==null||mapping.CarrierDefinitionId!=null||
+                itemMapping.CarrierDefinitionId!=null||mapping.SpeciesId!=itemMapping.SpeciesId)
+                return PlayerSlotWriteStatus.Rejected;
+
+            created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
+                bindings,candidate,change.OutputFlowerColor);
+            if(created==null||created.Stack!=output.Quantity||
+                created.QualifiedItemId!=itemId||
+                created.Stack>created.maximumStackSize())
+                return PlayerSlotWriteStatus.Rejected;
+
+            var resolved=SmapiMaterialBinding.Resolve(created,saveId,candidate,
+                mapping.SpeciesId,GeneticMaterialKind.Individual);
+            if(resolved.Status!=MaterialBindingStatus.Resolved||
+                resolved.Material?.State!="core.active"||
+                resolved.Material.Record.MaterialId!=output.MaterialId||
+                resolved.Material.Quantity!=output.Quantity)
+                return PlayerSlotWriteStatus.Rejected;
+
+            createdFingerprint=SmapiItemFingerprint.Compute(created);
+            proof.Player.Items[proof.OutputSlot]=created;
+            if(!ReferenceEquals(proof.Player.Items[proof.OutputSlot],created)||
+                SmapiItemFingerprint.Compute(created)!=createdFingerprint)
+                throw new InvalidOperationException("Harvest output slot write verification failed.");
+
+            applied=true;
+            return PlayerSlotWriteStatus.Applied;
+        }
+        catch
+        {
+            return TryRollback()
+                ?PlayerSlotWriteStatus.Rejected
+                :PlayerSlotWriteStatus.RecoveryRequired;
+        }
+    }
+
+    /// <summary>只移除本次写入且身份指纹仍未变化的同一物品。</summary>
+    internal bool TryRollback()
+    {
+        if(created==null||createdFingerprint==null||
+            !Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
+            proof.Player.Items.Count<=proof.OutputSlot||
+            !ReferenceEquals(proof.Player.Items[proof.OutputSlot],created)||
+            SmapiItemFingerprint.Compute(created)!=createdFingerprint)
+            return !applied&&created==null;
+
+        try
+        {
+            proof.Player.Items[proof.OutputSlot]=null;
+            bool restored=proof.Player.Items[proof.OutputSlot]==null;
+            if(restored)applied=false;
+            return restored;
+        }
+        catch{return false;}
+    }
+
+    private bool TryGetOutputChange(out InventorySlotChange change,out string itemId)
+    {
+        change=null!;
+        itemId=string.Empty;
+        if(plan.AdapterId!=SmapiInventoryScanner.AdapterId||
+            plan.TransactionId!=proof.Evidence.MaterialId&&
+            !plan.TransactionId.StartsWith("core.harvest:",StringComparison.Ordinal))
+            return false;
+
+        var address=proof.Evidence.OutputAddress;
+        var matches=plan.Changes.Where(entry=>entry.Address==address&&
+            entry.Before==null&&entry.After!=null).ToArray();
+        if(matches.Length!=1)return false;
+        change=matches[0];
+        itemId=outputItemId(change)??string.Empty;
+        return !string.IsNullOrWhiteSpace(itemId)&&
+            change.After!.Quantity>0&&
+            (proof.IsFlower?change.OutputFlowerColor!=null:change.OutputFlowerColor==null);
+    }
+
+    private bool CanWriteReservedSlot(bool requireEmpty)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
+            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
+            proof.Player.Items.Count<=proof.OutputSlot)return false;
+
+        if(!proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
+            !ReferenceEquals(feature,proof.Dirt))return false;
+
+        bool cropState=proof.Regrows
+            ?ReferenceEquals(proof.Dirt.crop,proof.Crop)
+            :proof.Dirt.crop==null;
+        if(!cropState)return false;
+        return !requireEmpty||proof.Player.Items[proof.OutputSlot]==null;
+    }
+}
