@@ -25,6 +25,20 @@ public sealed class HostSaveSessionTests
     }
 
     [Fact]
+    public void RecoveryCheckpointCanBeSavedButTransactionsStayBlockedUntilReload()
+    {
+        using var session=Open();
+        session.BlockForRecoveryCheckpoint();
+        Assert.False(session.CanBeginTransaction);
+        var checkpoint=session.CaptureForSaving();
+        Assert.False(string.IsNullOrWhiteSpace(checkpoint));
+        session.OnSaved();
+        Assert.False(session.CanBeginTransaction);
+        // 只有重新加载并重新核验日志/实体后创建的新会话才可解除该门禁。
+        Assert.Throws<InvalidOperationException>(()=>session.CaptureForSaving());
+    }
+
+    [Fact]
     public void UncertainTransactionCannotStageOrReopenAfterSaved()
     {
         using var session=Open();
