@@ -1127,6 +1127,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(journal.TryExecuteJointRollback(authorization! with {JournalFingerprint="stale"},
             core,()=>saved,()=>inventory,_=>true,Crops,_=>true,()=>true,out _));
         Assert.Equal(raw,File.ReadAllText(JournalPath));
+        var failing=new HostJointRecoveryJournal(JournalPath,"save",new ReadCountingFileSystem());
+        Assert.Throws<NotSupportedException>(()=>failing.TryExecuteJointRollback(
+            authorization!,core,()=>saved,()=>inventory,_=>true,Crops,_=>true,()=>true,out _));
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
         Assert.True(journal.TryExecuteJointRollback(authorization!,core,()=>saved,
             ()=>inventory,_=>true,Crops,_=>true,()=>true,out int retained));
         Assert.Equal(0,retained);
