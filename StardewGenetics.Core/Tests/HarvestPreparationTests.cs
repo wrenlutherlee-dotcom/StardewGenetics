@@ -29,8 +29,9 @@ public sealed class HarvestPreparationTests
         var b=new InventoryAddress("game","player","0");
         var inventory=new GeneticInventorySnapshot("game",2,new[]{new GeneticInventorySlot(a,"plant",1)});
         var service=new HarvestPreparation(store,Restore,core.Bindings);
-        var intent=service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,999,regrows,new GeneticTime("game",2));
+        var intent=service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,999,regrows,new GeneticTime("game",2),quality:2);
         Assert.NotNull(intent);
+        Assert.Equal(2,intent!.Inventory.Changes.Single(change=>change.After!=null).OutputQuality);
         Assert.True(InventoryTransactionValidation.TryValidate(store.Read(),intent!.Core,inventory,intent.Inventory,Restore,out var projected));
         Assert.Equal(regrows,projected!.Slots.Any(x=>x.Address==a));
         Assert.True(CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next));
