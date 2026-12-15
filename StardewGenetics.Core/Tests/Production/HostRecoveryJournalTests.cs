@@ -188,13 +188,19 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new InventorySlotChange(addresses[2],null,outputs[2]) {OutputQuality=0},
             new(cropAddress,crop,null)
         };
-        var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
+        var inventoryPlan=new GeneticInventoryPlan("core.harvest:test",
+            "stardew.inventory",0,changes);
+        var payload=System.Text.Json.JsonSerializer.Serialize(new
         {
-            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
-                "{\"harvestObjectId\":\"(O)24\",\"regrows\":false,\"requiresFlowerColor\":false}")}
+            rulesRevision="test",plan=inventoryPlan,adapterId="stardew.inventory",
+            plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
+            regrows=false,requiresFlowerColor=false
+        });
+        var core=new PreparedTransaction(inventoryPlan.TransactionId,"fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",payload)}
         };
-        var intent=new JointInventoryIntent(core,
-            new GeneticInventoryPlan(core.Id,"stardew.inventory",0,changes));
+        var intent=new JointInventoryIntent(core,inventoryPlan);
         var snapshot=new GeneticInventorySnapshot("stardew.inventory",0,
             new[]{outputs[0],crop});
         var evidence=new[]
@@ -210,7 +216,9 @@ public sealed class HostRecoveryJournalTests : IDisposable
             evidence,player,Exists,out var plan));
         Assert.NotNull(plan);
         Assert.Equal("source-plant",plan!.SourceMaterialId);
+        Assert.Equal("O123",plan.PlantObjectId);
         Assert.Equal("(O)24",plan.HarvestObjectId);
+        Assert.Equal(1L,plan.MaturityCycle);
         Assert.False(plan.Regrows);
         Assert.Equal(3,plan.Outputs.Count);
         Assert.Equal(HostInventoryEvidence.After,plan.Outputs[0].Evidence);
@@ -241,17 +249,23 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var secondAddress=new InventoryAddress("stardew.inventory",player,"1");
         var first=new GeneticInventorySlot(firstAddress,"output-a",1);
         var second=new GeneticInventorySlot(secondAddress,"output-b",1);
-        var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
-        {
-            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
-                "{\"harvestObjectId\":\"(O)24\",\"regrows\":true,\"requiresFlowerColor\":false}")}
-        };
-        var intent=new JointInventoryIntent(core,new GeneticInventoryPlan(core.Id,
+        var inventoryPlan=new GeneticInventoryPlan("core.harvest:test",
             "stardew.inventory",0,new[]
             {
                 new InventorySlotChange(firstAddress,null,first) {OutputQuality=0},
                 new InventorySlotChange(secondAddress,null,second) {OutputQuality=0}
-            }));
+            });
+        var payload=System.Text.Json.JsonSerializer.Serialize(new
+        {
+            rulesRevision="test",plan=inventoryPlan,adapterId="stardew.inventory",
+            plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
+            regrows=true,requiresFlowerColor=false
+        });
+        var core=new PreparedTransaction(inventoryPlan.TransactionId,"fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",payload)}
+        };
+        var intent=new JointInventoryIntent(core,inventoryPlan);
         var snapshot=new GeneticInventorySnapshot("stardew.inventory",0,new[]{first,crop});
         var evidence=new[]
         {
