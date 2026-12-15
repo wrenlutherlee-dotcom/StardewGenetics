@@ -295,6 +295,19 @@ internal static class SmapiHarvestMarkerRecovery
     }
 
     /// <summary>历史收获实体只读核验；调用方须提供对应事务前的权威材料查询。</summary>
+    /// <summary>只读核验历史收获事务，使用该事务提交前的独立生命周期。</summary>
+    internal static HostHarvestEntityState InspectHistory(string saveId,string savedCheckpoint,
+        int index,string transactionId,StardewGenetics.Core.Runtime.GeneticsCore core,
+        SpeciesBindings bindings,HostJointRecoveryJournal journal)
+    {
+        if(!Context.IsMainPlayer||journal==null||core==null||bindings==null||
+            !journal.TryOpenHistoricalEntity(core,savedCheckpoint,index,transactionId,
+                out var evidence,out var intent,out var find)||
+            evidence?.HarvestMutation==null||intent==null||find==null)
+            return HostHarvestEntityState.Unknown;
+        return InspectHistory(saveId,intent,bindings,find,journal);
+    }
+
     internal static HostHarvestEntityState InspectHistory(string saveId,JointInventoryIntent intent,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,HostJointRecoveryJournal journal)
     {
