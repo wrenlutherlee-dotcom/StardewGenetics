@@ -1170,7 +1170,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             if(i==0)
             {
                 journal.MarkApplied(id);
-                Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+                Assert.Equal(TransactionStatus.Committed,tx.Commit(intent.Core).Status);
                 scope.Complete(id);
                 saved=session.Capture();
                 slots.Add(after);
