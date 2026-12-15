@@ -47,11 +47,23 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             throw new InvalidOperationException("Harvest inventory session unavailable.");
         var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
             applied?checked(baseline.Revision+1):baseline.Revision,
-            context.Bindings,applied?context.Candidate:context.Current,out _);
+            context.Bindings,applied?context.Candidate:context.Current,out var observations);
         var actual=scan.Snapshot;
         if(actual==null||scan.Issues.Count!=0||
             !GeneticInventoryValidation.Valid(actual)||actual.AdapterId!=Id)
             throw new InvalidOperationException("Harvest inventory scan is incomplete.");
+        if(!applied)
+        {
+            string playerContainer="player:"+context.Player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
+            var covered=observations.Select(slot=>slot.Address.ContainerId)
+                .Append(playerContainer).Append(cropAddress.ContainerId)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if(!context.Guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))
+                throw new InvalidOperationException("Harvest physical inventory guard no longer matches.");
+        }
         return actual;
     }
 
@@ -74,6 +86,8 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
                 projected==null)
                 return false;
 
+            // 写入前先持久化 Applying；任何中断或不确定结果都禁止盲目重放。
+            context.Journal.MarkApplying(plan.TransactionId);
             var status=SmapiHarvestPhysicalMutationFactory.Apply(context,proof,cropAttempt);
             if(status!=PlayerSlotWriteStatus.Applied)
             {
@@ -92,6 +106,7 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             }
 
             applied=true;
+            context.Journal.MarkApplied(plan.TransactionId);
             return true;
         }
         catch
