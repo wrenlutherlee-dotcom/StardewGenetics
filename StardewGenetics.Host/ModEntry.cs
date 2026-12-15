@@ -176,7 +176,7 @@ public sealed class ModEntry : Mod
                                         =>freshView!=null&&IsCurrentInventoryAddress(address,freshView);
                                     IReadOnlyList<HostCropHistoryBoundaryEvidence>? CollectCrops(
                                         IReadOnlyList<HostTransactionHistoryEvidence> history)
-                                        =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal);
+                                        =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal,history);
                                     bool ValidateMarkers(IReadOnlyList<HostTransactionHistoryEvidence> history)
                                         =>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history);
                                     bool hasPartialCandidate=SmapiJointCropHistory.TryIdentifyPartialRollback(
