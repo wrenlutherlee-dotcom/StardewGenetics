@@ -153,6 +153,7 @@ public sealed class ModEntry : Mod
                             else
                             {
                                 bool boundaryReconciled=false;
+                                bool boundaryTrimmed=false;
                                 if(journal.TryGetCheckpointBoundary(saved,out var persistedIntentCount)&&
                                     persistedIntentCount<journal.IntentCount&&
                                     !SmapiHarvestMarkerRecovery.HasMarkers()&&
@@ -162,6 +163,7 @@ public sealed class ModEntry : Mod
                                         address=>IsCurrentInventoryAddress(address,scan.Snapshot),
                                         out var retainedIntentCount))
                                 {
+                                    boundaryTrimmed=true;
                                     evidence=HostInventoryEvidence.Before;
                                     boundaryReconciled=retainedIntentCount==0||
                                         journal.TryConfirmCommit(saved,scan.Snapshot,
@@ -169,9 +171,9 @@ public sealed class ModEntry : Mod
                                     reconciled=boundaryReconciled;
                                 }
 
-                                if(!reconciled)
+                                if(!reconciled&&!boundaryTrimmed)
                                 {
-                                evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 if(evidence==HostInventoryEvidence.After&&
                                     journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
                                     SmapiHarvestForwardRecovery.TryCommit(Game1.player,saveId,saved,
