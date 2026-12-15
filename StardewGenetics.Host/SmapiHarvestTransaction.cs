@@ -44,7 +44,7 @@ internal sealed class SmapiHarvestTransaction
 
         var currentSnapshot=session.Store.Read();
         string saveId=currentSnapshot.SaveId;
-        if(currentSnapshot.SaveId!=saveId||
+        if(string.IsNullOrWhiteSpace(saveId)||
             !core.TryRestoreSave(saveId,currentSnapshot,out var currentState)||currentState==null)
             return false;
 
