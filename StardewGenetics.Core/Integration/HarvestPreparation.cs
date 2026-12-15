@@ -8,6 +8,10 @@ using System.Text.Json;
 
 namespace StardewGenetics.Core.Integration;
 
+/// <summary>One independently tracked physical harvest stack with its vanilla quality.</summary>
+public sealed record HarvestOutputRequest(InventoryAddress Address,string MaterialId,
+    int Quantity,int MaximumStackSize,int Quality);
+
 /// <summary>收获体细胞遗传材料，不执行繁殖；宿主负责成熟与产量验证。</summary>
 public sealed class HarvestPreparation
 {
@@ -73,5 +77,88 @@ public sealed class HarvestPreparation
             InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
             ?new(prepared,plan):null;
     }
+    /// <summary>
+    /// Prepare one harvest producing multiple independently tracked output batches.
+    /// Each request represents one physical stack with its own vanilla quality.
+    /// </summary>
+    public JointInventoryIntent? PrepareMany(string rulesRevision,long coreRevision,
+        GeneticInventorySnapshot inventory,InventoryAddress plant,string adapterId,
+        string plantObjectId,string harvestObjectId,IReadOnlyList<HarvestOutputRequest> outputs,
+        long cycle,bool regrows,GeneticTime time,bool requiresFlowerColor=false)
+    {
+        if(!GeneticInventoryValidation.Valid(inventory)||plant==null||time==null||
+            outputs==null||outputs.Count<2||cycle<0||
+            string.IsNullOrWhiteSpace(rulesRevision)||string.IsNullOrWhiteSpace(adapterId)||
+            string.IsNullOrWhiteSpace(plantObjectId)||string.IsNullOrWhiteSpace(harvestObjectId))
+            return null;
+
+        var plantMapping=bindings.Find(adapterId,plantObjectId,MaterialRoles.Plant);
+        var harvestMapping=bindings.Find(adapterId,harvestObjectId,MaterialRoles.Harvest);
+        if(plantMapping==null||harvestMapping==null||plantMapping.CarrierDefinitionId!=null||
+            harvestMapping.CarrierDefinitionId!=null||plantMapping.SpeciesId!=harvestMapping.SpeciesId)
+            return null;
+
+        var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
+        if(source==null||source.Quantity!=1)return null;
+        var addresses=new HashSet<InventoryAddress>();
+        var materialIds=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var output in outputs)
+        {
+            if(output==null||output.Address==null||output.Address==plant||
+                output.Address.AdapterId!=inventory.AdapterId||
+                !addresses.Add(output.Address)||string.IsNullOrWhiteSpace(output.MaterialId)||
+                !materialIds.Add(output.MaterialId)||output.Quantity<=0||
+                output.MaximumStackSize<=0||output.Quantity>output.MaximumStackSize||
+                output.Quality is not (0 or 1 or 2 or 4)||
+                inventory.Slots.Any(x=>x.Address==output.Address||x.MaterialId==output.MaterialId)||
+                store.Find(output.MaterialId)!=null)return null;
+        }
+
+        var cycleKey=Hash(new {source.MaterialId,cycle});
+        var ordinaryId="core.harvest:"+cycleKey;
+        var flowerId="core.harvest.flower:"+cycleKey;
+        if(store.Find(ordinaryId)!=null||store.Find(flowerId)!=null)return null;
+        var id=requiresFlowerColor?flowerId:ordinaryId;
+        var changes=new List<InventorySlotChange>();
+        if(!regrows)changes.Add(new(plant,source,null));
+        foreach(var output in outputs)
+            changes.Add(new(output.Address,null,
+                new GeneticInventorySlot(output.Address,output.MaterialId,output.Quantity))
+                {OutputQuality=output.Quality});
+        var plan=new GeneticInventoryPlan(id,inventory.AdapterId,inventory.Revision,
+            Array.AsReadOnly(changes.ToArray()));
+        if(!GeneticInventoryValidation.TryProject(inventory,plan,out _))return null;
+
+        var current=store.Read();
+        if(current.Revision!=coreRevision)return null;
+        var payload=JsonSerializer.Serialize(new
+        {
+            rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time,
+            requiresFlowerColor
+        });
+        var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>
+        {
+            var material=state.Lifecycle.Find(source.MaterialId);
+            if(material==null||material.State!="core.active"||material.Quantity!=1||
+                material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                material.Record.Material.Identity.SpeciesId!=plantMapping.SpeciesId||
+                !GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle))
+                return false;
+            foreach(var output in outputs)
+                if(state.Lifecycle.Find(output.MaterialId)!=null)return false;
+            if(!state.Lifecycle.ChangeState(source.MaterialId,
+                regrows?"core.active":"core.consumed",time,id+":plant","core.harvest",null))
+                return false;
+            foreach(var output in outputs)
+                state.Lifecycle.Track(material.Record with {MaterialId=null},
+                    output.MaterialId,output.Quantity,time,id+":output:"+output.MaterialId,
+                    material.Level);
+            return true;
+        },out var prepared,new[]{new GeneticEventDraft("core.harvest",source.MaterialId,payload)});
+        return result.Status==TransactionStatus.Prepared&&prepared!=null&&
+            InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
+            ?new(prepared,plan):null;
+    }
+
     private static string Hash<T>(T value)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 }
