@@ -172,6 +172,53 @@ internal static class SmapiHarvestMarkerRecovery
         catch{return false;}
     }
 
+    /// <summary>验证非再生 Crop 已被当前收获事务移除，且土壤仍保留其持久化凭证。</summary>
+    internal static bool TryInspectRemovedCropMarker(string saveId,JointInventoryIntent intent,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        out HarvestCropMutationMarker? marker)
+    {
+        marker=null;
+        if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||intent?.Core==null||
+            intent.Inventory==null||bindings==null||find==null||
+            intent.Core.Id!=intent.Inventory.TransactionId)return false;
+        var removals=FindRemovalMarkers();
+        if(removals.Count!=1||FindMarkers().Count!=0)return false;
+        var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
+            item!=null&&item.Type=="core.harvest");
+        if(eventEntry==null||eventEntry.SubjectId==null)return false;
+        long cycle=ReadHarvestCycle(intent);
+        if(cycle<0||!HarvestCropMutationMarkerCodec.TryDecode(removals[0].Raw,
+            saveId,intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
+            return false;
+        var located=removals[0];
+        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
+            !ReferenceEquals(feature,located.Dirt)||located.Dirt.crop!=null||
+            !located.Dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,
+                out var raw)||raw!=located.Raw)
+        {
+            marker=null;
+            return false;
+        }
+        var sourceChange=intent.Inventory.Changes.SingleOrDefault(change=>
+            change.Before!=null&&change.After==null&&
+            HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _));
+        if(sourceChange==null||sourceChange.Before!.MaterialId!=marker.MaterialId||
+            !HostPlantSlotAddress.TryParse(sourceChange.Address,out var locationName,
+                out int tileX,out int tileY)||
+            locationName!=located.Location.NameOrUniqueName||
+            tileX!=(int)located.Tile.X||tileY!=(int)located.Tile.Y)
+        {
+            marker=null;
+            return false;
+        }
+        if(marker.Phase is not ("prepared" or "applied"))
+        {
+            marker=null;
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
     internal static bool HasMarkers()=>FindMarkers().Count!=0||FindRemovalMarkers().Count!=0;
 
