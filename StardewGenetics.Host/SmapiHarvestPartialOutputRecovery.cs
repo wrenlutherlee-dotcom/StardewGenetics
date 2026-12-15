@@ -35,8 +35,36 @@ internal static class SmapiHarvestPartialOutputRecovery
             playerContainer,Exists,out var plan)||plan==null)return false;
 
         var source=current(plan.SourceMaterialId);
+        var plantMapping=bindings.Find("stardew",plan.PlantObjectId,MaterialRoles.Plant);
         if(source==null||source.State!="core.active"||source.Quantity!=1||
-            source.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+            source.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            plantMapping==null||plantMapping.CarrierDefinitionId!=null||
+            plantMapping.SpeciesId!=source.Record.Material.Identity.SpeciesId||
+            !int.TryParse(plan.PlantObjectId,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out int seedIndex))return false;
+
+        var sourceSlot=snapshot.Slots.Single(slot=>slot.MaterialId==plan.SourceMaterialId);
+        if(!HostPlantSlotAddress.TryParse(sourceSlot.Address,out var locationName,
+            out int tileX,out int tileY))return false;
+        var location=Game1.locations.FirstOrDefault(candidateLocation=>
+            candidateLocation!=null&&candidateLocation.NameOrUniqueName==locationName);
+        if(location==null&&player.currentLocation?.NameOrUniqueName==locationName)
+            location=player.currentLocation;
+        var tile=new Microsoft.Xna.Framework.Vector2(tileX,tileY);
+        if(location==null||!location.terrainFeatures.TryGetValue(tile,out var feature)||
+            feature is not StardewValley.TerrainFeatures.HoeDirt dirt||
+            dirt.crop is not StardewValley.TerrainFeatures.Crop crop||
+            crop.netSeedIndex.Value!=seedIndex||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var plantBindingRaw))
+            return false;
+        var resolvedPlant=PlantBinding.Resolve(plantBindingRaw,saveId,"stardew",
+            seedIndex,bindings,current);
+        if(resolvedPlant.Status!=PlantBindingStatus.Resolved||
+            resolvedPlant.Binding?.Material?.Record.MaterialId!=plan.SourceMaterialId||
+            !SmapiMaturityCycleStateCodec.IsCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw)
+                    ?cycleRaw:null,saveId,plan.SourceMaterialId,plan.MaturityCycle))return false;
+
         var harvestMapping=bindings.Find("stardew",plan.HarvestObjectId,MaterialRoles.Harvest);
         var itemMapping=bindings.Find("stardew",plan.HarvestObjectId,MaterialRoles.Item);
         if(harvestMapping==null||itemMapping==null||
