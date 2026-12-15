@@ -366,7 +366,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 {
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
-        string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null);
+        string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
+        string? InitialHarvestCheckpoint=null);
     private const int MaxIntents=128;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
@@ -569,12 +570,30 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     public bool TryBegin(JointInventoryIntent intent)=>TryBeginCore(intent,null);
 
     internal bool TryBegin(JointInventoryIntent intent,string beforeCheckpoint)
-        =>TryBeginCore(intent,CheckpointFingerprint(beforeCheckpoint));
+        =>TryBeginCore(intent,beforeCheckpoint);
 
-    private bool TryBeginCore(JointInventoryIntent intent,string? beforeCheckpointFingerprint)
+    private bool TryBeginCore(JointInventoryIntent intent,string? beforeCheckpoint)
     {
         if(Load()!=null||intent.Core.Id!=intent.Inventory.TransactionId)return false;
-        Persist(new(saveId,intent,InventoryApplyState.NotApplied,BeforeCheckpointFingerprint:beforeCheckpointFingerprint));
+        // 只有整条链首笔为收获时才需要额外保存前态；其余历史边界已有上一笔候选。
+        // 保留精确检查点原文而不是从提交后已消耗植株反推前态。
+        string? initialHarvestCheckpoint=null;
+        if(beforeCheckpoint!=null&&intent.Core.Events?.Any(x=>x!=null&&x.Type=="core.harvest")==true&&
+            TryDecodeInitialCheckpoint(beforeCheckpoint,intent,out _))
+            initialHarvestCheckpoint=beforeCheckpoint;
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,
+            BeforeCheckpointFingerprint:beforeCheckpoint==null?null:CheckpointFingerprint(beforeCheckpoint),
+            InitialHarvestCheckpoint:initialHarvestCheckpoint));
+        return true;
+    }
+
+    private bool TryDecodeInitialCheckpoint(string saved,JointInventoryIntent intent,out CoreSaveSnapshot? state)
+    {
+        state=null;
+        if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision!=intent.Core.ExpectedRevision||
+            checkpoint.Receipts.Any(receipt=>receipt.Id==intent.Core.Id))return false;
+        state=checkpoint.State;
         return true;
     }
     /// <summary>仅在同一会话已核验前笔完成时追加；保留全部恢复证据。</summary>
@@ -829,13 +848,22 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(item.Intent.Core.Id!=transactionId||
             (item.PlantingMutation==null)==(item.HarvestMutation==null))return false;
         int boundary=item.PlantingMutation!=null?index+1:index;
-        // 已持久化前缀的候选快照由完整检查点回执链证明；仅用于只读实体查询。
-        // 首笔收获的前态没有候选快照，仍须拒绝，不能从最终状态反推。
+        // 已持久化前缀只开放实体查询，不使旧边界重新成为可提交或补偿的候选。
         CoreSaveSnapshot? snapshot;
         if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _))
         {
-            if(boundary<=0||!MatchesCheckpoint(saved,entry,HistoryOf(entry))||
-                !CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
+            // 真正加载的检查点必须证明完整的已持久化前缀，也支持尾链尚未持久化的情况。
+            if(!TryGetCheckpointBoundary(saved,entry,out int persisted)||boundary>=persisted)
+                return false;
+            if(boundary==0)
+            {
+                var first=chain[0];
+                if(first.InitialHarvestCheckpoint is not { } initial||
+                    first.BeforeCheckpointFingerprint!=CheckpointFingerprint(initial)||
+                    !TryDecodeInitialCheckpoint(initial,first.Intent,out snapshot))
+                    return false;
+            }
+            else if(!CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
                 snapshot==null||snapshot.SaveId!=saveId||
                 snapshot.Revision!=chain[boundary-1].Intent.Core.ExpectedRevision+1)
                 return false;

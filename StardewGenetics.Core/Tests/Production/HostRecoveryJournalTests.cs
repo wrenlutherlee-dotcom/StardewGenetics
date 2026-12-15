@@ -841,10 +841,19 @@ public sealed class HostRecoveryJournalTests : IDisposable
             tx.Prepare("chain-b","chain-b-fp",1,_=>true,out var second).Status);
         var secondPlan=new GeneticInventoryPlan("chain-b","adapter",1,
             new[]{new InventorySlotChange(address,slots[1],slots[2])});
+        var secondWithEvent=second! with
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","plant-b",
+                System.Text.Json.JsonSerializer.Serialize(new {cycle=3L,regrows=true}))}
+        };
         var secondScope=journal.ForNext(checkpointAfterFirst);
-        Assert.True(secondScope.TryBegin(new(second!,secondPlan)));
-        journal.MarkApplying("chain-b");journal.MarkApplied("chain-b");
-        Assert.Equal(TransactionStatus.Committed,tx.Commit(second!).Status);
+        Assert.True(secondScope.TryBegin(new(secondWithEvent,secondPlan)));
+        journal.MarkApplying("chain-b");
+        Assert.True(journal.RecordHarvestMutationEvidence("chain-b",
+            HarvestCropMutationMarkerCodec.Encode(cropMarker with {TransactionId="chain-b",MaterialId="plant-b"}),
+            "Farm",5,7,true));
+        journal.MarkApplied("chain-b");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(secondWithEvent).Status);
         secondScope.Complete("chain-b");
         var checkpointAfterSecond=session.Capture();
 
@@ -863,6 +872,45 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(3,reopened.IntentCount);
         Assert.NotNull(reopened.GetHarvestMutationEvidence("chain-a"));
         Assert.Equal("Farm",reopened.GetHarvestMutationEvidence("chain-a")!.LocationName);
+        // 首笔收获的前态只保存一次：当前存档位于中间持久化边界或最终边界均可只读查询。
+        foreach(string checkpoint in new[]{checkpointAfterFirst,checkpointAfterSecond,session.Capture()})
+        {
+            Assert.False(reopened.TryReadHistoricalCoreBoundary(checkpoint,0,out _));
+            Assert.False(reopened.TryOpenHistoricalLifecycle(core,checkpoint,0,out _,out _));
+            Assert.True(reopened.TryOpenHistoricalEntity(core,checkpoint,0,"chain-a",
+                out var harvestEvidence,out var harvestIntent,out var find));
+            Assert.Equal("plant-a",harvestIntent!.Core.Events!.Single().SubjectId);
+            Assert.Equal("Farm",harvestEvidence!.HarvestMutation!.LocationName);
+            Assert.NotNull(find);
+        }
+        Assert.False(reopened.TryOpenHistoricalEntity(core,"invalid",0,"chain-a",out _,out _,out _));
+        Assert.False(reopened.TryReadHistoricalCoreBoundary(checkpointAfterSecond,1,out _));
+        Assert.True(reopened.TryOpenHistoricalEntity(core,checkpointAfterSecond,1,"chain-b",
+            out var secondHarvest,out _,out var secondLookup));
+        Assert.Equal("chain-b",secondHarvest!.TransactionId);
+        Assert.NotNull(secondLookup);
+        string persistedJournal=File.ReadAllText(JournalPath);
+        var root=System.Text.Json.Nodes.JsonNode.Parse(persistedJournal)!.AsObject();
+        Assert.Null(root["InitialHarvestCheckpoint"]);
+        Assert.Null(root["History"]![1]!["InitialHarvestCheckpoint"]);
+        Assert.Equal(initialCheckpoint,root["History"]![0]!["InitialHarvestCheckpoint"]!.GetValue<string>());
+        // 旧日志没有首笔前态，或前态被替换，一律不得合成前态。
+        foreach(string? invalid in new string?[]{null,checkpointAfterFirst,"broken"})
+        {
+            var changed=System.Text.Json.Nodes.JsonNode.Parse(persistedJournal)!.AsObject();
+            changed["History"]![0]!["InitialHarvestCheckpoint"]=invalid;
+            File.WriteAllText(JournalPath,changed.ToJsonString());
+            Assert.False(Open().TryOpenHistoricalEntity(core,checkpointAfterFirst,0,"chain-a",
+                out _,out _,out _));
+        }
+        // 即使原文指纹与替换内容一致，错误修订或已存在事务回执也不能成为首笔前态。
+        var wrongRevision=System.Text.Json.Nodes.JsonNode.Parse(persistedJournal)!.AsObject();
+        wrongRevision["History"]![0]!["InitialHarvestCheckpoint"]=checkpointAfterFirst;
+        wrongRevision["History"]![0]!["BeforeCheckpointFingerprint"]=Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(checkpointAfterFirst)));
+        File.WriteAllText(JournalPath,wrongRevision.ToJsonString());
+        Assert.False(Open().TryOpenHistoricalEntity(core,session.Capture(),0,"chain-a",out _,out _,out _));
+        File.WriteAllText(JournalPath,persistedJournal);
         Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,
             reopened.Inspect(checkpointAfterFirst));
         Assert.True(reopened.TryGetCheckpointBoundary(checkpointAfterFirst,
@@ -881,6 +929,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(1,retained);
         Assert.Equal(1,Open().IntentCount);
         Assert.True(Open().MatchesCheckpoint(checkpointAfterFirst));
+        Assert.True(Open().TryOpenHistoricalEntity(core,checkpointAfterFirst,0,"chain-a",
+            out var retainedHarvest,out _,out var retainedLookup));
+        Assert.NotNull(retainedHarvest!.HarvestMutation);
+        Assert.NotNull(retainedLookup);
         Assert.Equal(HostInventoryEvidence.After,Open().InspectInventory(loadedInventory));
         Assert.True(Open().TryConfirmCommit(checkpointAfterFirst,loadedInventory,_=>true));
         Assert.Null(Open().Read());
