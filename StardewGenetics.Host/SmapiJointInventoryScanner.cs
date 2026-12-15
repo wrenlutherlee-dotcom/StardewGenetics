@@ -20,7 +20,7 @@ internal static class SmapiJointInventoryScanner
         Func<string,TrackedMaterial?> find)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
-            change?.Address==null||change.Before!=null||change.After==null||
+            change?.Address==null||change.Before==null||change.After!=null||
             change.Address.AdapterId!=SmapiInventoryScanner.AdapterId||
             change.Address.ContainerId!="player:"+player.UniqueMultiplayerID.ToString(
                 System.Globalization.CultureInfo.InvariantCulture)||
@@ -29,7 +29,7 @@ internal static class SmapiJointInventoryScanner
             index<0||index>=player.Items.Count||string.IsNullOrWhiteSpace(saveId)||find==null)
             return null;
 
-        var expected=change.After;
+        var expected=change.Before;
         var observedItem=index<player.Items.Count?player.Items[index]:null;
         var observedFingerprint=observedItem==null?null:SmapiItemFingerprint.Compute(observedItem);
         bool IsAbsent()=>index>=player.Items.Count||player.Items[index]==null;
