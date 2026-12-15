@@ -241,6 +241,65 @@ internal static class SmapiHarvestMarkerRecovery
         return true;
     }
 
+    /// <summary>验证再生 Crop 已应用目标状态，且仍保留当前收获事务的持久化凭证。</summary>
+    internal static bool TryInspectAppliedRegrowthMarker(string saveId,JointInventoryIntent intent,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        out HarvestCropMutationMarker? marker)
+    {
+        marker=null;
+        if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||intent?.Core==null||
+            intent.Inventory==null||bindings==null||find==null||
+            intent.Core.Id!=intent.Inventory.TransactionId)return false;
+        var markers=FindMarkers();
+        if(markers.Count!=1||FindRemovalMarkers().Count!=0)return false;
+        var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
+            item!=null&&item.Type=="core.harvest");
+        if(eventEntry==null||eventEntry.SubjectId==null)return false;
+        long cycle=ReadHarvestCycle(intent);
+        string plantObjectId;
+        bool regrows;
+        try
+        {
+            using var payload=JsonDocument.Parse(eventEntry.Payload);
+            plantObjectId=payload.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;
+            regrows=payload.RootElement.GetProperty("regrows").GetBoolean();
+        }
+        catch{return false;}
+        if(!regrows||string.IsNullOrWhiteSpace(plantObjectId)||cycle<0||
+            !HarvestCropMutationMarkerCodec.TryDecode(markers[0].Raw,saveId,
+                intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null||
+            marker.Phase!="applied")return false;
+
+        var located=markers[0];
+        var crop=located.Crop;
+        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
+            !ReferenceEquals(feature,located.Dirt)||!ReferenceEquals(located.Dirt.crop,crop)||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
+            return false;
+        var resolved=PlantBinding.Resolve(bindingRaw,saveId,"stardew",
+            plantObjectId,bindings,find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.Record.MaterialId!=marker.MaterialId||
+            !SmapiMaturityCycleStateCodec.IsCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw)
+                    ?cycleRaw:null,saveId,marker.MaterialId,marker.Cycle))
+            return false;
+        var fullData=SmapiCropMaterialBinding.ReadModData(crop);
+        if(!fullData.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw)||raw!=located.Raw)
+            return false;
+        HarvestCropStateSnapshot actual;
+        try
+        {
+            actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
+                fullData.Where(pair=>pair.Key!=HarvestCropMutationMarkerCodec.Key));
+        }
+        catch(ArgumentException){return false;}
+        return HarvestCropMutationMarkerCodec.MatchesBefore(marker,actual)&&
+            HarvestCropMutationMarkerCodec.MatchesTarget(marker,crop.fullyGrown.Value,
+                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value);
+    }
+
     /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
     internal static bool HasMarkers()=>FindMarkers().Count!=0||FindRemovalMarkers().Count!=0;
 
