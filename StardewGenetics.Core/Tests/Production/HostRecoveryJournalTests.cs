@@ -1296,6 +1296,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
             3,1,coreBoundaries,inventory,unrelatedAdvanced,2,evidence,true));
         Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
             3,1,coreBoundaries,inventory,allAtBoundary,2,evidence,true));
+
+        // 跨加载重试：库存已全部恢复到持久化边界，但候选 Crop 仍处于事务后态。
+        var restoredInventory=new HostInventoryHistoryAnalysis(
+            HostInventoryHistoryKind.UniqueBoundary,new[]{1},Array.Empty<int>());
+        HostCropHistoryBoundaryEvidence[] cropStillApplied = {
+            new("Farm",4,7,new[]{2}),new("Farm",5,7,new[]{1})};
+        Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,restoredInventory,cropStillApplied,2,evidence,true));
+        Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,restoredInventory,unrelatedAdvanced,2,evidence,true));
     }
 
     [Fact]
