@@ -140,7 +140,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal HostHarvestMutationEvidence? GetHarvestMutationEvidence(string transactionId)
     {
         var entry=Load();
-        return entry?.Intent.Core.Id==transactionId?entry.HarvestMutation:null;
+        if(entry==null)return null;
+        return HistoryOf(entry).Append(entry)
+            .SingleOrDefault(item=>item.Intent.Core.Id==transactionId)?.HarvestMutation;
     }
 
     public JointInventoryIntent? Read()=>Load()?.Intent;
