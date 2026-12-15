@@ -238,6 +238,23 @@ internal static class SmapiHarvestSlotPreparation
             HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence);
     }
 
+    /// <summary>为授粉子代预留独立空槽，不占用普通收获产物槽。</summary>
+    internal static SmapiHarvestOutputSlot? ReserveOffspringSlot(SmapiHarvestSlotProof proof)
+    {
+        if(proof==null||!Context.IsMainPlayer||!ReferenceEquals(proof.Player,Game1.player))
+            return null;
+        var reserved=proof.OutputSlots.Select(x=>x.Slot).ToHashSet();
+        for(int i=0;i<proof.Player.Items.Count;i++)
+        {
+            if(reserved.Contains(i)||proof.Player.Items[i]!=null)continue;
+            var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,
+                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
+                i.ToString(CultureInfo.InvariantCulture));
+            return new SmapiHarvestOutputSlot(address,i,0);
+        }
+        return null;
+    }
+
     private static int[] FindEmptyPlayerSlots(Farmer player,int count)
     {
         if(count<=0)return Array.Empty<int>();
