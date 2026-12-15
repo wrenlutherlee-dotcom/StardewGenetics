@@ -34,7 +34,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
         originalPaddyWater=proof.Dirt.nearWaterForPaddy.Value;
     }
 
-    /// <summary>应用收获所需的 Crop 状态变更；失败时只补偿本次可证明的写入。</summary>
+    /// <summary>产物槽写入后重验原 Crop，再应用生命周期变更；失败时只补偿本次可证明的写入。</summary>
     internal PlayerSlotWriteStatus TryApply()
     {
         if(applied||string.IsNullOrWhiteSpace(transactionId)||
