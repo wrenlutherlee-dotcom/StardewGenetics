@@ -187,9 +187,29 @@ internal static class SmapiHarvestMarkerRecovery
             item!=null&&item.Type=="core.harvest");
         if(eventEntry==null||eventEntry.SubjectId==null)return false;
         long cycle=ReadHarvestCycle(intent);
-        if(cycle<0||!HarvestCropMutationMarkerCodec.TryDecode(removals[0].Raw,
-            saveId,intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
+        string plantObjectId;
+        bool regrows;
+        try
+        {
+            using var payload=JsonDocument.Parse(eventEntry.Payload);
+            plantObjectId=payload.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;
+            regrows=payload.RootElement.GetProperty("regrows").GetBoolean();
+        }
+        catch{return false;}
+        if(regrows||string.IsNullOrWhiteSpace(plantObjectId)||cycle<0||
+            !HarvestCropMutationMarkerCodec.TryDecode(removals[0].Raw,
+                saveId,intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
             return false;
+        var beforeBinding=marker.Before.ModData.SingleOrDefault(entry=>
+            entry.Key==SmapiMaterialBinding.Key)?.Value;
+        var beforeCycle=marker.Before.ModData.SingleOrDefault(entry=>
+            entry.Key==SmapiMaturityCycleStateCodec.Key)?.Value;
+        var resolvedBefore=PlantBinding.Resolve(beforeBinding,saveId,"stardew",
+            plantObjectId,bindings,find);
+        if(resolvedBefore.Status!=PlantBindingStatus.Resolved||
+            resolvedBefore.Binding?.Material?.Record.MaterialId!=marker.MaterialId||
+            !SmapiMaturityCycleStateCodec.IsCurrent(beforeCycle,saveId,
+                marker.MaterialId,marker.Cycle))return false;
         var located=removals[0];
         if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
             !ReferenceEquals(feature,located.Dirt)||located.Dirt.crop!=null||
