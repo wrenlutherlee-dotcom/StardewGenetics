@@ -1,3 +1,4 @@
+using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
@@ -54,7 +55,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
         var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
             context.Bindings,context.Candidate,context.OutputItemId,context.Plan);
         return HostHarvestPhysicalMutationBatch.Apply(new HostHarvestPhysicalMutation(
-            cropAttempt.TryApply,cropAttempt.TryRollback,
-            outputAttempt.TryApply,outputAttempt.TryRollback));
+            ()=>cropAttempt.TryApply()==PlayerSlotWriteStatus.Applied,cropAttempt.TryRollback,
+            ()=>outputAttempt.TryApply()==PlayerSlotWriteStatus.Applied,outputAttempt.TryRollback));
     }
 }
