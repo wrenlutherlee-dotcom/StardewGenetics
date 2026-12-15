@@ -80,7 +80,7 @@ internal static class SmapiPlantRemovalHook
             ReferenceEquals(authorizedCrop,crop);
     }
 
-    /// <summary>收获联合事务尚未接入前，阻止原版收获先产出物品再移除遗传植株。</summary>
+    /// <summary>所有已绑定 Crop.harvest 调用均由 Host 事务接管；失败时阻止原版先产出再移除。</summary>
     private static bool HarvestPrefix(Crop __instance,int xTile,int yTile,HoeDirt soil,
         JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest,ref bool __result)
     {
