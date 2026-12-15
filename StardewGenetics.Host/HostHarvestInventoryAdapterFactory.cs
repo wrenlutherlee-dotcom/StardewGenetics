@@ -32,16 +32,17 @@ internal static class HostHarvestInventoryAdapterFactory
         if(proof.Evidence.PlantAddress!=cropAddress||
             proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
             proof.OutputSlots.Count==0||
-            context.Plan.Changes.Count!=proof.OutputSlots.Count+(proof.Regrows?0:1))
+            context.Plan.Changes.Count!=proof.AllOutputSlots.Count()+(proof.Regrows?0:1))
             return null;
 
         var outputChanges=context.Plan.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
-        if(outputChanges.Length!=proof.OutputSlots.Count||
-            outputChanges.Any(change=>!proof.OutputSlots.Any(slot=>
+        if(outputChanges.Length!=proof.AllOutputSlots.Count()||
+            outputChanges.Any(change=>!proof.AllOutputSlots.Any(slot=>
                 slot.Address==change.Address&&(change.OutputQuality??proof.OutputQuality)==slot.Quality))||
             outputChanges.Any(change=>change.After==null||
-                context.OutputItemId(change)!=proof.Evidence.HarvestObjectId))
+                context.OutputItemId(change)!=(proof.OffspringSlot?.Address==change.Address
+                    ?"(O)"+proof.Evidence.SeedObjectId:proof.Evidence.HarvestObjectId)))
             return null;
 
         var harvestMapping=context.Bindings.Find("stardew",
@@ -55,6 +56,10 @@ internal static class HostHarvestInventoryAdapterFactory
         foreach(var outputChange in outputChanges)
         {
             var outputSlot=outputChange.After!;
+            if(proof.OffspringSlot?.Address==outputChange.Address&&
+                (outputSlot.MaterialId!=PollinationOffspringRegistration.MaterialId(
+                    proof.Evidence.MaterialId,proof.Evidence.MaturityCycle)||outputSlot.Quantity!=1||
+                 outputChange.OutputFlowerColor!=null))return null;
             var outputMaterial=context.Candidate(outputSlot.MaterialId);
             if(outputMaterial==null||outputMaterial.State!="core.active"||
                 outputMaterial.Quantity!=outputSlot.Quantity||
