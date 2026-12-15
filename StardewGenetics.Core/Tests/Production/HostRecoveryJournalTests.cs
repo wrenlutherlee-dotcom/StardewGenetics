@@ -284,6 +284,54 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PartialHarvestOutputRollbackUsesReverseOrderAndCanResumeAfterFailure()
+    {
+        var calls=new List<string>();
+        bool thirdPresent=true;
+        bool secondPresent=true;
+        bool firstPresent=true;
+        var first=new HostPartialHarvestOutputRollback(
+            ()=>{calls.Add("first.validate");return firstPresent;},
+            ()=>{calls.Add("first.remove");firstPresent=false;return true;});
+        var second=new HostPartialHarvestOutputRollback(
+            ()=>{calls.Add("second.validate");return secondPresent;},
+            ()=>{calls.Add("second.remove");return false;});
+        var third=new HostPartialHarvestOutputRollback(
+            ()=>{calls.Add("third.validate");return thirdPresent;},
+            ()=>{calls.Add("third.remove");thirdPresent=false;return true;});
+
+        Assert.False(HostPartialHarvestOutputRollbackBatch.Apply(new[]{first,second,third}));
+        Assert.False(thirdPresent);
+        Assert.True(secondPresent);
+        Assert.True(firstPresent);
+        Assert.Equal(new[]{
+            "third.validate","third.remove","second.validate","second.remove"
+        },calls);
+
+        calls.Clear();
+        var retrySecond=new HostPartialHarvestOutputRollback(
+            ()=>{calls.Add("second.validate");return secondPresent;},
+            ()=>{calls.Add("second.remove");secondPresent=false;return true;});
+        Assert.True(HostPartialHarvestOutputRollbackBatch.Apply(new[]{first,retrySecond}));
+        Assert.False(firstPresent);
+        Assert.False(secondPresent);
+        Assert.Equal(new[]{
+            "second.validate","second.remove","first.validate","first.remove"
+        },calls);
+    }
+
+    [Fact]
+    public void PartialHarvestOutputRollbackRefusesChangedItemBeforeRemoval()
+    {
+        var calls=new List<string>();
+        var output=new HostPartialHarvestOutputRollback(
+            ()=>{calls.Add("validate");return false;},
+            ()=>{calls.Add("remove");return true;});
+        Assert.False(HostPartialHarvestOutputRollbackBatch.Apply(new[]{output}));
+        Assert.Equal(new[]{"validate"},calls);
+    }
+
+    [Fact]
     public void CropSlotRecoveryRequiresCanonicalAddressAndMatchingObservedCrop()
     {
         var address=HostPlantSlotAddress.Create("Farm",4,7);
