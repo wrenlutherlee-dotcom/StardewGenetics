@@ -1,3 +1,4 @@
+using StardewGenetics.Core.Reproduction;
 using StardewModdingAPI;
 using HarmonyLib;
 using StardewValley;
@@ -547,7 +548,39 @@ public sealed class ModEntry : Mod
             if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
                 throw new InvalidOperationException("Pollination snapshot unavailable.");
             var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
-            Monitor.Log($"Daily mature pollination targets: {targets.Count}.",LogLevel.Trace);
+            int committed=0;
+            CoreSaveState? Restore(CoreSaveSnapshot value)=>
+                core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
+            var transfer=new PollinationPreparation(save.Store,Restore);
+            var fertilize=new PollinationFertilizationPreparation(save.Store,Restore);
+            long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
+            foreach(var target in targets)
+            {
+                var plant=state.Lifecycle.Find(target.MaterialId);
+                if(plant==null)continue;
+                var rules=core.ReproductionRules.ForSpecies(plant.Record.Material.Identity.SpeciesId)
+                    .Where(x=>x.Transfer==TransferMode.Pollination&&x.Mode!=ReproductionMode.Clonal).ToArray();
+                // 多规则选择策略尚未确定，不擅自赋予某条规则优先级。
+                if(rules.Length!=1)continue;
+                if(!save.CanBeginTransaction)break;
+                var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
+                var result=transfer.Prepare(target.MaterialId,target.Cycle,rules[0].Id,
+                    save.Store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
+                if(result.Status==TransactionStatus.Prepared&&prepared!=null)
+                    result=transfer.Commit(prepared);
+                if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
+                    throw new InvalidOperationException($"Pollination transaction rejected: {id} / {result.Status}");
+                var current=Restore(save.Store.Read());
+                if(current?.Pollination==null)throw new InvalidOperationException("Pollination state unavailable.");
+                if(!current.Pollination.FindPending(target.MaterialId,now).Any(x=>x.Id==id))continue;
+                var fusion=fertilize.Prepare(target.MaterialId,target.Cycle,save.Store.Read().Revision,now,out var offspring);
+                if(fusion.Status==TransactionStatus.Prepared&&offspring!=null)
+                    fusion=fertilize.Commit(offspring);
+                if(fusion.Status!=TransactionStatus.Committed&&fusion.Status!=TransactionStatus.Reused)
+                    throw new InvalidOperationException($"Fertilization transaction rejected: {id} / {fusion.Status}");
+                committed++;
+            }
+            Monitor.Log($"Daily mature pollination targets: {targets.Count}; fertilized: {committed}.",LogLevel.Trace);
         }
         catch(Exception ex)
         {
