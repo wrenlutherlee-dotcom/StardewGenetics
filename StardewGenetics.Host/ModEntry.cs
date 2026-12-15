@@ -556,14 +556,36 @@ public sealed class ModEntry : Mod
             long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
             foreach(var target in targets)
             {
+                if(!save.CanBeginTransaction)break;
+                var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
+                // 已提交的周期必须优先恢复，不再依赖当前供粉候选或规则选择。
+                if(save.Store.Find(id)!=null)
+                {
+                    if(PollinationOffspringReceipt.TryRead(save.Store,target.MaterialId,target.Cycle,out _)||
+                        PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,target.MaterialId,target.Cycle))
+                        continue;
+                    var recovery=Restore(save.Store.Read());
+                    if(recovery?.Pollination==null)
+                        throw new InvalidOperationException("Pollination recovery state unavailable.");
+                    if(!recovery.Pollination.FindPending(target.MaterialId,now).Any(x=>x.Id==id))
+                    {
+                        Monitor.Log($"Unresolved pollination cycle: {id}",LogLevel.Warn);
+                        continue;
+                    }
+                    var resumed=fertilize.Prepare(target.MaterialId,target.Cycle,save.Store.Read().Revision,now,out var pending);
+                    if(resumed.Status==TransactionStatus.Prepared&&pending!=null)
+                        resumed=fertilize.Commit(pending);
+                    if(resumed.Status!=TransactionStatus.Committed&&resumed.Status!=TransactionStatus.Reused)
+                        throw new InvalidOperationException($"Pollination recovery rejected: {id} / {resumed.Status}");
+                    committed++;
+                    continue;
+                }
                 var plant=state.Lifecycle.Find(target.MaterialId);
                 if(plant==null)continue;
                 var rules=core.ReproductionRules.ForSpecies(plant.Record.Material.Identity.SpeciesId)
                     .Where(x=>x.Transfer==TransferMode.Pollination&&x.Mode!=ReproductionMode.Clonal).ToArray();
                 // 多规则选择策略尚未确定，不擅自赋予某条规则优先级。
                 if(rules.Length!=1)continue;
-                if(!save.CanBeginTransaction)break;
-                var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
                 var result=transfer.Prepare(target.MaterialId,target.Cycle,rules[0].Id,
                     save.Store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
                 if(result.Status==TransactionStatus.Prepared&&prepared!=null)
