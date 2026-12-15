@@ -58,16 +58,16 @@ public sealed class HarvestPhysicalMutationBatchTests
     public void FailedCompensationRequiresRecovery()
     {
         var mutation=new HostHarvestPhysicalMutation(
-            ()=>true,
             ()=>false,
-            new[]{new HostSlotMutation(()=>false,()=>true)});
+            ()=>false,
+            new[]{new HostSlotMutation(()=>true,()=>true)});
 
         Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
     }
 
     [Fact]
-    public void SecondOutputFailureRollsBackOutputsInReverseOrderThenCrop()
+    public void SecondOutputFailureRollsBackAttemptedOutputsInReverseOrder()
     {
         var calls=new List<string>();
         var mutation=new HostHarvestPhysicalMutation(
@@ -119,8 +119,6 @@ public sealed class HarvestPhysicalMutationBatchTests
 
         Assert.Equal(PlayerSlotWriteStatus.Rejected,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
-        Assert.Equal(new[]{
-            "output.apply","crop.apply","crop.rollback","output.rollback"
-        },calls);
+        Assert.Equal(new[]{"output.apply","output.rollback"},calls);
     }
 }
