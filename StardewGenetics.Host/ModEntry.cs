@@ -4,6 +4,7 @@ using StardewValley;
 using StardewValley.TerrainFeatures;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Content;
 using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Integration;
@@ -161,26 +162,28 @@ public sealed class ModEntry : Mod
                                         CoreSaveCodec.TryDecode(pending.Core.CandidateJson,out var candidateSnapshot)&&
                                         candidateSnapshot!=null&&
                                         core.TryRestoreSave(saveId,candidateSnapshot,out var candidateState)&&
-                                        candidateState!=null&&
-                                        SmapiHarvestPartialOutputRecovery.TryRollback(Game1.player,
+                                        candidateState!=null)
+                                    {
+                                        if(SmapiHarvestPartialOutputRecovery.TryRollback(Game1.player,
                                             saveId,saved,pending,scan.Snapshot,core.Bindings,
                                             state.Lifecycle.Find,candidateState.Lifecycle.Find,
                                             journal,(address,view)=>IsCurrentInventoryAddress(address,view),
                                             out var restoredInventory)&&restoredInventory!=null)
-                                    {
-                                        bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
-                                            saveId,pending,checkpointCommitted:false,
-                                            core.Bindings,state.Lifecycle.Find);
-                                        if(noCropMarker&&journal.TryConfirmRollback(saved,
-                                            restoredInventory,address=>IsCurrentInventoryAddress(address,restoredInventory)))
                                         {
-                                            evidence=HostInventoryEvidence.Before;
-                                            reconciled=journal.Read()==null||
-                                                journal.TryConfirmCommit(saved,restoredInventory,
-                                                    address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                            bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
+                                                saveId,pending,checkpointCommitted:false,
+                                                core.Bindings,state.Lifecycle.Find);
+                                            if(noCropMarker&&journal.TryConfirmRollback(saved,
+                                                restoredInventory,address=>IsCurrentInventoryAddress(address,restoredInventory)))
+                                            {
+                                                evidence=HostInventoryEvidence.Before;
+                                                reconciled=journal.Read()==null||
+                                                    journal.TryConfirmCommit(saved,restoredInventory,
+                                                        address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                            }
+                                            else
+                                                evidence=HostInventoryEvidence.MixedOrDifferent;
                                         }
-                                        else
-                                            evidence=HostInventoryEvidence.MixedOrDifferent;
                                     }
                                 }
                             }
