@@ -25,6 +25,7 @@ internal sealed record HarvestCropMutationMarker(
     HarvestCropStateSnapshot Before,
     bool TargetFullyGrown,
     int TargetDayOfCurrentPhase,
+    int TargetCurrentPhase,
     string Phase);
 
 /// <summary>严格验证收获前态快照及可跨存档保存的实体变更凭证。</summary>
@@ -64,7 +65,7 @@ internal static class HarvestCropMutationMarkerCodec
             !string.IsNullOrWhiteSpace(marker.TransactionId)&&
             !string.IsNullOrWhiteSpace(marker.MaterialId)&&marker.Cycle>=0&&
             IsValid(marker.Before)&&marker.TargetDayOfCurrentPhase>=0&&
-            marker.Phase is "prepared" or "applied";
+            marker.TargetCurrentPhase>=0&&marker.Phase is "prepared" or "applied";
 
     internal static string Encode(HarvestCropMutationMarker marker)
     {
@@ -107,8 +108,9 @@ internal static class HarvestCropMutationMarkerCodec
             marker.Before.ModData.SequenceEqual(actual.ModData);
 
     internal static bool MatchesTarget(HarvestCropMutationMarker marker,
-        bool fullyGrown,int dayOfCurrentPhase)
+        bool fullyGrown,int dayOfCurrentPhase,int currentPhase)
         =>IsValid(marker)&&marker.Phase=="applied"&&
             fullyGrown==marker.TargetFullyGrown&&
-            dayOfCurrentPhase==marker.TargetDayOfCurrentPhase;
+            dayOfCurrentPhase==marker.TargetDayOfCurrentPhase&&
+            currentPhase==marker.TargetCurrentPhase;
 }
