@@ -13,3 +13,9 @@ Host authority is mandatory for mutations, random reproduction, engineering, res
 Next: compile verification, content pack binding registration, actual SMAPI logging adapter, game effect execution and multiplayer protocol. Handler code is trusted, not sandboxed; host must validate intents and handle exceptions.
 
 下一步：编译验证、内容包绑定注册、实际 SMAPI 日志适配、游戏效果执行及联机协议。处理器代码受信任而非沙箱执行；宿主必须验证意图并处理异常。
+
+## Current authority guard / 当前权威保护
+
+Destructive tool actions against bound field crops are rejected on non-authoritative peers or when the Host callback is unavailable. Unbound crops retain vanilla behavior. This is a temporary fail-closed guard, not multiplayer request transport. Multi-intent save-load rollback dispatch has passed Core Tests and Full Game Build at 969ee42fbad2256c1f911e6f6147d0244bb1d9bc; live acceptance remains pending.
+
+非权威客户端或 Host 回调不可用时，已绑定田间植株的破坏性工具操作将被拒绝，未绑定作物保留原版行为。这是临时安全保护，不代表联机请求传输已实现。多事务读档回滚调度已在 969ee42fbad2256c1f911e6f6147d0244bb1d9bc 通过 Core Tests 和 Full Game Build，实机验收仍待完成。
