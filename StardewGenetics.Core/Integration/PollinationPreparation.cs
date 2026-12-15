@@ -28,11 +28,18 @@ public sealed class PollinationPreparation
             if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
                 plant.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
                 state.Pollination==null)return false;
+            var verified=new List<PollenCandidate>();
+            foreach(var candidate in candidates)
+            {
+                var donor=state.Lifecycle.Find(candidate.Donor.IndividualId);
+                if(donor==null||donor.Quantity!=1||donor.State!="core.active")return false;
+                verified.Add(candidate with {Donor=new ReproductionParent(candidate.Donor.IndividualId,donor.Record)});
+            }
             var result=state.Pollination.Transfer(id,ruleId,new ReproductionParent(materialId,plant.Record),
-                candidates,now,expiresAt);
+                verified,now,expiresAt);
             if(result.Status!=PollinationStatus.Transferred&&result.Status!=PollinationStatus.NoDonor&&
                 result.Status!=PollinationStatus.NoGamete)return false;
-            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new {cycle,ruleId,status=result.Status,transferId=result.Transfer?.Id})));
+            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new {cycle,ruleId,status=result.Status,transferId=result.Transfer?.Id,donor=result.Transfer==null?null:verified.Single(x=>x.Donor.IndividualId==result.Transfer.DonorId).Donor.Record})));
             return true;
         },out prepared,events);
     }
