@@ -36,7 +36,7 @@
 ### 统一文档与阶段冻结
 
 - Core 独立于游戏、SMAPI、Harmony、Host 和 Base；Host 仅承担宿主适配，Base 承担玩法。0.8.x 源码冻结，仅作历史参考。
-- 统一维护 REQUIREMENTS.md（唯一需求状态来源）、ARCHITECTURE.md、GENETICS.md、DATA_MODEL.md、API.md、EXTENSIONS.md、HOST_INTEGRATION.md、PERSISTENCE.md、MULTIPLAYER.md、TESTING.md、ROADMAP.md、BASE_DESIGN.md。ROADMAP 仅维护阶段和优先级，不重复需求状态。
+- 统一维护 REQUIREMENTS.md（唯一需求状态来源）、ARCHITECTURE.md、GENETICS.md、DATA_MODEL.md、API.md、EXTENSIONS.md、PERSISTENCE.md、MULTIPLAYER.md、TESTING.md、ROADMAP.md、BASE_DESIGN.md。ROADMAP 仅维护阶段和优先级，不重复需求状态。
 - 需求状态区分待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。依据源码与实际验证，不以提交、测试或文档数量衡量进度。
 - 全仓库（含冻结的 0.8.x）旧开发文档逐项核对，迁移独有有效规则、契约、需求和验收标准，更新引用后直接删除被替代文件，不另建归档。保留有独立用途的玩家指南、发布记录和公开说明。
 - Core 与 Host 共用事务生命周期和一致性约束；恢复目标为最近有效存档，不追求恢复全部未保存进度或任意第三方非法修改。未知状态安全拒绝；不得重复建设业务专用恢复框架。

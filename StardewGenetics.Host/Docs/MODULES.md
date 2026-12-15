@@ -17,4 +17,4 @@ InventoryContainers 按会话唯一容器 ID 注册提供器，统一扫描；�
 CarrierDefinitionId 映射允许 SpeciesId 为空，定义须存在且属于注册者；Bindings 在 Carriers 后注册，纳入有效规则指纹。CarrierBindingValidation/CarrierService 校验类型、结构、容量，不限制物种。空载体也校验定义，不进入遗传批次快照但参与观察修订；装载载体解析权威绑定。观察不等于实体载体唯一身份或装卸授权。
 
 ## 后续迁移
-本文件先收敛身份、映射、种植绑定及容器契约；其余成熟、授粉、收获、性状、转移、保存会话等专项文档仍须迁入。实现状态仅在 REQUIREMENTS.md 核查，不以早期原型限制替代源码。事务恢复见 PERSISTENCE.md，联机见 MULTIPLAYER.md。
+本文件先收敛身份、映射、种植绑定及容器契约；其余成熟、授粉、收获、性状、转移、保存会话等专项文档仍须迁入。实现状态仅在 ../../Docs/REQUIREMENTS.md 核查，不以早期原型限制替代源码。事务恢复见 ../../Docs/PERSISTENCE.md，联机见 ../../Docs/MULTIPLAYER.md。
