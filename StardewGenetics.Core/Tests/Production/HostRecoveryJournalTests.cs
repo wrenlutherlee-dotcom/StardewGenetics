@@ -1221,4 +1221,26 @@ public sealed class HostRecoveryJournalTests : IDisposable
             3,persisted,new[]{0,1,2,3},inventory,crops,1,markers);
         Assert.Equal(accepted?(int?)1:null,candidate);
     }
+
+    [Fact]
+    public void PartialInventoryRollbackOnlyReversesAppliedSlots()
+    {
+        var a=new InventoryAddress("adapter","bag","0");
+        var b=new InventoryAddress("adapter","bag","1");
+        var input=new GeneticInventorySlot(a,"input",2);
+        var remaining=new GeneticInventorySlot(a,"input",1);
+        var output=new GeneticInventorySlot(b,"output",1);
+        var plan=new GeneticInventoryPlan("tx","adapter",0,new[]{
+            new InventorySlotChange(a,input,remaining),
+            new InventorySlotChange(b,null,output)});
+        var snapshot=new GeneticInventorySnapshot("adapter",0,new[]{remaining});
+        var rollback=HostJointHistoryAnalyzer.PlanPartialInventoryRollback(plan,snapshot,_=>true);
+        Assert.NotNull(rollback);
+        Assert.Equal(new InventorySlotChange(a,remaining,input),Assert.Single(rollback!));
+        Assert.Null(HostJointHistoryAnalyzer.PlanPartialInventoryRollback(plan,snapshot,x=>x!=b));
+        Assert.Null(HostJointHistoryAnalyzer.PlanPartialInventoryRollback(plan,
+            new GeneticInventorySnapshot("adapter",0,new[]{remaining,output}),_=>true));
+        Assert.Null(HostJointHistoryAnalyzer.PlanPartialInventoryRollback(plan,
+            new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(a,"other",1)}),_=>true));
+    }
 }
