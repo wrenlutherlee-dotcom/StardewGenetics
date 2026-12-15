@@ -1243,4 +1243,21 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(HostJointHistoryAnalyzer.PlanPartialInventoryRollback(plan,
             new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(a,"other",1)}),_=>true));
     }
+
+    [Fact]
+    public void PlantingRollbackRejectsUnprovenCropAndLeavesBeforeStateUntouched()
+    {
+        var proof=new HostPlantingMutationEvidence("tx",HostPlantSlotAddress.Create("Farm",4,7),
+            "plant","24",1,null,-1,5);
+        Assert.True(HostJointHistoryAnalyzer.TryPlanPlantingRollback(proof,
+            HostPlantingEntityState.Before,out var remove));
+        Assert.False(remove);
+        foreach(var state in new[]{HostPlantingEntityState.Unknown,
+            HostPlantingEntityState.UnboundCandidate,HostPlantingEntityState.BoundCandidate,
+            HostPlantingEntityState.AfterSnapshotMatches})
+        {
+            Assert.False(HostJointHistoryAnalyzer.TryPlanPlantingRollback(proof,state,out remove));
+            Assert.False(remove);
+        }
+    }
 }
