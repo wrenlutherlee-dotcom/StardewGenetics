@@ -72,7 +72,7 @@ internal static class HostPartialHarvestRecoveryPlanner
         var plantChanges=changes.Where(change=>
             change!=null&&change.Address==sourceSlots[0].Address).ToArray();
         if(outputChanges.Length<2||plantChanges.Length!=(regrows?0:1)||
-            changes.Length!=outputChanges.Length+plantChanges.Length)return false;
+            changes.Count!=outputChanges.Length+plantChanges.Length)return false;
 
         if(!regrows)
         {
