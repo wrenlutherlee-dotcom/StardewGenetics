@@ -636,7 +636,14 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new[]{new InventorySlotChange(address,slots[0],slots[1])});
         var firstScope=journal.ForNext(initialCheckpoint);
         Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
-        journal.MarkApplying("chain-a");journal.MarkApplied("chain-a");
+        journal.MarkApplying("chain-a");
+        var cropBefore=new HarvestCropStateSnapshot(1,false,0,0,
+            Array.Empty<HarvestCropModDataEntry>());
+        var cropMarker=new HarvestCropMutationMarker(1,"save","chain-a",
+            "plant-a",3,cropBefore,true,0,0,"prepared");
+        Assert.True(journal.RecordHarvestMutationEvidence("chain-a",
+            HarvestCropMutationMarkerCodec.Encode(cropMarker),"Farm",4,7,true));
+        journal.MarkApplied("chain-a");
         Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
         firstScope.Complete("chain-a");
         var checkpointAfterFirst=session.Capture();
@@ -665,6 +672,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var loadedInventory=new GeneticInventorySnapshot("adapter",0,new[]{slots[1]});
         var reopened=Open();
         Assert.Equal(3,reopened.IntentCount);
+        Assert.NotNull(reopened.GetHarvestMutationEvidence("chain-a"));
+        Assert.Equal("Farm",reopened.GetHarvestMutationEvidence("chain-a")!.LocationName);
         Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,
             reopened.Inspect(checkpointAfterFirst));
         Assert.True(reopened.TryGetCheckpointBoundary(checkpointAfterFirst,
