@@ -170,4 +170,45 @@ public sealed class HostRecoveryFileSystemTests
         }
         finally{Directory.Delete(directory,true);}
     }
+
+    [Fact]
+    public void PhysicalInterruptedReplacementPreservesBothFilesAndQuarantinesReload()
+    {
+        var directory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path=Path.Combine(directory,"journal.json");
+            var files=new PhysicalHostRecoveryFileSystem();
+            var journal=new HostJointRecoveryJournal(path,"save",files);
+            Assert.True(journal.TryBegin(Intent()));
+            var original=File.ReadAllText(path);
+            files.WriteTemporaryAndFlush(path,"interrupted replacement");
+            Assert.Throws<InvalidDataException>(()=>
+                new HostJointRecoveryJournal(path,"save").Read());
+            Assert.Equal(original,File.ReadAllText(path));
+            Assert.Equal("interrupted replacement",File.ReadAllText(path+".tmp"));
+            Assert.Throws<IOException>(()=>files.WriteTemporaryAndFlush(path,"overwrite"));
+            Assert.Equal("interrupted replacement",File.ReadAllText(path+".tmp"));
+        }
+        finally{Directory.Delete(directory,true);}
+    }
+
+    [Fact]
+    public void PhysicalOrphanTemporaryFileNeverOpensWritableJournal()
+    {
+        var directory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path=Path.Combine(directory,"journal.json");
+            new PhysicalHostRecoveryFileSystem().WriteTemporaryAndFlush(path,"partial");
+            var journal=new HostJointRecoveryJournal(path,"save");
+            Assert.Throws<InvalidDataException>(()=>journal.Read());
+            Assert.Throws<InvalidOperationException>(()=>journal.TryBegin(Intent()));
+            Assert.False(File.Exists(path));
+            Assert.Equal("partial",File.ReadAllText(path+".tmp"));
+        }
+        finally{Directory.Delete(directory,true);}
+    }
 }
