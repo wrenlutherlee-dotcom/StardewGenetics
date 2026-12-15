@@ -181,7 +181,7 @@ public sealed class HarvestPreparation
     {
         var id=PollinationCycleIdentity.Create(materialId,cycle);
         bool exists=store.Find(id)!=null||store.Find(id+":fertilize")!=null;
-        if(!exists)return !deliversOffspring;
+        if(!exists||PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,materialId,cycle))return !deliversOffspring;
         if(!PollinationOffspringReceipt.TryRead(store,materialId,cycle,out var outcome)||
             outcome==null)return false;
         return deliversOffspring==(outcome.Status==ReproductionStatus.Formed);
