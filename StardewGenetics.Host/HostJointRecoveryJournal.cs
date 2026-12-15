@@ -116,6 +116,50 @@ internal static class HostPlantingEntityInspector
     }
 }
 
+/// <summary>仅供已持久化最终确认使用：正常游戏生长不是实体事务回滚快照。</summary>
+internal static class HostCommittedCropGrowth
+{
+    private const string BindingKey="StardewGenetics.Host/material";
+
+    internal static bool MatchesMaturity(TransactionCheckpoint checkpoint,string materialId,long? actualCycle)
+    {
+        // 成熟标记必须与最终 Core 中该植株的最后一次成熟回执一致。
+        var latest=checkpoint.Receipts.Where(r=>r.Events.Any(e=>
+            e.Type=="core.maturity"&&e.SubjectId==materialId))
+            .OrderByDescending(r=>r.Revision).FirstOrDefault();
+        if(latest==null)return actualCycle==null;
+        if(actualCycle==null||actualCycle<0||!latest.Id.StartsWith("core.maturity:",StringComparison.Ordinal)||
+            latest.Events.Count!=1)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(latest.Events[0].Payload);
+            return payload.RootElement.GetProperty("cycle").GetInt64()==actualCycle;
+        }
+        catch{return false;}
+    }
+
+    private static bool SameBinding(HarvestCropStateSnapshot before,HarvestCropStateSnapshot actual)
+    {
+        var binding=before.ModData.SingleOrDefault(x=>x.Key==BindingKey)?.Value;
+        return !string.IsNullOrWhiteSpace(binding)&&actual.ModData.Any(x=>x.Key==BindingKey&&x.Value==binding);
+    }
+
+    internal static bool MatchesPlanting(HostPlantingMutationEvidence proof,HarvestCropStateSnapshot actual)
+        =>proof.After is { } after&&HarvestCropMutationMarkerCodec.IsValid(after.Crop)&&
+            HarvestCropMutationMarkerCodec.IsValid(actual)&&SameBinding(after.Crop,actual)&&
+            actual.CurrentPhase>=after.Crop.CurrentPhase&&actual.FullyGrown==after.Crop.FullyGrown;
+
+    internal static bool MatchesRegrowth(HarvestCropMutationMarker marker,HarvestCropStateSnapshot actual,long cycle)
+        =>HarvestCropMutationMarkerCodec.IsValid(marker)&&HarvestCropMutationMarkerCodec.IsValid(actual)&&
+            SameBinding(marker.Before,actual)&&marker.TargetFullyGrown&&actual.FullyGrown&&
+            actual.CurrentPhase==marker.TargetCurrentPhase&&
+            marker.TargetDayOfCurrentPhase>0&&actual.DayOfCurrentPhase<=marker.TargetDayOfCurrentPhase&&
+            cycle>=marker.Cycle&&
+            // 到期且仍是旧成熟周期可能只是未兑现的收获前态，不能确认。
+            (cycle==marker.Cycle?actual.DayOfCurrentPhase>0:
+                cycle-marker.Cycle==1&&actual.DayOfCurrentPhase==0);
+}
+
 /// <summary>由已提交移除事件及精确库存计划导出的只读最终状态证明。</summary>
 internal sealed record HostPlantRemovalHistoryEvidence(string TransactionId,InventoryAddress CropAddress,
     string MaterialId,string PlantObjectId,PlantRemovalReason Reason)

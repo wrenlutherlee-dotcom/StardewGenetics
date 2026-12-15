@@ -72,9 +72,10 @@ internal static class SmapiJointCropHistory
         if(!SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history))
             return null;
         CoreSaveState? committed=null;
-        if(allowCommittedFinalEntries&&history.Any(item=>item.CommittedRemoval!=null))
+        TransactionCheckpoint? checkpoint=null;
+        if(allowCommittedFinalEntries)
         {
-            if(!TransactionCheckpointCodec.TryDecode(savedCheckpoint,out var checkpoint)||checkpoint==null||
+            if(!TransactionCheckpointCodec.TryDecode(savedCheckpoint,out checkpoint)||checkpoint==null||
                 !core.TryRestoreSave(saveId,checkpoint.State,out committed)||committed==null)
                 return null;
         }
@@ -82,6 +83,22 @@ internal static class SmapiJointCropHistory
         {
             if(allowCommittedFinalEntries&&item.CommittedRemoval is { } removal)
                 return committed==null?null:InspectCommittedRemoval(item.Index,removal,bindings,committed);
+            if(allowCommittedFinalEntries&&committed!=null&&checkpoint!=null)
+            {
+                if(item.PlantingMutation is { } planting)
+                {
+                    bool matches=TryReadCommittedCrop(saveId,planting.CropAddress,planting.PlantObjectId,
+                        planting.PlantMaterialId,bindings,committed,checkpoint,out var actual,out _)&&
+                        HostCommittedCropGrowth.MatchesPlanting(planting,actual!);
+                    return new(item.Index,false,matches);
+                }
+                if(item.HarvestMutation is {Regrows:true} harvestProof)
+                {
+                    bool matches=MatchesCommittedRegrowth(saveId,savedCheckpoint,core,bindings,
+                        journal,item,harvestProof,committed,checkpoint);
+                    return new(item.Index,false,matches);
+                }
+            }
             if(item.PlantingMutation!=null)
             {
                 var state=SmapiPlantingEntityRecovery.InspectHistory(saveId,savedCheckpoint,
@@ -100,6 +117,55 @@ internal static class SmapiJointCropHistory
                 harvest==HostHarvestEntityState.RegrowthAfter||
                 harvest==HostHarvestEntityState.RemovedCandidate);
         },allowCommittedFinalEntries);
+    }
+
+    // 最终确认只核对当前有效绑定、物种、地块和成熟回执；不用历史快照覆盖正常生长。
+    private static bool TryReadCommittedCrop(string saveId,InventoryAddress address,string plantObjectId,
+        string materialId,SpeciesBindings bindings,CoreSaveState committed,TransactionCheckpoint checkpoint,
+        out HarvestCropStateSnapshot? actual,out long? cycle)
+    {
+        actual=null;
+        cycle=null;
+        if(!HostPlantSlotAddress.TryParse(address,out var name,out int x,out int y))return false;
+        var locations=Game1.locations.Append(Game1.currentLocation)
+            .Where(location=>location!=null&&location.NameOrUniqueName==name).Distinct().ToArray();
+        if(locations.Length!=1||!locations[0].terrainFeatures.TryGetValue(new Vector2(x,y),out var feature)||
+            feature is not HoeDirt dirt||dirt.crop is not Crop crop||crop.dead.Value||
+            dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
+            crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||crop.netSeedIndex.Value!=plantObjectId||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
+        var resolved=PlantBinding.Resolve(raw,saveId,"stardew",plantObjectId,bindings,committed.Lifecycle.Find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.Record.MaterialId!=materialId)return false;
+        if(crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw))
+        {
+            if(!SmapiMaturityCycleStateCodec.TryReadCurrent(cycleRaw,saveId,materialId,out long current))
+                return false;
+            cycle=current;
+        }
+        if(!HostCommittedCropGrowth.MatchesMaturity(checkpoint,materialId,cycle))return false;
+        try
+        {
+            actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,crop.modData.Pairs);
+            return true;
+        }
+        catch(ArgumentException){return false;}
+    }
+
+    private static bool MatchesCommittedRegrowth(string saveId,string savedCheckpoint,GeneticsCore core,
+        SpeciesBindings bindings,HostJointRecoveryJournal journal,HostTransactionHistoryEvidence item,
+        HostHarvestMutationEvidence proof,CoreSaveState committed,TransactionCheckpoint checkpoint)
+    {
+        if(!journal.TryOpenHistoricalEntity(core,savedCheckpoint,item.Index,item.TransactionId,
+            out var evidence,out var intent,out _)||evidence?.HarvestMutation!=proof||intent==null)return false;
+        var evt=intent.Core.Events?.SingleOrDefault(x=>x!=null&&x.Type=="core.harvest");
+        if(evt==null||!HarvestCropMutationMarkerCodec.TryDecode(proof.MarkerRaw,saveId,item.TransactionId,
+            evt.SubjectId,SmapiHarvestMarkerRecovery.ReadHarvestCycle(intent),out var marker)||marker==null)return false;
+        string plantObjectId=SmapiHarvestMarkerRecovery.ReadPlantObjectId(evt.Payload);
+        return TryReadCommittedCrop(saveId,HostPlantSlotAddress.Create(proof.LocationName,proof.TileX,proof.TileY),
+            plantObjectId,marker.MaterialId,bindings,committed,checkpoint,out var actual,out var cycle)&&
+            cycle.HasValue&&HostCommittedCropGrowth.MatchesRegrowth(marker,actual!,cycle.Value);
     }
 
     // 只确认已加载最终 Core 中真实结束的植株与精确地块；绝不恢复已删除的 Crop。

@@ -645,6 +645,75 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CommittedGrowthUsesIdentityAndMonotonicStateWithoutRelaxingRollbackSnapshots()
+    {
+        var binding=new KeyValuePair<string,string>("StardewGenetics.Host/material","bound-plant");
+        HarvestCropStateSnapshot Crop(bool grown,int day,int phase,string raw)
+            =>HarvestCropMutationMarkerCodec.Capture(grown,day,phase,
+                new[]{new KeyValuePair<string,string>(binding.Key,raw)});
+        var initial=Crop(false,0,0,binding.Value);
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var planting=new HostPlantingMutationEvidence("plant",address,"plant","24",0,null,-1,5,
+            new HostPlantingAfterState(0,null,-1,6,initial));
+        var advanced=Crop(false,2,3,binding.Value);
+        Assert.True(HostCommittedCropGrowth.MatchesPlanting(planting,advanced));
+        Assert.False(HostCommittedCropGrowth.MatchesPlanting(planting,Crop(false,2,3,"another")));
+        Assert.False(HostCommittedCropGrowth.MatchesPlanting(planting,Crop(true,2,3,binding.Value)));
+        Assert.False(HostCommittedCropGrowth.MatchesPlanting(planting with {After=null},advanced));
+        // 严格的种植回滚检查仍然拒绝已生长或地块状态已变化的实体。
+        Assert.Equal(HostPlantingEntityState.Unknown,HostPlantingEntityInspector.Classify(planting,address,
+            1,null,0,true,"24",binding.Value,binding.Value,false,advanced));
+
+        var before=Crop(true,0,4,binding.Value);
+        var marker=new HarvestCropMutationMarker(1,"save","harvest","plant",2,before,true,5,4,"prepared");
+        Assert.True(HostCommittedCropGrowth.MatchesRegrowth(marker,Crop(true,5,4,binding.Value),2));
+        Assert.True(HostCommittedCropGrowth.MatchesRegrowth(marker,Crop(true,3,4,binding.Value),2));
+        Assert.True(HostCommittedCropGrowth.MatchesRegrowth(marker,before,3));
+        Assert.False(HostCommittedCropGrowth.MatchesRegrowth(marker,before,2));
+        Assert.False(HostCommittedCropGrowth.MatchesRegrowth(marker,before,4));
+        Assert.False(HostCommittedCropGrowth.MatchesRegrowth(marker,Crop(true,3,4,"another"),2));
+        Assert.False(HostCommittedCropGrowth.MatchesRegrowth(marker,Crop(true,6,4,binding.Value),2));
+        Assert.False(HostCommittedCropGrowth.MatchesRegrowth(marker,Crop(true,3,5,binding.Value),2));
+        Assert.Equal(HostHarvestEntityState.Unknown,HostHarvestEntityInspector.Classify(marker,true,true,
+            Crop(true,3,4,binding.Value)));
+        Assert.Equal(HostHarvestEntityState.Before,HostHarvestEntityInspector.Classify(marker,true,true,before));
+    }
+
+    [Fact]
+    public void CommittedGrowthRequiresExactlyTheLatestMaturityReceiptForThatPlant()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        TransactionCheckpoint Capture()
+        {
+            Assert.True(TransactionCheckpointCodec.TryDecode(session.Capture(),out var checkpoint));
+            return checkpoint!;
+        }
+        void Mature(string id,string plant,long cycle)
+        {
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare("core.maturity:"+id,id,
+                session.Store.Read().Revision,_=>true,out var prepared,new[]{
+                    new GeneticEventDraft("core.maturity",plant,System.Text.Json.JsonSerializer.Serialize(new {cycle}))
+                }).Status);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        }
+        Assert.True(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",null));
+        Assert.False(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",0));
+        Mature("a","plant",0);
+        Mature("b","other",0);
+        Assert.True(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",0));
+        Mature("c","plant",1);
+        Assert.True(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",1));
+        Assert.False(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",0));
+        Assert.False(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",null));
+        Assert.False(HostCommittedCropGrowth.MatchesMaturity(Capture(),"plant",2));
+        Assert.True(HostCommittedCropGrowth.MatchesMaturity(Capture(),"other",0));
+    }
+
+    [Fact]
     public void KnownCoreOnlyAdvancesRequireExactRecordedCheckpointAcrossJointIntents()
     {
         var core=new GeneticsCore();

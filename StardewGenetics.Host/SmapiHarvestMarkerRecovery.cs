@@ -566,7 +566,7 @@ internal static class SmapiHarvestMarkerRecovery
             });
     }
 
-    private static string ReadPlantObjectId(string payload)
+    internal static string ReadPlantObjectId(string payload)
     {
         try{using var document=JsonDocument.Parse(payload);
             return document.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;}
@@ -687,7 +687,7 @@ internal static class SmapiHarvestMarkerRecovery
     /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
     internal static bool HasMarkers()=>FindMarkers().Count!=0||FindRemovalMarkers().Count!=0;
 
-    private static long ReadHarvestCycle(JointInventoryIntent intent)
+    internal static long ReadHarvestCycle(JointInventoryIntent intent)
     {
         try
         {

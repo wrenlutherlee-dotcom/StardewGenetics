@@ -153,12 +153,10 @@ public sealed class ModEntry : Mod
                                 // Crop 标记属于游戏存档的一部分。当前加载时移除标记只改变内存；
                                 // 若此时清除日志，游戏在下一次保存前崩溃会留下无日志的旧标记。
                                 bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
-                                // 多事务直接使用历史地块边界确认，而非仅检查末笔 Crop。
-                                // 只有加载时就没有标记，才能证明标记清理已经随存档持久化。
+                                // 单笔和多笔使用同一最终确认；只有加载时就没有标记，
+                                // 才能证明实体标记清理已经随存档持久化。
                                 bool multiIntent=journal.IntentCount>1;
-                                bool singleRemoval=!multiIntent&&pendingForScan?.Core.Events?.Any(
-                                    item=>item!=null&&item.Type=="core.plant.removal")==true;
-                                if((multiIntent||singleRemoval)&&!hadHarvestMarkers&&
+                                if(!hadHarvestMarkers&&
                                     SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
                                         journal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
                                 {
@@ -170,11 +168,8 @@ public sealed class ModEntry : Mod
                                     bool markerReconciled=evidence==HostInventoryEvidence.After&&
                                         SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
                                             checkpointCommitted:true,core.Bindings,state.Lifecycle.Find,journal);
-                                    // 保留原有受限恢复路径；缺少完整历史证明时不清除多事务日志。
-                                    reconciled=markerReconciled&&
-                                        (hadHarvestMarkers||multiIntent||
-                                         (!singleRemoval&&journal.TryConfirmCommit(saved,scan.Snapshot,
-                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot))));
+                                    // 保留原有受限标记恢复；不能以仅库存匹配绕过最终实体证明。
+                                    reconciled=markerReconciled&&(hadHarvestMarkers||multiIntent);
                                     if(reconciled&&multiIntent)
                                         Monitor.Log("Committed journal retained: full durable Crop history not confirmed.",LogLevel.Warn);
                                 }
