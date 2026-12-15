@@ -122,6 +122,9 @@ internal sealed record HostTransactionHistoryEvidence(int Index,string Transacti
 /// <summary>同一地块的事务边界候选；只使用相邻实体变更的证据。</summary>
 internal sealed record HostCropHistoryObservation(int TransactionIndex,bool BeforeMatches,bool AfterMatches);
 
+internal sealed record HostCropHistoryBoundaryEvidence(string Location,int X,int Y,
+    IReadOnlyList<int> MatchingBoundaries);
+
 internal static class HostCropHistoryAnalyzer
 {
     /// <summary>独立计算历史证明覆盖的实际地块数量。</summary>
@@ -152,7 +155,7 @@ internal static class HostCropHistoryAnalyzer
     }
 
     /// <summary>按实际地块聚合完整事务链；不允许遗漏或重复实体证明。</summary>
-    internal static IReadOnlyList<IReadOnlyList<int>>? CollectBoundaries(
+    internal static IReadOnlyList<HostCropHistoryBoundaryEvidence>? CollectBoundaries(
         IReadOnlyList<HostTransactionHistoryEvidence>? history,
         Func<HostTransactionHistoryEvidence,HostCropHistoryObservation?> inspect)
     {
@@ -191,14 +194,15 @@ internal static class HostCropHistoryAnalyzer
                 groups.Add(key,observations=new());
             observations.Add(observation);
         }
-        var result=new List<IReadOnlyList<int>>();
-        foreach(var observations in groups.Values)
+        var result=new List<HostCropHistoryBoundaryEvidence>();
+        foreach(var group in groups)
         {
-            var boundaries=MatchingBoundaries(observations,history.Count);
+            var boundaries=MatchingBoundaries(group.Value,history.Count);
             if(boundaries==null)return null;
-            result.Add(boundaries);
+            result.Add(new(group.Key.Location,group.Key.X,group.Key.Y,boundaries));
         }
-        return result.AsReadOnly();
+        return result.OrderBy(x=>x.Location,StringComparer.Ordinal)
+            .ThenBy(x=>x.X).ThenBy(x=>x.Y).ToArray();
     }
 
     internal static IReadOnlyList<int>? MatchingBoundaries(
@@ -274,7 +278,8 @@ internal static class HostJointHistoryAnalyzer
     /// <summary>仅定位可能部分应用的唯一事务；不授权补偿或清理日志。</summary>
     internal static int? FindPartialCandidate(int intentCount,int persistedBoundary,
         IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
-        IReadOnlyList<IReadOnlyList<int>>? crops,int expectedCropCount,bool markersValidated)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? crops,int expectedCropCount,
+        HostTransactionHistoryEvidence? candidateEvidence,bool markersValidated)
     {
         bool Valid(IReadOnlyList<int>? values)=>values!=null&&values.Count>0&&
             values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
@@ -284,17 +289,44 @@ internal static class HostJointHistoryAnalyzer
             inventory==null||inventory.Kind!=HostInventoryHistoryKind.PartialCandidate||
             inventory.CommonBoundaries.Count!=0||inventory.PartialTransactionIndices.Count!=1||
             expectedCropCount<1||expectedCropCount>intentCount||crops==null||
-            crops.Count!=expectedCropCount||crops.Any(x=>!Valid(x)))return null;
+            crops.Count!=expectedCropCount||candidateEvidence==null||
+            crops.Any(x=>x==null||string.IsNullOrWhiteSpace(x.Location)||
+                !Valid(x.MatchingBoundaries))||
+            crops.Select(x=>(x.Location,x.X,x.Y)).Distinct().Count()!=crops.Count)return null;
         int index=inventory.PartialTransactionIndices[0];
         if(index!=persistedBoundary||index>=intentCount||
-            crops.Any(x=>!x.Contains(index)&&!x.Contains(index+1))||
-            crops.Count(x=>!x.Contains(index)&&x.Contains(index+1))>1)return null;
+            candidateEvidence.Index!=index||
+            string.IsNullOrWhiteSpace(candidateEvidence.TransactionId)||
+            (candidateEvidence.PlantingMutation==null)==(candidateEvidence.HarvestMutation==null))
+            return null;
+        string targetLocation;
+        int targetX,targetY;
+        if(candidateEvidence.PlantingMutation is { } planting)
+        {
+            if(planting.TransactionId!=candidateEvidence.TransactionId||
+                !HostPlantSlotAddress.TryParse(planting.CropAddress,
+                    out targetLocation,out targetX,out targetY))return null;
+        }
+        else
+        {
+            var harvest=candidateEvidence.HarvestMutation!;
+            if(harvest.TransactionId!=candidateEvidence.TransactionId||
+                string.IsNullOrWhiteSpace(harvest.LocationName))return null;
+            targetLocation=harvest.LocationName;
+            targetX=harvest.TileX;
+            targetY=harvest.TileY;
+        }
+        var target=crops.Where(x=>x.Location==targetLocation&&x.X==targetX&&x.Y==targetY).ToArray();
+        if(target.Length!=1||crops.Where(x=>!ReferenceEquals(x,target[0]))
+            .Any(x=>!x.MatchingBoundaries.Contains(index))||
+            (!target[0].MatchingBoundaries.Contains(index)&&
+             !target[0].MatchingBoundaries.Contains(index+1)))return null;
         return index;
     }
 
     internal static HostJointHistoryAnalysis Analyze(int intentCount,int persistedBoundary,
         IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
-        IReadOnlyList<IReadOnlyList<int>>? crops,int expectedCropCount,bool markersValidated)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? crops,int expectedCropCount,bool markersValidated)
     {
         HostJointHistoryAnalysis Result(HostJointHistoryKind kind,int[]? boundaries=null)
             =>new(kind,Array.AsReadOnly(boundaries??Array.Empty<int>()));
@@ -304,15 +336,15 @@ internal static class HostJointHistoryAnalyzer
             expectedCropCount<1||expectedCropCount>intentCount||crops==null||
             crops.Count!=expectedCropCount||!Valid(validatedCoreBoundaries)||
             inventory==null||!Valid(inventory.CommonBoundaries)||
-            crops.Any(x=>!Valid(x))||inventory.Kind==HostInventoryHistoryKind.Invalid)
+            crops.Any(x=>x==null||!Valid(x.MatchingBoundaries))||inventory.Kind==HostInventoryHistoryKind.Invalid)
             return Result(HostJointHistoryKind.Invalid);
         if(!markersValidated||validatedCoreBoundaries!.Count==0||
-            crops.Any(x=>x.Count==0)||inventory.Kind==HostInventoryHistoryKind.Unknown)
+            crops.Any(x=>x.MatchingBoundaries.Count==0)||inventory.Kind==HostInventoryHistoryKind.Unknown)
             return Result(HostJointHistoryKind.Unknown);
         if(inventory.Kind is HostInventoryHistoryKind.Mixed or HostInventoryHistoryKind.PartialCandidate)
             return Result(HostJointHistoryKind.Conflict);
         var common=validatedCoreBoundaries.Where(x=>x>=persistedBoundary&&
-            inventory.CommonBoundaries.Contains(x)&&crops.All(y=>y.Contains(x)))
+            inventory.CommonBoundaries.Contains(x)&&crops.All(y=>y.MatchingBoundaries.Contains(x)))
             .OrderBy(x=>x).ToArray();
         return Result(common.Length==0?HostJointHistoryKind.Conflict:
             common.Length==1?HostJointHistoryKind.UniqueBoundary:HostJointHistoryKind.Ambiguous,common);
@@ -988,6 +1020,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var crops=collectCrops(history);
         int? index=HostJointHistoryAnalyzer.FindPartialCandidate(history.Count,persisted,
             boundaries,inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history),
+            inventory.PartialTransactionIndices.Count==1&&
+                inventory.PartialTransactionIndices[0]>=0&&
+                inventory.PartialTransactionIndices[0]<history.Count
+                    ?history[inventory.PartialTransactionIndices[0]]:null,
             validateMarkers(history));
         var latest=Load();
         if(index==null||latest==null||
