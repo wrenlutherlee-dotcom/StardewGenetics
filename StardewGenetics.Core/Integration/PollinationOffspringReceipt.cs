@@ -19,8 +19,8 @@ public static class PollinationOffspringReceipt
         var receipt=store.Find(id);
         if(transfer==null||receipt==null||receipt.Id!=id||receipt.Fingerprint!=id||
             transfer.Revision>=receipt.Revision||receipt.Revision>store.Read().Revision||
-            receipt.Events.Count!=1)return false;
-        var entry=receipt.Events[0];
+            receipt.Events.Count(e=>e.Type=="core.pollination.fertilized")!=1)return false;
+        var entry=receipt.Events.Single(e=>e.Type=="core.pollination.fertilized");
         if(entry.Type!="core.pollination.fertilized"||entry.SubjectId!=materialId)return false;
         try
         {
