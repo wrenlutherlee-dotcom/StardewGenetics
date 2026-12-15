@@ -1375,8 +1375,15 @@ public sealed class HostRecoveryJournalTests : IDisposable
                 return true;
             }),
             new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return true;})};
-        Assert.Equal(failure=="success",journal.TryExecutePartialCompensation(candidate!,
-            ()=>current,steps,()=>physical,()=>failure!="final",()=>quarantined=true));
+        bool Execute()=>journal.TryExecutePartialCompensation(candidate!,
+            ()=>current,steps,()=>physical,()=>failure!="final",()=>quarantined=true);
+        // 损坏日志必须隔离并传播解析异常，而非将异常伪装成普通授权拒绝。
+        if(failure=="journal")
+        {
+            Assert.Throws<System.Text.Json.JsonException>(()=>{Execute();});
+            Assert.Throws<InvalidOperationException>(()=>{journal.MatchesPartialRollbackIdentity(candidate!,saved);});
+        }
+        else Assert.Equal(failure=="success",Execute());
         Assert.Equal(expectedWrites,writes);
         Assert.Equal(expectedQuarantine,quarantined);
         Assert.Equal(failure=="journal"?"invalid":raw,File.ReadAllText(JournalPath));
