@@ -545,6 +545,29 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     /// <summary>验证真实联合库存是否精确对应事务链中指定检查点边界的投影。</summary>
+    internal bool TryReadHistoricalCoreBoundary(string saved,int boundary,out CoreSaveSnapshot? state)
+    {
+        state=null;
+        var entry=Load();
+        if(entry==null||!TryGetCheckpointBoundary(saved,out var persisted)||
+            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
+            return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(boundary<persisted||boundary>chain.Length)return false;
+        if(boundary==persisted){state=checkpoint.State;return true;}
+        for(int i=persisted;i<boundary;i++)
+        {
+            var item=chain[i];
+            if(!CoreSaveCodec.TryDecode(item.Intent.Core.CandidateJson,out var candidate)||
+                candidate==null||candidate.SaveId!=saveId||
+                candidate.Revision!=item.Intent.Core.ExpectedRevision+1||
+                (i<boundary-1&&(!item.CoreCompleted||item.State!=InventoryApplyState.Applied)))
+                return false;
+            state=candidate;
+        }
+        return state!=null;
+    }
+
     internal bool MatchesInventoryAtBoundary(GeneticInventorySnapshot snapshot,
         int persistedIntentCount,Func<InventoryAddress,bool> addressExists)
     {
