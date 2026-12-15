@@ -47,7 +47,7 @@ internal sealed class SmapiHarvestOutputAttempt
                 return PlayerSlotWriteStatus.Rejected;
 
             created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
-                bindings,candidate,change.OutputFlowerColor);
+                bindings,candidate,change.OutputFlowerColor,proof.OutputQuality);
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
                 created.Stack>created.maximumStackSize())
