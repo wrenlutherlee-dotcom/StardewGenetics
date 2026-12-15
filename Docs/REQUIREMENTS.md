@@ -53,7 +53,7 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限候选补偿执行：通过统一执行器执行玩家背包完整新增槽位删除及历史再生 Crop 恢复，并在执行后重扫库存验证。补偿每一步重新检查事务日志身份、检查点、主机权威、当前存档 ID 与加载时玩家对象身份；成功后保留日志等待存档持久化后的再次加载证明。本次修复槽位幂等验证：只有原槽位索引仍存在且内容为空才算已恢复；背包尺寸变化导致索引消失时拒绝补偿，不再将不存在的槽位误判为空槽。仅覆盖完整新增槽位和再生 Crop；堆叠/部分数量、非再生 Crop、种植实体及其他容器仍隔离。生产闭环尚待故障注入和持久化重载验证。 |
+| H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限候选补偿执行：通过统一执行器执行玩家背包完整新增槽位删除及历史再生 Crop 恢复，并在执行后重扫库存验证。补偿每一步检查事务日志身份、检查点、主机权威、当前存档 ID 与加载时玩家对象身份。本次将存档/主机/玩家身份检查下沉到背包槽位适配器自身，在检查当前物品、判定幂等空槽及执行删除前均重新验证，避免调用方授权检查与实际槽位写入之间会话切换。成功后保留日志等待持久化重载证明；堆叠/部分数量、非再生 Crop、种植实体及其他容器仍隔离。生产闭环尚待故障注入和持久化重载验证。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
