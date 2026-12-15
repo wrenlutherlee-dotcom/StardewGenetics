@@ -1022,7 +1022,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(reopened.MatchesInventoryAtBoundary(loadedInventory,0,_=>true));
         Assert.False(reopened.MatchesInventoryAtBoundary(loadedInventory,1,_=>true));
         // 缺少实体证明的净零库存链不能获得授权，即使回调声称边界唯一。
-        IReadOnlyList<IReadOnlyList<int>> Crops(IReadOnlyList<HostTransactionHistoryEvidence> _)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> Crops(IReadOnlyList<HostTransactionHistoryEvidence> _)
             =>Array.Empty<HostCropHistoryBoundaryEvidence>();
         Assert.False(reopened.TryAuthorizeJointRollback(core,initialCheckpoint,loadedInventory,
             _=>true,Crops,_=>true,out var authorization));
