@@ -2,8 +2,14 @@ name: Core Tests
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - '**/*.md'
+      - '**/Docs/**'
   pull_request:
     branches: [master]
+    paths-ignore:
+      - '**/*.md'
+      - '**/Docs/**'
   workflow_dispatch:
   workflow_call:
 permissions:
