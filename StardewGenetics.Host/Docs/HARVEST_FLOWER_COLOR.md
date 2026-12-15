@@ -1,25 +1,45 @@
-# Genetic flower harvest
+# Genetic flower harvest / 遗传花色收获
 
-## English
+## Scope / 范围
 
-Use `HarvestPreparation.PrepareFlower` for flower species whose harvest color is genetically expressed. Ordinary crops continue to use `Prepare`. The host must determine the required route from authoritative species bindings and content rules, never from a client request.
+**English**
 
-The prepared harvest copies the final individual genetic record into a new output batch. `HarvestFlowerColorPlanning` reads the prepared candidate state, evaluates the flower color trigger and binds one exact RGB value to the new inventory slot. Missing, ambiguous or invalid color rejects flower preparation. Seed offspring remain a separate reproduction operation.
+Flower harvest is now connected to the production Host harvest transaction for the currently supported route: the main player harvesting an ordinary, mature field crop through Grab, with a valid mapped harvest item and exactly one deterministic output. The Host selects the flower route from the live Crop's `programColored` flag; it does not accept a client-supplied color. Ordinary crops continue through `HarvestPreparation.Prepare`.
 
-The host must supply an authoritative effect validator to `JointInventoryTransaction` that calls `HarvestFlowerColorPlanning.Validate` for the expected flower output, rejects unexpected color actions and verifies the harvest route. Both Begin and Recover validate effects. A flower transaction requires exactly one color action. Ordinary and flower harvests share a cycle key; committed receipts prevent duplicate harvests across routes. The host must serialize writes and validate maturity and cycle identity.
+The Core harvest candidate copies the plant's final genetic record into a new somatic output batch. `HarvestFlowerColorPlanning` evaluates the candidate output's flower-color phenotype, binds one exact RGB value to the output inventory change, and validates that same effect before transaction fulfillment. Missing, ambiguous or invalid color planning rejects the managed harvest. This is somatic inheritance, not sexual reproduction: offspring seeds remain a separate pollination/reproduction operation.
 
-Persist the complete joint intent before applying inventory changes. The physical adapter must atomically create the correct item, quantity, genetic identity and RGB color, and durably record the transaction application status. Recovery must not reroll color or create a second output. Keep the effective rules available during recovery; if validation cannot succeed, block writes pending recovery. The core inventory projection alone does not verify physical RGB.
+The Host output factory creates a real `ColoredObject` using the planned RGB and the vanilla-calculated quality, binds the new genetic material identity before insertion, and writes only to the exact reserved empty player slot. It refuses stack merging. The Host transaction validates the planned flower effect and uses the same Crop lifecycle/output transaction and recovery journal as ordinary harvests. Recovery does not reroll color or create a second output.
 
-Current scope: core planning, validation and simulated inventory recovery tests. Actual SMAPI inventory writes, persistent recovery storage, host route selection and in-game verification remain pending.
+**中文**
 
-## 中文
+花朵收获现已接入生产 Host 收获事务，但目前仅支持以下路径：主机玩家通过 Grab 收获普通田间成熟作物，物种与收获物映射有效，且原版确定性产量恰好为一件。Host 根据实时 Crop 的 `programColored` 标记选择花色路径，不接受客户端传入的颜色。普通作物仍使用 `HarvestPreparation.Prepare`。
 
-对需要遗传表达花色的花卉，宿主使用 `HarvestPreparation.PrepareFlower`；普通作物继续使用 `Prepare`。宿主必须根据权威物种映射及内容规则确定收获入口，不得由客户端自行指定。
+Core 收获候选会将植株最终遗传记录复制为新的体细胞产物批次。`HarvestFlowerColorPlanning` 对候选产物计算花色性状表达，将唯一、精确的 RGB 写入产物库存变更，并在事务兑现前验证相同效果。花色规划缺失、歧义或无效时，受管理收获会被拒绝。这是体细胞遗传继承，不是有性繁殖；子代种子仍由独立的授粉/繁殖事务产生。
 
-收获事务将最终个体遗传记录复制到新的产物批次。`HarvestFlowerColorPlanning` 从候选事务状态读取遗传记录，计算花色触发器并将唯一的 RGB 值绑定到新增库存槽位。花色缺失、冲突或无效时拒绝花卉收获。子代种子仍由独立繁殖操作生成。
+Host 产物工厂会使用规划得到的 RGB 和原版计算品质创建真实的 `ColoredObject`，在插入前绑定新的遗传材料身份，并且只写入预留的精确空背包槽，不合并已有堆叠。Host 事务会验证预期花色效果，并与普通收获共用 Crop 生命周期/产物联合事务及恢复日志。恢复过程不会重新抽取花色，也不会重复创建产物。
 
-宿主必须为 `JointInventoryTransaction` 提供权威效果验证器，对预期花卉产物调用 `HarvestFlowerColorPlanning.Validate`，拒绝非预期颜色动作并验证收获入口。Begin 与 Recover 均验证效果。花卉事务必须恰好包含一个颜色动作。普通与花卉收获共享周期键，已提交回执用于阻止跨入口重复收获。宿主必须串行执行写入并验证成熟状态及周期身份。
+## Transaction and recovery / 事务与恢复
 
-库存应用前持久化完整联合事务意图。实际库存适配器必须原子创建正确物品、数量、遗传身份及 RGB 花色，并持久记录事务应用状态。恢复时不得重新随机花色或重复创建产物。恢复期间应保留有效规则；无法验证时阻止写入直至恢复完成。核心库存投影本身不能验证实际物品 RGB。
+- The flower and ordinary routes share the same plant-material + maturity-cycle identity, so one crop cannot be harvested twice in one cycle by switching routes.
+- The Core inventory projection records the planned RGB effect; the Host factory applies that exact RGB to the physical output object.
+- The physical output is inserted only after the Crop lifecycle mutation succeeds. If output insertion or verification fails, the ordered batch compensates in reverse order. Uncertain or externally modified state remains quarantined.
+- The Host recovery journal and Crop-side marker reconcile the physical Crop state with the committed Core checkpoint and combined player/field inventory. A flower effect is recomputed from the persisted candidate and frozen rules; it is never randomly regenerated.
+- The current production route still rejects multi-yield results before mutation. Vanilla's first output has calculated crop quality while additional debris outputs use default quality; supporting them requires a multi-slot, multi-quality transaction. Special by-products, forage crops, forced Scythe harvests, Junimo harvests, garden pots, giant crops and external direct-call paths remain unsupported and fail closed.
 
-当前范围：核心规划、验证及模拟库存恢复测试。实际 SMAPI 库存写入、持久恢复存储、宿主入口选择及游戏内验证仍待完成。
+- 花卉与普通作物共用“植株材料 ID + 成熟周期”事务身份，不能通过切换收获路径在同一周期重复收获。
+- Core 库存投影记录计划 RGB，Host 工厂将同一 RGB 应用到真实产物对象。
+- 只有 Crop 生命周期变更成功后才插入实体产物。插入或验证失败时，有序批次按逆序补偿；状态不确定或实体被外部修改时继续隔离。
+- Host 恢复日志和 Crop 侧标记会将实体 Crop 状态与已提交 Core 检查点、玩家/田间联合库存进行对账。花色效果根据持久化候选及冻结规则重新验证，不会随机重抽。
+- 当前生产路径仍会在任何实体变更前拒绝多产量结果。原版首件使用计算品质，额外碎片产物使用默认品质；支持该行为需要多槽、多品质事务。特殊副产物、采集作物、强制镰刀收获、Junimo 收获、花盆、巨型作物及其他模组直接调用路径仍不支持，并继续 fail-closed。
+
+## Verification status / 验证状态
+
+- Core flower-color planning and simulated inventory/recovery tests exist.
+- The production Host path now calls `PrepareFlower`, validates the planned effect, creates a genetically bound colored output item, and commits it through the recoverable Crop/output transaction.
+- GitHub Actions at the current development HEAD verify the independent Core production test suite and independent Host build. These checks do not prove live SMAPI behavior, cross-process save recovery, visual appearance in game, multiplayer behavior or final in-game acceptance.
+- Final live-game verification remains part of the comprehensive lifecycle acceptance test.
+
+- Core 花色规划及模拟库存/恢复测试已存在。
+- 生产 Host 路径现已调用 `PrepareFlower`、验证规划效果、创建带遗传绑定的着色产物，并通过可恢复 Crop/产物事务提交。
+- 当前开发 HEAD 的 GitHub Actions 已验证独立 Core 生产测试套件和独立 Host 构建。这些检查不能证明真实 SMAPI 行为、跨进程存档恢复、游戏内视觉效果、多人联机或最终实机验收。
+- 游戏内验证仍统一纳入生命周期综合验收。
