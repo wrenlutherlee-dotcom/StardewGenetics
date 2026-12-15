@@ -287,7 +287,8 @@ internal static class HostJointHistoryAnalyzer
             crops.Count!=expectedCropCount||crops.Any(x=>!Valid(x)))return null;
         int index=inventory.PartialTransactionIndices[0];
         if(index!=persistedBoundary||index>=intentCount||
-            crops.Any(x=>!x.Contains(index)&&!x.Contains(index+1)))return null;
+            crops.Any(x=>!x.Contains(index)&&!x.Contains(index+1))||
+            crops.Count(x=>!x.Contains(index)&&x.Contains(index+1))>1)return null;
         return index;
     }
 
