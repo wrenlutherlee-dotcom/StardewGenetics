@@ -928,6 +928,24 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(reopened.TryReadHistoricalCoreBoundary(checkpointAfterFirst,0,out _));
         Assert.False(reopened.TryReadHistoricalCoreBoundary(initialCheckpoint,3,out _));
         Assert.False(reopened.TryReadHistoricalCoreBoundary("invalid",1,out _));
+        // 单次历史查询只允许读取一个日志视图。
+        var countingFiles=new ReadCountingFileSystem();
+        var singleRead=new HostJointRecoveryJournal(JournalPath,"save",countingFiles);
+        Assert.True(singleRead.TryReadHistoricalCoreBoundary(initialCheckpoint,2,out var isolated));
+        Assert.Equal(2,isolated!.Revision);
+        Assert.Equal(1,countingFiles.ReadCount);
+
+        // 末项候选损坏时不得泄露已成功解码的中间快照。
+        var raw=File.ReadAllText(JournalPath);
+        var damaged=System.Text.Json.Nodes.JsonNode.Parse(raw)!;
+        damaged["Intent"]!["Core"]!["CandidateJson"]="invalid";
+        try
+        {
+            File.WriteAllText(JournalPath,damaged.ToJsonString());
+            Assert.False(Open().TryReadHistoricalCoreBoundary(initialCheckpoint,2,out var rejected));
+            Assert.Null(rejected);
+        }
+        finally {File.WriteAllText(JournalPath,raw);}
         var entries=reopened.ReadHistoryEvidence();
         Assert.Equal(new[]{"tail-a","tail-b"},entries.Select(x=>x.TransactionId).ToArray());
         Assert.Equal(new[]{0,1},entries.Select(x=>x.Index).ToArray());
@@ -971,6 +989,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Assert.Equal(new[]{0},result.PartialTransactionIndices.ToArray());
         if(expected==HostInventoryHistoryKind.UniqueBoundary)
             Assert.Equal(new[]{1},result.CommonBoundaries.ToArray());
+    }
+
+    private sealed class ReadCountingFileSystem : IHostRecoveryFileSystem
+    {
+        internal int ReadCount {get;private set;}
+        public bool Exists(string path)=>File.Exists(path);
+        public string ReadAllText(string path){ReadCount++;return File.ReadAllText(path);}
+        public void WriteTemporaryAndFlush(string path,string contents)=>throw new NotSupportedException();
+        public void ReplaceTemporary(string path)=>throw new NotSupportedException();
+        public void Delete(string path)=>throw new NotSupportedException();
     }
 
     public void Dispose()=>Directory.Delete(directory,true);
