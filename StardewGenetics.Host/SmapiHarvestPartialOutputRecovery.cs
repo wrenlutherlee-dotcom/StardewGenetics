@@ -88,9 +88,13 @@ internal static class SmapiHarvestPartialOutputRecovery
                 slot.Address==output.Change.Address);
             var actual=player.Items[output.PlayerSlot];
             int quality=output.Change.OutputQuality!.Value;
+            bool offspring=expectedSlot.MaterialId==PollinationOffspringRegistration.MaterialId(plan.SourceMaterialId,plan.MaturityCycle);
+            string itemId=offspring?"(O)"+seedIndex:plan.HarvestObjectId;
+            if(offspring&&(expectedSlot.Quantity!=1||quality!=0||output.Change.OutputFlowerColor!=null||
+                bindings.Find("stardew",itemId,MaterialRoles.Seed)?.SpeciesId!=plantMapping.SpeciesId))return false;
             var material=candidate(expectedSlot.MaterialId);
             if(observed!=expectedSlot||actual==null||
-                actual.QualifiedItemId!=plan.HarvestObjectId||
+                actual.QualifiedItemId!=itemId||
                 actual.Stack!=expectedSlot.Quantity||
                 (actual is StardewValley.Object obj?obj.Quality:0)!=quality||
                 material==null||material.State!="core.active"||
@@ -105,7 +109,7 @@ internal static class SmapiHarvestPartialOutputRecovery
                 resolved.Material?.Record.MaterialId!=expectedSlot.MaterialId||
                 resolved.Material.Quantity!=expectedSlot.Quantity)return false;
 
-            var expected=SmapiGeneticItemFactory.Create(plan.HarvestObjectId,saveId,
+            var expected=SmapiGeneticItemFactory.Create(itemId,saveId,
                 expectedSlot,bindings,candidate,output.Change.OutputFlowerColor,quality);
             if(expected==null||
                 SmapiItemFingerprint.Compute(expected)!=SmapiItemFingerprint.Compute(actual))
