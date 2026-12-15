@@ -49,7 +49,6 @@ internal sealed class HostSaveSession : IDisposable
         writeBlocked=true;
     }
 
-    internal string Capture()=>checkpoint.Capture();
     public void Dispose()
     {
         disposed=true;
