@@ -27,7 +27,7 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             !GeneticInventoryValidation.TryProject(baseline,expected,out _)||
             expected.AdapterId!=baseline.AdapterId||
             proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
-            expected.Changes.Count!=proof.OutputSlots.Count+(proof.Regrows?0:1))
+            expected.Changes.Count!=proof.AllOutputSlots.Count()+(proof.Regrows?0:1))
             throw new ArgumentException("Invalid harvest inventory plan.");
     }
 
