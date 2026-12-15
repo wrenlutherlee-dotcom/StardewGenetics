@@ -131,6 +131,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     public JointInventoryIntent? Read()=>Load()?.Intent;
+    internal int IntentCount
+    {
+        get
+        {
+            var entry=Load();
+            return entry==null?0:HistoryOf(entry).Length+1;
+        }
+    }
     public bool TryBegin(JointInventoryIntent intent)=>TryBeginCore(intent,null);
 
     internal bool TryBegin(JointInventoryIntent intent,string beforeCheckpoint)
