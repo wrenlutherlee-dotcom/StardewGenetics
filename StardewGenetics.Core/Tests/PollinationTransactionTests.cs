@@ -143,8 +143,11 @@ public sealed class PollinationTransactionTests
             new GeneticInventorySlot(donor,"father",1)});
         var harvest=new HarvestPreparation(reloaded,Restore,bindings);
         var outputs=new[]{new HarvestOutputRequest(fruit,"fruit",1,999,2)};
-        var intent=harvest.PrepareMany("rules",2,inventory,plant,"game","plant","fruit",
-            outputs,0,regrows,new GeneticTime("game",2),offspringOutput:null);
+        var intent=harvest.Prepare("rules",2,inventory,plant,fruit,"game","plant","fruit",
+            "fruit",0,1,999,regrows,new GeneticTime("game",2),quality:2);
+        Assert.NotNull(harvest.PrepareMany("rules",2,inventory,plant,"game","plant","fruit",
+            outputs.Concat(new[]{new HarvestOutputRequest(new("game","player","2"),"fruit2",1,999,0)}).ToArray(),
+            0,regrows,new GeneticTime("game",2)));
         Assert.NotNull(intent);
         Assert.True(InventoryTransactionValidation.TryValidate(reloaded.Read(),intent!.Core,
             inventory,intent.Inventory,Restore,out var projected));
