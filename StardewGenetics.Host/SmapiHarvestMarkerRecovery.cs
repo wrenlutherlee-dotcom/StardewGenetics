@@ -319,7 +319,7 @@ internal static class SmapiHarvestMarkerRecovery
         if(!HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,transactionId,
             expected.MaterialId,expected.Cycle,out var actual)||actual==null)
             return false;
-        return actual.Before==expected.Before&&
+        return HarvestCropMutationMarkerCodec.MatchesBefore(expected,actual.Before)&&
             actual.TargetFullyGrown==expected.TargetFullyGrown&&
             actual.TargetDayOfCurrentPhase==expected.TargetDayOfCurrentPhase&&
             actual.TargetCurrentPhase==expected.TargetCurrentPhase;
