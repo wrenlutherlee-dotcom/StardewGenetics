@@ -11,6 +11,7 @@ internal sealed class HostSaveSession : IDisposable
     private bool disposed;
     private bool saving;
     private bool writeBlocked;
+    private bool recoveryCheckpointPending;
     internal ICoreTransactionStore Store=>checkpoint.Store;
     private HostSaveSession(SaveBoundCheckpoint checkpoint)=>this.checkpoint=checkpoint;
     internal static HostSaveSession Open(GeneticsCore core,string saveId,string? saved)
@@ -21,10 +22,13 @@ internal sealed class HostSaveSession : IDisposable
     }
 
     /// <summary>只允许在存档已加载且没有保存或恢复故障时发起事务。</summary>
-    internal bool CanBeginTransaction=>!disposed&&!saving&&!writeBlocked;
+    internal bool CanBeginTransaction=>!disposed&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
 
     /// <summary>事务期间出现不确定状态时禁止继续写入，直到重新加载并核验存档。</summary>
     internal void BlockTransactions()=>writeBlocked=true;
+
+    /// <summary>前向恢复已提交内存候选；仅允许将该候选写入下一次游戏检查点。</summary>
+    internal void BlockForRecoveryCheckpoint()=>recoveryCheckpointPending=true;
 
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
     internal string CaptureForSaving()
