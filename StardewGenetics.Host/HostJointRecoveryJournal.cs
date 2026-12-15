@@ -1054,6 +1054,33 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return new(candidate,Array.AsReadOnly(changes.ToArray()),evidence);
     }
 
+    /// <summary>从当前候选计划构造补偿动作；构造期间不允许执行实体写入。</summary>
+    internal bool TryExecuteCandidateCompensation(PartialRollbackCandidate candidate,
+        Func<string> readCheckpoint,GeneticInventorySnapshot snapshot,
+        Func<InventoryAddress,bool> addressExists,
+        Func<InventorySlotChange,HostJointCompensationBatch.Step?> inventoryStep,
+        Func<HostTransactionHistoryEvidence,HostJointCompensationBatch.Step?> cropStep,
+        Func<bool> authorizePhysical,Func<bool> verifyRestored,Action quarantine)
+    {
+        ArgumentNullException.ThrowIfNull(readCheckpoint);
+        ArgumentNullException.ThrowIfNull(inventoryStep);
+        ArgumentNullException.ThrowIfNull(cropStep);
+        var plan=PlanCandidateCompensation(candidate,readCheckpoint(),snapshot,addressExists);
+        if(plan==null)return false;
+        var steps=new List<HostJointCompensationBatch.Step>();
+        foreach(var change in plan.InventoryChanges)
+        {
+            var step=inventoryStep(change);
+            if(step==null)return false;
+            steps.Add(step);
+        }
+        var crop=cropStep(plan.CropEvidence);
+        if(crop==null)return false;
+        steps.Add(crop);
+        return TryExecutePartialCompensation(plan.Candidate,readCheckpoint,steps,
+            authorizePhysical,verifyRestored,quarantine);
+    }
+
     /// <summary>执行已识别的部分补偿原型；每次写入复核日志身份及独立实体授权，不清理日志。</summary>
     internal bool TryExecutePartialCompensation(PartialRollbackCandidate candidate,
         Func<string> readCheckpoint,IReadOnlyList<HostJointCompensationBatch.Step> steps,
