@@ -45,6 +45,30 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PlantingAfterSnapshotRequiresAllRecordedLocalFields()
+    {
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var snapshot=HarvestCropMutationMarkerCodec.Capture(false,0,0,
+            new[]{new KeyValuePair<string,string>("StardewGenetics.Host/material","expected")});
+        var proof=new HostPlantingMutationEvidence("tx",address,"plant","24",1,null,-1,5,
+            new HostPlantingAfterState(2,"fertilizer",1,6,snapshot));
+        HostPlantingEntityState Inspect(HarvestCropStateSnapshot? actual,int dirt=2,
+            string fertilizer="fertilizer",int paddy=1)
+            =>HostPlantingEntityInspector.Classify(proof,address,dirt,fertilizer,paddy,
+                true,"24","expected","expected",false,actual);
+        Assert.Equal(HostPlantingEntityState.AfterSnapshotMatches,Inspect(snapshot));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(null));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot,1));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot,fertilizer:"other"));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot,paddy:0));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot with {CurrentPhase=1}));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot with {DayOfCurrentPhase=1}));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot with {FullyGrown=true}));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(snapshot with {
+            ModData=Array.Empty<HarvestCropModDataEntry>()}));
+    }
+
+    [Fact]
     public void PlantingProofRequiresApplyingStateAndMatchingEventAndSurvivesReload()
     {
         var journal=Open();
