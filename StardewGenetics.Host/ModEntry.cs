@@ -286,8 +286,11 @@ public sealed class ModEntry : Mod
                                         {
                                             boundaryTrimmed=true;
                                             evidence=HostInventoryEvidence.Before;
+                                            // 截断只证明未持久化尾部已回滚；保留的前缀仍需独立的
+                                            // 持久化实体确认，不能用库存匹配替代 Crop 历史证明。
                                             reconciled=retainedIntentCount==0||
-                                                journal.TryConfirmCommit(saved,freshView!,AddressExists);
+                                                (journal.MatchesCheckpoint(saved)&&
+                                                 journal.InspectInventory(freshView!,AddressExists)==HostInventoryEvidence.After);
                                         }
                                     }
                                 }
