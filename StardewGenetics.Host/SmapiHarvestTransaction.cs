@@ -115,7 +115,7 @@ internal sealed class SmapiHarvestTransaction
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
                 outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
                 outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
-                proof.Regrows,time);
+                proof.Regrows,time,proof.OutputQuality);
         }
         else
         {
@@ -125,7 +125,7 @@ internal sealed class SmapiHarvestTransaction
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
                 outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
                 outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
-                proof.Regrows,time);
+                proof.Regrows,time,requiresFlowerColor:false,quality:proof.OutputQuality);
         }
 
         if(intent==null)return false;
