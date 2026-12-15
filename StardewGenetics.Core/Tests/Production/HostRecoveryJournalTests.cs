@@ -1279,4 +1279,23 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(HarvestCropMutationRecovery.PlanRegrowingRollback(proof,"save","plant",5,actual,marked));
         Assert.Null(HarvestCropMutationRecovery.PlanRegrowingRollback(proof,"save","plant",4,actual,data));
     }
+
+    [Theory]
+    [InlineData(false,true,true,0,false)]
+    [InlineData(true,false,true,1,true)]
+    [InlineData(true,true,false,2,true)]
+    [InlineData(true,true,true,2,false)]
+    public void JointCompensationRequiresAuthorizationAndFinalProof(bool authorized,
+        bool firstSucceeds,bool finalProof,int expectedWrites,bool expectedQuarantine)
+    {
+        int writes=0;
+        bool quarantined=false;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return firstSucceeds;}),
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return true;})};
+        Assert.Equal(authorized&&firstSucceeds&&finalProof,
+            HostJointCompensationBatch.Apply(steps,()=>authorized,()=>finalProof,()=>quarantined=true));
+        Assert.Equal(expectedWrites,writes);
+        Assert.Equal(expectedQuarantine,quarantined);
+    }
 }

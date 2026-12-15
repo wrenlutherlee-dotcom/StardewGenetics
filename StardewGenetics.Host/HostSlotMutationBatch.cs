@@ -90,3 +90,36 @@ internal sealed class HostTransactionExecutionGate
         blockSession();
     }
 }
+
+
+ /// <summary>联合恢复执行器原型：先核验全部动作，再逐项核验和补偿；不清理日志。</summary>
+internal static class HostJointCompensationBatch
+{
+    internal sealed record Step(Func<bool> Revalidate,Func<bool> Restore);
+    internal static bool Apply(IReadOnlyList<Step> steps,Func<bool> authorize,
+        Func<bool> verifyRestored,Action quarantine)
+    {
+        try
+        {
+            if(steps==null||steps.Count==0||steps.Any(x=>x==null||x.Revalidate==null||x.Restore==null)||
+                !authorize()||steps.Any(x=>!x.Revalidate()))
+                return false;
+            foreach(var step in steps)
+            {
+                if(!step.Revalidate()||!step.Restore())
+                {
+                    quarantine();
+                    return false;
+                }
+            }
+            if(verifyRestored())return true;
+        }
+        catch
+        {
+            quarantine();
+            throw;
+        }
+        quarantine();
+        return false;
+    }
+}

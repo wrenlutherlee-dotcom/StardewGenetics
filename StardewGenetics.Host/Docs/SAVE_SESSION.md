@@ -94,3 +94,9 @@ This is a testable callback-state contract, not a simulation of SMAPI's serializ
 现在 SMAPI `Saving` 通过 `HostSaveLifecycle.StageCheckpoint` 执行：先冻结会话，再捕获检查点；只有 ModData 写入及回读验证均成功后，才标记为已暂存。只有与该次成功暂存配对的后续 `Saved` 回调才能解除内存保存门禁。无配对或重复的 `Saved` 不得解除门禁。暂存异常、显式失败通知，或上一次 `Saved` 尚未到达就再次触发 `Saving`，都会永久冻结当前会话；即使迟到的 `Saved` 到达也不能重新开放。缺失 `Saved` 时采取 fail-closed，禁止继续遗传写入；必须重新加载存档才能建立新会话。
 
 这是一套可测试的回调状态契约，不是对 SMAPI 序列化器或操作系统崩溃的模拟。成功收到 `Saved` 仍不证明它与原版库存或备份文件原子持久化。真实游戏保存失败、进程终止、备份恢复及保存/重新加载验收仍待完成。
+
+## Partial joint compensation prototype / 部分联合补偿原型
+
+Read-only inventory and crop rollback candidates now have a callback-based batch execution prototype. It requires authorization, preflight and per-step revalidation, quarantines failed writes and requires final evidence. It does not clear journals or enable game recovery. Removed non-regrowing crops remain unsupported.
+
+库存与作物只读回滚候选现具备回调式联合补偿执行原型，要求授权、整体预检、逐项复核及最终证据；写入失败隔离，不清理日志，不开放游戏恢复入口。已移除非再生植株仍不支持重建。
