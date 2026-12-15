@@ -1321,6 +1321,87 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CandidateCompensationResumesAfterInventoryIsRestoredButCropRollbackWasInterrupted()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        string saved=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var prepared).Status);
+
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        var seed=new InventoryAddress(crop.AdapterId,"player:1","0");
+        var before=new GeneticInventorySlot(seed,"plant",1);
+        var planted=new GeneticInventorySlot(crop,"plant",1);
+        var intent=new JointInventoryIntent(prepared! with {
+            Events=new[]{new GeneticEventDraft("core.planting","plant",
+                System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))}
+        },new GeneticInventoryPlan("tx",crop.AdapterId,0,new[]{
+            new InventorySlotChange(seed,before,null),
+            new InventorySlotChange(crop,null,planted)}));
+
+        var journal=Open();
+        Assert.True(journal.ForNext(saved).TryBegin(intent));
+        journal.MarkApplying("tx");
+        Assert.True(journal.RecordPlantingMutationEvidence(
+            new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(
+            IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
+        var partialInventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        Assert.True(journal.TryIdentifyPartialRollback(core,saved,partialInventory,_=>true,
+            Crops,_=>true,out var candidate));
+        Assert.NotNull(candidate);
+
+        var physicalInventory=new Dictionary<InventoryAddress,GeneticInventorySlot>();
+        bool cropStillPlanted=true;
+        bool interruptCropRollback=true;
+        bool quarantined=false;
+        HostJointCompensationBatch.Step? InventoryStep(InventorySlotChange change)
+            =>HostJointCompensationBatch.CreateInventoryStep(change,
+                address=>physicalInventory.GetValueOrDefault(address),
+                (address,value)=>{
+                    if(value==null)physicalInventory.Remove(address);
+                    else physicalInventory[address]=value;
+                    return true;
+                },_=>true);
+        HostJointCompensationBatch.Step? InterruptedCropStep(HostTransactionHistoryEvidence _)
+            =>new(()=>cropStillPlanted,()=>{
+                if(interruptCropRollback){interruptCropRollback=false;return false;}
+                cropStillPlanted=false;
+                return true;
+            });
+
+        Assert.False(journal.TryExecuteCandidateCompensation(candidate!,()=>saved,
+            partialInventory,_=>true,InventoryStep,InterruptedCropStep,()=>true,
+            ()=>physicalInventory.GetValueOrDefault(seed)==before&&!cropStillPlanted,
+            ()=>quarantined=true));
+        Assert.True(quarantined);
+        Assert.Equal(before,physicalInventory.GetValueOrDefault(seed));
+        Assert.True(cropStillPlanted);
+
+        // 重新加载后，库存已完全处于前态；计划必须返回空库存步骤，继续补偿 Crop。
+        quarantined=false;
+        int inventorySteps=0;
+        var restoredInventory=new GeneticInventorySnapshot(crop.AdapterId,0,new[]{before});
+        Assert.True(journal.TryExecuteCandidateCompensation(candidate!,()=>saved,
+            restoredInventory,_=>true,change=>{
+                inventorySteps++;
+                return InventoryStep(change);
+            },evidence=>new(()=>true,()=>{
+                cropStillPlanted=false;
+                return true;
+            }),()=>true,
+            ()=>physicalInventory.GetValueOrDefault(seed)==before&&!cropStillPlanted,
+            ()=>quarantined=true));
+        Assert.Equal(0,inventorySteps);
+        Assert.False(cropStillPlanted);
+        Assert.False(quarantined);
+    }
+
+    [Fact]
     public void PlantingRollbackRejectsUnprovenCropAndLeavesBeforeStateUntouched()
     {
         var proof=new HostPlantingMutationEvidence("tx",HostPlantSlotAddress.Create("Farm",4,7),

@@ -250,7 +250,10 @@ internal static class HostJointHistoryAnalyzer
         return true;
     }
 
-    /// <summary>根据单笔事务的精确槽位前后态生成只读回滚候选；不授权实体写入。</summary>
+    /// <summary>
+    /// 根据单笔事务的精确槽位前后态生成只读补偿计划。
+    /// 返回空集合表示库存槽已全部恢复到事务前态，仍需单独验证并恢复 Crop。
+    /// </summary>
     internal static IReadOnlyList<InventorySlotChange>? PlanPartialInventoryRollback(
         GeneticInventoryPlan plan,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
     {
@@ -272,7 +275,7 @@ internal static class HostJointHistoryAnalyzer
             if(slot!=change.After)return null;
             rollback.Add(new InventorySlotChange(change.Address,change.After,change.Before));
         }
-        return beforeObserved&&rollback.Count>0?rollback.AsReadOnly():null;
+        return beforeObserved?rollback.AsReadOnly():null;
     }
 
     /// <summary>仅定位可能部分应用的唯一事务；不授权补偿或清理日志。</summary>
