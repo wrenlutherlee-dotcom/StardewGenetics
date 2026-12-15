@@ -19,3 +19,9 @@ Next: compile verification, content pack binding registration, actual SMAPI logg
 Destructive tool actions against bound field crops are rejected on non-authoritative peers or when the Host callback is unavailable. Unbound crops retain vanilla behavior. This is a temporary fail-closed guard, not multiplayer request transport. Multi-intent save-load rollback dispatch has passed Core Tests and Full Game Build at 969ee42fbad2256c1f911e6f6147d0244bb1d9bc; live acceptance remains pending.
 
 非权威客户端或 Host 回调不可用时，已绑定田间植株的破坏性工具操作将被拒绝，未绑定作物保留原版行为。这是临时安全保护，不代表联机请求传输已实现。多事务读档回滚调度已在 969ee42fbad2256c1f911e6f6147d0244bb1d9bc 通过 Core Tests 和 Full Game Build，实机验收仍待完成。
+
+## Natural pollination integration / 自然授粉接入
+
+Core exposes recipient-scoped active pollen lookup without consuming pollen. Host has a read-only 3-by-3 mature field donor collector, including the recipient, with active material binding checks and duplicate identity rejection. Candidate weights are currently uniform; Core decides reproductive eligibility. This collector is not yet invoked by a production pollination transaction. Daily scheduling, bee effects, fertilization and seed delivery remain pending.
+
+Core 提供按受体查询有效花粉的无消耗接口。Host 已实现包含受体自身的九格成熟田间植株只读采集，验证活跃材料绑定并拒绝重复身份。候选暂用等权重，生殖资格由 Core 判定。采集器尚未接入生产授粉事务；每日调度、蜂房效果、受精及种子交付仍待实现。
