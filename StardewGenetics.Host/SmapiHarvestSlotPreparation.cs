@@ -46,7 +46,8 @@ internal static class SmapiHarvestSlotPreparation
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
             !ReferenceEquals(player.currentLocation,location)||
             !ReferenceEquals(dirt.Location,location)||!ReferenceEquals(dirt.crop,crop)||
-            !ReferenceEquals(crop.Dirt,dirt)||junimoHarvester!=null||isForcedScytheHarvest||
+            !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+            crop.tilePosition!=dirt.Tile||junimoHarvester!=null||isForcedScytheHarvest||
             player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe()||
             crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
             crop.IsErrorCrop()||crop.phaseDays.Count==0||
@@ -94,6 +95,13 @@ internal static class SmapiHarvestSlotPreparation
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         var outputAddress=new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
             outputSlot.ToString(CultureInfo.InvariantCulture));
+        var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
+        if(inventory.Snapshot==null||inventory.Issues.Count!=0||
+            inventory.Snapshot.Slots.Any(slot=>slot.Address==outputAddress))
+            return null;
+        var plantSlot=inventory.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==plantAddress);
+        if(plantSlot==null||plantSlot.MaterialId!=materialId||plantSlot.Quantity!=1)
+            return null;
         int regrowDays=crop.GetData()?.RegrowDays??-1;
         bool regrows=regrowDays>0;
         string fingerprint=Fingerprint(location,dirt,crop,regrowDays);
