@@ -108,8 +108,11 @@ internal static class HostJointCompensationBatch
         ArgumentNullException.ThrowIfNull(addressExists);
         bool Matches(GeneticInventorySlot? expected)=>
             addressExists(change.Address)&&readSlot(change.Address)==expected;
-        return new Step(()=>Matches(change.Before),()=>
-            Matches(change.Before)&&writeSlot(change.Address,change.After)&&Matches(change.After));
+        // 补偿可能在进程中断后重放：目标前态已经存在时视为完成，绝不再次写入。
+        return new Step(
+            ()=>Matches(change.Before)||Matches(change.After),
+            ()=>Matches(change.After)||
+                (Matches(change.Before)&&writeSlot(change.Address,change.After)&&Matches(change.After)));
     }
 
     internal static bool Apply(IReadOnlyList<Step> steps,Func<bool> authorize,
