@@ -15,6 +15,20 @@ Core has no Stardew Valley dependency. Runtime/GeneticsCore composes the authori
 
 Contracts and Definitions define identity, schema, chromosomes, loci and material validation. Reproduction handles segregation, fusion, pollination and development. Expression handles mutation, interaction, dosage and phenotype aggregation. Engineering handles genetic operations, carriers and resource recipes. Lineage and History maintain ancestry, generations, lifecycle and batch origins. Persistence, Operations and Transactions manage snapshots, calculation journals, fulfillment and revisioned commits. Integration defines inventory plans, forward recovery, host protocol and client synchronization. Api exposes scoped query, registry, operations, resources and events. Content loading and localization separate stable identifiers from display text.
 
+## Harvest output planning / 收获产物规划
+
+Core's `HarvestPreparation.PrepareMany` prepares a single harvest transaction containing multiple independently identified output batches. Each physical output slot maps to one unique material ID and preserves its own quantity and vanilla quality through `InventorySlotChange.OutputQuality`. This is required because vanilla's first crop output may retain calculated quality while additional harvest outputs use default quality. Output batches inherit the same somatic genetic record but remain separate material identities; the Core plan never merges them based on item ID alone.
+
+Flower-color planning can bind and revalidate the same authoritative phenotype for every output batch through `HarvestFlowerColorPlanning.BindMany/ValidateMany`. `JointInventoryTransaction` requires an effect validator and a flower-color effect on every newly created output slot for flower harvest intents.
+
+The Core contract is implemented and production-tested. The existing Host adapter still supports only one output slot and the current live `Crop.harvest` route continues to reject multi-yield before mutation. Do not treat Core planning support as permission to enable multi-yield in game until the Host multi-slot adapter, physical rollback and reload recovery are complete.
+
+Core 的 `HarvestPreparation.PrepareMany` 可为一次收获准备包含多个独立产物批次的事务。每个实体产物槽对应唯一材料 ID，并通过 `InventorySlotChange.OutputQuality` 保留各自数量和原版品质。这是必要的，因为原版首件作物产物可能保留计算品质，而额外收获产物使用默认品质。各产物批次继承相同的体细胞遗传记录，但保持独立材料身份；Core 不会仅凭物品 ID 将其合并。
+
+花色规划可通过 `HarvestFlowerColorPlanning.BindMany/ValidateMany` 为每个产物批次绑定并重新验证同一权威性状表达。`JointInventoryTransaction` 要求提供效果验证器，并要求花朵收获意图中的每个新产物槽都携带花色效果。
+
+Core 契约已实现并通过生产测试。现有 Host 适配器仍只支持一个产物槽，当前游戏内 `Crop.harvest` 路径仍会在实体修改前拒绝多产量。Core 规划支持不代表可以开放游戏内多产量；必须先完成 Host 多槽适配器、实体回滚和读档恢复。
+
 ## Runtime flow
 
 Register definitions → freeze rules → create or restore save → authenticate caller → authorize operation and material → calculate and journal → prepare fulfillment → validate physical inventory → recoverable joint commit → publish events.
