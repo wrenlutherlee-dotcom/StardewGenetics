@@ -26,21 +26,21 @@ public sealed class HarvestPreparation
         string rulesRevision,long coreRevision,GeneticInventorySnapshot inventory,
         InventoryAddress plant,InventoryAddress output,string adapterId,string plantObjectId,
         string harvestObjectId,string outputId,long cycle,int quantity,int maximumStack,
-        bool regrows,GeneticTime time)
+        bool regrows,GeneticTime time,int quality=0)
     {
         if(colors==null)return null;
         var intent=Prepare(rulesRevision,coreRevision,inventory,plant,output,adapterId,
-            plantObjectId,harvestObjectId,outputId,cycle,quantity,maximumStack,regrows,time,true);
+            plantObjectId,harvestObjectId,outputId,cycle,quantity,maximumStack,regrows,time,true,quality);
         return intent==null?null:colors.Bind(intent,outputId);
     }
 
     public JointInventoryIntent? Prepare(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,InventoryAddress output,
         string adapterId,string plantObjectId,string harvestObjectId,string outputId,
-        long cycle,int quantity,int maximumStack,bool regrows,GeneticTime time,bool requiresFlowerColor=false)
+        long cycle,int quantity,int maximumStack,bool regrows,GeneticTime time,bool requiresFlowerColor=false,int quality=0)
     {
         if(!GeneticInventoryValidation.Valid(inventory)||plant==output||time==null||
-            cycle<0||quantity<=0||quantity>maximumStack||string.IsNullOrWhiteSpace(outputId)||
+            cycle<0||quantity<=0||quantity>maximumStack||quality is not (0 or 1 or 2 or 4)||string.IsNullOrWhiteSpace(outputId)||
             string.IsNullOrWhiteSpace(rulesRevision)||inventory.Slots.Any(x=>x.Address==output||x.MaterialId==outputId))return null;
         var plantMapping=bindings.Find(adapterId,plantObjectId,MaterialRoles.Plant);
         var harvestMapping=bindings.Find(adapterId,harvestObjectId,MaterialRoles.Harvest);
@@ -55,7 +55,8 @@ public sealed class HarvestPreparation
         var id=requiresFlowerColor?flowerId:ordinaryId;
         var changes=new List<InventorySlotChange>();
         if(!regrows)changes.Add(new(plant,source,null));
-        changes.Add(new(output,null,new(output,outputId,quantity)));
+        changes.Add(new InventorySlotChange(output,null,new(output,outputId,quantity))
+            {OutputQuality=quality});
         var plan=new GeneticInventoryPlan(id,inventory.AdapterId,inventory.Revision,changes.AsReadOnly());
         if(!GeneticInventoryValidation.TryProject(inventory,plan,out _))return null;
         var current=store.Read();
