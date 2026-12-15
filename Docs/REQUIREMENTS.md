@@ -53,7 +53,7 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入多事务部分补偿候选识别，并在真实实体补偿适配完成前阻止候选退化为整段联合回滚。进一步收紧地块历史边界：`Ambiguous` Crop 状态不再同时充当前态与后态证据，而是使边界采集失败并隔离，避免不确定实体被误判为可补偿。该安全修复已提交；真实库存槽位/Crop 补偿动作接入统一执行器仍未完成，生产闭环未完成。 |
+| H09 | 必要恢复 | 部分实现 | SaveLoaded 候选识别及整段回滚安全拦截已接入；Ambiguous Crop 历史状态被隔离。本次修复统一补偿库存步骤的重放幂等性：槽位已处于目标前态时只验证并跳过写入，仍处于事务后态时才执行逆向写入；未知状态继续拒绝。真实背包/Crop 动作尚未接入 SaveLoaded，生产闭环未完成；本次修改待 CI 验证。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
