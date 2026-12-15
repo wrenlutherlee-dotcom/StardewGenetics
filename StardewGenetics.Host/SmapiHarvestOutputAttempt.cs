@@ -15,13 +15,16 @@ internal sealed class SmapiHarvestOutputAttempt
     private readonly Func<string,TrackedMaterial?> candidate;
     private readonly Func<InventorySlotChange,string?> outputItemId;
     private readonly GeneticInventoryPlan plan;
+    private readonly InventorySlotChange outputChange;
+    private readonly int outputSlot;
     private Item? created;
     private string? createdFingerprint;
     private bool applied;
 
     internal SmapiHarvestOutputAttempt(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> candidate,
-        Func<InventorySlotChange,string?> outputItemId,GeneticInventoryPlan plan)
+        Func<InventorySlotChange,string?> outputItemId,GeneticInventoryPlan plan,
+        InventorySlotChange outputChange,int outputSlot)
     {
         this.proof=proof??throw new ArgumentNullException(nameof(proof));
         this.saveId=saveId??throw new ArgumentNullException(nameof(saveId));
@@ -29,12 +32,16 @@ internal sealed class SmapiHarvestOutputAttempt
         this.candidate=candidate??throw new ArgumentNullException(nameof(candidate));
         this.outputItemId=outputItemId??throw new ArgumentNullException(nameof(outputItemId));
         this.plan=plan??throw new ArgumentNullException(nameof(plan));
+        this.outputChange=outputChange??throw new ArgumentNullException(nameof(outputChange));
+        this.outputSlot=outputSlot;
     }
 
     /// <summary>创建、绑定并写入本次事务唯一的产物物品。</summary>
     internal PlayerSlotWriteStatus TryApply()
     {
-        if(applied||!TryGetOutputChange(out var change,out var itemId)||
+        var change=outputChange;
+        var itemId=outputItemId(change)??string.Empty;
+        if(applied||!TryGetOutputChange(change,itemId)||
             !CanWriteReservedSlot(requireEmpty:true))return PlayerSlotWriteStatus.Rejected;
 
         try
@@ -62,7 +69,7 @@ internal sealed class SmapiHarvestOutputAttempt
                 return PlayerSlotWriteStatus.Rejected;
 
             createdFingerprint=SmapiItemFingerprint.Compute(created);
-            proof.Player.Items[proof.OutputSlot]=created;
+            proof.Player.Items[outputSlot]=created;
             if(!ReferenceEquals(proof.Player.Items[proof.OutputSlot],created)||
                 SmapiItemFingerprint.Compute(created)!=createdFingerprint)
                 throw new InvalidOperationException("Harvest output slot write verification failed.");
@@ -82,7 +89,7 @@ internal sealed class SmapiHarvestOutputAttempt
     internal bool TryRollback()
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            proof.Player.Items.Count<=proof.OutputSlot)return false;
+            proof.Player.Items.Count<=outputSlot)return false;
         var actual=proof.Player.Items[proof.OutputSlot];
         if(created==null)return !applied&&actual==null;
         if(!ReferenceEquals(actual,created))return !applied&&actual==null;
@@ -99,21 +106,17 @@ internal sealed class SmapiHarvestOutputAttempt
         catch{return false;}
     }
 
-    private bool TryGetOutputChange(out InventorySlotChange change,out string itemId)
+    private bool TryGetOutputChange(InventorySlotChange change,string itemId)
     {
-        change=null!;
-        itemId=string.Empty;
         if(plan.AdapterId!=SmapiInventoryScanner.AdapterId||
             !plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal))
             return false;
 
-        var address=proof.Evidence.OutputAddress;
-        var matches=plan.Changes.Where(entry=>entry.Address==address&&
-            entry.Before==null&&entry.After!=null).ToArray();
-        if(matches.Length!=1)return false;
-        change=matches[0];
-        itemId=outputItemId(change)??string.Empty;
-        return !string.IsNullOrWhiteSpace(itemId)&&
+        var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot.Slot==outputSlot);
+        return reserved!=null&&reserved.Address==change.Address&&
+            change.Before==null&&change.After!=null&&
+            reserved.Quality==(change.OutputQuality??0)&&
+            !string.IsNullOrWhiteSpace(itemId)&&
             change.After!.Quantity>0&&
             (proof.IsFlower?change.OutputFlowerColor!=null:change.OutputFlowerColor==null);
     }
