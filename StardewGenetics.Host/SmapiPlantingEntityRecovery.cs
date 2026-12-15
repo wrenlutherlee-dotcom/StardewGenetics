@@ -31,9 +31,19 @@ internal static class SmapiPlantingEntityRecovery
                 resolved.Binding?.Material?.Record.MaterialId==proof.PlantMaterialId)
                 expected=MaterialBindingCodec.Encode(new(1,saveId,proof.PlantMaterialId));
         }
+        HarvestCropStateSnapshot? actual=null;
+        if(crop!=null&&proof.After!=null)
+        {
+            try
+            {
+                actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                    crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,crop.modData.Pairs);
+            }
+            catch(ArgumentException){return HostPlantingEntityState.Unknown;}
+        }
         return HostPlantingEntityInspector.Classify(proof,proof.CropAddress,dirt.state.Value,
             dirt.fertilizer.Value,dirt.nearWaterForPaddy.Value,crop!=null,crop?.netSeedIndex.Value,
             raw,expected,dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
-            (crop!=null&&crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)));
+            (crop!=null&&crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)),actual);
     }
 }
