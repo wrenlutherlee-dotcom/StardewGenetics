@@ -12,7 +12,7 @@ public sealed class HarvestCropMutationMarkerTests
         });
 
     private static HarvestCropMutationMarker Marker(string phase="prepared")
-        =>new(1,"save-1","harvest-tx-1","plant-1",4,Before(),true,7,phase);
+        =>new(1,"save-1","harvest-tx-1","plant-1",4,Before(),true,7,3,phase);
 
     [Fact]
     public void MarkerRoundTripsAndBindsExactSavePlantCycleAndTransaction()
@@ -42,16 +42,17 @@ public sealed class HarvestCropMutationMarkerTests
         Assert.True(HarvestCropMutationMarkerCodec.TryDecode(
             appliedRaw,"save-1","harvest-tx-1","plant-1",4,out var applied));
         Assert.Equal("applied",applied!.Phase);
-        Assert.True(HarvestCropMutationMarkerCodec.MatchesTarget(applied,true,7));
-        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(applied,false,7));
-        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(applied,true,6));
+        Assert.True(HarvestCropMutationMarkerCodec.MatchesTarget(applied,true,7,3));
+        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(applied,false,7,3));
+        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(applied,true,6,3));
+        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(applied,true,7,2));
     }
 
     [Fact]
     public void PreparedMarkerCannotBeMistakenForAppliedCropState()
     {
         var prepared=Marker();
-        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(prepared,true,7));
+        Assert.False(HarvestCropMutationMarkerCodec.MatchesTarget(prepared,true,7,3));
         Assert.Throws<InvalidOperationException>(
             ()=>HarvestCropMutationMarkerCodec.MarkApplied(Marker("applied")));
     }
