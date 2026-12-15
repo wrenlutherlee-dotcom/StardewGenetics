@@ -18,6 +18,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
     private readonly SpeciesBindings bindings;
     private readonly Func<string,TrackedMaterial?> find;
     private readonly string transactionId;
+    private readonly HostJointRecoveryJournal journal;
     private readonly int originalPaddyWater;
     private HarvestCropStateSnapshot? before;
     private string? markerRaw;
@@ -25,13 +26,15 @@ internal sealed class SmapiHarvestCropMutationAttempt
     private bool applied;
 
     internal SmapiHarvestCropMutationAttempt(SmapiHarvestSlotProof proof,string saveId,
-        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,string transactionId)
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,string transactionId,
+        HostJointRecoveryJournal journal)
     {
         this.proof=proof??throw new ArgumentNullException(nameof(proof));
         this.saveId=saveId??throw new ArgumentNullException(nameof(saveId));
         this.bindings=bindings??throw new ArgumentNullException(nameof(bindings));
         this.find=find??throw new ArgumentNullException(nameof(find));
         this.transactionId=transactionId??throw new ArgumentNullException(nameof(transactionId));
+        this.journal=journal??throw new ArgumentNullException(nameof(journal));
         originalPaddyWater=proof.Dirt.nearWaterForPaddy.Value;
     }
 
@@ -61,7 +64,11 @@ internal sealed class SmapiHarvestCropMutationAttempt
                     proof.Evidence.MaturityCycle,before,before.FullyGrown,
                     before.DayOfCurrentPhase,before.CurrentPhase,"prepared");
                 removalMarkerRaw=HarvestCropMutationMarkerCodec.Encode(removalMarker);
-                // HoeDirt 在 Crop 移除后仍然存在；先将恢复凭证写入土壤 ModData。
+                if(!journal.RecordHarvestMutationEvidence(transactionId,removalMarkerRaw,
+                    proof.Location.NameOrUniqueName,(int)proof.Tile.X,(int)proof.Tile.Y,
+                    regrows:false))
+                    return PlayerSlotWriteStatus.Rejected;
+                // 恢复凭证先写入独立事务日志，再写入 HoeDirt，避免清理实体标记后失去前态证明。
                 proof.Dirt.modData[HarvestCropMutationMarkerCodec.RemovalKey]=removalMarkerRaw;
                 if(!TryReadOwnRemovalMarker(out _))
                     throw new InvalidOperationException("Prepared Crop removal marker verification failed.");
@@ -88,8 +95,12 @@ internal sealed class SmapiHarvestCropMutationAttempt
                 proof.Evidence.MaturityCycle,before,true,proof.RegrowDays,
                 before.CurrentPhase,"prepared");
             markerRaw=HarvestCropMutationMarkerCodec.Encode(marker);
+            if(!journal.RecordHarvestMutationEvidence(transactionId,markerRaw,
+                proof.Location.NameOrUniqueName,(int)proof.Tile.X,(int)proof.Tile.Y,
+                regrows:true))
+                return PlayerSlotWriteStatus.Rejected;
 
-            // 凭证必须先于再生字段写入，才能识别字段只写了一半的状态。
+            // 独立事务日志与实体标记均先于再生字段写入，才能识别字段只写了一半的状态。
             proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]=markerRaw;
             if(!TryReadOwnMarker(out _))
                 throw new InvalidOperationException("Prepared harvest marker verification failed.");
