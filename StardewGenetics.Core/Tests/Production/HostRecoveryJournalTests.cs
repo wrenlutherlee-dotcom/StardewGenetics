@@ -1399,6 +1399,22 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(0,inventorySteps);
         Assert.False(cropStillPlanted);
         Assert.False(quarantined);
+
+        // 重复执行同一恢复候选必须成为无副作用的确认，而不是再次改写库存或 Crop。
+        int repeatedInventorySteps=0,repeatedCropWrites=0;
+        Assert.True(journal.TryExecuteCandidateCompensation(candidate!,()=>saved,
+            restoredInventory,_=>true,change=>{
+                repeatedInventorySteps++;
+                return InventoryStep(change);
+            },_=>new(()=>true,()=>{
+                repeatedCropWrites++;
+                return !cropStillPlanted;
+            }),()=>true,
+            ()=>physicalInventory.GetValueOrDefault(seed)==before&&!cropStillPlanted,
+            ()=>quarantined=true));
+        Assert.Equal(0,repeatedInventorySteps);
+        Assert.Equal(1,repeatedCropWrites);
+        Assert.False(quarantined);
     }
 
     [Fact]
