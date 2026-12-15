@@ -1428,6 +1428,48 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(1,quarantines);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JointCompensationStopsAfterInterruptedRestore(bool throws)
+    {
+        int first=0,second=0,third=0,finalChecks=0,quarantines=0;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{first++;return true;}),
+            new HostJointCompensationBatch.Step(()=>true,()=>{
+                second++;
+                if(throws)throw new InvalidOperationException("Injected restore interruption.");
+                return false;
+            }),
+            new HostJointCompensationBatch.Step(()=>true,()=>{third++;return true;})};
+        bool Execute()=>HostJointCompensationBatch.Apply(steps,()=>true,
+            ()=>{finalChecks++;return true;},()=>quarantines++);
+        if(throws)Assert.Throws<InvalidOperationException>(()=>{Execute();});
+        else Assert.False(Execute());
+        Assert.Equal(1,first);
+        Assert.Equal(1,second);
+        Assert.Equal(0,third);
+        Assert.Equal(0,finalChecks);
+        Assert.Equal(1,quarantines);
+    }
+
+    [Fact]
+    public void JointCompensationQuarantinesStateChangedAfterFirstRestore()
+    {
+        bool secondValid=true;
+        int writes=0,quarantines=0,finalChecks=0;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{
+                writes++;secondValid=false;return true;
+            }),
+            new HostJointCompensationBatch.Step(()=>secondValid,()=>{writes++;return true;})};
+        Assert.False(HostJointCompensationBatch.Apply(steps,()=>true,
+            ()=>{finalChecks++;return true;},()=>quarantines++));
+        Assert.Equal(1,writes);
+        Assert.Equal(0,finalChecks);
+        Assert.Equal(1,quarantines);
+    }
+
     [Fact]
     public void JointCompensationRejectsFailedPreflightWithoutWrites()
     {
