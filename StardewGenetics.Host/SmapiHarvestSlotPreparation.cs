@@ -190,7 +190,7 @@ internal static class SmapiHarvestSlotPreparation
         var plantMapping=bindings.Find("stardew",proof.Crop.netSeedIndex.Value,MaterialRoles.Plant);
         if(plantMapping==null||plantMapping.SpeciesId!=proof.Evidence.SpeciesId||
             !proof.Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
-            raw!=proof.Evidence.BindingRaw)return false;
+            raw!=proof.Evidence.CropBinding)return false;
         var resolved=PlantBinding.Resolve(raw,saveId,"stardew",
             proof.Crop.netSeedIndex.Value,bindings,find);
         if(resolved.Status!=PlantBindingStatus.Resolved||
