@@ -227,18 +227,21 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(!entry.CoreCompleted)Persist(entry with {CoreCompleted=true});
         // Core completion alone never authorizes deletion.
     }
-    /// <summary>核验已读取的检查点是否精确对应当前日志；不证明实体库存已经持久化。</summary>
-    internal bool MatchesCheckpoint(string saved)
+    /// <summary>核验指定已完成事务及其前序链是否精确对应已读取的游戏检查点。</summary>
+    private bool MatchesCheckpoint(string saved,Entry completed,
+        IReadOnlyList<Entry> priorEntries)
     {
-        var entry=Load();
-        if(entry==null||!entry.CoreCompleted||entry.State!=InventoryApplyState.Applied||
-            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)return false;
-        var prepared=entry.Intent.Core;
+        if(!completed.CoreCompleted||completed.State!=InventoryApplyState.Applied||
+            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
+            return false;
+        var prepared=completed.Intent.Core;
         if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
-            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision!=prepared.ExpectedRevision+1||
+            checkpoint.State.SaveId!=saveId||
+            checkpoint.State.Revision!=prepared.ExpectedRevision+1||
             !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var candidate)||candidate==null||
-            CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))return false;
-        var receipt=checkpoint.Receipts.SingleOrDefault(r=>r.Id==prepared.Id);
+            CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))
+            return false;
+        var receipt=checkpoint.Receipts.SingleOrDefault(item=>item.Id==prepared.Id);
         if(receipt==null||receipt.Fingerprint!=prepared.Fingerprint||
             receipt.Revision!=checkpoint.State.Revision||prepared.Events==null||
             receipt.Events.Count!=prepared.Events.Count)return false;
@@ -246,23 +249,167 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         {
             var actual=receipt.Events[i];
             var expected=prepared.Events[i];
-            if(expected==null||actual.Type!=expected.Type||actual.SubjectId!=expected.SubjectId||
-                actual.Payload!=expected.Payload)return false;
+            if(expected==null||actual.Type!=expected.Type||
+                actual.SubjectId!=expected.SubjectId||actual.Payload!=expected.Payload)
+                return false;
         }
+
         var revision=prepared.ExpectedRevision;
         var ids=new HashSet<string>(StringComparer.Ordinal){prepared.Id};
-        foreach(var prior in HistoryOf(entry).Reverse())
+        foreach(var prior in priorEntries.Reverse())
         {
-            if(prior.SaveId!=saveId||!prior.CoreCompleted||prior.State!=InventoryApplyState.Applied||
-                prior.Intent.Core.ExpectedRevision!=revision-1||!ids.Add(prior.Intent.Core.Id))return false;
-            var old=checkpoint.Receipts.SingleOrDefault(r=>r.Id==prior.Intent.Core.Id);
-            if(old==null||old.Fingerprint!=prior.Intent.Core.Fingerprint||old.Revision!=revision||
-                prior.Intent.Core.Events==null||old.Events.Count!=prior.Intent.Core.Events.Count||
-                !old.Events.Zip(prior.Intent.Core.Events,(actual,expected)=>expected!=null&&
-                    actual.Type==expected.Type&&actual.SubjectId==expected.SubjectId&&actual.Payload==expected.Payload).All(match=>match))return false;
+            if(prior.SaveId!=saveId||!prior.CoreCompleted||
+                prior.State!=InventoryApplyState.Applied||
+                prior.Intent.Core.ExpectedRevision!=revision-1||
+                !ids.Add(prior.Intent.Core.Id))return false;
+            var old=checkpoint.Receipts.SingleOrDefault(item=>
+                item.Id==prior.Intent.Core.Id);
+            if(old==null||old.Fingerprint!=prior.Intent.Core.Fingerprint||
+                old.Revision!=revision||prior.Intent.Core.Events==null||
+                old.Events.Count!=prior.Intent.Core.Events.Count||
+                !old.Events.Zip(prior.Intent.Core.Events,(actual,expected)=>
+                    expected!=null&&actual.Type==expected.Type&&
+                    actual.SubjectId==expected.SubjectId&&
+                    actual.Payload==expected.Payload).All(match=>match))
+                return false;
             revision--;
         }
         return true;
+    }
+
+    /// <summary>核验已读取的检查点是否精确对应当前日志；不证明实体库存已经持久化。</summary>
+    internal bool MatchesCheckpoint(string saved)
+    {
+        var entry=Load();
+        return entry!=null&&MatchesCheckpoint(saved,entry,HistoryOf(entry));
+    }
+
+    /// <summary>
+    /// 定位已加载游戏检查点在事务链中的边界。返回值表示该检查点之前已经持久化的事务数量。
+    /// 0 表示整条日志链均未进入游戏存档；链长度表示最新事务已经进入存档。
+    /// </summary>
+    internal bool TryGetCheckpointBoundary(string saved,out int persistedIntentCount)
+    {
+        persistedIntentCount=0;
+        var entry=Load();
+        if(entry==null||!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||
+            checkpoint==null||checkpoint.State.SaveId!=saveId)return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(chain.Length==0||chain.Length>MaxIntents)return false;
+        var fingerprint=CheckpointFingerprint(saved);
+
+        for(int boundary=0;boundary<chain.Length;boundary++)
+        {
+            if(!string.Equals(chain[boundary].BeforeCheckpointFingerprint,
+                fingerprint,StringComparison.Ordinal))continue;
+            if(boundary==0)
+            {
+                var first=chain[0].Intent.Core;
+                if(checkpoint.State.Revision!=first.ExpectedRevision||
+                    checkpoint.Receipts.Any(receipt=>receipt.Id==first.Id))
+                    return false;
+            }
+            else if(!MatchesCheckpoint(saved,chain[boundary-1],
+                chain.Take(boundary-1).ToArray()))
+                return false;
+            persistedIntentCount=boundary;
+            return true;
+        }
+
+        if(MatchesCheckpoint(saved,entry,HistoryOf(entry)))
+        {
+            persistedIntentCount=chain.Length;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>验证真实联合库存是否精确对应事务链中指定检查点边界的投影。</summary>
+    internal bool MatchesInventoryAtBoundary(GeneticInventorySnapshot snapshot,
+        int persistedIntentCount,Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(addressExists);
+        var entry=Load();
+        if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(persistedIntentCount<0||persistedIntentCount>=chain.Length||
+            chain.Length>MaxIntents)return false;
+
+        var expectedAtBoundary=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
+        var currentProjection=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
+        for(int index=0;index<chain.Length;index++)
+        {
+            var intent=chain[index].Intent;
+            var plan=intent.Inventory;
+            if(intent.Core.Id!=plan.TransactionId||
+                plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||
+                plan.Changes.Count==0)return false;
+            var seenInIntent=new HashSet<InventoryAddress>();
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.Address==null||
+                    change.Address.AdapterId!=plan.AdapterId||
+                    !addressExists(change.Address)||
+                    !seenInIntent.Add(change.Address)||
+                    change.Before==change.After||
+                    (change.Before!=null&&change.Before.Address!=change.Address)||
+                    (change.After!=null&&change.After.Address!=change.Address))
+                    return false;
+
+                if(!currentProjection.TryGetValue(change.Address,out var current))
+                {
+                    current=change.Before;
+                    currentProjection.Add(change.Address,current);
+                    expectedAtBoundary.Add(change.Address,current);
+                }
+                else if(current!=change.Before)
+                    return false;
+
+                currentProjection[change.Address]=change.After;
+                if(index<persistedIntentCount)
+                    expectedAtBoundary[change.Address]=change.After;
+            }
+        }
+
+        var actualSlots=snapshot.Slots.ToDictionary(slot=>slot.Address);
+        return expectedAtBoundary.All(pair=>
+            actualSlots.GetValueOrDefault(pair.Key)==pair.Value);
+    }
+
+    /// <summary>
+    /// 在游戏检查点与实体库存共同证明后，丢弃该检查点之后的整段未持久化事务尾链。
+    /// 已持久化前缀保留为可继续确认的日志链；返回保留的事务数量。
+    /// </summary>
+    internal bool TryConfirmRollbackToBoundary(string savedCheckpoint,
+        GeneticInventorySnapshot inventory,Func<InventoryAddress,bool> addressExists,
+        out int retainedIntentCount)
+    {
+        retainedIntentCount=0;
+        var entry=Load();
+        if(entry==null||!TryGetCheckpointBoundary(savedCheckpoint,out var boundary))
+            return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(boundary>=chain.Length||
+            !MatchesInventoryAtBoundary(inventory,boundary,addressExists))
+            return false;
+
+        try
+        {
+            if(boundary==0)
+                files.Delete(path);
+            else
+                Persist(chain[boundary-1] with
+                {
+                    History=boundary==1?null:chain[..(boundary-1)]
+                });
+            retainedIntentCount=boundary;
+            return true;
+        }
+        catch
+        {
+            faulted=true;
+            throw;
+        }
     }
 
     /// <summary>比较已验证遗传库存视图与日志中的受影响槽位；不作为持久化证明。</summary>
@@ -422,6 +569,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
                 checkpoint.State.SaveId!=saveId)return HostRecoveryStatus.InvalidEvidence;
             if(MatchesCheckpoint(saved))return HostRecoveryStatus.CheckpointMatches;
+            if(TryGetCheckpointBoundary(saved,out var persistedCount)&&
+                persistedCount<HistoryOf(entry).Length+1)
+                return HostRecoveryStatus.CheckpointBeforeIntent;
             if(MatchesBeforeCheckpoint(saved)||
                 (HistoryOf(entry).Length==0&&entry.BeforeCheckpointFingerprint==null&&
                  checkpoint.State.Revision==entry.Intent.Core.ExpectedRevision&&
