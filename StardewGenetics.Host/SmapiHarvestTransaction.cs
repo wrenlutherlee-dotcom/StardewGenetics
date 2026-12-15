@@ -1,0 +1,126 @@
+using System.Globalization;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Host;
+
+/// <summary>将主机玩家普通田间 Grab 收获转换为可恢复的遗传联合事务。</summary>
+internal sealed class SmapiHarvestTransaction
+{
+    private readonly GeneticsCore core;
+    private readonly HostSaveSession session;
+    private readonly HostJointTransactionExecutor transactions;
+    private readonly byte[] secret;
+
+    internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
+        HostJointTransactionExecutor transactions,byte[] secret)
+    {
+        this.core=core??throw new ArgumentNullException(nameof(core));
+        this.session=session??throw new ArgumentNullException(nameof(session));
+        this.transactions=transactions??throw new ArgumentNullException(nameof(transactions));
+        this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
+        if(this.secret.Length<32)throw new ArgumentException("Host secret is too short.",nameof(secret));
+    }
+
+    /// <summary>执行一笔受支持的普通田间收获；返回值保持 Crop.harvest 的原版语义。</summary>
+    internal bool TryHarvest(Crop crop,HoeDirt dirt,int xTile,int yTile,
+        JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
+    {
+        if(crop==null||dirt==null||!crop.modData.ContainsKey(SmapiMaterialBinding.Key))
+            return false;
+        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen||
+            string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint)||
+            junimoHarvester!=null||isForcedScytheHarvest||
+            xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y)
+            return false;
+
+        string saveId=session.Store.Read().SaveId;
+        var currentSnapshot=session.Store.Read();
+        if(currentSnapshot.SaveId!=saveId||
+            !core.TryRestoreSave(saveId,currentSnapshot,out var currentState)||currentState==null)
+            return false;
+
+        var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
+            dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
+            junimoHarvester,isForcedScytheHarvest);
+        if(proof==null)return false;
+
+        var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
+            core.Bindings,currentState.Lifecycle.Find,out var observations);
+        if(scan.Snapshot==null||scan.Issues.Count!=0||
+            !SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
+                core.Bindings,currentState.Lifecycle.Find))
+            return false;
+
+        var plantSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>
+            slot.Address==proof.Evidence.PlantAddress);
+        if(plantSlot==null||plantSlot.MaterialId!=proof.Evidence.MaterialId||
+            plantSlot.Quantity!=1||
+            scan.Snapshot.Slots.Any(slot=>slot.Address==proof.Evidence.OutputAddress))
+            return false;
+
+        long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
+        var time=new GeneticTime("stardew:"+saveId,tick);
+        string outputId=HostStableIdentity.Derive(secret,"harvest-material",
+            saveId,proof.Evidence.MaterialId,
+            proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture));
+
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+        var preparation=new HarvestPreparation(session.Store,Restore,core.Bindings);
+        JointInventoryIntent? intent;
+        HarvestFlowerColorPlanning? colors=null;
+
+        if(proof.IsFlower)
+        {
+            colors=new HarvestFlowerColorPlanning(
+                new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
+            intent=preparation.PrepareFlower(colors,core.EffectiveRuleFingerprint!,
+                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
+                proof.Evidence.OutputAddress,SmapiInventoryScanner.AdapterId,
+                proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
+                outputId,proof.Evidence.MaturityCycle,proof.OutputQuantity,
+                proof.MaximumStackSize,proof.Regrows,time);
+        }
+        else
+        {
+            intent=preparation.Prepare(core.EffectiveRuleFingerprint!,
+                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
+                proof.Evidence.OutputAddress,SmapiInventoryScanner.AdapterId,
+                proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
+                outputId,proof.Evidence.MaturityCycle,proof.OutputQuantity,
+                proof.MaximumStackSize,proof.Regrows,time);
+        }
+
+        if(intent==null)return false;
+        var physicalGuard=PhysicalInventoryGuard.ForPlan(
+            scan.Snapshot,intent.Inventory,observations);
+        if(physicalGuard==null)return false;
+
+        JointCommitStatus status=transactions.ExecuteHarvest(Game1.player,
+            intent.Core,scan.Snapshot,intent.Inventory,physicalGuard,proof,
+            candidate=>colors==null||colors.Validate(candidate,outputId));
+
+        if(status==JointCommitStatus.Committed)
+        {
+            Monitor.Log($"Managed crop harvest committed: {proof.Evidence.SeedObjectId} / " +
+                $"{proof.OutputQuantity} item(s), quality {proof.OutputQuality}, " +
+                $"cycle {proof.Evidence.MaturityCycle}.",LogLevel.Trace);
+            // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
+            // performs its normal destroyCrop call against an already-empty slot.
+            return !proof.Regrows;
+        }
+
+        if(status==JointCommitStatus.RecoveryRequired)
+            session.BlockTransactions();
+        Monitor.Log($"Managed crop harvest was not committed: {status}.",LogLevel.Warn);
+        return false;
+    }
+}
