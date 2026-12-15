@@ -80,7 +80,7 @@ internal static class HostHarvestInventoryAdapterFactory
         try
         {
             var cropAttempt=new SmapiHarvestCropMutationAttempt(proof,context.SaveId,
-                context.Bindings,context.Current,context.Plan.TransactionId);
+                context.Bindings,context.Current,context.Plan.TransactionId,context.Journal);
             return new HostHarvestInventoryAdapter(context,proof,cropAttempt);
         }
         catch(ArgumentException){return null;}
