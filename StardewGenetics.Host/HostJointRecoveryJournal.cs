@@ -72,17 +72,21 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 internal sealed record HostHarvestMutationEvidence(
     string TransactionId,string MarkerRaw,string LocationName,int TileX,int TileY,bool Regrows);
 
+/// <summary>普通种植前的空地块状态及预期植株身份。</summary>
+internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
+    string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown);
+
 /// <summary>事务历史的只读实体证据索引。</summary>
 internal sealed record HostTransactionHistoryEvidence(int Index,string TransactionId,
     long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
-    HostHarvestMutationEvidence? HarvestMutation);
+    HostHarvestMutationEvidence? HarvestMutation,HostPlantingMutationEvidence? PlantingMutation);
 
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
-        string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null);
+        string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null);
     private const int MaxIntents=128;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
@@ -124,6 +128,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             for(int index=0;index<chain.Length;index++)
             {
                 var item=chain[index];
+                if(item.PlantingMutation!=null&&(item.HarvestMutation!=null||
+                    !ValidPlantingEvidence(item.PlantingMutation,item.Intent)))
+                    throw new InvalidDataException("Invalid planting mutation evidence.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -222,7 +229,36 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return Array.AsReadOnly(HistoryOf(entry).Append(entry).Select((item,index)=>
             new HostTransactionHistoryEvidence(index,item.Intent.Core.Id,
                 item.Intent.Core.ExpectedRevision,item.State,item.CoreCompleted,
-                item.HarvestMutation)).ToArray());
+                item.HarvestMutation,item.PlantingMutation)).ToArray());
+    }
+
+    private static bool ValidPlantingEvidence(HostPlantingMutationEvidence proof,JointInventoryIntent intent)
+    {
+        if(proof.TransactionId!=intent.Core.Id||string.IsNullOrWhiteSpace(proof.PlantMaterialId)||
+            string.IsNullOrWhiteSpace(proof.PlantObjectId)||!HostPlantSlotAddress.TryParse(proof.CropAddress,out _,out _,out _)||
+            intent.Inventory.Changes==null||intent.Inventory.Changes.Count!=2)return false;
+        var changes=intent.Inventory.Changes.Where(x=>x.Address==proof.CropAddress).ToArray();
+        if(changes.Length!=1||changes[0].Before!=null||changes[0].After?.MaterialId!=proof.PlantMaterialId||
+            changes[0].After?.Quantity!=1||changes[0].After?.Address!=proof.CropAddress)return false;
+        var events=intent.Core.Events?.Where(x=>x.Type=="core.planting").ToArray();
+        if(events?.Length!=1||events[0].SubjectId!=proof.PlantMaterialId)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(events[0].Payload);
+            return payload.RootElement.GetProperty("plantObjectId").GetString()==proof.PlantObjectId;
+        }
+        catch{return false;}
+    }
+
+    /// <summary>在调用原版种植前持久化空地块证据。</summary>
+    internal bool RecordPlantingMutationEvidence(HostPlantingMutationEvidence proof)
+    {
+        var entry=Load();
+        if(proof==null||entry==null||entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
+            entry.PlantingMutation!=null||entry.HarvestMutation!=null||
+            !ValidPlantingEvidence(proof,entry.Intent))return false;
+        Persist(entry with {PlantingMutation=proof});
+        return true;
     }
 
     public JointInventoryIntent? Read()=>Load()?.Intent;
