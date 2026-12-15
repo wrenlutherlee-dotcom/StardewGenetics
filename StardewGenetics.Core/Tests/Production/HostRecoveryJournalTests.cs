@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Events;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Host;
 using StardewGenetics.Core.Runtime;
@@ -168,6 +169,104 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.NotNull(changed);
         Assert.Equal(HostInventoryEvidence.MixedOrDifferent,changed![1].State);
         Assert.Null(Open().InspectCurrentIntentChanges(partiallyApplied,_=>false));
+    }
+
+    [Fact]
+    public void PartialHarvestRecoveryPlannerAcceptsOnlyExactOutputPartialStateWithCropIntact()
+    {
+        var cropAddress=HostPlantSlotAddress.Create("Farm",4,7);
+        var crop=new GeneticInventorySlot(cropAddress,"source-plant",1);
+        var player="player:123";
+        var addresses=Enumerable.Range(0,3).Select(index=>
+            new InventoryAddress("stardew.inventory",player,index.ToString())).ToArray();
+        var outputs=addresses.Select((address,index)=>
+            new GeneticInventorySlot(address,"output-"+index,1)).ToArray();
+        var changes=new List<InventorySlotChange>
+        {
+            new(addresses[0],null,outputs[0]),
+            new(addresses[1],null,outputs[1]),
+            new(addresses[2],null,outputs[2]),
+            new(cropAddress,crop,null)
+        };
+        var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
+                """{"harvestObjectId":"(O)24","regrows":false,"requiresFlowerColor":false}""")}
+        };
+        var intent=new JointInventoryIntent(core,
+            new GeneticInventoryPlan(core.Id,"stardew.inventory",0,changes));
+        var snapshot=new GeneticInventorySnapshot("stardew.inventory",0,
+            new[]{outputs[0],crop});
+        var evidence=new[]
+        {
+            new HostInventoryChangeEvidence(addresses[0],HostInventoryEvidence.After),
+            new HostInventoryChangeEvidence(addresses[1],HostInventoryEvidence.Before),
+            new HostInventoryChangeEvidence(addresses[2],HostInventoryEvidence.Before),
+            new HostInventoryChangeEvidence(cropAddress,HostInventoryEvidence.Before)
+        };
+        bool Exists(InventoryAddress address)=>changes.Any(change=>change.Address==address);
+
+        Assert.True(HostPartialHarvestRecoveryPlanner.TryCreate(intent,snapshot,
+            evidence,player,Exists,out var plan));
+        Assert.NotNull(plan);
+        Assert.Equal("source-plant",plan!.SourceMaterialId);
+        Assert.Equal("(O)24",plan.HarvestObjectId);
+        Assert.False(plan.Regrows);
+        Assert.Equal(3,plan.Outputs.Count);
+        Assert.Equal(HostInventoryEvidence.After,plan.Outputs[0].Evidence);
+        Assert.Equal(new[]{1,2},plan.Outputs.Where(output=>
+            output.Evidence==HostInventoryEvidence.Before)
+            .Select(output=>output.PlayerSlot));
+
+        var cropChanged=evidence.Select(item=>item.Address==cropAddress
+            ?item with {State=HostInventoryEvidence.After}:item).ToArray();
+        Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent,snapshot,
+            cropChanged,player,Exists,out _));
+        var uncertain=evidence.Select(item=>item.Address==addresses[1]
+            ?item with {State=HostInventoryEvidence.MixedOrDifferent}:item).ToArray();
+        Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent,snapshot,
+            uncertain,player,Exists,out _));
+        Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent,
+            new GeneticInventorySnapshot("stardew.inventory",0,new[]{outputs[0]}),
+            evidence,player,Exists,out _));
+    }
+
+    [Fact]
+    public void PartialRegrowingHarvestRecoveryRequiresTheSourceCropToRemainObserved()
+    {
+        var cropAddress=HostPlantSlotAddress.Create("Farm",4,7);
+        var crop=new GeneticInventorySlot(cropAddress,"source-plant",1);
+        var player="player:123";
+        var firstAddress=new InventoryAddress("stardew.inventory",player,"0");
+        var secondAddress=new InventoryAddress("stardew.inventory",player,"1");
+        var first=new GeneticInventorySlot(firstAddress,"output-a",1);
+        var second=new GeneticInventorySlot(secondAddress,"output-b",1);
+        var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
+                """{"harvestObjectId":"(O)24","regrows":true,"requiresFlowerColor":false}""")}
+        };
+        var intent=new JointInventoryIntent(core,new GeneticInventoryPlan(core.Id,
+            "stardew.inventory",0,new[]
+            {
+                new InventorySlotChange(firstAddress,null,first),
+                new InventorySlotChange(secondAddress,null,second)
+            }));
+        var snapshot=new GeneticInventorySnapshot("stardew.inventory",0,new[]{first,crop});
+        var evidence=new[]
+        {
+            new HostInventoryChangeEvidence(firstAddress,HostInventoryEvidence.After),
+            new HostInventoryChangeEvidence(secondAddress,HostInventoryEvidence.Before)
+        };
+        bool Exists(InventoryAddress address)=>address==firstAddress||
+            address==secondAddress||address==cropAddress;
+
+        Assert.True(HostPartialHarvestRecoveryPlanner.TryCreate(intent,snapshot,
+            evidence,player,Exists,out var plan));
+        Assert.True(plan!.Regrows);
+        Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent,
+            new GeneticInventorySnapshot("stardew.inventory",0,new[]{first}),
+            evidence,player,Exists,out _));
     }
 
     [Fact]
