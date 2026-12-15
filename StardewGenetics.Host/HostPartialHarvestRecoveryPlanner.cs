@@ -10,12 +10,23 @@ internal sealed record HostPartialHarvestOutput(
 
 /// <summary>经过结构验证的部分收获回滚计划；不包含任何实体写入授权。</summary>
 internal sealed record HostPartialHarvestRecoveryPlan(
-    string SourceMaterialId,string HarvestObjectId,bool Regrows,bool RequiresFlowerColor,
-    IReadOnlyList<HostPartialHarvestOutput> Outputs);
+    string SourceMaterialId,string PlantObjectId,string HarvestObjectId,long MaturityCycle,
+    bool Regrows,bool RequiresFlowerColor,IReadOnlyList<HostPartialHarvestOutput> Outputs);
 
 /// <summary>只识别输出优先收获事务中 Crop 仍未变更的严格部分写入状态。</summary>
 internal static class HostPartialHarvestRecoveryPlanner
 {
+    private static GeneticInventoryPlan? TryReadPayloadPlan(string payload)
+    {
+        try
+        {
+            using var document=JsonDocument.Parse(payload);
+            return document.RootElement.GetProperty("plan")
+                .Deserialize<GeneticInventoryPlan>();
+        }
+        catch{return null;}
+    }
+
     internal static bool TryCreate(JointInventoryIntent intent,
         GeneticInventorySnapshot snapshot,
         IReadOnlyList<HostInventoryChangeEvidence>? evidence,
@@ -41,18 +52,27 @@ internal static class HostPartialHarvestRecoveryPlanner
             string.IsNullOrWhiteSpace(harvestEvents[0].SubjectId)||
             string.IsNullOrWhiteSpace(harvestEvents[0].Payload))return false;
 
-        string harvestObjectId;
+        string plantObjectId,harvestObjectId;
+        long maturityCycle;
         bool regrows,requiresFlowerColor;
         try
         {
             using var document=JsonDocument.Parse(harvestEvents[0].Payload);
             var root=document.RootElement;
+            plantObjectId=root.GetProperty("plantObjectId").GetString()??string.Empty;
             harvestObjectId=root.GetProperty("harvestObjectId").GetString()??string.Empty;
+            maturityCycle=root.GetProperty("cycle").GetInt64();
             regrows=root.GetProperty("regrows").GetBoolean();
             requiresFlowerColor=root.GetProperty("requiresFlowerColor").GetBoolean();
         }
         catch{return false;}
-        if(string.IsNullOrWhiteSpace(harvestObjectId))return false;
+        if(string.IsNullOrWhiteSpace(plantObjectId)||string.IsNullOrWhiteSpace(harvestObjectId)||
+            maturityCycle<0)return false;
+        var payloadPlan=TryReadPayloadPlan(harvestEvents[0].Payload);
+        if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
+            payloadPlan.AdapterId!=intent.Inventory.AdapterId||
+            payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
+            !payloadPlan.Changes.SequenceEqual(intent.Inventory.Changes))return false;
 
         var sourceMaterialId=harvestEvents[0].SubjectId;
         var sourceSlots=snapshot.Slots.Where(slot=>slot.MaterialId==sourceMaterialId).ToArray();
@@ -108,8 +128,8 @@ internal static class HostPartialHarvestRecoveryPlanner
         }
 
         if(beforeCount==0||afterCount==0)return false;
-        plan=new(sourceMaterialId,harvestObjectId,regrows,requiresFlowerColor,
-            Array.AsReadOnly(outputs.ToArray()));
+        plan=new(sourceMaterialId,plantObjectId,harvestObjectId,maturityCycle,
+            regrows,requiresFlowerColor,Array.AsReadOnly(outputs.ToArray()));
         return true;
     }
 }
