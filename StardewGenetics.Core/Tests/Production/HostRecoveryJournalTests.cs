@@ -1023,7 +1023,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(reopened.MatchesInventoryAtBoundary(loadedInventory,1,_=>true));
         // 缺少实体证明的净零库存链不能获得授权，即使回调声称边界唯一。
         IReadOnlyList<IReadOnlyList<int>> Crops(IReadOnlyList<HostTransactionHistoryEvidence> _)
-            =>new IReadOnlyList<int>[] {new[]{0}};
+            =>Array.Empty<HostCropHistoryBoundaryEvidence>();
         Assert.False(reopened.TryAuthorizeJointRollback(core,initialCheckpoint,loadedInventory,
             _=>true,Crops,_=>true,out var authorization));
         Assert.Null(authorization);
@@ -1082,7 +1082,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var expected=(HostJointHistoryKind)expectedValue;
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.MultipleBoundaries,
             new[]{0,1},Array.Empty<int>());
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+        HostCropHistoryBoundaryEvidence[] crops = {
             new("Farm",4,7,cropMode==1?new[]{1}:new[]{0,1})};
         var result=HostJointHistoryAnalyzer.Analyze(2,persisted,new[]{0,1,2},
             inventory,crops,1,markers);
@@ -1096,7 +1096,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
             Array.Empty<int>(),new[]{0});
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+        HostCropHistoryBoundaryEvidence[] crops = {
             new("Farm",4,7,new[]{0,1})};
         Assert.Equal(HostJointHistoryKind.Invalid,HostJointHistoryAnalyzer.Analyze(
             2,0,new[]{0,1},inventory,crops,2,true).Kind);
@@ -1161,7 +1161,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordPlantingMutationEvidence(
             new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
         var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,new[]{before});
-        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
         Assert.True(journal.TryAuthorizeJointRollback(core,saved,inventory,_=>true,Crops,_=>true,
             out var authorization));
@@ -1226,7 +1226,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             else slots.Add(before);
         }
         var inventory=new GeneticInventorySnapshot(slots[0].Address.AdapterId,0,slots.ToArray());
-        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,item.Index==1,item.Index==0));
         Assert.True(journal.TryAuthorizeJointRollback(core,saved,inventory,_=>true,Crops,_=>true,out var authorization));
         Assert.Equal(1,authorization!.Boundary);
@@ -1264,10 +1264,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
             Array.Empty<int>(),new[]{1});
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+        HostCropHistoryBoundaryEvidence[] crops = {
             new("Farm",4,7,new[]{cropBoundary})};
         var evidence=new HostTransactionHistoryEvidence(1,"tx1",1,
-            InventoryApplyState.Applying,false,
+            InventoryApplyState.Unknown,false,
             new HostHarvestMutationEvidence("tx1","marker","Farm",4,7,true),null);
         var candidate=HostJointHistoryAnalyzer.FindPartialCandidate(
             3,persisted,new[]{0,1,2,3},inventory,crops,1,evidence,markers);
@@ -1281,13 +1281,13 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Array.Empty<int>(),new[]{1});
         var coreBoundaries=new[]{0,1,2,3};
         var evidence=new HostTransactionHistoryEvidence(1,"tx1",1,
-            InventoryApplyState.Applying,false,
+            InventoryApplyState.Unknown,false,
             new HostHarvestMutationEvidence("tx1","marker","Farm",4,7,true),null);
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> candidateAndUntouched={
+        HostCropHistoryBoundaryEvidence[] candidateAndUntouched = {
             new("Farm",4,7,new[]{2}),new("Farm",5,7,new[]{1})};
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> unrelatedAdvanced={
+        HostCropHistoryBoundaryEvidence[] unrelatedAdvanced = {
             new("Farm",4,7,new[]{1}),new("Farm",5,7,new[]{2})};
-        IReadOnlyList<HostCropHistoryBoundaryEvidence> allAtBoundary={
+        HostCropHistoryBoundaryEvidence[] allAtBoundary = {
             new("Farm",4,7,new[]{1,2}),new("Farm",5,7,new[]{1})};
 
         Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
@@ -1433,7 +1433,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordPlantingMutationEvidence(
             new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
         var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
-        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
         Assert.True(journal.TryIdentifyPartialRollback(core,saved,inventory,_=>true,Crops,_=>true,
             out var candidate));
@@ -1491,7 +1491,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordPlantingMutationEvidence(
             new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
         var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
-        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
         Assert.True(journal.TryIdentifyPartialRollback(core,saved,inventory,_=>true,Crops,_=>true,
             out var candidate));
@@ -1535,7 +1535,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordPlantingMutationEvidence(
             new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
         var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
-        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
         int checks=0;
         var result=journal.AnalyzeJointHistory(core,saved,inventory,_=>true,Crops,_=>{
