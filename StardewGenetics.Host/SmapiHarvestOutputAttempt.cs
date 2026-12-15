@@ -54,7 +54,7 @@ internal sealed class SmapiHarvestOutputAttempt
                 return PlayerSlotWriteStatus.Rejected;
 
             created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
-                bindings,candidate,change.OutputFlowerColor,proof.OutputQuality);
+                bindings,candidate,change.OutputFlowerColor,change.OutputQuality??proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality);
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
                 created.Stack>created.maximumStackSize())
@@ -70,7 +70,7 @@ internal sealed class SmapiHarvestOutputAttempt
 
             createdFingerprint=SmapiItemFingerprint.Compute(created);
             proof.Player.Items[outputSlot]=created;
-            if(!ReferenceEquals(proof.Player.Items[proof.OutputSlot],created)||
+            if(!ReferenceEquals(proof.Player.Items[outputSlot],created)||
                 SmapiItemFingerprint.Compute(created)!=createdFingerprint)
                 throw new InvalidOperationException("Harvest output slot write verification failed.");
 
@@ -90,7 +90,7 @@ internal sealed class SmapiHarvestOutputAttempt
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             proof.Player.Items.Count<=outputSlot)return false;
-        var actual=proof.Player.Items[proof.OutputSlot];
+        var actual=proof.Player.Items[outputSlot];
         if(created==null)return !applied&&actual==null;
         if(!ReferenceEquals(actual,created))return !applied&&actual==null;
         if(createdFingerprint==null||SmapiItemFingerprint.Compute(created)!=createdFingerprint)
@@ -115,7 +115,7 @@ internal sealed class SmapiHarvestOutputAttempt
         var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot.Slot==outputSlot);
         return reserved!=null&&reserved.Address==change.Address&&
             change.Before==null&&change.After!=null&&
-            reserved.Quality==(change.OutputQuality??0)&&
+            reserved.Quality==(change.OutputQuality??proof.OutputQuality)&&
             !string.IsNullOrWhiteSpace(itemId)&&
             change.After!.Quantity>0&&
             (proof.IsFlower?change.OutputFlowerColor!=null:change.OutputFlowerColor==null);
@@ -126,7 +126,7 @@ internal sealed class SmapiHarvestOutputAttempt
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
             !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
-            proof.Player.Items.Count<=proof.OutputSlot)return false;
+            proof.Player.Items.Count<=outputSlot)return false;
 
         if(!proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt))return false;
@@ -135,6 +135,6 @@ internal sealed class SmapiHarvestOutputAttempt
             ?ReferenceEquals(proof.Dirt.crop,proof.Crop)
             :proof.Dirt.crop==null;
         if(!cropState)return false;
-        return !requireEmpty||proof.Player.Items[proof.OutputSlot]==null;
+        return !requireEmpty||proof.Player.Items[outputSlot]==null;
     }
 }
