@@ -82,7 +82,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
                 projected==null)
                 return false;
 
-            // 从这里开始，任何不确定结果都必须隔离；不得盲目重试实体变更。
+            // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。
             journal.MarkApplying(plan.TransactionId);
             var status=applyPhysical(plan);
             if(status!=PlayerSlotWriteStatus.Applied)
