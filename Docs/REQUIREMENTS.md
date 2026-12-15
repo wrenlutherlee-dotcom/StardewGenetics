@@ -4,7 +4,7 @@
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-核验基线：`feature/core-extraction`，提交 `1c8f4fa77991a1a5a15e6fcf39a92cc5849d7e98`。Core Tests #1780：402/402 通过；Full Game Build #829：通过，包含独立 Host 构建（生产代码在 `f69b75012d9465ccb7a0df7a0eef5c919d9319d9` 验证，之后仅调整测试夹具）。综合实机验收尚未进行。
+核验基线：`feature/core-extraction`，提交 `03a50328c96f67e8bc15f8e469361c1c309296ea`。Core Tests #1784：403/403 通过；Full Game Build #830：通过，包含独立 Host 构建（构建验证提交 `8499eb03b8d7493df0415b6947d4edb936dec1da`，后续仅增加恢复幂等性测试）。综合实机验收尚未进行。
 
 ## Core
 
@@ -53,7 +53,7 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | `HostJointRecoveryJournal`、`PhysicalHostRecoveryFileSystem`、Harvest/Planting Recovery；已有临时文件写入/替换/删除中断、部分产物回滚中断、Crop 前后态证明及恢复执行中断测试。无实体标记时改用独立日志核验 Crop 身份、成熟周期、原始 ModData 及有序字段写入状态；拒绝不可能的字段交叉组合。多事务部分恢复进一步将实体边界与具体地块身份绑定：候选事务对应地块允许处于前态或后态，其他地块必须仍匹配持久化边界，防止无关地块状态替代候选地块证明。Core Tests #1780：402/402；Full Game Build #829：通过。真实进程终止、真实存档持久化及完整收获实体故障链仍待综合验收。 |
+| H09 | 必要恢复 | 部分实现 | `HostJointRecoveryJournal`、`PhysicalHostRecoveryFileSystem`、Harvest/Planting Recovery；已有日志文件中断、部分产物回滚、Crop 前后态证明及恢复执行中断测试。无实体标记时仍以独立日志核验 Crop 身份、成熟周期、原始 ModData 和有序字段写入状态。多事务部分恢复按地块身份绑定证据；候选补偿计划现可识别“库存槽已全部恢复、Crop 补偿尚未完成”的重试状态，返回空库存步骤并继续 Crop 补偿，重复执行已完成候选也有幂等性测试。注意：通用候选补偿执行器尚未接入 SaveLoaded 生产恢复入口，因此多事务部分补偿仍未形成生产闭环。Core Tests #1784：403/403；Full Game Build #830：通过。真实进程终止、真实存档持久化及完整收获实体故障链仍待综合验收。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
