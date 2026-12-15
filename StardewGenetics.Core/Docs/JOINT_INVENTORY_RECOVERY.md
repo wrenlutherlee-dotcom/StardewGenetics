@@ -8,3 +8,7 @@ The optional coordinator persists a pending intent before applying inventory, ch
 The read-only slot history inspector enumerates every matching transaction boundary per affected address, including repeated states and unchanged intervals. Empty matches mean unknown physical state; invalid snapshots, addresses or discontinuous plans reject the inspection. This evidence does not authorize recovery or prove Crop lifecycle consistency.
 
 只读逐槽历史检查器枚举每个受影响地址匹配的全部事务边界，包括重复状态与未变化区间。空匹配表示未知实体状态；无效快照、地址或不连续计划拒绝检查。该证据不授权恢复，也不证明 Crop 生命周期一致性。
+
+The history analyzer intersects slot boundary matches and distinguishes unique or multiple common boundaries, unknown or invalid evidence, and mixed states. Without a common boundary, a partial candidate requires every slot to match at least one of two adjacent boundaries, with exclusive before and after witnesses. Candidate indices are zero-based and do not authorize recovery.
+
+历史分析器求各槽位匹配边界的交集，区分唯一或多重共同边界、未知或无效证据及混合状态。无共同边界时，部分应用候选要求所有槽位匹配同一对相邻边界之一，并同时存在仅匹配前态和仅匹配后态的证据。候选事务索引从零开始，不授权恢复。
