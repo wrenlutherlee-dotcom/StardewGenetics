@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Lineage;
@@ -28,7 +29,25 @@ public static class PollinationOffspringRegistration
         if(transfer==null)return false;
         var id=MaterialId(plantId,cycle);
         if(state.Lifecycle.Find(id)!=null)return false;
-        // 亲本快照尚未接入持久凭证时拒绝登记，避免用收获时已突变的亲本重建家系。
-        return false;
+        var fertilization=store.Find(PollinationCycleIdentity.Create(plantId,cycle)+":fertilize");
+        var donorEvents=transfer.Events.Where(e=>e.Type=="core.pollination"&&e.SubjectId==plantId).ToArray();
+        var maternalEvents=fertilization?.Events.Where(e=>e.Type=="core.pollination.maternal"&&e.SubjectId==plantId).ToArray();
+        if(donorEvents.Length!=1||maternalEvents==null||maternalEvents.Length!=1)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(donorEvents[0].Payload);
+            if(!payload.RootElement.TryGetProperty("donor",out var donorJson))return false;
+            var donor=donorJson.Deserialize<GeneticRecord>();
+            var mother=JsonSerializer.Deserialize<GeneticRecord>(maternalEvents[0].Payload);
+            if(donor==null||mother==null||mother.MaterialId!=plantId)return false;
+            var registered=state.Lineage.Descend(child with {MaterialId=null},id+":lineage",
+                origin.RuleId,LineageOperation.Sexual,new[]{mother,donor},id+":family");
+            state.Lifecycle.Track(registered,id,1,time,id+":created");
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(ArgumentException){return false;}
+        catch(OverflowException){return false;}
+        catch(NotSupportedException){return false;}
     }
 }
