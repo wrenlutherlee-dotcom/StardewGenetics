@@ -88,8 +88,9 @@ internal sealed class SmapiMaturityTransaction
 
     private static Vector2? FindTile(GameLocation location,HoeDirt dirt)
     {
-        foreach(var pair in location.terrainFeatures)
-            if(ReferenceEquals(pair.Value,dirt))return pair.Key;
+        foreach(var tile in location.terrainFeatures.Keys)
+            if(location.terrainFeatures.TryGetValue(tile,out var feature)&&
+                ReferenceEquals(feature,dirt))return tile;
         return null;
     }
 }
