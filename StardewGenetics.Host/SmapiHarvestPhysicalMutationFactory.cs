@@ -23,9 +23,9 @@ internal static class SmapiHarvestPhysicalMutationFactory
 
         var outputChanges=context.Plan.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
-        if(outputChanges.Length!=proof.OutputSlots.Count||
+        if(outputChanges.Length!=proof.AllOutputSlots.Count()||
             outputChanges.Length!=context.Plan.Changes.Count-(proof.Regrows?0:1)||
-            outputChanges.Any(change=>!proof.OutputSlots.Any(slot=>slot.Address==change.Address)))
+            outputChanges.Any(change=>!proof.AllOutputSlots.Any(slot=>slot.Address==change.Address)))
             return PlayerSlotWriteStatus.Rejected;
 
         var plantAddress=proof.Evidence.PlantAddress;
@@ -58,7 +58,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
         var outputMutations=new List<HostSlotMutation>(outputChanges.Length);
         foreach(var change in outputChanges)
         {
-            var slot=proof.OutputSlots.SingleOrDefault(output=>output.Address==change.Address);
+            var slot=proof.AllOutputSlots.SingleOrDefault(output=>output.Address==change.Address);
             if(slot==null||change.After==null||
                 slot.Quality!=(change.OutputQuality??0))return PlayerSlotWriteStatus.Rejected;
             var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
