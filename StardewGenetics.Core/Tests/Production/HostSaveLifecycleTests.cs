@@ -29,6 +29,28 @@ public sealed class HostSaveLifecycleTests
     }
 
     [Fact]
+    public void RecoveryCheckpointSaveDoesNotUnlockLifecycleTransactions()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            session.BlockForRecoveryCheckpoint();
+            string? staged=null;
+            var checkpoint=lifecycle.StageCheckpoint(value=>staged=value);
+            Assert.Equal(checkpoint,staged);
+            Assert.False(session.CanBeginTransaction);
+
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+
+            // 后续可重复保存修复状态，但仍不能在同一加载会话中开放事务。
+            lifecycle.StageCheckpoint(_=>{});
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
     public void StagingExceptionPermanentlyBlocksSessionEvenIfSavedArrivesLater()
     {
         var (session,lifecycle)=Open();
