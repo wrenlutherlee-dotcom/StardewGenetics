@@ -29,8 +29,12 @@ public sealed class PollinationPreparation
                 plant.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
                 state.Pollination==null)return false;
             var verified=new List<PollenCandidate>();
+            var donorIds=new HashSet<string>(StringComparer.Ordinal);
             foreach(var candidate in candidates)
             {
+                if(candidate==null||candidate.Donor==null||
+                    string.IsNullOrWhiteSpace(candidate.Donor.IndividualId)||
+                    !donorIds.Add(candidate.Donor.IndividualId))return false;
                 var donor=state.Lifecycle.Find(candidate.Donor.IndividualId);
                 if(donor==null||donor.Quantity!=1||donor.State!="core.active")return false;
                 verified.Add(candidate with {Donor=new ReproductionParent(candidate.Donor.IndividualId,donor.Record)});
@@ -39,7 +43,7 @@ public sealed class PollinationPreparation
                 verified,now,expiresAt);
             if(result.Status!=PollinationStatus.Transferred&&result.Status!=PollinationStatus.NoDonor&&
                 result.Status!=PollinationStatus.NoGamete)return false;
-            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new {cycle,ruleId,status=result.Status,transferId=result.Transfer?.Id,donor=result.Transfer==null?null:verified.Single(x=>x.Donor.IndividualId==result.Transfer.DonorId).Donor.Record})));
+            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new {cycle,ruleId,status=result.Status,transferId=result.Transfer?.Id,donor=result.Transfer==null?null:(result.Transfer.DonorId==materialId?plant.Record:verified.Single(x=>x.Donor.IndividualId==result.Transfer.DonorId).Donor.Record)})));
             return true;
         },out prepared,events);
     }
