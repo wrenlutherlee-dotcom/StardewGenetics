@@ -98,8 +98,8 @@ internal sealed class SmapiHarvestOutputAttempt
 
         try
         {
-            proof.Player.Items[proof.OutputSlot]=null;
-            bool restored=proof.Player.Items[proof.OutputSlot]==null;
+            proof.Player.Items[outputSlot]=null;
+            bool restored=proof.Player.Items[outputSlot]==null;
             if(restored)applied=false;
             return restored;
         }
