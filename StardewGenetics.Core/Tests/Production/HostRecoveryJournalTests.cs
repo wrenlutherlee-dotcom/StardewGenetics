@@ -1183,7 +1183,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.TryAuthorizeJointRollback(core,saved,inventory,_=>true,Crops,_=>true,out var authorization));
         Assert.Equal(1,authorization!.Boundary);
         string raw=File.ReadAllText(JournalPath);
-        var failing=new HostJointRecoveryJournal(JournalPath,"save",new ReadCountingFileSystem());
+        var failing=new HostJointRecoveryJournal(JournalPath,"save",new ReplaceFailingFileSystem());
         Assert.Throws<NotSupportedException>(()=>failing.TryExecuteJointRollback(authorization,
             core,()=>saved,()=>inventory,_=>true,Crops,_=>true,()=>true,out _));
         Assert.Equal(raw,File.ReadAllText(JournalPath));
@@ -1192,6 +1192,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(1,retained);
         Assert.Equal("tx0",Assert.Single(Open().ReadHistoryEvidence()).TransactionId);
         Assert.Equal(saved,session.Capture());
+    }
+
+    private sealed class ReplaceFailingFileSystem : IHostRecoveryFileSystem
+    {
+        public bool Exists(string path)=>File.Exists(path);
+        public string ReadAllText(string path)=>File.ReadAllText(path);
+        public void WriteTemporaryAndFlush(string path,string contents)
+            =>File.WriteAllText(path+".test-temp",contents);
+        public void ReplaceTemporary(string path)=>throw new NotSupportedException();
+        public void Delete(string path)=>throw new NotSupportedException();
     }
 
     public void Dispose()=>Directory.Delete(directory,true);
