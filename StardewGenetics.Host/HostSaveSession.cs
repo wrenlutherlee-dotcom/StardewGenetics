@@ -35,6 +35,13 @@ internal sealed class HostSaveSession : IDisposable
         recoveryCheckpointPending=true;
     }
 
+    /// <summary>获取事务检查点的内存证据；不进入保存阶段，也不代表已持久化。</summary>
+    internal string Capture()
+    {
+        if(!CanBeginTransaction)throw new InvalidOperationException("Save session unavailable for transaction checkpoint.");
+        return checkpoint.Capture();
+    }
+
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
     internal string CaptureForSaving()
     {
