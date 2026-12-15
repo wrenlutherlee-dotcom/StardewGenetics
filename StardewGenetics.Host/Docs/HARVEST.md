@@ -67,8 +67,11 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - Host maturity assigns a persistent maturity cycle and commits maturity mutation before harvest.
 - A read-only Host harvest preflight now validates the exact live HoeDirt/Crop, active plant binding, mapped harvest object, current maturity-cycle marker, vanilla Grab route, supported crop scope, the plant's presence in the combined inventory scan, and an empty player output slot absent from that scan. It captures a stable fingerprint and can revalidate the same proof before writes.
 - The game-independent HarvestSlotGuard and production tests cover incomplete route/physical evidence, aliased addresses, changed crop fingerprint, cycle and reserved output slot.
-- Normal harvest, output item binding, physical output insertion, regrowth state mutation, recovery marker validation, and harvest-specific transaction failure-injection tests remain pending.
-- The next implementation unit is the recoverable physical adapter and its failure-injection tests. Only after that should the Crop.harvest prefix route supported player Grab harvests into the transaction.
+- A versioned `HarvestCropMutationMarkerCodec` now defines the persistent Crop-side recovery evidence. Its marker binds the save, transaction, plant material and maturity cycle; it stores the exact pre-harvest Crop fields and non-marker ModData, plus the intended regrowth state and an explicit `prepared` / `applied` phase. Invalid versions, duplicate ModData keys, reserved-key recursion, mismatched identity and unknown phases are rejected.
+- Production tests now cover marker round-tripping, save/plant/cycle/transaction binding, pre-state drift, target-state verification, invalid versions, duplicate keys, reserved marker keys and malformed payloads.
+- The marker codec is a persistence primitive only: no physical Crop or inventory writes are enabled by it. The recoverable SMAPI adapter must write `prepared` before changing the Crop, verify the exact target state before marking `applied`, and restore only the same Crop reference and captured pre-state on a proven rollback.
+- Normal harvest, output item binding, physical output insertion, regrowth state mutation, host recovery reconciliation, and harvest-specific transaction failure-injection tests remain pending.
+- The next implementation unit is the SMAPI physical adapter using the marker and exact-slot compensation. Only after its failure-injection coverage and recovery checks should the `Crop.harvest` prefix route supported player Grab harvests into the transaction.
 
 - Core 收获准备和花色规划已实现，并有模拟库存测试。
 - Host 当前仍阻止已绑定 Crop.harvest 调用；尚未启用真实产物写入或 Crop 状态修改。
