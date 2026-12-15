@@ -36,8 +36,7 @@ internal sealed class SmapiMaturityTransaction
 
         var location=dirt.Location;
         if(location==null)return false;
-        Vector2? tile=FindTile(location,dirt);
-        if(tile==null)return false;
+        if(FindTile(location,dirt)==null)return false;
         var snapshot=session.Store.Read();
         if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
             return false;
