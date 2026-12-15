@@ -1,0 +1,42 @@
+using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.Transactions;
+using System.Text.Json;
+
+namespace StardewGenetics.Core.Integration;
+
+/// <summary>在隔离候选状态中准备成熟周期授粉，使用持久提交凭证防止重复抽取。</summary>
+public sealed class PollinationPreparation
+{
+    private readonly CoreTransactions transactions;
+    public PollinationPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore)
+    {transactions=new(store,restore);}
+
+    /// <summary>提交成功或无供粉结果的周期凭证；技术错误不消耗周期。</summary>
+    public TransactionResult Prepare(string materialId,long cycle,string ruleId,long revision,
+        IReadOnlyList<PollenCandidate> candidates,long now,long expiresAt,out PreparedTransaction? prepared)
+    {
+        prepared=null;
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0||string.IsNullOrWhiteSpace(ruleId)||
+            candidates==null||now<0||expiresAt<=now)return new(TransactionStatus.Rejected);
+        var id=PollinationCycleIdentity.Create(materialId,cycle);
+        // 周期是业务请求身份；日期和候选变化不得触发重新抽取。
+        var events=new List<GeneticEventDraft>();
+        return transactions.Prepare(id,id,revision,state=>{
+            var plant=state.Lifecycle.Find(materialId);
+            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
+                plant.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
+                state.Pollination==null)return false;
+            var result=state.Pollination.Transfer(id,ruleId,new ReproductionParent(materialId,plant.Record),
+                candidates,now,expiresAt);
+            if(result.Status!=PollinationStatus.Transferred&&result.Status!=PollinationStatus.NoDonor&&
+                result.Status!=PollinationStatus.NoGamete)return false;
+            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new {cycle,ruleId,status=result.Status,transferId=result.Transfer?.Id})));
+            return true;
+        },out prepared,events);
+    }
+
+    /// <summary>原子提交花粉快照及周期凭证。</summary>
+    public TransactionResult Commit(PreparedTransaction prepared)=>transactions.Commit(prepared);
+}
