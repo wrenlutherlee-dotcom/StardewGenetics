@@ -40,5 +40,5 @@ internal static class SmapiMaturityHook
     internal static bool IsMature(Crop? crop)
         =>crop!=null&&!crop.dead.Value&&crop.phaseDays.Count>0&&
           crop.currentPhase.Value>=crop.phaseDays.Count-1&&
-          crop.dayOfCurrentPhase.Value<=0;
+          (!crop.fullyGrown.Value||crop.dayOfCurrentPhase.Value<=0);
 }
