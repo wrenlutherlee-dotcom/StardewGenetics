@@ -1260,4 +1260,23 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Assert.False(remove);
         }
     }
+
+    [Fact]
+    public void RegrowingRollbackPlanRequiresExactMarkerAndNeverRecreatesRemovedCrop()
+    {
+        var data=new Dictionary<string,string>{{"other","value"}};
+        var before=HarvestCropMutationMarkerCodec.Capture(false,0,3,data);
+        var marker=new HarvestCropMutationMarker(1,"save","core.harvest:tx","plant",4,before,true,7,3,"applied");
+        var raw=HarvestCropMutationMarkerCodec.Encode(marker);
+        var proof=new HostHarvestMutationEvidence("core.harvest:tx",raw,"Farm",4,7,true);
+        var actual=HarvestCropMutationMarkerCodec.Capture(true,7,3,data);
+        var marked=new Dictionary<string,string>(data){{HarvestCropMutationMarkerCodec.Key,raw}};
+        var target=HarvestCropMutationRecovery.PlanRegrowingRollback(proof,"save","plant",4,actual,marked);
+        Assert.NotNull(target);
+        Assert.Equal(before.DayOfCurrentPhase,target!.DayOfCurrentPhase);
+        Assert.Equal(before.ModData.ToArray(),target.ModData.ToArray());
+        Assert.Null(HarvestCropMutationRecovery.PlanRegrowingRollback(proof with {Regrows=false},"save","plant",4,actual,marked));
+        Assert.Null(HarvestCropMutationRecovery.PlanRegrowingRollback(proof,"save","plant",5,actual,marked));
+        Assert.Null(HarvestCropMutationRecovery.PlanRegrowingRollback(proof,"save","plant",4,actual,data));
+    }
 }
