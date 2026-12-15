@@ -28,7 +28,15 @@ internal sealed record SmapiHarvestSlotProof(
     bool IsFlower,
     int OutputQuantity,
     int OutputQuality,
-    int MaximumStackSize);
+    int MaximumStackSize)
+{
+    /// <summary>本次收获每个独立实体产物槽及其原版品质。</summary>
+    internal IReadOnlyList<SmapiHarvestOutputSlot> OutputSlots { get; init; }
+        = Array.Empty<SmapiHarvestOutputSlot>();
+}
+
+/// <summary>一个独立收获产物对应的背包槽与品质。</summary>
+internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality);
 
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
 internal static class SmapiHarvestSlotPreparation
@@ -43,7 +51,8 @@ internal static class SmapiHarvestSlotPreparation
     internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
         HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find,JunimoHarvester? junimoHarvester=null,
-        bool isForcedScytheHarvest=false,int? reservedOutputSlot=null)
+        bool isForcedScytheHarvest=false,int? reservedOutputSlot=null,
+        IReadOnlyList<int>? reservedOutputSlots=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
@@ -91,20 +100,40 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(feature,dirt))return null;
 
         if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest)||
-            harvest==null||harvest.Quantity!=1)return null;
-        // 原版额外产物会被重新创建为普通品质；多产物需独立多槽事务，当前先保持关闭。
+            harvest==null||harvest.Quantity<=0)return null;
 
-        int outputSlot=reservedOutputSlot??FindEmptyPlayerSlot(player);
-        if(outputSlot<0||outputSlot>=player.Items.Count||player.Items[outputSlot]!=null)
-            return null;
+        int[] outputSlots;
+        if(reservedOutputSlots!=null)
+        {
+            outputSlots=reservedOutputSlots.ToArray();
+            if(reservedOutputSlot!=null||outputSlots.Length!=harvest.Quantity||
+                outputSlots.Distinct().Count()!=outputSlots.Length||
+                outputSlots.Any(slot=>slot<0||slot>=player.Items.Count||player.Items[slot]!=null))
+                return null;
+        }
+        else if(reservedOutputSlot!=null)
+        {
+            if(harvest.Quantity!=1||reservedOutputSlot<0||
+                reservedOutputSlot>=player.Items.Count||player.Items[reservedOutputSlot]!=null)
+                return null;
+            outputSlots=new[]{reservedOutputSlot.Value};
+        }
+        else
+        {
+            outputSlots=FindEmptyPlayerSlots(player,harvest.Quantity);
+            if(outputSlots.Length!=harvest.Quantity)return null;
+        }
+        int outputSlot=outputSlots[0];
 
         var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        var outputAddress=new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
-            outputSlot.ToString(CultureInfo.InvariantCulture));
+        var outputAddresses=outputSlots.Select(slot=>new InventoryAddress(
+            SmapiInventoryScanner.AdapterId,playerContainer,
+            slot.ToString(CultureInfo.InvariantCulture))).ToArray();
+        var outputAddress=outputAddresses[0];
         var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
         if(inventory.Snapshot==null||inventory.Issues.Count!=0||
-            inventory.Snapshot.Slots.Any(slot=>slot.Address==outputAddress))
+            outputAddresses.Any(address=>inventory.Snapshot.Slots.Any(slot=>slot.Address==address)))
             return null;
         var plantSlot=inventory.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==plantAddress);
         if(plantSlot==null||plantSlot.MaterialId!=materialId||plantSlot.Quantity!=1)
@@ -119,12 +148,17 @@ internal static class SmapiHarvestSlotPreparation
             IsHoeDirt:true,IsExactCrop:true,IsMature:true,IsLiving:true,
             IsGrabRoute:true,HasNoJunimoHarvester:true,
             IsNotForcedScytheHarvest:true,HasValidPlantMapping:true,
-            HasValidHarvestMapping:true,OutputSlotIsEmpty:true);
+            HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
+        {
+            AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()
+        };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
 
-        return new(evidence,player,location,dirt.Tile,dirt,crop,outputSlot,
-            regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
-            harvest.Quality,harvest.MaximumStackSize);
+        var outputProofs=outputSlots.Select((slot,index)=>new SmapiHarvestOutputSlot(
+            outputAddresses[index],slot,index==0?harvest.Quality:0)).ToArray();
+        return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
+            outputSlot,regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
+            harvest.Quality,harvest.MaximumStackSize){OutputSlots=Array.AsReadOnly(outputProofs)};
     }
 
     /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
@@ -138,18 +172,25 @@ internal static class SmapiHarvestSlotPreparation
             proof.Player.Items.Count<=proof.OutputSlot||
             proof.Player.Items[proof.OutputSlot]!=null)return false;
 
+        if(proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
+            proof.OutputSlots.Count==0||proof.OutputSlots[0].Slot!=proof.OutputSlot||
+            proof.OutputSlots.Select(slot=>slot.Slot).Distinct().Count()!=proof.OutputSlots.Count)
+            return false;
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
-            saveId,bindings,find,reservedOutputSlot:proof.OutputSlot);
+            saveId,bindings,find,reservedOutputSlots:proof.OutputSlots.Select(slot=>slot.Slot).ToArray());
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
+            actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
             HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence);
     }
 
-    private static int FindEmptyPlayerSlot(Farmer player)
+    private static int[] FindEmptyPlayerSlots(Farmer player,int count)
     {
-        for(int i=0;i<player.Items.Count;i++)
-            if(player.Items[i]==null)return i;
-        return -1;
+        if(count<=0)return Array.Empty<int>();
+        var slots=new List<int>(count);
+        for(int i=0;i<player.Items.Count&&slots.Count<count;i++)
+            if(player.Items[i]==null)slots.Add(i);
+        return slots.ToArray();
     }
 
     private static string Fingerprint(GameLocation location,HoeDirt dirt,Crop crop,int regrowDays,
