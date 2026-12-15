@@ -36,21 +36,22 @@ internal static class HostHarvestInventoryAdapterFactory
         var outputChanges=context.Plan.Changes.Where(change=>
             change.Address==proof.Evidence.OutputAddress&&
             change.Before==null&&change.After!=null).ToArray();
-        if(outputChanges.Length!=1||
+        if(outputChanges.Length!=1||outputChanges[0].After==null||
             context.OutputItemId(outputChanges[0])!=proof.Evidence.HarvestObjectId)
             return null;
+        var outputSlot=outputChanges[0].After;
 
         var harvestMapping=context.Bindings.Find("stardew",
             proof.Evidence.HarvestObjectId,MaterialRoles.Harvest);
         var itemMapping=context.Bindings.Find("stardew",
             proof.Evidence.HarvestObjectId,MaterialRoles.Item);
-        var outputMaterial=context.Candidate(outputChanges[0].After!.MaterialId);
+        var outputMaterial=context.Candidate(outputSlot.MaterialId);
         if(harvestMapping==null||itemMapping==null||
             harvestMapping.CarrierDefinitionId!=null||itemMapping.CarrierDefinitionId!=null||
             harvestMapping.SpeciesId!=proof.Evidence.SpeciesId||
             itemMapping.SpeciesId!=proof.Evidence.SpeciesId||
             outputMaterial==null||outputMaterial.State!="core.active"||
-            outputMaterial.Quantity!=outputChanges[0].After.Quantity||
+            outputMaterial.Quantity!=outputSlot.Quantity||
             outputMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
             outputMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
             return null;
@@ -61,11 +62,13 @@ internal static class HostHarvestInventoryAdapterFactory
         {
             if(plantChanges.Length!=0)return null;
         }
-        else if(plantChanges.Length!=1||plantChanges[0].Before==null||
-            plantChanges[0].After!=null||
-            plantChanges[0].Before.MaterialId!=proof.Evidence.MaterialId||
-            plantChanges[0].Before.Quantity!=1)
-            return null;
+        else
+        {
+            var plantBefore=plantChanges.Length==1?plantChanges[0].Before:null;
+            if(plantBefore==null||plantChanges[0].After!=null||
+                plantBefore.MaterialId!=proof.Evidence.MaterialId||plantBefore.Quantity!=1)
+                return null;
+        }
 
         try
         {
