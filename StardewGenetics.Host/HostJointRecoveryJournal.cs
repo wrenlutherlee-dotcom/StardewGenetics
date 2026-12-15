@@ -1042,9 +1042,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 out int persisted,out var candidates,out var inventory))
             return Reject();
         var crops=collectCrops(history);
+        if(crops==null||!validateMarkers(history))return Reject();
+        // 标记验证可能触发外部观察，必须在所有回调结束后复核日志身份。
         var finalEntry=Load();
-        if(crops==null||finalEntry==null||JsonSerializer.Serialize(finalEntry)!=fingerprint||
-            !validateMarkers(history))return Reject();
+        if(finalEntry==null||JsonSerializer.Serialize(finalEntry)!=fingerprint)return Reject();
         return HostJointHistoryAnalyzer.Analyze(history.Count,persisted,candidates,
             inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history),true);
     }
