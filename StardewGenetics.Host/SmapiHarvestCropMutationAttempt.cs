@@ -214,19 +214,21 @@ internal sealed class SmapiHarvestCropMutationAttempt
             else
             {
                 if(!MatchesOriginalModData())return false;
-                if(removalMarkerRaw!=null)
+                bool hasRemovalMarker=proof.Dirt.modData.ContainsKey(
+                    HarvestCropMutationMarkerCodec.RemovalKey);
+                if(hasRemovalMarker)
                 {
                     if(!TryReadOwnRemovalMarker(out var removal)||removal==null||
                         !HarvestCropMutationMarkerCodec.MatchesBefore(removal,before))
                         return false;
                 }
-                else if(proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
+                else if(removalMarkerRaw==null&&proof.Dirt.crop==null)
                     return false;
 
                 if(proof.Dirt.crop==null)proof.Dirt.crop=proof.Crop;
                 proof.Dirt.nearWaterForPaddy.Value=originalPaddyWater;
                 proof.Dirt.updateNeighbors();
-                if(removalMarkerRaw!=null)
+                if(hasRemovalMarker)
                     proof.Dirt.modData.Remove(HarvestCropMutationMarkerCodec.RemovalKey);
             }
 
