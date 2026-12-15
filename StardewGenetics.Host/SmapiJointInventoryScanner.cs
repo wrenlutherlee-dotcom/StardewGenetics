@@ -11,6 +11,45 @@ namespace StardewGenetics.Host;
 /// </summary>
 internal static class SmapiJointInventoryScanner
 {
+    /// <summary>
+    /// 构造玩家背包中新建遗传产物槽位的逆向补偿。仅支持 Before=null 的新增槽位；
+    /// 合并堆叠、消耗槽位及非玩家容器必须由各自的精确实体适配器处理。
+    /// </summary>
+    internal static HostJointCompensationBatch.Step? CreateCreatedPlayerSlotRemovalStep(
+        InventorySlotChange change,Farmer player,string saveId,
+        Func<string,TrackedMaterial?> find)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            change?.Address==null||change.Before!=null||change.After==null||
+            change.Address.AdapterId!=SmapiInventoryScanner.AdapterId||
+            change.Address.ContainerId!="player:"+player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture)||
+            !int.TryParse(change.Address.SlotId,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out int index)||
+            index<0||index>=player.Items.Count||string.IsNullOrWhiteSpace(saveId)||find==null)
+            return null;
+
+        var expected=change.After;
+        bool IsAbsent()=>index>=player.Items.Count||player.Items[index]==null;
+        bool IsExpected()
+        {
+            if(index>=player.Items.Count||player.Items[index] is not Item item||
+                item.Stack!=expected.Quantity)return false;
+            var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
+            return resolved.Status==MaterialBindingStatus.Resolved&&
+                resolved.Material?.Record.MaterialId==expected.MaterialId;
+        }
+        return new HostJointCompensationBatch.Step(
+            ()=>IsAbsent()||IsExpected(),
+            ()=>{
+                if(IsAbsent())return true;
+                if(!IsExpected())return false;
+                // 保留槽位索引，不调用 RemoveAt，避免改变后续事务记录的槽位地址。
+                player.Items[index]=null;
+                return IsAbsent();
+            });
+    }
+
     internal static InventoryScanResult Scan(Farmer player,string saveId,long revision,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
         out IReadOnlyList<ObservedInventorySlot> observations)
