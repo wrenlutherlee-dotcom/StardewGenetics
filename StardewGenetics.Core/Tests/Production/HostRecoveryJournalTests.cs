@@ -1013,5 +1013,36 @@ public sealed class HostRecoveryJournalTests : IDisposable
         public void Delete(string path)=>throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData(0,true,1,(int)HostJointHistoryKind.UniqueBoundary)]
+    [InlineData(0,true,2,(int)HostJointHistoryKind.Ambiguous)]
+    [InlineData(2,true,1,(int)HostJointHistoryKind.Conflict)]
+    [InlineData(0,false,1,(int)HostJointHistoryKind.Unknown)]
+    public void JointHistoryRequiresCommonValidatedBoundary(int persisted,bool markers,
+        int cropMode,int expectedValue)
+    {
+        var expected=(HostJointHistoryKind)expectedValue;
+        var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.MultipleBoundaries,
+            new[]{0,1},Array.Empty<int>());
+        IReadOnlyList<int>[] crops={cropMode==1?new[]{1}:new[]{0,1}};
+        var result=HostJointHistoryAnalyzer.Analyze(2,persisted,new[]{0,1,2},
+            inventory,crops,1,markers);
+        Assert.Equal(expected,result.Kind);
+        if(expected==HostJointHistoryKind.UniqueBoundary)
+            Assert.Equal(new[]{1},result.CommonBoundaries.ToArray());
+    }
+
+    [Fact]
+    public void JointHistoryRejectsMissingCropAndPartialInventory()
+    {
+        var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
+            Array.Empty<int>(),new[]{0});
+        IReadOnlyList<int>[] crops={new[]{0,1}};
+        Assert.Equal(HostJointHistoryKind.Invalid,HostJointHistoryAnalyzer.Analyze(
+            2,0,new[]{0,1},inventory,crops,2,true).Kind);
+        Assert.Equal(HostJointHistoryKind.Conflict,HostJointHistoryAnalyzer.Analyze(
+            2,0,new[]{0,1},inventory,crops,1,true).Kind);
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
