@@ -119,6 +119,33 @@ internal sealed record HostTransactionHistoryEvidence(int Index,string Transacti
     long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
     HostHarvestMutationEvidence? HarvestMutation,HostPlantingMutationEvidence? PlantingMutation);
 
+/// <summary>同一地块的事务边界候选；只使用相邻实体变更的证据。</summary>
+internal sealed record HostCropHistoryObservation(int TransactionIndex,bool BeforeMatches,bool AfterMatches);
+
+internal static class HostCropHistoryAnalyzer
+{
+    internal static IReadOnlyList<int>? MatchingBoundaries(
+        IReadOnlyList<HostCropHistoryObservation>? observations,int intentCount)
+    {
+        if(intentCount<1||intentCount>128||observations==null||observations.Count==0||
+            observations.Any(x=>x==null||x.TransactionIndex<0||x.TransactionIndex>=intentCount)||
+            observations.Select(x=>x.TransactionIndex).Distinct().Count()!=observations.Count)
+            return null;
+        var ordered=observations.OrderBy(x=>x.TransactionIndex).ToArray();
+        var result=new List<int>();
+        for(int boundary=0;boundary<=intentCount;boundary++)
+        {
+            var previous=ordered.LastOrDefault(x=>x.TransactionIndex<boundary);
+            var next=ordered.FirstOrDefault(x=>x.TransactionIndex>=boundary);
+            // 中间区间必须同时满足前一变更后态及下一变更前态。
+            // 自然生长导致两者不一致时保守拒绝，不推测未记录的变化。
+            if((previous==null||previous.AfterMatches)&&(next==null||next.BeforeMatches))
+                result.Add(boundary);
+        }
+        return result.AsReadOnly();
+    }
+}
+
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
