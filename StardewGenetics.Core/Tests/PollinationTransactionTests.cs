@@ -26,12 +26,13 @@ public sealed class PollinationTransactionTests
             TransferMode.Pollination,Array.Empty<string>())));
         var development=new DevelopmentRules(defs);
         Assert.True(development.Register(new("Pack.Plant",2,4,2,4,new[]{"Color"},Array.Empty<string>(),Array.Empty<string>())));
-        var kernel=new GeneticKernelAdapter(defs,"Pack.Plant",new Random(1));
+        var kernel=new ContractGeneticKernel(defs,new ChromosomeSegregation(defs),
+            new SegregationOptions(SegregationMode.SingleGamete),new Random(1));
         PollinationService Factory()=>new(defs,rules,development,new GametePermissions(),_=>kernel,new Random(2));
         CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>CoreSaveState.TryRestore(defs,"save",snapshot,out var state,createPollination:Factory)?state:null;
         var save=CoreSaveState.Create(defs,"save",createPollination:Factory);
-        var mother=save.Lineage.Found(kernel.CreateInitial(),"mother-node","mother-family");
-        var father=save.Lineage.Found(kernel.CreateInitial(),"father-node","father-family");
+        var mother=save.Lineage.Found(new InitialMaterialFactory(defs).Create("Pack.Plant"),"mother-node","mother-family");
+        var father=save.Lineage.Found(new InitialMaterialFactory(defs).Create("Pack.Plant"),"father-node","father-family");
         var time=new GeneticTime("game",1);
         save.Lifecycle.Track(mother,"mother",1,time,"mother-created");
         save.Lifecycle.Track(father,"father",1,time,"father-created");
