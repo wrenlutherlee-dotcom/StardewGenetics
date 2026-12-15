@@ -346,14 +346,15 @@ public sealed class ModEntry : Mod
                                                 bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
                                                     saveId,pending,checkpointCommitted:false,
                                                     core.Bindings,state.Lifecycle.Find,journal);
-                                                if(noCropMarker&&journal.TryConfirmRollback(saved,
-                                                    restoredInventory,address=>
-                                                        IsCurrentInventoryAddress(address,restoredInventory)))
+                                                if(noCropMarker&&SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers()&&
+                                                    journal.MatchesBeforeCheckpoint(saved)&&
+                                                    journal.InspectCurrentIntentInventory(restoredInventory,address=>
+                                                        IsCurrentInventoryAddress(address,restoredInventory))==HostInventoryEvidence.Before)
                                                 {
+                                                    // 内存补偿不等于游戏存档已持久化；与多事务补偿使用同一保存门禁。
                                                     evidence=HostInventoryEvidence.Before;
-                                                    reconciled=journal.Read()==null||
-                                                        journal.TryConfirmCommit(saved,restoredInventory,
-                                                            address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                                    reconciled=true;
+                                                    awaitingRecoveryCheckpoint=true;
                                                 }
                                                 else
                                                     evidence=HostInventoryEvidence.MixedOrDifferent;
