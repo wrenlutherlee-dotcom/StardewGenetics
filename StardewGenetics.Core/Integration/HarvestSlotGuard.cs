@@ -25,7 +25,12 @@ public sealed record HarvestSlotEvidence(
     bool IsNotForcedScytheHarvest,
     bool HasValidPlantMapping,
     bool HasValidHarvestMapping,
-    bool OutputSlotIsEmpty);
+    bool OutputSlotIsEmpty)
+{
+    /// <summary>同一次收获中除首件外的其他预留空槽。</summary>
+    public IReadOnlyList<InventoryAddress> AdditionalOutputAddresses { get; init; }
+        = Array.Empty<InventoryAddress>();
+}
 
 /// <summary>验证并比较一次收获预检的全部身份与实体证据。</summary>
 public static class HarvestSlotGuard
@@ -35,6 +40,11 @@ public static class HarvestSlotGuard
         =>evidence!=null&&evidence.PlantAddress!=null&&evidence.OutputAddress!=null&&
             evidence.PlantAddress!=evidence.OutputAddress&&
             evidence.PlantAddress.AdapterId==evidence.OutputAddress.AdapterId&&
+            evidence.AdditionalOutputAddresses!=null&&
+            evidence.AdditionalOutputAddresses.All(address=>address!=null&&
+                address.AdapterId==evidence.OutputAddress.AdapterId&&address!=evidence.PlantAddress)&&
+            evidence.AdditionalOutputAddresses.Append(evidence.OutputAddress)
+                .Distinct().Count()==evidence.AdditionalOutputAddresses.Count+1&&
             !string.IsNullOrWhiteSpace(evidence.SaveId)&&
             !string.IsNullOrWhiteSpace(evidence.MaterialId)&&
             !string.IsNullOrWhiteSpace(evidence.SpeciesId)&&
@@ -56,6 +66,7 @@ public static class HarvestSlotGuard
         =>IsValid(expected)&&IsValid(actual)&&
             expected!.PlantAddress==actual!.PlantAddress&&
             expected.OutputAddress==actual.OutputAddress&&
+            expected.AdditionalOutputAddresses.SequenceEqual(actual.AdditionalOutputAddresses)&&
             expected.SaveId==actual.SaveId&&
             expected.MaterialId==actual.MaterialId&&
             expected.SpeciesId==actual.SpeciesId&&
