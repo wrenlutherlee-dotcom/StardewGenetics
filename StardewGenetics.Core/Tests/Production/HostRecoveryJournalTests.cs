@@ -623,7 +623,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         // snapshot must not be deleted using proof gathered for the previous snapshot.
         Assert.False(Open().TryConfirmJournal(final,intents=>
         {
-            journal.MarkApplying("next");
+            journal.Complete("next");
             return intents.Count==2;
         }));
         Assert.NotNull(Open().Read());
