@@ -25,7 +25,10 @@ internal sealed record SmapiHarvestSlotProof(
     int OutputSlot,
     int RegrowDays,
     bool Regrows,
-    bool IsFlower);
+    bool IsFlower,
+    int OutputQuantity,
+    int OutputQuality,
+    int MaximumStackSize);
 
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
 internal static class SmapiHarvestSlotPreparation
@@ -87,6 +90,9 @@ internal static class SmapiHarvestSlotPreparation
         if(tileX<0||tileY<0||!location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||
             !ReferenceEquals(feature,dirt))return null;
 
+        if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest)||
+            harvest==null)return null;
+
         int outputSlot=reservedOutputSlot??FindEmptyPlayerSlot(player);
         if(outputSlot<0||outputSlot>=player.Items.Count||player.Items[outputSlot]!=null)
             return null;
@@ -104,7 +110,7 @@ internal static class SmapiHarvestSlotPreparation
             return null;
         int regrowDays=crop.GetData()?.RegrowDays??-1;
         bool regrows=regrowDays>0;
-        string fingerprint=Fingerprint(location,dirt,crop,regrowDays);
+        string fingerprint=Fingerprint(location,dirt,crop,regrowDays,player,harvest);
         var evidence=new HarvestSlotEvidence(
             plantAddress,outputAddress,saveId,materialId,plantMapping.SpeciesId,
             seedId,harvestObjectId,binding,fingerprint,cycle,outputSlot,
@@ -116,7 +122,8 @@ internal static class SmapiHarvestSlotPreparation
         if(!HarvestSlotGuard.IsValid(evidence))return null;
 
         return new(evidence,player,location,dirt.Tile,dirt,crop,outputSlot,
-            regrowDays,regrows,crop.programColored.Value);
+            regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
+            harvest.Quality,harvest.MaximumStackSize);
     }
 
     /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
@@ -144,7 +151,8 @@ internal static class SmapiHarvestSlotPreparation
         return -1;
     }
 
-    private static string Fingerprint(GameLocation location,HoeDirt dirt,Crop crop,int regrowDays)
+    private static string Fingerprint(GameLocation location,HoeDirt dirt,Crop crop,int regrowDays,
+        Farmer player,SmapiVanillaHarvestResult harvest)
     {
         var dirtData=dirt.modData.Pairs.OrderBy(pair=>pair.Key,StringComparer.Ordinal)
             .Select(pair=>new[]{pair.Key,pair.Value}).ToArray();
@@ -161,7 +169,14 @@ internal static class SmapiHarvestSlotPreparation
             ForageCrop=crop.forageCrop.Value,ProgramColored=crop.programColored.Value,
             Tint=new[]{crop.tintColor.Value.R,crop.tintColor.Value.G,
                 crop.tintColor.Value.B,crop.tintColor.Value.A},
-            PhaseDays=crop.phaseDays.ToArray(),RegrowDays=regrowDays,CropModData=cropData
+            PhaseDays=crop.phaseDays.ToArray(),RegrowDays=regrowDays,CropModData=cropData,
+            DaysPlayed=Game1.stats.DaysPlayed,UniqueGameId=Game1.uniqueIDForThisGame,
+            FarmingLevel=player.FarmingLevel,
+            FertilizerQualityLevel=dirt.GetFertilizerQualityBoostLevel(),
+            AverageLuckLevel=player.team.AverageLuckLevel(),
+            AverageDailyLuck=player.team.AverageDailyLuck(),
+            HarvestQuantity=harvest.Quantity,HarvestQuality=harvest.Quality,
+            MaximumStackSize=harvest.MaximumStackSize
         });
         return Convert.ToHexString(SHA256.HashData(payload));
     }
