@@ -39,6 +39,11 @@ public sealed class PollinationTransactionTests
         var store=new InMemoryCoreTransactionStore(save.Export(0));
         var transfer=new PollinationPreparation(store,Restore);
         var candidates=new[]{new PollenCandidate(new ReproductionParent("father",father),1)};
+        Assert.Equal(TransactionStatus.Rejected,transfer.Prepare("mother",0,"Pack.Cross",0,
+            candidates.Concat(candidates).ToArray(),10,20,out var duplicate).Status);
+        Assert.Null(duplicate);
+        Assert.Equal(0L,store.Read().Revision);
+        Assert.Null(store.Find(PollinationCycleIdentity.Create("mother",0)));
         Assert.Equal(TransactionStatus.Prepared,transfer.Prepare("mother",0,"Pack.Cross",0,candidates,10,20,out var p).Status);
         Assert.Equal(TransactionStatus.Committed,transfer.Commit(p!).Status);
         Assert.Equal(TransactionStatus.Reused,transfer.Prepare("mother",0,"Pack.Cross",1,candidates,11,20,out _).Status);
