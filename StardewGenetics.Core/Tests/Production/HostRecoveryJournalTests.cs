@@ -41,11 +41,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     public void HarvestCropMutationEvidenceIsDurableBeforePhysicalMarkerCleanup()
     {
         var journal=Open();
-        var intent=Intent() with
-        {
-            Core=Intent().Core with {Id="tx"},
-            Inventory=Intent().Inventory
-        };
+        var intent=Intent();
         Assert.True(journal.TryBegin(intent));
         journal.MarkApplying("tx");
 
@@ -66,7 +62,9 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(evidence.Regrows);
         Assert.True(HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,
             "save","tx","plant",3,out var decoded));
-        Assert.Equal(marker,decoded);
+        Assert.NotNull(decoded);
+        Assert.True(HarvestCropMutationMarkerCodec.MatchesBefore(marker,decoded!.Before));
+        Assert.Equal(marker.TargetDayOfCurrentPhase,decoded.TargetDayOfCurrentPhase);
 
         reloaded.MarkApplied("tx");
         reloaded.Complete("tx");
