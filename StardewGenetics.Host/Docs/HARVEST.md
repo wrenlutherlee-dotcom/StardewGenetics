@@ -65,11 +65,15 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - Core harvest preparation and flower-color planning exist and have simulated inventory tests.
 - Host currently blocks bound Crop.harvest calls; no real harvest output or Crop state mutation is enabled.
 - Host maturity assigns a persistent maturity cycle and commits maturity mutation before harvest.
-- Normal harvest, output item binding, physical output insertion, regrowth state mutation, recovery marker validation, and harvest-specific failure-injection tests remain pending.
-- The next implementation unit is the Host harvest proof + output-slot reservation + recoverable physical adapter. Only after that should the Crop.harvest prefix route supported player Grab harvests into the transaction.
+- A read-only Host harvest preflight now validates the exact live HoeDirt/Crop, active plant binding, mapped harvest object, current maturity-cycle marker, vanilla Grab route, supported crop scope and an empty player output slot. It captures a stable fingerprint and can revalidate the same proof before writes.
+- The game-independent HarvestSlotGuard and production tests cover incomplete route/physical evidence, aliased addresses, changed crop fingerprint, cycle and reserved output slot.
+- Normal harvest, output item binding, physical output insertion, regrowth state mutation, recovery marker validation, and harvest-specific transaction failure-injection tests remain pending.
+- The next implementation unit is the recoverable physical adapter and its failure-injection tests. Only after that should the Crop.harvest prefix route supported player Grab harvests into the transaction.
 
 - Core 收获准备和花色规划已实现，并有模拟库存测试。
 - Host 当前仍阻止已绑定 Crop.harvest 调用；尚未启用真实产物写入或 Crop 状态修改。
 - Host 成熟路径已分配持久化成熟周期，并在收获前提交成熟突变。
-- 普通收获、产物物品绑定、实体产物插入、再生状态变更、恢复标记验证及收获故障注入测试仍待开发。
-- 下一项实现单元是 Host 收获证明、输出槽预留和可恢复实体适配器。完成后才能让 Crop.harvest 前置钩子将受支持的玩家 Grab 收获路由至事务。
+- Host 现已实现只读收获预检：验证精确实时 HoeDirt/Crop、活跃植株绑定、收获物映射、当前成熟周期标记、原版 Grab 路径、受支持作物范围及空玩家输出槽，并捕获可在写入前重新验证的稳定指纹。
+- 与游戏无关的 HarvestSlotGuard 及生产测试覆盖不完整路径/实体证据、地址别名、Crop 指纹变化、成熟周期变化和预留输出槽变化。
+- 普通收获、产物物品绑定、实体产物插入、再生状态变更、恢复标记验证及收获事务故障注入测试仍待开发。
+- 下一项实现单元是可恢复实体适配器及其故障注入测试。完成后才能让 Crop.harvest 前置钩子将受支持的玩家 Grab 收获路由至事务。
