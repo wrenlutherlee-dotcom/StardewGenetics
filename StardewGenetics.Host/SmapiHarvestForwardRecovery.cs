@@ -40,8 +40,7 @@ internal static class SmapiHarvestForwardRecovery
             return false;
 
         var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
-        if(events==null||events.Length!=1||events[0].SubjectId!=mutationMarker!.MaterialId)
-            return false;
+        if(events==null||events.Length!=1)return false;
         string plantObjectId,harvestObjectId;
         long cycle;
         bool regrows,requiresFlowerColor;
@@ -64,7 +63,8 @@ internal static class SmapiHarvestForwardRecovery
                 bindings,current,out mutationMarker)
             :SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
                 bindings,current,out mutationMarker);
-        if(!markerMatches||mutationMarker==null||cycle!=mutationMarker.Cycle)return false;
+        if(!markerMatches||mutationMarker==null||events[0].SubjectId!=mutationMarker.MaterialId||
+            cycle!=mutationMarker.Cycle)return false;
 
         GeneticInventoryPlan? payloadPlan;
         try
