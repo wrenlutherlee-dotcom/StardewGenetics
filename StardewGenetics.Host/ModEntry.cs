@@ -215,7 +215,9 @@ public sealed class ModEntry : Mod
                                                 });
                                         }
                                         bool AuthorizePartial()
-                                            =>Context.IsMainPlayer&&ReadCheckpoint(out var currentCheckpoint)&&
+                                            =>Context.IsMainPlayer&&ReferenceEquals(Game1.player,evidenceSession.Player)&&
+                                                Constants.SaveFolderName==saveId&&
+                                                ReadCheckpoint(out var currentCheckpoint)&&
                                                 currentCheckpoint==saved&&
                                                 journal.MatchesPartialRollbackIdentity(partialCandidate,currentCheckpoint);
                                         bool VerifyPartial()
