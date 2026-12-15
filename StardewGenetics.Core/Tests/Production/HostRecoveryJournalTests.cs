@@ -977,6 +977,20 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(reopened.InspectInventoryHistory(loadedInventory,_=>false));
         Assert.True(reopened.MatchesInventoryAtBoundary(loadedInventory,0,_=>true));
         Assert.False(reopened.MatchesInventoryAtBoundary(loadedInventory,1,_=>true));
+        // 缺少实体证明的净零库存链不能获得授权，即使回调声称边界唯一。
+        IReadOnlyList<IReadOnlyList<int>> Crops(IReadOnlyList<HostTransactionHistoryEvidence> _)
+            =>new IReadOnlyList<int>[] {new[]{0}};
+        Assert.False(reopened.TryAuthorizeJointRollback(core,initialCheckpoint,loadedInventory,
+            _=>true,Crops,_=>true,out var authorization));
+        Assert.Null(authorization);
+        var forged=new HostJointRecoveryJournal.JointRollbackAuthorization("save","fake","fake",0);
+        Assert.False(reopened.TryExecuteJointRollback(forged,core,()=>initialCheckpoint,
+            ()=>loadedInventory,_=>true,Crops,_=>true,()=>true,out int retained));
+        Assert.Equal(0,retained);
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+        Assert.False(reopened.TryExecuteJointRollback(forged,core,()=>throw new InvalidOperationException(),
+            ()=>throw new InvalidOperationException(),_=>true,Crops,_=>true,()=>false,out retained));
+        Assert.Equal(2,reopened.IntentCount);
     }
 
     [Theory]
