@@ -1,0 +1,60 @@
+using StardewValley;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+
+namespace StardewGenetics.Host;
+
+/// <summary>将 Crop 生命周期与真实遗传产物写入组合为单一有序物理批次。</summary>
+internal static class SmapiHarvestPhysicalMutationFactory
+{
+    internal static PlayerSlotWriteStatus Apply(HostJointInventoryContext context,
+        SmapiHarvestSlotProof proof,SmapiHarvestCropMutationAttempt cropAttempt)
+    {
+        if(context==null||proof==null||cropAttempt==null||
+            !Context.IsMainPlayer||!ReferenceEquals(context.Player,Game1.player)||
+            !ReferenceEquals(context.Player,proof.Player)||
+            context.SaveId!=proof.Evidence.SaveId||
+            context.Plan.AdapterId!=SmapiInventoryScanner.AdapterId||
+            !SmapiHarvestSlotPreparation.Revalidate(proof,context.SaveId,
+                context.Bindings,context.Current))
+            return PlayerSlotWriteStatus.Rejected;
+
+        var outputChanges=context.Plan.Changes.Where(change=>
+            change.Address==proof.Evidence.OutputAddress&&
+            change.Before==null&&change.After!=null).ToArray();
+        if(outputChanges.Length!=1)return PlayerSlotWriteStatus.Rejected;
+
+        var plantAddress=proof.Evidence.PlantAddress;
+        var plantChanges=context.Plan.Changes.Where(change=>
+            change.Address==plantAddress).ToArray();
+        if(proof.Regrows)
+        {
+            if(plantChanges.Length!=0||context.Plan.Changes.Count!=1)
+                return PlayerSlotWriteStatus.Rejected;
+        }
+        else
+        {
+            if(plantChanges.Length!=1||context.Plan.Changes.Count!=2||
+                plantChanges[0].Before==null||plantChanges[0].After!=null||
+                plantChanges[0].Before.MaterialId!=proof.Evidence.MaterialId||
+                plantChanges[0].Before.Quantity!=1)
+                return PlayerSlotWriteStatus.Rejected;
+            var current=context.Current(proof.Evidence.MaterialId);
+            var candidate=context.Candidate(proof.Evidence.MaterialId);
+            if(current==null||current.State!="core.active"||current.Quantity!=1||
+                current.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                current.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId||
+                candidate==null||candidate.State!="core.consumed"||candidate.Quantity!=1||
+                candidate.Record.MaterialId!=proof.Evidence.MaterialId||
+                candidate.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
+                return PlayerSlotWriteStatus.Rejected;
+        }
+
+        var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
+            context.Bindings,context.Candidate,context.OutputItemId,context.Plan);
+        return HostHarvestPhysicalMutationBatch.Apply(new HostHarvestPhysicalMutation(
+            cropAttempt.TryApply,cropAttempt.TryRollback,
+            outputAttempt.TryApply,outputAttempt.TryRollback));
+    }
+}
