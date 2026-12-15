@@ -289,8 +289,12 @@ internal static class HostJointHistoryAnalyzer
         if(intentCount<1||intentCount>128||persistedBoundary<0||persistedBoundary>=intentCount||
             !markersValidated||!Valid(validatedCoreBoundaries)||
             !validatedCoreBoundaries!.Contains(persistedBoundary)||
-            inventory==null||inventory.Kind!=HostInventoryHistoryKind.PartialCandidate||
-            inventory.CommonBoundaries.Count!=0||inventory.PartialTransactionIndices.Count!=1||
+            inventory==null||
+            !(inventory.Kind==HostInventoryHistoryKind.PartialCandidate&&
+              inventory.CommonBoundaries.Count==0&&inventory.PartialTransactionIndices.Count==1||
+              inventory.Kind==HostInventoryHistoryKind.UniqueBoundary&&
+              inventory.CommonBoundaries.Count==1&&inventory.CommonBoundaries[0]==persistedBoundary&&
+              inventory.PartialTransactionIndices.Count==0)||
             expectedCropCount<1||expectedCropCount>intentCount||crops==null||
             crops.Count!=expectedCropCount||candidateEvidence==null||
             crops.Any(x=>x==null||string.IsNullOrWhiteSpace(x.Location)||
