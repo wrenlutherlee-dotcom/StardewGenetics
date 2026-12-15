@@ -16,6 +16,17 @@ public sealed class HostRecoveryJournalTests : IDisposable
     private static JointInventoryIntent Intent()=>new(
         new PreparedTransaction("tx","fingerprint",0,"candidate"),
         new GeneticInventoryPlan("tx","adapter",0,Array.Empty<InventorySlotChange>()));
+    private static JointInventoryIntent HarvestIntent(string transactionId,
+        string materialId,long cycle,bool regrows)
+    {
+        string payload=System.Text.Json.JsonSerializer.Serialize(new {cycle,regrows});
+        var prepared=new PreparedTransaction(transactionId,"fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest",materialId,payload)}
+        };
+        return new(prepared,new GeneticInventoryPlan(transactionId,"adapter",0,
+            Array.Empty<InventorySlotChange>()));
+    }
 
     [Fact]
     public void CompletionSurvivesReloadUntilExplicitConfirmation()
@@ -41,7 +52,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     public void HarvestCropMutationEvidenceIsDurableBeforePhysicalMarkerCleanup()
     {
         var journal=Open();
-        var intent=Intent();
+        var intent=HarvestIntent("tx","plant",3,regrows:false);
         Assert.True(journal.TryBegin(intent));
         journal.MarkApplying("tx");
 
@@ -76,7 +87,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     public void HarvestCropMutationEvidenceRejectsWrongTransactionAndDuplicateProof()
     {
         var journal=Open();
-        Assert.True(journal.TryBegin(Intent()));
+        Assert.True(journal.TryBegin(HarvestIntent("tx","plant",3,regrows:false)));
         journal.MarkApplying("tx");
         var before=new HarvestCropStateSnapshot(1,false,0,0,
             Array.Empty<HarvestCropModDataEntry>());
@@ -632,10 +643,15 @@ public sealed class HostRecoveryJournalTests : IDisposable
 
         Assert.Equal(TransactionStatus.Prepared,
             tx.Prepare("chain-a","chain-a-fp",0,_=>true,out var first).Status);
+        var firstWithEvent=first! with
+        {
+            Events=new[]{new GeneticEventDraft("core.harvest","plant-a",
+                System.Text.Json.JsonSerializer.Serialize(new {cycle=3L,regrows=true}))}
+        };
         var firstPlan=new GeneticInventoryPlan("chain-a","adapter",0,
             new[]{new InventorySlotChange(address,slots[0],slots[1])});
         var firstScope=journal.ForNext(initialCheckpoint);
-        Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
+        Assert.True(firstScope.TryBegin(new(firstWithEvent,firstPlan)));
         journal.MarkApplying("chain-a");
         var cropBefore=new HarvestCropStateSnapshot(1,false,0,0,
             Array.Empty<HarvestCropModDataEntry>());
@@ -644,7 +660,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordHarvestMutationEvidence("chain-a",
             HarvestCropMutationMarkerCodec.Encode(cropMarker),"Farm",4,7,true));
         journal.MarkApplied("chain-a");
-        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(firstWithEvent).Status);
         firstScope.Complete("chain-a");
         var checkpointAfterFirst=session.Capture();
 
