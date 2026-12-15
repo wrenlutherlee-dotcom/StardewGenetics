@@ -7,6 +7,8 @@ public sealed record GeneticInventorySlot(InventoryAddress Address,string Materi
 public sealed record GeneticInventorySnapshot(string AdapterId,long Revision,IReadOnlyList<GeneticInventorySlot> Slots);
 public sealed record InventorySlotChange(InventoryAddress Address,GeneticInventorySlot? Before,GeneticInventorySlot? After)
 {
+    /// <summary>Exact vanilla item quality for a newly created harvest output (0, 1, 2 or 4).</summary>
+    public int? OutputQuality {get;init;}
     /// <summary>Optional exact flower color to apply atomically when creating a new output.</summary>
     public FlowerColor? OutputFlowerColor {get;init;}
 }
@@ -48,6 +50,8 @@ public static class GeneticInventoryValidation
             if(change==null||!Address(change.Address,snapshot.AdapterId)||!changed.Add(change.Address)||
                 change.Before!=slots.GetValueOrDefault(change.Address)||change.Before==change.After||
                 change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)||
+                change.OutputQuality!=null&&(change.Before!=null||change.After==null||
+                    change.OutputQuality is not (0 or 1 or 2 or 4))||
                 change.After!=null&&(!Slot(change.After,snapshot.AdapterId)||change.After.Address!=change.Address))return false;
             if(change.After==null)slots.Remove(change.Address);else slots[change.Address]=change.After;
         }
