@@ -131,10 +131,9 @@ internal sealed class SmapiHarvestOutputAttempt
         if(!proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt))return false;
 
-        bool cropState=proof.Regrows
-            ?ReferenceEquals(proof.Dirt.crop,proof.Crop)
-            :proof.Dirt.crop==null;
-        if(!cropState)return false;
+        // Outputs are written before the Crop lifecycle mutation so an interrupted
+        // partial output set leaves the original Crop available for recovery.
+        if(!ReferenceEquals(proof.Dirt.crop,proof.Crop))return false;
         return !requireEmpty||proof.Player.Items[outputSlot]==null;
     }
 }
