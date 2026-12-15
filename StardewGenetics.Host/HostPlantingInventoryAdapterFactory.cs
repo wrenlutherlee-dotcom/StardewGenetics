@@ -70,7 +70,18 @@ internal static class HostPlantingInventoryAdapterFactory
                 return PlayerSlotWriteStatus.Rejected;
             var status=SmapiPlantingPhysicalMutationFactory.Apply(proof,plan,
                 context.SaveId,context.Bindings,context.Current,context.Candidate);
-            if(status==PlayerSlotWriteStatus.Applied)physicalApplied=true;
+            if(status==PlayerSlotWriteStatus.Applied)
+            {
+                var crop=proof.Dirt.crop;
+                if(crop==null||crop.netSeedIndex.Value!=proof.Seed.ItemId||
+                    !context.Journal.RecordPlantingAfterState(plan.TransactionId,new(
+                        proof.Dirt.state.Value,proof.Dirt.fertilizer.Value,
+                        proof.Dirt.nearWaterForPaddy.Value,Game1.stats.SeedsSown,
+                        HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                            crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,crop.modData.Pairs))))
+                    return PlayerSlotWriteStatus.RecoveryRequired;
+                physicalApplied=true;
+            }
             return status;
         }
 
