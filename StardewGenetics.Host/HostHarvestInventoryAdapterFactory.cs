@@ -39,7 +39,7 @@ internal static class HostHarvestInventoryAdapterFactory
             change.Before==null&&change.After!=null).ToArray();
         if(outputChanges.Length!=proof.OutputSlots.Count||
             outputChanges.Any(change=>!proof.OutputSlots.Any(slot=>
-                slot.Address==change.Address&&(change.OutputQuality??0)==slot.Quality))||
+                slot.Address==change.Address&&(change.OutputQuality??proof.OutputQuality)==slot.Quality))||
             outputChanges.Any(change=>change.After==null||
                 context.OutputItemId(change)!=proof.Evidence.HarvestObjectId))
             return null;
