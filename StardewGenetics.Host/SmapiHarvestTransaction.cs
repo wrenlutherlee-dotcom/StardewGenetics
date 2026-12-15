@@ -91,13 +91,19 @@ internal sealed class SmapiHarvestTransaction
         JointInventoryIntent? intent;
         HarvestFlowerColorPlanning? colors=null;
 
-        // 仅交付已持久化且物种匹配的子代；空槽不足时保留植株供重试。
-        if(PollinationOffspringReceipt.TryRead(session.Store,proof.Evidence.MaterialId,
-            proof.Evidence.MaturityCycle,out var offspring)&&
-            offspring?.Status==StardewGenetics.Core.Reproduction.ReproductionStatus.Formed&&
-            offspring.Offspring!=null&&
-            offspring.Offspring.Material.Identity.SpeciesId==proof.Evidence.SpeciesId)
+        // 已存在授粉事务时，缺失或损坏的受精回执不得降级为普通收获。
+        var pollinationId=PollinationCycleIdentity.Create(proof.Evidence.MaterialId,
+            proof.Evidence.MaturityCycle);
+        bool hasPollination=session.Store.Find(pollinationId)!=null||
+            session.Store.Find(pollinationId+":fertilize")!=null;
+        bool hasReceipt=PollinationOffspringReceipt.TryRead(session.Store,
+            proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,out var offspring);
+        if(hasPollination&&!hasReceipt)return false;
+        if(hasReceipt&&offspring?.Status==StardewGenetics.Core.Reproduction.ReproductionStatus.Formed)
         {
+            if(offspring.Offspring==null||
+                offspring.Offspring.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
+                return false;
             var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
             if(seedSlot==null)return false;
             proof=proof with {OffspringSlot=seedSlot};
