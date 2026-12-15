@@ -1,0 +1,195 @@
+using HarmonyLib;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+
+namespace StardewGenetics.Host;
+
+/// <summary>
+/// 一次普通收获的 Crop 实体变更尝试。
+/// 再生作物先持久化恢复凭证，再写入原版再生字段；非再生作物只移除精确 Crop。
+/// </summary>
+internal sealed class SmapiHarvestCropMutationAttempt
+{
+    private readonly SmapiHarvestSlotProof proof;
+    private readonly string saveId;
+    private readonly SpeciesBindings bindings;
+    private readonly Func<string,TrackedMaterial?> find;
+    private readonly string transactionId;
+    private readonly int originalPaddyWater;
+    private HarvestCropStateSnapshot? before;
+    private string? markerRaw;
+    private bool applied;
+
+    internal SmapiHarvestCropMutationAttempt(SmapiHarvestSlotProof proof,string saveId,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,string transactionId)
+    {
+        this.proof=proof??throw new ArgumentNullException(nameof(proof));
+        this.saveId=saveId??throw new ArgumentNullException(nameof(saveId));
+        this.bindings=bindings??throw new ArgumentNullException(nameof(bindings));
+        this.find=find??throw new ArgumentNullException(nameof(find));
+        this.transactionId=transactionId??throw new ArgumentNullException(nameof(transactionId));
+        originalPaddyWater=proof.Dirt.nearWaterForPaddy.Value;
+    }
+
+    /// <summary>应用收获所需的 Crop 状态变更；失败时只补偿本次可证明的写入。</summary>
+    internal PlayerSlotWriteStatus TryApply()
+    {
+        if(applied||string.IsNullOrWhiteSpace(transactionId)||
+            !SmapiHarvestSlotPreparation.Revalidate(proof,saveId,bindings,find))
+            return PlayerSlotWriteStatus.Rejected;
+
+        try
+        {
+            before=HarvestCropMutationMarkerCodec.Capture(
+                proof.Crop.fullyGrown.Value,
+                proof.Crop.dayOfCurrentPhase.Value,
+                proof.Crop.currentPhase.Value,
+                proof.Crop.modData.Pairs);
+            if(proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
+                return PlayerSlotWriteStatus.Rejected;
+
+            if(!proof.Regrows)
+            {
+                var destroy=AccessTools.Method(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
+                if(destroy==null)return PlayerSlotWriteStatus.Rejected;
+                using var authorization=SmapiPlantRemovalHook.Authorize(proof.Dirt,proof.Crop);
+                destroy.Invoke(proof.Dirt,new object[]{false});
+                if(proof.Dirt.crop!=null)
+                    throw new InvalidOperationException("Vanilla harvest removal did not clear the exact Crop.");
+                applied=true;
+                return PlayerSlotWriteStatus.Applied;
+            }
+
+            var marker=new HarvestCropMutationMarker(
+                1,saveId,transactionId,proof.Evidence.MaterialId,
+                proof.Evidence.MaturityCycle,before,true,proof.RegrowDays,
+                before.CurrentPhase,"prepared");
+            markerRaw=HarvestCropMutationMarkerCodec.Encode(marker);
+
+            // 凭证必须先于再生字段写入，才能识别字段只写了一半的状态。
+            proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]=markerRaw;
+            if(!TryReadOwnMarker(out _))
+                throw new InvalidOperationException("Prepared harvest marker verification failed.");
+
+            proof.Crop.fullyGrown.Value=true;
+            proof.Crop.dayOfCurrentPhase.Value=proof.RegrowDays;
+            if(!ReferenceEquals(proof.Dirt.crop,proof.Crop)||
+                !proof.Crop.fullyGrown.Value||
+                proof.Crop.dayOfCurrentPhase.Value!=proof.RegrowDays||
+                proof.Crop.currentPhase.Value!=before.CurrentPhase)
+                throw new InvalidOperationException("Crop regrowth state verification failed.");
+
+            markerRaw=HarvestCropMutationMarkerCodec.MarkApplied(marker);
+            proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]=markerRaw;
+            if(!TryReadOwnMarker(out var appliedMarker)||appliedMarker==null||
+                !HarvestCropMutationMarkerCodec.MatchesTarget(appliedMarker,
+                    proof.Crop.fullyGrown.Value,proof.Crop.dayOfCurrentPhase.Value,
+                    proof.Crop.currentPhase.Value))
+                throw new InvalidOperationException("Applied harvest marker verification failed.");
+
+            applied=true;
+            return PlayerSlotWriteStatus.Applied;
+        }
+        catch
+        {
+            return TryRollback()
+                ?PlayerSlotWriteStatus.Rejected
+                :PlayerSlotWriteStatus.RecoveryRequired;
+        }
+    }
+
+    /// <summary>恢复同一 Crop 的原始再生字段、ModData 和稻田水缓存。</summary>
+    internal bool TryRollback()
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
+            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
+            !ReferenceEquals(feature,proof.Dirt)||
+            (proof.Dirt.crop!=null&&!ReferenceEquals(proof.Dirt.crop,proof.Crop))||
+            before==null||!HarvestCropMutationMarkerCodec.IsValid(before))
+            return false;
+
+        try
+        {
+            if(proof.Regrows)
+            {
+                if(markerRaw==null||
+                    !TryReadOwnMarker(out var marker)||marker==null||
+                    !HarvestCropMutationMarkerCodec.MatchesBefore(marker,before))
+                    return false;
+
+                // 每个字段只能处于本次写入前态或目标态；第三方改动一律不覆盖。
+                bool fullyGrown=proof.Crop.fullyGrown.Value;
+                int day=proof.Crop.dayOfCurrentPhase.Value;
+                int phase=proof.Crop.currentPhase.Value;
+                if((fullyGrown!=before.FullyGrown&&fullyGrown!=marker.TargetFullyGrown)||
+                    (day!=before.DayOfCurrentPhase&&day!=marker.TargetDayOfCurrentPhase)||
+                    (phase!=before.CurrentPhase&&phase!=marker.TargetCurrentPhase)||
+                    !MatchesOriginalModDataPlusMarker(markerRaw))
+                    return false;
+
+                proof.Crop.fullyGrown.Value=before.FullyGrown;
+                proof.Crop.dayOfCurrentPhase.Value=before.DayOfCurrentPhase;
+                proof.Crop.currentPhase.Value=before.CurrentPhase;
+                proof.Crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
+            }
+            else
+            {
+                if(!MatchesOriginalModData())
+                    return false;
+                if(proof.Dirt.crop==null)proof.Dirt.crop=proof.Crop;
+                proof.Dirt.nearWaterForPaddy.Value=originalPaddyWater;
+                proof.Dirt.updateNeighbors();
+            }
+
+            var restored=HarvestCropMutationMarkerCodec.Capture(
+                proof.Crop.fullyGrown.Value,
+                proof.Crop.dayOfCurrentPhase.Value,
+                proof.Crop.currentPhase.Value,
+                proof.Crop.modData.Pairs);
+            bool valid=ReferenceEquals(proof.Dirt.crop,proof.Crop)&&
+                HarvestCropMutationMarkerCodec.MatchesBefore(
+                    new HarvestCropMutationMarker(1,saveId,transactionId,
+                        proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,before,
+                        before.FullyGrown,before.DayOfCurrentPhase,before.CurrentPhase,"prepared"),
+                    restored);
+            if(!proof.Regrows)
+                valid=valid&&proof.Dirt.nearWaterForPaddy.Value==originalPaddyWater;
+            if(valid)applied=false;
+            return valid;
+        }
+        catch{return false;}
+    }
+
+    private bool TryReadOwnMarker(out HarvestCropMutationMarker? marker)
+    {
+        marker=null;
+        if(!proof.Crop.modData.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw)||
+            raw!=markerRaw)return false;
+        return HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,transactionId,
+            proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,out marker);
+    }
+
+    private bool MatchesOriginalModDataPlusMarker(string expectedMarker)
+    {
+        if(before==null)return false;
+        var actual=SmapiCropMaterialBinding.ReadModData(proof.Crop);
+        if(actual.Count!=before.ModData.Count+1||
+            !actual.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw)||
+            raw!=expectedMarker)return false;
+        return before.ModData.All(entry=>
+            actual.TryGetValue(entry.Key,out var value)&&value==entry.Value);
+    }
+
+    private bool MatchesOriginalModData()
+    {
+        if(before==null)return false;
+        var actual=SmapiCropMaterialBinding.ReadModData(proof.Crop);
+        return actual.Count==before.ModData.Count&&
+            before.ModData.All(entry=>
+                actual.TryGetValue(entry.Key,out var value)&&value==entry.Value);
+    }
+}
