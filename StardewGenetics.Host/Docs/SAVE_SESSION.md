@@ -104,3 +104,7 @@ Read-only inventory and crop rollback candidates now have a callback-based batch
 Partial rollback identification now binds the candidate to the journal fingerprint, checkpoint, save and transaction identity. This identity check is not physical recovery authorization.
 
 部分回滚候选现绑定日志指纹、检查点、存档及事务身份。身份复核不能替代实体恢复授权。
+
+The partial compensation prototype now checks journal/checkpoint identity before and after independent physical authorization, and again after final physical verification. It retains the journal and does not activate SaveLoaded recovery.
+
+部分补偿原型现于独立实体授权前后复核日志及检查点身份，并在最终实体验证后再次复核。保留日志，不启用 SaveLoaded 恢复入口。

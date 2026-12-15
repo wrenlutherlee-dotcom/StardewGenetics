@@ -1010,6 +1010,20 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             chain[boundary].Intent.Core.Id==candidate.TransactionId;
     }
 
+    /// <summary>执行已识别的部分补偿原型；每次写入复核日志身份及独立实体授权，不清理日志。</summary>
+    internal bool TryExecutePartialCompensation(PartialRollbackCandidate candidate,
+        Func<string> readCheckpoint,IReadOnlyList<HostJointCompensationBatch.Step> steps,
+        Func<bool> authorizePhysical,Func<bool> verifyRestored,Action quarantine)
+    {
+        ArgumentNullException.ThrowIfNull(readCheckpoint);
+        ArgumentNullException.ThrowIfNull(authorizePhysical);
+        ArgumentNullException.ThrowIfNull(verifyRestored);
+        bool Authorized()=>MatchesPartialRollbackIdentity(candidate,readCheckpoint())&&
+            authorizePhysical()&&MatchesPartialRollbackIdentity(candidate,readCheckpoint());
+        return HostJointCompensationBatch.Apply(steps,Authorized,
+            ()=>verifyRestored()&&Authorized(),quarantine);
+    }
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,

@@ -1326,6 +1326,21 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PartialCompensationRejectsMissingJournalBeforeWriting()
+    {
+        var journal=Open();
+        var candidate=new HostJointRecoveryJournal.PartialRollbackCandidate(
+            "save","checkpoint","journal",0,"tx");
+        int writes=0,physicalChecks=0;
+        var steps=new[]{new HostJointCompensationBatch.Step(()=>true,
+            ()=>{writes++;return true;})};
+        Assert.False(journal.TryExecutePartialCompensation(candidate,()=>"saved",steps,
+            ()=>{physicalChecks++;return true;},()=>true,()=>{}));
+        Assert.Equal(0,writes);
+        Assert.Equal(0,physicalChecks);
+    }
+
+    [Fact]
     public void JointCompensationRejectsFailedPreflightWithoutWrites()
     {
         int writes=0;
