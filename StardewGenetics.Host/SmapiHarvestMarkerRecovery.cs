@@ -350,10 +350,17 @@ internal static class SmapiHarvestMarkerRecovery
     }
 
     private static bool ValidateOptionalPhysicalMarker(
-        StardewValley.ModDataDictionary data,string key,
+        IEnumerable<KeyValuePair<string,string>> data,string key,
         HarvestCropMutationMarker expected,string saveId,string transactionId)
     {
-        if(!data.TryGetValue(key,out var raw))return true;
+        string? raw=null;
+        foreach(var pair in data)
+        {
+            if(pair.Key!=key)continue;
+            if(raw!=null)return false;
+            raw=pair.Value;
+        }
+        if(raw==null)return true;
         if(!HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,transactionId,
             expected.MaterialId,expected.Cycle,out var actual)||actual==null)
             return false;
