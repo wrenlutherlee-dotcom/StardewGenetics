@@ -1205,4 +1205,20 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     public void Dispose()=>Directory.Delete(directory,true);
+
+    [Theory]
+    [InlineData(1,true,1,true)]
+    [InlineData(0,true,1,false)]
+    [InlineData(1,false,1,false)]
+    [InlineData(1,true,0,false)]
+    public void PartialCandidateRequiresPersistedBoundaryAndCompleteCropEvidence(
+        int persisted,bool markers,int cropBoundary,bool accepted)
+    {
+        var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
+            Array.Empty<int>(),new[]{1});
+        IReadOnlyList<int>[] crops={new[]{cropBoundary}};
+        var candidate=HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,persisted,new[]{0,1,2,3},inventory,crops,1,markers);
+        Assert.Equal(accepted?(int?)1:null,candidate);
+    }
 }
