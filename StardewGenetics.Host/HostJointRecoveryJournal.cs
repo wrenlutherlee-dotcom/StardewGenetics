@@ -1028,10 +1028,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var crops=collectCrops(history);
         int? index=HostJointHistoryAnalyzer.FindPartialCandidate(history.Count,persisted,
             boundaries,inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history),
-            inventory.PartialTransactionIndices.Count==1&&
+            inventory.Kind==HostInventoryHistoryKind.PartialCandidate&&
+                inventory.PartialTransactionIndices.Count==1&&
                 inventory.PartialTransactionIndices[0]>=0&&
                 inventory.PartialTransactionIndices[0]<history.Count
-                    ?history[inventory.PartialTransactionIndices[0]]:null,
+                    ?history[inventory.PartialTransactionIndices[0]]
+                    :inventory.Kind==HostInventoryHistoryKind.UniqueBoundary&&
+                     inventory.CommonBoundaries.Count==1&&
+                     inventory.CommonBoundaries[0]==persisted&&persisted>=0&&persisted<history.Count
+                        ?history[persisted]:null,
             validateMarkers(history));
         var latest=Load();
         if(index==null||latest==null||
