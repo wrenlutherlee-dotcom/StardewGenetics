@@ -296,7 +296,8 @@ internal static class HostJointHistoryAnalyzer
             crops.Any(x=>x==null||string.IsNullOrWhiteSpace(x.Location)||
                 !Valid(x.MatchingBoundaries))||
             crops.Select(x=>(x.Location,x.X,x.Y)).Distinct().Count()!=crops.Count)return null;
-        int index=inventory.PartialTransactionIndices[0];
+        int index=inventory.Kind==HostInventoryHistoryKind.PartialCandidate
+            ?inventory.PartialTransactionIndices[0]:persistedBoundary;
         if(index!=persistedBoundary||index>=intentCount||
             candidateEvidence.Index!=index||
             string.IsNullOrWhiteSpace(candidateEvidence.TransactionId)||
