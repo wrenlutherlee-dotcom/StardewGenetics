@@ -31,6 +31,7 @@ public sealed class PollinationFertilizationPreparation
             // 只有实际消耗花粉的结果才能成为最终周期凭证。
             if(!state.Pollination.Export().Consumed.Contains(transferId,StringComparer.Ordinal))return false;
             events.Add(new("core.pollination.fertilized",materialId,JsonSerializer.Serialize(result)));
+            events.Add(new("core.pollination.maternal",materialId,JsonSerializer.Serialize(plant.Record)));
             return true;
         },out prepared,events);
     }
