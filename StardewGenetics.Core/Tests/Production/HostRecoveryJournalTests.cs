@@ -1267,6 +1267,24 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PartialCandidateAllowsOnlyItsOwnCropToAdvancePastPersistedBoundary()
+    {
+        var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
+            Array.Empty<int>(),new[]{1});
+        var coreBoundaries=new[]{0,1,2,3};
+        IReadOnlyList<int>[] candidateAndUntouched={new[]{2},new[]{1}};
+        IReadOnlyList<int>[] twoAdvancedPlots={new[]{2},new[]{2}};
+        IReadOnlyList<int>[] allAtBoundary={new[]{1,2},new[]{1}};
+
+        Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,inventory,candidateAndUntouched,2,true));
+        Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,inventory,twoAdvancedPlots,2,true));
+        Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
+            3,1,coreBoundaries,inventory,allAtBoundary,2,true));
+    }
+
+    [Fact]
     public void PartialInventoryRollbackOnlyReversesAppliedSlots()
     {
         var a=new InventoryAddress("adapter","bag","0");
