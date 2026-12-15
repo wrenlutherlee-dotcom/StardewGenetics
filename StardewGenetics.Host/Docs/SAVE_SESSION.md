@@ -97,6 +97,6 @@ This is a testable callback-state contract, not a simulation of SMAPI's serializ
 
 ## Partial joint compensation prototype / 部分联合补偿原型
 
-Read-only inventory and crop rollback candidates now have a callback-based batch execution prototype. It requires authorization, preflight and per-step revalidation, quarantines failed writes and requires final evidence. It does not clear journals or enable game recovery. Removed non-regrowing crops remain unsupported.
+Read-only inventory and crop rollback candidates now have a callback-based batch execution prototype. It freezes the action list, requires authorization at preflight, before each write and before final verification, and quarantines interrupted writes or exceptions without deleting evidence. It does not clear journals or enable game recovery. Removed non-regrowing crops remain unsupported.
 
-库存与作物只读回滚候选现具备回调式联合补偿执行原型，要求授权、整体预检、逐项复核及最终证据；写入失败隔离，不清理日志，不开放游戏恢复入口。已移除非再生植株仍不支持重建。
+库存与作物只读回滚候选现具备回调式联合补偿执行原型，固定动作集合，在预检、每次写入前及最终复核前检查授权；写入中断或异常时隔离，不清理日志，不开放游戏恢复入口。已移除非再生植株仍不支持重建。

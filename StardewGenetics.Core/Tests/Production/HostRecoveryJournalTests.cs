@@ -1298,4 +1298,41 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(expectedWrites,writes);
         Assert.Equal(expectedQuarantine,quarantined);
     }
+
+    [Fact]
+    public void JointCompensationStopsWhenAuthorizationChangesAfterFirstWrite()
+    {
+        bool authorized=true;
+        int writes=0,quarantines=0;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;authorized=false;return true;}),
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return true;})};
+        Assert.False(HostJointCompensationBatch.Apply(steps,()=>authorized,()=>true,()=>quarantines++));
+        Assert.Equal(1,writes);
+        Assert.Equal(1,quarantines);
+    }
+
+    [Fact]
+    public void JointCompensationFreezesActionCollectionAndQuarantinesThrownWrite()
+    {
+        int writes=0,quarantines=0;
+        var steps=new List<HostJointCompensationBatch.Step>();
+        steps.Add(new(()=>true,()=>{writes++;steps.Clear();return true;}));
+        steps.Add(new(()=>true,()=>{writes++;throw new InvalidOperationException("injected");}));
+        Assert.Throws<InvalidOperationException>(()=>HostJointCompensationBatch.Apply(
+            steps,()=>true,()=>true,()=>quarantines++));
+        Assert.Equal(2,writes);
+        Assert.Equal(1,quarantines);
+    }
+
+    [Fact]
+    public void JointCompensationRejectsFailedPreflightWithoutWrites()
+    {
+        int writes=0;
+        var steps=new[]{
+            new HostJointCompensationBatch.Step(()=>true,()=>{writes++;return true;}),
+            new HostJointCompensationBatch.Step(()=>false,()=>{writes++;return true;})};
+        Assert.False(HostJointCompensationBatch.Apply(steps,()=>true,()=>true,()=>{}));
+        Assert.Equal(0,writes);
+    }
 }

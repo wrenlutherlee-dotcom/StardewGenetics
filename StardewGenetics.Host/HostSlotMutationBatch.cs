@@ -92,34 +92,41 @@ internal sealed class HostTransactionExecutionGate
 }
 
 
- /// <summary>联合恢复执行器原型：先核验全部动作，再逐项核验和补偿；不清理日志。</summary>
+/// <summary>联合恢复执行器：固定动作集合，逐项复核授权和状态，不清理日志。</summary>
 internal static class HostJointCompensationBatch
 {
     internal sealed record Step(Func<bool> Revalidate,Func<bool> Restore);
     internal static bool Apply(IReadOnlyList<Step> steps,Func<bool> authorize,
         Func<bool> verifyRestored,Action quarantine)
     {
+        ArgumentNullException.ThrowIfNull(quarantine);
+        if(steps==null||authorize==null||verifyRestored==null)return false;
+        bool success=false;
+        bool attempted=false;
         try
         {
-            if(steps==null||steps.Count==0||steps.Any(x=>x==null||x.Revalidate==null||x.Restore==null)||
-                !authorize()||steps.Any(x=>!x.Revalidate()))
+            var batch=steps.ToArray();
+            if(batch.Length==0||batch.Any(x=>x==null||x.Revalidate==null||x.Restore==null)||
+                !authorize()||batch.Any(x=>!x.Revalidate()))
                 return false;
-            foreach(var step in steps)
+            foreach(var step in batch)
             {
-                if(!step.Revalidate()||!step.Restore())
-                {
-                    quarantine();
-                    return false;
-                }
+                if(!authorize()||!step.Revalidate())return false;
+                attempted=true;
+                if(!step.Restore())return false;
             }
-            if(verifyRestored())return true;
+            success=authorize()&&verifyRestored();
+            return success;
         }
         catch
         {
-            quarantine();
+            // 即使预检异常，也不再信任本次恢复会话。
+            attempted=true;
             throw;
         }
-        quarantine();
-        return false;
+        finally
+        {
+            if(attempted&&!success)quarantine();
+        }
     }
 }
