@@ -735,6 +735,50 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void RollingBackPendingTailRejectsTamperedPreviousCoreCandidate()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var initialCheckpoint=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        var address=new InventoryAddress("adapter","bag","0");
+        var firstBefore=new GeneticInventorySlot(address,"material-a",10);
+        var firstAfter=new GeneticInventorySlot(address,"material-b",6);
+        var pendingAfter=new GeneticInventorySlot(address,"material-c",2);
+        var journal=Open();
+
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("first","first-fp",0,_=>true,out var first).Status);
+        var firstPlan=new GeneticInventoryPlan("first","adapter",0,
+            new[]{new InventorySlotChange(address,firstBefore,firstAfter)});
+        var firstScope=journal.ForNext(initialCheckpoint);
+        Assert.True(firstScope.TryBegin(new(first!,firstPlan)));
+        journal.MarkApplying("first");journal.MarkApplied("first");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        firstScope.Complete("first");
+        var firstCheckpoint=session.Capture();
+
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("pending","pending-fp",1,_=>true,out var pending).Status);
+        var pendingPlan=new GeneticInventoryPlan("pending","adapter",1,
+            new[]{new InventorySlotChange(address,firstAfter,pendingAfter)});
+        var pendingScope=journal.ForNext(firstCheckpoint);
+        Assert.True(pendingScope.TryBegin(new(pending!,pendingPlan)));
+        journal.MarkApplying("pending");journal.MarkApplied("pending");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(pending!).Status);
+        pendingScope.Complete("pending");
+
+        var document=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(JournalPath))!;
+        document["History"]![0]!["Intent"]!["Core"]!["CandidateJson"]="tampered-candidate";
+        File.WriteAllText(JournalPath,document.ToJsonString());
+
+        var reopened=Open();
+        var loadedInventory=new GeneticInventorySnapshot("adapter",0,new[]{firstAfter});
+        Assert.False(reopened.TryConfirmRollback(firstCheckpoint,loadedInventory,_=>true));
+        Assert.NotNull(reopened.Read());
+    }
+
+    [Fact]
     public void MultipleUnpersistedIntentsAreTrimmedToTheExactLoadedCheckpointBoundary()
     {
         var core=new GeneticsCore();

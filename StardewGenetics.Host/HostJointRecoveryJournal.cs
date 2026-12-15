@@ -1342,9 +1342,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             else
             {
                 var previous=history[^1];
-                if(!previous.CoreCompleted||previous.State!=InventoryApplyState.Applied)
+                var previousHistory=history.Length==1
+                    ?Array.Empty<Entry>()
+                    :history[..^1];
+                // 指纹字段与日志保存在同一文件，不能单独作为前序提交证明。
+                // 必须重新证明加载的游戏检查点确实等于前序 Core 候选及其完整回执链，
+                // 并证明物理库存等于该前缀的投影，之后才允许截断当前未提交尾项。
+                if(!previous.CoreCompleted||previous.State!=InventoryApplyState.Applied||
+                    !MatchesCheckpoint(savedCheckpoint,previous,previousHistory)||
+                    !MatchesInventoryAtBoundary(inventory,history.Length,addressExists))
                     return false;
-                Persist(previous with {History=history.Length==1?null:history[..^1]});
+                Persist(previous with {History=previousHistory.Length==0?null:previousHistory});
             }
             return true;
         }
