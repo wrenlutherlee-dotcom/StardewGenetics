@@ -552,10 +552,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     private bool TryReadHistoricalCoreBoundary(string saved,int boundary,out CoreSaveSnapshot? state,
         out bool persistedBoundary)
+        =>TryReadHistoricalCoreBoundary(saved,boundary,Load(),out state,out persistedBoundary);
+
+    private bool TryReadHistoricalCoreBoundary(string saved,int boundary,Entry? entry,
+        out CoreSaveSnapshot? state,out bool persistedBoundary)
     {
         state=null;
         persistedBoundary=false;
-        var entry=Load();
         if(entry==null||!TryGetCheckpointBoundary(saved,entry,out var persisted)||
             !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
             return false;
@@ -590,6 +593,34 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return false;
         find=restored.Lifecycle.Find;
         persistedBoundary=persisted;
+        return true;
+    }
+
+    /// <summary>从同一日志视图绑定实体证明与正确的历史生命周期查询。</summary>
+    internal bool TryOpenHistoricalEntity(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,int index,string transactionId,out HostTransactionHistoryEvidence? evidence,
+        out JointInventoryIntent? intent,
+        out Func<string,StardewGenetics.Core.History.TrackedMaterial?>? find)
+    {
+        evidence=null;
+        intent=null;
+        find=null;
+        ArgumentNullException.ThrowIfNull(core);
+        var entry=Load();
+        if(entry==null)return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(index<0||index>=chain.Length)return false;
+        var item=chain[index];
+        if(item.Intent.Core.Id!=transactionId||
+            (item.PlantingMutation==null)==(item.HarvestMutation==null))return false;
+        int boundary=item.PlantingMutation!=null?index+1:index;
+        if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out var snapshot,out _)||
+            snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
+            return false;
+        evidence=new(index,item.Intent.Core.Id,item.Intent.Core.ExpectedRevision,item.State,
+            item.CoreCompleted,item.HarvestMutation,item.PlantingMutation);
+        intent=item.Intent;
+        find=restored.Lifecycle.Find;
         return true;
     }
 
