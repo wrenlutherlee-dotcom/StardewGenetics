@@ -1,11 +1,16 @@
 name: Core Tests
 on:
   push:
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
+concurrency:
+  group: core-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   genetics-core-production-build:
     runs-on: ubuntu-22.04
@@ -15,7 +20,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '6.0.428'
-      - name: Build core without legacy reference implementation
-        run: dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release -p:IncludeLegacyReference=false
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/NuGet.Config', '**/Directory.Build.*', '**/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Test legacy-free runtime
         run: dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
