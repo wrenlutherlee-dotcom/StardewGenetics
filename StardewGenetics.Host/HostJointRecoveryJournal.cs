@@ -1039,6 +1039,21 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return MatchesPartialRollbackIdentity(candidate,saved)?changes:null;
     }
 
+    internal sealed record CandidateCompensationPlan(PartialRollbackCandidate Candidate,
+        IReadOnlyList<InventorySlotChange> InventoryChanges,HostTransactionHistoryEvidence CropEvidence);
+
+    /// <summary>统一绑定库存补偿与作物证据；任一证据失效时拒绝整个计划。</summary>
+    internal CandidateCompensationPlan? PlanCandidateCompensation(
+        PartialRollbackCandidate candidate,string saved,GeneticInventorySnapshot snapshot,
+        Func<InventoryAddress,bool> addressExists)
+    {
+        var evidence=ReadCandidateCropEvidence(candidate,saved);
+        if(evidence==null)return null;
+        var changes=PlanCandidateInventoryRollback(candidate,saved,snapshot,addressExists);
+        if(changes==null||!MatchesPartialRollbackIdentity(candidate,saved))return null;
+        return new(candidate,Array.AsReadOnly(changes.ToArray()),evidence);
+    }
+
     /// <summary>执行已识别的部分补偿原型；每次写入复核日志身份及独立实体授权，不清理日志。</summary>
     internal bool TryExecutePartialCompensation(PartialRollbackCandidate candidate,
         Func<string> readCheckpoint,IReadOnlyList<HostJointCompensationBatch.Step> steps,
