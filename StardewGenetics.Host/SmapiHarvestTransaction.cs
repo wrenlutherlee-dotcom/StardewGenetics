@@ -98,7 +98,8 @@ internal sealed class SmapiHarvestTransaction
             session.Store.Find(pollinationId+":fertilize")!=null;
         bool hasReceipt=PollinationOffspringReceipt.TryRead(session.Store,
             proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,out var offspring);
-        if(hasPollination&&!hasReceipt)return false;
+        if(hasPollination&&!hasReceipt&&!PollinationOffspringReceipt.IsTerminalWithoutTransfer(
+            session.Store,proof.Evidence.MaterialId,proof.Evidence.MaturityCycle))return false;
         if(hasReceipt&&offspring?.Status==StardewGenetics.Core.Reproduction.ReproductionStatus.Formed)
         {
             if(offspring.Offspring==null||
