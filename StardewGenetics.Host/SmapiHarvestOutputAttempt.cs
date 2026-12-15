@@ -47,14 +47,15 @@ internal sealed class SmapiHarvestOutputAttempt
         try
         {
             var output=change.After!;
-            var mapping=bindings.Find("stardew",itemId,MaterialRoles.Harvest);
+            bool offspring=IsOffspring(change);
+            var mapping=bindings.Find("stardew",itemId,offspring?MaterialRoles.Seed:MaterialRoles.Harvest);
             var itemMapping=bindings.Find("stardew",itemId,MaterialRoles.Item);
             if(mapping==null||itemMapping==null||mapping.CarrierDefinitionId!=null||
                 itemMapping.CarrierDefinitionId!=null||mapping.SpeciesId!=itemMapping.SpeciesId)
                 return PlayerSlotWriteStatus.Rejected;
 
             created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
-                bindings,candidate,change.OutputFlowerColor,change.OutputQuality??proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality);
+                bindings,candidate,change.OutputFlowerColor,change.OutputQuality??(offspring?0:proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality));
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
                 created.Stack>created.maximumStackSize())
@@ -112,6 +113,11 @@ internal sealed class SmapiHarvestOutputAttempt
             !plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal))
             return false;
 
+        if(IsOffspring(change))
+            return proof.OffspringSlot is { } seed&&seed.Slot==outputSlot&&seed.Address==change.Address&&
+                change.Before==null&&change.After?.Quantity==1&&
+                (change.OutputQuality??0)==0&&change.OutputFlowerColor==null&&
+                itemId=="(O)"+proof.Evidence.SeedObjectId;
         var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot.Slot==outputSlot);
         return reserved!=null&&reserved.Address==change.Address&&
             change.Before==null&&change.After!=null&&
@@ -120,6 +126,10 @@ internal sealed class SmapiHarvestOutputAttempt
             change.After!.Quantity>0&&
             (proof.IsFlower?change.OutputFlowerColor!=null:change.OutputFlowerColor==null);
     }
+
+    private bool IsOffspring(InventorySlotChange change)
+        =>change.After?.MaterialId==PollinationOffspringRegistration.MaterialId(
+            proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
 
     private bool CanWriteReservedSlot(bool requireEmpty)
     {
