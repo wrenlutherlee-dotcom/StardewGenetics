@@ -172,20 +172,20 @@ internal static class SmapiHarvestMarkerRecovery
         catch{return false;}
     }
 
-    /// <summary>验证非再生 Crop 已被当前收获事务移除，且土壤仍保留其持久化凭证。</summary>
+    /// <summary>使用独立日志中的前态证明，验证非再生 Crop 已由当前事务移除。</summary>
     internal static bool TryInspectRemovedCropMarker(string saveId,JointInventoryIntent intent,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
-        out HarvestCropMutationMarker? marker)
+        HostJointRecoveryJournal journal,out HarvestCropMutationMarker? marker)
     {
         marker=null;
         if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||intent?.Core==null||
-            intent.Inventory==null||bindings==null||find==null||
+            intent.Inventory==null||bindings==null||find==null||journal==null||
             intent.Core.Id!=intent.Inventory.TransactionId)return false;
-        var removals=FindRemovalMarkers();
-        if(removals.Count!=1||FindMarkers().Count!=0)return false;
+        var evidence=journal.GetHarvestMutationEvidence(intent.Core.Id);
         var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
             item!=null&&item.Type=="core.harvest");
-        if(eventEntry==null||eventEntry.SubjectId==null)return false;
+        if(evidence==null||evidence.Regrows||eventEntry?.SubjectId==null||
+            evidence.TransactionId!=intent.Core.Id)return false;
         long cycle=ReadHarvestCycle(intent);
         string plantObjectId;
         bool regrows;
@@ -197,9 +197,16 @@ internal static class SmapiHarvestMarkerRecovery
         }
         catch{return false;}
         if(regrows||string.IsNullOrWhiteSpace(plantObjectId)||cycle<0||
-            !HarvestCropMutationMarkerCodec.TryDecode(removals[0].Raw,
-                saveId,intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
+            !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
+                intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
             return false;
+        if(!TryFindDirt(evidence,out var location,out var tile,out var dirt)||dirt==null)
+            return false;
+        if(dirt.crop!=null||
+            !ValidateOptionalPhysicalMarker(dirt.modData,
+                HarvestCropMutationMarkerCodec.RemovalKey,marker,saveId,intent.Core.Id))
+            return false;
+
         var beforeBinding=marker.Before.ModData.SingleOrDefault(entry=>
             entry.Key==SmapiMaterialBinding.Key)?.Value;
         var beforeCycle=marker.Before.ModData.SingleOrDefault(entry=>
@@ -212,49 +219,35 @@ internal static class SmapiHarvestMarkerRecovery
             resolvedBefore.Binding?.Material?.Record.MaterialId!=marker.MaterialId||
             !SmapiMaturityCycleStateCodec.IsCurrent(beforeCycle,saveId,
                 marker.MaterialId,marker.Cycle))return false;
-        var located=removals[0];
-        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
-            !ReferenceEquals(feature,located.Dirt)||located.Dirt.crop!=null||
-            !located.Dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,
-                out var raw)||raw!=located.Raw)
-        {
-            marker=null;
-            return false;
-        }
         var sourceChange=intent.Inventory.Changes.SingleOrDefault(change=>
             change.Before!=null&&change.After==null&&
             HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _));
         if(sourceChange==null||sourceChange.Before!.MaterialId!=marker.MaterialId||
             !HostPlantSlotAddress.TryParse(sourceChange.Address,out var locationName,
                 out int tileX,out int tileY)||
-            locationName!=located.Location.NameOrUniqueName||
-            tileX!=(int)located.Tile.X||tileY!=(int)located.Tile.Y)
+            locationName!=evidence.LocationName||tileX!=evidence.TileX||tileY!=evidence.TileY||
+            location!.NameOrUniqueName!=locationName||(int)tile.X!=tileX||(int)tile.Y!=tileY)
         {
             marker=null;
             return false;
         }
-        if(marker.Phase is not ("prepared" or "applied"))
-        {
-            marker=null;
-            return false;
-        }
-        return true;
+        return marker.Phase is "prepared" or "applied";
     }
 
-    /// <summary>验证再生 Crop 已应用目标状态，且仍保留当前收获事务的持久化凭证。</summary>
+    /// <summary>使用独立日志中的前态证明，验证再生 Crop 已应用目标状态。</summary>
     internal static bool TryInspectAppliedRegrowthMarker(string saveId,JointInventoryIntent intent,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
-        out HarvestCropMutationMarker? marker)
+        HostJointRecoveryJournal journal,out HarvestCropMutationMarker? marker)
     {
         marker=null;
         if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||intent?.Core==null||
-            intent.Inventory==null||bindings==null||find==null||
+            intent.Inventory==null||bindings==null||find==null||journal==null||
             intent.Core.Id!=intent.Inventory.TransactionId)return false;
-        var markers=FindMarkers();
-        if(markers.Count!=1||FindRemovalMarkers().Count!=0)return false;
+        var evidence=journal.GetHarvestMutationEvidence(intent.Core.Id);
         var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
             item!=null&&item.Type=="core.harvest");
-        if(eventEntry==null||eventEntry.SubjectId==null)return false;
+        if(evidence==null||!evidence.Regrows||eventEntry?.SubjectId==null||
+            evidence.TransactionId!=intent.Core.Id)return false;
         long cycle=ReadHarvestCycle(intent);
         string plantObjectId;
         bool regrows;
@@ -266,15 +259,13 @@ internal static class SmapiHarvestMarkerRecovery
         }
         catch{return false;}
         if(!regrows||string.IsNullOrWhiteSpace(plantObjectId)||cycle<0||
-            !HarvestCropMutationMarkerCodec.TryDecode(markers[0].Raw,saveId,
+            !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
                 intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null||
-            marker.Phase!="applied")return false;
-
-        var located=markers[0];
-        var crop=located.Crop;
+            !TryFindDirt(evidence,out _,out _,out var dirt)||dirt?.crop is not Crop crop)
+            return false;
         if(crop.netSeedIndex.Value!=plantObjectId||
-            !located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
-            !ReferenceEquals(feature,located.Dirt)||!ReferenceEquals(located.Dirt.crop,crop)||
+            !ValidateOptionalPhysicalMarker(crop.modData,
+                HarvestCropMutationMarkerCodec.Key,marker,saveId,intent.Core.Id)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
             return false;
         var resolved=PlantBinding.Resolve(bindingRaw,saveId,"stardew",
@@ -286,8 +277,6 @@ internal static class SmapiHarvestMarkerRecovery
                     ?cycleRaw:null,saveId,marker.MaterialId,marker.Cycle))
             return false;
         var fullData=SmapiCropMaterialBinding.ReadModData(crop);
-        if(!fullData.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw)||raw!=located.Raw)
-            return false;
         HarvestCropStateSnapshot actual;
         try
         {
@@ -296,9 +285,44 @@ internal static class SmapiHarvestMarkerRecovery
                 fullData.Where(pair=>pair.Key!=HarvestCropMutationMarkerCodec.Key));
         }
         catch(ArgumentException){return false;}
+        var appliedMarker=marker with {Phase="applied"};
         return HarvestCropMutationMarkerCodec.MatchesBefore(marker,actual)&&
-            HarvestCropMutationMarkerCodec.MatchesTarget(marker,crop.fullyGrown.Value,
-                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value);
+            HarvestCropMutationMarkerCodec.MatchesTarget(appliedMarker,
+                crop.fullyGrown.Value,crop.dayOfCurrentPhase.Value,
+                crop.currentPhase.Value);
+    }
+
+    private static bool TryFindDirt(HostHarvestMutationEvidence evidence,
+        out GameLocation? location,out Vector2 tile,out HoeDirt? dirt)
+    {
+        location=null;
+        tile=new Vector2(evidence.TileX,evidence.TileY);
+        dirt=null;
+        var locations=Game1.locations.Where(item=>item!=null).ToList();
+        var current=Game1.player?.currentLocation;
+        if(current!=null&&!locations.Any(item=>ReferenceEquals(item,current)))
+            locations.Add(current);
+        var matches=locations.Where(item=>item.NameOrUniqueName==evidence.LocationName).ToArray();
+        if(matches.Length!=1||
+            !matches[0].terrainFeatures.TryGetValue(tile,out var feature)||
+            feature is not HoeDirt found)return false;
+        location=matches[0];
+        dirt=found;
+        return true;
+    }
+
+    private static bool ValidateOptionalPhysicalMarker(
+        StardewValley.ModDataDictionary data,string key,
+        HarvestCropMutationMarker expected,string saveId,string transactionId)
+    {
+        if(!data.TryGetValue(key,out var raw))return true;
+        if(!HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,transactionId,
+            expected.MaterialId,expected.Cycle,out var actual)||actual==null)
+            return false;
+        return actual.Before==expected.Before&&
+            actual.TargetFullyGrown==expected.TargetFullyGrown&&
+            actual.TargetDayOfCurrentPhase==expected.TargetDayOfCurrentPhase&&
+            actual.TargetCurrentPhase==expected.TargetCurrentPhase;
     }
 
     /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
