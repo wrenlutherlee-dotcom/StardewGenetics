@@ -272,7 +272,8 @@ internal static class SmapiHarvestMarkerRecovery
 
         var located=markers[0];
         var crop=located.Crop;
-        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
+        if(crop.netSeedIndex.Value!=plantObjectId||
+            !located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
             !ReferenceEquals(feature,located.Dirt)||!ReferenceEquals(located.Dirt.crop,crop)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
             return false;
