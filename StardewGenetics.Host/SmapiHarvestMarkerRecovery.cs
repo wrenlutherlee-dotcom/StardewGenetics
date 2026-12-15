@@ -364,6 +364,36 @@ internal static class SmapiHarvestMarkerRecovery
         catch(ArgumentException){return HostHarvestEntityState.Unknown;}
     }
 
+    /// <summary>只读核验全部物理收获标记是否各自对应唯一历史证明。</summary>
+    internal static bool ValidateHistoricalPhysicalMarkers(string saveId,
+        IReadOnlyList<HostTransactionHistoryEvidence> history)
+    {
+        if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||history==null)return false;
+        var proofs=history.Where(x=>x.HarvestMutation!=null)
+            .Select(x=>x.HarvestMutation!).ToArray();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        bool Matches(string location,Vector2 tile,string raw,bool regrows)
+        {
+            var candidates=proofs.Where(x=>x.LocationName==location&&
+                x.TileX==(int)tile.X&&x.TileY==(int)tile.Y&&x.Regrows==regrows)
+                .Where(x=>{
+                    HarvestCropMutationMarker? expected;
+                    try{expected=JsonSerializer.Deserialize<HarvestCropMutationMarker>(x.MarkerRaw);}
+                    catch(JsonException){return false;}
+                    return expected!=null&&HarvestCropMutationMarkerCodec.IsValid(expected)&&
+                        HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,x.TransactionId,
+                            expected.MaterialId,expected.Cycle,out var actual)&&actual!=null&&
+                        HarvestCropMutationMarkerCodec.MatchesBefore(actual,expected.Before)&&
+                        actual.TargetFullyGrown==expected.TargetFullyGrown&&
+                        actual.TargetDayOfCurrentPhase==expected.TargetDayOfCurrentPhase&&
+                        actual.TargetCurrentPhase==expected.TargetCurrentPhase;
+                }).ToArray();
+            return candidates.Length==1&&seen.Add(candidates[0].TransactionId);
+        }
+        return FindMarkers().All(x=>Matches(x.Location.NameOrUniqueName,x.Tile,x.Raw,true))&&
+            FindRemovalMarkers().All(x=>Matches(x.Location.NameOrUniqueName,x.Tile,x.Raw,false));
+    }
+
     private static bool HasOnlyExpectedPhysicalMarker(
         HostHarvestMutationEvidence evidence,HarvestCropMutationMarker expected)
     {
