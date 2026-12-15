@@ -46,7 +46,7 @@ internal static class SmapiJointCropHistory
         return Collect(saveId,savedCheckpoint,core,bindings,journal,journal.ReadHistoryEvidence());
     }
 
-    private static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
+    internal static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
         IReadOnlyList<HostTransactionHistoryEvidence> history)
     {
