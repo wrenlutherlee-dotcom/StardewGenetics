@@ -204,7 +204,7 @@ internal static class SmapiHarvestMarkerRecovery
             !TryFindDirt(evidence,out var location,out var tile,out var dirt)||dirt==null)
             return false;
         if(dirt.crop!=null||
-            !ValidateOptionalPhysicalMarker(dirt.modData,
+            !ValidateOptionalPhysicalMarker(dirt.modData.Pairs,
                 HarvestCropMutationMarkerCodec.RemovalKey,marker,saveId,intent.Core.Id))
             return false;
 
@@ -266,7 +266,7 @@ internal static class SmapiHarvestMarkerRecovery
             !TryFindDirt(evidence,out _,out _,out var dirt)||dirt?.crop is not Crop crop)
             return false;
         if(crop.netSeedIndex.Value!=plantObjectId||
-            !ValidateOptionalPhysicalMarker(crop.modData,
+            !ValidateOptionalPhysicalMarker(crop.modData.Pairs,
                 HarvestCropMutationMarkerCodec.Key,marker,saveId,intent.Core.Id)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
             return false;
