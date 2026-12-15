@@ -40,8 +40,8 @@ internal static class SmapiHarvestPartialOutputRecovery
             source.Record.Material.Kind!=GeneticMaterialKind.Individual||
             plantMapping==null||plantMapping.CarrierDefinitionId!=null||
             plantMapping.SpeciesId!=source.Record.Material.Identity.SpeciesId||
-            !int.TryParse(plan.PlantObjectId,System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,out int seedIndex))return false;
+            string.IsNullOrWhiteSpace(plan.PlantObjectId))return false;
+        string seedIndex=plan.PlantObjectId;
 
         var sourceSlot=snapshot.Slots.Single(slot=>slot.MaterialId==plan.SourceMaterialId);
         if(!HostPlantSlotAddress.TryParse(sourceSlot.Address,out var locationName,
