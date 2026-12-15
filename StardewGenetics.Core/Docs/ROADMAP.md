@@ -9,7 +9,7 @@
 - Vanilla ordinary Grab quality/yield calculation is reproduced read-only. Multi-yield is intentionally rejected before mutation because vanilla's first item uses calculated quality while extra debris outputs use default quality.
 - Core now prepares multiple independently identified output batches in one harvest intent. Each physical slot preserves its quantity and vanilla quality; flower-color planning binds and validates the exact phenotype on every output. Production tests cover regrowing/non-regrowing lifecycle, genetic inheritance, separate quality batches, duplicate destinations/IDs and invalid stack/quality inputs. Host still has a single-output adapter; multi-yield remains blocked in the game.
 - Next: implement the Host multi-slot output adapter and transaction journal projection, then reverse-order rollback and reload recovery for partially applied output sets. Add failure-injection tests before changing the current single-yield gate. Special by-products, alternate harvest methods, remaining crop-removal causes and additional crop containers follow as separate guarded scopes.
-- Latest verified code before the documentation synchronization: Core Tests #1164 passed 306/306, Core Tests #1163 passed, and Full Game Build #511 passed on `ebe0cba3df29aad3d372df17085b925cdc02f368`. The immediately preceding flower-documentation commit was verified by Core Tests #1166 (306/306), Core Tests #1178 (307/307), and Full Game Build #521 (pending). The later roadmap-only commits do not change code; no new workflow run was triggered for those documentation paths.
+- Latest verified code before the documentation synchronization: Core Tests #1164 passed 306/306, Core Tests #1163 passed, and Full Game Build #511 passed on `ebe0cba3df29aad3d372df17085b925cdc02f368`. The immediately preceding flower-documentation commit was verified by Core Tests #1166 (306/306), Core Tests #1178 (307/307), and Full Game Build #521 (passed; independent Host build). The later roadmap-only commits do not change code; no new workflow run was triggered for those documentation paths.
 - CI does not establish live SMAPI save durability, process-termination recovery, backup restoration, multiplayer support or in-game acceptance.
 
 - Host 已接入种植、成熟、部分作物移除及受支持的单产量收获路径；均仍待完整实机验收。
@@ -17,7 +17,7 @@
 - 已只读复现原版普通 Grab 收获的品质/数量计算。多产量在实体变更前主动拒绝，因为原版首件使用计算品质，额外碎片产物使用默认品质。
 - Core 现可在单笔收获意图中准备多个独立材料批次。每个实体槽保留各自数量和原版品质；花色规划会为每个产物绑定并验证精确性状表达。生产测试覆盖再生/非再生生命周期、遗传继承、独立品质批次、重复槽位/ID 及无效堆叠/品质输入。Host 仍只有单产物适配器，游戏内多产量继续关闭。
 - 下一步：实现 Host 多槽产物适配器和事务日志投影，再完成部分产物写入时的逆序回滚及读档恢复。增加故障注入测试后，才能修改当前单产量门禁。特殊副产物、其他收获方式、剩余作物移除原因和更多作物容器随后分别按受控范围接入。
-- 文档同步前最新代码验证：Core Tests #1164 通过 306/306，Core Tests #1163 通过，Full Game Build #511 通过，代码 HEAD 为 `ebe0cba3df29aad3d372df17085b925cdc02f368`。紧邻此前的花色文档提交已由 Core Tests #1179（307/307）、Core Tests #1178（307/307）；Full Game Build #521 当时仍在排队 验证。之后的路线图提交未修改代码；这些文档路径未触发新的工作流。
+- 文档同步前最新代码验证：Core Tests #1164 通过 306/306，Core Tests #1163 通过，Full Game Build #511 通过，代码 HEAD 为 `ebe0cba3df29aad3d372df17085b925cdc02f368`。紧邻此前的花色文档提交已由 Core Tests #1179（307/307）、Core Tests #1178（307/307）；Full Game Build #521 已通过（独立 Host 构建） 验证。之后的路线图提交未修改代码；这些文档路径未触发新的工作流。
 - CI 不代表真实 SMAPI 存档持久性、进程终止恢复、备份恢复、多人联机或实机验收已通过。
 
 ---
