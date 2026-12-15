@@ -200,7 +200,8 @@ internal static class SmapiHarvestMarkerRecovery
             !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
                 intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null)
             return false;
-        if(!TryFindDirt(evidence,out var location,out var tile,out var dirt)||dirt==null)
+        if(!HasOnlyExpectedPhysicalMarker(evidence,marker)||
+            !TryFindDirt(evidence,out var location,out var tile,out var dirt)||dirt==null)
             return false;
         if(dirt.crop!=null||
             !ValidateOptionalPhysicalMarker(dirt.modData,
@@ -261,6 +262,7 @@ internal static class SmapiHarvestMarkerRecovery
         if(!regrows||string.IsNullOrWhiteSpace(plantObjectId)||cycle<0||
             !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
                 intent.Core.Id,eventEntry.SubjectId,cycle,out marker)||marker==null||
+            !HasOnlyExpectedPhysicalMarker(evidence,marker)||
             !TryFindDirt(evidence,out _,out _,out var dirt)||dirt?.crop is not Crop crop)
             return false;
         if(crop.netSeedIndex.Value!=plantObjectId||
@@ -290,6 +292,42 @@ internal static class SmapiHarvestMarkerRecovery
             HarvestCropMutationMarkerCodec.MatchesTarget(appliedMarker,
                 crop.fullyGrown.Value,crop.dayOfCurrentPhase.Value,
                 crop.currentPhase.Value);
+    }
+
+    private static bool HasOnlyExpectedPhysicalMarker(
+        HostHarvestMutationEvidence evidence,HarvestCropMutationMarker expected)
+    {
+        var cropMarkers=FindMarkers();
+        var removalMarkers=FindRemovalMarkers();
+        if(cropMarkers.Count+removalMarkers.Count>1)return false;
+        if(cropMarkers.Count==0&&removalMarkers.Count==0)return true;
+        string raw;
+        string locationName;
+        Vector2 tile;
+        if(evidence.Regrows&&cropMarkers.Count==1&&removalMarkers.Count==0)
+        {
+            var found=cropMarkers[0];
+            raw=found.Raw;
+            locationName=found.Location.NameOrUniqueName;
+            tile=found.Tile;
+        }
+        else if(!evidence.Regrows&&removalMarkers.Count==1&&cropMarkers.Count==0)
+        {
+            var found=removalMarkers[0];
+            raw=found.Raw;
+            locationName=found.Location.NameOrUniqueName;
+            tile=found.Tile;
+        }
+        else return false;
+        if(locationName!=evidence.LocationName||
+            (int)tile.X!=evidence.TileX||(int)tile.Y!=evidence.TileY||
+            !HarvestCropMutationMarkerCodec.TryDecode(raw,expected.SaveId,
+                expected.TransactionId,expected.MaterialId,expected.Cycle,out var actual)||
+            actual==null)return false;
+        return HarvestCropMutationMarkerCodec.MatchesBefore(actual,expected.Before)&&
+            actual.TargetFullyGrown==expected.TargetFullyGrown&&
+            actual.TargetDayOfCurrentPhase==expected.TargetDayOfCurrentPhase&&
+            actual.TargetCurrentPhase==expected.TargetCurrentPhase;
     }
 
     private static bool TryFindDirt(HostHarvestMutationEvidence evidence,
