@@ -1010,6 +1010,22 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             chain[boundary].Intent.Core.Id==candidate.TransactionId;
     }
 
+    /// <summary>从已识别候选对应的日志事务生成库存补偿计划，不执行实体写入。</summary>
+    internal IReadOnlyList<InventorySlotChange>? PlanCandidateInventoryRollback(
+        PartialRollbackCandidate candidate,string saved,GeneticInventorySnapshot snapshot,
+        Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(addressExists);
+        if(!MatchesPartialRollbackIdentity(candidate,saved))return null;
+        var entry=Load();
+        if(entry==null||CheckpointFingerprint(JsonSerializer.Serialize(entry))!=candidate.JournalFingerprint)
+            return null;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        var changes=HostJointHistoryAnalyzer.PlanPartialInventoryRollback(
+            chain[candidate.Boundary].Intent.Inventory,snapshot,addressExists);
+        return MatchesPartialRollbackIdentity(candidate,saved)?changes:null;
+    }
+
     /// <summary>执行已识别的部分补偿原型；每次写入复核日志身份及独立实体授权，不清理日志。</summary>
     internal bool TryExecutePartialCompensation(PartialRollbackCandidate candidate,
         Func<string> readCheckpoint,IReadOnlyList<HostJointCompensationBatch.Step> steps,
