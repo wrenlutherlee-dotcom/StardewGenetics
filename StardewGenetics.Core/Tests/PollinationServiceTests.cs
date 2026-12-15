@@ -26,7 +26,17 @@ public sealed class PollinationServiceTests
         var service=new PollinationService(defs,rules,development,new GametePermissions(),_=>k,new Random(2));
         var transfer=service.Transfer("p1","Pack.Cross",recipient,new[]{new PollenCandidate(donor,1)},10,20);
         Assert.Equal(PollinationStatus.Transferred,transfer.Status);
+        Assert.Empty(service.FindPending("recipient",9));
+        Assert.Empty(service.FindPending("donor",10));
+        Assert.Empty(service.FindPending("recipient",20));
+        Assert.Empty(service.FindPending("",10));
+        Assert.Empty(service.FindPending("recipient",-1));
+        var pending=Assert.Single(service.FindPending("recipient",10));
+        Assert.Equal("p1",pending.Id);
+        Assert.NotSame(transfer.Transfer!.Pollen,pending.Pollen);
+        Assert.Equal("p1",Assert.Single(service.FindPending("recipient",19)).Id);
         var result=service.Fertilize("p1",recipient,11);
+        Assert.Empty(service.FindPending("recipient",11));
         Assert.Equal(ReproductionStatus.Formed,result.Status);
         Assert.Equal(transfer.Transfer!.Pollen.Material.Genes["Color"][0],result.Offspring!.Material.Genes["Color"][1]);
         Assert.Equal(ReproductionStatus.Rejected,service.Fertilize("p1",recipient,12).Status);
