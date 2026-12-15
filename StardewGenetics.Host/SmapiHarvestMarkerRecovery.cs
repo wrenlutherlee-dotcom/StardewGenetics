@@ -294,6 +294,49 @@ internal static class SmapiHarvestMarkerRecovery
                 crop.currentPhase.Value);
     }
 
+    /// <summary>历史收获实体只读核验；调用方须提供对应事务前的权威材料查询。</summary>
+    internal static HostHarvestEntityState InspectHistory(string saveId,JointInventoryIntent intent,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,HostJointRecoveryJournal journal)
+    {
+        if(!Context.IsMainPlayer||intent?.Core==null||bindings==null||find==null||journal==null)
+            return HostHarvestEntityState.Unknown;
+        var evidence=journal.GetHarvestMutationEvidence(intent.Core.Id);
+        if(evidence==null)return HostHarvestEntityState.Unknown;
+        var evt=intent.Core.Events?.SingleOrDefault(x=>x!=null&&x.Type=="core.harvest");
+        if(evt==null||!HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
+            intent.Core.Id,evt.SubjectId,ReadHarvestCycle(intent),out var marker)||marker==null||
+            !HasOnlyExpectedPhysicalMarker(evidence,marker)||
+            !TryFindDirt(evidence,out _,out _,out var dirt)||dirt==null)
+            return HostHarvestEntityState.Unknown;
+        if(dirt.crop is not Crop crop)
+            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,journal,out _)
+                ?HostHarvestEntityState.RemovedCandidate:HostHarvestEntityState.Unknown;
+        string plantObjectId;
+        try
+        {
+            using var payload=JsonDocument.Parse(evt.Payload);
+            plantObjectId=payload.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;
+        }
+        catch{return HostHarvestEntityState.Unknown;}
+        if(crop.netSeedIndex.Value!=plantObjectId||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !SmapiMaturityCycleStateCodec.IsCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycle)?cycle:null,
+                saveId,marker.MaterialId,marker.Cycle))return HostHarvestEntityState.Unknown;
+        var resolved=PlantBinding.Resolve(raw,saveId,"stardew",plantObjectId,bindings,find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.Record.MaterialId!=marker.MaterialId)
+            return HostHarvestEntityState.Unknown;
+        try
+        {
+            var actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
+                crop.modData.Pairs.Where(x=>x.Key!=HarvestCropMutationMarkerCodec.Key));
+            return HostHarvestEntityInspector.Classify(marker,evidence.Regrows,true,actual);
+        }
+        catch(ArgumentException){return HostHarvestEntityState.Unknown;}
+    }
+
     private static bool HasOnlyExpectedPhysicalMarker(
         HostHarvestMutationEvidence evidence,HarvestCropMutationMarker expected)
     {
