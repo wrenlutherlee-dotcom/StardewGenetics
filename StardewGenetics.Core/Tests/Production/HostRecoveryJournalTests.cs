@@ -45,6 +45,23 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void HarvestHistoryDistinguishesBeforeAfterRemovalAndAmbiguity()
+    {
+        var before=HarvestCropMutationMarkerCodec.Capture(false,0,4,
+            new[]{new KeyValuePair<string,string>("binding","plant")});
+        var marker=new HarvestCropMutationMarker(1,"save","tx","plant",1,before,true,3,4,"prepared");
+        var after=before with {FullyGrown=true,DayOfCurrentPhase=3};
+        Assert.Equal(HostHarvestEntityState.Before,HostHarvestEntityInspector.Classify(marker,true,true,before));
+        Assert.Equal(HostHarvestEntityState.RegrowthAfter,HostHarvestEntityInspector.Classify(marker,true,true,after));
+        Assert.Equal(HostHarvestEntityState.RemovedCandidate,HostHarvestEntityInspector.Classify(marker,false,false,null));
+        Assert.Equal(HostHarvestEntityState.Unknown,HostHarvestEntityInspector.Classify(marker,true,false,null));
+        Assert.Equal(HostHarvestEntityState.Unknown,HostHarvestEntityInspector.Classify(marker,true,true,
+            after with {ModData=Array.Empty<HarvestCropModDataEntry>()}));
+        Assert.Equal(HostHarvestEntityState.Ambiguous,HostHarvestEntityInspector.Classify(
+            marker with {TargetFullyGrown=false,TargetDayOfCurrentPhase=0},true,true,before));
+    }
+
+    [Fact]
     public void PlantingAfterSnapshotRequiresAllRecordedLocalFields()
     {
         var address=HostPlantSlotAddress.Create("Farm",4,7);
