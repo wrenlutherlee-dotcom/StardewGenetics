@@ -26,10 +26,16 @@ internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbac
 
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
 
+/// <summary>在游戏 Crop 标记清理前写入恢复日志的实体变更证明。</summary>
+internal sealed record HostHarvestMutationEvidence(
+    string TransactionId,string MarkerRaw,string LocationName,int TileX,int TileY,bool Regrows);
+
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
-    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,string? BeforeCheckpointFingerprint=null);
+    private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
+        bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
+        string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null);
     private const int MaxIntents=128;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
@@ -61,8 +67,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 throw new InvalidDataException("Invalid recovery journal.");
             if(entry.Previous!=null)throw new InvalidDataException("Recursive prototype journal requires reconciliation.");
             var history=HistoryOf(entry);
-            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null))
+            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
+                (x.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(x.HarvestMutation,x.Intent.Core.Id))))
                 throw new InvalidDataException("Invalid journal history.");
+            if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent.Core.Id))
+                throw new InvalidDataException("Invalid harvest mutation evidence.");
             return entry;
         }
         catch{faulted=true;throw;}
@@ -77,6 +86,50 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{faulted=true;throw;}
     }
+    private bool IsValidHarvestMutationEvidence(HostHarvestMutationEvidence evidence,string transactionId)
+    {
+        if(evidence==null||evidence.TransactionId!=transactionId||
+            string.IsNullOrWhiteSpace(evidence.LocationName)||evidence.TileX<0||evidence.TileY<0||
+            !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
+                transactionId,ReadMarkerMaterialId(evidence.MarkerRaw),
+                ReadMarkerCycle(evidence.MarkerRaw),out var marker)||marker==null)
+            return false;
+        return true;
+    }
+
+    private static string ReadMarkerMaterialId(string raw)
+    {
+        try{return System.Text.Json.JsonDocument.Parse(raw).RootElement.GetProperty("MaterialId").GetString()??string.Empty;}
+        catch{return string.Empty;}
+    }
+
+    private static long ReadMarkerCycle(string raw)
+    {
+        try{return System.Text.Json.JsonDocument.Parse(raw).RootElement.GetProperty("Cycle").GetInt64();}
+        catch{return -1;}
+    }
+
+    /// <summary>在写入游戏 Crop 标记或修改 Crop 前，先将完整前态快照持久化到联合恢复日志。</summary>
+    internal bool RecordHarvestMutationEvidence(string transactionId,string markerRaw,
+        string locationName,int tileX,int tileY,bool regrows)
+    {
+        var entry=Load();
+        if(entry==null||entry.Intent.Core.Id!=transactionId||
+            entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
+            entry.HarvestMutation!=null)return false;
+        var evidence=new HostHarvestMutationEvidence(transactionId,markerRaw,
+            locationName,tileX,tileY,regrows);
+        if(!IsValidHarvestMutationEvidence(evidence,transactionId))return false;
+        Persist(entry with {HarvestMutation=evidence});
+        return true;
+    }
+
+    internal HostHarvestMutationEvidence? GetHarvestMutationEvidence(string transactionId)
+    {
+        var entry=Load();
+        return entry?.Intent.Core.Id==transactionId?entry.HarvestMutation:null;
+    }
+
     public JointInventoryIntent? Read()=>Load()?.Intent;
     public bool TryBegin(JointInventoryIntent intent)=>TryBeginCore(intent,null);
 
