@@ -25,6 +25,21 @@ internal static class SmapiMaturityCycleStateCodec
         catch(JsonException){return false;}
     }
 
+    internal static bool TryReadCurrent(string? raw,string saveId,string materialId,out long cycle)
+    {
+        cycle=0;
+        if(string.IsNullOrEmpty(raw))return false;
+        try
+        {
+            var state=JsonSerializer.Deserialize<SmapiMaturityCycleState>(raw);
+            if(state==null||state.Version!=1||state.SaveId!=saveId||
+                state.MaterialId!=materialId||state.Cycle<0)return false;
+            cycle=state.Cycle;
+            return true;
+        }
+        catch(JsonException){return false;}
+    }
+
     internal static string Encode(string saveId,string materialId,long cycle)
     {
         if(string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(materialId)||cycle<0)
