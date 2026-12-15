@@ -1,99 +1,110 @@
 # 统一需求清单
 
-本清单记录已确认的 Core 与 Host 范围。状态待核查不等于未实现；须依据当前源码、测试及实机证据更新，不沿用旧计划状态。Base 暂不进入开发；0.8.x 冻结。
+本清单记录 Core 与 Host 的唯一需求状态。状态依据当前 `feature/core-extraction` 源码树、测试项目纳入范围及最近 CI 结果核定。自动化已验证仅表示相应核心逻辑有测试覆盖且同一源码快照的 Core Tests 已通过，不代表游戏实机验收。部分实现表示存在代码入口/测试，但需求范围尚未完整闭合。
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
+核验基线：`26a8b0c3f2809024e239004423f9b0bbbd89ec5f`。与最近一次 Core Tests 成功提交 `0a7d7902eb910b98e5577dfc64b8bc6a7f778e77` 比较，之后仅有三项 Markdown 文档变更，生产源码和测试未变化；基线提交对应的最新 Core Tests 运行仍在进行中。Full Game Build 不由本轮文档审查触发，实机验收未进行。
+
 ## Core
 
-| ID | 需求 | 状态 |
-|---|---|---|
-| C01 | 独立核心 | 待核查 |
-| C02 | 物种与规则 | 待核查 |
-| C03 | 染色体位点等位基因 | 待核查 |
-| C04 | 基因型倍性校验 | 待核查 |
-| C05 | 分离重组 | 待核查 |
-| C06 | 配子及异常 | 待核查 |
-| C07 | 融合与子代 | 待核查 |
-| C08 | 存活萌发 | 待核查 |
-| C09 | 有性繁殖 | 待核查 |
-| C10 | 无性克隆 | 待核查 |
-| C11 | 自交杂交授粉 | 待核查 |
-| C12 | 突变稳定性 | 待核查 |
-| C13 | 显性性状 | 待核查 |
-| C14 | 基因互作 | 待核查 |
-| C15 | 原子工程操作 | 待核查 |
-| C16 | 始祖初始群体 | 待核查 |
-| C17 | 家系世代亲本 | 待核查 |
-| C18 | 历史来源 | 待核查 |
-| C19 | 材料身份生命周期 | 待核查 |
-| C20 | 拆分合并消耗 | 待核查 |
-| C21 | 序列化恢复 | 待核查 |
-| C22 | 确定性随机幂等 | 待核查 |
-| C23 | 统一事务 | 待核查 |
-| C24 | 公共API | 待核查 |
-| C25 | 内容注册 | 待核查 |
-| C26 | 事件权限契约 | 待核查 |
-| C27 | 数据版本规则兼容 | 待核查 |
-| C28 | 联机数据协议 | 待核查 |
-| C29 | 性能及数据增长 | 待核查 |
-| C30 | 仅授权测试存档重置 | 待核查 |
+| ID | 需求 | 状态 | 源码、测试证据及边界 |
+|---|---|---|---|
+| C01 | 独立核心 | 自动化已验证 | StardewGenetics.Core 独立项目；Production AssemblyBoundaryTests/RuntimeBoundaryTests。生产构建默认排除旧引擎。 |
+| C02 | 物种与规则 | 部分实现 | Definitions/DefinitionRegistry、ReproductionRegistry、DevelopmentRules；注册冻结测试覆盖，扩展规则覆盖仍需核验。 |
+| C03 | 染色体位点等位基因 | 自动化已验证 | Contracts、Definitions、Core/Data；ContractTests、ChromosomeSegregationTests、SparseLocusEditingTests。 |
+| C04 | 基因型倍性校验 | 自动化已验证 | MaterialValidation、StructureAssessment；MaterialValidationTests、StructureAssessmentTests。 |
+| C05 | 分离重组 | 自动化已验证 | ChromosomeSegregation、Recombination；ChromosomeSegregationTests、RecombinationTests。 |
+| C06 | 配子及异常 | 自动化已验证 | GameteFusion、GametePermissions、DevelopmentRules；GameteFusionTests、SparseFusionTests。 |
+| C07 | 融合与子代 | 自动化已验证 | GameteFusion、OffspringDevelopment、ReproductionPipeline；融合与发育测试覆盖。 |
+| C08 | 存活萌发 | 自动化已验证 | DevelopmentRules、StructureAssessment；OffspringDevelopmentTests、DevelopmentRulesTests。 |
+| C09 | 有性繁殖 | 部分实现 | ReproductionPipeline、JournaledReproduction；Core 测试覆盖计算流程，Host 全部原版入口尚未验收。 |
+| C10 | 无性克隆 | 自动化已验证 | ReproductionPipeline/OffspringDevelopment 的克隆路径；相关繁殖测试覆盖，物种玩法接入另计。 |
+| C11 | 自交杂交授粉 | 部分实现 | PollinationService、PollinationPreparation、FertilizationPreparation；Core 事务测试存在，Host 田间候选采集及实机仍待验收。 |
+| C12 | 突变稳定性 | 自动化已验证 | MutationService、OffspringDevelopment；ExpressionTests、OffspringDevelopmentTests 覆盖核心判定。 |
+| C13 | 显性性状 | 自动化已验证 | AlleleExpression、TraitExpression、PhenotypeService；AlleleExpressionTests、PhenotypeServiceTests。 |
+| C14 | 基因互作 | 自动化已验证 | GeneInteractions、GeneticConditions、DosageTraits；GeneInteractionTests、ExpressionTests。 |
+| C15 | 原子工程操作 | 自动化已验证 | Engineering OperationRegistry、JournaledOperations、Chromosome/Locus Editing；工程与随机隔离测试覆盖。 |
+| C16 | 始祖初始群体 | 自动化已验证 | InitialMaterialFactory、FounderInventoryPlan；InitialMaterialFactoryTests、InitialPopulationTests、FlowerFounderSelectionTests。 |
+| C17 | 家系世代亲本 | 自动化已验证 | LineageService、OffspringRegistration；LineageServiceTests、OffspringRegistrationTests。 |
+| C18 | 历史来源 | 自动化已验证 | LifecycleService、BatchOrigin、GeneticHistory；LifecyclePersistenceTests、GeneticHistoryTests。 |
+| C19 | 材料身份生命周期 | 自动化已验证 | GeneticMaterial、LifecycleService、MaterialBinding；LifecycleServiceTests、MaterialBindingTests。 |
+| C20 | 拆分合并消耗 | 自动化已验证 | LifecycleService.Batches、MaterialMergeService；BatchLifecycleTests、MaterialMergeTests。 |
+| C21 | 序列化恢复 | 部分实现 | CoreSaveState、ProtectedSaveLoader、TransactionCheckpoint；快照及恢复测试存在，完整 Host/真实存档恢复仍未验收。 |
+| C22 | 确定性随机幂等 | 自动化已验证 | CalculationRandom、CalculationJournal、CommittedCalculations；CalculationRandomTests、CalculationJournalTests、CommittedCalculationsTests。 |
+| C23 | 统一事务 | 部分实现 | CoreTransactions、JointInventoryTransaction；Core/Production 事务测试覆盖，Host 游戏实体全路径及崩溃边界仍待验收。 |
+| C24 | 公共API | 部分实现 | IStardewGeneticsApi 与 Query/Registry/Operations/Resources/Events 已存在；API 标记 Alpha，稳定性及完整授权面未定。 |
+| C25 | 内容注册 | 自动化已验证 | GeneticContentPack、DefinitionRegistry、ContentFingerprint；ContentPackLoaderTests、DefinitionRegistryTests。 |
+| C26 | 事件权限契约 | 部分实现 | GeneticEvents、ReliableEventDelivery、事件策略入口及测试存在；完整 Host 订阅者生命周期和副作用确认待核验。 |
+| C27 | 数据版本规则兼容 | 部分实现 | DefinitionFingerprint、RuleCompatibility、SchemaCompatibility；兼容性测试存在，正式迁移策略与历史版本覆盖未完成。 |
+| C28 | 联机数据协议 | 部分实现 | MultiplayerProtocol、ClientSynchronization；Core 协议测试存在，不等于 Host 实际 SMAPI 消息传输。 |
+| C29 | 性能及数据增长 | 未实现 | 未发现可作为验收依据的性能基准、长期存档增长或大规模材料压力测试。 |
+| C30 | 仅授权测试存档重置 | 部分实现 | DataRecovery/ProtectedSaveLoader 提供恢复及授权重建边界；测试覆盖存在，真实测试档授权流程仍需 Host 验收。 |
 
 ## Host
 
-| ID | 需求 | 状态 |
-|---|---|---|
-| H01 | SMAPI生命周期 | 待核查 |
-| H02 | Core存档会话 | 待核查 |
-| H03 | 内容加载 | 待核查 |
-| H04 | 日志 | 待核查 |
-| H05 | 映射 | 待核查 |
-| H06 | Item绑定 | 待核查 |
-| H07 | Crop绑定 | 待核查 |
-| H08 | 持久化 | 待核查 |
-| H09 | 必要恢复 | 待核查 |
-| H10 | 统一联合事务 | 待核查 |
-| H11 | API | 待核查 |
-| H12 | 联机通信 | 待核查 |
-| H13 | 主机权威同步 | 待核查 |
-| H14 | 种子始祖 | 待核查 |
-| H15 | 产物始祖 | 待核查 |
-| H16 | 现有植株 | 待核查 |
-| H17 | 初始花色匹配 | 待核查 |
-| H18 | 田间种植 | 待核查 |
-| H19 | 生长性状 | 待核查 |
-| H20 | 成熟 | 待核查 |
-| H21 | 成熟突变 | 待核查 |
-| H22 | 自然授粉候选 | 待核查 |
-| H23 | 授粉受精 | 待核查 |
-| H24 | 收获子代种子 | 待核查 |
-| H25 | 普通产物遗传 | 待核查 |
-| H26 | 多产量 | 待核查 |
-| H27 | 收获花色 | 待核查 |
-| H28 | 再生 | 待核查 |
-| H29 | 非再生移除 | 待核查 |
-| H30 | 工具破坏 | 待核查 |
-| H31 | 季节死亡及其他移除 | 待核查 |
-| H32 | 特殊副产物 | 待核查 |
-| H33 | 镰刀等收获 | 待核查 |
-| H34 | 祝尼魔 | 待核查 |
-| H35 | 花盆 | 待核查 |
-| H36 | 制种机克隆 | 待核查 |
-| H37 | 蘑菇无性繁殖 | 待核查 |
-| H38 | 果树及可种采集物扩展接口 | 待核查 |
-| H39 | 背包扫描 | 待核查 |
-| H40 | 地图作物扫描 | 待核查 |
-| H41 | 箱子容器 | 待核查 |
-| H42 | 转移 | 待核查 |
-| H43 | 同基因型堆叠 | 待核查 |
-| H44 | 混合家系 | 待核查 |
-| H45 | 拆分数量 | 待核查 |
-| H46 | 出售赠礼丢弃消耗 | 待核查 |
-| H47 | 加工自动化 | 待核查 |
-| H48 | 满包原版行为 | 待核查 |
-| H49 | 其他模组默认作物 | 待核查 |
-| H50 | 综合生命周期验收 | 待核查 |
+| ID | 需求 | 状态 | 源码、测试证据及边界 |
+|---|---|---|---|
+| H01 | SMAPI生命周期 | 部分实现 | ModEntry 注册启动、保存、加载、返回标题等事件；完整生命周期与多屏/异常路径需实机验收。 |
+| H02 | Core存档会话 | 部分实现 | HostSaveSession、HostSaveLifecycle；HostSaveSessionTests/HostSaveLifecycleTests，真实存档加载仍待验收。 |
+| H03 | 内容加载 | 部分实现 | SmapiContentDiscovery、SmapiContainerDiscovery、StartupApi；需核对实际内容包及第三方加载场景。 |
+| H04 | 日志 | 已实现 | SmapiGeneticsLogger、Core GeneticsLogger；生产代码有明确日志适配。日志级别及异常场景仍可补充验收。 |
+| H05 | 映射 | 部分实现 | SpeciesBindings、SmapiContentDiscovery、SmapiMaterialBinding；当前支持显式映射，覆盖面需逐物种核对。 |
+| H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
+| H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
+| H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
+| H09 | 必要恢复 | 部分实现 | HostJointRecoveryJournal、PhysicalHostRecoveryFileSystem、Harvest/Planting Recovery；覆盖有限恢复证据，不代表任意崩溃恢复。 |
+| H10 | 统一联合事务 | 部分实现 | HostJointTransactionExecutor、HostSlotMutationBatch 及种植/收获事务；多业务共用执行器，但完整路径仍待收敛和验收。 |
+| H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
+| H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
+| H13 | 主机权威同步 | 未实现 | Core 授权及同步模型存在；Host 网络请求验证、权威执行及客户端状态同步尚无完整接入证据。 |
+| H14 | 种子始祖 | 部分实现 | SmapiFounderBootstrap、HostFounderCandidateSelection；当前入口限明确映射的玩家库存种子。 |
+| H15 | 产物始祖 | 部分实现 | 收获材料准备及绑定路径存在；所有普通/特殊产物始祖入口尚未闭合。 |
+| H16 | 现有植株 | 部分实现 | 现有 Crop 绑定/观察与恢复基础存在；旧档全地图植株补登记覆盖未证实。 |
+| H17 | 初始花色匹配 | 部分实现 | FlowerFounderSelection、SmapiFlowerColorHook；花色匹配测试存在，全部原版花朵/旧档场景待验收。 |
+| H18 | 田间种植 | 部分实现 | SmapiPlantingInputHook、SmapiVanillaPlantingAdapter、SmapiPlantingTransaction；仅接管明确映射普通种子入口。 |
+| H19 | 生长性状 | 部分实现 | SmapiGrowthHook、SmapiGrowthBaseline、Core Effect projection；具体效果与全部作物实机覆盖待验收。 |
+| H20 | 成熟 | 部分实现 | SmapiMaturityHook、SmapiMaturityTransaction；成熟周期提交与缓存存在，游戏日更新边界待实机验证。 |
+| H21 | 成熟突变 | 部分实现 | Core MutationService + SmapiMaturityTransaction/HarvestCropMutationRecovery；自动化测试存在，实机尚未验收。 |
+| H22 | 自然授粉候选 | 部分实现 | SmapiDailyPollination、SmapiPollinationCandidates；日更新候选采集存在，空间/环境与物种范围待核验。 |
+| H23 | 授粉受精 | 部分实现 | PollinationService、PollinationPreparation、PollinationFertilizationPreparation；Core 事务与 Host 调度存在，联机/实机未验收。 |
+| H24 | 收获子代种子 | 部分实现 | PollinationOffspringReceipt/Registration 与收获绑定准备存在；完整收获物理交付闭环未验收。 |
+| H25 | 普通产物遗传 | 部分实现 | SmapiHarvestTransaction、HostHarvestInventoryAdapter；普通产物准备与身份绑定存在，全部产物路径未覆盖。 |
+| H26 | 多产量 | 部分实现 | Core HarvestPreparation/HarvestMultiOutputPreparation 支持多输出计划；Host 入口明确限制，不能视为全路径支持。 |
+| H27 | 收获花色 | 部分实现 | HarvestFlowerColorPlanning、SmapiFlowerColorHook；花色规划存在，实际收获花朵全路径待实机验收。 |
+| H28 | 再生 | 部分实现 | Harvest事务和Crop状态变更基础存在；跨周期/故障恢复及实机闭环待验收。 |
+| H29 | 非再生移除 | 部分实现 | SmapiHarvestTransaction 与非再生生命周期同步路径存在；完整实体删除与Core结束状态待验收。 |
+| H30 | 工具破坏 | 部分实现 | SmapiPlantRemovalHook/Transaction、PlantRemovalProof；已接入可确认破坏入口，工具覆盖范围待实机核验。 |
+| H31 | 季节死亡及其他移除 | 部分实现 | 移除原因模型及死亡路径存在；季节变更、卸载等全部原因未证实。 |
+| H32 | 特殊副产物 | 未实现 | 未发现覆盖所有特殊副产物的 Host 遗传绑定与原子收获路径。 |
+| H33 | 镰刀等收获 | 未实现 | 现有普通 Grab 收获入口不证明强制镰刀及其他收获入口已接管。 |
+| H34 | 祝尼魔 | 部分实现 | 收获适配器接收 JunimoHarvester 参数；实际祝尼魔收获路径与归属需实机确认。 |
+| H35 | 花盆 | 未实现 | 未发现花盆种植/成熟/收获生命周期的专用适配与验收证据。 |
+| H36 | 制种机克隆 | 未实现 | 新 Core/Host 未发现已接入原版种子制造机的生产事务；旧版实现不计入。 |
+| H37 | 蘑菇无性繁殖 | 未实现 | 无菌类物种专用克隆与游戏产物接入证据；旧版种子制造机方案不计入。 |
+| H38 | 果树及可种采集物扩展接口 | 部分实现 | Core 物种/内容注册与 Host 映射可扩展；果树/采集物专用生命周期未实现。 |
+| H39 | 背包扫描 | 部分实现 | SmapiInventoryScanner、FounderBootstrap；仅主机玩家背包登记/观察路径，完整库存一致性待验收。 |
+| H40 | 地图作物扫描 | 部分实现 | SmapiCropInventoryScanner、SmapiJointCropHistory；仅已加载/受支持地图实体，不构成全世界扫描证明。 |
+| H41 | 箱子容器 | 未实现 | Core 有容器抽象，但未发现 Host 对原版箱子及第三方容器的完整扫描/事务适配。 |
+| H42 | 转移 | 部分实现 | Host 库存计划、实体事务与恢复适配存在；跨容器、跨玩家完整转移闭环未证实。 |
+| H43 | 同基因型堆叠 | 部分实现 | Core GeneticEquivalence/MaterialMergeService 已实现；Host 原版 Item 堆叠钩子与物理数量一致性未证实。 |
+| H44 | 混合家系 | 部分实现 | Core MaterialMergeService 支持混合来源语义；Host 物品合堆投影尚未验收。 |
+| H45 | 拆分数量 | 部分实现 | Core LifecycleService 支持批次拆分；Host 原版物品拆分同步尚未验收。 |
+| H46 | 出售赠礼丢弃消耗 | 部分实现 | Core 批次消耗/生命周期模型存在；Host 对出售、赠礼、丢弃和加工的统一消耗入口未闭合。 |
+| H47 | 加工自动化 | 未实现 | 未发现原版加工机及 Automate 等自动化模组的遗传消耗/产物适配。 |
+| H48 | 满包原版行为 | 部分实现 | Core/Production 库存计划与槽位保护测试存在；Host 全部游戏背包满载、堆叠和掉落行为待实机验证。 |
+| H49 | 其他模组默认作物 | 部分实现 | ContentPack/物种注册与 Host 内容发现基础存在；自动为未知第三方作物安全赋默认规则尚未证实。 |
+| H50 | 综合生命周期验收 | 未实现 | 综合实机验收尚未完成；不得由单元测试或独立构建替代。 |
 
-## 验收边界
+## 核验边界与待办
+
+1. Core 自动化测试覆盖的是生产 Core 程序集及选定的 Host 纯逻辑文件；它不证明 SMAPI 生命周期、真实游戏实体、真实存档文件、多人消息传输或第三方 Mod 兼容。
+2. Host 当前有大量适配与事务代码，但多项需求仅部分实现。尤其 H12/H13、H32/H33/H35/H36/H37/H41/H47/H50 不应因 Core 协议、旧版 0.8.x 或抽象模型存在而标记完成。
+3. 生产项目 `StardewGenetics.Core.csproj` 默认通过 `IncludeLegacyReference=false` 排除旧引擎文件；Host 显式引用该生产配置。旧版 `StardewGenetics/` 与 `StardewGenetics.Tests/` 仍在仓库中作为冻结参考，不能作为新 Core/Host 的完成证据。
+4. `StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj` 显式链接部分 Host 纯逻辑源码并纳入 Core 测试；这不是完整 Host 集成测试。旧版测试项目仍引用 legacy reference。
+5. 下一阶段按优先级核验 H12/H13 是否需要纳入本阶段；补齐普通作物生命周期与收获边界；再处理容器、堆叠/拆分/消耗及特殊收获路径。最后由用户执行综合实机验收。
+6. Core/Host 自动化与综合实机验收全部完成后方可冻结；用户负责本地综合实机验收、master 合并及正式发布。
+
+## 验收范围
 
 覆盖原版普通作物、花色、蘑菇、花盆、镰刀、祝尼魔、制种机、容器与多人联机；其他模组作物支持注册及默认规则，不保证任意第三方特殊行为。加工默认只保证正确消耗，不自动继承遗传。蜂房环境由 Host 提供，规则与玩法分层。果树及可种采集物仅要求扩展接口。恢复最近有效存档，不承诺全部未保存进度或任意第三方非法修改恢复。Core/Host 自动化及综合实机验收后冻结。
