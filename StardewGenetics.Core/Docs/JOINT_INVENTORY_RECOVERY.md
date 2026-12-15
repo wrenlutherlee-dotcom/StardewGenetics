@@ -20,3 +20,7 @@ The ordered entity evidence snapshot exposes transaction indices, IDs, expected 
 The planting entity inspector distinguishes matching empty dirt, unbound crop candidates, authoritative bound crop candidates and unknown/conflicting observations. It rejects missing or ambiguous loaded locations and harvest markers. Candidate observations do not prove creation by the transaction, full crop state, or global seeds-sown consistency; no automatic recovery is enabled.
 
 种植实体检查器区分匹配空地块、未绑定植株候选、权威绑定植株候选及未知或冲突状态，拒绝缺失或歧义地图及收获标记。候选观察不能证明事务创建因果、完整植株状态或全局种植统计一致性；未启用自动恢复。
+
+After successful physical planting and before the applied receipt, Host records the dirt fields, seeds-sown statistic, Crop growth fields and complete Crop ModData with the expected material binding. Missing or rejected after-state evidence cannot authorize a new recovery path. This is a selected-field snapshot, not complete game entity serialization.
+
+实体种植成功后、应用回执之前，Host 记录土壤字段、种植统计、Crop 生长字段及包含预期材料绑定的完整 Crop ModData。缺失或拒绝的后态证明不能授权新恢复路径。这是选定字段快照，并非完整游戏实体序列化。
