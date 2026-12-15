@@ -106,6 +106,46 @@ public sealed class HarvestPhysicalMutationBatchTests
             HostHarvestPhysicalMutationBatch.Apply(mutation));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void MixedHarvestFailureRestoresAllEntities(int failAt)
+    {
+        var inventory=new string?[2];
+        bool cropPresent=true;
+        var mutation=new HostHarvestPhysicalMutation(
+            ()=>{cropPresent=false;return failAt!=2;},
+            ()=>{cropPresent=true;return true;},
+            new[]{
+                new HostSlotMutation(
+                    ()=>{inventory[0]="fruit";return failAt!=0;},
+                    ()=>{inventory[0]=null;return true;}),
+                new HostSlotMutation(
+                    ()=>{inventory[1]="offspring";return failAt!=1;},
+                    ()=>{inventory[1]=null;return true;})
+            });
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.True(cropPresent);
+        Assert.All(inventory,item=>Assert.Null(item));
+    }
+
+    [Fact]
+    public void UncertainSeedRollbackRequiresRecovery()
+    {
+        bool fruit=false,seed=false,crop=true;
+        var mutation=new HostHarvestPhysicalMutation(
+            ()=>{crop=false;return false;},
+            ()=>{crop=true;return true;},
+            new[]{
+                new HostSlotMutation(()=>{fruit=true;return true;},()=>{fruit=false;return true;}),
+                new HostSlotMutation(()=>{seed=true;return true;},()=>false)
+            });
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.True(crop);
+        Assert.True(seed);
+    }
+
     [Fact]
     public void ExceptionsAreCompensatedInReverseOrder()
     {
