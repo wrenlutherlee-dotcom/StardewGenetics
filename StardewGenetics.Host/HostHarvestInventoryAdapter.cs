@@ -74,7 +74,7 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             plan.AdapterId!=expected.AdapterId||
             plan.ExpectedRevision!=expected.ExpectedRevision||
             !plan.Changes.SequenceEqual(expected.Changes)||
-            !context.Journal.MatchesIntent(expected)||
+            !((IHostPlantingJournal)context.Journal).MatchesIntent(expected)||
             GetApplyState(plan.TransactionId)!=InventoryApplyState.NotApplied)
             return false;
 
