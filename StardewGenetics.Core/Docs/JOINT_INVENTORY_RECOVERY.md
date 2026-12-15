@@ -13,6 +13,6 @@ The history analyzer intersects slot boundary matches and distinguishes unique o
 
 历史分析器求各槽位匹配边界的交集，区分唯一或多重共同边界、未知或无效证据及混合状态。无共同边界时，部分应用候选要求所有槽位匹配同一对相邻边界之一，并同时存在仅匹配前态和仅匹配后态的证据。候选事务索引从零开始，不授权恢复。
 
-The ordered entity evidence snapshot exposes transaction indices, IDs, expected Core revisions, apply states, completion flags and optional harvest mutation proofs from a single journal read. Missing proofs are not evidence of an unchanged Crop. Planting-specific proofs and physical verification remain pending.
+The ordered entity evidence snapshot exposes transaction indices, IDs, expected Core revisions, apply states, completion flags and optional harvest mutation proofs from a single journal read. Missing proofs are not evidence of an unchanged Crop. Planting now records a pre-mutation proof of the empty crop address, expected plant material and object IDs, dirt state, fertilizer, paddy cache and seeds-sown statistic before vanilla planting. The proof is validated against the planting event and target slot and retained in history. Physical recovery verification remains pending.
 
-有序实体证据快照从单次日志读取中提供事务索引、ID、Core 预期版本、应用状态、完成标记及可选收获变更证明。缺少证明不代表 Crop 未变化。种植专用证明及实体核验仍待实现。
+有序实体证据快照从单次日志读取中提供事务索引、ID、Core 预期版本、应用状态、完成标记及可选收获变更证明。缺少证明不代表 Crop 未变化。种植现于原版种植前记录空地块地址、预期植株材料与物品 ID、土壤状态、肥料、水田缓存及种植统计，并与种植事件和目标槽核验后保留于历史。实体恢复核验仍待实现。
