@@ -819,5 +819,29 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(reopened.MatchesInventoryAtBoundary(loadedInventory,1,_=>true));
     }
 
+    [Theory]
+    [InlineData("0,2","0,2",(int)HostInventoryHistoryKind.MultipleBoundaries)]
+    [InlineData("0,1","1,2",(int)HostInventoryHistoryKind.UniqueBoundary)]
+    [InlineData("0","1",(int)HostInventoryHistoryKind.PartialCandidate)]
+    [InlineData("0","2",(int)HostInventoryHistoryKind.Mixed)]
+    [InlineData("","2",(int)HostInventoryHistoryKind.Unknown)]
+    [InlineData("3","2",(int)HostInventoryHistoryKind.Invalid)]
+    public void HistoryAnalysisClassifiesEvidence(string first,string second,int expectedValue)
+    {
+        var expected=(HostInventoryHistoryKind)expectedValue;
+        int[] Parse(string value)=>value.Length==0?Array.Empty<int>():
+            value.Split(',').Select(int.Parse).ToArray();
+        var evidence=new[]{
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","0"),Parse(first)),
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","1"),Parse(second))
+        };
+        var result=HostInventoryHistoryAnalyzer.Analyze(evidence,2);
+        Assert.Equal(expected,result.Kind);
+        if(expected==HostInventoryHistoryKind.PartialCandidate)
+            Assert.Equal(new[]{0},result.PartialTransactionIndices.ToArray());
+        if(expected==HostInventoryHistoryKind.UniqueBoundary)
+            Assert.Equal(new[]{1},result.CommonBoundaries.ToArray());
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
