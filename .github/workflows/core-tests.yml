@@ -26,4 +26,16 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/NuGet.Config', '**/Directory.Build.*', '**/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Test legacy-free runtime
-        run: dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          set -o pipefail
+          dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --logger "trx;LogFileName=production.trx" --results-directory "$PWD/ci-diagnostics" 2>&1 | tee ci-diagnostics/production.log
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-production-failure
+          path: ci-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
