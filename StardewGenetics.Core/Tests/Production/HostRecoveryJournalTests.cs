@@ -627,8 +627,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
         {
             // Simulate another valid writer replacing the durable journal while the
             // evidence callback is running. The confirmation must reject the old snapshot.
-            File.WriteAllText(JournalPath,persistedJournal.Replace(
-                "\"CoreCompleted\":true","\"CoreCompleted\":false",StringComparison.Ordinal));
+            var changed=System.Text.Json.Nodes.JsonNode.Parse(persistedJournal)!.AsObject();
+            // Only the current entry may be incomplete; historical entries must stay completed.
+            changed["CoreCompleted"]=false;
+            File.WriteAllText(JournalPath,changed.ToJsonString());
             return intents.Count==2;
         }));
         Assert.NotNull(Open().Read());
