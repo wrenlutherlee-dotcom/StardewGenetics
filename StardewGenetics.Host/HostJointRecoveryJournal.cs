@@ -798,6 +798,32 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>只读识别各槽位匹配的历史边界，不授权恢复操作。</summary>
     /// <summary>从同一日志视图采集持久化边界、可恢复 Core 候选及库存历史证据。</summary>
+    /// <summary>联合只读诊断；采集期间日志发生变化则拒绝结果。</summary>
+    internal HostJointHistoryAnalysis AnalyzeJointHistory(
+        StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers)
+    {
+        ArgumentNullException.ThrowIfNull(collectCrops);
+        ArgumentNullException.ThrowIfNull(validateMarkers);
+        HostJointHistoryAnalysis Reject()=>new(HostJointHistoryKind.Unknown,Array.Empty<int>());
+        var entry=Load();
+        if(entry==null)return Reject();
+        string fingerprint=JsonSerializer.Serialize(entry);
+        var history=ReadHistoryEvidence();
+        if(history.Count==0||!validateMarkers(history)||
+            !TryCollectJointHistory(core,saved,snapshot,addressExists,
+                out int persisted,out var candidates,out var inventory))
+            return Reject();
+        var crops=collectCrops(history);
+        var finalEntry=Load();
+        if(crops==null||finalEntry==null||JsonSerializer.Serialize(finalEntry)!=fingerprint||
+            !validateMarkers(history))return Reject();
+        return HostJointHistoryAnalyzer.Analyze(history.Count,persisted,candidates,
+            inventory,crops,crops.Count,true);
+    }
+
     internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
