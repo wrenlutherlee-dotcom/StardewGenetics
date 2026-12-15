@@ -31,6 +31,8 @@ internal sealed record SmapiHarvestSlotProof(
     int MaximumStackSize)
 {
     /// <summary>本次收获每个独立实体产物槽及其原版品质。</summary>
+    internal SmapiHarvestOutputSlot? OffspringSlot { get; init; }
+
     internal IReadOnlyList<SmapiHarvestOutputSlot> OutputSlots { get; init; }
         = Array.Empty<SmapiHarvestOutputSlot>();
 }
