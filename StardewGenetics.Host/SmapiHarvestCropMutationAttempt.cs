@@ -21,6 +21,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
     private readonly int originalPaddyWater;
     private HarvestCropStateSnapshot? before;
     private string? markerRaw;
+    private string? removalMarkerRaw;
     private bool applied;
 
     internal SmapiHarvestCropMutationAttempt(SmapiHarvestSlotProof proof,string saveId,
@@ -53,12 +54,31 @@ internal sealed class SmapiHarvestCropMutationAttempt
 
             if(!proof.Regrows)
             {
+                if(proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
+                    return PlayerSlotWriteStatus.Rejected;
+                var removalMarker=new HarvestCropMutationMarker(
+                    1,saveId,transactionId,proof.Evidence.MaterialId,
+                    proof.Evidence.MaturityCycle,before,before.FullyGrown,
+                    before.DayOfCurrentPhase,before.CurrentPhase,"prepared");
+                removalMarkerRaw=HarvestCropMutationMarkerCodec.Encode(removalMarker);
+                // HoeDirt 在 Crop 移除后仍然存在；先将恢复凭证写入土壤 ModData。
+                proof.Dirt.modData[HarvestCropMutationMarkerCodec.RemovalKey]=removalMarkerRaw;
+                if(!TryReadOwnRemovalMarker(out _))
+                    throw new InvalidOperationException("Prepared Crop removal marker verification failed.");
+
                 var destroy=AccessTools.Method(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
-                if(destroy==null)return PlayerSlotWriteStatus.Rejected;
+                if(destroy==null)return TryRollback()
+                    ?PlayerSlotWriteStatus.Rejected:PlayerSlotWriteStatus.RecoveryRequired;
                 using var authorization=SmapiPlantRemovalHook.Authorize(proof.Dirt,proof.Crop);
                 destroy.Invoke(proof.Dirt,new object[]{false});
                 if(proof.Dirt.crop!=null)
                     throw new InvalidOperationException("Vanilla harvest removal did not clear the exact Crop.");
+
+                removalMarkerRaw=HarvestCropMutationMarkerCodec.MarkApplied(removalMarker);
+                proof.Dirt.modData[HarvestCropMutationMarkerCodec.RemovalKey]=removalMarkerRaw;
+                if(!TryReadOwnRemovalMarker(out var appliedRemoval)||appliedRemoval==null||
+                    appliedRemoval.Phase!="applied"||proof.Dirt.crop!=null)
+                    throw new InvalidOperationException("Applied Crop removal marker verification failed.");
                 applied=true;
                 return PlayerSlotWriteStatus.Applied;
             }
@@ -112,7 +132,16 @@ internal sealed class SmapiHarvestCropMutationAttempt
             !ReferenceEquals(feature,proof.Dirt))return false;
 
         if(!proof.Regrows)
-            return proof.Dirt.crop==null;
+        {
+            if(proof.Dirt.crop!=null||!TryReadOwnRemovalMarker(out var removal)||removal==null||
+                removal.Phase!="applied")return false;
+            try
+            {
+                proof.Dirt.modData.Remove(HarvestCropMutationMarkerCodec.RemovalKey);
+                return !proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey);
+            }
+            catch{return false;}
+        }
 
         if(!ReferenceEquals(proof.Dirt.crop,proof.Crop)||
             !TryReadOwnMarker(out var marker)||marker==null||
@@ -173,11 +202,21 @@ internal sealed class SmapiHarvestCropMutationAttempt
             }
             else
             {
-                if(!MatchesOriginalModData())
+                if(!MatchesOriginalModData())return false;
+                if(removalMarkerRaw!=null)
+                {
+                    if(!TryReadOwnRemovalMarker(out var removal)||removal==null||
+                        !HarvestCropMutationMarkerCodec.MatchesBefore(removal,before))
+                        return false;
+                }
+                else if(proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
                     return false;
+
                 if(proof.Dirt.crop==null)proof.Dirt.crop=proof.Crop;
                 proof.Dirt.nearWaterForPaddy.Value=originalPaddyWater;
                 proof.Dirt.updateNeighbors();
+                if(removalMarkerRaw!=null)
+                    proof.Dirt.modData.Remove(HarvestCropMutationMarkerCodec.RemovalKey);
             }
 
             var restored=HarvestCropMutationMarkerCodec.Capture(
@@ -197,6 +236,16 @@ internal sealed class SmapiHarvestCropMutationAttempt
             return valid;
         }
         catch{return false;}
+    }
+
+    private bool TryReadOwnRemovalMarker(out HarvestCropMutationMarker? marker)
+    {
+        marker=null;
+        if(removalMarkerRaw==null||
+            !proof.Dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,out var raw)||
+            raw!=removalMarkerRaw)return false;
+        return HarvestCropMutationMarkerCodec.TryDecode(raw,saveId,transactionId,
+            proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,out marker);
     }
 
     private bool TryReadOwnMarker(out HarvestCropMutationMarker? marker)
