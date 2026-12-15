@@ -5,7 +5,7 @@ namespace StardewGenetics.Tests;
 public sealed class HarvestPhysicalMutationBatchTests
 {
     [Fact]
-    public void SuccessfulBatchAppliesCropBeforeOutput()
+    public void SuccessfulBatchAppliesOutputsBeforeCrop()
     {
         var calls=new List<string>();
         var mutation=new HostHarvestPhysicalMutation(
@@ -17,11 +17,11 @@ public sealed class HarvestPhysicalMutationBatchTests
 
         Assert.Equal(PlayerSlotWriteStatus.Applied,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
-        Assert.Equal(new[]{"crop.apply","output.apply"},calls);
+        Assert.Equal(new[]{"output.apply","crop.apply"},calls);
     }
 
     [Fact]
-    public void OutputFailureRollsBackOutputThenCrop()
+    public void OutputFailureDoesNotMutateCrop()
     {
         var calls=new List<string>();
         var mutation=new HostHarvestPhysicalMutation(
@@ -34,12 +34,12 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.Equal(PlayerSlotWriteStatus.Rejected,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
         Assert.Equal(new[]{
-            "crop.apply","output.apply","output.rollback","crop.rollback"
+            "output.apply","output.rollback"
         },calls);
     }
 
     [Fact]
-    public void CropFailureDoesNotAttemptOutputAndStillCompensatesCrop()
+    public void CropFailureRollsBackOutputsAfterCropAttempt()
     {
         var calls=new List<string>();
         var mutation=new HostHarvestPhysicalMutation(
@@ -51,7 +51,7 @@ public sealed class HarvestPhysicalMutationBatchTests
 
         Assert.Equal(PlayerSlotWriteStatus.Rejected,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
-        Assert.Equal(new[]{"crop.apply","crop.rollback"},calls);
+        Assert.Equal(new[]{"output.apply","crop.apply","crop.rollback","output.rollback"},calls);
     }
 
     [Fact]
@@ -86,8 +86,7 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.Equal(PlayerSlotWriteStatus.Rejected,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
         Assert.Equal(new[]{
-            "crop.apply","output-1.apply","output-2.apply",
-            "output-2.rollback","output-1.rollback","crop.rollback"
+            "output-1.apply","output-2.apply","output-2.rollback","output-1.rollback"
         },calls);
     }
 
@@ -121,7 +120,7 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.Equal(PlayerSlotWriteStatus.Rejected,
             HostHarvestPhysicalMutationBatch.Apply(mutation));
         Assert.Equal(new[]{
-            "crop.apply","output.apply","output.rollback","crop.rollback"
+            "output.apply","crop.apply","crop.rollback","output.rollback"
         },calls);
     }
 }
