@@ -33,13 +33,18 @@ internal static class SmapiJointInventoryScanner
         var expected=change.Before;
         var observedItem=index<player.Items.Count?player.Items[index]:null;
         var observedFingerprint=observedItem==null?null:SmapiItemFingerprint.Compute(observedItem);
+        bool SessionMatches()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+            Constants.SaveFolderName==saveId&&
+            player.UniqueMultiplayerID.ToString(System.Globalization.CultureInfo.InvariantCulture)==
+                change.Address.ContainerId.Substring("player:".Length);
         // 槽位索引消失不等于槽位已恢复为空；容器尺寸变化必须拒绝而非误判成功。
-        bool IsAbsent()=>index<player.Items.Count&&player.Items[index]==null;
+        bool IsAbsent()=>SessionMatches()&&index<player.Items.Count&&player.Items[index]==null;
         bool IsExpected()
         {
-            if(observedItem==null||observedFingerprint==null||index>=player.Items.Count||
-                player.Items[index] is not Item item||!ReferenceEquals(item,observedItem)||
-                item.Stack!=expected.Quantity||SmapiItemFingerprint.Compute(item)!=observedFingerprint)return false;
+            if(!SessionMatches()||observedItem==null||observedFingerprint==null||
+                index>=player.Items.Count||player.Items[index] is not Item item||
+                !ReferenceEquals(item,observedItem)||item.Stack!=expected.Quantity||
+                SmapiItemFingerprint.Compute(item)!=observedFingerprint)return false;
             var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
             return resolved.Status==MaterialBindingStatus.Resolved&&
                 resolved.Material?.Record.MaterialId==expected.MaterialId;
