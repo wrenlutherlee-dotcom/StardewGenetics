@@ -236,7 +236,6 @@ public sealed class ModEntry : Mod
                                         }
                                     }
                                 }
-                                }
                             }
                         }
                         Monitor.Log($"Genetics inventory recovery evidence: {evidence}; scan issues: {scan.Issues.Count}.",LogLevel.Warn);
