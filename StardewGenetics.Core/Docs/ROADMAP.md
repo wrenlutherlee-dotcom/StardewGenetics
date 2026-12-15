@@ -8,14 +8,14 @@
 - Ordinary and flower harvest use recoverable Core/Host transactions. Flower output applies the validated genetic RGB to a real `ColoredObject`. Non-regrowing and regrowing Crop lifecycle semantics are preserved.
 - Vanilla ordinary Grab quality/yield calculation is reproduced read-only. Multi-yield is intentionally rejected before mutation because vanilla's first item uses calculated quality while extra debris outputs use default quality.
 - The next implementation stage is a multi-slot, multi-quality harvest transaction with production tests and failure injection. Special by-products, alternate harvest methods, remaining crop-removal causes and additional crop containers follow as separate guarded scopes.
-- Latest verified code before the documentation synchronization: Core Tests #1164 passed 306/306, Core Tests #1163 passed, and Full Game Build #511 passed on `ebe0cba3df29aad3d372df17085b925cdc02f368`. The current documentation-only changes were verified by Core Tests #1166 (306/306), Core Tests #1165, and Full Game Build #512.
+- Latest verified code before the documentation synchronization: Core Tests #1164 passed 306/306, Core Tests #1163 passed, and Full Game Build #511 passed on `ebe0cba3df29aad3d372df17085b925cdc02f368`. The immediately preceding flower-documentation commit was verified by Core Tests #1166 (306/306), Core Tests #1165, and Full Game Build #512. The later roadmap-only commits do not change code; no new workflow run was triggered for those documentation paths.
 - CI does not establish live SMAPI save durability, process-termination recovery, backup restoration, multiplayer support or in-game acceptance.
 
 - Host 已接入种植、成熟、部分作物移除及受支持的单产量收获路径；均仍待完整实机验收。
 - 普通与花朵收获均使用可恢复 Core/Host 事务。花朵产物会将验证后的遗传 RGB 应用到真实 `ColoredObject`。非再生与再生 Crop 生命周期语义均予以保持。
 - 已只读复现原版普通 Grab 收获的品质/数量计算。多产量在实体变更前主动拒绝，因为原版首件使用计算品质，额外碎片产物使用默认品质。
 - 下一阶段实现多槽、多品质收获事务，并增加生产测试及故障注入。特殊副产物、其他收获方式、剩余作物移除原因和更多作物容器随后分别按受控范围接入。
-- 文档同步前最新代码验证：Core Tests #1164 通过 306/306，Core Tests #1163 通过，Full Game Build #511 通过，代码 HEAD 为 `ebe0cba3df29aad3d372df17085b925cdc02f368`。当前文档变更已由 Core Tests #1166（306/306）、Core Tests #1165 和 Full Game Build #512 验证。
+- 文档同步前最新代码验证：Core Tests #1164 通过 306/306，Core Tests #1163 通过，Full Game Build #511 通过，代码 HEAD 为 `ebe0cba3df29aad3d372df17085b925cdc02f368`。紧邻此前的花色文档提交已由 Core Tests #1166（306/306）、Core Tests #1165 和 Full Game Build #512 验证。之后的路线图提交未修改代码；这些文档路径未触发新的工作流。
 - CI 不代表真实 SMAPI 存档持久性、进程终止恢复、备份恢复、多人联机或实机验收已通过。
 
 ---
