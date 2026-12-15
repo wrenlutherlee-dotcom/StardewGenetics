@@ -36,3 +36,7 @@ Historical harvest inspection classifies matching before-state, removal candidat
 Per-tile boundary analysis intersects the nearest preceding mutation's after evidence with the nearest following mutation's before evidence. Repeated empty states and intervals between mutations retain all matching boundaries. Missing or conflicting observations cannot establish a boundary; unrecorded natural growth is not inferred. Callers must supply all relevant tile mutations and independently validate their evidence. This is not yet integrated into SaveLoaded.
 
 逐地块边界分析求最近前一变更的后态证据与最近后一变更的前态证据交集，保留重复空地块及变更间隔的全部匹配边界。缺失或冲突观察不能建立边界，不推断未记录的自然生长。调用方必须提供全部相关地块变更并独立核验证据。尚未接入 SaveLoaded。
+
+Historical Core snapshots can be read at or after the exact loaded checkpoint boundary. Later snapshots are journal candidates, checked for save identity, revision and completed intermediate intents; they are not committed authority until independently restored and validated. Earlier snapshots cannot be reconstructed by this interface.
+
+历史 Core 快照可从精确加载检查点边界向后读取。后续快照属于日志候选，核验存档身份、版本及中间事务完成状态；独立恢复和验证之前不属于已提交权威状态。此接口不反推更早快照。
