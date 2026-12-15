@@ -10,8 +10,10 @@ namespace StardewGenetics.Tests;
 
 public sealed class PollinationTransactionTests
 {
-    [Fact]
-    public void FertilizationSurvivesReloadAndRegistersOffspringOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FertilizationSurvivesReloadAndRegistersOffspringOnce(bool regrows)
     {
         var defs=new DefinitionRegistry();
         var schema=new SchemaReference("Pack.Schema",1);
@@ -54,5 +56,36 @@ public sealed class PollinationTransactionTests
         Assert.Equal(1,seed!.Record.Lineage!.Generation);
         Assert.False(PollinationOffspringRegistration.TryRegister(reloaded,candidate,"mother",0,new GeneticTime("game",2)));
         Assert.NotNull(Restore(candidate.Export(3)));
+
+        var bindings=new SpeciesBindings(defs);
+        Assert.True(bindings.Register(new("game","plant",MaterialRoles.Plant,"Pack.Plant")));
+        Assert.True(bindings.Register(new("game","plant",MaterialRoles.Seed,"Pack.Plant")));
+        Assert.True(bindings.Register(new("game","fruit",MaterialRoles.Harvest,"Pack.Plant")));
+        var plant=new InventoryAddress("game","field","0");
+        var donor=new InventoryAddress("game","field","1");
+        var fruit=new InventoryAddress("game","player","0");
+        var seedSlot=new InventoryAddress("game","player","1");
+        var inventory=new GeneticInventorySnapshot("game",0,new[]{
+            new GeneticInventorySlot(plant,"mother",1),
+            new GeneticInventorySlot(donor,"father",1)});
+        var harvest=new HarvestPreparation(reloaded,Restore,bindings);
+        var outputs=new[]{new HarvestOutputRequest(fruit,"fruit",1,999,2)};
+        var intent=harvest.PrepareMany("rules",2,inventory,plant,"game","plant","fruit",
+            outputs,0,regrows,new GeneticTime("game",2),offspringOutput:seedSlot);
+        Assert.NotNull(intent);
+        Assert.True(InventoryTransactionValidation.TryValidate(reloaded.Read(),intent!.Core,
+            inventory,intent.Inventory,Restore,out var projected));
+        var seedChange=Assert.Single(intent.Inventory.Changes.Where(x=>x.Address==seedSlot));
+        Assert.Equal(0,seedChange.OutputQuality);
+        Assert.Equal(seed.Record.MaterialId,seedChange.After!.MaterialId);
+        Assert.True(CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next));
+        var after=Restore(next!)!;
+        Assert.Equal(regrows?"core.active":"core.consumed",after.Lifecycle.Find("mother")!.State);
+        Assert.Equal(1,after.Lifecycle.Find(seedChange.After.MaterialId)!.Record.Lineage!.Generation);
+        Assert.Equal(TransactionStatus.Committed,new CoreTransactions(reloaded,Restore).Commit(intent.Core).Status);
+        Assert.Null(harvest.PrepareMany("rules",3,projected!,plant,"game","plant","fruit",
+            new[]{new HarvestOutputRequest(new("game","player","2"),"fruit2",1,999,0)},
+            0,regrows,new GeneticTime("game",3),offspringOutput:new("game","player","3")));
+        Assert.False(PollinationOffspringReceipt.TryRead(reloaded,"mother",1,out _));
     }
 }
