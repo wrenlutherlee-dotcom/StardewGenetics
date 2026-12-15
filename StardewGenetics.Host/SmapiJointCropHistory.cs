@@ -36,7 +36,9 @@ internal static class SmapiJointCropHistory
         return journal.TryConfirmJointCommit(core,savedCheckpoint,snapshot,addressExists,
             history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history,
                 allowCommittedFinalEntries:true),
-            SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers);
+            SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,
+            committedPlayerContainerId:"player:"+Game1.player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>

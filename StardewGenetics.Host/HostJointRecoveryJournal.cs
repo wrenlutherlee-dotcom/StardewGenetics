@@ -618,14 +618,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             after.Address!=change.Address||after.MaterialId!=founder.SubjectId||after.Quantity<=0)
             return false;
         var address=change.Address;
-        if(address.ContainerId==null||!address.ContainerId.StartsWith("player:",StringComparison.Ordinal)||
-            !long.TryParse(address.ContainerId["player:".Length..],System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture,out long playerId)||
-            address.ContainerId!="player:"+playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)||
-            !int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,out int slot)||slot<0||
-            address.SlotId!=slot.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            return false;
+        if(!IsCanonicalPlayerSlot(address))return false;
         try
         {
             using var payload=JsonDocument.Parse(founder.Payload);
@@ -637,6 +630,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{return false;}
     }
+
+    private static bool IsCanonicalPlayerSlot(InventoryAddress address)
+        =>address.AdapterId=="stardew.inventory"&&address.ContainerId!=null&&
+            address.ContainerId.StartsWith("player:",StringComparison.Ordinal)&&
+            long.TryParse(address.ContainerId["player:".Length..],System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,out long playerId)&&
+            address.ContainerId=="player:"+playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)&&
+            int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out int slot)&&slot>=0&&
+            address.SlotId==slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static HostPlantRemovalHistoryEvidence? ReadCommittedRemoval(Entry item)
     {
@@ -1405,12 +1408,104 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             ()=>verifyRestored()&&Authorized(),quarantine);
     }
 
+    /// <summary>仅最终存档确认允许同一主机背包内的普通换位；田间槽位仍按地址核验。</summary>
+    private bool MatchesCommittedPlayerInventory(Entry entry,string saved,
+        StardewGenetics.Core.Runtime.GeneticsCore core,GeneticInventorySnapshot snapshot,
+        Func<InventoryAddress,bool> addressExists,string playerContainerId)
+    {
+        if(!MatchesCheckpoint(saved,entry,HistoryOf(entry))||snapshot.AdapterId!="stardew.inventory"||
+            !IsCanonicalPlayerSlot(new(snapshot.AdapterId,playerContainerId,"0"))||
+            !GeneticInventoryValidation.Valid(snapshot)||
+            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+            !core.TryRestoreSave(saveId,checkpoint.State,out var committed)||committed==null||
+            !GeneticInventoryValidation.MatchesLifecycle(snapshot,committed.Lifecycle))return false;
+
+        var finalByMaterial=new Dictionary<string,GeneticInventorySlot?>(StringComparer.Ordinal);
+        var cropProjection=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
+        bool playerTouched=false;
+        foreach(var item in HistoryOf(entry).Append(entry))
+        {
+            var plan=item.Intent.Inventory;
+            if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)return false;
+            var addresses=new HashSet<InventoryAddress>();
+            var beforeMaterials=new HashSet<string>(StringComparer.Ordinal);
+            var afterMaterials=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                    !addresses.Add(change.Address)||change.Before==change.After)return false;
+                if(change.Before is { } before)
+                {
+                    if(before.Address!=change.Address||string.IsNullOrWhiteSpace(before.MaterialId)||
+                        before.Quantity<=0||!beforeMaterials.Add(before.MaterialId))return false;
+                    // 背包同一材料可换位，但不能以换位掩盖前一笔之后的数量变化或身份消失。
+                    if(finalByMaterial.TryGetValue(before.MaterialId,out var previous)&&
+                        (previous==null||previous.Quantity!=before.Quantity||
+                         (HostPlantSlotAddress.TryParse(previous.Address,out _,out _,out _)||
+                          HostPlantSlotAddress.TryParse(before.Address,out _,out _,out _))&&
+                            previous.Address!=before.Address))return false;
+                }
+                if(change.After is { } after&&
+                    (after.Address!=change.Address||string.IsNullOrWhiteSpace(after.MaterialId)||
+                     after.Quantity<=0||!afterMaterials.Add(after.MaterialId)))return false;
+                if(HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _))
+                {
+                    if(cropProjection.TryGetValue(change.Address,out var previousCrop)&&
+                        previousCrop!=change.Before)return false;
+                    cropProjection[change.Address]=change.After;
+                }
+                else
+                {
+                    if(!IsCanonicalPlayerSlot(change.Address)||change.Address.ContainerId!=playerContainerId)
+                        return false;
+                    playerTouched=true;
+                }
+            }
+            // 同一事务先处理全部移除，再处理输出；允许事务内部合法的材料换位。
+            foreach(var change in plan.Changes)
+                if(change.Before is { } before)finalByMaterial[before.MaterialId]=null;
+            foreach(var change in plan.Changes)
+                if(change.After is { } after)
+                {
+                    if(finalByMaterial.ContainsKey(after.MaterialId)&&!beforeMaterials.Contains(after.MaterialId))
+                        return false;
+                    finalByMaterial[after.MaterialId]=after;
+                }
+        }
+        if(!playerTouched)return false;
+        var actualByAddress=snapshot.Slots.ToDictionary(slot=>slot.Address);
+        var actualByMaterial=snapshot.Slots.ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
+        foreach(var crop in cropProjection)
+            if(!addressExists(crop.Key)||actualByAddress.GetValueOrDefault(crop.Key)!=crop.Value)return false;
+        foreach(var pair in finalByMaterial)
+        {
+            var material=committed.Lifecycle.Find(pair.Key);
+            var actual=actualByMaterial.GetValueOrDefault(pair.Key);
+            if(material==null)return false;
+            if(pair.Value is not { } expected)
+            {
+                if(actual!=null||material.State is not ("core.consumed" or "core.dead" or "core.destroyed"))
+                    return false;
+                continue;
+            }
+            if(actual==null||actual.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
+                material.State is not ("core.active" or "core.stored")||!addressExists(actual.Address))return false;
+            if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _))
+            {
+                if(actual.Address!=expected.Address)return false;
+            }
+            else if(!IsCanonicalPlayerSlot(actual.Address)||actual.Address.ContainerId!=playerContainerId)
+                return false;
+        }
+        return true;
+    }
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
-        bool allowCommittedFinalEntries=false)
+        bool allowCommittedFinalEntries=false,string? committedPlayerContainerId=null)
     {
         ArgumentNullException.ThrowIfNull(collectCrops);
         ArgumentNullException.ThrowIfNull(validateMarkers);
@@ -1419,10 +1514,20 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null)return Reject();
         string fingerprint=JsonSerializer.Serialize(entry);
         var history=ReadHistoryEvidence();
-        if(history.Count==0||!validateMarkers(history)||
-            !TryCollectJointHistory(core,saved,snapshot,addressExists,
-                out int persisted,out var candidates,out var inventory))
-            return Reject();
+        if(history.Count==0||!validateMarkers(history))return Reject();
+        bool exact=TryCollectJointHistory(core,saved,snapshot,addressExists,
+            out int persisted,out var candidates,out var inventory);
+        // 仅完整最终检查点可采用材料身份对账，不产生任何可回滚或前滚的历史边界。
+        if(allowCommittedFinalEntries&&committedPlayerContainerId!=null&&
+            (!exact||inventory?.CommonBoundaries.Contains(history.Count)!=true)&&
+            MatchesCommittedPlayerInventory(entry,saved,core,snapshot,addressExists,committedPlayerContainerId))
+        {
+            persisted=history.Count;
+            candidates=new[]{persisted};
+            inventory=new(HostInventoryHistoryKind.UniqueBoundary,new[]{persisted},Array.Empty<int>());
+            exact=true;
+        }
+        if(!exact)return Reject();
         var crops=collectCrops(history);
         if(crops==null||!validateMarkers(history))return Reject();
         // 标记验证可能触发外部观察，必须在所有回调结束后复核日志身份。
@@ -1634,7 +1739,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryConfirmJointCommit(StardewGenetics.Core.Runtime.GeneticsCore core,
         string savedCheckpoint,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
-        Func<bool> noPhysicalMarkers)
+        Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
@@ -1642,7 +1747,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return TryConfirmJournal(savedCheckpoint,intents=>
         {
             var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
-                collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true);
+                collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true,
+                committedPlayerContainerId:committedPlayerContainerId);
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
                 analysis.CommonBoundaries[0]==intents.Count;

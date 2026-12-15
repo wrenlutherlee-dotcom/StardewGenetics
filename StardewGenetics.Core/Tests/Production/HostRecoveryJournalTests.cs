@@ -1465,6 +1465,106 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(Open().TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>true));
     }
 
+    [Fact]
+    public void FinalCommittedPlayerRelocationKeepsMaterialIdentityQuantityAndCropAddress()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        const string adapter="stardew.inventory",player="player:1";
+        var old=new InventoryAddress(adapter,player,"0");
+        var moved=new InventoryAddress(adapter,player,"6");
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        string initial=session.Capture(),saved=initial;
+        void Founder(string material,int quantity,long revision)
+        {
+            string id="register:"+material;
+            var output=new GeneticInventorySlot(old,material,quantity);
+            var evt=new GeneticEventDraft("core.material.founder.registered",material,
+                System.Text.Json.JsonSerializer.Serialize(new {
+                    SpeciesId="pack.plant",Address=old,Quantity=quantity,PhysicalFingerprint="fingerprint"}));
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,revision,state=>{
+                state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),material,quantity,
+                    new GeneticTime("game",revision+1),"created:"+material);
+                return true;
+            },out var prepared,new[]{evt}).Status);
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(new(prepared!,new GeneticInventoryPlan(id,adapter,revision,
+                new[]{new InventorySlotChange(old,null,output)}))));
+            journal.MarkApplying(id);journal.MarkApplied(id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+            scope.Complete(id);
+            saved=session.Capture();
+        }
+        Founder("seed-a",2,0);
+        // seed-a 已移动，旧槽位后来用于另一笔真实登记；严格槽位历史因此不连续。
+        Founder("seed-b",1,1);
+        string prefix=saved;
+        const string plantId="plant";
+        var plantEvent=new GeneticEventDraft("core.planting",plantId,
+            System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}));
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("planting","planting",2,state=>{
+            var time=new GeneticTime("game",3);
+            if(!state.Lifecycle.ChangeState("seed-b","core.consumed",time,"consume-b","planting"))return false;
+            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),plantId,1,time,"created-plant");
+            return true;
+        },out var planting,new[]{plantEvent}).Status);
+        var planted=new GeneticInventorySlot(crop,plantId,1);
+        var plantingScope=journal.ForNext(saved);
+        Assert.True(plantingScope.TryBegin(new(planting!,new GeneticInventoryPlan("planting",adapter,2,
+            new[]{new InventorySlotChange(old,new GeneticInventorySlot(old,"seed-b",1),null),
+                new InventorySlotChange(crop,null,planted)}))));
+        journal.MarkApplying("planting");
+        Assert.True(journal.RecordPlantingMutationEvidence(new("planting",crop,plantId,"24",0,null,-1,0)));
+        var cropState=HarvestCropMutationMarkerCodec.Capture(false,0,0,
+            new[]{new KeyValuePair<string,string>("StardewGenetics.Host/material",
+                MaterialBindingCodec.Encode(new(1,"save",plantId)))});
+        Assert.True(journal.RecordPlantingAfterState("planting",new(0,null,-1,1,cropState)));
+        journal.MarkApplied("planting");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(planting!).Status);
+        plantingScope.Complete("planting");
+        saved=session.Capture();
+
+        var seed=new GeneticInventorySlot(moved,"seed-a",2);
+        GeneticInventorySnapshot View(params GeneticInventorySlot[] slots)=>new(adapter,3,slots);
+        bool AddressExists(InventoryAddress address)=>address==moved||address==crop;
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,false,true),
+                allowCommittedFinalEntries:true);
+        bool Confirm(GeneticInventorySnapshot view,string checkpoint,Func<InventoryAddress,bool>? exists=null,
+            bool markersClear=true,string container=player)
+            =>Open().TryConfirmJointCommit(core,checkpoint,view,exists??AddressExists,Crops,
+                ()=>markersClear,committedPlayerContainerId:container);
+        string raw=File.ReadAllText(JournalPath);
+        var actual=View(seed,planted);
+        Assert.Null(journal.InspectInventoryHistory(actual,AddressExists));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,actual,AddressExists,Crops,()=>true));
+        Assert.False(Confirm(actual,initial));
+        Assert.False(Confirm(actual,prefix));
+        Assert.False(Confirm(actual,saved,markersClear:false));
+        Assert.False(Confirm(actual,saved,container:"player:2"));
+        Assert.False(Confirm(actual,saved,_=>false));
+        Assert.False(Confirm(View(planted),saved));
+        Assert.False(Confirm(View(seed with {Quantity=1},planted),saved));
+        Assert.False(Confirm(View(seed,seed with {Address=old},planted),saved,_=>true));
+        Assert.False(Confirm(View(seed with {Address=new(adapter,"player:2","6")},planted),saved,_=>true));
+        Assert.False(Confirm(View(seed with {Address=new(adapter,"chest:1","6")},planted),saved,_=>true));
+        Assert.False(Confirm(View(seed,planted with {Address=HostPlantSlotAddress.Create("Farm",5,7)}),saved,_=>true));
+        Assert.False(Confirm(View(seed,planted,new GeneticInventorySlot(old,"seed-b",1)),saved,_=>true));
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+        Assert.True(Confirm(actual,saved));
+        Assert.False(File.Exists(JournalPath));
+        Assert.Equal(saved,session.Capture());
+    }
+
     [Theory]
     [InlineData("founders",true)]
     [InlineData("mixed",true)]
