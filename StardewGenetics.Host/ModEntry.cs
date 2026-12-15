@@ -153,23 +153,48 @@ public sealed class ModEntry : Mod
                             else
                             {
                                 bool boundaryTrimmed=false;
-                                if(journal.TryGetCheckpointBoundary(saved,out var persistedIntentCount)&&
-                                    persistedIntentCount<journal.IntentCount&&
-                                    !SmapiHarvestMarkerRecovery.HasMarkers()&&
-                                    journal.MatchesInventoryAtBoundary(scan.Snapshot,persistedIntentCount,
-                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot))&&
-                                    journal.TryConfirmRollbackToBoundary(saved,scan.Snapshot,
-                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot),
-                                        out var retainedIntentCount))
+                                // 多事务恢复必须具有联合实体证明，不能仅凭库存投影截断。
+                                if(journal.IntentCount>1)
                                 {
-                                    boundaryTrimmed=true;
-                                    evidence=HostInventoryEvidence.Before;
-                                    reconciled=retainedIntentCount==0||
-                                        journal.TryConfirmCommit(saved,scan.Snapshot,
-                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    GeneticInventorySnapshot? freshView=scan.Snapshot;
+                                    bool AddressExists(InventoryAddress address)
+                                        =>freshView!=null&&IsCurrentInventoryAddress(address,freshView);
+                                    IReadOnlyList<IReadOnlyList<int>>? CollectCrops(
+                                        IReadOnlyList<HostTransactionHistoryEvidence> history)
+                                        =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal);
+                                    bool ValidateMarkers(IReadOnlyList<HostTransactionHistoryEvidence> history)
+                                        =>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history);
+                                    if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
+                                        AddressExists,CollectCrops,ValidateMarkers,out var authorization)&&
+                                        authorization!=null)
+                                    {
+                                        GeneticInventorySnapshot CaptureInventory()
+                                        {
+                                            var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
+                                                core.Bindings,scanFind,out _);
+                                            if(fresh.Snapshot==null||fresh.Issues.Count!=0)
+                                                throw new InvalidOperationException("Joint recovery inventory scan failed.");
+                                            return freshView=fresh.Snapshot;
+                                        }
+                                        string ReadCheckpoint()
+                                        {
+                                            bool hasEmbedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
+                                            return HostCheckpointStorage.Select(saveId,hasEmbedded,raw,
+                                                ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                        }
+                                        if(journal.TryExecuteJointRollback(authorization,core,ReadCheckpoint,
+                                            CaptureInventory,AddressExists,CollectCrops,ValidateMarkers,
+                                            SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,out var retainedIntentCount))
+                                        {
+                                            boundaryTrimmed=true;
+                                            evidence=HostInventoryEvidence.Before;
+                                            reconciled=retainedIntentCount==0||
+                                                journal.TryConfirmCommit(saved,freshView!,AddressExists);
+                                        }
+                                    }
                                 }
 
-                                if(!reconciled&&!boundaryTrimmed)
+                                if(!reconciled&&!boundaryTrimmed&&journal.IntentCount==1)
                                 {
                                     evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,
                                         address=>IsCurrentInventoryAddress(address,scan.Snapshot));
