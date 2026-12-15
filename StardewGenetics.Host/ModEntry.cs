@@ -23,10 +23,12 @@ public sealed class ModEntry : Mod
     private SmapiFounderBootstrap? founderBootstrap;
     private SmapiPlantingTransaction? planting;
     private SmapiPlantRemovalTransaction? plantRemoval;
+    private SmapiMaturityTransaction? maturity;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
     private bool plantRemovalBlocked;
+    private bool maturityBlocked;
     private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
@@ -78,6 +80,7 @@ public sealed class ModEntry : Mod
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval);
+            SmapiMaturityHook.Install(harmony,ApplyMaturity);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -93,6 +96,7 @@ public sealed class ModEntry : Mod
         if(blocked||core==null||!Context.IsMainPlayer)return;
         CloseSave();
         growthBlocked=false;
+        maturityBlocked=false;
         colorBlocked=false;
         try
         {
@@ -157,6 +161,7 @@ public sealed class ModEntry : Mod
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
+            maturity=new SmapiMaturityTransaction(core,save,hostSecret);
             plantingBlocked=false;
             plantRemovalBlocked=false;
             founderBootstrapBlocked=false;
@@ -336,6 +341,32 @@ public sealed class ModEntry : Mod
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
     }
 
+    /// <summary>提交原版日更新确认的成熟周期，并在遗传突变后刷新花色。</summary>
+    private void ApplyMaturity(HoeDirt dirt,Crop crop)
+    {
+        if(!crop.modData.ContainsKey(SmapiMaterialBinding.Key))return;
+        if(blocked||maturityBlocked||core==null||save==null||
+            maturity==null||!Context.IsMainPlayer||!save.CanBeginTransaction)
+        {
+            maturityBlocked=true;
+            return;
+        }
+
+        try
+        {
+            if(!maturity.TryCommit(dirt,crop))
+                throw new InvalidOperationException("Managed crop maturity could not be committed or reconciled.");
+            ApplyFlowerColor(crop);
+            Monitor.Log($"Managed crop maturity committed for {crop.netSeedIndex.Value}.",LogLevel.Trace);
+        }
+        catch(Exception ex)
+        {
+            maturityBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Maturity writes suspended for reconciliation: {ex}",LogLevel.Error);
+        }
+    }
+
     private void ApplyFlowerColor(Crop crop)
     {
         if(blocked||colorBlocked||core==null||save==null||!save.CanBeginTransaction)return;
@@ -381,6 +412,7 @@ public sealed class ModEntry : Mod
         founderBootstrap=null;
         planting=null;
         plantRemoval=null;
+        maturity=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
         founderBootstrapPending=false;
