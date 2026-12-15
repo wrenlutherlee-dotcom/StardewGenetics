@@ -231,6 +231,26 @@ internal sealed record HostJointHistoryAnalysis(HostJointHistoryKind Kind,
 /// <summary>只读求交 Core、库存及全部受影响地块的历史边界，不授权恢复。</summary>
 internal static class HostJointHistoryAnalyzer
 {
+    /// <summary>仅定位可能部分应用的唯一事务；不授权补偿或清理日志。</summary>
+    internal static int? FindPartialCandidate(int intentCount,int persistedBoundary,
+        IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
+        IReadOnlyList<IReadOnlyList<int>>? crops,int expectedCropCount,bool markersValidated)
+    {
+        bool Valid(IReadOnlyList<int>? values)=>values!=null&&values.Count>0&&
+            values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
+        if(intentCount<1||intentCount>128||persistedBoundary<0||persistedBoundary>=intentCount||
+            !markersValidated||!Valid(validatedCoreBoundaries)||
+            !validatedCoreBoundaries!.Contains(persistedBoundary)||
+            inventory==null||inventory.Kind!=HostInventoryHistoryKind.PartialCandidate||
+            inventory.CommonBoundaries.Count!=0||inventory.PartialTransactionIndices.Count!=1||
+            expectedCropCount<1||expectedCropCount>intentCount||crops==null||
+            crops.Count!=expectedCropCount||crops.Any(x=>!Valid(x)))return null;
+        int index=inventory.PartialTransactionIndices[0];
+        if(index!=persistedBoundary||index>=intentCount||
+            crops.Any(x=>!x.Contains(index)&&!x.Contains(index+1)))return null;
+        return index;
+    }
+
     internal static HostJointHistoryAnalysis Analyze(int intentCount,int persistedBoundary,
         IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
         IReadOnlyList<IReadOnlyList<int>>? crops,int expectedCropCount,bool markersValidated)
