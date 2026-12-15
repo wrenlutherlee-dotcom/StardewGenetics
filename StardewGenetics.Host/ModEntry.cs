@@ -151,6 +151,38 @@ public sealed class ModEntry : Mod
                                     reconciled=journal.Read()==null||
                                         journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 }
+                                else if(evidence==HostInventoryEvidence.MixedOrDifferent&&
+                                    journal.MatchesBeforeCheckpoint(saved))
+                                {
+                                    // 只处理输出优先批次中的严格部分写入：Crop 必须仍处于原态，
+                                    // 每件已写入产物必须与候选 Core 材料及实体指纹完全匹配。
+                                    var pending=journal.Read();
+                                    if(pending?.Core!=null&&
+                                        CoreSaveCodec.TryDecode(pending.Core.CandidateJson,out var candidateSnapshot)&&
+                                        candidateSnapshot!=null&&
+                                        core.TryRestoreSave(saveId,candidateSnapshot,out var candidateState)&&
+                                        candidateState!=null&&
+                                        SmapiHarvestPartialOutputRecovery.TryRollback(Game1.player,
+                                            saveId,saved,pending,scan.Snapshot,core.Bindings,
+                                            state.Lifecycle.Find,candidateState.Lifecycle.Find,
+                                            journal,(address,view)=>IsCurrentInventoryAddress(address,view),
+                                            out var restoredInventory)&&restoredInventory!=null)
+                                    {
+                                        bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
+                                            saveId,pending,checkpointCommitted:false,
+                                            core.Bindings,state.Lifecycle.Find);
+                                        if(noCropMarker&&journal.TryConfirmRollback(saved,
+                                            restoredInventory,address=>IsCurrentInventoryAddress(address,restoredInventory)))
+                                        {
+                                            evidence=HostInventoryEvidence.Before;
+                                            reconciled=journal.Read()==null||
+                                                journal.TryConfirmCommit(saved,restoredInventory,
+                                                    address=>IsCurrentInventoryAddress(address,restoredInventory));
+                                        }
+                                        else
+                                            evidence=HostInventoryEvidence.MixedOrDifferent;
+                                    }
+                                }
                             }
                         }
                         Monitor.Log($"Genetics inventory recovery evidence: {evidence}; scan issues: {scan.Issues.Count}.",LogLevel.Warn);
