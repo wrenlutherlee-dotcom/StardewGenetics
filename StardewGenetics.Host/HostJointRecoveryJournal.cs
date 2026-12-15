@@ -76,6 +76,30 @@ internal sealed record HostHarvestMutationEvidence(
 internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
     string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown);
 
+internal enum HostPlantingEntityState { Unknown, Before, UnboundCandidate, BoundCandidate }
+
+/// <summary>仅分类可观察种植实体；候选状态不证明事务因果关系。</summary>
+internal static class HostPlantingEntityInspector
+{
+    internal static HostPlantingEntityState Classify(HostPlantingMutationEvidence? proof,
+        InventoryAddress address,int dirtState,string? fertilizer,int paddyCache,
+        bool hasCrop,string? plantObjectId,string? bindingRaw,string? expectedBinding,
+        bool hasHarvestMarker)
+    {
+        if(proof==null||proof.CropAddress!=address||hasHarvestMarker)
+            return HostPlantingEntityState.Unknown;
+        if(!hasCrop)
+            return plantObjectId==null&&bindingRaw==null&&dirtState==proof.DirtState&&
+                fertilizer==proof.Fertilizer&&paddyCache==proof.PaddyCache
+                ?HostPlantingEntityState.Before:HostPlantingEntityState.Unknown;
+        if(plantObjectId!=proof.PlantObjectId||fertilizer!=proof.Fertilizer)
+            return HostPlantingEntityState.Unknown;
+        if(bindingRaw==null)return HostPlantingEntityState.UnboundCandidate;
+        return !string.IsNullOrWhiteSpace(expectedBinding)&&bindingRaw==expectedBinding
+            ?HostPlantingEntityState.BoundCandidate:HostPlantingEntityState.Unknown;
+    }
+}
+
 /// <summary>事务历史的只读实体证据索引。</summary>
 internal sealed record HostTransactionHistoryEvidence(int Index,string TransactionId,
     long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
