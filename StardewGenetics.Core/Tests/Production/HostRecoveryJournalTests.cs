@@ -183,9 +183,9 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new GeneticInventorySlot(address,"output-"+index,1)).ToArray();
         var changes=new List<InventorySlotChange>
         {
-            new(addresses[0],null,outputs[0]),
-            new(addresses[1],null,outputs[1]),
-            new(addresses[2],null,outputs[2]),
+            new InventorySlotChange(addresses[0],null,outputs[0]) {OutputQuality=0},
+            new InventorySlotChange(addresses[1],null,outputs[1]) {OutputQuality=0},
+            new InventorySlotChange(addresses[2],null,outputs[2]) {OutputQuality=0},
             new(cropAddress,crop,null)
         };
         var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
@@ -249,8 +249,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var intent=new JointInventoryIntent(core,new GeneticInventoryPlan(core.Id,
             "stardew.inventory",0,new[]
             {
-                new InventorySlotChange(firstAddress,null,first),
-                new InventorySlotChange(secondAddress,null,second)
+                new InventorySlotChange(firstAddress,null,first) {OutputQuality=0},
+                new InventorySlotChange(secondAddress,null,second) {OutputQuality=0}
             }));
         var snapshot=new GeneticInventorySnapshot("stardew.inventory",0,new[]{first,crop});
         var evidence=new[]
