@@ -1,0 +1,98 @@
+using System.Globalization;
+using Microsoft.Xna.Framework;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Operations;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Host;
+
+/// <summary>将原版成熟转换提交为幂等 Core 成熟事务，并将周期标记写回 Crop modData。</summary>
+internal sealed class SmapiMaturityTransaction
+{
+    private const string Trigger="stardew.maturity";
+    private readonly GeneticsCore core;
+    private readonly HostSaveSession session;
+    private readonly byte[] secret;
+    private readonly CalculationRandom random;
+
+    internal SmapiMaturityTransaction(GeneticsCore core,HostSaveSession session,byte[] secret)
+    {
+        this.core=core??throw new ArgumentNullException(nameof(core));
+        this.session=session??throw new ArgumentNullException(nameof(session));
+        this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
+        random=new CalculationRandom(this.secret);
+    }
+
+    internal bool TryCommit(HoeDirt dirt,Crop crop)
+    {
+        if(!Context.IsMainPlayer||!session.CanBeginTransaction||
+            !ReferenceEquals(Game1.player.currentLocation,Game1.currentLocation)||
+            !ReferenceEquals(dirt.crop,crop)||!SmapiMaturityHook.IsMature(crop)||
+            crop.dead.Value||!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
+            return false;
+
+        var location=Game1.currentLocation;
+        Vector2 tile=FindTile(location,dirt);
+        if(tile==InvalidTile)return false;
+        var snapshot=session.Store.Read();
+        if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
+            return false;
+
+        string seedId=crop.netSeedIndex.Value;
+        var mapping=core.Bindings.Find("stardew",seedId,MaterialRoles.Plant);
+        if(mapping==null||mapping.CarrierDefinitionId!=null)return false;
+        var resolved=PlantBinding.Resolve(binding,snapshot.SaveId,"stardew",seedId,
+            core.Bindings,state.Lifecycle.Find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.State!="core.active"||
+            resolved.Binding.Material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId)
+            return false;
+
+        string materialId=resolved.Binding.Material.Record.MaterialId!;
+        if(!SmapiMaturityCycleStateCodec.TryGetNext(
+            crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var raw)?raw:null,
+            snapshot.SaveId,materialId,out long cycle))
+            return false;
+
+        long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
+        var time=new GeneticTime("stardew:"+snapshot.SaveId,tick);
+        var preparation=new MaturityPreparation(session.Store,
+            value=>core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null,
+            core.Mutations,random);
+        var result=preparation.Prepare(materialId,cycle,core.EffectiveRuleFingerprint!,
+            snapshot.Revision,Trigger,time,1.0,out var prepared);
+        bool committed=result.Status switch
+        {
+            TransactionStatus.Prepared when prepared!=null=>
+                new CoreTransactions(session.Store,
+                    value=>core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null)
+                    .Commit(prepared).Status==TransactionStatus.Committed,
+            TransactionStatus.Reused=>true,
+            _=>false
+        };
+        if(!committed)return false;
+
+        string marker=SmapiMaturityCycleStateCodec.Encode(snapshot.SaveId,materialId,cycle);
+        crop.modData[SmapiMaturityCycleStateCodec.Key]=marker;
+        if(!SmapiMaturityCycleStateCodec.IsCurrent(
+            crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var written)?written:null,
+            snapshot.SaveId,materialId,cycle))
+            throw new InvalidOperationException("Maturity cycle marker verification failed.");
+
+        return true;
+    }
+
+    private static readonly Vector2 InvalidTile=new(float.NaN,float.NaN);
+
+    private static Vector2 FindTile(GameLocation location,HoeDirt dirt)
+    {
+        foreach(var pair in location.terrainFeatures)
+            if(ReferenceEquals(pair.Value,dirt))return pair.Key;
+        return InvalidTile;
+    }
+}
