@@ -621,12 +621,18 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(Open().TryConfirmJournal(final,_=>false));
         // The durable verifier can yield to other journal activity. A changed journal
         // snapshot must not be deleted using proof gathered for the previous snapshot.
+        var persistedJournal=File.ReadAllText(JournalPath);
+        Assert.Contains("\"CoreCompleted\":true",persistedJournal);
         Assert.False(Open().TryConfirmJournal(final,intents=>
         {
-            journal.Complete("next");
+            // Simulate another valid writer replacing the durable journal while the
+            // evidence callback is running. The confirmation must reject the old snapshot.
+            File.WriteAllText(JournalPath,persistedJournal.Replace(
+                "\"CoreCompleted\":true","\"CoreCompleted\":false",StringComparison.Ordinal));
             return intents.Count==2;
         }));
         Assert.NotNull(Open().Read());
+        File.WriteAllText(JournalPath,persistedJournal);
         journal.MarkApplied("next");
         Assert.True(Open().TryConfirmJournal(final,intents=>
             intents.Count==2&&intents[0].Core.Id=="tx"&&intents[1].Core.Id=="next"));
