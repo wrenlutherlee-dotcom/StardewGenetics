@@ -102,7 +102,7 @@ internal static class SmapiPlantRemovalHook
     private static bool Prefix(HoeDirt __instance,Tool? t,int damage,
         Vector2 tileLocation,ref bool __result)
     {
-        if(callback==null||!Context.IsMainPlayer||__instance.crop==null)
+        if(__instance.crop==null)
             return true;
 
         bool dead=__instance.crop.dead.Value;
@@ -113,6 +113,14 @@ internal static class SmapiPlantRemovalHook
         if(!destructiveTool&&!destructiveDamage&&!deadCropScythe)
             return true;
 
+        // 客户端尚无权威请求通道；不得让工具路径直接清除已绑定植株。
+        if(!__instance.crop.modData.ContainsKey(SmapiMaterialBinding.Key))
+            return true;
+        if(!Context.IsMainPlayer||callback==null)
+        {
+            __result=false;
+            return false;
+        }
         var decision=callback(__instance,t,damage,tileLocation);
         if(decision==SmapiPlantRemovalDecision.NotManaged)
             return true;
