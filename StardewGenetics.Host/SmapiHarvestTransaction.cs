@@ -91,18 +91,30 @@ internal sealed class SmapiHarvestTransaction
         JointInventoryIntent? intent;
         HarvestFlowerColorPlanning? colors=null;
 
-        if(outputRequests.Length>1)
+        // 仅交付已持久化且物种匹配的子代；空槽不足时保留植株供重试。
+        if(PollinationOffspringReceipt.TryRead(session.Store,proof.Evidence.MaterialId,
+            proof.Evidence.MaturityCycle,out var offspring)&&
+            offspring?.Status==StardewGenetics.Core.Reproduction.ReproductionStatus.Formed&&
+            offspring.Offspring!=null&&
+            offspring.Offspring.Material.Identity.SpeciesId==proof.Evidence.SpeciesId)
+        {
+            var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
+            if(seedSlot==null)return false;
+            proof=proof with {OffspringSlot=seedSlot};
+        }
+
+        if(outputRequests.Length>1||proof.OffspringSlot!=null)
         {
             intent=preparation.PrepareMany(core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
                 SmapiInventoryScanner.AdapterId,proof.Evidence.SeedObjectId,
                 proof.Evidence.HarvestObjectId,outputRequests,
-                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower);
+                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address);
             if(intent!=null&&proof.IsFlower)
             {
                 colors=new HarvestFlowerColorPlanning(
                     new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
-                intent=colors.BindMany(intent,outputIds);
+                intent=outputIds.Length>1?colors.BindMany(intent,outputIds):colors.Bind(intent,outputIds[0]);
             }
         }
         else if(proof.IsFlower)
