@@ -111,6 +111,7 @@ internal sealed class SmapiHarvestTransaction
 
         if(status==JointCommitStatus.Committed)
         {
+            ApplyVanillaHarvestFeedback(proof);
             // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
             // performs its normal destroyCrop call against an already-empty slot.
             return !proof.Regrows;
@@ -119,5 +120,27 @@ internal sealed class SmapiHarvestTransaction
         if(status==JointCommitStatus.RecoveryRequired)
             session.BlockTransactions();
         return false;
+    }
+
+    /// <summary>恢复原版 Grab 收获的动画、音效与耕种经验；表现失败不回滚已提交事务。</summary>
+    private static void ApplyVanillaHarvestFeedback(SmapiHarvestSlotProof proof)
+    {
+        try
+        {
+            var player=proof.Player;
+            Item sample=ItemRegistry.Create(proof.Evidence.HarvestObjectId,1,proof.OutputQuality);
+            int price=sample is StardewValley.Object obj?obj.Price:0;
+            float experience=(float)(16.0*Math.Log(0.018*(double)price+1.0));
+
+            player.animateOnce(279+player.FacingDirection);
+            player.canMove=false;
+            player.currentLocation.playSound("harvest");
+            DelayedAction.playSoundAfterDelay("coin",260);
+            player.gainExperience(0,(int)Math.Round(experience));
+        }
+        catch
+        {
+            // 视觉/经验反馈不是遗传事务的一部分，不能改变已提交的收获结果。
+        }
     }
 }
