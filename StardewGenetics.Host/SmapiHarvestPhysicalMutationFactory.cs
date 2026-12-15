@@ -36,10 +36,11 @@ internal static class SmapiHarvestPhysicalMutationFactory
         }
         else
         {
-            if(plantChanges.Length!=1||context.Plan.Changes.Count!=2||
-                plantChanges[0].Before==null||plantChanges[0].After!=null||
-                plantChanges[0].Before.MaterialId!=proof.Evidence.MaterialId||
-                plantChanges[0].Before.Quantity!=1)
+            var plantBefore=plantChanges.Length==1?plantChanges[0].Before:null;
+            if(plantBefore==null||context.Plan.Changes.Count!=2||
+                plantChanges[0].After!=null||
+                plantBefore.MaterialId!=proof.Evidence.MaterialId||
+                plantBefore.Quantity!=1)
                 return PlayerSlotWriteStatus.Rejected;
             var current=context.Current(proof.Evidence.MaterialId);
             var candidate=context.Candidate(proof.Evidence.MaterialId);
