@@ -72,6 +72,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 throw new InvalidDataException("Invalid journal history.");
             if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent.Core.Id))
                 throw new InvalidDataException("Invalid harvest mutation evidence.");
+            var chain=history.Append(entry).ToArray();
+            var transactionIds=new HashSet<string>(StringComparer.Ordinal);
+            for(int index=0;index<chain.Length;index++)
+            {
+                var item=chain[index];
+                var core=item.Intent.Core;
+                var inventory=item.Intent.Inventory;
+                if(core==null||inventory==null||core.Id!=inventory.TransactionId||
+                    core.ExpectedRevision<0||core.ExpectedRevision==long.MaxValue||
+                    !transactionIds.Add(core.Id)||
+                    (index>0&&core.ExpectedRevision!=chain[index-1].Intent.Core.ExpectedRevision+1))
+                    throw new InvalidDataException("Invalid journal transaction chain.");
+            }
             return entry;
         }
         catch{faulted=true;throw;}
