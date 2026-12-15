@@ -20,6 +20,7 @@ dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:Incl
 - 原位绑定保留 Item 引用及无关 ModData；后续槽位失败逆序补偿；冲突或补偿失败安全隔离。
 - 执行门禁覆盖未知结果、提交异常、检查点不匹配、未确认日志、重入及会话不可用。
 - 日志文件故障注入覆盖临时文件刷新、替换、删除及重开；未知证据不当作干净状态。
+- 收获 Crop 恢复覆盖实体标记存在/缺失、未提交前态/部分态/目标态、已提交目标态、原始 ModData 变化，以及按实际写入顺序（FullyGrown 后 DayOfCurrentPhase）排除不可能的字段交叉组合。
 - 检查点、库存前后投影和槽位地址必须一致；丢弃未持久化尾项不得损坏已确认前缀。
 - Saving/Saved 成功配对、暂存异常、缺失或迟到回调、重复回调、显式失败；仅成功配对解除保存门禁。
 
