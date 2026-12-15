@@ -179,6 +179,7 @@ public sealed class ModEntry : Mod
                                         AddressExists,out var partialCandidate)&&partialCandidate!=null;
                                     if(hasPartialCandidate)
                                     {
+                                        var recoveryPlayer=Game1.player;
                                         bool ReadCheckpoint(out string value)
                                         {
                                             bool hasEmbedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
@@ -215,7 +216,7 @@ public sealed class ModEntry : Mod
                                                 });
                                         }
                                         bool AuthorizePartial()
-                                            =>Context.IsMainPlayer&&ReferenceEquals(Game1.player,evidenceSession.Player)&&
+                                            =>Context.IsMainPlayer&&ReferenceEquals(Game1.player,recoveryPlayer)&&
                                                 Constants.SaveFolderName==saveId&&
                                                 ReadCheckpoint(out var currentCheckpoint)&&
                                                 currentCheckpoint==saved&&
