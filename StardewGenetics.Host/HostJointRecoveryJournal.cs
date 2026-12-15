@@ -509,9 +509,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// 0 表示整条日志链均未进入游戏存档；链长度表示最新事务已经进入存档。
     /// </summary>
     internal bool TryGetCheckpointBoundary(string saved,out int persistedIntentCount)
+        =>TryGetCheckpointBoundary(saved,Load(),out persistedIntentCount);
+
+    private bool TryGetCheckpointBoundary(string saved,Entry? entry,out int persistedIntentCount)
     {
         persistedIntentCount=0;
-        var entry=Load();
         if(entry==null||!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||
             checkpoint==null||checkpoint.State.SaveId!=saveId)return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
@@ -549,12 +551,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         state=null;
         var entry=Load();
-        if(entry==null||!TryGetCheckpointBoundary(saved,out var persisted)||
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out var persisted)||
             !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
             return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(boundary<persisted||boundary>chain.Length)return false;
         if(boundary==persisted){state=checkpoint.State;return true;}
+        CoreSaveSnapshot? validatedCandidate=null;
         for(int i=persisted;i<boundary;i++)
         {
             var item=chain[i];
@@ -563,8 +566,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 candidate.Revision!=item.Intent.Core.ExpectedRevision+1||
                 (i<boundary-1&&(!item.CoreCompleted||item.State!=InventoryApplyState.Applied)))
                 return false;
-            state=candidate;
+            validatedCandidate=candidate;
         }
+        state=validatedCandidate;
         return state!=null;
     }
 
