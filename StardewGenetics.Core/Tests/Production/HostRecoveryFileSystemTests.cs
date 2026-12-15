@@ -44,7 +44,7 @@ public sealed class HostRecoveryFileSystemTests
 
     private static (HostJointRecoveryJournal Journal,string CheckpointAfterFirst,
         GeneticInventorySnapshot InventoryAfterFirst) CreateTwoIntentChain(
-        FaultingFileSystem files)
+        IHostRecoveryFileSystem files,string path="journal")
     {
         var core=new GeneticsCore();
         CoreSaveState? Restore(CoreSaveSnapshot snapshot)
@@ -56,7 +56,7 @@ public sealed class HostRecoveryFileSystemTests
         var before=new GeneticInventorySlot(address,"material-before",3);
         var afterFirst=new GeneticInventorySlot(address,"material-first",2);
         var afterSecond=new GeneticInventorySlot(address,"material-second",1);
-        var journal=new HostJointRecoveryJournal("journal","save",files);
+        var journal=new HostJointRecoveryJournal(path,"save",files);
 
         Assert.Equal(TransactionStatus.Prepared,
             transactions.Prepare("first","first-fingerprint",0,_=>true,out var first).Status);
@@ -208,6 +208,46 @@ public sealed class HostRecoveryFileSystemTests
             Assert.Throws<InvalidOperationException>(()=>journal.TryBegin(Intent()));
             Assert.False(File.Exists(path));
             Assert.Equal("partial",File.ReadAllText(path+".tmp"));
+        }
+        finally{Directory.Delete(directory,true);}
+    }
+
+    private sealed class InterruptedPhysicalReplacement : IHostRecoveryFileSystem
+    {
+        private readonly PhysicalHostRecoveryFileSystem physical=new();
+        internal bool Interrupt { get; set; }
+        public bool Exists(string path)=>physical.Exists(path);
+        public string ReadAllText(string path)=>physical.ReadAllText(path);
+        public void WriteTemporaryAndFlush(string path,string contents)
+            =>physical.WriteTemporaryAndFlush(path,contents);
+        public void ReplaceTemporary(string path)
+        {
+            if(Interrupt)throw new IOException("Injected interruption before physical rename.");
+            physical.ReplaceTemporary(path);
+        }
+        public void Delete(string path)=>physical.Delete(path);
+    }
+
+    [Fact]
+    public void PhysicalTailTrimInterruptionPreservesOriginalChainAndCandidate()
+    {
+        var directory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path=Path.Combine(directory,"journal.json");
+            var files=new InterruptedPhysicalReplacement();
+            var chain=CreateTwoIntentChain(files,path);
+            var original=File.ReadAllText(path);
+            files.Interrupt=true;
+            Assert.Throws<IOException>(()=>chain.Journal.TryConfirmRollbackToBoundary(
+                chain.CheckpointAfterFirst,chain.InventoryAfterFirst,_=>true,out _));
+            Assert.Equal(original,File.ReadAllText(path));
+            var candidate=File.ReadAllText(path+".tmp");
+            Assert.NotEqual(original,candidate);
+            Assert.Throws<InvalidDataException>(()=>new HostJointRecoveryJournal(path,"save").Read());
+            Assert.Equal(candidate,File.ReadAllText(path+".tmp"));
+            Assert.Equal(original,File.ReadAllText(path));
         }
         finally{Directory.Delete(directory,true);}
     }
