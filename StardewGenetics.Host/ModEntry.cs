@@ -174,7 +174,16 @@ public sealed class ModEntry : Mod
                                         =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal);
                                     bool ValidateMarkers(IReadOnlyList<HostTransactionHistoryEvidence> history)
                                         =>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history);
-                                    if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
+                                    bool hasPartialCandidate=SmapiJointCropHistory.TryIdentifyPartialRollback(
+                                        saveId,saved,core,core.Bindings,journal,scan.Snapshot,
+                                        AddressExists,out var partialCandidate)&&partialCandidate!=null;
+                                    if(hasPartialCandidate)
+                                    {
+                                        // 部分补偿候选尚未接入真实槽位/Crop 动作前，禁止退化为整段联合回滚。
+                                        // 保留日志与实体标记，避免将已恢复槽位或已提交前缀再次逆转。
+                                        Monitor.Log($"Partial joint compensation candidate is pending production entity adapters: {partialCandidate!.TransactionId}. Journal preserved.",LogLevel.Warn);
+                                    }
+                                    else if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
                                         AddressExists,CollectCrops,ValidateMarkers,out var authorization)&&
                                         authorization!=null)
                                     {
