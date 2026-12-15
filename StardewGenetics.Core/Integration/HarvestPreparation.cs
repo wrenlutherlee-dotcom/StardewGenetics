@@ -136,7 +136,7 @@ public sealed class HarvestPreparation
             if(offspringOutput.AdapterId!=inventory.AdapterId||offspringOutput==plant||
                 addresses.Contains(offspringOutput)||materialIds.Contains(seedId)||
                 inventory.Slots.Any(x=>x.Address==offspringOutput||x.MaterialId==seedId))return null;
-            changes.Add(new(offspringOutput,null,new GeneticInventorySlot(offspringOutput,seedId,1)));
+            changes.Add(new InventorySlotChange(offspringOutput,null,new GeneticInventorySlot(offspringOutput,seedId,1)) {OutputQuality=0});
         }
         var plan=new GeneticInventoryPlan(id,inventory.AdapterId,inventory.Revision,
             Array.AsReadOnly(changes.ToArray()));
