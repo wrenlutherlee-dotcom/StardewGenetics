@@ -7,7 +7,7 @@ public sealed record GeneticInventorySlot(InventoryAddress Address,string Materi
 public sealed record GeneticInventorySnapshot(string AdapterId,long Revision,IReadOnlyList<GeneticInventorySlot> Slots);
 public sealed record InventorySlotChange(InventoryAddress Address,GeneticInventorySlot? Before,GeneticInventorySlot? After)
 {
-    /// <summary>Exact vanilla item quality for a newly created harvest output (0, 1, 2 or 4).</summary>
+    /// <summary>新建收获产物使用的原版品质，仅允许 0、1、2 或 4。</summary>
     public int? OutputQuality {get;init;}
     /// <summary>Optional exact flower color to apply atomically when creating a new output.</summary>
     public FlowerColor? OutputFlowerColor {get;init;}
