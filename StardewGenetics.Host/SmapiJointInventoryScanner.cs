@@ -30,11 +30,14 @@ internal static class SmapiJointInventoryScanner
             return null;
 
         var expected=change.After;
+        var observedItem=index<player.Items.Count?player.Items[index]:null;
+        var observedFingerprint=observedItem==null?null:SmapiItemFingerprint.Compute(observedItem);
         bool IsAbsent()=>index>=player.Items.Count||player.Items[index]==null;
         bool IsExpected()
         {
-            if(index>=player.Items.Count||player.Items[index] is not Item item||
-                item.Stack!=expected.Quantity)return false;
+            if(observedItem==null||observedFingerprint==null||index>=player.Items.Count||
+                player.Items[index] is not Item item||!ReferenceEquals(item,observedItem)||
+                item.Stack!=expected.Quantity||SmapiItemFingerprint.Compute(item)!=observedFingerprint)return false;
             var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
             return resolved.Status==MaterialBindingStatus.Resolved&&
                 resolved.Material?.Record.MaterialId==expected.MaterialId;
