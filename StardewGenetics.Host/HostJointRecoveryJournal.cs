@@ -146,6 +146,41 @@ internal static class HostCropHistoryAnalyzer
     }
 }
 
+internal enum HostJointHistoryKind { Invalid, Unknown, Conflict, UniqueBoundary, Ambiguous }
+
+internal sealed record HostJointHistoryAnalysis(HostJointHistoryKind Kind,
+    IReadOnlyList<int> CommonBoundaries);
+
+/// <summary>只读求交 Core、库存及全部受影响地块的历史边界，不授权恢复。</summary>
+internal static class HostJointHistoryAnalyzer
+{
+    internal static HostJointHistoryAnalysis Analyze(int intentCount,int persistedBoundary,
+        IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
+        IReadOnlyList<IReadOnlyList<int>>? crops,int expectedCropCount,bool markersValidated)
+    {
+        HostJointHistoryAnalysis Result(HostJointHistoryKind kind,int[]? boundaries=null)
+            =>new(kind,Array.AsReadOnly(boundaries??Array.Empty<int>()));
+        bool Valid(IReadOnlyList<int>? values)=>values!=null&&
+            values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
+        if(intentCount<1||intentCount>128||persistedBoundary<0||persistedBoundary>intentCount||
+            expectedCropCount<1||expectedCropCount>intentCount||crops==null||
+            crops.Count!=expectedCropCount||!Valid(validatedCoreBoundaries)||
+            inventory==null||!Valid(inventory.CommonBoundaries)||
+            crops.Any(x=>!Valid(x))||inventory.Kind==HostInventoryHistoryKind.Invalid)
+            return Result(HostJointHistoryKind.Invalid);
+        if(!markersValidated||validatedCoreBoundaries!.Count==0||
+            crops.Any(x=>x.Count==0)||inventory.Kind==HostInventoryHistoryKind.Unknown)
+            return Result(HostJointHistoryKind.Unknown);
+        if(inventory.Kind is HostInventoryHistoryKind.Mixed or HostInventoryHistoryKind.PartialCandidate)
+            return Result(HostJointHistoryKind.Conflict);
+        var common=validatedCoreBoundaries.Where(x=>x>=persistedBoundary&&
+            inventory.CommonBoundaries.Contains(x)&&crops.All(y=>y.Contains(x)))
+            .OrderBy(x=>x).ToArray();
+        return Result(common.Length==0?HostJointHistoryKind.Conflict:
+            common.Length==1?HostJointHistoryKind.UniqueBoundary:HostJointHistoryKind.Ambiguous,common);
+    }
+}
+
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
