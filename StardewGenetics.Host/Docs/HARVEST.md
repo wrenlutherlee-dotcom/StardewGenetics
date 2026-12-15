@@ -64,7 +64,7 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 
 - Core harvest preparation and flower-color planning exist and have simulated inventory tests.
 - The production `Crop.harvest` Harmony prefix is now routed through `SmapiHarvestTransaction`. It prepares the Core harvest candidate, binds the crop/output joint inventory plan, and executes the recoverable Crop/output batch through `HostJointTransactionExecutor`. The vanilla return contract is preserved: committed non-regrowing harvest returns true; committed regrowing harvest returns false. Unsupported or failed managed harvests remain blocked rather than falling back to vanilla.
-- The production route is intentionally limited to ordinary main-player field Grab harvests whose deterministic vanilla yield is exactly one. Multi-yield outcomes are rejected before any Core or physical mutation because vanilla assigns calculated quality to the first item but default quality to additional debris items; a multi-slot/multi-quality plan is still required.
+- The production route supports ordinary main-player field Grab harvests with deterministic single or multiple output units, using separate reserved slots and per-unit quality.
 - Host maturity assigns a persistent maturity cycle and commits maturity mutation before harvest.
 - A read-only Host harvest preflight now validates the exact live HoeDirt/Crop, active plant binding, mapped harvest object, current maturity-cycle marker, vanilla Grab route, supported crop scope, the plant's presence in the combined inventory scan, and an empty player output slot absent from that scan. It captures a stable fingerprint and can revalidate the same proof before writes.
 - `SmapiVanillaHarvestCalculator` reproduces the Stardew Valley 1.6 ordinary Grab quality and yield roll order using the same `Utility.CreateRandom(tileX * 7, tileY * 11, DaysPlayed, uniqueGameId)` seed. It includes fertilizer/farming quality chances and min/max clamps, farming-level stack increases, the capped extra-harvest loop, and team luck/daily-luck doubling. The read-only proof stores quantity, first-item quality and item max stack; its fingerprint includes player, soil, day and crop inputs so the roll is revalidated before mutation. The genetic output factory applies the calculated quality to ordinary and genetically colored items.
@@ -85,7 +85,7 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 
 - Core 收获准备和花色规划已实现，并有模拟库存测试。
 - 生产用 `Crop.harvest` Harmony 前置钩子现已接入 `SmapiHarvestTransaction`：准备 Core 收获候选、绑定 Crop/产物联合库存计划，并通过 `HostJointTransactionExecutor` 执行可恢复的 Crop/产物批次。保持原版返回契约：非再生收获提交后返回 true，再生收获提交后返回 false。受管理收获不支持或事务失败时继续阻止原版回退路径。
-- 当前生产入口刻意限制为主机玩家普通田间 Grab 且原版确定性产量恰好为 1。多产量结果会在 Core 或实体变更前拒绝，因为原版首件使用计算品质、额外碎片使用默认品质；多槽/多品质计划仍待开发。
+- 当前生产入口支持主机玩家普通田间 Grab 的确定性单产量及多产量，使用独立预留槽及逐件品质。
 - Host 成熟路径已分配持久化成熟周期，并在收获前提交成熟突变。
 - Host 现已实现只读收获预检：验证精确实时 HoeDirt/Crop、活跃植株绑定、收获物映射、当前成熟周期标记、原版 Grab 路径、受支持作物范围、联合库存扫描中的植株身份，以及未出现在扫描中的空玩家输出槽，并捕获可在写入前重新验证的稳定指纹。
 - 新增 `SmapiVanillaHarvestCalculator`，按 Stardew Valley 1.6 原版普通 Grab 收获的随机数调用顺序，使用相同的 `Utility.CreateRandom(tileX * 7, tileY * 11, DaysPlayed, uniqueGameId)` 种子计算品质与数量。覆盖肥料/耕种等级品质概率及上下限、耕种等级额外堆叠、封顶的额外收获概率循环，以及团队幸运值/每日幸运值翻倍。只读预检保存数量、首件品质和物品最大堆叠数；指纹纳入玩家、土壤、日期和作物输入，实体修改前重新核验。遗传产物工厂现会将计算品质应用于普通物品和基因着色物品。
@@ -103,6 +103,6 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 
 ## Multi-yield activation / 多产量开放
 
-The ordinary field Grab coordinator now accepts multiple deterministic output units, using the existing PrepareMany, per-slot quality/color planning, physical batch and recovery gates. Each unit currently requires a distinct empty backpack slot; vanilla debris overflow is not implemented. Unsupported partial crash states remain quarantined. Special byproducts, scythe, Junimo and forage routes remain excluded. Activation requires CI and final live acceptance.
+The ordinary field Grab coordinator now accepts multiple deterministic output units, using the existing PrepareMany, per-slot quality/color planning, physical batch and recovery gates. Each unit currently requires a distinct empty backpack slot; vanilla debris overflow is not implemented. Unsupported partial crash states remain quarantined. Special byproducts, scythe, Junimo and forage routes remain excluded. Activation passed Core Tests and Full Game Build; final live acceptance remains pending. Crop revalidation also requires the original loaded terrain slot and exact HoeDirt reference.
 
-普通田间 Grab 收获协调器现允许确定性多产量，复用 PrepareMany、逐槽品质及花色规划、实体批次和恢复门禁。每件产物目前需要独立空背包槽，尚不支持原版溢出掉落。无法证明的部分中断状态继续隔离。特殊副产物、镰刀、Junimo 及采集收获仍未开放。本次开放仍需 CI 和最终实机验收。
+普通田间 Grab 收获协调器现允许确定性多产量，复用 PrepareMany、逐槽品质及花色规划、实体批次和恢复门禁。每件产物目前需要独立空背包槽，尚不支持原版溢出掉落。无法证明的部分中断状态继续隔离。特殊副产物、镰刀、Junimo 及采集收获仍未开放。本次开放已通过 Core Tests 和 Full Game Build，最终实机验收仍待完成。Crop 复核还要求原始地块仍已加载且持有精确 HoeDirt 引用。
