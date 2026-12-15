@@ -74,7 +74,10 @@ internal sealed record HostHarvestMutationEvidence(
 
 /// <summary>普通种植前的空地块状态及预期植株身份。</summary>
 internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
-    string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown);
+    string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,HostPlantingAfterState? After=null);
+
+internal sealed record HostPlantingAfterState(int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,
+    HarvestCropStateSnapshot Crop);
 
 internal enum HostPlantingEntityState { Unknown, Before, UnboundCandidate, BoundCandidate }
 
@@ -256,11 +259,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 item.HarvestMutation,item.PlantingMutation)).ToArray());
     }
 
-    private static bool ValidPlantingEvidence(HostPlantingMutationEvidence proof,JointInventoryIntent intent)
+    private bool ValidPlantingEvidence(HostPlantingMutationEvidence proof,JointInventoryIntent intent)
     {
         if(proof.TransactionId!=intent.Core.Id||string.IsNullOrWhiteSpace(proof.PlantMaterialId)||
             string.IsNullOrWhiteSpace(proof.PlantObjectId)||!HostPlantSlotAddress.TryParse(proof.CropAddress,out _,out _,out _)||
             intent.Inventory.Changes==null||intent.Inventory.Changes.Count!=2)return false;
+        if(proof.After!=null&&(!HarvestCropMutationMarkerCodec.IsValid(proof.After.Crop)||
+            !proof.After.Crop.ModData.Any(x=>x.Key=="StardewGenetics.Host/material"&&
+                x.Value==MaterialBindingCodec.Encode(new(1,saveId,proof.PlantMaterialId)))||
+            proof.After.Crop.ModData.Any(x=>x.Key==HarvestCropMutationMarkerCodec.RemovalKey)))return false;
         var changes=intent.Inventory.Changes.Where(x=>x.Address==proof.CropAddress).ToArray();
         if(changes.Length!=1||changes[0].Before!=null||changes[0].After?.MaterialId!=proof.PlantMaterialId||
             changes[0].After?.Quantity!=1||changes[0].After?.Address!=proof.CropAddress)return false;
@@ -279,9 +286,21 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         var entry=Load();
         if(proof==null||entry==null||entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
-            entry.PlantingMutation!=null||entry.HarvestMutation!=null||
+            entry.PlantingMutation!=null||entry.HarvestMutation!=null||proof.After!=null||
             !ValidPlantingEvidence(proof,entry.Intent))return false;
         Persist(entry with {PlantingMutation=proof});
+        return true;
+    }
+
+    internal bool RecordPlantingAfterState(string transactionId,HostPlantingAfterState after)
+    {
+        var entry=Load();
+        if(entry==null||entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
+            entry.PlantingMutation is not { } proof||proof.TransactionId!=transactionId||
+            proof.After!=null||after==null)return false;
+        var updated=proof with {After=after};
+        if(!ValidPlantingEvidence(updated,entry.Intent))return false;
+        Persist(entry with {PlantingMutation=updated});
         return true;
     }
 
