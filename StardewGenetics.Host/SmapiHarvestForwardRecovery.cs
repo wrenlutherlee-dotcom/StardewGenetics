@@ -94,7 +94,7 @@ internal static class SmapiHarvestForwardRecovery
             change.Before.MaterialId==removalMarker.MaterialId).ToArray();
         var outputChanges=intent.Inventory.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
-        if(sourceChanges.Length!=1||outputChanges.Length<2||
+        if(sourceChanges.Length!=1||outputChanges.Length<1||
             intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
             outputChanges.Any(change=>(change.OutputFlowerColor!=null)!=requiresFlowerColor))
             return false;
