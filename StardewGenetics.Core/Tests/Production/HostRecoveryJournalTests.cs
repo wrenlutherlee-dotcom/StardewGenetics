@@ -645,6 +645,108 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void KnownCoreOnlyAdvancesRequireExactRecordedCheckpointAcrossJointIntents()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        var address=new InventoryAddress("adapter","bag","0");
+        var input=new GeneticInventorySlot(address,"material",3);
+        var middle=input with {Quantity=2};
+        var output=input with {Quantity=1};
+        string initial=session.Capture();
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx0","fp0",0,_=>true,out var first).Status);
+        var scope=journal.ForNext(initial);
+        Assert.True(scope.TryBegin(new(first!,new GeneticInventoryPlan("tx0","adapter",0,
+            new[]{new InventorySlotChange(address,input,middle)}))));
+        journal.MarkApplying("tx0");journal.MarkApplied("tx0");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        scope.Complete("tx0");
+        string firstCheckpoint=session.Capture();
+
+        // Core-only events use real production event contracts; no inventory journal entry is created.
+        string Advance(string id,params GeneticEventDraft[] events)
+        {
+            Assert.Equal(TransactionStatus.Prepared,
+                tx.Prepare(id,id,session.Store.Read().Revision,_=>true,out var prepared,events).Status);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+            return session.Capture();
+        }
+        string maturity=Advance("core.maturity:test",new GeneticEventDraft("core.maturity","plant","{}"));
+        Assert.False(Open().MatchesCheckpoint(maturity));
+        Assert.True(journal.TryRecordCoreOnlyAdvance(maturity));
+        Assert.True(Open().MatchesCheckpoint(maturity));
+        string transfer=Advance("core.pollination:test",new GeneticEventDraft("core.pollination","plant","{}"));
+        Assert.False(Open().MatchesCheckpoint(transfer));
+        string offspring=Advance("core.pollination:test:fertilize",
+            new GeneticEventDraft("core.pollination.fertilized","plant","{}"),
+            new GeneticEventDraft("core.pollination.maternal","plant","{}"));
+        Assert.True(journal.TryRecordCoreOnlyAdvance(offspring));
+        Assert.False(Open().MatchesCheckpoint(transfer));
+        Assert.True(Open().MatchesCheckpoint(offspring));
+        Assert.True(TransactionCheckpointCodec.TryDecode(offspring,out var decoded));
+        var missing=decoded! with {Receipts=decoded!.Receipts.Where(r=>r.Id!="core.pollination:test").ToArray()};
+        Assert.False(Open().TryRecordCoreOnlyAdvance(TransactionCheckpointCodec.Encode(missing)));
+
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx1","fp1",4,_=>true,out var second).Status);
+        var secondIntent=new JointInventoryIntent(second!,new GeneticInventoryPlan("tx1","adapter",1,
+            new[]{new InventorySlotChange(address,middle,output)}));
+        var next=journal.ForNext(offspring);
+        Assert.True(next.TryBegin(secondIntent));
+        journal.MarkApplying("tx1");journal.MarkApplied("tx1");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(second!).Status);
+        next.Complete("tx1");
+        string final=session.Capture();
+        Assert.True(Open().MatchesCheckpoint(final));
+        foreach(string checkpoint in new[]{firstCheckpoint,maturity,offspring})
+        {
+            Assert.True(Open().TryGetCheckpointBoundary(checkpoint,out var boundary));
+            Assert.Equal(1,boundary);
+        }
+        Assert.False(Open().TryGetCheckpointBoundary(transfer,out _));
+
+        // 恢复较早的已保存后继时，截断物理事务尾项，并仅丢弃未保存的后继指纹。
+        Assert.True(Open().TryConfirmRollbackToBoundary(maturity,
+            new GeneticInventorySnapshot("adapter",0,new[]{middle}),_=>true,out int retained));
+        Assert.Equal(1,retained);
+        Open().TrimUnpersistedCoreOnlyAdvances(maturity);
+        Assert.True(Open().MatchesCheckpoint(maturity));
+        Assert.False(Open().MatchesCheckpoint(offspring));
+        Assert.True(Open().TryConfirmCommit(maturity,
+            new GeneticInventorySnapshot("adapter",0,new[]{middle}),_=>true));
+        Assert.Null(Open().Read());
+    }
+
+    [Fact]
+    public void UnknownCoreRevisionCannotBeRegisteredAsAnInventoryFreeAdvance()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        var address=new InventoryAddress("adapter","bag","0");
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var first).Status);
+        Assert.True(journal.ForNext(session.Capture()).TryBegin(new(first!,new GeneticInventoryPlan("tx","adapter",0,
+            new[]{new InventorySlotChange(address,null,new GeneticInventorySlot(address,"material",1))}))));
+        journal.MarkApplying("tx");journal.MarkApplied("tx");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(first!).Status);
+        journal.Complete("tx");
+        string checkpoint=session.Capture(),raw=File.ReadAllText(JournalPath);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("unknown","unknown",1,_=>true,out var unknown,
+            new[]{new GeneticEventDraft("core.planting","plant","{}")}).Status);
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(unknown!).Status);
+        Assert.False(journal.TryRecordCoreOnlyAdvance(session.Capture()));
+        Assert.False(Open().MatchesCheckpoint(session.Capture()));
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+        Assert.True(Open().MatchesCheckpoint(checkpoint));
+    }
+
+    [Fact]
     public void LoadedAfterCheckpointAndInventoryConfirmCommitAndClearJournal()
     {
         var core=new GeneticsCore();

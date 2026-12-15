@@ -22,6 +22,7 @@ public sealed class ModEntry : Mod
     private StartupApi? startup;
     private HostSaveSession? save;
     private HostSaveLifecycle? saveLifecycle;
+    private HostJointRecoveryJournal? recoveryJournal;
     private SmapiFounderBootstrap? founderBootstrap;
     private SmapiPlantingTransaction? planting;
     private SmapiPlantRemovalTransaction? plantRemoval;
@@ -400,7 +401,9 @@ public sealed class ModEntry : Mod
                 Monitor.Log($"Genetics harvest Crop marker has no matching recovery journal: {saveId}. Transactions remain blocked.",LogLevel.Error);
                 return;
             }
+            if(saved!=null)journal.TrimUnpersistedCoreOnlyAdvances(saved);
             save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
+            recoveryJournal=journal;
             if(awaitingRecoveryCheckpoint)
                 save.BlockForRecoveryCheckpoint();
             saveLifecycle=new HostSaveLifecycle(save);
@@ -734,9 +737,16 @@ public sealed class ModEntry : Mod
         try
         {
             saveLifecycle.StageCheckpoint(checkpoint=>
+            {
+                // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
+                if(recoveryJournal!=null&&recoveryJournal.Read()!=null&&
+                    !recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _)&&
+                    !recoveryJournal.TryRecordCoreOnlyAdvance(checkpoint))
+                    throw new InvalidOperationException("Unproven Core-only checkpoint advance.");
                 HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
                     value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
-                    ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null));
+                    ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
+            });
         }
         catch(Exception ex)
         {
@@ -763,6 +773,7 @@ public sealed class ModEntry : Mod
         save?.Dispose();
         save=null;
         saveLifecycle=null;
+        recoveryJournal=null;
         founderBootstrap=null;
         planting=null;
         plantRemoval=null;

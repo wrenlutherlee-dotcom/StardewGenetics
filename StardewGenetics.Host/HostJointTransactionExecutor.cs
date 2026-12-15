@@ -57,7 +57,7 @@ internal sealed class HostJointTransactionExecutor
         string checkpoint=string.Empty;
         return gate.Execute(session.CanBeginTransaction,
             ()=>journal.Read()!=null,
-            ()=>{checkpoint=session.Capture();return journal.MatchesCheckpoint(checkpoint);},
+            ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
             {
                 if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();

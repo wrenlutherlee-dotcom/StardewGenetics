@@ -394,10 +394,11 @@ internal static class HostJointHistoryAnalyzer
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
+    private sealed record CoreOnlyAdvance(long Revision,string Fingerprint);
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
-        string? InitialHarvestCheckpoint=null);
+        string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null);
     private const int MaxIntents=128;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
@@ -446,9 +447,24 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
                     core.ExpectedRevision<0||core.ExpectedRevision==long.MaxValue||
-                    !transactionIds.Add(core.Id)||
-                    (index>0&&core.ExpectedRevision!=chain[index-1].Intent.Core.ExpectedRevision+1))
+                    !transactionIds.Add(core.Id))
                     throw new InvalidDataException("Invalid journal transaction chain.");
+                var advances=item.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>();
+                if(advances.Length>0&&(!item.CoreCompleted||
+                    advances.Any(a=>a==null||a.Revision<=core.ExpectedRevision+1||
+                        a.Fingerprint==null||a.Fingerprint.Length!=64)||
+                    advances.Select(a=>a.Revision).Distinct().Count()!=advances.Length))
+                    throw new InvalidDataException("Invalid Core-only checkpoint evidence.");
+                if(index>0)
+                {
+                    var prior=chain[index-1];
+                    long previousRevision=prior.Intent.Core.ExpectedRevision+1;
+                    if(core.ExpectedRevision<previousRevision||
+                        (core.ExpectedRevision>previousRevision&&
+                         !(prior.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
+                            a.Revision==core.ExpectedRevision&&a.Fingerprint==item.BeforeCheckpointFingerprint)))
+                        throw new InvalidDataException("Unproven Core revision gap in journal.");
+                }
             }
             return entry;
         }
@@ -699,12 +715,20 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryAppend(JointInventoryIntent intent,string currentCheckpoint)
     {
         var previous=Load();
-        if(previous==null||!MatchesCheckpoint(currentCheckpoint)||
+        if(previous==null||!MatchesCheckpoint(currentCheckpoint,previous,HistoryOf(previous))||
+            !TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null||
             intent.Core.Id!=intent.Inventory.TransactionId||
-            intent.Core.ExpectedRevision!=previous.Intent.Core.ExpectedRevision+1)return false;
+            intent.Core.ExpectedRevision!=checkpoint.State.Revision)return false;
         var history=HistoryOf(previous);
         if(history.Length>=MaxIntents-1||previous.Intent.Core.Id==intent.Core.Id||history.Any(x=>x.Intent.Core.Id==intent.Core.Id))return false;
-        Persist(new(saveId,intent,InventoryApplyState.NotApplied,History:history.Append(previous with {History=null}).ToArray(),BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint)));
+        // Core-only 间隔可能改变收获前的成熟状态与遗传内容，不能使用上一笔联合候选代替实际前态。
+        bool gap=checkpoint.State.Revision!=previous.Intent.Core.ExpectedRevision+1;
+        string? harvestBefore=gap&&intent.Core.Events?.Any(x=>x!=null&&x.Type=="core.harvest")==true
+            ?currentCheckpoint:null;
+        previous=TrimAdvances(previous,checkpoint.State.Revision);
+        Persist(new(saveId,intent,InventoryApplyState.NotApplied,
+            History:history.Append(previous with {History=null}).ToArray(),
+            BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore));
         return true;
     }
 
@@ -782,52 +806,99 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
     /// <summary>核验指定已完成事务及其前序链是否精确对应已读取的游戏检查点。</summary>
     private bool MatchesCheckpoint(string saved,Entry completed,
-        IReadOnlyList<Entry> priorEntries)
+        IReadOnlyList<Entry> priorEntries,bool allowUnrecordedAdvance=false)
     {
         if(!completed.CoreCompleted||completed.State!=InventoryApplyState.Applied||
             !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
             return false;
         var prepared=completed.Intent.Core;
+        long committedRevision=prepared.ExpectedRevision+1;
         if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
-            checkpoint.State.SaveId!=saveId||
-            checkpoint.State.Revision!=prepared.ExpectedRevision+1||
+            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision<committedRevision||
             !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var candidate)||candidate==null||
-            CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))
+            candidate.SaveId!=saveId||candidate.Revision!=committedRevision)
             return false;
-        var receipt=checkpoint.Receipts.SingleOrDefault(item=>item.Id==prepared.Id);
-        if(receipt==null||receipt.Fingerprint!=prepared.Fingerprint||
-            receipt.Revision!=checkpoint.State.Revision||prepared.Events==null||
-            receipt.Events.Count!=prepared.Events.Count)return false;
-        for(int i=0;i<receipt.Events.Count;i++)
+        if(checkpoint.State.Revision==committedRevision)
         {
-            var actual=receipt.Events[i];
-            var expected=prepared.Events[i];
-            if(expected==null||actual.Type!=expected.Type||
-                actual.SubjectId!=expected.SubjectId||actual.Payload!=expected.Payload)
+            if(CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))return false;
+        }
+        else if(!allowUnrecordedAdvance&&
+            !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
+                a.Revision==checkpoint.State.Revision&&a.Fingerprint==CheckpointFingerprint(saved)))
+            return false;
+
+        var chain=priorEntries.Append(completed).ToArray();
+        var receipts=checkpoint.Receipts.ToDictionary(r=>r.Revision);
+        var jointRevisions=new HashSet<long>();
+        foreach(var item in chain)
+        {
+            var intent=item.Intent.Core;
+            long revision=intent.ExpectedRevision+1;
+            if(item.SaveId!=saveId||!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
+                !jointRevisions.Add(revision)||!receipts.TryGetValue(revision,out var receipt)||
+                receipt.Id!=intent.Id||receipt.Fingerprint!=intent.Fingerprint||intent.Events==null||
+                receipt.Events.Count!=intent.Events.Count||
+                !receipt.Events.Zip(intent.Events,(actual,expected)=>expected!=null&&
+                    actual.Type==expected.Type&&actual.SubjectId==expected.SubjectId&&
+                    actual.Payload==expected.Payload).All(match=>match))
                 return false;
         }
 
-        var revision=prepared.ExpectedRevision;
-        var ids=new HashSet<string>(StringComparer.Ordinal){prepared.Id};
-        foreach(var prior in priorEntries.Reverse())
+        // 每个跨过的修订必须有回执；仅允许当前已知不改变物理库存的成熟、授粉、受精事务。
+        long firstExpected=chain[0].Intent.Core.ExpectedRevision,last=firstExpected;
+        foreach(var receipt in checkpoint.Receipts.Where(r=>r.Revision>firstExpected).OrderBy(r=>r.Revision))
         {
-            if(prior.SaveId!=saveId||!prior.CoreCompleted||
-                prior.State!=InventoryApplyState.Applied||
-                prior.Intent.Core.ExpectedRevision!=revision-1||
-                !ids.Add(prior.Intent.Core.Id))return false;
-            var old=checkpoint.Receipts.SingleOrDefault(item=>
-                item.Id==prior.Intent.Core.Id);
-            if(old==null||old.Fingerprint!=prior.Intent.Core.Fingerprint||
-                old.Revision!=revision||prior.Intent.Core.Events==null||
-                old.Events.Count!=prior.Intent.Core.Events.Count||
-                !old.Events.Zip(prior.Intent.Core.Events,(actual,expected)=>
-                    expected!=null&&actual.Type==expected.Type&&
-                    actual.SubjectId==expected.SubjectId&&
-                    actual.Payload==expected.Payload).All(match=>match))
-                return false;
-            revision--;
+            if(receipt.Revision!=last+1||
+                (!jointRevisions.Contains(receipt.Revision)&&!IsCoreOnlyReceipt(receipt)))return false;
+            last=receipt.Revision;
         }
+        return last==checkpoint.State.Revision;
+    }
+
+    private static bool IsCoreOnlyReceipt(TransactionReceipt receipt)
+    {
+        var events=receipt.Events;
+        if(events.Count==1)
+            return (receipt.Id.StartsWith("core.maturity:",StringComparison.Ordinal)&&events[0].Type=="core.maturity")||
+                (receipt.Id.StartsWith("core.pollination:",StringComparison.Ordinal)&&
+                 !receipt.Id.EndsWith(":fertilize",StringComparison.Ordinal)&&events[0].Type=="core.pollination");
+        return events.Count==2&&receipt.Id.StartsWith("core.pollination:",StringComparison.Ordinal)&&
+            receipt.Id.EndsWith(":fertilize",StringComparison.Ordinal)&&
+            events[0].Type=="core.pollination.fertilized"&&events[1].Type=="core.pollination.maternal"&&
+            events[0].SubjectId==events[1].SubjectId;
+    }
+
+    /// <summary>在可信主机会话保存或下一笔联合事务前，登记精确 Core-only 后继检查点。</summary>
+    internal bool TryRecordCoreOnlyAdvance(string currentCheckpoint)
+    {
+        var entry=Load();
+        if(entry==null)return false;
+        if(MatchesCheckpoint(currentCheckpoint,entry,HistoryOf(entry)))return true;
+        if(!MatchesCheckpoint(currentCheckpoint,entry,HistoryOf(entry),allowUnrecordedAdvance:true)||
+            !TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null)
+            return false;
+        var advances=entry.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>();
+        long revision=checkpoint.State.Revision;
+        if(advances.Any(a=>a.Revision>=revision))return false;
+        Persist(entry with {CoreOnlyAdvances=advances.Append(
+            new CoreOnlyAdvance(revision,CheckpointFingerprint(currentCheckpoint))).ToArray()});
         return true;
+    }
+
+    private static Entry TrimAdvances(Entry entry,long revision)
+    {
+        var advances=(entry.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Where(a=>a.Revision<=revision).ToArray();
+        return entry with {CoreOnlyAdvances=advances.Length==0?null:advances};
+    }
+
+    /// <summary>读档已证明较早的完整检查点时，去除当前末项未保存的后继指纹。</summary>
+    internal void TrimUnpersistedCoreOnlyAdvances(string saved)
+    {
+        var entry=Load();
+        if(entry==null||!MatchesCheckpoint(saved,entry,HistoryOf(entry))||
+            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)return;
+        if(entry.CoreOnlyAdvances?.Any(a=>a.Revision>checkpoint.State.Revision)==true)
+            Persist(TrimAdvances(entry,checkpoint.State.Revision));
     }
 
     /// <summary>核验已读取的检查点是否精确对应当前日志；不证明实体库存已经持久化。</summary>
@@ -871,9 +942,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return true;
         }
 
-        if(MatchesCheckpoint(saved,entry,HistoryOf(entry)))
+        // 保存可能落在前一联合事务与下一笔之间的较早 Core-only 检查点，而非紧邻下一笔的前态。
+        for(int boundary=1;boundary<=chain.Length;boundary++)
         {
-            persistedIntentCount=chain.Length;
+            var completed=chain[boundary-1];
+            if(checkpoint.State.Revision!=completed.Intent.Core.ExpectedRevision+1&&
+                !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
+                    a.Revision==checkpoint.State.Revision&&a.Fingerprint==fingerprint))continue;
+            if(!MatchesCheckpoint(saved,completed,chain.Take(boundary-1).ToArray()))return false;
+            persistedIntentCount=boundary;
             return true;
         }
         return false;
@@ -948,23 +1025,20 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             (item.PlantingMutation==null)==(item.HarvestMutation==null))return false;
         int boundary=item.PlantingMutation!=null?index+1:index;
         // 已持久化前缀只开放实体查询，不使旧边界重新成为可提交或补偿的候选。
+        long requiredRevision=item.Intent.Core.ExpectedRevision+(item.PlantingMutation!=null?1:0);
         CoreSaveSnapshot? snapshot;
-        if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _))
+        if(!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
+        if(item.HarvestMutation!=null&&item.InitialHarvestCheckpoint is { } harvestBefore)
         {
-            // 真正加载的检查点必须证明完整的已持久化前缀，也支持尾链尚未持久化的情况。
-            if(!TryGetCheckpointBoundary(saved,entry,out int persisted)||boundary>=persisted)
-                return false;
-            if(boundary==0)
-            {
-                var first=chain[0];
-                if(first.InitialHarvestCheckpoint is not { } initial||
-                    first.BeforeCheckpointFingerprint!=CheckpointFingerprint(initial)||
-                    !TryDecodeInitialCheckpoint(initial,first.Intent,out snapshot))
-                    return false;
-            }
-            else if(!CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
-                snapshot==null||snapshot.SaveId!=saveId||
-                snapshot.Revision!=chain[boundary-1].Intent.Core.ExpectedRevision+1)
+            if(item.BeforeCheckpointFingerprint!=CheckpointFingerprint(harvestBefore)||
+                !TryDecodeInitialCheckpoint(harvestBefore,item.Intent,out snapshot))return false;
+        }
+        else if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _)||
+            snapshot==null||snapshot.Revision!=requiredRevision)
+        {
+            if(boundary==0||boundary>persisted||
+                !CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
+                snapshot==null||snapshot.SaveId!=saveId||snapshot.Revision!=requiredRevision)
                 return false;
         }
         if(snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
@@ -1180,6 +1254,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var latest=Load();
         if(index==null||latest==null||
             CheckpointFingerprint(JsonSerializer.Serialize(latest))!=fingerprint)return false;
+        // 库存边界相同的较早 Core-only 存档不能授权回滚较新前态的游戏实体。
+        var candidateEntry=HistoryOf(entry).Append(entry).ElementAt(index.Value);
+        if(candidateEntry.BeforeCheckpointFingerprint!=CheckpointFingerprint(saved))return false;
         candidate=new(saveId,CheckpointFingerprint(saved),fingerprint,index.Value,
             history[index.Value].TransactionId);
         return true;
