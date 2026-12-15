@@ -1138,5 +1138,61 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(saved,session.Capture());
     }
 
+    [Fact]
+    public void JointRollbackRetainsPersistedPrefixAndRejectsReplacementFailure()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        var slots=new List<GeneticInventorySlot>();
+        string saved=session.Capture();
+        for(int i=0;i<2;i++)
+        {
+            string id="tx"+i,material="plant"+i;
+            var crop=HostPlantSlotAddress.Create("Farm",4+i,7);
+            var seed=new InventoryAddress(crop.AdapterId,"player:1",i.ToString());
+            var before=new GeneticInventorySlot(seed,material,1);
+            var after=new GeneticInventorySlot(crop,material,1);
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,i,_=>true,out var prepared).Status);
+            var intent=new JointInventoryIntent(prepared! with {
+                Events=new[]{new GeneticEventDraft("core.planting",material,
+                    System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))}
+            },new GeneticInventoryPlan(id,crop.AdapterId,i,new[]{
+                new InventorySlotChange(seed,before,null),new InventorySlotChange(crop,null,after)}));
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(intent));
+            journal.MarkApplying(id);
+            Assert.True(journal.RecordPlantingMutationEvidence(
+                new HostPlantingMutationEvidence(id,crop,material,"24",1,null,-1,5)));
+            if(i==0)
+            {
+                journal.MarkApplied(id);
+                Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+                scope.Complete(id);
+                saved=session.Capture();
+                slots.Add(after);
+            }
+            else slots.Add(before);
+        }
+        var inventory=new GeneticInventorySnapshot(slots[0].Address.AdapterId,0,slots.ToArray());
+        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,item.Index==1,item.Index==0));
+        Assert.True(journal.TryAuthorizeJointRollback(core,saved,inventory,_=>true,Crops,_=>true,out var authorization));
+        Assert.Equal(1,authorization!.Boundary);
+        string raw=File.ReadAllText(JournalPath);
+        var failing=new HostJointRecoveryJournal(JournalPath,"save",new ReadCountingFileSystem());
+        Assert.Throws<NotSupportedException>(()=>failing.TryExecuteJointRollback(authorization,
+            core,()=>saved,()=>inventory,_=>true,Crops,_=>true,()=>true,out _));
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+        Assert.True(journal.TryExecuteJointRollback(authorization,core,()=>saved,()=>inventory,
+            _=>true,Crops,_=>true,()=>true,out int retained));
+        Assert.Equal(1,retained);
+        Assert.Equal("tx0",Assert.Single(Open().ReadHistoryEvidence()).TransactionId);
+        Assert.Equal(saved,session.Capture());
+    }
+
     public void Dispose()=>Directory.Delete(directory,true);
 }
