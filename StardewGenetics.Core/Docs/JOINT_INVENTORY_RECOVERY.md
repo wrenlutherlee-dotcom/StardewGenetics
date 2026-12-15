@@ -44,3 +44,10 @@ Historical Core snapshots can be read at or after the exact loaded checkpoint bo
 Historical boundary reads use one journal view and publish no snapshot on rejection. The Host can independently restore a selected snapshot through the normal Core restore path and expose only a defensive material lookup, with a separate persisted-boundary flag. Successful candidate restoration is not proof of physical application or recovery authorization. Entity inspector integration remains pending.
 
 历史边界读取使用同一日志视图，拒绝时不返回快照。Host 可通过常规 Core 恢复路径独立恢复选定快照，仅提供防御性材料查询，并单独标记已持久化边界。候选恢复成功不证明实体应用或授权恢复。实体检查器接入仍待完成。
+
+
+### Joint history evidence collection / 联合历史证据采集
+
+The Host can collect the persisted checkpoint boundary, independently restored Core candidates and inventory history from a single journal read. The joint analyzer intersects these candidates with per-plot crop boundaries and requires validated physical markers. A unique common boundary is diagnostic evidence, not permission to mutate entities or advance the persisted checkpoint. Physical crop collection and recovery dispatch remain pending.
+
+Host 可通过一次日志读取采集已持久化检查点边界、独立恢复的 Core 候选及库存历史。联合分析器将这些候选与各地块 Crop 边界求交，并要求物理标记通过核验。唯一共同边界仅为诊断证据，不代表允许修改实体或推进持久化检查点。实际地块证据采集及恢复调度仍待接入。
