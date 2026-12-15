@@ -22,6 +22,10 @@ internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
 internal sealed record HostInventoryChangeEvidence(
     InventoryAddress Address,HostInventoryEvidence State);
 
+/// <summary>槽位实际状态匹配的全部历史边界；空集合表示未知状态。</summary>
+internal sealed record HostInventoryHistoryEvidence(
+    InventoryAddress Address,IReadOnlyList<int> MatchingBoundaries);
+
 internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
 
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
@@ -455,6 +459,56 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             faulted=true;
             throw;
         }
+    }
+
+    /// <summary>只读识别各槽位匹配的历史边界，不授权恢复操作。</summary>
+    internal IReadOnlyList<HostInventoryHistoryEvidence>? InspectInventoryHistory(
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(addressExists);
+        var entry=Load();
+        if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return null;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        var histories=new Dictionary<InventoryAddress,List<(int Boundary,GeneticInventorySlot? Slot)>>();
+        for(int index=0;index<chain.Length;index++)
+        {
+            var plan=chain[index].Intent.Inventory;
+            if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)
+                return null;
+            var seen=new HashSet<InventoryAddress>();
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                    !addressExists(change.Address)||!seen.Add(change.Address)||
+                    change.Before==change.After||
+                    (change.Before!=null&&change.Before.Address!=change.Address)||
+                    (change.After!=null&&change.After.Address!=change.Address))
+                    return null;
+                if(!histories.TryGetValue(change.Address,out var history))
+                {
+                    history=new(){(0,change.Before)};
+                    histories.Add(change.Address,history);
+                }
+                if(history[^1].Slot!=change.Before)return null;
+                history.Add((index+1,change.After));
+            }
+        }
+        var actual=snapshot.Slots.ToDictionary(slot=>slot.Address);
+        var result=new List<HostInventoryHistoryEvidence>();
+        foreach(var pair in histories)
+        {
+            var matches=new List<int>();
+            var history=pair.Value;
+            for(int index=0;index<history.Count;index++)
+            {
+                if(history[index].Slot!=actual.GetValueOrDefault(pair.Key))continue;
+                int end=index+1<history.Count?history[index+1].Boundary:chain.Length+1;
+                for(int boundary=history[index].Boundary;boundary<end;boundary++)
+                    matches.Add(boundary);
+            }
+            result.Add(new(pair.Key,Array.AsReadOnly(matches.ToArray())));
+        }
+        return Array.AsReadOnly(result.ToArray());
     }
 
     /// <summary>比较已验证遗传库存视图与日志中的受影响槽位；不作为持久化证明。</summary>
