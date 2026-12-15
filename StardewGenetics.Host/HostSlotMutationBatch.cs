@@ -96,6 +96,22 @@ internal sealed class HostTransactionExecutionGate
 internal static class HostJointCompensationBatch
 {
     internal sealed record Step(Func<bool> Revalidate,Func<bool> Restore);
+    /// <summary>将库存逆向变更转换为精确槽位补偿；写入前后均验证实体状态。</summary>
+    internal static Step CreateInventoryStep(InventorySlotChange change,
+        Func<InventoryAddress,GeneticInventorySlot?> readSlot,
+        Func<InventoryAddress,GeneticInventorySlot?,bool> writeSlot,
+        Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(readSlot);
+        ArgumentNullException.ThrowIfNull(writeSlot);
+        ArgumentNullException.ThrowIfNull(addressExists);
+        bool Matches(GeneticInventorySlot? expected)=>
+            addressExists(change.Address)&&readSlot(change.Address)==expected;
+        return new Step(()=>Matches(change.Before),()=>
+            Matches(change.Before)&&writeSlot(change.Address,change.After)&&Matches(change.After));
+    }
+
     internal static bool Apply(IReadOnlyList<Step> steps,Func<bool> authorize,
         Func<bool> verifyRestored,Action quarantine)
     {
