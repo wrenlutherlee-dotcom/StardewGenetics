@@ -169,7 +169,7 @@ public sealed class ModEntry : Mod
                                     GeneticInventorySnapshot? freshView=scan.Snapshot;
                                     bool AddressExists(InventoryAddress address)
                                         =>freshView!=null&&IsCurrentInventoryAddress(address,freshView);
-                                    IReadOnlyList<IReadOnlyList<int>>? CollectCrops(
+                                    IReadOnlyList<HostCropHistoryBoundaryEvidence>? CollectCrops(
                                         IReadOnlyList<HostTransactionHistoryEvidence> history)
                                         =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal);
                                     bool ValidateMarkers(IReadOnlyList<HostTransactionHistoryEvidence> history)
