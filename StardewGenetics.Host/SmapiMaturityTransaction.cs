@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
@@ -31,12 +30,12 @@ internal sealed class SmapiMaturityTransaction
     internal bool TryCommit(HoeDirt dirt,Crop crop)
     {
         if(!Context.IsMainPlayer||!session.CanBeginTransaction||
-            !ReferenceEquals(Game1.player.currentLocation,Game1.currentLocation)||
             !ReferenceEquals(dirt.crop,crop)||!SmapiMaturityHook.IsMature(crop)||
             crop.dead.Value||!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
             return false;
 
-        var location=Game1.currentLocation;
+        var location=dirt.Location;
+        if(location==null)return false;
         Vector2 tile=FindTile(location,dirt);
         if(tile==InvalidTile)return false;
         var snapshot=session.Store.Read();
