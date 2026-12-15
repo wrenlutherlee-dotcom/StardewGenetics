@@ -129,13 +129,19 @@ public sealed class ModEntry : Mod
                             if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {
                                 evidence=journal.InspectInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
-                                reconciled=evidence==HostInventoryEvidence.After&&
+                                bool markerReconciled=evidence==HostInventoryEvidence.After&&
+                                    SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                                        checkpointCommitted:true,core.Bindings,state.Lifecycle.Find);
+                                reconciled=markerReconciled&&
                                     journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                             }
                             else
                             {
                                 evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
-                                if(evidence==HostInventoryEvidence.Before&&
+                                bool markerReconciled=evidence==HostInventoryEvidence.Before&&
+                                    SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                                        checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
+                                if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
                                     journal.TryConfirmRollback(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
                                 {
                                     // 若存在此前已持久化的事务链，再独立确认并清除该历史。
@@ -153,6 +159,13 @@ public sealed class ModEntry : Mod
                     return;
                 }
                 Monitor.Log($"Genetics recovery reconciled from the loaded save: {saveId} / {recovery}.",LogLevel.Info);
+            }
+            // 没有联合日志却残留 Crop 标记，或日志已清理但实体恢复证据仍在时，禁止静默开放存档。
+            if(!SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                checkpointCommitted:false,core.Bindings,_=>null))
+            {
+                Monitor.Log($"Genetics harvest Crop marker has no matching recovery journal: {saveId}. Transactions remain blocked.",LogLevel.Error);
+                return;
             }
             save=HostSaveSession.Open(core,saveId,saved);
             saveLifecycle=new HostSaveLifecycle(save);
