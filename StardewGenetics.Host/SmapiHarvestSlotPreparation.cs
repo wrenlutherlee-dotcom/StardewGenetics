@@ -162,6 +162,56 @@ internal static class SmapiHarvestSlotPreparation
     }
 
     /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
+    /// <summary>在产物已写入后仅重新验证 Crop 本身，不要求预留背包槽仍为空。</summary>
+    internal static bool RevalidateCrop(SmapiHarvestSlotProof proof,string saveId,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+    {
+        if(proof==null||bindings==null||find==null||
+            proof.Evidence.SaveId!=saveId||!Context.IsMainPlayer||
+            !ReferenceEquals(proof.Player,Game1.player)||
+            !ReferenceEquals(proof.Location,Game1.currentLocation)||
+            !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
+            !ReferenceEquals(proof.Dirt.Location,proof.Location)||
+            !ReferenceEquals(proof.Dirt.crop,proof.Crop)||
+            !ReferenceEquals(proof.Crop.Dirt,proof.Dirt)||
+            !ReferenceEquals(proof.Crop.currentLocation,proof.Location)||
+            proof.Crop.tilePosition!=proof.Dirt.Tile||
+            proof.Crop.dead.Value||proof.Crop.forageCrop.Value||
+            proof.Crop.isWildSeedCrop()||proof.Crop.IsErrorCrop()||
+            proof.Crop.phaseDays.Count==0||
+            proof.Crop.currentPhase.Value<proof.Crop.phaseDays.Count-1||
+            (proof.Crop.fullyGrown.Value&&proof.Crop.dayOfCurrentPhase.Value>0)||
+            proof.Crop.GetHarvestMethod()!=HarvestMethod.Grab||
+            proof.Crop.netSeedIndex.Value!=proof.Evidence.SeedObjectId||
+            "(O)"+proof.Crop.indexOfHarvest.Value!=proof.Evidence.HarvestObjectId||
+            proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
+            return false;
+
+        var plantMapping=bindings.Find("stardew",proof.Crop.netSeedIndex.Value,MaterialRoles.Plant);
+        if(plantMapping==null||plantMapping.SpeciesId!=proof.Evidence.SpeciesId||
+            !proof.Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            raw!=proof.Evidence.BindingRaw)return false;
+        var resolved=PlantBinding.Resolve(raw,saveId,"stardew",
+            proof.Crop.netSeedIndex.Value,bindings,find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.Record.MaterialId!=proof.Evidence.MaterialId||
+            !proof.Crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw)||
+            !SmapiMaturityCycleStateCodec.TryReadCurrent(cycleRaw,saveId,
+                proof.Evidence.MaterialId,out long cycle)||
+            cycle!=proof.Evidence.MaturityCycle)return false;
+
+        int regrowDays=proof.Crop.GetData()?.RegrowDays??-1;
+        if(regrowDays!=proof.RegrowDays||(regrowDays>0)!=proof.Regrows||
+            !SmapiVanillaHarvestCalculator.TryCalculate(proof.Crop,proof.Dirt,
+                proof.Player,out var harvest)||harvest==null||
+            harvest.Quantity!=proof.OutputQuantity||harvest.Quality!=proof.OutputQuality||
+            harvest.MaximumStackSize!=proof.MaximumStackSize)return false;
+
+        string fingerprint=Fingerprint(proof.Location,proof.Dirt,proof.Crop,
+            regrowDays,proof.Player,harvest);
+        return fingerprint==proof.Evidence.CropFingerprint;
+    }
+
     internal static bool Revalidate(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
     {
