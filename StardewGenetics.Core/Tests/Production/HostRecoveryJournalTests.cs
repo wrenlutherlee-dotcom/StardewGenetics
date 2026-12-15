@@ -1082,7 +1082,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var expected=(HostJointHistoryKind)expectedValue;
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.MultipleBoundaries,
             new[]{0,1},Array.Empty<int>());
-        IReadOnlyList<int>[] crops={cropMode==1?new[]{1}:new[]{0,1}};
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+            new("Farm",4,7,cropMode==1?new[]{1}:new[]{0,1})};
         var result=HostJointHistoryAnalyzer.Analyze(2,persisted,new[]{0,1,2},
             inventory,crops,1,markers);
         Assert.Equal(expected,result.Kind);
@@ -1095,7 +1096,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
             Array.Empty<int>(),new[]{0});
-        IReadOnlyList<int>[] crops={new[]{0,1}};
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+            new("Farm",4,7,new[]{0,1})};
         Assert.Equal(HostJointHistoryKind.Invalid,HostJointHistoryAnalyzer.Analyze(
             2,0,new[]{0,1},inventory,crops,2,true).Kind);
         Assert.Equal(HostJointHistoryKind.Conflict,HostJointHistoryAnalyzer.Analyze(
