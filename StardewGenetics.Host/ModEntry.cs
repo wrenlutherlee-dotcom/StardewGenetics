@@ -157,8 +157,12 @@ public sealed class ModEntry : Mod
                                         checkpointCommitted:true,core.Bindings,state.Lifecycle.Find,journal);
                                 // 有标记时保留已提交日志，直到后续加载的存档本身证明标记清理已持久化。
                                 // 已提交日志仍允许 ForNext 在匹配检查点上追加后续事务。
+                                // 多事务历史的 Crop 边界必须与库存、Core 检查点共同证明。
+                                // 当前 TryConfirmCommit 只验证最终检查点与库存，不足以确认整段 Crop 历史；
+                                // 因此多事务日志保守保留，禁止仅凭库存匹配清理。
                                 reconciled=markerReconciled&&
-                                    (hadHarvestMarkers||journal.TryConfirmCommit(saved,scan.Snapshot,
+                                    (hadHarvestMarkers||journal.IntentCount>1||
+                                     journal.TryConfirmCommit(saved,scan.Snapshot,
                                         address=>IsCurrentInventoryAddress(address,scan.Snapshot)));
                             }
                             else
