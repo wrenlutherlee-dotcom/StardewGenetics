@@ -38,7 +38,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
     internal PlayerSlotWriteStatus TryApply()
     {
         if(applied||string.IsNullOrWhiteSpace(transactionId)||
-            !SmapiHarvestSlotPreparation.Revalidate(proof,saveId,bindings,find))
+            !SmapiHarvestSlotPreparation.RevalidateCrop(proof,saveId,bindings,find))
             return PlayerSlotWriteStatus.Rejected;
 
         try
