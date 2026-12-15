@@ -36,12 +36,15 @@ public static class PollinationOffspringRegistration
         try
         {
             using var payload=JsonDocument.Parse(donorEvents[0].Payload);
-            if(!payload.RootElement.TryGetProperty("donor",out var donorJson))return false;
+            if(!payload.RootElement.TryGetProperty("donor",out var donorJson)||
+                !payload.RootElement.TryGetProperty("ruleId",out var ruleJson)||ruleJson.ValueKind!=JsonValueKind.String)return false;
+            var ruleId=ruleJson.GetString();
+            if(string.IsNullOrWhiteSpace(ruleId))return false;
             var donor=donorJson.Deserialize<GeneticRecord>();
             var mother=JsonSerializer.Deserialize<GeneticRecord>(maternalEvents[0].Payload);
             if(donor==null||mother==null||mother.MaterialId!=plantId)return false;
             var registered=state.Lineage.Descend(child with {MaterialId=null},id+":lineage",
-                origin.RuleId,LineageOperation.Sexual,new[]{mother,donor},id+":family");
+                ruleId,LineageOperation.Sexual,new[]{mother,donor},id+":family");
             state.Lifecycle.Track(registered,id,1,time,id+":created");
             return true;
         }
