@@ -1,5 +1,75 @@
 # Harvest preparation / 收获准备
 
+## Core contract
+
 HarvestPreparation creates a joint candidate for somatic harvest material. Products inherit the current plant genome, annotations and lineage, with a fresh batch ID. Regrowing plants retain their ID; non-regrowing plants become consumed. Stable plant ID and host-assigned harvest cycle identify the transaction. The host must validate maturity, cycle persistence, yield, regrowth policy, actual object mappings and writable output slots. This helper does not produce sexual offspring, spores or seeds, apply visual phenotype effects, or write game objects. One output batch per request; mixed-quality outputs need a later multi-output plan.
 
 HarvestPreparation 为体细胞收获材料创建联合候选事务。产物继承当前植株基因组、注解与家系，并获得新批次 ID。再生植株保留身份，非再生植株进入已消耗状态。植株 ID 与宿主分配的收获周期确定事务身份。宿主须核验成熟、周期持久化、产量、再生策略、实际物品映射及可写输出槽位。本工具不生成有性后代、孢子或种子，不应用可视性状，也不写入游戏实体。每次仅一个输出批次；不同品质产物需要后续多输出规划。
+
+## Vanilla call chain (Stardew Valley 1.6) / 原版调用链
+
+The player-facing field interaction is HoeDirt.performUseAction(tileLocation):
+
+1. It reads the current crop, computes the vanilla harvestable condition (final growth phase and either !fullyGrown or dayOfCurrentPhase <= 0), and resolves Crop.GetHarvestMethod(). The special scythe tool can override the data harvest method to Scythe.
+2. For HarvestMethod.Grab, it calls crop.harvest(tileX, tileY, this).
+3. Only when Crop.harvest returns true, HoeDirt.performUseAction performs the IslandLocation nut-drop side effect, calls destroyCrop(showAnimation: false), and returns true.
+4. If Crop.harvest returns false, HoeDirt.performUseAction leaves the Crop reference in the dirt and returns the precomputed harvestable state. This is the normal regrowing-crop path.
+
+Crop.harvest does not itself clear the HoeDirt.crop reference for ordinary crops. It creates/adds output before returning. For ordinary non-forage crops it checks the final phase and harvestable countdown, resolves CropData, computes quality from farming level and fertilizer, computes quantity from HarvestMinStack/HarvestMaxStack/farming-level increase/ExtraHarvestChance, and creates the harvest item. The Grab path adds one item to the farmer inventory and sends additional yield to item debris. Special products (including hay from crop 262 and mixed seeds from crop 771) have separate debris/hut output paths. For a non-regrowing crop (RegrowDays <= 0) it returns true; for a regrowing crop it sets fullyGrown = true, sets dayOfCurrentPhase = RegrowDays, updates draw math when needed, and returns false.
+
+HoeDirt.readyForHarvest() uses the same final-phase / fully-grown countdown rule and additionally rejects dead crops; forage crops have their own exclusions. Crop.harvest also has separate branches for forage crops, forced scythe harvest, Junimo harvesters, and special crop IDs. Crop.newDay independently handles giant-crop conversion and wild-seed crop replacement; those are not ordinary harvest events.
+
+玩家对田间作物的交互入口是 HoeDirt.performUseAction(tileLocation):
+
+1. 读取当前 crop，按原版条件判断是否可收获（最后生长阶段，并且 !fullyGrown 或 dayOfCurrentPhase <= 0），然后读取 Crop.GetHarvestMethod()。特定镰刀工具可以将数据定义的收获方式覆盖为 Scythe。
+2. 对于 HarvestMethod.Grab，调用 crop.harvest(tileX, tileY, this)。
+3. 只有 Crop.harvest 返回 true 时，HoeDirt.performUseAction 才会执行海岛坚果掉落副作用、调用 destroyCrop(showAnimation: false)，并返回 true。
+4. 如果 Crop.harvest 返回 false，HoeDirt.performUseAction 保留土壤中的 Crop 引用，并返回此前计算的可收获状态。这是再生作物的正常路径。
+
+普通作物的 Crop.harvest 本身不会清除 HoeDirt.crop 引用。它会在返回前创建/添加产物。对于普通非采集作物，它检查最后生长阶段及成熟倒计时，读取 CropData，根据耕种等级和肥料计算品质，根据 HarvestMinStack/HarvestMaxStack/耕种等级增量/ExtraHarvestChance 计算数量，并创建收获物。Grab 路径先将一个物品加入玩家背包，其余产量生成物品碎片。特殊副产物（包括作物 262 的干草、作物 771 的混合种子）走独立的碎片/Junimo 仓库路径。非再生作物（RegrowDays <= 0）返回 true；再生作物则设置 fullyGrown = true、将 dayOfCurrentPhase 设置为 RegrowDays，必要时更新绘制数据，然后返回 false。
+
+HoeDirt.readyForHarvest() 使用相同的最后阶段/fullyGrown 倒计时条件，并额外排除死亡作物；采集类作物另有排除条件。Crop.harvest 还包含采集作物、强制镰刀收获、Junimo 收获及特殊作物 ID 的独立分支。Crop.newDay 另行处理巨型作物转换和野生种子作物替换；这些都不属于普通收获事件。
+
+## Host transaction boundary / Host 事务边界
+
+The existing Host Harmony prefix on Crop.harvest currently blocks every bound Crop. This is intentional until the physical output and Crop lifecycle can be committed together. A postfix is not sufficient: vanilla has already inserted the first output and may have spawned additional debris before the lifecycle change is known. A prefix must own the supported harvest route and return the same boolean contract expected by HoeDirt.performUseAction.
+
+The first safe route should be deliberately narrow: main-player, ordinary field HoeDirt, HarvestMethod.Grab, no Junimo harvester, no forced scythe harvest, valid mapped seed and harvest item, a live mature Crop, and a single supported output batch. Unsupported forage/wild-seed, Scythe, Junimo, giant-crop, garden-pot, special-byproduct, and external direct-call paths remain fail-closed until separately designed. The output must be placed in a proven empty player inventory slot, not merged into an existing stack, because every harvest batch receives a distinct genetic identity.
+
+The physical batch must apply in a recovery-safe order:
+
+- Non-regrowing: remove the exact Crop from its exact HoeDirt slot, then create and bind the exact harvest Item in the reserved player slot.
+- Regrowing: first write a versioned harvest-cycle marker and the vanilla regrowth fields to the exact Crop, then create and bind the output Item. The marker is required because the current joint inventory projection does not represent a Crop's regrowth countdown; inventory-only recovery could otherwise mistake an output-only partial write for a complete regrowth harvest.
+- Rollback runs in reverse order and restores only the same Crop reference, original regrowth fields/ModData, and exact player slot. Any uncertain or mixed state remains quarantined.
+
+For a committed non-regrowing harvest, the Core plan marks the plant core.consumed, removes its field slot, and creates a new harvest batch. For a regrowing harvest, it keeps the same active plant identity and creates a new harvest batch. The return value to the original caller must preserve vanilla semantics: true for non-regrowing (the subsequent vanilla destroyCrop sees the already-empty slot), false for regrowing (the Crop remains in place).
+
+The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColorPlanning; the Host must validate the exact RGB effect and create the actual colored output item with that RGB. It must not trust the Crop's old vanilla tint as the genetic output color. The ordinary route uses HarvestPreparation.Prepare. Both routes share the plant material + maturity cycle identity, so one crop cannot be harvested twice in the same cycle.
+
+现有 Host 对 Crop.harvest 的 Harmony 前置钩子会阻止所有已绑定 Crop。这是有意的保护：在产物写入和 Crop 生命周期能够一起提交之前，不能开放原版收获。仅使用后置钩子不够，因为原版可能已经把首个产物放入背包，并生成额外物品碎片，然后才确定植株生命周期变化。前置钩子必须接管受支持的收获路径，并返回 HoeDirt.performUseAction 所期待的相同布尔语义。
+
+第一条安全路径应刻意保持狭窄：主机玩家、普通田间 HoeDirt、HarvestMethod.Grab、无 Junimo 收获者、非强制镰刀收获、有效种子/收获物映射、存活且成熟的 Crop，以及单一受支持产物批次。采集/野生种子、Scythe、Junimo、巨型作物、花盆、特殊副产物及其他模组直接调用路径，在单独设计前继续 fail-closed。产物必须放入已证明为空的玩家背包槽位，而不能合并进已有堆叠，因为每个收获批次都有独立遗传身份。
+
+实体批次必须采用适合故障恢复的顺序：
+
+- 非再生作物：先从精确 HoeDirt 槽移除精确 Crop，再在预留玩家槽位创建并绑定精确收获 Item。
+- 再生作物：先向精确 Crop 写入带版本的收获周期标记和原版再生字段，再创建并绑定产物 Item。该标记不可省略，因为当前联合库存投影不包含 Crop 的再生倒计时；仅靠库存恢复可能把“只写入产物”的部分操作误判为完整再生收获。
+- 回滚按逆序执行，只恢复同一个 Crop 引用、原始再生字段/ModData 和精确玩家槽位。任何不确定或混合状态都必须继续隔离。
+
+非再生收获提交后，Core 计划将植株标记为 core.consumed、移除田间槽，并创建新的收获批次。再生收获则保留同一个活跃植株身份，并创建新的收获批次。返回给原版调用方的布尔值必须保持原版语义：非再生返回 true（后续原版 destroyCrop 会看到空槽），再生返回 false（Crop 保留在原位）。
+
+花卉路径必须使用 HarvestPreparation.PrepareFlower 和 HarvestFlowerColorPlanning；Host 必须验证精确 RGB 效果，并使用该 RGB 创建实际着色的产物 Item。不能信任 Crop 原有的原版 tint 作为遗传收获花色。普通路径使用 HarvestPreparation.Prepare。两条路径共享植株材料 ID + 成熟周期身份，防止同一植株在同一周期重复收获。
+
+## Current implementation status / 当前实现状态
+
+- Core harvest preparation and flower-color planning exist and have simulated inventory tests.
+- Host currently blocks bound Crop.harvest calls; no real harvest output or Crop state mutation is enabled.
+- Host maturity assigns a persistent maturity cycle and commits maturity mutation before harvest.
+- Normal harvest, output item binding, physical output insertion, regrowth state mutation, recovery marker validation, and harvest-specific failure-injection tests remain pending.
+- The next implementation unit is the Host harvest proof + output-slot reservation + recoverable physical adapter. Only after that should the Crop.harvest prefix route supported player Grab harvests into the transaction.
+
+- Core 收获准备和花色规划已实现，并有模拟库存测试。
+- Host 当前仍阻止已绑定 Crop.harvest 调用；尚未启用真实产物写入或 Crop 状态修改。
+- Host 成熟路径已分配持久化成熟周期，并在收获前提交成熟突变。
+- 普通收获、产物物品绑定、实体产物插入、再生状态变更、恢复标记验证及收获故障注入测试仍待开发。
+- 下一项实现单元是 Host 收获证明、输出槽预留和可恢复实体适配器。完成后才能让 Crop.harvest 前置钩子将受支持的玩家 Grab 收获路由至事务。
