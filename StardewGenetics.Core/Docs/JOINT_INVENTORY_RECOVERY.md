@@ -51,3 +51,10 @@ Historical boundary reads use one journal view and publish no snapshot on reject
 The Host can collect the persisted checkpoint boundary, independently restored Core candidates and inventory history from a single journal read. The joint analyzer intersects these candidates with per-plot crop boundaries and requires validated physical markers. A unique common boundary is diagnostic evidence, not permission to mutate entities or advance the persisted checkpoint. Physical crop collection and recovery dispatch remain pending.
 
 Host 可通过一次日志读取采集已持久化检查点边界、独立恢复的 Core 候选及库存历史。联合分析器将这些候选与各地块 Crop 边界求交，并要求物理标记通过核验。唯一共同边界仅为诊断证据，不代表允许修改实体或推进持久化检查点。实际地块证据采集及恢复调度仍待接入。
+
+
+### Restricted rollback authorization / 受限回滚授权
+
+A unique joint boundary can produce a provisional rollback authorization only when it equals the persisted checkpoint and an unretained journal suffix exists. The authorization binds the save identity, checkpoint fingerprint, journal fingerprint and boundary. Revalidation repeats the evidence analysis with a caller-supplied fresh inventory snapshot. This is not a durable commit or permission to advance to an unpersisted candidate. Execution and fault-injection validation remain pending.
+
+仅当唯一联合边界等于已持久化检查点且存在待截断日志后缀时，才可生成临时回滚授权。授权绑定存档身份、检查点指纹、日志指纹及边界。复核需要调用方提供新采集的库存快照，并重新执行证据分析。该授权不代表持久化提交，也不允许前滚至未持久化候选。实际执行及故障注入验证仍待完成。
