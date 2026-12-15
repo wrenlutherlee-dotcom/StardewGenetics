@@ -49,6 +49,7 @@ public sealed class HarvestPreparation
             harvestMapping.CarrierDefinitionId!=null||plantMapping.SpeciesId!=harvestMapping.SpeciesId)return null;
         var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
         if(source==null||source.Quantity!=1)return null;
+        if(!MatchesPollinationDelivery(source.MaterialId,cycle,false))return null;
         var cycleKey=Hash(new {source.MaterialId,cycle});
         var ordinaryId="core.harvest:"+cycleKey;
         var flowerId="core.harvest.flower:"+cycleKey;
@@ -99,6 +100,7 @@ public sealed class HarvestPreparation
 
         var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
         if(source==null||source.Quantity!=1)return null;
+        if(!MatchesPollinationDelivery(source.MaterialId,cycle,offspringOutput!=null))return null;
         var addresses=new HashSet<InventoryAddress>();
         var materialIds=new HashSet<string>(StringComparer.Ordinal);
         foreach(var output in outputs)
@@ -172,6 +174,17 @@ public sealed class HarvestPreparation
         return result.Status==TransactionStatus.Prepared&&prepared!=null&&
             InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
             ?new(prepared,plan):null;
+    }
+
+    // 无授粉记录或合法未成种结果允许普通收获；已成种必须联合交付。
+    private bool MatchesPollinationDelivery(string materialId,long cycle,bool deliversOffspring)
+    {
+        var id=PollinationCycleIdentity.Create(materialId,cycle);
+        bool exists=store.Find(id)!=null||store.Find(id+":fertilize")!=null;
+        if(!exists)return !deliversOffspring;
+        if(!PollinationOffspringReceipt.TryRead(store,materialId,cycle,out var outcome)||
+            outcome==null)return false;
+        return deliversOffspring==(outcome.Status==ReproductionStatus.Formed);
     }
 
     private static string Hash<T>(T value)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
