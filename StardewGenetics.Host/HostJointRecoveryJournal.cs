@@ -1373,10 +1373,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<InventoryAddress,bool> addressExists)
     {
         ArgumentNullException.ThrowIfNull(addressExists);
-        if(!MatchesCheckpoint(savedCheckpoint)||InspectInventory(inventory,addressExists)!=HostInventoryEvidence.After)
-            return false;
-        try{files.Delete(path);return true;}
-        catch{faulted=true;throw;}
+        return TryConfirmJournal(savedCheckpoint,_=>
+            InspectInventory(inventory,addressExists)==HostInventoryEvidence.After);
     }
 
     /// <summary>仅在加载的游戏存档证明待处理事务的检查点与库存均未应用时撤销日志尾项。</summary>
