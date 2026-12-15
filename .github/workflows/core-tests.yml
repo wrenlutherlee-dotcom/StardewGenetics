@@ -26,9 +26,17 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/NuGet.Config', '**/Directory.Build.*', '**/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Restore production test dependencies
-        run: dotnet restore StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -p:IncludeLegacyReference=false
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          set -o pipefail
+          dotnet restore StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -p:IncludeLegacyReference=false 2>&1 | tee ci-diagnostics/restore.log
       - name: Build legacy-free runtime
-        run: dotnet build StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-restore
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          set -o pipefail
+          dotnet build StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --no-restore 2>&1 | tee ci-diagnostics/build.log
       - name: Test legacy-free runtime
         shell: bash
         run: |
