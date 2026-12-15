@@ -153,7 +153,7 @@ public sealed class ModEntry : Mod
                                 bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
                                 bool markerReconciled=evidence==HostInventoryEvidence.After&&
                                     SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                                        checkpointCommitted:true,core.Bindings,state.Lifecycle.Find);
+                                        checkpointCommitted:true,core.Bindings,state.Lifecycle.Find,journal);
                                 // 有标记时保留已提交日志，直到后续加载的存档本身证明标记清理已持久化。
                                 // 已提交日志仍允许 ForNext 在匹配检查点上追加后续事务。
                                 reconciled=markerReconciled&&
@@ -225,7 +225,7 @@ public sealed class ModEntry : Mod
                                     bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
                                     bool markerReconciled=evidence==HostInventoryEvidence.Before&&
                                         SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                                            checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
+                                            checkpointCommitted:false,core.Bindings,state.Lifecycle.Find,journal);
                                     if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
                                         (hadHarvestMarkers||journal.TryConfirmRollback(saved,scan.Snapshot,
                                             address=>IsCurrentInventoryAddress(address,scan.Snapshot))))
@@ -257,7 +257,7 @@ public sealed class ModEntry : Mod
                                             {
                                                 bool noCropMarker=SmapiHarvestMarkerRecovery.TryReconcile(
                                                     saveId,pending,checkpointCommitted:false,
-                                                    core.Bindings,state.Lifecycle.Find);
+                                                    core.Bindings,state.Lifecycle.Find,journal);
                                                 if(noCropMarker&&journal.TryConfirmRollback(saved,
                                                     restoredInventory,address=>
                                                         IsCurrentInventoryAddress(address,restoredInventory)))
@@ -288,7 +288,7 @@ public sealed class ModEntry : Mod
             // 没有联合日志却残留 Crop 标记，或日志已清理但实体恢复证据仍在时，禁止静默开放存档。
             if(!awaitingForwardCheckpoint&&
                 !SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                    checkpointCommitted:false,core.Bindings,_=>null))
+                    checkpointCommitted:false,core.Bindings,_=>null,journal))
             {
                 Monitor.Log($"Genetics harvest Crop marker has no matching recovery journal: {saveId}. Transactions remain blocked.",LogLevel.Error);
                 return;
@@ -555,7 +555,7 @@ public sealed class ModEntry : Mod
             var snapshot=save.Store.Read();
             if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
                 throw new InvalidOperationException("Pollination snapshot unavailable.");
-            var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
+            var targets=SmapiDailyPollination.Collect(snapshot.SaveId,core.Bindings,state.Lifecycle.Find,journal);
             int committed=0;
             CoreSaveState? Restore(CoreSaveSnapshot value)=>
                 core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
