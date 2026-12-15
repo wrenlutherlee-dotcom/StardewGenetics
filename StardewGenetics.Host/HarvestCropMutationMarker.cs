@@ -115,3 +115,25 @@ internal static class HarvestCropMutationMarkerCodec
             dayOfCurrentPhase==marker.TargetDayOfCurrentPhase&&
             currentPhase==marker.TargetCurrentPhase;
 }
+
+internal enum HostHarvestEntityState { Unknown, Before, RemovedCandidate, RegrowthAfter, Ambiguous }
+
+/// <summary>只读分类已验证身份的收获实体，不授权恢复。</summary>
+internal static class HostHarvestEntityInspector
+{
+    internal static HostHarvestEntityState Classify(HarvestCropMutationMarker? marker,
+        bool regrows,bool hasCrop,HarvestCropStateSnapshot? actual)
+    {
+        if(!HarvestCropMutationMarkerCodec.IsValid(marker))return HostHarvestEntityState.Unknown;
+        if(!hasCrop)return !regrows&&actual==null
+            ?HostHarvestEntityState.RemovedCandidate:HostHarvestEntityState.Unknown;
+        if(!HarvestCropMutationMarkerCodec.IsValid(actual))return HostHarvestEntityState.Unknown;
+        var before=HarvestCropMutationMarkerCodec.MatchesBefore(marker!,actual);
+        var after=regrows&&marker!.Before.ModData.SequenceEqual(actual!.ModData)&&
+            HarvestCropMutationMarkerCodec.MatchesTarget(marker with {Phase="applied"},
+                actual.FullyGrown,actual.DayOfCurrentPhase,actual.CurrentPhase);
+        if(before&&after)return HostHarvestEntityState.Ambiguous;
+        if(before)return HostHarvestEntityState.Before;
+        return after?HostHarvestEntityState.RegrowthAfter:HostHarvestEntityState.Unknown;
+    }
+}
