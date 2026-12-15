@@ -1,3 +1,4 @@
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
@@ -125,6 +126,12 @@ public sealed class HarvestPreparation
                 {OutputQuality=output.Quality});
         if(offspringOutput!=null)
         {
+            // 当前宿主仅能交付与母本种子映射一致的子代，禁止错误物种实体绑定。
+            var seedMapping=bindings.Find(adapterId,plantObjectId,MaterialRoles.Seed);
+            if(seedMapping==null||seedMapping.CarrierDefinitionId!=null||
+                !PollinationOffspringReceipt.TryRead(store,source.MaterialId,cycle,out var offspring)||
+                offspring?.Status!=ReproductionStatus.Formed||offspring.Offspring==null||
+                offspring.Offspring.Material.Identity.SpeciesId!=seedMapping.SpeciesId)return null;
             var seedId=PollinationOffspringRegistration.MaterialId(source.MaterialId,cycle);
             if(offspringOutput.AdapterId!=inventory.AdapterId||offspringOutput==plant||
                 addresses.Contains(offspringOutput)||materialIds.Contains(seedId)||
