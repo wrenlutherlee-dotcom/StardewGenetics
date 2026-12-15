@@ -62,6 +62,44 @@ public sealed class HarvestSlotGuardTests
     }
 
     [Fact]
+    public void IsValid_RequiresAllAdditionalOutputAddressesToBeUniqueAndInSameAdapter()
+    {
+        var evidence=Valid();
+        var second=new InventoryAddress("smapi","player:1","13");
+        var third=new InventoryAddress("smapi","player:1","14");
+        Assert.True(HarvestSlotGuard.IsValid(evidence with
+        {
+            AdditionalOutputAddresses=new[]{second,third}
+        }));
+        Assert.False(HarvestSlotGuard.IsValid(evidence with
+        {
+            AdditionalOutputAddresses=new[]{second,second}
+        }));
+        Assert.False(HarvestSlotGuard.IsValid(evidence with
+        {
+            AdditionalOutputAddresses=new[]{new InventoryAddress("other","player:1","14")}
+        }));
+        Assert.False(HarvestSlotGuard.IsValid(evidence with
+        {
+            AdditionalOutputAddresses=new[]{evidence.PlantAddress}
+        }));
+    }
+
+    [Fact]
+    public void Matches_RejectsChangedAdditionalOutputReservations()
+    {
+        var expected=Valid() with
+        {
+            AdditionalOutputAddresses=new[]{new InventoryAddress("smapi","player:1","13")}
+        };
+        Assert.True(HarvestSlotGuard.Matches(expected,expected));
+        Assert.False(HarvestSlotGuard.Matches(expected,expected with
+        {
+            AdditionalOutputAddresses=new[]{new InventoryAddress("smapi","player:1","14")}
+        }));
+    }
+
+    [Fact]
     public void IsValid_RejectsAliasedPlantAndOutputAddresses()
     {
         var evidence=Valid();
