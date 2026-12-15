@@ -966,6 +966,50 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
     }
 
+    /// <summary>将部分库存候选绑定到当前日志及检查点；不授权游戏实体写入。</summary>
+    internal sealed record PartialRollbackCandidate(string SaveId,string CheckpointFingerprint,
+        string JournalFingerprint,int Boundary,string TransactionId);
+
+    internal bool TryIdentifyPartialRollback(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
+        out PartialRollbackCandidate? candidate)
+    {
+        candidate=null;
+        var entry=Load();
+        if(entry==null)return false;
+        string fingerprint=CheckpointFingerprint(JsonSerializer.Serialize(entry));
+        var history=ReadHistoryEvidence();
+        if(history.Count==0||!validateMarkers(history)||
+            !TryCollectJointHistory(core,saved,snapshot,addressExists,
+                out int persisted,out var boundaries,out var inventory))return false;
+        var crops=collectCrops(history);
+        int? index=HostJointHistoryAnalyzer.FindPartialCandidate(history.Count,persisted,
+            boundaries,inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history),
+            validateMarkers(history));
+        var latest=Load();
+        if(index==null||latest==null||
+            CheckpointFingerprint(JsonSerializer.Serialize(latest))!=fingerprint)return false;
+        candidate=new(saveId,CheckpointFingerprint(saved),fingerprint,index.Value,
+            history[index.Value].TransactionId);
+        return true;
+    }
+
+    /// <summary>补偿过程中仅检查日志身份是否保持不变；不能替代实体证据复核。</summary>
+    internal bool MatchesPartialRollbackIdentity(PartialRollbackCandidate candidate,string saved)
+    {
+        var entry=Load();
+        if(candidate==null||entry==null||candidate.SaveId!=saveId||
+            candidate.CheckpointFingerprint!=CheckpointFingerprint(saved)||
+            candidate.JournalFingerprint!=CheckpointFingerprint(JsonSerializer.Serialize(entry))||
+            !TryGetCheckpointBoundary(saved,entry,out int boundary)||boundary!=candidate.Boundary)
+            return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        return boundary>=0&&boundary<chain.Length&&
+            chain[boundary].Intent.Core.Id==candidate.TransactionId;
+    }
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,

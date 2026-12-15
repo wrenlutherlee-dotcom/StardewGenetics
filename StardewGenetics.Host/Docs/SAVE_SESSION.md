@@ -100,3 +100,7 @@ This is a testable callback-state contract, not a simulation of SMAPI's serializ
 Read-only inventory and crop rollback candidates now have a callback-based batch execution prototype. It freezes the action list, requires authorization at preflight, before each write and before final verification, and quarantines interrupted writes or exceptions without deleting evidence. It does not clear journals or enable game recovery. Removed non-regrowing crops remain unsupported.
 
 库存与作物只读回滚候选现具备回调式联合补偿执行原型，固定动作集合，在预检、每次写入前及最终复核前检查授权；写入中断或异常时隔离，不清理日志，不开放游戏恢复入口。已移除非再生植株仍不支持重建。
+
+Partial rollback identification now binds the candidate to the journal fingerprint, checkpoint, save and transaction identity. This identity check is not physical recovery authorization.
+
+部分回滚候选现绑定日志指纹、检查点、存档及事务身份。身份复核不能替代实体恢复授权。
