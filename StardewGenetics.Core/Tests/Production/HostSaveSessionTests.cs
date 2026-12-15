@@ -39,6 +39,27 @@ public sealed class HostSaveSessionTests
     }
 
     [Fact]
+    public void RecoveryCheckpointGateRejectsUnavailableSession()
+    {
+        using(var saving=Open())
+        {
+            saving.CaptureForSaving();
+            Assert.Throws<InvalidOperationException>(()=>saving.BlockForRecoveryCheckpoint());
+        }
+
+        var disposed=Open();
+        disposed.Dispose();
+        Assert.Throws<InvalidOperationException>(()=>disposed.BlockForRecoveryCheckpoint());
+
+        using(var blocked=Open())
+        {
+            blocked.BlockTransactions();
+            Assert.Throws<InvalidOperationException>(()=>blocked.BlockForRecoveryCheckpoint());
+            Assert.False(blocked.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
     public void UncertainTransactionCannotStageOrReopenAfterSaved()
     {
         using var session=Open();
