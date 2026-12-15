@@ -635,7 +635,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         }));
         Assert.NotNull(Open().Read());
         File.WriteAllText(JournalPath,persistedJournal);
-        journal.MarkApplied("next");
+        Assert.True(Open().MatchesCheckpoint(final));
         Assert.True(Open().TryConfirmJournal(final,intents=>
             intents.Count==2&&intents[0].Core.Id=="tx"&&intents[1].Core.Id=="next"));
         Assert.Null(Open().Read());
