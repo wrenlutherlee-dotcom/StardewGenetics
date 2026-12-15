@@ -50,6 +50,7 @@
     <Compile Include="../PropertyApplicationTests.cs;../PropertyBindingsTests.cs;../PropertyWritePlanTests.cs;../ProtectedSaveLoaderTests.cs;../RecombinationTests.cs;../RegisteredFusionPolicyTests.cs" />
     <Compile Include="../RegistrationSessionTests.cs;../ReliableEventDeliveryTests.cs;../ReproductionRegistryTests.cs;../RequestFingerprintTests.cs;../ResourceSessionTests.cs;../RuleFreezeTests.cs" />
     <Compile Include="../RuntimeEngineeringTests.cs;../SaveBoundCheckpointTests.cs;../SegregationOperationTests.cs;../SparseFusionTests.cs;../SparseLocusEditingTests.cs;../SpeciesBindingRegistrationTests.cs" />
+    <Compile Include="../PollinationTransactionTests.cs;../PollinationServiceTests.cs;../PollinationCycleIdentityTests.cs" />
     <Compile Include="../StructureAssessmentTests.cs;../TransactionCheckpointTests.cs" />
   </ItemGroup>
 </Project>
