@@ -18,6 +18,10 @@ internal interface IHostRecoveryFileSystem
 
 internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
 
+/// <summary>单个受影响库存槽相对于当前事务的提交前/提交后证据。</summary>
+internal sealed record HostInventoryChangeEvidence(
+    InventoryAddress Address,HostInventoryEvidence State);
+
 internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
 
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
@@ -281,6 +285,42 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             after &= actual==change.After;
         }
         return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
+    }
+
+    /// <summary>
+    /// 逐槽检查当前待处理意图，保留部分应用时每个槽位的精确前态/后态证据。
+    /// 返回 null 表示日志、快照或物理地址证据无效；MixedOrDifferent 表示该槽不匹配任一预期状态。
+    /// 本方法只分类证据，不授权自动修改物品或 Crop。
+    /// </summary>
+    internal IReadOnlyList<HostInventoryChangeEvidence>? InspectCurrentIntentChanges(
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        ArgumentNullException.ThrowIfNull(addressExists);
+        var entry=Load();
+        if(entry==null||!GeneticInventoryValidation.Valid(snapshot)||
+            snapshot.AdapterId!=entry.Intent.Inventory.AdapterId||
+            entry.Intent.Inventory.Changes==null||entry.Intent.Inventory.Changes.Count==0)
+            return null;
+
+        var slots=snapshot.Slots.ToDictionary(slot=>slot.Address);
+        var addresses=new HashSet<InventoryAddress>();
+        var evidence=new List<HostInventoryChangeEvidence>(entry.Intent.Inventory.Changes.Count);
+        foreach(var change in entry.Intent.Inventory.Changes)
+        {
+            if(change==null||change.Address==null||!addresses.Add(change.Address)||
+                change.Address.AdapterId!=snapshot.AdapterId||!addressExists(change.Address)||
+                change.Before==change.After||
+                (change.Before!=null&&change.Before.Address!=change.Address)||
+                (change.After!=null&&change.After.Address!=change.Address))
+                return null;
+
+            var actual=slots.GetValueOrDefault(change.Address);
+            var state=actual==change.Before?HostInventoryEvidence.Before:
+                actual==change.After?HostInventoryEvidence.After:
+                HostInventoryEvidence.MixedOrDifferent;
+            evidence.Add(new(change.Address,state));
+        }
+        return Array.AsReadOnly(evidence.ToArray());
     }
 
     /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
