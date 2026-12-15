@@ -12,23 +12,27 @@ namespace StardewGenetics.Host;
 internal static class SmapiGeneticItemFactory
 {
     internal static Item? Create(string qualifiedItemId,string saveId,GeneticInventorySlot output,
-        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,FlowerColor? color=null)
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,FlowerColor? color=null,
+        int quality=0)
     {
-        if(!Context.IsMainPlayer||output.Quantity<=0||
+        if(!Context.IsMainPlayer||output.Quantity<=0||quality<0||
             string.IsNullOrWhiteSpace(qualifiedItemId))return null;
         var mapping=bindings.Find("stardew",qualifiedItemId,"item");
         var material=find(output.MaterialId);
         if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
             material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
             material.Record.Material.Kind!=GeneticMaterialKind.Individual)return null;
-        var item=ItemRegistry.Create(qualifiedItemId,output.Quantity);
+        var item=ItemRegistry.Create(qualifiedItemId,output.Quantity,quality);
         if(item.QualifiedItemId!=qualifiedItemId||item.Stack!=output.Quantity||
             item.Stack>item.maximumStackSize())return null;
         if(color!=null)
         {
             if(item is not StardewValley.Object obj)return null;
             var target=new Color(color.Red,color.Green,color.Blue);
-            var colored=new ColoredObject(obj.ItemId,output.Quantity,target);
+            var colored=new ColoredObject(obj.ItemId,output.Quantity,target)
+            {
+                Quality=quality
+            };
             if(colored.QualifiedItemId!=qualifiedItemId||colored.Stack!=output.Quantity||
                 colored.color.Value!=target)return null;
             item=colored;
