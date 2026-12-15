@@ -747,11 +747,46 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     /// <summary>只读识别各槽位匹配的历史边界，不授权恢复操作。</summary>
+    /// <summary>从同一日志视图采集持久化边界、可恢复 Core 候选及库存历史证据。</summary>
+    internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
+        out HostInventoryHistoryAnalysis? inventory)
+    {
+        persistedBoundary=0;
+        coreBoundaries=Array.Empty<int>();
+        inventory=null;
+        ArgumentNullException.ThrowIfNull(core);
+        ArgumentNullException.ThrowIfNull(addressExists);
+        var entry=Load();
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
+        int count=HistoryOf(entry).Length+1;
+        var evidence=InspectInventoryHistory(snapshot,addressExists,entry);
+        if(evidence==null)return false;
+        var candidates=new List<int>();
+        for(int boundary=persisted;boundary<=count;boundary++)
+        {
+            if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out var state,out _)||
+                state==null||!core.TryRestoreSave(saveId,state,out var restored)||restored==null)
+                return false;
+            candidates.Add(boundary);
+        }
+        inventory=HostInventoryHistoryAnalyzer.Analyze(evidence,count);
+        coreBoundaries=candidates.AsReadOnly();
+        persistedBoundary=persisted;
+        return true;
+    }
+
     internal IReadOnlyList<HostInventoryHistoryEvidence>? InspectInventoryHistory(
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
     {
         ArgumentNullException.ThrowIfNull(addressExists);
-        var entry=Load();
+        return InspectInventoryHistory(snapshot,addressExists,Load());
+    }
+
+    private IReadOnlyList<HostInventoryHistoryEvidence>? InspectInventoryHistory(
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,Entry? entry)
+    {
         if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return null;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         var histories=new Dictionary<InventoryAddress,List<(int Boundary,GeneticInventorySlot? Slot)>>();
