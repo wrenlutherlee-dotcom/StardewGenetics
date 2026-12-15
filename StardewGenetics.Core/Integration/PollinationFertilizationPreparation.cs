@@ -14,7 +14,7 @@ public sealed class PollinationFertilizationPreparation
     public PollinationFertilizationPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore)
     {this.store=store;transactions=new(store,restore);}
 
-    /// <summary>仅对已有授粉凭证且仍有效的花粉执行受精。</summary>
+    /// <summary>对已有授粉凭证的待处理花粉执行受精或过期终止。</summary>
     public TransactionResult Prepare(string materialId,long cycle,long revision,long now,out PreparedTransaction? prepared)
     {
         prepared=null;
@@ -27,6 +27,11 @@ public sealed class PollinationFertilizationPreparation
             var plant=state.Lifecycle.Find(materialId);
             if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
                 state.Pollination==null)return false;
+            // 已消耗但缺少受精回执属于不一致状态，不能补造终止结果。
+            var before=state.Pollination.Export();
+            if(before.Consumed.Contains(transferId,StringComparer.Ordinal)||
+                !before.Pending.Any(x=>x.Id==transferId&&x.RecipientId==materialId))
+                return false;
             var result=state.Pollination.TryExpire(transferId,materialId,now)
                 ?new ReproductionOutcome(ReproductionStatus.Rejected)
                 :state.Pollination.Fertilize(transferId,new ReproductionParent(materialId,plant.Record),now);
