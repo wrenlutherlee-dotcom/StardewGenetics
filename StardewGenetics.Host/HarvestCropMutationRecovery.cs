@@ -1,0 +1,61 @@
+namespace StardewGenetics.Host;
+
+/// <summary>跨读档时允许执行的收获 Crop 恢复方向。</summary>
+internal enum HarvestCropRecoveryAction
+{
+    CompleteCommitted,
+    RollbackUncommitted
+}
+
+/// <summary>只根据持久化标记与实体前后态分类；不直接修改游戏对象。</summary>
+internal static class HarvestCropMutationRecovery
+{
+    /// <summary>严格确认标记属于当前事务，并判断提交清理或回滚是否安全。</summary>
+    internal static bool TryClassify(HarvestCropMutationMarker marker,string saveId,
+        string transactionId,string materialId,long cycle,bool checkpointCommitted,
+        HarvestCropStateSnapshot actual,IReadOnlyDictionary<string,string> actualModData,
+        string markerRaw,out HarvestCropRecoveryAction action)
+    {
+        action=default;
+        if(!HarvestCropMutationMarkerCodec.IsValid(marker)||
+            marker.SaveId!=saveId||marker.TransactionId!=transactionId||
+            marker.MaterialId!=materialId||marker.Cycle!=cycle||
+            !HarvestCropMutationMarkerCodec.IsValid(actual)||
+            actualModData==null||string.IsNullOrEmpty(markerRaw)||
+            !MatchesOriginalModDataPlusMarker(marker,actualModData,markerRaw))
+            return false;
+
+        bool fullyGrownAllowed=actual.FullyGrown==marker.Before.FullyGrown||
+            actual.FullyGrown==marker.TargetFullyGrown;
+        bool dayAllowed=actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
+            actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase;
+        bool phaseAllowed=actual.CurrentPhase==marker.Before.CurrentPhase||
+            actual.CurrentPhase==marker.TargetCurrentPhase;
+        if(!fullyGrownAllowed||!dayAllowed||!phaseAllowed||
+            !actual.ModData.SequenceEqual(marker.Before.ModData))return false;
+
+        if(checkpointCommitted)
+        {
+            if(!HarvestCropMutationMarkerCodec.MatchesTarget(marker,
+                actual.FullyGrown,actual.DayOfCurrentPhase,actual.CurrentPhase))
+                return false;
+            action=HarvestCropRecoveryAction.CompleteCommitted;
+            return true;
+        }
+
+        if(marker.Phase is not ("prepared" or "applied"))return false;
+        action=HarvestCropRecoveryAction.RollbackUncommitted;
+        return true;
+    }
+
+    private static bool MatchesOriginalModDataPlusMarker(
+        HarvestCropMutationMarker marker,IReadOnlyDictionary<string,string> actual,
+        string markerRaw)
+    {
+        if(actual.Count!=marker.Before.ModData.Count+1||
+            !actual.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw)||
+            raw!=markerRaw)return false;
+        return marker.Before.ModData.All(entry=>
+            actual.TryGetValue(entry.Key,out var value)&&value==entry.Value);
+    }
+}
