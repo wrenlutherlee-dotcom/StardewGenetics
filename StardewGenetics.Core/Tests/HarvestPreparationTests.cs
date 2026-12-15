@@ -43,4 +43,39 @@ public sealed class HarvestPreparationTests
         Assert.Equal(0L,store.Read().Revision);
         Assert.Null(service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,2,regrows,new GeneticTime("game",2)));
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IncompletePollinationRejectsHarvestWithoutConsumingPlant(bool regrows)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.plant")));
+        Assert.True(core.Bindings.Register(new("game","fruit",MaterialRoles.Harvest,"pack.plant")));
+        var save=core.CreateSave("save");
+        save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"plant",1,new GeneticTime("game",1),"created");
+        var store=new InMemoryCoreTransactionStore(save.Export(0));
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var transactions=new CoreTransactions(store,Restore);
+        var id=PollinationCycleIdentity.Create("plant",0);
+        Assert.Equal(TransactionStatus.Prepared,transactions.Prepare(id,id,0,_=>true,out var transfer).Status);
+        Assert.Equal(TransactionStatus.Committed,transactions.Commit(transfer!).Status);
+        var a=new InventoryAddress("game","field","0");
+        var b=new InventoryAddress("game","player","0");
+        var c=new InventoryAddress("game","player","1");
+        var inventory=new GeneticInventorySnapshot("game",2,new[]{new GeneticInventorySlot(a,"plant",1)});
+        var service=new HarvestPreparation(store,Restore,core.Bindings);
+        var time=new GeneticTime("game",2);
+        Assert.Null(service.Prepare("rules",1,inventory,a,b,"game","plant","fruit","fruit",0,1,999,regrows,time));
+        Assert.Null(service.PrepareMany("rules",1,inventory,a,"game","plant","fruit",
+            new[]{new HarvestOutputRequest(b,"fruit",1,999,0),new HarvestOutputRequest(c,"fruit2",1,999,0)},
+            0,regrows,time));
+        Assert.Equal(1L,store.Read().Revision);
+        Assert.Equal("core.active",Restore(store.Read())!.Lifecycle.Find("plant")!.State);
+        Assert.Null(Restore(store.Read())!.Lifecycle.Find("fruit"));
+    }
 }
