@@ -26,6 +26,44 @@ internal sealed record HostInventoryChangeEvidence(
 internal sealed record HostInventoryHistoryEvidence(
     InventoryAddress Address,IReadOnlyList<int> MatchingBoundaries);
 
+internal enum HostInventoryHistoryKind { Invalid, Unknown, UniqueBoundary, MultipleBoundaries, PartialCandidate, Mixed }
+
+internal sealed record HostInventoryHistoryAnalysis(HostInventoryHistoryKind Kind,
+    IReadOnlyList<int> CommonBoundaries,IReadOnlyList<int> PartialTransactionIndices);
+
+/// <summary>只读分析库存历史证据；候选事务不代表已证明的执行中断。</summary>
+internal static class HostInventoryHistoryAnalyzer
+{
+    internal static HostInventoryHistoryAnalysis Analyze(
+        IReadOnlyList<HostInventoryHistoryEvidence>? evidence,int intentCount)
+    {
+        HostInventoryHistoryAnalysis Result(HostInventoryHistoryKind kind,
+            int[]? common=null,int[]? partial=null)
+            =>new(kind,Array.AsReadOnly(common??Array.Empty<int>()),
+                Array.AsReadOnly(partial??Array.Empty<int>()));
+        if(intentCount<1||intentCount>128||evidence==null||evidence.Count==0||
+            evidence.Any(x=>x==null||x.Address==null||x.MatchingBoundaries==null||
+                x.MatchingBoundaries.Any(b=>b<0||b>intentCount)||
+                x.MatchingBoundaries.Distinct().Count()!=x.MatchingBoundaries.Count)||
+            evidence.Select(x=>x.Address).Distinct().Count()!=evidence.Count)
+            return Result(HostInventoryHistoryKind.Invalid);
+        if(evidence.Any(x=>x.MatchingBoundaries.Count==0))
+            return Result(HostInventoryHistoryKind.Unknown);
+        var common=Enumerable.Range(0,intentCount+1)
+            .Where(b=>evidence.All(x=>x.MatchingBoundaries.Contains(b))).ToArray();
+        if(common.Length>0)
+            return Result(common.Length==1?HostInventoryHistoryKind.UniqueBoundary:
+                HostInventoryHistoryKind.MultipleBoundaries,common);
+        var partial=Enumerable.Range(0,intentCount).Where(b=>
+            evidence.All(x=>x.MatchingBoundaries.Contains(b)||x.MatchingBoundaries.Contains(b+1))&&
+            evidence.Any(x=>x.MatchingBoundaries.Contains(b)&&!x.MatchingBoundaries.Contains(b+1))&&
+            evidence.Any(x=>!x.MatchingBoundaries.Contains(b)&&x.MatchingBoundaries.Contains(b+1)))
+            .ToArray();
+        return Result(partial.Length>0?HostInventoryHistoryKind.PartialCandidate:
+            HostInventoryHistoryKind.Mixed,partial:partial);
+    }
+}
+
 internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
 
 internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
