@@ -102,6 +102,9 @@ internal static class SmapiHarvestMarkerRecovery
         catch{return false;}
     }
 
+    /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
+    internal static bool HasMarkers()=>FindMarkers().Count!=0;
+
     private static IReadOnlyList<LocatedMarker> FindMarkers()
     {
         var locations=Game1.locations.Where(location=>location!=null).ToList();
