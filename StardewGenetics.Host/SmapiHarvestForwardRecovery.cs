@@ -169,6 +169,7 @@ internal static class SmapiHarvestForwardRecovery
             if(result.Status is not (TransactionStatus.Committed or TransactionStatus.Reused))
                 return false;
             journal.Complete(intent.Core.Id);
+            session.BlockForRecoveryCheckpoint();
             recoveredSession=session;
             return true;
         }
