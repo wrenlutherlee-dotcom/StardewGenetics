@@ -96,6 +96,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         string raw=HarvestCropMutationMarkerCodec.Encode(marker);
 
         Assert.False(journal.RecordHarvestMutationEvidence("other",raw,"Farm",4,7,false));
+        Assert.False(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,true));
         Assert.True(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,false));
         Assert.False(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,false));
         Assert.NotNull(Open().GetHarvestMutationEvidence("tx"));
