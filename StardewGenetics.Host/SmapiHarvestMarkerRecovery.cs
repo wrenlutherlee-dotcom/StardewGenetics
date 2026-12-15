@@ -182,6 +182,14 @@ internal static class SmapiHarvestMarkerRecovery
             intent.Inventory==null||bindings==null||find==null||journal==null||
             intent.Core.Id!=intent.Inventory.TransactionId)return false;
         var evidence=journal.GetHarvestMutationEvidence(intent.Core.Id);
+        return evidence!=null&&TryInspectRemovedCropMarker(saveId,intent,bindings,find,evidence,out marker);
+    }
+
+    private static bool TryInspectRemovedCropMarker(string saveId,JointInventoryIntent intent,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        HostHarvestMutationEvidence evidence,out HarvestCropMutationMarker? marker)
+    {
+        marker=null;
         var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
             item!=null&&item.Type=="core.harvest");
         if(evidence==null||evidence.Regrows||eventEntry?.SubjectId==null||
@@ -305,7 +313,7 @@ internal static class SmapiHarvestMarkerRecovery
                 out var evidence,out var intent,out var find)||
             evidence?.HarvestMutation==null||intent==null||find==null)
             return HostHarvestEntityState.Unknown;
-        return InspectHistory(saveId,intent,bindings,find,journal);
+        return InspectHistory(saveId,intent,bindings,find,evidence.HarvestMutation);
     }
 
     internal static HostHarvestEntityState InspectHistory(string saveId,JointInventoryIntent intent,
@@ -314,7 +322,13 @@ internal static class SmapiHarvestMarkerRecovery
         if(!Context.IsMainPlayer||intent?.Core==null||bindings==null||find==null||journal==null)
             return HostHarvestEntityState.Unknown;
         var evidence=journal.GetHarvestMutationEvidence(intent.Core.Id);
-        if(evidence==null)return HostHarvestEntityState.Unknown;
+        return evidence==null?HostHarvestEntityState.Unknown:
+            InspectHistory(saveId,intent,bindings,find,evidence);
+    }
+
+    private static HostHarvestEntityState InspectHistory(string saveId,JointInventoryIntent intent,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,HostHarvestMutationEvidence evidence)
+    {
         var evt=intent.Core.Events?.SingleOrDefault(x=>x!=null&&x.Type=="core.harvest");
         if(evt==null||!HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
             intent.Core.Id,evt.SubjectId,ReadHarvestCycle(intent),out var marker)||marker==null||
@@ -322,7 +336,7 @@ internal static class SmapiHarvestMarkerRecovery
             !TryFindDirt(evidence,out _,out _,out var dirt)||dirt==null)
             return HostHarvestEntityState.Unknown;
         if(dirt.crop is not Crop crop)
-            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,journal,out _)
+            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,evidence,out _)
                 ?HostHarvestEntityState.RemovedCandidate:HostHarvestEntityState.Unknown;
         string plantObjectId;
         try
