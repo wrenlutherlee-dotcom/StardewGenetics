@@ -4,7 +4,7 @@
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-核验基线：`feature/core-extraction`，提交 `237917f8099353659e34affabc594557a7775f75`。Core Tests #1771：401/401 通过；Full Game Build #824：通过，包含独立 Host 构建。综合实机验收尚未进行。
+核验基线：`feature/core-extraction`，提交 `1c8f4fa77991a1a5a15e6fcf39a92cc5849d7e98`。Core Tests #1780：402/402 通过；Full Game Build #829：通过，包含独立 Host 构建（生产代码在 `f69b75012d9465ccb7a0df7a0eef5c919d9319d9` 验证，之后仅调整测试夹具）。综合实机验收尚未进行。
 
 ## Core
 
