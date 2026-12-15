@@ -1,6 +1,7 @@
 using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Characters;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
@@ -34,15 +35,15 @@ internal sealed class SmapiHarvestTransaction
     {
         if(crop==null||dirt==null||!crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return false;
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,Game1.player)||
+        if(!Context.IsMainPlayer||Game1.player==null||Game1.currentLocation==null||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint)||
             junimoHarvester!=null||isForcedScytheHarvest||
             xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y)
             return false;
 
-        string saveId=session.Store.Read().SaveId;
         var currentSnapshot=session.Store.Read();
+        string saveId=currentSnapshot.SaveId;
         if(currentSnapshot.SaveId!=saveId||
             !core.TryRestoreSave(saveId,currentSnapshot,out var currentState)||currentState==null)
             return false;
@@ -110,9 +111,6 @@ internal sealed class SmapiHarvestTransaction
 
         if(status==JointCommitStatus.Committed)
         {
-            Monitor.Log($"Managed crop harvest committed: {proof.Evidence.SeedObjectId} / " +
-                $"{proof.OutputQuantity} item(s), quality {proof.OutputQuality}, " +
-                $"cycle {proof.Evidence.MaturityCycle}.",LogLevel.Trace);
             // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
             // performs its normal destroyCrop call against an already-empty slot.
             return !proof.Regrows;
@@ -120,7 +118,6 @@ internal sealed class SmapiHarvestTransaction
 
         if(status==JointCommitStatus.RecoveryRequired)
             session.BlockTransactions();
-        Monitor.Log($"Managed crop harvest was not committed: {status}.",LogLevel.Warn);
         return false;
     }
 }
