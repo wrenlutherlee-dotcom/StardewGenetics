@@ -131,6 +131,25 @@ public sealed class HarvestPhysicalMutationBatchTests
     }
 
     [Fact]
+    public void SuccessfulMixedHarvestPreservesBothOutputsAndRegrowingCrop()
+    {
+        var inventory=new string?[2];
+        int maturityCycle=4;
+        bool pollinated=true;
+        var mutation=new HostHarvestPhysicalMutation(
+            ()=>{maturityCycle++;pollinated=false;return true;},
+            ()=>{maturityCycle=4;pollinated=true;return true;},
+            new[]{
+                new HostSlotMutation(()=>{inventory[0]="fruit";return true;},()=>{inventory[0]=null;return true;}),
+                new HostSlotMutation(()=>{inventory[1]="offspring";return true;},()=>{inventory[1]=null;return true;})
+            });
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.Equal(new[]{"fruit","offspring"},inventory);
+        Assert.Equal(5,maturityCycle);
+        Assert.False(pollinated);
+    }
+
+    [Fact]
     public void UncertainSeedRollbackRequiresRecovery()
     {
         bool fruit=false,seed=false,crop=true;
