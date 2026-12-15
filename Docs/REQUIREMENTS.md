@@ -4,7 +4,7 @@
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-核验基线：`feature/core-extraction`，提交 `cb7b6b7ca6251cad785ff45c2769e5c7a5987ba0`。该提交的 Core Tests #1750 已成功。最近一次 Full Game Build #814 在生产源码提交 `2146f9437a2b71cb51101357ff79ef172404e66b` 上成功；从该提交到当前核验基线只有文档变更，生产源码未变化，因此该构建结果适用于当前生产源码快照。综合实机验收尚未进行。
+核验基线：`feature/core-extraction`，提交 `afab7d856500bdcaf930bacd020a2812842f4a26`。Core Tests #1760 已成功（包含本轮新增的 Core 已提交、恢复日志完成前中断测试）。最近一次 Full Game Build #818 在生产源码提交 `654bcf6b25afc98bf3c66a69d4a9f08754926d0a` 上成功；此后仅修改测试代码，生产源码未变化，因此该构建结果适用于当前生产源码快照。综合实机验收尚未进行。
 
 ## Core
 
@@ -53,8 +53,8 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | HostJointRecoveryJournal、PhysicalHostRecoveryFileSystem、Harvest/Planting Recovery；覆盖有限恢复证据，不代表任意崩溃恢复。 |
-| H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。各业务 Factory 仍负责精确实体证明与物理动作；全路径和崩溃边界尚未验收。 |
+| H09 | 必要恢复 | 部分实现 | `HostJointRecoveryJournal`、`PhysicalHostRecoveryFileSystem`、Harvest/Planting Recovery；已有临时文件写入/替换/删除中断、部分产物回滚中断、Crop 前后态证明及恢复执行中断测试。本轮新增 Core 提交成功但日志完成中断后的重启恢复验证，确认不重复消费/应用；真实进程终止、真实存档持久化及完整收获实体故障链仍待综合验收。 |
+| H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
 | H13 | 主机权威同步 | 未实现 | Core 授权及同步模型存在；Host 网络请求验证、权威执行及客户端状态同步尚无完整接入证据。 |
