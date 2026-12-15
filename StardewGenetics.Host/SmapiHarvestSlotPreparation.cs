@@ -91,7 +91,8 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(feature,dirt))return null;
 
         if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest)||
-            harvest==null)return null;
+            harvest==null||harvest.Quantity!=1)return null;
+        // 原版额外产物会被重新创建为普通品质；多产物需独立多槽事务，当前先保持关闭。
 
         int outputSlot=reservedOutputSlot??FindEmptyPlayerSlot(player);
         if(outputSlot<0||outputSlot>=player.Items.Count||player.Items[outputSlot]!=null)
