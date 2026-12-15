@@ -33,6 +33,16 @@ internal sealed class HostJointTransactionExecutor
         =>Execute(player,prepared,baseline,plan,guard,_=>null,validateEffects,
             context=>HostPlantingInventoryAdapterFactory.Create(context,proof));
 
+    /// <summary>通过生产联合事务执行器提交一次已预检的普通田间收获。</summary>
+    internal JointCommitStatus ExecuteHarvest(Farmer player,PreparedTransaction prepared,
+        GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
+        SmapiHarvestSlotProof proof,Func<JointInventoryIntent,bool> validateEffects)
+        =>Execute(player,prepared,baseline,plan,guard,
+            change=>change.Address==proof.Evidence.OutputAddress
+                ?proof.Evidence.HarvestObjectId:null,
+            validateEffects,
+            context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
+
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,
