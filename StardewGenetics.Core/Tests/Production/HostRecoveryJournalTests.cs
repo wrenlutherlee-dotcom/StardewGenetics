@@ -1122,8 +1122,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var result=HostCropHistoryAnalyzer.CollectBoundaries(history,Inspect);
         Assert.NotNull(result);
         Assert.Equal(2,result!.Count);
-        Assert.Contains(result,x=>x.SequenceEqual(new[]{1,2}));
-        Assert.Contains(result,x=>x.SequenceEqual(new[]{2,3}));
+        Assert.Contains(result,x=>x.Location=="Farm"&&x.X==4&&x.Y==7&&
+            x.MatchingBoundaries.SequenceEqual(new[]{1,2}));
+        Assert.Contains(result,x=>x.Location=="Farm"&&x.X==5&&x.Y==7&&
+            x.MatchingBoundaries.SequenceEqual(new[]{2,3}));
         Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,
             item=>item.Index==1?null:Inspect(item)));
         Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(
@@ -1260,9 +1262,13 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
             Array.Empty<int>(),new[]{1});
-        IReadOnlyList<int>[] crops={new[]{cropBoundary}};
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> crops={
+            new("Farm",4,7,new[]{cropBoundary})};
+        var evidence=new HostTransactionHistoryEvidence(1,"tx1",1,
+            InventoryApplyState.Applying,false,
+            new HostHarvestMutationEvidence("tx1","marker","Farm",4,7,true),null);
         var candidate=HostJointHistoryAnalyzer.FindPartialCandidate(
-            3,persisted,new[]{0,1,2,3},inventory,crops,1,markers);
+            3,persisted,new[]{0,1,2,3},inventory,crops,1,evidence,markers);
         Assert.Equal(accepted?(int?)1:null,candidate);
     }
 
@@ -1272,16 +1278,22 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var inventory=new HostInventoryHistoryAnalysis(HostInventoryHistoryKind.PartialCandidate,
             Array.Empty<int>(),new[]{1});
         var coreBoundaries=new[]{0,1,2,3};
-        IReadOnlyList<int>[] candidateAndUntouched={new[]{2},new[]{1}};
-        IReadOnlyList<int>[] twoAdvancedPlots={new[]{2},new[]{2}};
-        IReadOnlyList<int>[] allAtBoundary={new[]{1,2},new[]{1}};
+        var evidence=new HostTransactionHistoryEvidence(1,"tx1",1,
+            InventoryApplyState.Applying,false,
+            new HostHarvestMutationEvidence("tx1","marker","Farm",4,7,true),null);
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> candidateAndUntouched={
+            new("Farm",4,7,new[]{2}),new("Farm",5,7,new[]{1})};
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> unrelatedAdvanced={
+            new("Farm",4,7,new[]{1}),new("Farm",5,7,new[]{2})};
+        IReadOnlyList<HostCropHistoryBoundaryEvidence> allAtBoundary={
+            new("Farm",4,7,new[]{1,2}),new("Farm",5,7,new[]{1})};
 
         Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
-            3,1,coreBoundaries,inventory,candidateAndUntouched,2,true));
+            3,1,coreBoundaries,inventory,candidateAndUntouched,2,evidence,true));
         Assert.Null(HostJointHistoryAnalyzer.FindPartialCandidate(
-            3,1,coreBoundaries,inventory,twoAdvancedPlots,2,true));
+            3,1,coreBoundaries,inventory,unrelatedAdvanced,2,evidence,true));
         Assert.Equal(1,HostJointHistoryAnalyzer.FindPartialCandidate(
-            3,1,coreBoundaries,inventory,allAtBoundary,2,true));
+            3,1,coreBoundaries,inventory,allAtBoundary,2,evidence,true));
     }
 
     [Fact]
