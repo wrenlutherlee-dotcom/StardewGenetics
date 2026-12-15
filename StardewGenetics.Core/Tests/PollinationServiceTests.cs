@@ -20,9 +20,10 @@ public sealed class PollinationServiceTests
             TransferMode.Pollination,Array.Empty<string>())));
         var development=new DevelopmentRules(defs);
         Assert.True(development.Register(new("Pack.Plant",2,4,2,4,new[]{"Color"},Array.Empty<string>(),Array.Empty<string>())));
-        var k=new GeneticKernelAdapter(defs,"Pack.Plant",new Random(1));
-        var recipient=new ReproductionParent("recipient",k.CreateInitial());
-        var donor=new ReproductionParent("donor",k.CreateInitial());
+        var k=new ContractGeneticKernel(defs,new ChromosomeSegregation(defs),
+            new SegregationOptions(SegregationMode.SingleGamete),new Random(1));
+        var recipient=new ReproductionParent("recipient",new InitialMaterialFactory(defs).Create("Pack.Plant"));
+        var donor=new ReproductionParent("donor",new InitialMaterialFactory(defs).Create("Pack.Plant"));
         var service=new PollinationService(defs,rules,development,new GametePermissions(),_=>k,new Random(2));
         var transfer=service.Transfer("p1","Pack.Cross",recipient,new[]{new PollenCandidate(donor,1)},10,20);
         Assert.Equal(PollinationStatus.Transferred,transfer.Status);
@@ -55,9 +56,10 @@ public sealed class PollinationServiceTests
             TransferMode.Pollination,Array.Empty<string>())));
         var development=new DevelopmentRules(defs);
         Assert.True(development.Register(new("Pack.Plant",2,4,2,4,new[]{"Color"},Array.Empty<string>(),Array.Empty<string>())));
-        var k=new GeneticKernelAdapter(defs,"Pack.Plant",new Random(1));
-        var recipient=new ReproductionParent("recipient",k.CreateInitial());
-        var donor=new ReproductionParent("donor",k.CreateInitial());
+        var k=new ContractGeneticKernel(defs,new ChromosomeSegregation(defs),
+            new SegregationOptions(SegregationMode.SingleGamete),new Random(1));
+        var recipient=new ReproductionParent("recipient",new InitialMaterialFactory(defs).Create("Pack.Plant"));
+        var donor=new ReproductionParent("donor",new InitialMaterialFactory(defs).Create("Pack.Plant"));
         var service=new PollinationService(defs,rules,development,new GametePermissions(),_=>k,new Random(2));
         var transfer=service.Transfer("p1","Pack.Cross",recipient,new[]{new PollenCandidate(donor,1)},10,20);
         Assert.Equal(PollinationStatus.Transferred,transfer.Status);
