@@ -1,5 +1,0 @@
-# Flower color hook / 花色钩子
-
-The host installs last-priority postfixes on Crop.newDay and Crop.growCompletely. For an active bound crop with vanilla programColored enabled, a trusted phenotype plan at stardew.flower-color may emit one stardew.flower.color action containing a JSON string "#RRGGBB". Conflicting or malformed actions cause no write. The host writes tintColor and verifies it. Unbound crops and crops without an explicit color action retain their current color. This does not restore a previous vanilla color when a trait disappears, assign genotypes to existing flowers, bind harvest items, or register default content/handlers. Those require the planting/harvest integration and a baseline policy. Local SMAPI compilation and runtime tests remain necessary.
-
-宿主在 Crop.newDay 与 Crop.growCompletely 安装最低优先级后置补丁。对已绑定、活跃且原版 programColored 启用的植株，可信性状计划可在 stardew.flower-color 触发器产生单个 stardew.flower.color 动作，参数为 JSON 字符串 "#RRGGBB"。冲突或非法动作不写入。宿主修改 tintColor 并验证。未绑定或无明确花色动作的植株保留当前颜色。本轮不恢复性状消失前的原版颜色，不为已有花朵分配基因型，不绑定收获物，也不注册默认内容或处理器；这些依赖种植收获接入与基准策略。仍须本地 SMAPI 编译及实机测试。

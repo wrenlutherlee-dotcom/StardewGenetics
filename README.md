@@ -1,3 +1,11 @@
 # Stardew Genetics
 
-[项目介绍](Docs/Other/INTRODUCTION.md) · [开发规范](AGENTS.md) · [架构](Docs/ARCHITECTURE.md) · [需求](Docs/REQUIREMENTS.md) · [路线图](Docs/ROADMAP.md) · [更新日志](Docs/Other/CHANGELOG.md)
+星露谷物语遗传育种 Mod。
+
+## 开发入口
+- [全局规范](AGENTS.md)
+- [架构](Docs/ARCHITECTURE.md) · [需求](Docs/REQUIREMENTS.md) · [路线图](Docs/ROADMAP.md)
+- [公共 API](Docs/API.md) · [遗传规则](Docs/GENETICS.md) · [数据模型](Docs/DATA_MODEL.md)
+- [事务与恢复](Docs/PERSISTENCE.md) · [多人游戏](Docs/MULTIPLAYER.md) · [测试验收](Docs/TESTING.md)
+
+玩家指南、项目介绍、发布文案及更新日志统一位于 [Docs/Other](Docs/Other/)。

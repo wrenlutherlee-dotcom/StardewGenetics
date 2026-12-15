@@ -1,5 +1,0 @@
-# Calculation fulfillment / 计算结果兑现
-
-FulfillmentTransactions prepares a core candidate using a persisted successful engineering result or reproduction result containing offspring. A domain-scoped calculation ID can be marked fulfilled once. The mark is saved with the candidate resource changes and restored only if its journal reference is valid. Host callbacks must verify ownership, current inputs, viability and costs, create correct outputs and bind the transaction fingerprint to all fulfillment parameters. Offspring presence alone is not a viability check. This is a trusted host preparation API, not a public extension permission or automatic inventory execution. Use joint inventory recovery for external resources. Direct bypass of this API by trusted host code is not prevented.
-
-FulfillmentTransactions 使用已持久化的成功工程结果或包含子代的生殖结果准备核心候选事务。按计算领域隔离的计算 ID 只能标记兑现一次。标记与候选资源变化一起保存，恢复时校验日志引用。宿主回调必须检查所有权、当前输入、成活性及成本，创建正确产物，并将所有兑现参数纳入事务指纹。存在子代不代表成活。本接口仅供可信宿主准备事务，不是公共拓展权限或自动库存执行。外部资源须使用联合库存恢复协议。尚不能阻止可信宿主代码直接绕过本接口。
