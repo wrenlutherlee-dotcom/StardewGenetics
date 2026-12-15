@@ -24,3 +24,7 @@ The planting entity inspector distinguishes matching empty dirt, unbound crop ca
 After successful physical planting and before the applied receipt, Host records the dirt fields, seeds-sown statistic, Crop growth fields and complete Crop ModData with the expected material binding. Missing or rejected after-state evidence cannot authorize a new recovery path. This is a selected-field snapshot, not complete game entity serialization.
 
 实体种植成功后、应用回执之前，Host 记录土壤字段、种植统计、Crop 生长字段及包含预期材料绑定的完整 Crop ModData。缺失或拒绝的后态证明不能授权新恢复路径。这是选定字段快照，并非完整游戏实体序列化。
+
+AfterSnapshotMatches requires authoritative binding and equality of recorded local dirt fields, growth fields and Crop ModData. A recorded after-state that differs from the live snapshot is unknown, not a bound candidate. Global seeds-sown is deliberately excluded from per-tile matching. No recovery authorization follows from this classification alone.
+
+AfterSnapshotMatches 要求权威绑定及已记录局部土壤、生长字段和 Crop ModData 一致。存在后态记录但实体快照不一致时归为未知，而非已绑定候选。全局种植统计不参与单地块匹配。此分类本身不授权恢复。
