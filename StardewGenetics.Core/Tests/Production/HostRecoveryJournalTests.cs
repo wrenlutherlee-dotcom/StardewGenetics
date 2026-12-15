@@ -38,6 +38,61 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void HarvestCropMutationEvidenceIsDurableBeforePhysicalMarkerCleanup()
+    {
+        var journal=Open();
+        var intent=Intent() with
+        {
+            Core=Intent().Core with {Id="tx"},
+            Inventory=Intent().Inventory
+        };
+        Assert.True(journal.TryBegin(intent));
+        journal.MarkApplying("tx");
+
+        var before=new HarvestCropStateSnapshot(1,false,0,0,
+            Array.Empty<HarvestCropModDataEntry>());
+        var marker=new HarvestCropMutationMarker(1,"save","tx","plant",3,
+            before,false,0,0,"prepared");
+        string raw=HarvestCropMutationMarkerCodec.Encode(marker);
+
+        Assert.True(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,
+            regrows:false));
+        var reloaded=Open();
+        var evidence=reloaded.GetHarvestMutationEvidence("tx");
+        Assert.NotNull(evidence);
+        Assert.Equal("Farm",evidence!.LocationName);
+        Assert.Equal(4,evidence.TileX);
+        Assert.Equal(7,evidence.TileY);
+        Assert.False(evidence.Regrows);
+        Assert.True(HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,
+            "save","tx","plant",3,out var decoded));
+        Assert.Equal(marker,decoded);
+
+        reloaded.MarkApplied("tx");
+        reloaded.Complete("tx");
+        var completed=Open().GetHarvestMutationEvidence("tx");
+        Assert.Equal(evidence,completed);
+    }
+
+    [Fact]
+    public void HarvestCropMutationEvidenceRejectsWrongTransactionAndDuplicateProof()
+    {
+        var journal=Open();
+        Assert.True(journal.TryBegin(Intent()));
+        journal.MarkApplying("tx");
+        var before=new HarvestCropStateSnapshot(1,false,0,0,
+            Array.Empty<HarvestCropModDataEntry>());
+        var marker=new HarvestCropMutationMarker(1,"save","tx","plant",3,
+            before,false,0,0,"prepared");
+        string raw=HarvestCropMutationMarkerCodec.Encode(marker);
+
+        Assert.False(journal.RecordHarvestMutationEvidence("other",raw,"Farm",4,7,false));
+        Assert.True(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,false));
+        Assert.False(journal.RecordHarvestMutationEvidence("tx",raw,"Farm",4,7,false));
+        Assert.NotNull(Open().GetHarvestMutationEvidence("tx"));
+    }
+
+    [Fact]
     public void UncompletedIntentCannotBeCleared()
     {
         var journal=Open();
