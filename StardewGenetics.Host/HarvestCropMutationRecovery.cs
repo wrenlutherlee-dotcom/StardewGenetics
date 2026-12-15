@@ -48,6 +48,20 @@ internal static class HarvestCropMutationRecovery
         return true;
     }
 
+    /// <summary>仅为仍存在且带有精确事务标记的再生植株生成回滚快照；不重建已移除植株。</summary>
+    internal static HarvestCropStateSnapshot? PlanRegrowingRollback(
+        HostHarvestMutationEvidence evidence,string saveId,string materialId,long cycle,
+        HarvestCropStateSnapshot actual,IReadOnlyDictionary<string,string> actualModData)
+    {
+        if(evidence==null||!evidence.Regrows||string.IsNullOrWhiteSpace(evidence.LocationName)||
+            !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
+                evidence.TransactionId,materialId,cycle,out var marker)||marker==null||
+            !TryClassify(marker,saveId,evidence.TransactionId,materialId,cycle,false,
+                actual,actualModData,evidence.MarkerRaw,out var action)||
+            action!=HarvestCropRecoveryAction.RollbackUncommitted)return null;
+        return marker.Before;
+    }
+
     private static bool MatchesOriginalModDataPlusMarker(
         HarvestCropMutationMarker marker,IReadOnlyDictionary<string,string> actual,
         string markerRaw)
