@@ -113,8 +113,9 @@ internal static class SmapiHarvestSlotPreparation
         }
         else if(reservedOutputSlot!=null)
         {
-            if(harvest.Quantity!=1||reservedOutputSlot<0||
-                reservedOutputSlot>=player.Items.Count||player.Items[reservedOutputSlot]!=null)
+            int slot=reservedOutputSlot.Value;
+            if(harvest.Quantity!=1||slot<0||
+                slot>=player.Items.Count||player.Items[slot]!=null)
                 return null;
             outputSlots=new[]{reservedOutputSlot.Value};
         }
