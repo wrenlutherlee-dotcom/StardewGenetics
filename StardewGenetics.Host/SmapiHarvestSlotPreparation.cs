@@ -177,6 +177,9 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(proof.Crop.Dirt,proof.Dirt)||
             !ReferenceEquals(proof.Crop.currentLocation,proof.Location)||
             proof.Crop.tilePosition!=proof.Dirt.Tile||
+            proof.Dirt.Tile!=proof.Tile||!IsLoaded(proof.Location)||
+            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
+            !ReferenceEquals(feature,proof.Dirt)||
             proof.Crop.dead.Value||proof.Crop.forageCrop.Value||
             proof.Crop.isWildSeedCrop()||proof.Crop.IsErrorCrop()||
             proof.Crop.phaseDays.Count==0||
