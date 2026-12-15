@@ -493,7 +493,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             before &= actual==pair.Value.Before;
             after &= actual==pair.Value.After;
         }
-        return before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
+        return before&&after?HostInventoryEvidence.MixedOrDifferent:
+            before?HostInventoryEvidence.Before:after?HostInventoryEvidence.After:HostInventoryEvidence.MixedOrDifferent;
     }
 
     /// <summary>验证当前待处理事务之前的精确检查点；旧日志缺少基线指纹时拒绝确认。</summary>
