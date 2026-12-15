@@ -114,6 +114,8 @@ public sealed class ModEntry : Mod
             Directory.CreateDirectory(journalDirectory);
             var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
             var recovery=journal.Inspect(saved);
+            HostSaveSession? recoveredSession=null;
+            bool awaitingForwardCheckpoint=false;
             if(recovery!=HostRecoveryStatus.Clear)
             {
                 var evidence=HostInventoryEvidence.Invalid;
@@ -126,8 +128,17 @@ public sealed class ModEntry : Mod
                     if(core.TryRestoreSave(saveId,snapshot,out var state)&&state!=null)
                     {
                         // 联合事务可能同时改变背包种子槽与田间 Crop 槽；恢复证据必须扫描同一库存范围。
+                        var pendingForScan=journal.Read();
+                        Func<string,StardewGenetics.Core.History.TrackedMaterial?> scanFind=
+                            state.Lifecycle.Find;
+                        if(pendingForScan?.Core!=null&&
+                            CoreSaveCodec.TryDecode(pendingForScan.Core.CandidateJson,out var scanCandidateSnapshot)&&
+                            scanCandidateSnapshot!=null&&
+                            core.TryRestoreSave(saveId,scanCandidateSnapshot,out var scanCandidateState)&&
+                            scanCandidateState!=null)
+                            scanFind=id=>scanCandidateState.Lifecycle.Find(id)??state.Lifecycle.Find(id);
                         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                            core.Bindings,state.Lifecycle.Find,out _);
+                            core.Bindings,scanFind,out _);
                         if(scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
                             if(recovery==HostRecoveryStatus.CheckpointMatches)
@@ -142,6 +153,19 @@ public sealed class ModEntry : Mod
                             else
                             {
                                 evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                if(evidence==HostInventoryEvidence.After&&
+                                    journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
+                                    SmapiHarvestForwardRecovery.TryCommit(Game1.player,saveId,saved,
+                                        pendingForScan,scan.Snapshot,core,core.Bindings,
+                                        state.Lifecycle.Find,journal,
+                                        (address,view)=>IsCurrentInventoryAddress(address,view),
+                                        out recoveredSession)&&recoveredSession!=null)
+                                {
+                                    // 非再生 Crop 已由土壤标记证明移除；Core 候选已提交到会话。
+                                    // 标记和日志必须保留到下一次游戏保存并重新加载后再清理。
+                                    awaitingForwardCheckpoint=true;
+                                    reconciled=true;
+                                }
                                 bool markerReconciled=evidence==HostInventoryEvidence.Before&&
                                     SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
                                         checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
@@ -199,13 +223,14 @@ public sealed class ModEntry : Mod
                 Monitor.Log($"Genetics recovery reconciled from the loaded save: {saveId} / {recovery}.",LogLevel.Info);
             }
             // 没有联合日志却残留 Crop 标记，或日志已清理但实体恢复证据仍在时，禁止静默开放存档。
-            if(!SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
-                checkpointCommitted:false,core.Bindings,_=>null))
+            if(!awaitingForwardCheckpoint&&
+                !SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
+                    checkpointCommitted:false,core.Bindings,_=>null))
             {
                 Monitor.Log($"Genetics harvest Crop marker has no matching recovery journal: {saveId}. Transactions remain blocked.",LogLevel.Error);
                 return;
             }
-            save=HostSaveSession.Open(core,saveId,saved);
+            save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
             saveLifecycle=new HostSaveLifecycle(save);
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
