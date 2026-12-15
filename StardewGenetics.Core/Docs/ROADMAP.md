@@ -129,3 +129,22 @@ Host 普通种子种植路径已接入代码，但尚未通过本地游戏验收
 4. 生命周期实现完成后，只进行一次综合实机集成测试，不拆分为多个独立实机测试阶段。
 
 Host 成熟路径已接入代码，但尚未通过实机验收。植株移除和成熟接入阶段均未新增独立单元测试套件；现有 CI 生产检查仍照常运行。始祖初始化、种植、部分破坏及成熟路径均已接入代码，但尚未通过实机验收。收获遗传继承事务完成前，已绑定作物的原版收获会被临时阻止。合并 master 和正式发布仍由用户决定。
+
+
+## Harvest integration research / 收获接入研究（2026-12-15）
+
+The vanilla 1.6 call chain has been verified against the decompiled game source. Player Grab harvest starts at HoeDirt.performUseAction: it calls Crop.harvest; only a true result causes HoeDirt to call destroyCrop. Crop.harvest creates/adds output before returning. Non-regrowing crops return true; regrowing crops update fullyGrown/dayOfCurrentPhase and return false. This means a postfix cannot provide an atomic boundary: output may already exist before Core lifecycle state is committed. The Host must own a supported Crop.harvest prefix route and preserve the original bool contract.
+
+A safe first route is limited to main-player ordinary field HoeDirt + HarvestMethod.Grab, with no Junimo, forced scythe, forage/wild-seed, special byproduct, garden-pot or giant-crop path. The exact output must be placed in a proven empty player slot and bound to a new Core harvest batch. Non-regrowing harvest removes the exact Crop and consumes its Core individual; regrowing harvest retains the same plant identity and advances its vanilla regrowth state.
+
+A critical recovery gap was identified for regrowing crops: the current combined inventory snapshot records the same Crop identity before and after regrowth, so inventory-only recovery cannot prove the Crop's regrowth countdown changed. The physical transaction therefore needs a versioned Crop.modData harvest-cycle marker written before output insertion, and SaveLoaded recovery must validate that marker (and regrowth fields) before confirming commit; marker-present/output-missing must remain quarantined, not be mistaken for rollback. The existing bound-Crop harvest guard remains enabled.
+
+No harvest Host code was enabled in this research phase. Detailed call-chain, supported-scope and recovery-boundary findings are recorded in Host/Docs/HARVEST.md. Next: implement harvest proof and empty output-slot reservation, then the recoverable physical adapter and failure-injection tests, then wire the supported Crop.harvest prefix. Only after that can bound-crop harvest be opened.
+
+原版 1.6 调用链已根据反编译源码核实。玩家 Grab 收获从 HoeDirt.performUseAction 开始：它调用 Crop.harvest；只有返回 true 才会由 HoeDirt 调用 destroyCrop。Crop.harvest 在返回前就会创建/添加产物。非再生作物返回 true；再生作物修改 fullyGrown/dayOfCurrentPhase 后返回 false。因此后置钩子无法提供原子边界：Core 生命周期状态提交前，产物可能已经生成。Host 必须接管受支持的 Crop.harvest 前置路径，并保持原版布尔返回契约。
+
+首条安全路径限定为主机玩家普通田间 HoeDirt + HarvestMethod.Grab，不包括 Junimo、强制镰刀、采集/野生种子、特殊副产物、花盆或巨型作物路径。精确产物必须放入已证明为空的玩家槽位，并绑定到新的 Core 收获批次。非再生收获移除精确 Crop 并消耗其 Core 单体；再生收获保留同一植株身份并推进原版再生状态。
+
+发现一个关键恢复缺口：当前联合库存快照在再生前后记录的 Crop 身份相同，因此仅靠库存无法证明 Crop 的再生倒计时确实发生变化。实体事务必须先向 Crop.modData 写入带版本的收获周期标记，再插入产物；SaveLoaded 恢复必须验证该标记（及再生字段）后才能确认提交。标记存在但产物缺失时必须继续隔离，不能误判为回滚。已绑定 Crop 的收获保护继续保持启用。
+
+本研究阶段没有启用任何 Host 收获代码。详细调用链、支持范围和恢复边界已记录在 Host/Docs/HARVEST.md。下一步：实现收获证明与空输出槽预留，然后实现可恢复实体适配器及故障注入测试，最后接入受支持的 Crop.harvest 前置钩子。完成这些工作前，不开放已绑定作物收获。
