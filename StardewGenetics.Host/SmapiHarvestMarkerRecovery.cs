@@ -521,7 +521,10 @@ internal static class SmapiHarvestMarkerRecovery
         }
         bool IsBefore()
         {
-            if(!IdentityMatches(requirePhysicalMarker:false))return false;
+            // 前态只有在本事务物理标记已被移除后才算补偿完成；
+            // 否则不能因 Crop 字段碰巧匹配快照而跳过清理。
+            if(crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+                !IdentityMatches(requirePhysicalMarker:false))return false;
             try{return HarvestCropMutationMarkerCodec.MatchesBefore(marker,
                 HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
                     crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
