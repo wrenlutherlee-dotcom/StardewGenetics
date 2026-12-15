@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace StardewGenetics.Core.Integration;
 
-/// <summary>One independently tracked physical harvest stack with its vanilla quality.</summary>
+/// <summary>一次收获中的独立实体产物堆叠，保留原版品质。</summary>
 public sealed record HarvestOutputRequest(InventoryAddress Address,string MaterialId,
     int Quantity,int MaximumStackSize,int Quality);
 
@@ -77,10 +77,7 @@ public sealed class HarvestPreparation
             InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
             ?new(prepared,plan):null;
     }
-    /// <summary>
-    /// Prepare one harvest producing multiple independently tracked output batches.
-    /// Each request represents one physical stack with its own vanilla quality.
-    /// </summary>
+    /// <summary>为一次多产物收获准备联合事务；每个请求对应一个独立实体堆叠及其原版品质。</summary>
     public JointInventoryIntent? PrepareMany(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,string adapterId,
         string plantObjectId,string harvestObjectId,IReadOnlyList<HarvestOutputRequest> outputs,
