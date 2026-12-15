@@ -54,7 +54,7 @@
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
 | H09 | 必要恢复 | 部分实现 | HostJointRecoveryJournal、PhysicalHostRecoveryFileSystem、Harvest/Planting Recovery；覆盖有限恢复证据，不代表任意崩溃恢复。 |
-| H10 | 统一联合事务 | 部分实现 | HostJointTransactionExecutor、HostTransactionExecutionGate、HostSlotMutationBatch 共用执行门禁与补偿基础；种植和植株移除已复用 HostJointInventoryAdapter，收获因需在联合提交后清理 Crop 恢复标记而保留 HostHarvestInventoryAdapter。业务专用适配器仍只负责实体证明及物理动作；全路径和崩溃边界尚未验收。 |
+| H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。各业务 Factory 仍负责精确实体证明与物理动作；全路径和崩溃边界尚未验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
 | H13 | 主机权威同步 | 未实现 | Core 授权及同步模型存在；Host 网络请求验证、权威执行及客户端状态同步尚无完整接入证据。 |
@@ -106,10 +106,10 @@
 
 ## 本轮代码收敛核验
 
-- 种植与植株移除的库存兑现状态机已统一到 `HostJointInventoryAdapter`；二者通过各自 Factory 提供精确田间实体验证及物理变更。`HostJointTransactionExecutor` 统一承载联合事务执行，`HostTransactionExecutionGate` 与 `HostSlotMutationBatch` 提供会话门禁和批量补偿基础。
-- 收获继续使用 `HostHarvestInventoryAdapter`，因为它还负责多输出核验及联合提交后的 Crop 恢复标记清理。该差异属于真实业务职责，不应为减少类数量而强行合并。
-- `SmapiJointPlayerInventory` 处理普通玩家库存计划，与田间实体联合适配器的职责不同；当前没有依据将其合并为一个通用大型适配器。
-- 本轮未删除生产代码。旧版 `StardewGenetics/` 与 `StardewGenetics.Tests/` 继续作为冻结参考，不纳入新 Core/Host 的完成度判断。
+- 种植、植株移除和收获均通过 `HostJointInventoryAdapter` 执行统一库存状态机：持久化 Applying、执行物理变更、核对投影、持久化 Applied，并在任何不确定结果下隔离，避免重复应用。
+- `HostHarvestInventoryAdapter` 保留为收获专用策略壳，只负责收获扫描/物理守卫、物理批次委托及提交后 Crop 恢复标记清理；不再重复实现通用日志状态转换和库存投影校验。多输出/花色及 Crop 收尾仍属于真实收获职责。
+- `SmapiJointPlayerInventory` 处理普通玩家库存计划，与田间实体联合适配器职责不同；当前没有依据将其合并为一个通用大型适配器。
+- 本轮未删除业务专用恢复流程；仅收敛重复的库存执行状态机。旧版 `StardewGenetics/` 与 `StardewGenetics.Tests/` 继续作为冻结参考，不纳入新 Core/Host 的完成度判断。
 
 ## 核验边界与待办
 
