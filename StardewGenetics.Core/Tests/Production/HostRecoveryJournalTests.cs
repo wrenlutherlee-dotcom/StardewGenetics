@@ -29,6 +29,22 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void PlantingEntityClassificationDoesNotConfuseUnboundOrForeignCropWithBefore()
+    {
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var proof=new HostPlantingMutationEvidence("tx",address,"plant","24",1,null,-1,5);
+        HostPlantingEntityState Inspect(bool crop,string? id,string? raw,int dirt=1,bool marker=false)
+            =>HostPlantingEntityInspector.Classify(proof,address,dirt,null,-1,crop,id,raw,"expected",marker);
+        Assert.Equal(HostPlantingEntityState.Before,Inspect(false,null,null));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(false,null,null,2));
+        Assert.Equal(HostPlantingEntityState.UnboundCandidate,Inspect(true,"24",null));
+        Assert.Equal(HostPlantingEntityState.BoundCandidate,Inspect(true,"24","expected"));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(true,"25","expected"));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(true,"24","foreign"));
+        Assert.Equal(HostPlantingEntityState.Unknown,Inspect(true,"24","expected",marker:true));
+    }
+
+    [Fact]
     public void PlantingProofRequiresApplyingStateAndMatchingEventAndSurvivesReload()
     {
         var journal=Open();
