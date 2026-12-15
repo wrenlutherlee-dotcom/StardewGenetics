@@ -21,13 +21,13 @@ Core's `HarvestPreparation.PrepareMany` prepares a single harvest transaction co
 
 Flower-color planning can bind and revalidate the same authoritative phenotype for every output batch through `HarvestFlowerColorPlanning.BindMany/ValidateMany`. `JointInventoryTransaction` requires an effect validator and a flower-color effect on every newly created output slot for flower harvest intents.
 
-The Core contract is implemented and production-tested. The existing Host adapter still supports only one output slot and the current live `Crop.harvest` route continues to reject multi-yield before mutation. Do not treat Core planning support as permission to enable multi-yield in game until the Host multi-slot adapter, physical rollback and reload recovery are complete.
+The Core contract and Host multi-slot physical adapter are implemented. Host reserves a distinct empty player slot per output, binds each output to its own Core material ID, and compensates partial synchronous writes in reverse order before restoring the Crop. The live `Crop.harvest` route still rejects multi-yield: SaveLoaded currently classifies only complete before/after inventory projections and does not yet recover a partially applied output set. Do not enable multi-yield until physical per-slot rollback/recovery and Crop lifecycle restoration are complete.
 
 Core 的 `HarvestPreparation.PrepareMany` 可为一次收获准备包含多个独立产物批次的事务。每个实体产物槽对应唯一材料 ID，并通过 `InventorySlotChange.OutputQuality` 保留各自数量和原版品质。这是必要的，因为原版首件作物产物可能保留计算品质，而额外收获产物使用默认品质。各产物批次继承相同的体细胞遗传记录，但保持独立材料身份；Core 不会仅凭物品 ID 将其合并。
 
 花色规划可通过 `HarvestFlowerColorPlanning.BindMany/ValidateMany` 为每个产物批次绑定并重新验证同一权威性状表达。`JointInventoryTransaction` 要求提供效果验证器，并要求花朵收获意图中的每个新产物槽都携带花色效果。
 
-Core 契约已实现并通过生产测试。现有 Host 适配器仍只支持一个产物槽，当前游戏内 `Crop.harvest` 路径仍会在实体修改前拒绝多产量。Core 规划支持不代表可以开放游戏内多产量；必须先完成 Host 多槽适配器、实体回滚和读档恢复。
+Core 契约及 Host 多槽实体适配器均已实现。Host 为每件产物预留不同的玩家空槽，为每件产物绑定独立 Core 材料 ID，并在同步写入失败时按逆序补偿，最后恢复 Crop。当前游戏内 `Crop.harvest` 路径仍拒绝多产量：SaveLoaded 目前只识别完整的提交前/提交后库存投影，尚不能恢复部分应用的产物集合。完成实体逐槽回滚/恢复及 Crop 生命周期恢复前，不得开放多产量。
 
 
 ## Host multi-output mutation / Host 多产物实体变更
