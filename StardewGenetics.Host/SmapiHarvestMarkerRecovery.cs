@@ -247,15 +247,9 @@ internal static class SmapiHarvestMarkerRecovery
             return !checkpointCommitted&&
                 HarvestCropMutationMarkerCodec.MatchesBefore(marker,actual);
 
-        bool fieldsAreTransactionStates=
-            (actual.FullyGrown==marker.Before.FullyGrown||
-             actual.FullyGrown==marker.TargetFullyGrown)&&
-            (actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
-             actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase)&&
-            (actual.CurrentPhase==marker.Before.CurrentPhase||
-             actual.CurrentPhase==marker.TargetCurrentPhase);
-        if(!fieldsAreTransactionStates||
-            !actual.ModData.SequenceEqual(marker.Before.ModData))return false;
+        if(!HarvestCropMutationRecovery.TryClassifyWithoutPhysicalMarker(
+            marker,checkpointCommitted:false,actual,out var action)||
+            action!=HarvestCropRecoveryAction.RollbackUncommitted)return false;
 
         try
         {
