@@ -70,14 +70,19 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - A versioned `HarvestCropMutationMarkerCodec` now defines the persistent Crop-side recovery evidence. Its marker binds the save, transaction, plant material and maturity cycle; it stores the exact pre-harvest Crop fields and non-marker ModData, plus the intended regrowth state and an explicit `prepared` / `applied` phase. Invalid versions, duplicate ModData keys, reserved-key recursion, mismatched identity and unknown phases are rejected.
 - 新增版本化 `HarvestCropMutationMarkerCodec`，定义 Crop 侧持久化恢复证据。标记绑定存档、事务、植株材料及成熟周期；保存收获前 Crop 字段与非标记 ModData 的精确快照、目标再生状态，以及明确的 `prepared` / `applied` 阶段。无效版本、重复 ModData 键、保留键递归、身份不匹配和未知阶段均会被拒绝。
 - Production tests now cover marker round-tripping, save/plant/cycle/transaction binding, pre-state drift, target-state verification, invalid versions, duplicate keys, reserved marker keys and malformed payloads.
-- The marker codec is a persistence primitive only: no physical Crop or inventory writes are enabled by it. The recoverable SMAPI adapter must write `prepared` before changing the Crop, verify the exact target state before marking `applied`, and restore only the same Crop reference and captured pre-state on a proven rollback.
-- Normal harvest, output item binding, physical output insertion, regrowth state mutation, host recovery reconciliation, and harvest-specific transaction failure-injection tests remain pending.
-- The next implementation unit is the SMAPI physical adapter using the marker and exact-slot compensation. Only after its failure-injection coverage and recovery checks should the `Crop.harvest` prefix route supported player Grab harvests into the transaction.
+- `SmapiHarvestCropMutationAttempt` now owns the first physical Crop mutation stage. For regrowing crops it captures the exact pre-state, writes the `prepared` marker before vanilla regrowth fields, verifies the unchanged Crop reference and target phase/countdown, then changes the marker to `applied`. For non-regrowing crops it invokes the guarded vanilla `destroyCrop(false)` path. Both routes retain an exact same-Crop compensation attempt; uncertain or externally modified state is not overwritten.
+- `HostHarvestPhysicalMutationBatch` defines the required ordered batch: apply Crop lifecycle first, then output insertion; on failure compensate output first and Crop second. Production tests inject rejection and exceptions at both stages and verify reverse-order rollback and recovery-required behavior.
+- The physical Crop attempt and ordered batch are not yet wired into a production harvest inventory adapter. The output item is not yet created or inserted, and no harvest transaction is enabled. Cross-load reconciliation of a persisted Crop marker is also pending; the in-memory compensation handle alone does not claim crash recovery.
+- Normal harvest transaction preparation in Host, exact output item binding/insertion, host recovery reconciliation, and end-to-end harvest failure-injection tests remain pending.
+- The next implementation unit is the reserved-slot output attempt and the Host harvest inventory adapter, including marker reconciliation against the joint journal. Only after those checks should the `Crop.harvest` prefix route supported player Grab harvests into the transaction.
 
 - Core 收获准备和花色规划已实现，并有模拟库存测试。
 - Host 当前仍阻止已绑定 Crop.harvest 调用；尚未启用真实产物写入或 Crop 状态修改。
 - Host 成熟路径已分配持久化成熟周期，并在收获前提交成熟突变。
 - Host 现已实现只读收获预检：验证精确实时 HoeDirt/Crop、活跃植株绑定、收获物映射、当前成熟周期标记、原版 Grab 路径、受支持作物范围、联合库存扫描中的植株身份，以及未出现在扫描中的空玩家输出槽，并捕获可在写入前重新验证的稳定指纹。
 - 与游戏无关的 HarvestSlotGuard 及生产测试覆盖不完整路径/实体证据、地址别名、Crop 指纹变化、成熟周期变化和预留输出槽变化。
-- 普通收获、产物物品绑定、实体产物插入、再生状态变更、恢复标记验证及收获事务故障注入测试仍待开发。
-- 下一项实现单元是可恢复实体适配器及其故障注入测试。完成后才能让 Crop.harvest 前置钩子将受支持的玩家 Grab 收获路由至事务。
+- 新增 `SmapiHarvestCropMutationAttempt`，负责首阶段真实 Crop 变更。再生作物先捕获精确前态并写入 `prepared` 标记，再修改原版再生字段，验证同一 Crop 引用、目标阶段和倒计时后将标记更新为 `applied`。非再生作物通过受保护的原版 `destroyCrop(false)` 路径移除。两条路径均保留仅针对同一 Crop 的精确补偿；状态不确定或已被外部修改时不会强行覆盖。
+- 新增 `HostHarvestPhysicalMutationBatch`，规定实体批次顺序：先修改 Crop 生命周期，再插入产物；失败时先回滚产物，再回滚 Crop。生产测试通过拒绝和异常注入验证逆序补偿及必须恢复隔离的情况。
+- Crop 实体尝试与有序批次尚未接入生产收获库存适配器。产物物品尚未创建或插入，也没有开放任何收获事务。跨读档的持久化标记对账仍待开发；当前内存补偿句柄不等同于崩溃恢复能力。
+- Host 收获事务准备、精确产物物品绑定/插入、宿主恢复对账及端到端收获故障注入测试仍待完成。
+- 下一项实现单元是预留槽产物写入尝试与 Host 收获库存适配器，并将 Crop 标记与联合事务日志对账。完成这些检查后，才能让 `Crop.harvest` 前置钩子将受支持的玩家 Grab 收获路由至事务。
