@@ -37,11 +37,15 @@ internal sealed class HostJointTransactionExecutor
     internal JointCommitStatus ExecuteHarvest(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         SmapiHarvestSlotProof proof,Func<JointInventoryIntent,bool> validateEffects)
-        =>Execute(player,prepared,baseline,plan,guard,
-            change=>change.Address==proof.Evidence.OutputAddress
-                ?proof.Evidence.HarvestObjectId:null,
+    {
+        if(proof==null)return JointCommitStatus.Rejected;
+        string harvestObjectId=proof.Evidence.HarvestObjectId;
+        var outputAddress=proof.Evidence.OutputAddress;
+        return Execute(player,prepared,baseline,plan,guard,
+            change=>change.Address==outputAddress?harvestObjectId:null,
             validateEffects,
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
+    }
 
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
