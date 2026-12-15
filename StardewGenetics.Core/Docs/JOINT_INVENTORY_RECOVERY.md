@@ -32,3 +32,7 @@ AfterSnapshotMatches 要求权威绑定及已记录局部土壤、生长字段�
 Historical harvest inspection classifies matching before-state, removal candidate, regrowth after-state, ambiguous equal endpoints or unknown evidence. It requires the transaction's authoritative pre-state material lookup and validates the existing marker, location and maturity evidence. Removal is only a candidate; this read-only interface does not authorize recovery or reconcile multiple markers.
 
 历史收获核验区分匹配前态、移除候选、再生后态、首尾相同的歧义及未知证据。要求对应事务前态的权威材料查询，并核验现有标记、位置及成熟周期证据。移除仅为候选；只读接口不授权恢复，也不协调多个标记。
+
+Per-tile boundary analysis intersects the nearest preceding mutation's after evidence with the nearest following mutation's before evidence. Repeated empty states and intervals between mutations retain all matching boundaries. Missing or conflicting observations cannot establish a boundary; unrecorded natural growth is not inferred. Callers must supply all relevant tile mutations and independently validate their evidence. This is not yet integrated into SaveLoaded.
+
+逐地块边界分析求最近前一变更的后态证据与最近后一变更的前态证据交集，保留重复空地块及变更间隔的全部匹配边界。缺失或冲突观察不能建立边界，不推断未记录的自然生长。调用方必须提供全部相关地块变更并独立核验证据。尚未接入 SaveLoaded。
