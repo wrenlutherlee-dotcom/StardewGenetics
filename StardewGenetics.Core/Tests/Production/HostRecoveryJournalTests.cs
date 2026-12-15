@@ -807,6 +807,15 @@ public sealed class HostRecoveryJournalTests : IDisposable
             reopened.InspectInventory(loadedInventory,_=>true));
         Assert.False(reopened.TryConfirmCommit(session.Capture(),loadedInventory,_=>true));
         Assert.Equal(2,reopened.IntentCount);
+        var entries=reopened.ReadHistoryEvidence();
+        Assert.Equal(new[]{"tail-a","tail-b"},entries.Select(x=>x.TransactionId).ToArray());
+        Assert.Equal(new[]{0,1},entries.Select(x=>x.Index).ToArray());
+        Assert.Equal(new long[]{0,1},entries.Select(x=>x.ExpectedRevision).ToArray());
+        Assert.All(entries,x=>{
+            Assert.True(x.CoreCompleted);
+            Assert.Equal(InventoryApplyState.Applied,x.ApplyState);
+            Assert.Null(x.HarvestMutation);
+        });
         var history=Assert.Single(reopened.InspectInventoryHistory(loadedInventory,_=>true)!);
         Assert.Equal(address,history.Address);
         Assert.Equal(new[]{0,2},history.MatchingBoundaries.ToArray());
