@@ -79,7 +79,7 @@ internal sealed record HostPlantingMutationEvidence(string TransactionId,Invento
 internal sealed record HostPlantingAfterState(int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,
     HarvestCropStateSnapshot Crop);
 
-internal enum HostPlantingEntityState { Unknown, Before, UnboundCandidate, BoundCandidate }
+internal enum HostPlantingEntityState { Unknown, Before, UnboundCandidate, BoundCandidate, AfterSnapshotMatches }
 
 /// <summary>仅分类可观察种植实体；候选状态不证明事务因果关系。</summary>
 internal static class HostPlantingEntityInspector
@@ -87,7 +87,7 @@ internal static class HostPlantingEntityInspector
     internal static HostPlantingEntityState Classify(HostPlantingMutationEvidence? proof,
         InventoryAddress address,int dirtState,string? fertilizer,int paddyCache,
         bool hasCrop,string? plantObjectId,string? bindingRaw,string? expectedBinding,
-        bool hasHarvestMarker)
+        bool hasHarvestMarker,HarvestCropStateSnapshot? actual=null)
     {
         if(proof==null||proof.CropAddress!=address||hasHarvestMarker)
             return HostPlantingEntityState.Unknown;
@@ -95,11 +95,22 @@ internal static class HostPlantingEntityInspector
             return plantObjectId==null&&bindingRaw==null&&dirtState==proof.DirtState&&
                 fertilizer==proof.Fertilizer&&paddyCache==proof.PaddyCache
                 ?HostPlantingEntityState.Before:HostPlantingEntityState.Unknown;
-        if(plantObjectId!=proof.PlantObjectId||fertilizer!=proof.Fertilizer)
+        if(plantObjectId!=proof.PlantObjectId||fertilizer!=(proof.After==null?proof.Fertilizer:proof.After.Fertilizer))
             return HostPlantingEntityState.Unknown;
         if(bindingRaw==null)return HostPlantingEntityState.UnboundCandidate;
-        return !string.IsNullOrWhiteSpace(expectedBinding)&&bindingRaw==expectedBinding
-            ?HostPlantingEntityState.BoundCandidate:HostPlantingEntityState.Unknown;
+        if(string.IsNullOrWhiteSpace(expectedBinding)||bindingRaw!=expectedBinding)
+            return HostPlantingEntityState.Unknown;
+        if(proof.After is not { } after)return HostPlantingEntityState.BoundCandidate;
+        if(!HarvestCropMutationMarkerCodec.IsValid(after.Crop)||
+            !HarvestCropMutationMarkerCodec.IsValid(actual)||
+            dirtState!=after.DirtState||paddyCache!=after.PaddyCache||
+            actual!.FullyGrown!=after.Crop.FullyGrown||
+            actual.DayOfCurrentPhase!=after.Crop.DayOfCurrentPhase||
+            actual.CurrentPhase!=after.Crop.CurrentPhase||
+            !actual.ModData.SequenceEqual(after.Crop.ModData)||
+            !actual.ModData.Any(x=>x.Key=="StardewGenetics.Host/material"&&x.Value==expectedBinding))
+            return HostPlantingEntityState.Unknown;
+        return HostPlantingEntityState.AfterSnapshotMatches;
     }
 }
 
