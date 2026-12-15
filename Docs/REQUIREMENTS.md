@@ -53,7 +53,7 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | `HostJointRecoveryJournal`、`PhysicalHostRecoveryFileSystem`、Harvest/Planting Recovery；已有日志文件中断、部分产物回滚、Crop 前后态证明及恢复执行中断测试。无实体标记时仍以独立日志核验 Crop 身份、成熟周期、原始 ModData 和有序字段写入状态。多事务候选识别现允许库存已恢复至持久化边界、但候选 Crop 仍处于事务后态的跨加载重试；同时要求其他地块保持持久化边界。该修复已提交，新增测试尚待 CI 验证。通用候选补偿执行器仍未接入 SaveLoaded 生产入口，真实背包槽位与 Crop 补偿适配尚未完成，因此多事务部分补偿仍未形成生产闭环。既有基线 Core Tests #1784：403/403；Full Game Build #830：通过，不代表本次修改已验证。真实进程终止、真实存档持久化及完整收获实体故障链仍待综合验收。 |
+| H09 | 必要恢复 | 部分实现 | 多事务候选识别支持库存已恢复至持久化边界、候选 Crop 仍处事务后态的重试；本次进一步修复 `TryIdentifyPartialRollback` 在该状态下未选取持久化边界事务作为候选证据的问题。此前仅分析器接受 `UniqueBoundary`，日志入口仍会传入 null 候选证据，导致生产识别失败。修复已提交；真实背包槽位/Crop 补偿适配与 SaveLoaded 生产接线仍未完成，不能视为生产闭环。Full Game Build #832：通过；本次提交待 CI 验证。真实进程终止、存档持久化及完整收获实体故障链仍待综合验收。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
