@@ -66,9 +66,21 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(journal.RecordPlantingMutationEvidence(proof));
         Assert.False(journal.RecordPlantingMutationEvidence(proof));
         Assert.Equal(proof,Assert.Single(Open().ReadHistoryEvidence()).PlantingMutation);
+        var invalid=new HostPlantingAfterState(1,null,-1,6,
+            HarvestCropMutationMarkerCodec.Capture(false,0,0,Array.Empty<KeyValuePair<string,string>>()));
+        Assert.False(journal.RecordPlantingAfterState("tx",invalid));
+        var after=invalid with {Crop=HarvestCropMutationMarkerCodec.Capture(false,0,0,
+            new[]{new KeyValuePair<string,string>("StardewGenetics.Host/material",
+                MaterialBindingCodec.Encode(new(1,"save","plant")))})};
+        Assert.False(journal.RecordPlantingAfterState("other",after));
+        Assert.True(journal.RecordPlantingAfterState("tx",after));
+        Assert.False(journal.RecordPlantingAfterState("tx",after));
         journal.MarkApplied("tx");
         journal.Complete("tx");
-        Assert.Equal(proof,Assert.Single(Open().ReadHistoryEvidence()).PlantingMutation);
+        var persisted=Assert.Single(Open().ReadHistoryEvidence()).PlantingMutation;
+        Assert.NotNull(persisted?.After);
+        Assert.Equal(after.Crop.ModData.ToArray(),persisted!.After!.Crop.ModData.ToArray());
+        Assert.Equal(after.SeedsSown,persisted.After.SeedsSown);
     }
 
     [Fact]
