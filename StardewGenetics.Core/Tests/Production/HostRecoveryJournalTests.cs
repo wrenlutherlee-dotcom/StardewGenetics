@@ -1291,6 +1291,92 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(Open().TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>true));
     }
 
+    [Theory]
+    [InlineData("founders",true)]
+    [InlineData("mixed",true)]
+    [InlineData("unknown-event",false)]
+    [InlineData("wrong-quantity",false)]
+    [InlineData("crop-address",false)]
+    public void FinalJointConfirmationAllowsOnlyVerifiedCommittedFounderInventoryEntries(string mode,bool confirm)
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        string saved=session.Capture(),initial=saved;
+        const string adapter="stardew.inventory";
+        var slots=new List<GeneticInventorySlot>();
+        for(int i=0;i<2;i++)
+        {
+            string id="tx"+i,material="material"+i;
+            bool planting=mode=="mixed"&&i==1;
+            var address=i==0&&mode=="crop-address"
+                ?HostPlantSlotAddress.Create("Farm",4,7)
+                :new InventoryAddress(adapter,"player:1",i.ToString());
+            var crop=HostPlantSlotAddress.Create("Farm",5,7);
+            var slot=new GeneticInventorySlot(address,material,1);
+            var evt=planting
+                ?new GeneticEventDraft("core.planting",material,
+                    System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))
+                :new GeneticEventDraft(i==0&&mode=="unknown-event"?"core.unknown":"core.material.founder.registered",
+                    material,System.Text.Json.JsonSerializer.Serialize(new {
+                        SpeciesId="species",Address=address,Quantity=i==0&&mode=="wrong-quantity"?2:1,
+                        PhysicalFingerprint="fingerprint"}));
+            var planted=new GeneticInventorySlot(crop,material,1);
+            InventorySlotChange[] changes=planting
+                ?new[]{new InventorySlotChange(slots[0].Address,slots[0],null),
+                    new InventorySlotChange(crop,null,planted)}
+                :new[]{new InventorySlotChange(address,null,slot)};
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,i,_=>true,out var prepared).Status);
+            var intent=new JointInventoryIntent(prepared! with {Events=new[]{evt}},
+                new GeneticInventoryPlan(id,adapter,i,changes));
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(intent));
+            journal.MarkApplying(id);
+            if(planting)
+            {
+                Assert.True(journal.RecordPlantingMutationEvidence(
+                    new HostPlantingMutationEvidence(id,crop,material,"24",1,null,-1,5)));
+                slots.Clear();
+                slots.Add(planted);
+            }
+            else slots.Add(slot);
+            journal.MarkApplied(id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(intent.Core).Status);
+            scope.Complete(id);
+            saved=session.Capture();
+        }
+        var history=journal.ReadHistoryEvidence();
+        Assert.Equal(confirm,history[0].InventoryOnlyFounder);
+        Assert.Equal(mode!="mixed",history[1].InventoryOnlyFounder);
+        var inventory=new GeneticInventorySnapshot(adapter,0,slots.ToArray());
+        HostCropHistoryObservation Inspect(HostTransactionHistoryEvidence item)
+        {
+            Assert.NotNull(item.PlantingMutation);
+            return new(item.Index,false,true);
+        }
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> entries)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(entries,Inspect,allowCommittedFounderEntries:true);
+        // 部分回滚路径仍不能跳过无 Crop 证明的登记事务。
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,Inspect));
+        Assert.False(journal.TryAuthorizeJointRollback(core,initial,inventory,_=>true,Crops,_=>true,out _));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>false));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,inventory,_=>false,Crops,()=>true));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,
+            new GeneticInventorySnapshot(adapter,0,Array.Empty<GeneticInventorySlot>()),_=>true,Crops,()=>true));
+        if(mode=="mixed")
+        {
+            Assert.Equal(1,HostCropHistoryAnalyzer.CountExpectedPlots(history,allowCommittedFounderEntries:true));
+            Assert.Equal(new[]{2},Assert.Single(Crops(history)!).MatchingBoundaries.ToArray());
+            Assert.False(journal.TryConfirmJointCommit(core,saved,inventory,_=>true,
+                _=>Array.Empty<HostCropHistoryBoundaryEvidence>(),()=>true));
+        }
+        Assert.Equal(confirm,journal.TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>true));
+        Assert.Equal(!confirm,File.Exists(JournalPath));
+    }
+
     [Fact]
     public void JointRollbackRequiresFreshInventoryAndTruncatesOnlyProvenSuffix()
     {

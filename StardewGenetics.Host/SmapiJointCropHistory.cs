@@ -29,7 +29,8 @@ internal static class SmapiJointCropHistory
             snapshot==null||addressExists==null||string.IsNullOrWhiteSpace(saveId)||
             string.IsNullOrWhiteSpace(savedCheckpoint))return false;
         return journal.TryConfirmJointCommit(core,savedCheckpoint,snapshot,addressExists,
-            history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history),
+            history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history,
+                allowCommittedFounderEntries:true),
             SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers);
     }
 
@@ -61,7 +62,7 @@ internal static class SmapiJointCropHistory
 
     internal static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
-        IReadOnlyList<HostTransactionHistoryEvidence> history)
+        IReadOnlyList<HostTransactionHistoryEvidence> history,bool allowCommittedFounderEntries=false)
     {
         if(!SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history))
             return null;
@@ -84,6 +85,6 @@ internal static class SmapiJointCropHistory
                 harvest==HostHarvestEntityState.Before,
                 harvest==HostHarvestEntityState.RegrowthAfter||
                 harvest==HostHarvestEntityState.RemovedCandidate);
-        });
+        },allowCommittedFounderEntries);
     }
 }
