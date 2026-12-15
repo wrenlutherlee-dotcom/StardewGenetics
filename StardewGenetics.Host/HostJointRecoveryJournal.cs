@@ -72,6 +72,11 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 internal sealed record HostHarvestMutationEvidence(
     string TransactionId,string MarkerRaw,string LocationName,int TileX,int TileY,bool Regrows);
 
+/// <summary>事务历史的只读实体证据索引。</summary>
+internal sealed record HostTransactionHistoryEvidence(int Index,string TransactionId,
+    long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
+    HostHarvestMutationEvidence? HarvestMutation);
+
 /// <summary>单宿主恢复日志；外部持久化与游戏存档的一致性仍须由调用方保证。</summary>
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
@@ -207,6 +212,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null)return null;
         return HistoryOf(entry).Append(entry)
             .SingleOrDefault(item=>item.Intent.Core.Id==transactionId)?.HarvestMutation;
+    }
+
+    /// <summary>按事务顺序读取同一次日志快照中的实体证明及提交状态；不代表实体已持久化。</summary>
+    internal IReadOnlyList<HostTransactionHistoryEvidence> ReadHistoryEvidence()
+    {
+        var entry=Load();
+        if(entry==null)return Array.Empty<HostTransactionHistoryEvidence>();
+        return Array.AsReadOnly(HistoryOf(entry).Append(entry).Select((item,index)=>
+            new HostTransactionHistoryEvidence(index,item.Intent.Core.Id,
+                item.Intent.Core.ExpectedRevision,item.State,item.CoreCompleted,
+                item.HarvestMutation)).ToArray());
     }
 
     public JointInventoryIntent? Read()=>Load()?.Intent;
