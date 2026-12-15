@@ -46,7 +46,7 @@ internal static class SmapiVanillaHarvestCalculator
             else if(random.NextDouble()<chanceForSilverQuality||fertilizerQualityLevel>=3)
                 quality=1;
 
-            quality=MathHelper.Clamp(quality,data.HarvestMinQuality??0,data.HarvestMaxQuality??quality);
+            quality=MathHelper.Clamp(quality,data.HarvestMinQuality,data.HarvestMaxQuality??quality);
 
             int quantity=1;
             int minStack=data.HarvestMinStack;
