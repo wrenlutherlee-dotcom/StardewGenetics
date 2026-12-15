@@ -20,6 +20,24 @@ internal static class SmapiJointCropHistory
             history=>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history));
     }
 
+    /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>
+    internal static bool TryIdentifyPartialRollback(string saveId,string savedCheckpoint,
+        GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
+        GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
+        out HostJointRecoveryJournal.PartialRollbackCandidate? candidate)
+    {
+        candidate=null;
+        if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
+            snapshot==null||addressExists==null||string.IsNullOrWhiteSpace(saveId)||
+            string.IsNullOrWhiteSpace(savedCheckpoint))return false;
+        if(!journal.TryIdentifyPartialRollback(core,savedCheckpoint,snapshot,addressExists,
+            history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history),
+            history=>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history),
+            out var identified)||identified==null||identified.SaveId!=saveId)return false;
+        candidate=identified;
+        return true;
+    }
+
     internal static IReadOnlyList<IReadOnlyList<int>>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal)
     {
