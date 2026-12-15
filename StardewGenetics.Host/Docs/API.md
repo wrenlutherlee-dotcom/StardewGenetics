@@ -12,3 +12,7 @@ Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见
 Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。
 
 接口签名与能力以当前源码为准。事务、保存恢复和联机约束见 [PERSISTENCE](../../Docs/PERSISTENCE.md) 与 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)。
+
+## 扩展边界
+
+未来实体、效果、容器、机器及扩展存档接口复用权威事务，不开放任意实体写入。当前公开 IGeneticsHostApi 的启动注册及只读查询不等于完整写入 API。扩展见 [EXTENSIONS](../../Docs/EXTENSIONS.md)。

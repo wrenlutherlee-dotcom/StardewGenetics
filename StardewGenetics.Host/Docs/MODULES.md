@@ -43,3 +43,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 具体覆盖范围、未支持入口及验收状态以仓库级 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) 为唯一来源。本文件不维护第二份状态表。局部库存扫描不能被描述为全世界库存或全局唯一性证明。特殊容器、果树、采集物、强制镰刀、祝尼魔及第三方特殊收获路径须逐项核查。Core Tests 不证明真实 SMAPI 保存、进程终止恢复、多人实机行为或游戏内兼容性。
 
 架构见 [ARCHITECTURE](../../Docs/ARCHITECTURE.md)，事务见 [PERSISTENCE](../../Docs/PERSISTENCE.md)，联机见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，验收见 [TESTING](../../Docs/TESTING.md)。
+
+## 扩展边界
+
+Host 负责游戏成熟时机、空间候选、蜂房及环境采集、自然授粉调度、实体变更和物理事务。Core 决定遗传资格、概率及子代。必要定义与映射加载后基础生命周期不依赖 Base。未来不同实体按实际生命周期适配，不强制复用 Crop 状态机；机器复用现有事务。

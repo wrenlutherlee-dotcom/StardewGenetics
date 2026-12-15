@@ -28,3 +28,7 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 10. 新增模块前先检查现有职责能否承载；拆分类文件不意味着新增架构层。
 
 权威规则、数据、持久化、扩展及多人协议分别见仓库级 [GENETICS](../../Docs/GENETICS.md)、[DATA_MODEL](../../Docs/DATA_MODEL.md)、[PERSISTENCE](../../Docs/PERSISTENCE.md)、[EXTENSIONS](../../Docs/EXTENSIONS.md)、[MULTIPLAYER](../../Docs/MULTIPLAYER.md)。需求状态只维护在 [REQUIREMENTS](../../Docs/REQUIREMENTS.md)。
+
+## 扩展边界
+
+遗传材料生命周期、发育、生殖资格、授粉概率及遗传结果归 Core；空间环境、实际成熟时机与实体操作归 Host。不得强制所有物种遵循作物生命周期。扩展核查见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) C31/C32。
