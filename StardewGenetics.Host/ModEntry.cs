@@ -152,6 +152,25 @@ public sealed class ModEntry : Mod
                             }
                             else
                             {
+                                bool boundaryReconciled=false;
+                                if(journal.TryGetCheckpointBoundary(saved,out var persistedIntentCount)&&
+                                    persistedIntentCount<journal.IntentCount&&
+                                    !SmapiHarvestMarkerRecovery.HasMarkers()&&
+                                    journal.MatchesInventoryAtBoundary(scan.Snapshot,persistedIntentCount,
+                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot))&&
+                                    journal.TryConfirmRollbackToBoundary(saved,scan.Snapshot,
+                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot),
+                                        out var retainedIntentCount))
+                                {
+                                    evidence=HostInventoryEvidence.Before;
+                                    boundaryReconciled=retainedIntentCount==0||
+                                        journal.TryConfirmCommit(saved,scan.Snapshot,
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    reconciled=boundaryReconciled;
+                                }
+
+                                if(!reconciled)
+                                {
                                 evidence=journal.InspectCurrentIntentInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 if(evidence==HostInventoryEvidence.After&&
                                     journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
@@ -209,6 +228,7 @@ public sealed class ModEntry : Mod
                                                 evidence=HostInventoryEvidence.MixedOrDifferent;
                                         }
                                     }
+                                }
                                 }
                             }
                         }
