@@ -51,8 +51,8 @@ internal sealed class SmapiHarvestTransaction
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest);
-        if(proof==null||proof.OutputQuantity!=1)return false;
-        // 多槽写入及同步补偿已具备；跨进程中断恢复仍需完成，因此暂不开放多产量。
+        if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity)return false;
+        // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。
 
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
             core.Bindings,currentState.Lifecycle.Find,out var observations);
