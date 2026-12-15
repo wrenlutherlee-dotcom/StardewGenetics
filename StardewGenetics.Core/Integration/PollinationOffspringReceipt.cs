@@ -1,0 +1,36 @@
+using System.Text.Json;
+using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Core.Integration;
+
+/// <summary>读取指定成熟周期的持久化受精结果，不执行新的遗传计算。</summary>
+public static class PollinationOffspringReceipt
+{
+    /// <summary>仅接受匹配植株、事务身份及唯一受精事件的结果。</summary>
+    public static bool TryRead(ICoreTransactionStore store,string materialId,long cycle,
+        out ReproductionOutcome? outcome)
+    {
+        outcome=null;
+        if(store==null||string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
+        var transferId=PollinationCycleIdentity.Create(materialId,cycle);
+        var id=transferId+":fertilize";
+        var transfer=store.Find(transferId);
+        var receipt=store.Find(id);
+        if(transfer==null||receipt==null||receipt.Id!=id||receipt.Fingerprint!=id||
+            transfer.Revision>=receipt.Revision||receipt.Revision>store.Read().Revision||
+            receipt.Events.Count!=1)return false;
+        var entry=receipt.Events[0];
+        if(entry.Type!="core.pollination.fertilized"||entry.SubjectId!=materialId)return false;
+        try
+        {
+            var result=JsonSerializer.Deserialize<ReproductionOutcome>(entry.Payload);
+            if(result==null||!Enum.IsDefined(result.Status)||
+                (result.Status==ReproductionStatus.Formed&&result.Offspring==null))return false;
+            outcome=result;
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+    }
+}
