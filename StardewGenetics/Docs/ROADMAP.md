@@ -7,7 +7,7 @@
 - **种植入口已接入代码，待实机验收**：映射普通种子通过 `Object.placementAction` 进入 Host 联合事务，调用原版 `HoeDirt.plant`、绑定精确 Crop 并扣减精确种子槽。保存/恢复使用玩家背包与已绑定田间作物的联合库存证据。
 - **成熟周期已接入代码，待实机验收**：Host 观察原版可收获状态转换，提交持久化成熟周期与确定性突变，并刷新遗传花色。
 - **收获事务已接入代码，当前仅开放单产量路径**：`Crop.harvest` 前置钩子路由到 `SmapiHarvestTransaction`。支持主机玩家普通田间 Grab、有效物种/产物映射、无 Junimo/强制镰刀，且游戏入口仍要求原版确定性产量恰好一件。非再生收获同步消耗 Core 植株并移除精确 Crop；再生收获保留植株身份并更新原版再生字段。失败或不支持的受管理收获继续 fail-closed。
-- **Host 多产物实体适配已实现，待恢复机制完成**：预检为每件原版产物预留独立空槽；首件保留计算品质，额外产物使用默认品质，并分别绑定唯一 Core 材料 ID。物理批次现先逐槽写入产物，最后变更 Crop；同步失败时按逆序补偿 Crop（若已执行）及产物。部分产物写入中断时原始 Crop 保持不变，为读档回滚提供恢复基础。`HostJointRecoveryJournal.InspectCurrentIntentChanges` 已提供逐槽 Before/After/Mixed 只读证据，但尚不会自动移除已写入物品。Core Tests #1251 通过 312/312，Full Game Build #566 通过（含独立 Host 构建）。多产量仍被游戏入口门禁阻止，等待安全 SaveLoaded 恢复及非再生 Crop 的持久恢复表示。
+- **Host 多产物实体适配已实现，待恢复机制完成**：预检为每件原版产物预留独立空槽；首件保留计算品质，额外产物使用默认品质，并分别绑定唯一 Core 材料 ID。物理批次现先逐槽写入产物，最后变更 Crop；同步失败时按逆序补偿 Crop（若已执行）及产物。部分产物写入中断时原始 Crop 保持不变，为读档回滚提供恢复基础。`HostJointRecoveryJournal.InspectCurrentIntentChanges` 已提供逐槽 Before/After/Mixed 只读证据，但尚不会自动移除已写入物品。Core Tests #1251（push）和 #1252（PR）均通过 312/312，Full Game Build #566 通过（含独立 Host 构建）。多产量仍被游戏入口门禁阻止，等待安全 SaveLoaded 恢复及非再生 Crop 的持久恢复表示。
 - **收获产物遗传继承已接入**：普通产物复制植株体细胞遗传记录并建立新批次；花朵路径调用 `PrepareFlower` 与 `HarvestFlowerColorPlanning`，Host 创建带规划 RGB、原版品质及遗传绑定的 `ColoredObject`。
 - **原版品质/数量计算已实现**：只读复现普通 Grab 收获的确定性随机数调用顺序、品质、基础堆叠、额外收获及团队幸运翻倍。原版首件保留计算品质，额外碎片产物使用默认品质，因此多产量在实体变更前拒绝。
 - **跨读档恢复标记已接入代码**：再生 Crop 使用版本化标记；SaveLoaded 根据标记、Core 日志/检查点、植株身份、成熟周期及玩家/田间联合库存决定清理或回滚。未知状态继续隔离。
