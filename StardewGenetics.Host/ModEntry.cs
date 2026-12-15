@@ -24,11 +24,13 @@ public sealed class ModEntry : Mod
     private SmapiPlantingTransaction? planting;
     private SmapiPlantRemovalTransaction? plantRemoval;
     private SmapiMaturityTransaction? maturity;
+    private SmapiHarvestTransaction? harvest;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
     private bool plantRemovalBlocked;
     private bool maturityBlocked;
+    private bool harvestBlocked;
     private bool founderBootstrapPending;
     private bool blocked;
     private bool growthBlocked;
@@ -79,7 +81,7 @@ public sealed class ModEntry : Mod
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
-            SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval);
+            SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
@@ -98,6 +100,7 @@ public sealed class ModEntry : Mod
         growthBlocked=false;
         maturityBlocked=false;
         colorBlocked=false;
+        harvestBlocked=false;
         try
         {
             var saveId=Constants.SaveFolderName;
@@ -175,6 +178,7 @@ public sealed class ModEntry : Mod
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret);
+            harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret);
             plantingBlocked=false;
             plantRemovalBlocked=false;
             founderBootstrapBlocked=false;
@@ -257,6 +261,37 @@ public sealed class ModEntry : Mod
             save.BlockTransactions();
             Monitor.Log($"Managed crop removal failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
             return SmapiPlantRemovalDecision.Blocked;
+        }
+    }
+
+    /// <summary>接管已绑定 Crop 的普通 Grab 收获；不支持或失败时阻止原版绕过遗传事务。</summary>
+    private bool InterceptManagedCropHarvest(Crop crop,int xTile,int yTile,HoeDirt dirt,
+        StardewValley.Characters.JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
+    {
+        if(!crop.modData.ContainsKey(SmapiMaterialBinding.Key))return true;
+        if(blocked||harvestBlocked||core==null||save==null||harvest==null||
+            !Context.IsMainPlayer||!save.CanBeginTransaction)
+            return false;
+
+        try
+        {
+            bool vanillaResult=harvest.TryHarvest(crop,dirt,xTile,yTile,
+                junimoHarvester,isForcedScytheHarvest);
+            if(!save.CanBeginTransaction)
+            {
+                harvestBlocked=true;
+                Monitor.Log("Harvest transaction requires recovery; further Host harvests are blocked.",LogLevel.Error);
+            }
+            else if(vanillaResult)
+                Monitor.Log($"Managed non-regrowing harvest committed at {dirt.Location?.NameOrUniqueName} ({xTile},{yTile}).",LogLevel.Trace);
+            return vanillaResult;
+        }
+        catch(Exception ex)
+        {
+            harvestBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Managed harvest failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return false;
         }
     }
 
@@ -426,8 +461,10 @@ public sealed class ModEntry : Mod
         planting=null;
         plantRemoval=null;
         maturity=null;
+        harvest=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
+        harvestBlocked=false;
         founderBootstrapPending=false;
     }
 }
