@@ -45,6 +45,21 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CropHistoryPreservesRepeatedEmptyBoundariesAndRejectsConflictingAdjacentEvidence()
+    {
+        var empty=new[]{new HostCropHistoryObservation(0,true,false),
+            new HostCropHistoryObservation(2,false,true),new HostCropHistoryObservation(4,true,false)};
+        Assert.Equal(new[]{0,3,4},HostCropHistoryAnalyzer.MatchingBoundaries(empty,5)!.ToArray());
+        var planted=new[]{new HostCropHistoryObservation(0,false,true),
+            new HostCropHistoryObservation(2,true,false),new HostCropHistoryObservation(4,false,false)};
+        Assert.Equal(new[]{1,2},HostCropHistoryAnalyzer.MatchingBoundaries(planted,5)!.ToArray());
+        Assert.Empty(HostCropHistoryAnalyzer.MatchingBoundaries(new[]{
+            new HostCropHistoryObservation(0,false,true),new HostCropHistoryObservation(1,false,false)},2)!);
+        Assert.Null(HostCropHistoryAnalyzer.MatchingBoundaries(new[]{empty[0],empty[0]},5));
+        Assert.Null(HostCropHistoryAnalyzer.MatchingBoundaries(empty,4));
+    }
+
+    [Fact]
     public void HarvestHistoryDistinguishesBeforeAfterRemovalAndAmbiguity()
     {
         var before=HarvestCropMutationMarkerCodec.Capture(false,0,4,
