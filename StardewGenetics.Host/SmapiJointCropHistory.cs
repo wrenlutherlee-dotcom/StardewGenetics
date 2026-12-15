@@ -64,11 +64,13 @@ internal static class SmapiJointCropHistory
             }
             var harvest=SmapiHarvestMarkerRecovery.InspectJointHistory(saveId,savedCheckpoint,
                 item.Index,item.TransactionId,core,bindings,journal,history);
+            // Ambiguous is not a physical boundary. Treating it as both before and after
+            // can make an unrelated candidate appear compensable; quarantine instead.
+            if(harvest==HostHarvestEntityState.Ambiguous)return null;
             return new HostCropHistoryObservation(item.Index,
-                harvest==HostHarvestEntityState.Before||harvest==HostHarvestEntityState.Ambiguous,
+                harvest==HostHarvestEntityState.Before,
                 harvest==HostHarvestEntityState.RegrowthAfter||
-                harvest==HostHarvestEntityState.RemovedCandidate||
-                harvest==HostHarvestEntityState.Ambiguous);
+                harvest==HostHarvestEntityState.RemovedCandidate);
         });
     }
 }
