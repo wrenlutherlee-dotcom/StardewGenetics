@@ -548,15 +548,20 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>验证真实联合库存是否精确对应事务链中指定检查点边界的投影。</summary>
     internal bool TryReadHistoricalCoreBoundary(string saved,int boundary,out CoreSaveSnapshot? state)
+        =>TryReadHistoricalCoreBoundary(saved,boundary,out state,out _);
+
+    private bool TryReadHistoricalCoreBoundary(string saved,int boundary,out CoreSaveSnapshot? state,
+        out bool persistedBoundary)
     {
         state=null;
+        persistedBoundary=false;
         var entry=Load();
         if(entry==null||!TryGetCheckpointBoundary(saved,entry,out var persisted)||
             !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
             return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(boundary<persisted||boundary>chain.Length)return false;
-        if(boundary==persisted){state=checkpoint.State;return true;}
+        if(boundary==persisted){state=checkpoint.State;persistedBoundary=true;return true;}
         CoreSaveSnapshot? validatedCandidate=null;
         for(int i=persisted;i<boundary;i++)
         {
@@ -570,6 +575,22 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         state=validatedCandidate;
         return state!=null;
+    }
+
+    /// <summary>独立恢复指定历史边界，仅返回材料查询；候选验证不代表已持久化。</summary>
+    internal bool TryOpenHistoricalLifecycle(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,int boundary,out Func<string,StardewGenetics.Core.History.TrackedMaterial?>? find,
+        out bool persistedBoundary)
+    {
+        find=null;
+        persistedBoundary=false;
+        ArgumentNullException.ThrowIfNull(core);
+        if(!TryReadHistoricalCoreBoundary(saved,boundary,out var snapshot,out var persisted)||
+            snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
+            return false;
+        find=restored.Lifecycle.Find;
+        persistedBoundary=persisted;
+        return true;
     }
 
     internal bool MatchesInventoryAtBoundary(GeneticInventorySnapshot snapshot,
