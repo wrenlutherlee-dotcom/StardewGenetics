@@ -27,7 +27,9 @@ public sealed class PollinationFertilizationPreparation
             var plant=state.Lifecycle.Find(materialId);
             if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
                 state.Pollination==null)return false;
-            var result=state.Pollination.Fertilize(transferId,new ReproductionParent(materialId,plant.Record),now);
+            var result=state.Pollination.TryExpire(transferId,materialId,now)
+                ?new ReproductionOutcome(ReproductionStatus.Rejected)
+                :state.Pollination.Fertilize(transferId,new ReproductionParent(materialId,plant.Record),now);
             // 只有实际消耗花粉的结果才能成为最终周期凭证。
             if(!state.Pollination.Export().Consumed.Contains(transferId,StringComparer.Ordinal))return false;
             events.Add(new("core.pollination.fertilized",materialId,JsonSerializer.Serialize(result)));
