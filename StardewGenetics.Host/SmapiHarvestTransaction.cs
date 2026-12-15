@@ -64,14 +64,25 @@ internal sealed class SmapiHarvestTransaction
             slot.Address==proof.Evidence.PlantAddress);
         if(plantSlot==null||plantSlot.MaterialId!=proof.Evidence.MaterialId||
             plantSlot.Quantity!=1||
-            scan.Snapshot.Slots.Any(slot=>slot.Address==proof.Evidence.OutputAddress))
+            proof.OutputSlots.Any(output=>scan.Snapshot.Slots.Any(slot=>slot.Address==output.Address)))
             return false;
 
         long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
         var time=new GeneticTime("stardew:"+saveId,tick);
-        string outputId=HostStableIdentity.Derive(secret,"harvest-material",
-            saveId,proof.Evidence.MaterialId,
-            proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture));
+        var outputRequests=proof.OutputSlots.Select((slot,index)=>
+        {
+            string materialId=proof.OutputSlots.Count==1
+                ?HostStableIdentity.Derive(secret,"harvest-material",saveId,
+                    proof.Evidence.MaterialId,
+                    proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture))
+                :HostStableIdentity.Derive(secret,"harvest-material",saveId,
+                    proof.Evidence.MaterialId,
+                    proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture),
+                    slot.Slot.ToString(CultureInfo.InvariantCulture));
+            return new HarvestOutputRequest(slot.Address,materialId,1,
+                proof.MaximumStackSize,slot.Quality);
+        }).ToArray();
+        var outputIds=outputRequests.Select(output=>output.MaterialId).ToArray();
 
         CoreSaveState? Restore(CoreSaveSnapshot value)
             =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
@@ -79,25 +90,41 @@ internal sealed class SmapiHarvestTransaction
         JointInventoryIntent? intent;
         HarvestFlowerColorPlanning? colors=null;
 
-        if(proof.IsFlower)
+        if(outputRequests.Length>1)
+        {
+            intent=preparation.PrepareMany(core.EffectiveRuleFingerprint!,
+                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
+                SmapiInventoryScanner.AdapterId,proof.Evidence.SeedObjectId,
+                proof.Evidence.HarvestObjectId,outputRequests,
+                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower);
+            if(intent!=null&&proof.IsFlower)
+            {
+                colors=new HarvestFlowerColorPlanning(
+                    new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
+                intent=colors.BindMany(intent,outputIds);
+            }
+        }
+        else if(proof.IsFlower)
         {
             colors=new HarvestFlowerColorPlanning(
                 new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
             intent=preparation.PrepareFlower(colors,core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.Evidence.OutputAddress,SmapiInventoryScanner.AdapterId,
+                proof.OutputSlots[0].Address,SmapiInventoryScanner.AdapterId,
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
-                outputId,proof.Evidence.MaturityCycle,proof.OutputQuantity,
-                proof.MaximumStackSize,proof.Regrows,time);
+                outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
+                outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
+                proof.Regrows,time);
         }
         else
         {
             intent=preparation.Prepare(core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.Evidence.OutputAddress,SmapiInventoryScanner.AdapterId,
+                proof.OutputSlots[0].Address,SmapiInventoryScanner.AdapterId,
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
-                outputId,proof.Evidence.MaturityCycle,proof.OutputQuantity,
-                proof.MaximumStackSize,proof.Regrows,time);
+                outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
+                outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
+                proof.Regrows,time);
         }
 
         if(intent==null)return false;
@@ -107,7 +134,9 @@ internal sealed class SmapiHarvestTransaction
 
         JointCommitStatus status=transactions.ExecuteHarvest(Game1.player,
             intent.Core,scan.Snapshot,intent.Inventory,physicalGuard,proof,
-            candidate=>colors==null||colors.Validate(candidate,outputId));
+            candidate=>colors==null|| (outputIds.Length>1
+                ?colors.ValidateMany(candidate,outputIds)
+                :colors.Validate(candidate,outputIds[0])));
 
         if(status==JointCommitStatus.Committed)
         {
