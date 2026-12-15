@@ -619,6 +619,15 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(Open().MatchesCheckpoint(TransactionCheckpointCodec.Encode(missing)));
         Assert.False(Open().TryConfirmJournal("broken",_=>true));
         Assert.False(Open().TryConfirmJournal(final,_=>false));
+        // The durable verifier can yield to other journal activity. A changed journal
+        // snapshot must not be deleted using proof gathered for the previous snapshot.
+        Assert.False(Open().TryConfirmJournal(final,intents=>
+        {
+            journal.MarkApplying("next");
+            return intents.Count==2;
+        }));
+        Assert.NotNull(Open().Read());
+        journal.MarkApplied("next");
         Assert.True(Open().TryConfirmJournal(final,intents=>
             intents.Count==2&&intents[0].Core.Id=="tx"&&intents[1].Core.Id=="next"));
         Assert.Null(Open().Read());
