@@ -32,7 +32,8 @@ internal static class SmapiJointInventoryScanner
         var expected=change.Before;
         var observedItem=index<player.Items.Count?player.Items[index]:null;
         var observedFingerprint=observedItem==null?null:SmapiItemFingerprint.Compute(observedItem);
-        bool IsAbsent()=>index>=player.Items.Count||player.Items[index]==null;
+        // 槽位索引消失不等于槽位已恢复为空；容器尺寸变化必须拒绝而非误判成功。
+        bool IsAbsent()=>index<player.Items.Count&&player.Items[index]==null;
         bool IsExpected()
         {
             if(observedItem==null||observedFingerprint==null||index>=player.Items.Count||
