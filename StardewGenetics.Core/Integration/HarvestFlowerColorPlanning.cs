@@ -27,6 +27,43 @@ public sealed class HarvestFlowerColorPlanning
         return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}};
     }
 
+    /// <summary>Bind independently tracked harvest stacks to the same authoritative phenotype.</summary>
+    public JointInventoryIntent? BindMany(JointInventoryIntent intent,IReadOnlyCollection<string> outputIds)
+    {
+        if(intent==null||outputIds==null||outputIds.Count<2||
+            outputIds.Any(string.IsNullOrWhiteSpace)||
+            outputIds.Distinct(StringComparer.Ordinal).Count()!=outputIds.Count||
+            intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null))return null;
+        var changes=intent.Inventory.Changes.ToArray();
+        foreach(var outputId in outputIds)
+        {
+            var color=Plan(intent,outputId);
+            if(color==null)return null;
+            var matches=changes.Select((change,index)=>(change,index)).Where(x=>
+                x.change.Before==null&&x.change.After?.MaterialId==outputId).ToArray();
+            if(matches.Length!=1)return null;
+            var match=matches[0];
+            changes[match.index]=match.change with {OutputFlowerColor=color};
+        }
+        return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}};
+    }
+
+    /// <summary>Recompute every output color before applying or recovering a flower harvest.</summary>
+    public bool ValidateMany(JointInventoryIntent intent,IReadOnlyCollection<string> outputIds)
+    {
+        if(intent==null||outputIds==null||outputIds.Count<2||
+            outputIds.Distinct(StringComparer.Ordinal).Count()!=outputIds.Count)return false;
+        var colored=intent.Inventory.Changes.Where(c=>c.OutputFlowerColor!=null).ToArray();
+        if(colored.Length!=outputIds.Count)return false;
+        foreach(var outputId in outputIds)
+        {
+            var expected=Plan(intent,outputId);
+            var actual=colored.Where(c=>c.Before==null&&c.After?.MaterialId==outputId).ToArray();
+            if(expected==null||actual.Length!=1||actual[0].OutputFlowerColor!=expected)return false;
+        }
+        return true;
+    }
+
     /// <summary>Recompute the expected color before applying or recovering a flower harvest.</summary>
     public bool Validate(JointInventoryIntent intent,string outputId)
     {
