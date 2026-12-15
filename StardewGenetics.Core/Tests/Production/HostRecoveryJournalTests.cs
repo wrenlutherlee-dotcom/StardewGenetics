@@ -191,7 +191,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
         {
             Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
-                "{\\\"harvestObjectId\\\":\\\"(O)24\\\",\\\"regrows\\\":false,\\\"requiresFlowerColor\\\":false}")}
+                "{\"harvestObjectId\":\"(O)24\",\"regrows\":false,\"requiresFlowerColor\":false}")}
         };
         var intent=new JointInventoryIntent(core,
             new GeneticInventoryPlan(core.Id,"stardew.inventory",0,changes));
@@ -244,7 +244,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var core=new PreparedTransaction("core.harvest:test","fingerprint",0,"candidate")
         {
             Events=new[]{new GeneticEventDraft("core.harvest","source-plant",
-                "{\\\"harvestObjectId\\\":\\\"(O)24\\\",\\\"regrows\\\":true,\\\"requiresFlowerColor\\\":false}")}
+                "{\"harvestObjectId\":\"(O)24\",\"regrows\":true,\"requiresFlowerColor\":false}")}
         };
         var intent=new JointInventoryIntent(core,new GeneticInventoryPlan(core.Id,
             "stardew.inventory",0,new[]
