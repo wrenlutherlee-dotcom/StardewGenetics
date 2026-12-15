@@ -204,6 +204,8 @@ internal static class SmapiHarvestMarkerRecovery
             entry.Key==SmapiMaterialBinding.Key)?.Value;
         var beforeCycle=marker.Before.ModData.SingleOrDefault(entry=>
             entry.Key==SmapiMaturityCycleStateCodec.Key)?.Value;
+        if(string.IsNullOrWhiteSpace(beforeBinding)||string.IsNullOrWhiteSpace(beforeCycle))
+            return false;
         var resolvedBefore=PlantBinding.Resolve(beforeBinding,saveId,"stardew",
             plantObjectId,bindings,find);
         if(resolvedBefore.Status!=PlantBindingStatus.Resolved||
