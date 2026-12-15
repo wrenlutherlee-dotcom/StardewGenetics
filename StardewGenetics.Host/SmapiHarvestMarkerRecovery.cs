@@ -503,12 +503,12 @@ internal static class SmapiHarvestMarkerRecovery
             location==null||dirt?.crop is not Crop crop||
             crop.netSeedIndex.Value!=ReadPlantObjectId(evt.Payload))return null;
         string? ReadBinding()=>crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null;
-        bool IdentityMatches()
+        bool IdentityMatches(bool requirePhysicalMarker)
         {
             if(!ReferenceEquals(dirt.crop,crop)||
                 !location.terrainFeatures.TryGetValue(tile,out var feature)||
                 !ReferenceEquals(feature,dirt)||
-                !HasOnlyExpectedPhysicalMarker(proof,marker))return false;
+                (requirePhysicalMarker&&!HasOnlyExpectedPhysicalMarker(proof,marker)))return false;
             var raw=ReadBinding();
             if(raw==null)return false;
             var resolved=PlantBinding.Resolve(raw,saveId,"stardew",
@@ -521,7 +521,7 @@ internal static class SmapiHarvestMarkerRecovery
         }
         bool IsBefore()
         {
-            if(!IdentityMatches())return false;
+            if(!IdentityMatches(requirePhysicalMarker:false))return false;
             try{return HarvestCropMutationMarkerCodec.MatchesBefore(marker,
                 HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
                     crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
@@ -530,7 +530,7 @@ internal static class SmapiHarvestMarkerRecovery
         }
         bool IsAfter()
         {
-            if(!IdentityMatches())return false;
+            if(!IdentityMatches(requirePhysicalMarker:true))return false;
             try
             {
                 var actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
