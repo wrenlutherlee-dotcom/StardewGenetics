@@ -507,7 +507,8 @@ internal static class SmapiHarvestMarkerRecovery
         {
             if(!ReferenceEquals(dirt.crop,crop)||
                 !location.terrainFeatures.TryGetValue(tile,out var feature)||
-                !ReferenceEquals(feature,dirt))return false;
+                !ReferenceEquals(feature,dirt)||
+                !HasOnlyExpectedPhysicalMarker(proof,marker))return false;
             var raw=ReadBinding();
             if(raw==null)return false;
             var resolved=PlantBinding.Resolve(raw,saveId,"stardew",
