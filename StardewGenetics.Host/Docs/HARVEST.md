@@ -72,9 +72,12 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - Production tests now cover marker round-tripping, save/plant/cycle/transaction binding, pre-state drift, target-state verification, invalid versions, duplicate keys, reserved marker keys and malformed payloads.
 - `SmapiHarvestCropMutationAttempt` now owns the first physical Crop mutation stage. For regrowing crops it captures the exact pre-state, writes the `prepared` marker before vanilla regrowth fields, verifies the unchanged Crop reference and target phase/countdown, then changes the marker to `applied`. For non-regrowing crops it invokes the guarded vanilla `destroyCrop(false)` path. Both routes retain an exact same-Crop compensation attempt; uncertain or externally modified state is not overwritten.
 - `HostHarvestPhysicalMutationBatch` defines the required ordered batch: apply Crop lifecycle first, then output insertion; on failure compensate output first and Crop second. Production tests inject rejection and exceptions at both stages and verify reverse-order rollback and recovery-required behavior.
-- The physical Crop attempt and ordered batch are not yet wired into a production harvest inventory adapter. The output item is not yet created or inserted, and no harvest transaction is enabled. Cross-load reconciliation of a persisted Crop marker is also pending; the in-memory compensation handle alone does not claim crash recovery.
-- Normal harvest transaction preparation in Host, exact output item binding/insertion, host recovery reconciliation, and end-to-end harvest failure-injection tests remain pending.
-- The next implementation unit is the reserved-slot output attempt and the Host harvest inventory adapter, including marker reconciliation against the joint journal. Only after those checks should the `Crop.harvest` prefix route supported player Grab harvests into the transaction.
+- `SmapiHarvestOutputAttempt` now creates a new item from the authoritative candidate material, applies the planned flower RGB when present, binds its genetic identity before insertion, and writes only to the exact pre-reserved empty player slot. It refuses stack merging and its rollback removes only the same item instance when its fingerprint is unchanged.
+- `HostHarvestInventoryAdapter` and its factory now validate the exact plant/output slot plan, physical inventory guard, current crop proof, candidate material and vanilla item mappings. The adapter persists the journal's Applying/Applied transitions, rescans the combined player/field inventory against the projected result, and exposes post-commit Crop-marker cleanup through `IHostPostCommitAction`.
+- `HostJointTransactionExecutor` now invokes post-commit finalization only after the Core/joint journal reports Committed. A failed cleanup converts the result to RecoveryRequired and blocks the session; it never silently discards the marker.
+- The ordered Crop/output batch is now wired to the Host harvest inventory adapter, but no production harvest preparation caller or `Crop.harvest` Prefix route is enabled. Vanilla harvest yield/quality calculation is not yet reproduced by this adapter; callers must not treat the current item factory's default quality as vanilla-equivalent. Mixed-quality/multi-output harvests remain unsupported.
+- Cross-load reconciliation of an interrupted prepared/applied Crop marker is still pending. A persisted marker without a matching durable transaction/checkpoint must remain quarantined; the in-memory compensation handle alone does not claim crash recovery.
+- The next implementation unit is the Host harvest preparation/transaction coordinator plus explicit cross-load marker reconciliation and vanilla yield/quality parity. Only after those checks should the `Crop.harvest` prefix route supported player Grab harvests into the transaction.
 
 - Core 收获准备和花色规划已实现，并有模拟库存测试。
 - Host 当前仍阻止已绑定 Crop.harvest 调用；尚未启用真实产物写入或 Crop 状态修改。
@@ -83,6 +86,9 @@ The flower route must use HarvestPreparation.PrepareFlower and HarvestFlowerColo
 - 与游戏无关的 HarvestSlotGuard 及生产测试覆盖不完整路径/实体证据、地址别名、Crop 指纹变化、成熟周期变化和预留输出槽变化。
 - 新增 `SmapiHarvestCropMutationAttempt`，负责首阶段真实 Crop 变更。再生作物先捕获精确前态并写入 `prepared` 标记，再修改原版再生字段，验证同一 Crop 引用、目标阶段和倒计时后将标记更新为 `applied`。非再生作物通过受保护的原版 `destroyCrop(false)` 路径移除。两条路径均保留仅针对同一 Crop 的精确补偿；状态不确定或已被外部修改时不会强行覆盖。
 - 新增 `HostHarvestPhysicalMutationBatch`，规定实体批次顺序：先修改 Crop 生命周期，再插入产物；失败时先回滚产物，再回滚 Crop。生产测试通过拒绝和异常注入验证逆序补偿及必须恢复隔离的情况。
-- Crop 实体尝试与有序批次尚未接入生产收获库存适配器。产物物品尚未创建或插入，也没有开放任何收获事务。跨读档的持久化标记对账仍待开发；当前内存补偿句柄不等同于崩溃恢复能力。
-- Host 收获事务准备、精确产物物品绑定/插入、宿主恢复对账及端到端收获故障注入测试仍待完成。
-- 下一项实现单元是预留槽产物写入尝试与 Host 收获库存适配器，并将 Crop 标记与联合事务日志对账。完成这些检查后，才能让 `Crop.harvest` 前置钩子将受支持的玩家 Grab 收获路由至事务。
+- 新增 `SmapiHarvestOutputAttempt`：根据权威候选材料创建新物品，有花色规划时应用对应 RGB，在插入前绑定遗传身份，并且只写入预留的精确空背包槽。拒绝堆叠合并；回滚仅在物品引用相同且指纹未变化时移除该物品。
+- 新增 `HostHarvestInventoryAdapter` 及工厂：验证精确植株/产物槽计划、实体库存守卫、当前 Crop 证明、候选材料和原版物品映射。适配器持久化日志 Applying/Applied 阶段，重新扫描玩家/田间联合库存并与投影结果比对；通过 `IHostPostCommitAction` 暴露提交后的 Crop 标记清理。
+- `HostJointTransactionExecutor` 现在只在 Core/联合日志返回 Committed 后执行实体收尾。标记清理失败会转为 RecoveryRequired 并封锁会话，不会静默丢弃恢复凭证。
+- Crop/产物有序批次现已接入 Host 收获库存适配器，但尚未接入生产收获准备调用方或 `Crop.harvest` 前置钩子。当前适配器尚未复现原版收获数量/品质计算；调用方不得将物品工厂默认品质视为与原版等价。混合品质/多产物收获仍不支持。
+- 跨读档时对中断的 prepared/applied Crop 标记进行对账仍待开发。没有匹配的持久事务/检查点时，残留标记必须保持隔离；内存补偿句柄不等同于崩溃恢复能力。
+- 下一项实现单元是 Host 收获准备/事务协调器、跨读档标记对账，以及原版产量/品质一致性。完成这些检查后，才能让 `Crop.harvest` 前置钩子将受支持的玩家 Grab 收获路由至事务。
