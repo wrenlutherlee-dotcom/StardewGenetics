@@ -16,7 +16,7 @@
     <EmbeddedResource Include="breeding-orders.json" LogicalName="breeding-orders.json" />
     <None Update="difficulty.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="genetics.json" CopyToOutputDirectory="PreserveNewest" />
-    <PlayerGuide Include="../Docs/Player/WIKI.md;../Docs/Player/SETTINGS.md;../Docs/Player/CROPS.md" />
+    <PlayerGuide Include="../Docs/Other/Player/WIKI.md;../Docs/Other/Player/SETTINGS.md;../Docs/Other/Player/CROPS.md" />
     <UpToDateCheckInput Include="@(PlayerGuide);manifest.json;difficulty.json;genetics.json;breeding-orders.json;i18n/*.json" />
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
   </ItemGroup>
