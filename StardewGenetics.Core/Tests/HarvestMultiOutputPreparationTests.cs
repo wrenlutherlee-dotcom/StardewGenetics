@@ -23,6 +23,7 @@ public sealed class HarvestMultiOutputPreparationTests
         Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
             new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
         Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.plant")));
+        Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Seed,"pack.plant")));
         Assert.True(core.Bindings.Register(new("game","fruit",MaterialRoles.Harvest,"pack.plant")));
 
         var save=core.CreateSave("save");
@@ -94,6 +95,16 @@ public sealed class HarvestMultiOutputPreparationTests
             0,false,new GeneticTime("game",2)));
     }
 
+    [Fact]
+    public void OffspringOutputWithoutPersistedFertilizationIsRejected()
+    {
+        var fixture=CreateFixture();
+        var fruit=new HarvestOutputRequest(fixture.OutputA,"fruit",1,999,0);
+        Assert.Null(fixture.Service.PrepareMany("rules",0,fixture.Inventory,fixture.Plant,
+            "game","plant","fruit",new[]{fruit},0,false,new GeneticTime("game",2),
+            offspringOutput:fixture.OutputB));
+    }
+
     private static (HarvestPreparation Service,GeneticInventorySnapshot Inventory,
         InventoryAddress Plant,InventoryAddress OutputA,InventoryAddress OutputB) CreateFixture()
     {
@@ -105,6 +116,7 @@ public sealed class HarvestMultiOutputPreparationTests
         Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
             new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
         Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.plant")));
+        Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Seed,"pack.plant")));
         Assert.True(core.Bindings.Register(new("game","fruit",MaterialRoles.Harvest,"pack.plant")));
         var save=core.CreateSave("save");
         save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"plant",1,
