@@ -179,9 +179,76 @@ public sealed class ModEntry : Mod
                                         AddressExists,out var partialCandidate)&&partialCandidate!=null;
                                     if(hasPartialCandidate)
                                     {
-                                        // 部分补偿候选尚未接入真实槽位/Crop 动作前，禁止退化为整段联合回滚。
-                                        // 保留日志与实体标记，避免将已恢复槽位或已提交前缀再次逆转。
-                                        Monitor.Log($"Partial joint compensation candidate is pending production entity adapters: {partialCandidate!.TransactionId}. Journal preserved.",LogLevel.Warn);
+                                        bool ReadCheckpoint(out string value)
+                                        {
+                                            bool hasEmbedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
+                                            value=HostCheckpointStorage.Select(saveId,hasEmbedded,raw,
+                                                ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                            return !string.IsNullOrEmpty(value);
+                                        }
+                                        bool CropRestored=false;
+                                        var history=journal.ReadHistoryEvidence();
+                                        bool opened=journal.TryOpenHistoricalEntity(core,saved,
+                                            partialCandidate!.Boundary,partialCandidate.TransactionId,
+                                            out var candidateEvidence,out _,out var candidateFind);
+                                        var cropStep=opened&&candidateEvidence?.HarvestMutation is {Regrows:true}&&
+                                            candidateFind!=null
+                                            ?SmapiHarvestMarkerRecovery.CreateHistoricalRegrowthCompensationStep(
+                                                saveId,saved,partialCandidate.Boundary,partialCandidate.TransactionId,
+                                                core,core.Bindings,journal,history)
+                                            :null;
+                                        HostJointCompensationBatch.Step? BuildInventoryStep(InventorySlotChange change)
+                                            =>opened&&candidateFind!=null
+                                                ?SmapiJointInventoryScanner.CreateCreatedPlayerSlotRemovalStep(
+                                                    change,Game1.player,saveId,candidateFind)
+                                                :null;
+                                        HostJointCompensationBatch.Step? BuildCropStep(HostTransactionHistoryEvidence evidence)
+                                        {
+                                            if(cropStep==null||evidence.TransactionId!=partialCandidate.TransactionId)
+                                                return null;
+                                            return new HostJointCompensationBatch.Step(
+                                                cropStep.Revalidate,
+                                                ()=>{
+                                                    var restored=cropStep.Restore();
+                                                    CropRestored=restored;
+                                                    return restored;
+                                                });
+                                        }
+                                        bool AuthorizePartial()
+                                            =>Context.IsMainPlayer&&ReadCheckpoint(out var currentCheckpoint)&&
+                                                currentCheckpoint==saved&&
+                                                journal.MatchesPartialRollbackIdentity(partialCandidate,currentCheckpoint);
+                                        bool VerifyPartial()
+                                        {
+                                            var current=CaptureInventoryForPartial();
+                                            if(current==null||!CropRestored||!cropStep!.Revalidate())return false;
+                                            var remaining=journal.PlanCandidateInventoryRollback(
+                                                partialCandidate,saved,current,AddressExists);
+                                            return remaining!=null&&remaining.Count==0;
+                                        }
+                                        GeneticInventorySnapshot? CaptureInventoryForPartial()
+                                        {
+                                            var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
+                                                core.Bindings,scanFind,out _);
+                                            if(fresh.Snapshot==null||fresh.Issues.Count!=0)return null;
+                                            freshView=fresh.Snapshot;
+                                            return fresh.Snapshot;
+                                        }
+                                        bool compensated=opened&&cropStep!=null&&
+                                            journal.TryExecuteCandidateCompensation(partialCandidate,
+                                                ()=>ReadCheckpoint(out var current)?current:string.Empty,
+                                                scan.Snapshot,AddressExists,BuildInventoryStep,BuildCropStep,
+                                                AuthorizePartial,VerifyPartial,evidenceSession.BlockTransactions);
+                                        if(compensated)
+                                        {
+                                            evidence=HostInventoryEvidence.Before;
+                                            // 这里只完成内存实体补偿；游戏存档尚未重新持久化，
+                                            // 不确认、不截断、不删除日志，等待后续保存后重新加载证明。
+                                            reconciled=true;
+                                            Monitor.Log($"Partial joint compensation applied; journal retained pending save confirmation: {partialCandidate.TransactionId}.",LogLevel.Warn);
+                                        }
+                                        else
+                                            Monitor.Log($"Partial joint compensation was not safely executable: {partialCandidate.TransactionId}. Journal preserved.",LogLevel.Warn);
                                     }
                                     else if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
                                         AddressExists,CollectCrops,ValidateMarkers,out var authorization)&&
