@@ -64,7 +64,11 @@ internal sealed class HostJointTransactionExecutor
                 if(adapter==null||adapter.Id!=plan.AdapterId)return JointCommitStatus.Rejected;
                 var coordinator=new JointInventoryTransaction(session.Store,adapter,
                     journal.ForNext(checkpoint),Restore,validateEffects);
-                return coordinator.Begin(prepared,plan);
+                var status=coordinator.Begin(prepared,plan);
+                if(status==JointCommitStatus.Committed&&adapter is IHostPostCommitAction completion&&
+                    !completion.TryComplete())
+                    return JointCommitStatus.RecoveryRequired;
+                return status;
             },
             ()=>journal.MatchesCheckpoint(session.Capture()),
             session.BlockTransactions);
