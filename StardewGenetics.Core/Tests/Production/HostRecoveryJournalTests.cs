@@ -1391,6 +1391,50 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CandidateInventoryRollbackUsesOriginalIntentAndRejectsStaleEvidence()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        string saved=session.Capture();
+        var tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx","fp",0,_=>true,out var prepared).Status);
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        var seed=new InventoryAddress(crop.AdapterId,"player:1","0");
+        var before=new GeneticInventorySlot(seed,"plant",1);
+        var intent=new JointInventoryIntent(prepared! with {
+            Events=new[]{new GeneticEventDraft("core.planting","plant",
+                System.Text.Json.JsonSerializer.Serialize(new {plantObjectId="24"}))}
+        },new GeneticInventoryPlan("tx",crop.AdapterId,0,new[]{
+            new InventorySlotChange(seed,before,null),
+            new InventorySlotChange(crop,null,new GeneticInventorySlot(crop,"plant",1))}));
+        var journal=Open();
+        Assert.True(journal.ForNext(saved).TryBegin(intent));
+        journal.MarkApplying("tx");
+        Assert.True(journal.RecordPlantingMutationEvidence(
+            new HostPlantingMutationEvidence("tx",crop,"plant","24",1,null,-1,5)));
+        var inventory=new GeneticInventorySnapshot(crop.AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        IReadOnlyList<IReadOnlyList<int>>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,true,false));
+        Assert.True(journal.TryIdentifyPartialRollback(core,saved,inventory,_=>true,Crops,_=>true,
+            out var candidate));
+        Assert.NotNull(candidate);
+        Assert.True(journal.MatchesPartialRollbackIdentity(candidate!,saved));
+        var changes=journal.PlanCandidateInventoryRollback(candidate!,saved,inventory,_=>true);
+        Assert.NotNull(changes);
+        Assert.Equal(new InventorySlotChange(seed,null,before),Assert.Single(changes!));
+        Assert.Null(journal.PlanCandidateInventoryRollback(candidate! with {TransactionId="other"},
+            saved,inventory,_=>true));
+        Assert.Null(journal.PlanCandidateInventoryRollback(candidate!,saved,inventory,_=>false));
+        Assert.Null(journal.PlanCandidateInventoryRollback(candidate!,saved,inventory,_=>{
+            File.Delete(JournalPath);
+            return true;
+        }));
+        Assert.Equal(saved,session.Capture());
+    }
+
+    [Fact]
     public void JointHistoryRejectsJournalRemovedDuringFinalMarkerValidation()
     {
         var core=new GeneticsCore();
