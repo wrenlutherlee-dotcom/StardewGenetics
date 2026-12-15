@@ -155,7 +155,9 @@ public sealed class ModEntry : Mod
                                 // 多事务直接使用历史地块边界确认，而非仅检查末笔 Crop。
                                 // 只有加载时就没有标记，才能证明标记清理已经随存档持久化。
                                 bool multiIntent=journal.IntentCount>1;
-                                if(multiIntent&&!hadHarvestMarkers&&
+                                bool singleRemoval=!multiIntent&&pendingForScan?.Core.Events?.Any(
+                                    item=>item!=null&&item.Type=="core.plant.removal")==true;
+                                if((multiIntent||singleRemoval)&&!hadHarvestMarkers&&
                                     SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
                                         journal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
                                 {
@@ -170,8 +172,8 @@ public sealed class ModEntry : Mod
                                     // 保留原有受限恢复路径；缺少完整历史证明时不清除多事务日志。
                                     reconciled=markerReconciled&&
                                         (hadHarvestMarkers||multiIntent||
-                                         journal.TryConfirmCommit(saved,scan.Snapshot,
-                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot)));
+                                         (!singleRemoval&&journal.TryConfirmCommit(saved,scan.Snapshot,
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot))));
                                     if(reconciled&&multiIntent)
                                         Monitor.Log("Committed journal retained: full durable Crop history not confirmed.",LogLevel.Warn);
                                 }

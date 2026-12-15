@@ -1,4 +1,9 @@
+using Microsoft.Xna.Framework;
 using StardewModdingAPI;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Runtime;
 
@@ -30,7 +35,7 @@ internal static class SmapiJointCropHistory
             string.IsNullOrWhiteSpace(savedCheckpoint))return false;
         return journal.TryConfirmJointCommit(core,savedCheckpoint,snapshot,addressExists,
             history=>Collect(saveId,savedCheckpoint,core,bindings,journal,history,
-                allowCommittedFounderEntries:true),
+                allowCommittedFinalEntries:true),
             SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers);
     }
 
@@ -62,12 +67,21 @@ internal static class SmapiJointCropHistory
 
     internal static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
-        IReadOnlyList<HostTransactionHistoryEvidence> history,bool allowCommittedFounderEntries=false)
+        IReadOnlyList<HostTransactionHistoryEvidence> history,bool allowCommittedFinalEntries=false)
     {
         if(!SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history))
             return null;
+        CoreSaveState? committed=null;
+        if(allowCommittedFinalEntries&&history.Any(item=>item.CommittedRemoval!=null))
+        {
+            if(!TransactionCheckpointCodec.TryDecode(savedCheckpoint,out var checkpoint)||checkpoint==null||
+                !core.TryRestoreSave(saveId,checkpoint.State,out committed)||committed==null)
+                return null;
+        }
         return HostCropHistoryAnalyzer.CollectBoundaries(history,item=>
         {
+            if(allowCommittedFinalEntries&&item.CommittedRemoval is { } removal)
+                return committed==null?null:InspectCommittedRemoval(item.Index,removal,bindings,committed);
             if(item.PlantingMutation!=null)
             {
                 var state=SmapiPlantingEntityRecovery.InspectHistory(saveId,savedCheckpoint,
@@ -85,6 +99,23 @@ internal static class SmapiJointCropHistory
                 harvest==HostHarvestEntityState.Before,
                 harvest==HostHarvestEntityState.RegrowthAfter||
                 harvest==HostHarvestEntityState.RemovedCandidate);
-        },allowCommittedFounderEntries);
+        },allowCommittedFinalEntries);
+    }
+
+    // 只确认已加载最终 Core 中真实结束的植株与精确地块；绝不恢复已删除的 Crop。
+    private static HostCropHistoryObservation? InspectCommittedRemoval(int index,
+        HostPlantRemovalHistoryEvidence proof,SpeciesBindings bindings,CoreSaveState committed)
+    {
+        if(!Context.IsMainPlayer||
+            !HostPlantSlotAddress.TryParse(proof.CropAddress,out var name,out int x,out int y))
+            return null;
+        if(!proof.MatchesTerminalMaterial(bindings,committed.Lifecycle.Find))return null;
+        var locations=Game1.locations.Append(Game1.currentLocation)
+            .Where(location=>location!=null&&location.NameOrUniqueName==name).Distinct().ToArray();
+        if(locations.Length!=1||!locations[0].terrainFeatures.TryGetValue(new Vector2(x,y),out var feature)||
+            feature is not HoeDirt dirt||dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
+            return null;
+        // 若之后同一地块又有种植事务，由最新实体证明确认最终边界；不反推本次移除前态。
+        return new(index,false,dirt.crop==null);
     }
 }

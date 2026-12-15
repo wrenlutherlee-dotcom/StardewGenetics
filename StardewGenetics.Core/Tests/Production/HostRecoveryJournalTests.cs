@@ -1,4 +1,7 @@
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Host;
@@ -1358,7 +1361,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             return new(item.Index,false,true);
         }
         IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> entries)
-            =>HostCropHistoryAnalyzer.CollectBoundaries(entries,Inspect,allowCommittedFounderEntries:true);
+            =>HostCropHistoryAnalyzer.CollectBoundaries(entries,Inspect,allowCommittedFinalEntries:true);
         // 部分回滚路径仍不能跳过无 Crop 证明的登记事务。
         Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,Inspect));
         Assert.False(journal.TryAuthorizeJointRollback(core,initial,inventory,_=>true,Crops,_=>true,out _));
@@ -1368,12 +1371,91 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new GeneticInventorySnapshot(adapter,0,Array.Empty<GeneticInventorySlot>()),_=>true,Crops,()=>true));
         if(mode=="mixed")
         {
-            Assert.Equal(1,HostCropHistoryAnalyzer.CountExpectedPlots(history,allowCommittedFounderEntries:true));
+            Assert.Equal(1,HostCropHistoryAnalyzer.CountExpectedPlots(history,allowCommittedFinalEntries:true));
             Assert.Equal(new[]{2},Assert.Single(Crops(history)!).MatchingBoundaries.ToArray());
             Assert.False(journal.TryConfirmJointCommit(core,saved,inventory,_=>true,
                 _=>Array.Empty<HostCropHistoryBoundaryEvidence>(),()=>true));
         }
         Assert.Equal(confirm,journal.TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>true));
+        Assert.Equal(!confirm,File.Exists(JournalPath));
+    }
+
+    [Theory]
+    [InlineData(PlantRemovalReason.Death,false,true)]
+    [InlineData(PlantRemovalReason.Destruction,false,true)]
+    [InlineData(PlantRemovalReason.ConfirmedMissing,false,false)]
+    [InlineData(PlantRemovalReason.Destruction,true,false)]
+    public void CommittedRemovalRequiresExactEventPlanTerminalMaterialAndEmptyPlot(
+        PlantRemovalReason reason,bool wrongPlan,bool confirm)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        Assert.True(core.Bindings.Register(new("stardew","24",MaterialRoles.Plant,"pack.plant")));
+        var save=core.CreateSave("save");
+        const string adapter="stardew.inventory";
+        var slots=new List<GeneticInventorySlot>();
+        for(int i=0;i<2;i++)
+        {
+            string material="plant"+i;
+            save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),material,1,
+                new GeneticTime("game",1),"created"+i);
+            slots.Add(new(HostPlantSlotAddress.Create("Farm",4+i,7),material,1));
+        }
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(save.Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        var removalService=new PlantRemovalPreparation(session.Store,Restore,core.Bindings);
+        string saved=session.Capture();
+        for(int i=0;i<2;i++)
+        {
+            var inventory=new GeneticInventorySnapshot(adapter,i,slots.ToArray());
+            var intent=removalService.Prepare("event"+i,"rules",i,inventory,slots[0].Address,
+                "stardew","24",reason,new GeneticTime("game",2+i));
+            Assert.NotNull(intent);
+            if(wrongPlan&&i==0)
+            {
+                var evt=Assert.Single(intent!.Core.Events!);
+                var payload=System.Text.Json.Nodes.JsonNode.Parse(evt.Payload)!.AsObject();
+                payload["plan"]!["ExpectedRevision"]=999;
+                intent=intent with {Core=intent.Core with {Events=new[]{evt with {Payload=payload.ToJsonString()}}}};
+            }
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(intent!));
+            Assert.Null(journal.ReadHistoryEvidence()[i].CommittedRemoval);
+            journal.MarkApplying(intent!.Core.Id);journal.MarkApplied(intent.Core.Id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(intent.Core).Status);
+            scope.Complete(intent.Core.Id);
+            saved=session.Capture();
+            slots.RemoveAt(0);
+        }
+        var history=journal.ReadHistoryEvidence();
+        Assert.Equal(confirm,history[0].CommittedRemoval!=null);
+        var terminal=Restore(session.Store.Read())!;
+        if(confirm)
+        {
+            Assert.All(history,item=>{
+                Assert.NotNull(item.CommittedRemoval);
+                Assert.True(item.CommittedRemoval!.MatchesTerminalMaterial(core.Bindings,terminal.Lifecycle.Find));
+                Assert.False(item.CommittedRemoval.MatchesTerminalMaterial(core.Bindings,save.Lifecycle.Find));
+            });
+        }
+        var loaded=new GeneticInventorySnapshot(adapter,2,Array.Empty<GeneticInventorySlot>());
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(
+            IReadOnlyList<HostTransactionHistoryEvidence> entries,bool empty)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(entries,item=>
+                item.CommittedRemoval!.MatchesTerminalMaterial(core.Bindings,terminal.Lifecycle.Find)
+                    ?new HostCropHistoryObservation(item.Index,false,empty):null,
+                allowCommittedFinalEntries:true);
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(history,_=>null));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,loaded,_=>true,e=>Crops(e,false),()=>true));
+        Assert.False(journal.TryConfirmJointCommit(core,saved,loaded,_=>true,e=>Crops(e,true),()=>false));
+        Assert.Equal(confirm,journal.TryConfirmJointCommit(core,saved,loaded,_=>true,e=>Crops(e,true),()=>true));
         Assert.Equal(!confirm,File.Exists(JournalPath));
     }
 
