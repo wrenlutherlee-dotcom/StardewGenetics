@@ -231,6 +231,31 @@ internal sealed record HostJointHistoryAnalysis(HostJointHistoryKind Kind,
 /// <summary>只读求交 Core、库存及全部受影响地块的历史边界，不授权恢复。</summary>
 internal static class HostJointHistoryAnalyzer
 {
+    /// <summary>根据单笔事务的精确槽位前后态生成只读回滚候选；不授权实体写入。</summary>
+    internal static IReadOnlyList<InventorySlotChange>? PlanPartialInventoryRollback(
+        GeneticInventoryPlan plan,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists)
+    {
+        if(plan==null||snapshot==null||addressExists==null||
+            !GeneticInventoryValidation.Valid(snapshot)||plan.AdapterId!=snapshot.AdapterId||
+            plan.Changes==null||plan.Changes.Count==0)return null;
+        var actual=snapshot.Slots.ToDictionary(x=>x.Address);
+        var seen=new HashSet<InventoryAddress>();
+        var rollback=new List<InventorySlotChange>();
+        bool beforeObserved=false;
+        foreach(var change in plan.Changes)
+        {
+            if(change==null||change.Address==null||change.Address.AdapterId!=plan.AdapterId||
+                !seen.Add(change.Address)||!addressExists(change.Address)||change.Before==change.After||
+                (change.Before!=null&&change.Before.Address!=change.Address)||
+                (change.After!=null&&change.After.Address!=change.Address))return null;
+            var slot=actual.GetValueOrDefault(change.Address);
+            if(slot==change.Before){beforeObserved=true;continue;}
+            if(slot!=change.After)return null;
+            rollback.Add(new InventorySlotChange(change.Address,change.After,change.Before));
+        }
+        return beforeObserved&&rollback.Count>0?rollback.AsReadOnly():null;
+    }
+
     /// <summary>仅定位可能部分应用的唯一事务；不授权补偿或清理日志。</summary>
     internal static int? FindPartialCandidate(int intentCount,int persistedBoundary,
         IReadOnlyList<int>? validatedCoreBoundaries,HostInventoryHistoryAnalysis? inventory,
