@@ -1,0 +1,115 @@
+using System.Text.Json;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Transactions;
+
+namespace StardewGenetics.Host;
+
+/// <summary>可安全回滚的部分收获产物及其逐槽证据。</summary>
+internal sealed record HostPartialHarvestOutput(
+    InventorySlotChange Change,HostInventoryEvidence Evidence,int PlayerSlot);
+
+/// <summary>经过结构验证的部分收获回滚计划；不包含任何实体写入授权。</summary>
+internal sealed record HostPartialHarvestRecoveryPlan(
+    string SourceMaterialId,string HarvestObjectId,bool Regrows,bool RequiresFlowerColor,
+    IReadOnlyList<HostPartialHarvestOutput> Outputs);
+
+/// <summary>只识别输出优先收获事务中 Crop 仍未变更的严格部分写入状态。</summary>
+internal static class HostPartialHarvestRecoveryPlanner
+{
+    internal static bool TryCreate(JointInventoryIntent intent,
+        GeneticInventorySnapshot snapshot,
+        IReadOnlyList<HostInventoryChangeEvidence>? evidence,
+        string playerContainer,Func<InventoryAddress,bool> addressExists,
+        out HostPartialHarvestRecoveryPlan? plan)
+    {
+        plan=null;
+        if(intent?.Core==null||intent.Inventory==null||
+            intent.Core.Id!=intent.Inventory.TransactionId||
+            !(intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal)||
+              intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal))||
+            !GeneticInventoryValidation.Valid(snapshot)||
+            snapshot.AdapterId!=intent.Inventory.AdapterId||
+            intent.Inventory.AdapterId!="stardew.inventory"||
+            intent.Inventory.Changes==null||intent.Inventory.Changes.Count<2||
+            evidence==null||evidence.Count!=intent.Inventory.Changes.Count||
+            string.IsNullOrWhiteSpace(playerContainer)||addressExists==null)
+            return false;
+
+        var events=intent.Core.Events;
+        var harvestEvents=events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
+        if(harvestEvents==null||harvestEvents.Length!=1||
+            string.IsNullOrWhiteSpace(harvestEvents[0].SubjectId)||
+            string.IsNullOrWhiteSpace(harvestEvents[0].Payload))return false;
+
+        string harvestObjectId;
+        bool regrows,requiresFlowerColor;
+        try
+        {
+            using var document=JsonDocument.Parse(harvestEvents[0].Payload);
+            var root=document.RootElement;
+            harvestObjectId=root.GetProperty("harvestObjectId").GetString()??string.Empty;
+            regrows=root.GetProperty("regrows").GetBoolean();
+            requiresFlowerColor=root.GetProperty("requiresFlowerColor").GetBoolean();
+        }
+        catch{return false;}
+        if(string.IsNullOrWhiteSpace(harvestObjectId))return false;
+
+        var sourceMaterialId=harvestEvents[0].SubjectId;
+        var sourceSlots=snapshot.Slots.Where(slot=>slot.MaterialId==sourceMaterialId).ToArray();
+        if(sourceSlots.Length!=1||sourceSlots[0].Quantity!=1||
+            sourceSlots[0].Address.ContainerId==playerContainer||
+            !HostPlantSlotAddress.TryParse(sourceSlots[0].Address,out _,out _,out _)||
+            !addressExists(sourceSlots[0].Address))return false;
+
+        var evidenceByAddress=new Dictionary<InventoryAddress,HostInventoryEvidence>();
+        foreach(var item in evidence)
+            if(item==null||item.Address==null||
+                !evidenceByAddress.TryAdd(item.Address,item.State))return false;
+
+        var changes=intent.Inventory.Changes;
+        var outputChanges=changes.Where(change=>
+            change!=null&&change.Before==null&&change.After!=null).ToArray();
+        var plantChanges=changes.Where(change=>
+            change!=null&&change.Address==sourceSlots[0].Address).ToArray();
+        if(outputChanges.Length<2||plantChanges.Length!=(regrows?0:1)||
+            changes.Length!=outputChanges.Length+plantChanges.Length)return false;
+
+        if(!regrows)
+        {
+            var plant=plantChanges[0];
+            if(plant.Before!=sourceSlots[0]||plant.After!=null||
+                !evidenceByAddress.TryGetValue(plant.Address,out var plantEvidence)||
+                plantEvidence!=HostInventoryEvidence.Before)return false;
+        }
+
+        var outputs=new List<HostPartialHarvestOutput>(outputChanges.Length);
+        int beforeCount=0,afterCount=0;
+        var outputMaterials=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var change in outputChanges)
+        {
+            if(change.Address.ContainerId!=playerContainer||
+                change.Address.AdapterId!=snapshot.AdapterId||
+                !int.TryParse(change.Address.SlotId,
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,out int slot)||
+                slot<0||!addressExists(change.Address)||
+                change.After==null||change.After.Address!=change.Address||
+                change.After.Quantity<=0||string.IsNullOrWhiteSpace(change.After.MaterialId)||
+                !outputMaterials.Add(change.After.MaterialId)||
+                change.OutputQuality is not (0 or 1 or 2 or 4)||
+                (change.OutputFlowerColor!=null)!=requiresFlowerColor||
+                !evidenceByAddress.TryGetValue(change.Address,out var state)||
+                state is not (HostInventoryEvidence.Before or HostInventoryEvidence.After))
+                return false;
+
+            if(state==HostInventoryEvidence.Before)beforeCount++;
+            else afterCount++;
+            outputs.Add(new(change,state,slot));
+        }
+
+        if(beforeCount==0||afterCount==0)return false;
+        plan=new(sourceMaterialId,harvestObjectId,regrows,requiresFlowerColor,
+            Array.AsReadOnly(outputs.ToArray()));
+        return true;
+    }
+}
