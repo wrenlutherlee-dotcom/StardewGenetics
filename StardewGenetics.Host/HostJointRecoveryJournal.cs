@@ -829,8 +829,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(item.Intent.Core.Id!=transactionId||
             (item.PlantingMutation==null)==(item.HarvestMutation==null))return false;
         int boundary=item.PlantingMutation!=null?index+1:index;
-        if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out var snapshot,out _)||
-            snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
+        // 已持久化前缀的候选快照由完整检查点回执链证明；仅用于只读实体查询。
+        // 首笔收获的前态没有候选快照，仍须拒绝，不能从最终状态反推。
+        CoreSaveSnapshot? snapshot;
+        if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _))
+        {
+            if(boundary<=0||!MatchesCheckpoint(saved,entry,HistoryOf(entry))||
+                !CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
+                snapshot==null||snapshot.SaveId!=saveId||
+                snapshot.Revision!=chain[boundary-1].Intent.Core.ExpectedRevision+1)
+                return false;
+        }
+        if(snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
             return false;
         evidence=new(index,item.Intent.Core.Id,item.Intent.Core.ExpectedRevision,item.State,
             item.CoreCompleted,item.HarvestMutation,item.PlantingMutation);
