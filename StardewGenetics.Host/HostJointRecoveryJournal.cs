@@ -124,6 +124,33 @@ internal sealed record HostCropHistoryObservation(int TransactionIndex,bool Befo
 
 internal static class HostCropHistoryAnalyzer
 {
+    /// <summary>独立计算历史证明覆盖的实际地块数量。</summary>
+    internal static int CountExpectedPlots(IReadOnlyList<HostTransactionHistoryEvidence> history)
+    {
+        var plots=new HashSet<(string Location,int X,int Y)>();
+        for(int i=0;i<history.Count;i++)
+        {
+            var item=history[i];
+            if(item==null||item.Index!=i||
+                (item.PlantingMutation==null)==(item.HarvestMutation==null))return 0;
+            if(item.PlantingMutation is { } planting)
+            {
+                if(planting.TransactionId!=item.TransactionId||
+                    !HostPlantSlotAddress.TryParse(planting.CropAddress,out var location,out int x,out int y))
+                    return 0;
+                plots.Add((location,x,y));
+            }
+            else
+            {
+                var harvest=item.HarvestMutation!;
+                if(harvest.TransactionId!=item.TransactionId||
+                    string.IsNullOrWhiteSpace(harvest.LocationName))return 0;
+                plots.Add((harvest.LocationName,harvest.TileX,harvest.TileY));
+            }
+        }
+        return plots.Count;
+    }
+
     /// <summary>按实际地块聚合完整事务链；不允许遗漏或重复实体证明。</summary>
     internal static IReadOnlyList<IReadOnlyList<int>>? CollectBoundaries(
         IReadOnlyList<HostTransactionHistoryEvidence>? history,
@@ -821,7 +848,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(crops==null||finalEntry==null||JsonSerializer.Serialize(finalEntry)!=fingerprint||
             !validateMarkers(history))return Reject();
         return HostJointHistoryAnalyzer.Analyze(history.Count,persisted,candidates,
-            inventory,crops,crops.Count,true);
+            inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history),true);
     }
 
     internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
