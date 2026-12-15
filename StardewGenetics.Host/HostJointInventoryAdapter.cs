@@ -2,6 +2,15 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
+/// <summary>联合库存事务日志契约；由宿主恢复日志实现。</summary>
+internal interface IHostPlantingJournal
+{
+    bool MatchesIntent(GeneticInventoryPlan plan);
+    InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint);
+    void MarkApplying(string transactionId);
+    void MarkApplied(string transactionId);
+}
+
 /// <summary>为不同田间实体生命周期事务提供统一的可恢复联合库存适配器。</summary>
 internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAdapter
 {
