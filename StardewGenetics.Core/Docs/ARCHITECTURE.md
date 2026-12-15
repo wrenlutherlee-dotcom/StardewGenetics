@@ -29,6 +29,17 @@ Core 的 `HarvestPreparation.PrepareMany` 可为一次收获准备包含多个�
 
 Core 契约已实现并通过生产测试。现有 Host 适配器仍只支持一个产物槽，当前游戏内 `Crop.harvest` 路径仍会在实体修改前拒绝多产量。Core 规划支持不代表可以开放游戏内多产量；必须先完成 Host 多槽适配器、实体回滚和读档恢复。
 
+
+## Host multi-output mutation / Host 多产物实体变更
+
+Host harvest preflight now reserves one distinct empty player slot per vanilla output item. The reservation evidence includes every output address and is revalidated against the same player, Crop, maturity cycle, item quality and empty slots immediately before mutation. The first item retains vanilla-calculated quality; each additional vanilla debris item is created as a separate default-quality stack. Each output is created and bound to its own Core material ID.
+
+The physical mutation batch applies the Crop lifecycle change first, then writes each reserved output slot. Every attempted slot write has an identity-fingerprint-checked compensation action; any failure rolls back attempted outputs in reverse order and then compensates the Crop. Unprovable compensation returns RecoveryRequired and blocks further Host writes. The current game entry point explicitly rejects multi-yield until SaveLoaded can safely reconcile a process interruption after a partial multi-output write; synchronous rollback is not a substitute for cross-process recovery.
+
+Host 收获预检现会为原版收获产生的每件物品预留一个不同的玩家空槽。预留证据包含全部产物地址，并在实体修改前重新核验同一玩家、Crop、成熟周期、物品品质及所有空槽。首件保留原版计算品质，后续原版额外产物分别创建为默认品质的独立堆叠。每件产物均创建并绑定独立的 Core 材料 ID。
+
+实体变更批次先修改 Crop 生命周期，再逐个写入预留产物槽。每次尝试写入均有经过物品身份指纹验证的补偿动作；任一写入失败时，按逆序撤销已尝试的产物槽，最后补偿 Crop。无法证明补偿成功时返回 RecoveryRequired 并冻结后续 Host 写入。当前游戏入口仍明确拒绝多产量，直到 SaveLoaded 能安全协调进程在多产物部分写入后中断的情况；同步回滚不能替代跨进程恢复。
+
 ## Runtime flow
 
 Register definitions → freeze rules → create or restore save → authenticate caller → authorize operation and material → calculate and journal → prepare fulfillment → validate physical inventory → recoverable joint commit → publish events.
