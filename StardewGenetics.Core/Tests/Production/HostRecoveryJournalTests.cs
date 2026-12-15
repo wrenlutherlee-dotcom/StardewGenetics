@@ -117,6 +117,60 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CurrentIntentEvidenceClassifiesEachOutputDuringPartialMultiSlotApplication()
+    {
+        var firstAddress=new InventoryAddress("adapter","bag","0");
+        var secondAddress=new InventoryAddress("adapter","bag","1");
+        var thirdAddress=new InventoryAddress("adapter","bag","2");
+        var cropAddress=new InventoryAddress("adapter","Farm:4,7","crop");
+        var first=new GeneticInventorySlot(firstAddress,"output-a",1);
+        var second=new GeneticInventorySlot(secondAddress,"output-b",1);
+        var third=new GeneticInventorySlot(thirdAddress,"output-c",1);
+        var crop=new GeneticInventorySlot(cropAddress,"plant",1);
+        var plan=new GeneticInventoryPlan("multi-harvest","adapter",0,new[]
+        {
+            new InventorySlotChange(firstAddress,null,first),
+            new InventorySlotChange(secondAddress,null,second),
+            new InventorySlotChange(thirdAddress,null,third),
+            new InventorySlotChange(cropAddress,crop,null)
+        });
+        var journal=Open();
+        Assert.True(journal.TryBegin(new(Intent().Core with {Id="multi-harvest"},
+            plan)));
+        journal.MarkApplying("multi-harvest");
+
+        var partiallyApplied=new GeneticInventorySnapshot("adapter",0,
+            new[]{first,crop});
+        bool AddressExists(InventoryAddress address)
+            =>address==firstAddress||address==secondAddress||
+              address==thirdAddress||address==cropAddress;
+
+        var evidence=Open().InspectCurrentIntentChanges(partiallyApplied,AddressExists);
+        Assert.NotNull(evidence);
+        Assert.Equal(new[]
+        {
+            HostInventoryEvidence.After,
+            HostInventoryEvidence.Before,
+            HostInventoryEvidence.Before,
+            HostInventoryEvidence.Before
+        },evidence!.Select(item=>item.State));
+
+        // 现有整体恢复入口仍拒绝部分状态，逐槽证据不能被误当成完整回滚证明。
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,
+            Open().InspectCurrentIntentInventory(partiallyApplied,AddressExists));
+        Assert.False(Open().TryConfirmRollback("checkpoint-before",
+            partiallyApplied,AddressExists));
+        Assert.NotNull(Open().Read());
+
+        var unexpected=new GeneticInventorySnapshot("adapter",0,
+            new[]{first,second with {MaterialId="unexpected"},crop});
+        var changed=Open().InspectCurrentIntentChanges(unexpected,AddressExists);
+        Assert.NotNull(changed);
+        Assert.Equal(HostInventoryEvidence.MixedOrDifferent,changed![1].State);
+        Assert.Null(Open().InspectCurrentIntentChanges(partiallyApplied,_=>false));
+    }
+
+    [Fact]
     public void CropSlotRecoveryRequiresCanonicalAddressAndMatchingObservedCrop()
     {
         var address=HostPlantSlotAddress.Create("Farm",4,7);
