@@ -925,7 +925,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     internal bool TryAuthorizeJointRollback(StardewGenetics.Core.Runtime.GeneticsCore core,
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
         out JointRollbackAuthorization? authorization)
     {
@@ -948,7 +948,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool RevalidateJointRollback(JointRollbackAuthorization authorization,
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers)
         =>authorization!=null&&TryAuthorizeJointRollback(core,saved,snapshot,addressExists,
             collectCrops,validateMarkers,out var current)&&current==authorization;
@@ -957,7 +957,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryExecuteJointRollback(JointRollbackAuthorization authorization,
         StardewGenetics.Core.Runtime.GeneticsCore core,Func<string> readCheckpoint,
         Func<GeneticInventorySnapshot> captureInventory,Func<InventoryAddress,bool> addressExists,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
         Func<bool> noPhysicalMarkers,out int retainedIntentCount)
     {
@@ -1005,7 +1005,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     internal bool TryIdentifyPartialRollback(StardewGenetics.Core.Runtime.GeneticsCore core,
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
         out PartialRollbackCandidate? candidate)
     {
@@ -1135,7 +1135,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<IReadOnlyList<int>>?> collectCrops,
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers)
     {
         ArgumentNullException.ThrowIfNull(collectCrops);
