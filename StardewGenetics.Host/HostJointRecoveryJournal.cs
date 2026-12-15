@@ -305,6 +305,8 @@ internal static class HostJointHistoryAnalyzer
         if(index!=persistedBoundary||index>=intentCount||
             candidateEvidence.Index!=index||
             string.IsNullOrWhiteSpace(candidateEvidence.TransactionId)||
+            candidateEvidence.CoreCompleted||
+            candidateEvidence.ApplyState is not (InventoryApplyState.Unknown or InventoryApplyState.NotApplied)||
             (candidateEvidence.PlantingMutation==null)==(candidateEvidence.HarvestMutation==null))
             return null;
         string targetLocation;
