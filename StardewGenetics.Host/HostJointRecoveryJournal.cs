@@ -1451,8 +1451,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         ArgumentNullException.ThrowIfNull(verifyDurableJournal);
         var entry=Load();
         if(entry==null||!MatchesCheckpoint(savedCheckpoint))return false;
+        var serialized=JsonSerializer.Serialize(entry);
         var intents=HistoryOf(entry).Append(entry).Select(item=>item.Intent).ToArray();
         if(intents.Length==0||!verifyDurableJournal(Array.AsReadOnly(intents)))return false;
+
+        // The verifier may perform multiple disk/game reads. Re-read the journal before
+        // deleting it so a changed/replaced transaction chain cannot be removed using
+        // proof that was collected for an earlier snapshot.
+        var latest=Load();
+        if(latest==null||!string.Equals(serialized,JsonSerializer.Serialize(latest),StringComparison.Ordinal)||
+            !MatchesCheckpoint(savedCheckpoint,latest,HistoryOf(latest)))return false;
         try{files.Delete(path);return true;}
         catch{faulted=true;throw;}
     }
