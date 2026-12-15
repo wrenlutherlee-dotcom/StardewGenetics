@@ -124,6 +124,56 @@ internal sealed record HostCropHistoryObservation(int TransactionIndex,bool Befo
 
 internal static class HostCropHistoryAnalyzer
 {
+    /// <summary>按实际地块聚合完整事务链；不允许遗漏或重复实体证明。</summary>
+    internal static IReadOnlyList<IReadOnlyList<int>>? CollectBoundaries(
+        IReadOnlyList<HostTransactionHistoryEvidence>? history,
+        Func<HostTransactionHistoryEvidence,HostCropHistoryObservation?> inspect)
+    {
+        ArgumentNullException.ThrowIfNull(inspect);
+        if(history==null||history.Count<1||history.Count>128||
+            history.Any(x=>x==null||string.IsNullOrWhiteSpace(x.TransactionId))||
+            history.Select(x=>x.TransactionId).Distinct(StringComparer.Ordinal).Count()!=history.Count)
+            return null;
+        var groups=new Dictionary<(string Location,int X,int Y),List<HostCropHistoryObservation>>();
+        for(int i=0;i<history.Count;i++)
+        {
+            var item=history[i];
+            if(item.Index!=i||(item.PlantingMutation==null)==(item.HarvestMutation==null))
+                return null;
+            string location;
+            int x,y;
+            if(item.PlantingMutation is { } planting)
+            {
+                if(planting.TransactionId!=item.TransactionId||
+                    !HostPlantSlotAddress.TryParse(planting.CropAddress,out location,out x,out y))
+                    return null;
+            }
+            else
+            {
+                var harvest=item.HarvestMutation!;
+                if(harvest.TransactionId!=item.TransactionId)return null;
+                location=harvest.LocationName;
+                x=harvest.TileX;
+                y=harvest.TileY;
+            }
+            if(string.IsNullOrWhiteSpace(location))return null;
+            var observation=inspect(item);
+            if(observation==null||observation.TransactionIndex!=i)return null;
+            var key=(location,x,y);
+            if(!groups.TryGetValue(key,out var observations))
+                groups.Add(key,observations=new());
+            observations.Add(observation);
+        }
+        var result=new List<IReadOnlyList<int>>();
+        foreach(var observations in groups.Values)
+        {
+            var boundaries=MatchingBoundaries(observations,history.Count);
+            if(boundaries==null)return null;
+            result.Add(boundaries);
+        }
+        return result.AsReadOnly();
+    }
+
     internal static IReadOnlyList<int>? MatchingBoundaries(
         IReadOnlyList<HostCropHistoryObservation>? observations,int intentCount)
     {
