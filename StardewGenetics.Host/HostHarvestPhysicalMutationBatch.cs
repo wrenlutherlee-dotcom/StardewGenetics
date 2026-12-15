@@ -1,6 +1,6 @@
 namespace StardewGenetics.Host;
 
-/// <summary>收获实体批次：先提交 Crop 生命周期，再逐槽写入独立产物；失败时逆序补偿。</summary>
+/// <summary>收获实体批次：先逐槽写入产物，最后修改 Crop 生命周期；失败时逆序补偿。</summary>
 internal sealed record HostHarvestPhysicalMutation(
     Func<bool> ApplyCrop,
     Func<bool> RollbackCrop,
@@ -16,11 +16,9 @@ internal static class HostHarvestPhysicalMutationBatch
             mutation.Outputs.Any(output=>output==null||output.Apply==null||output.Rollback==null))
             return PlayerSlotWriteStatus.Rejected;
 
-        var mutations=new List<HostSlotMutation>(mutation.Outputs.Count+1)
-        {
-            new(mutation.ApplyCrop,mutation.RollbackCrop)
-        };
+        var mutations=new List<HostSlotMutation>(mutation.Outputs.Count+1);
         mutations.AddRange(mutation.Outputs);
+        mutations.Add(new(mutation.ApplyCrop,mutation.RollbackCrop));
         return HostSlotMutationBatch.Apply(mutations);
     }
 }
