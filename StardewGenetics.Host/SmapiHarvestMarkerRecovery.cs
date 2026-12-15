@@ -474,6 +474,100 @@ internal static class SmapiHarvestMarkerRecovery
         catch(ArgumentException){return HostHarvestEntityState.Unknown;}
     }
 
+    /// <summary>
+    /// 为历史再生作物构造可重放的前态补偿步骤。非再生收获会移除 Crop，
+    /// 必须由专门的实体重建适配器处理，因此这里明确拒绝。
+    /// </summary>
+    internal static HostJointCompensationBatch.Step? CreateHistoricalRegrowthCompensationStep(
+        string saveId,string savedCheckpoint,int index,string transactionId,
+        StardewGenetics.Core.Runtime.GeneticsCore core,SpeciesBindings bindings,
+        HostJointRecoveryJournal journal,
+        IReadOnlyList<HostTransactionHistoryEvidence> history)
+    {
+        if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(saveId)||core==null||
+            bindings==null||journal==null||history==null||
+            index<0||index>=history.Count||
+            !journal.TryOpenHistoricalEntity(core,savedCheckpoint,index,transactionId,
+                out var evidence,out var intent,out var find)||
+            evidence?.HarvestMutation is not {Regrows:true} proof||intent==null||find==null||
+            JsonSerializer.Serialize(history[index])!=JsonSerializer.Serialize(evidence))
+            return null;
+        HarvestCropMutationMarker? marker;
+        try{marker=JsonSerializer.Deserialize<HarvestCropMutationMarker>(proof.MarkerRaw);}
+        catch(JsonException){return null;}
+        var evt=intent.Core.Events?.SingleOrDefault(x=>x!=null&&x.Type=="core.harvest");
+        if(evt?.SubjectId==null||!HarvestCropMutationMarkerCodec.TryDecode(
+            proof.MarkerRaw,saveId,transactionId,evt.SubjectId,ReadHarvestCycle(intent),
+            out marker)||marker==null)return null;
+        if(!TryFindDirt(proof,out var location,out var tile,out var dirt)||
+            location==null||dirt?.crop is not Crop crop||
+            crop.netSeedIndex.Value!=ReadPlantObjectId(evt.Payload))return null;
+        string? ReadBinding()=>crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null;
+        bool IdentityMatches()
+        {
+            if(!ReferenceEquals(dirt.crop,crop)||
+                !location.terrainFeatures.TryGetValue(tile,out var feature)||
+                !ReferenceEquals(feature,dirt))return false;
+            var raw=ReadBinding();
+            if(raw==null)return false;
+            var resolved=PlantBinding.Resolve(raw,saveId,"stardew",
+                crop.netSeedIndex.Value,bindings,find);
+            return resolved.Status==PlantBindingStatus.Resolved&&
+                resolved.Binding?.Material?.Record.MaterialId==marker.MaterialId&&
+                SmapiMaturityCycleStateCodec.IsCurrent(
+                    crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycle)?cycle:null,
+                    saveId,marker.MaterialId,marker.Cycle);
+        }
+        bool IsBefore()
+        {
+            if(!IdentityMatches())return false;
+            try{return HarvestCropMutationMarkerCodec.MatchesBefore(marker,
+                HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                    crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
+                    crop.modData.Pairs.Where(x=>x.Key!=HarvestCropMutationMarkerCodec.Key)));}
+            catch(ArgumentException){return false;}
+        }
+        bool IsAfter()
+        {
+            if(!IdentityMatches())return false;
+            try
+            {
+                var actual=HarvestCropMutationMarkerCodec.Capture(crop.fullyGrown.Value,
+                    crop.dayOfCurrentPhase.Value,crop.currentPhase.Value,
+                    crop.modData.Pairs.Where(x=>x.Key!=HarvestCropMutationMarkerCodec.Key));
+                return marker.Phase=="applied"&&
+                    HarvestCropMutationMarkerCodec.MatchesTarget(marker,crop.fullyGrown.Value,
+                        crop.dayOfCurrentPhase.Value,crop.currentPhase.Value)&&
+                    marker.Before.ModData.SequenceEqual(actual.ModData);
+            }
+            catch(ArgumentException){return false;}
+        }
+        return new HostJointCompensationBatch.Step(
+            ()=>IsBefore()||IsAfter(),
+            ()=>{
+                if(IsBefore())return true;
+                if(!IsAfter())return false;
+                try
+                {
+                    crop.fullyGrown.Value=marker.Before.FullyGrown;
+                    crop.dayOfCurrentPhase.Value=marker.Before.DayOfCurrentPhase;
+                    crop.currentPhase.Value=marker.Before.CurrentPhase;
+                    var keys=crop.modData.Pairs.Select(x=>x.Key).ToArray();
+                    foreach(var key in keys)crop.modData.Remove(key);
+                    foreach(var item in marker.Before.ModData)crop.modData[item.Key]=item.Value;
+                    return IsBefore();
+                }
+                catch{return false;}
+            });
+    }
+
+    private static string ReadPlantObjectId(string payload)
+    {
+        try{using var document=JsonDocument.Parse(payload);
+            return document.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;}
+        catch{return string.Empty;}
+    }
+
     /// <summary>只读核验全部物理收获标记是否各自对应唯一历史证明。</summary>
     /// <summary>日志截断前必须确认没有任何遗留收获标记。</summary>
     internal static bool HasNoPhysicalMarkers()
