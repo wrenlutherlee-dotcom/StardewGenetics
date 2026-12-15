@@ -19,7 +19,7 @@ internal static class SmapiHarvestMarkerRecovery
     /// <summary>没有残留标记时允许继续；存在标记时必须由同一事务和检查点证明恢复方向。</summary>
     internal static bool TryReconcile(string saveId,JointInventoryIntent? intent,
         bool checkpointCommitted,SpeciesBindings bindings,
-        Func<string,TrackedMaterial?> find)
+        Func<string,TrackedMaterial?> find,HostJointRecoveryJournal? journal=null)
     {
         if(!Context.IsMainPlayer||Game1.player==null||
             string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return false;
@@ -93,7 +93,9 @@ internal static class SmapiHarvestMarkerRecovery
             catch{return false;}
         }
 
-        if(markers.Count==0)return true;
+        if(markers.Count==0)
+            return TryReconcileWithoutPhysicalMarker(saveId,intent,checkpointCommitted,
+                bindings,find,journal);
         if(markers.Count!=1||intent?.Core==null||intent.Inventory==null||
             intent.Core.Id!=intent.Inventory.TransactionId||
             !(intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal)||
@@ -168,6 +170,104 @@ internal static class SmapiHarvestMarkerRecovery
                         crop.currentPhase.Value)
                     :HarvestCropMutationMarkerCodec.MatchesBefore(
                         marker with {Phase="prepared"},restored));
+        }
+        catch{return false;}
+    }
+
+    /// <summary>
+    /// 实体标记可能已在内存中清理、但尚未随游戏存档持久化。
+    /// 此时必须使用独立日志中的前态重新证明实体状态，不能把“没有标记”直接当作已回滚。
+    /// </summary>
+    private static bool TryReconcileWithoutPhysicalMarker(string saveId,
+        JointInventoryIntent? intent,bool checkpointCommitted,SpeciesBindings bindings,
+        Func<string,TrackedMaterial?> find,HostJointRecoveryJournal? journal)
+    {
+        if(intent?.Core==null||intent.Inventory==null||
+            !(intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal)||
+              intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal)))
+            return true;
+
+        // 实体凭证先于任何 Crop 写入持久化；没有凭证就证明物理修改尚未开始。
+        var evidence=journal?.GetHarvestMutationEvidence(intent.Core.Id);
+        if(evidence==null)return true;
+        var eventEntry=intent.Core.Events?.SingleOrDefault(item=>
+            item!=null&&item.Type=="core.harvest");
+        if(evidence.TransactionId!=intent.Core.Id||eventEntry?.SubjectId==null||
+            !HarvestCropMutationMarkerCodec.TryDecode(evidence.MarkerRaw,saveId,
+                intent.Core.Id,eventEntry.SubjectId,ReadHarvestCycle(intent),out var marker)||
+            marker==null)return false;
+
+        if(evidence.Regrows)
+        {
+            if(checkpointCommitted)
+                return TryInspectAppliedRegrowthMarker(saveId,intent,bindings,find,
+                    journal!,out _);
+        }
+        else if(checkpointCommitted)
+        {
+            return TryInspectRemovedCropMarker(saveId,intent,bindings,find,
+                journal!,out _);
+        }
+
+        if(!TryFindDirt(evidence,out _,out _,out var dirt)||dirt?.crop is not Crop crop)
+            return false;
+        string plantObjectId;
+        bool eventRegrows;
+        try
+        {
+            using var payload=JsonDocument.Parse(eventEntry.Payload);
+            plantObjectId=payload.RootElement.GetProperty("plantObjectId").GetString()??string.Empty;
+            eventRegrows=payload.RootElement.GetProperty("regrows").GetBoolean();
+        }
+        catch{return false;}
+        if(string.IsNullOrWhiteSpace(plantObjectId)||eventRegrows!=evidence.Regrows||
+            crop.netSeedIndex.Value!=plantObjectId||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
+            return false;
+
+        var resolved=PlantBinding.Resolve(bindingRaw,saveId,"stardew",
+            plantObjectId,bindings,find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||
+            resolved.Binding?.Material?.Record.MaterialId!=marker.MaterialId||
+            !SmapiMaturityCycleStateCodec.IsCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw)
+                    ?cycleRaw:null,saveId,marker.MaterialId,marker.Cycle))
+            return false;
+
+        HarvestCropStateSnapshot actual;
+        try
+        {
+            actual=HarvestCropMutationMarkerCodec.Capture(
+                crop.fullyGrown.Value,crop.dayOfCurrentPhase.Value,
+                crop.currentPhase.Value,SmapiCropMaterialBinding.ReadModData(crop));
+        }
+        catch(ArgumentException){return false;}
+
+        if(!evidence.Regrows)
+            return !checkpointCommitted&&
+                HarvestCropMutationMarkerCodec.MatchesBefore(marker,actual);
+
+        bool fieldsAreTransactionStates=
+            (actual.FullyGrown==marker.Before.FullyGrown||
+             actual.FullyGrown==marker.TargetFullyGrown)&&
+            (actual.DayOfCurrentPhase==marker.Before.DayOfCurrentPhase||
+             actual.DayOfCurrentPhase==marker.TargetDayOfCurrentPhase)&&
+            (actual.CurrentPhase==marker.Before.CurrentPhase||
+             actual.CurrentPhase==marker.TargetCurrentPhase);
+        if(!fieldsAreTransactionStates||
+            !actual.ModData.SequenceEqual(marker.Before.ModData))return false;
+
+        try
+        {
+            // 未提交检查点只能回到凭证中的原态；绝不覆盖非本事务 ModData。
+            crop.fullyGrown.Value=marker.Before.FullyGrown;
+            crop.dayOfCurrentPhase.Value=marker.Before.DayOfCurrentPhase;
+            crop.currentPhase.Value=marker.Before.CurrentPhase;
+            var restored=HarvestCropMutationMarkerCodec.Capture(
+                crop.fullyGrown.Value,crop.dayOfCurrentPhase.Value,
+                crop.currentPhase.Value,SmapiCropMaterialBinding.ReadModData(crop));
+            return ReferenceEquals(dirt.crop,crop)&&
+                HarvestCropMutationMarkerCodec.MatchesBefore(marker,restored);
         }
         catch{return false;}
     }
