@@ -60,9 +60,9 @@ internal static class SmapiHarvestForwardRecovery
         HarvestCropMutationMarker? mutationMarker;
         bool markerMatches=regrows
             ?SmapiHarvestMarkerRecovery.TryInspectAppliedRegrowthMarker(saveId,intent,
-                bindings,current,out mutationMarker)
+                bindings,current,journal,out mutationMarker)
             :SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
-                bindings,current,out mutationMarker);
+                bindings,current,journal,out mutationMarker);
         if(!markerMatches||mutationMarker==null||events[0].SubjectId!=mutationMarker.MaterialId||
             cycle!=mutationMarker.Cycle)return false;
 
