@@ -30,31 +30,38 @@ internal static class HostHarvestInventoryAdapterFactory
         var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
             (int)proof.Tile.X,(int)proof.Tile.Y);
         if(proof.Evidence.PlantAddress!=cropAddress||
-            context.Plan.Changes.Count!=(proof.Regrows?1:2))
+            proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
+            proof.OutputSlots.Count==0||
+            context.Plan.Changes.Count!=proof.OutputSlots.Count+(proof.Regrows?0:1))
             return null;
 
         var outputChanges=context.Plan.Changes.Where(change=>
-            change.Address==proof.Evidence.OutputAddress&&
             change.Before==null&&change.After!=null).ToArray();
-        if(outputChanges.Length!=1||outputChanges[0].After==null||
-            context.OutputItemId(outputChanges[0])!=proof.Evidence.HarvestObjectId)
+        if(outputChanges.Length!=proof.OutputSlots.Count||
+            outputChanges.Any(change=>!proof.OutputSlots.Any(slot=>
+                slot.Address==change.Address&&(change.OutputQuality??0)==slot.Quality))||
+            outputChanges.Any(change=>change.After==null||
+                context.OutputItemId(change)!=proof.Evidence.HarvestObjectId))
             return null;
-        var outputSlot=outputChanges[0].After;
 
         var harvestMapping=context.Bindings.Find("stardew",
             proof.Evidence.HarvestObjectId,MaterialRoles.Harvest);
         var itemMapping=context.Bindings.Find("stardew",
             proof.Evidence.HarvestObjectId,MaterialRoles.Item);
-        var outputMaterial=context.Candidate(outputSlot.MaterialId);
         if(harvestMapping==null||itemMapping==null||
             harvestMapping.CarrierDefinitionId!=null||itemMapping.CarrierDefinitionId!=null||
             harvestMapping.SpeciesId!=proof.Evidence.SpeciesId||
-            itemMapping.SpeciesId!=proof.Evidence.SpeciesId||
-            outputMaterial==null||outputMaterial.State!="core.active"||
-            outputMaterial.Quantity!=outputSlot.Quantity||
-            outputMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
-            outputMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
-            return null;
+            itemMapping.SpeciesId!=proof.Evidence.SpeciesId)return null;
+        foreach(var outputChange in outputChanges)
+        {
+            var outputSlot=outputChange.After!;
+            var outputMaterial=context.Candidate(outputSlot.MaterialId);
+            if(outputMaterial==null||outputMaterial.State!="core.active"||
+                outputMaterial.Quantity!=outputSlot.Quantity||
+                outputMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                outputMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
+                return null;
+        }
 
         var plantChanges=context.Plan.Changes.Where(change=>
             change.Address==proof.Evidence.PlantAddress).ToArray();
