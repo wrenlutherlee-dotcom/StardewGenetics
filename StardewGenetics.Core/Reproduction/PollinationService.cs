@@ -118,6 +118,16 @@ public sealed partial class PollinationService
             recipient.Record.Material.Ploidy,t.DonorPloidy);
     }
 
+    /// <summary>查询指定受体当前有效花粉的防御性快照，不消耗花粉或随机数。</summary>
+    public IReadOnlyList<PollenTransfer> FindPending(string recipientId,long now)
+    {
+        if(string.IsNullOrWhiteSpace(recipientId)||now<0)
+            return Array.Empty<PollenTransfer>();
+        return Array.AsReadOnly(pending.Values
+            .Where(t=>t.RecipientId==recipientId&&t.CreatedAt<=now&&now<t.ExpiresAt)
+            .OrderBy(t=>t.Id,StringComparer.Ordinal).Select(CopyTransfer).ToArray());
+    }
+
     public int Expire(long now)
     {
         var ids=pending.Values.Where(t=>now>=t.ExpiresAt).Select(t=>t.Id).ToArray();
