@@ -34,8 +34,8 @@ public sealed class HostSaveSessionTests
         Assert.False(string.IsNullOrWhiteSpace(checkpoint));
         session.OnSaved();
         Assert.False(session.CanBeginTransaction);
-        // 只有重新加载并重新核验日志/实体后创建的新会话才可解除该门禁。
-        Assert.Throws<InvalidOperationException>(()=>session.CaptureForSaving());
+        // 仍允许再次保存，但不能在同一加载会话中恢复遗传事务写入。
+        Assert.False(string.IsNullOrWhiteSpace(session.CaptureForSaving()));
     }
 
     [Fact]
