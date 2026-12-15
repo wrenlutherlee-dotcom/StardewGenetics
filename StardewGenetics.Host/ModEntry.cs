@@ -148,11 +148,17 @@ public sealed class ModEntry : Mod
                             if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {
                                 evidence=journal.InspectInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                // Crop 标记属于游戏存档的一部分。当前加载时移除标记只改变内存；
+                                // 若此时清除日志，游戏在下一次保存前崩溃会留下无日志的旧标记。
+                                bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
                                 bool markerReconciled=evidence==HostInventoryEvidence.After&&
                                     SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
                                         checkpointCommitted:true,core.Bindings,state.Lifecycle.Find);
+                                // 有标记时保留已提交日志，直到后续加载的存档本身证明标记清理已持久化。
+                                // 已提交日志仍允许 ForNext 在匹配检查点上追加后续事务。
                                 reconciled=markerReconciled&&
-                                    journal.TryConfirmCommit(saved,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
+                                    (hadHarvestMarkers||journal.TryConfirmCommit(saved,scan.Snapshot,
+                                        address=>IsCurrentInventoryAddress(address,scan.Snapshot)));
                             }
                             else
                             {
@@ -216,15 +222,17 @@ public sealed class ModEntry : Mod
                                         reconciled=true;
                                     }
 
+                                    bool hadHarvestMarkers=SmapiHarvestMarkerRecovery.HasMarkers();
                                     bool markerReconciled=evidence==HostInventoryEvidence.Before&&
                                         SmapiHarvestMarkerRecovery.TryReconcile(saveId,journal.Read(),
                                             checkpointCommitted:false,core.Bindings,state.Lifecycle.Find);
                                     if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
-                                        journal.TryConfirmRollback(saved,scan.Snapshot,
-                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot)))
+                                        (hadHarvestMarkers||journal.TryConfirmRollback(saved,scan.Snapshot,
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot))))
                                     {
-                                        // 若存在此前已持久化的事务链，再独立确认并清除该历史。
-                                        reconciled=journal.Read()==null||
+                                        // 有标记时只完成内存恢复并保留日志；后续加载确认标记清理已进入存档后再清除。
+                                        // 若没有标记，才可立即确认回滚并处理此前已持久化的事务链。
+                                        reconciled=hadHarvestMarkers||journal.Read()==null||
                                             journal.TryConfirmCommit(saved,scan.Snapshot,
                                                 address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                     }
