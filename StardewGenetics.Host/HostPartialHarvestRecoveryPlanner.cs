@@ -72,7 +72,9 @@ internal static class HostPartialHarvestRecoveryPlanner
         if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
             payloadPlan.AdapterId!=intent.Inventory.AdapterId||
             payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
-            !payloadPlan.Changes.SequenceEqual(intent.Inventory.Changes))return false;
+            !payloadPlan.Changes.Select(change=>change with {OutputFlowerColor=null})
+                .SequenceEqual(intent.Inventory.Changes.Select(change=>change with {OutputFlowerColor=null}))||
+            payloadPlan.Changes.Any(change=>change.OutputFlowerColor!=null))return false;
 
         var sourceMaterialId=harvestEvents[0].SubjectId;
         var sourceSlots=snapshot.Slots.Where(slot=>slot.MaterialId==sourceMaterialId).ToArray();
