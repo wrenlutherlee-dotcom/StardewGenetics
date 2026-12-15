@@ -82,8 +82,9 @@ internal sealed class SmapiHarvestCropMutationAttempt
                 proof.Crop.currentPhase.Value!=before.CurrentPhase)
                 throw new InvalidOperationException("Crop regrowth state verification failed.");
 
-            markerRaw=HarvestCropMutationMarkerCodec.MarkApplied(marker);
-            proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]=markerRaw;
+            string appliedRaw=HarvestCropMutationMarkerCodec.MarkApplied(marker);
+            proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]=appliedRaw;
+            markerRaw=appliedRaw;
             if(!TryReadOwnMarker(out var appliedMarker)||appliedMarker==null||
                 !HarvestCropMutationMarkerCodec.MatchesTarget(appliedMarker,
                     proof.Crop.fullyGrown.Value,proof.Crop.dayOfCurrentPhase.Value,
@@ -95,6 +96,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
         }
         catch
         {
+            if(before==null)return PlayerSlotWriteStatus.Rejected;
             return TryRollback()
                 ?PlayerSlotWriteStatus.Rejected
                 :PlayerSlotWriteStatus.RecoveryRequired;
@@ -116,25 +118,33 @@ internal sealed class SmapiHarvestCropMutationAttempt
         {
             if(proof.Regrows)
             {
-                if(markerRaw==null||
-                    !TryReadOwnMarker(out var marker)||marker==null||
-                    !HarvestCropMutationMarkerCodec.MatchesBefore(marker,before))
-                    return false;
+                if(markerRaw==null||!proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
+                {
+                    if(!MatchesOriginalModData()||
+                        proof.Crop.fullyGrown.Value!=before.FullyGrown||
+                        proof.Crop.dayOfCurrentPhase.Value!=before.DayOfCurrentPhase||
+                        proof.Crop.currentPhase.Value!=before.CurrentPhase)return false;
+                }
+                else
+                {
+                    if(!TryReadOwnMarker(out var marker)||marker==null||
+                        !HarvestCropMutationMarkerCodec.MatchesBefore(marker,before))return false;
 
-                // 每个字段只能处于本次写入前态或目标态；第三方改动一律不覆盖。
-                bool fullyGrown=proof.Crop.fullyGrown.Value;
-                int day=proof.Crop.dayOfCurrentPhase.Value;
-                int phase=proof.Crop.currentPhase.Value;
-                if((fullyGrown!=before.FullyGrown&&fullyGrown!=marker.TargetFullyGrown)||
-                    (day!=before.DayOfCurrentPhase&&day!=marker.TargetDayOfCurrentPhase)||
-                    (phase!=before.CurrentPhase&&phase!=marker.TargetCurrentPhase)||
-                    !MatchesOriginalModDataPlusMarker(markerRaw))
-                    return false;
+                    // 每个字段只能处于本次写入前态或目标态；第三方改动一律不覆盖。
+                    bool fullyGrown=proof.Crop.fullyGrown.Value;
+                    int day=proof.Crop.dayOfCurrentPhase.Value;
+                    int phase=proof.Crop.currentPhase.Value;
+                    if((fullyGrown!=before.FullyGrown&&fullyGrown!=marker.TargetFullyGrown)||
+                        (day!=before.DayOfCurrentPhase&&day!=marker.TargetDayOfCurrentPhase)||
+                        (phase!=before.CurrentPhase&&phase!=marker.TargetCurrentPhase)||
+                        !MatchesOriginalModDataPlusMarker(proof.Crop.modData[HarvestCropMutationMarkerCodec.Key]))
+                        return false;
 
-                proof.Crop.fullyGrown.Value=before.FullyGrown;
-                proof.Crop.dayOfCurrentPhase.Value=before.DayOfCurrentPhase;
-                proof.Crop.currentPhase.Value=before.CurrentPhase;
-                proof.Crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
+                    proof.Crop.fullyGrown.Value=before.FullyGrown;
+                    proof.Crop.dayOfCurrentPhase.Value=before.DayOfCurrentPhase;
+                    proof.Crop.currentPhase.Value=before.CurrentPhase;
+                    proof.Crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
+                }
             }
             else
             {
