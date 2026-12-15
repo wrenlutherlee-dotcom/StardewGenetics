@@ -3,7 +3,7 @@ using StardewGenetics.Host;
 
 namespace StardewGenetics.Tests;
 
-public sealed class HostPlantingInventoryAdapterTests
+public sealed class HostJointInventoryAdapterTests
 {
     private static readonly InventoryAddress SeedAddress=new("stardew.inventory","player:1","0");
     private static readonly InventoryAddress CropAddress=new("stardew.inventory","location:Farm","crop:4,5");
@@ -32,7 +32,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var journal=new FakeJournal(plan);
         var actual=baseline;
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>actual,p=>
             {
                 calls++;
@@ -55,7 +55,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var (baseline,plan,_)=CreatePlan();
         var journal=new FakeJournal(plan);
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
         var altered=plan with {Changes=Array.Empty<InventorySlotChange>()};
 
@@ -70,7 +70,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var (baseline,plan,_)=CreatePlan();
         var journal=new FakeJournal(plan){HasIntent=false};
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
 
         Assert.False(adapter.TryApply(plan));
@@ -84,7 +84,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var (baseline,plan,_)=CreatePlan();
         var journal=new FakeJournal(plan);
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.RecoveryRequired;});
 
         Assert.False(adapter.TryApply(plan));
@@ -99,7 +99,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var (baseline,plan,_)=CreatePlan();
         var journal=new FakeJournal(plan);
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>baseline,_=>{calls++;throw new IOException("Injected physical mutation failure.");});
 
         Assert.Throws<IOException>(()=>adapter.TryApply(plan));
@@ -115,13 +115,13 @@ public sealed class HostPlantingInventoryAdapterTests
         var journal=new FakeJournal(plan){ThrowOnMarkApplied=true};
         var actual=baseline;
         int calls=0;
-        var first=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var first=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>actual,_=>{calls++;actual=after;return PlayerSlotWriteStatus.Applied;});
 
         Assert.Throws<IOException>(()=>first.TryApply(plan));
         Assert.Equal(InventoryApplyState.Unknown,first.GetApplyState(plan.TransactionId));
 
-        var reopened=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var reopened=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>actual,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
         Assert.Equal(InventoryApplyState.Unknown,reopened.GetApplyState(plan.TransactionId));
         Assert.False(reopened.TryApply(plan));
@@ -137,7 +137,7 @@ public sealed class HostPlantingInventoryAdapterTests
         var wrong=new GeneticInventorySnapshot(baseline.AdapterId,baseline.Revision+1,
             new[]{new GeneticInventorySlot(SeedAddress,"seed-material",1)});
         var actual=baseline;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>actual,_=>{actual=wrong;return PlayerSlotWriteStatus.Applied;});
 
         Assert.False(adapter.TryApply(plan));
@@ -152,12 +152,35 @@ public sealed class HostPlantingInventoryAdapterTests
         var drifted=new GeneticInventorySnapshot(baseline.AdapterId,baseline.Revision,
             new[]{new GeneticInventorySlot(SeedAddress,"seed-material",1)});
         int calls=0;
-        var adapter=new HostPlantingInventoryAdapter(baseline,plan,"checkpoint",journal,
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
             ()=>drifted,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
 
         Assert.False(adapter.TryApply(plan));
         Assert.Equal(0,calls);
         Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+    }
+
+
+    [Fact]
+    public void AppliesCropRemovalPlanThroughTheSameJointInventoryAdapter()
+    {
+        var address=new InventoryAddress("stardew.inventory","location:Farm","crop:4,5");
+        var baseline=new GeneticInventorySnapshot("stardew.inventory",7,
+            new[]{new GeneticInventorySlot(address,"plant-material",1)});
+        var plan=new GeneticInventoryPlan("remove-tx",baseline.AdapterId,baseline.Revision,
+            new[]{new InventorySlotChange(address,
+                new GeneticInventorySlot(address,"plant-material",1),null)});
+        Assert.True(GeneticInventoryValidation.TryProject(baseline,plan,out var after));
+        var journal=new FakeJournal(plan);
+        var actual=baseline;
+        int calls=0;
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>actual,_=>{calls++;actual=after!;return PlayerSlotWriteStatus.Applied;});
+
+        Assert.True(adapter.TryApply(plan));
+        Assert.Equal(1,calls);
+        Assert.Empty(adapter.Read().Slots);
+        Assert.Equal(InventoryApplyState.Applied,adapter.GetApplyState(plan.TransactionId));
     }
 
     private sealed class FakeJournal : IHostPlantingJournal

@@ -69,7 +69,7 @@ internal static class HostPlantRemovalInventoryAdapterFactory
 
         try
         {
-            return new HostPlantRemovalInventoryAdapter(context.Baseline,context.Plan,
+            return new HostJointInventoryAdapter(context.Baseline,context.Plan,
                 context.Checkpoint,context.Journal,ReadPhysical,ApplyPhysical);
         }
         catch(ArgumentException){return null;}

@@ -2,20 +2,8 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
-/// <summary>为种植实体变更提供可恢复联合库存适配器；真实世界写入由已验证的主线程回调完成。</summary>
-internal interface IHostPlantingJournal
-{
-    bool MatchesIntent(GeneticInventoryPlan plan);
-    InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint);
-    void MarkApplying(string transactionId);
-    void MarkApplied(string transactionId);
-}
-
-/// <summary>
-/// 将种子槽与田间作物槽作为同一库存计划兑现。
-/// ApplyPhysical 必须完成原版种植、作物绑定和精确种子消耗，且失败时执行精确补偿。
-/// </summary>
-internal sealed class HostPlantingInventoryAdapter : IRecoverableGeneticInventoryAdapter
+/// <summary>为不同田间实体生命周期事务提供统一的可恢复联合库存适配器。</summary>
+internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAdapter
 {
     private readonly GeneticInventorySnapshot baseline;
     private readonly GeneticInventoryPlan expected;
@@ -26,7 +14,7 @@ internal sealed class HostPlantingInventoryAdapter : IRecoverableGeneticInventor
     private bool applied;
     private bool faulted;
 
-    internal HostPlantingInventoryAdapter(GeneticInventorySnapshot baseline,
+    internal HostJointInventoryAdapter(GeneticInventorySnapshot baseline,
         GeneticInventoryPlan expected,string checkpoint,IHostPlantingJournal journal,
         Func<GeneticInventorySnapshot> readPhysical,
         Func<GeneticInventoryPlan,PlayerSlotWriteStatus> applyPhysical)
@@ -40,7 +28,7 @@ internal sealed class HostPlantingInventoryAdapter : IRecoverableGeneticInventor
         if(!GeneticInventoryValidation.Valid(baseline)||
             !GeneticInventoryValidation.TryProject(baseline,expected,out _)||
             expected.AdapterId!=baseline.AdapterId)
-            throw new ArgumentException("Invalid planting inventory plan.");
+            throw new ArgumentException("Invalid joint inventory plan.");
     }
 
     public string Id=>baseline.AdapterId;
@@ -56,13 +44,13 @@ internal sealed class HostPlantingInventoryAdapter : IRecoverableGeneticInventor
 
     public GeneticInventorySnapshot Read()
     {
-        if(faulted)throw new InvalidOperationException("Planting inventory adapter is faulted.");
+        if(faulted)throw new InvalidOperationException("Joint inventory adapter is faulted.");
         var actual=readPhysical();
         if(!GeneticInventoryValidation.Valid(actual)||actual.AdapterId!=Id)
-            throw new InvalidOperationException("Invalid physical planting inventory.");
+            throw new InvalidOperationException("Invalid physical joint inventory.");
         var revision=applied?checked(baseline.Revision+1):baseline.Revision;
         if(actual.Revision!=revision)
-            throw new InvalidOperationException("Unexpected planting inventory revision.");
+            throw new InvalidOperationException("Unexpected joint inventory revision.");
         return actual;
     }
 
@@ -85,7 +73,7 @@ internal sealed class HostPlantingInventoryAdapter : IRecoverableGeneticInventor
                 projected==null)
                 return false;
 
-            // 从这里开始，任何不确定结果都必须隔离；不得盲目重试实体种植。
+            // 从这里开始，任何不确定结果都必须隔离；不得盲目重试实体变更。
             journal.MarkApplying(plan.TransactionId);
             var status=applyPhysical(plan);
             if(status!=PlayerSlotWriteStatus.Applied)

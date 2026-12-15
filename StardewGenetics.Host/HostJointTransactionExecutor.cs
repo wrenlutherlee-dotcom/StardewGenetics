@@ -15,7 +15,7 @@ internal sealed record HostJointInventoryContext(
     Func<string,TrackedMaterial?> Current,Func<string,TrackedMaterial?> Candidate,
     Func<InventorySlotChange,string?> OutputItemId,string Checkpoint);
 
-/// <summary>宿主内部联合事务入口；须在游戏主线程串行调用，当前由主机玩家的种植输入钩子调用。</summary>
+/// <summary>宿主统一联合事务入口；种植、收获和植株移除均在游戏主线程串行调用。</summary>
 internal sealed class HostJointTransactionExecutor
 {
     private readonly GeneticsCore core;
