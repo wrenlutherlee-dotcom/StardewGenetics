@@ -38,7 +38,7 @@ internal static class SmapiJointCropHistory
         return true;
     }
 
-    internal static IReadOnlyList<IReadOnlyList<int>>? Collect(string saveId,string savedCheckpoint,
+    internal static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal)
     {
         if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
@@ -46,7 +46,7 @@ internal static class SmapiJointCropHistory
         return Collect(saveId,savedCheckpoint,core,bindings,journal,journal.ReadHistoryEvidence());
     }
 
-    private static IReadOnlyList<IReadOnlyList<int>>? Collect(string saveId,string savedCheckpoint,
+    private static IReadOnlyList<HostCropHistoryBoundaryEvidence>? Collect(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
         IReadOnlyList<HostTransactionHistoryEvidence> history)
     {
