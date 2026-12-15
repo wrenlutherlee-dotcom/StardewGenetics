@@ -12,8 +12,9 @@ namespace StardewGenetics.Host;
 internal static class SmapiJointInventoryScanner
 {
     /// <summary>
-    /// 构造玩家背包中新建遗传产物槽位的逆向补偿。仅支持 Before=null 的新增槽位；
-    /// 合并堆叠、消耗槽位及非玩家容器必须由各自的精确实体适配器处理。
+    /// 构造玩家背包中新建遗传产物槽位的逆向补偿。仅支持回滚计划中
+    /// Before 为当前新增物品、After 为空槽的完整新增槽位；不处理堆叠合并、部分数量、
+    /// 消耗槽位及非玩家容器，避免将不同库存变更误当作可删除的新增物品。
     /// </summary>
     internal static HostJointCompensationBatch.Step? CreateCreatedPlayerSlotRemovalStep(
         InventorySlotChange change,Farmer player,string saveId,
