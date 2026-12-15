@@ -13,6 +13,8 @@ internal static class SmapiHarvestMarkerRecovery
 {
     private sealed record LocatedMarker(GameLocation Location,Vector2 Tile,
         HoeDirt Dirt,Crop Crop,string Raw);
+    private sealed record LocatedRemovalMarker(GameLocation Location,Vector2 Tile,
+        HoeDirt Dirt,string Raw);
 
     /// <summary>没有残留标记时允许继续；存在标记时必须由同一事务和检查点证明恢复方向。</summary>
     internal static bool TryReconcile(string saveId,JointInventoryIntent? intent,
@@ -22,7 +24,75 @@ internal static class SmapiHarvestMarkerRecovery
         if(!Context.IsMainPlayer||Game1.player==null||
             string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return false;
 
+        var removalMarkers=FindRemovalMarkers();
         var markers=FindMarkers();
+        if(removalMarkers.Count>0)
+        {
+            if(removalMarkers.Count!=1||markers.Count!=0||
+                intent?.Core==null||intent.Inventory==null||
+                intent.Core.Id!=intent.Inventory.TransactionId||
+                !(intent.Core.Id.StartsWith("core.harvest:",StringComparison.Ordinal)||
+                  intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal)))
+                return false;
+
+            var locatedRemoval=removalMarkers[0];
+            if(!HarvestCropMutationMarkerCodec.TryDecode(locatedRemoval.Raw,saveId,
+                intent.Core.Id,intent.Core.Events?.SingleOrDefault(item=>
+                    item!=null&&item.Type=="core.harvest")?.SubjectId??string.Empty,
+                ReadHarvestCycle(intent),out var removalMarker)||removalMarker==null)
+                return false;
+            if(!locatedRemoval.Location.terrainFeatures.TryGetValue(
+                locatedRemoval.Tile,out var removalFeature)||
+                !ReferenceEquals(removalFeature,locatedRemoval.Dirt)||
+                !locatedRemoval.Dirt.modData.TryGetValue(
+                    HarvestCropMutationMarkerCodec.RemovalKey,out var currentRemovalRaw)||
+                currentRemovalRaw!=locatedRemoval.Raw)return false;
+
+            if(checkpointCommitted)
+            {
+                if(removalMarker.Phase!="applied"||locatedRemoval.Dirt.crop!=null)
+                    return false;
+                try
+                {
+                    locatedRemoval.Dirt.modData.Remove(HarvestCropMutationMarkerCodec.RemovalKey);
+                    return !locatedRemoval.Dirt.modData.ContainsKey(
+                        HarvestCropMutationMarkerCodec.RemovalKey);
+                }
+                catch{return false;}
+            }
+
+            var remainingCrop=locatedRemoval.Dirt.crop;
+            if(remainingCrop==null||
+                !remainingCrop.modData.TryGetValue(SmapiMaterialBinding.Key,out var remainingBinding))
+                return false;
+            var resolved=PlantBinding.Resolve(remainingBinding,saveId,"stardew",
+                remainingCrop.netSeedIndex.Value,bindings,find);
+            if(resolved.Status!=PlantBindingStatus.Resolved||
+                resolved.Binding?.Material?.Record.MaterialId!=removalMarker.MaterialId||
+                !SmapiMaturityCycleStateCodec.IsCurrent(
+                    remainingCrop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var remainingCycleRaw)
+                        ?remainingCycleRaw:null,saveId,removalMarker.MaterialId,removalMarker.Cycle))
+                return false;
+            HarvestCropStateSnapshot remainingState;
+            try
+            {
+                remainingState=HarvestCropMutationMarkerCodec.Capture(
+                    remainingCrop.fullyGrown.Value,remainingCrop.dayOfCurrentPhase.Value,
+                    remainingCrop.currentPhase.Value,remainingCrop.modData.Pairs);
+            }
+            catch(ArgumentException){return false;}
+            if(!HarvestCropMutationMarkerCodec.MatchesBefore(removalMarker,remainingState))
+                return false;
+            try
+            {
+                locatedRemoval.Dirt.modData.Remove(HarvestCropMutationMarkerCodec.RemovalKey);
+                return !locatedRemoval.Dirt.modData.ContainsKey(
+                    HarvestCropMutationMarkerCodec.RemovalKey)&&
+                    ReferenceEquals(locatedRemoval.Dirt.crop,remainingCrop);
+            }
+            catch{return false;}
+        }
+
         if(markers.Count==0)return true;
         if(markers.Count!=1||intent?.Core==null||intent.Inventory==null||
             intent.Core.Id!=intent.Inventory.TransactionId||
@@ -103,7 +173,35 @@ internal static class SmapiHarvestMarkerRecovery
     }
 
     /// <summary>只读判断当前已加载存档是否存在任何未协调的收获 Crop 标记。</summary>
-    internal static bool HasMarkers()=>FindMarkers().Count!=0;
+    internal static bool HasMarkers()=>FindMarkers().Count!=0||FindRemovalMarkers().Count!=0;
+
+    private static long ReadHarvestCycle(JointInventoryIntent intent)
+    {
+        try
+        {
+            var payload=intent.Core.Events.Single(item=>item!=null&&item.Type=="core.harvest").Payload;
+            using var document=JsonDocument.Parse(payload);
+            return document.RootElement.GetProperty("cycle").GetInt64();
+        }
+        catch{return -1;}
+    }
+
+    private static IReadOnlyList<LocatedRemovalMarker> FindRemovalMarkers()
+    {
+        var locations=Game1.locations.Where(location=>location!=null).ToList();
+        var current=Game1.player?.currentLocation;
+        if(current!=null&&!locations.Any(location=>ReferenceEquals(location,current)))
+            locations.Add(current);
+        var result=new List<LocatedRemovalMarker>();
+        foreach(var location in locations)
+        foreach(var pair in location.terrainFeatures.Pairs)
+        {
+            if(pair.Value is HoeDirt dirt&&
+                dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,out var raw))
+                result.Add(new(location,pair.Key,dirt,raw));
+        }
+        return result.AsReadOnly();
+    }
 
     private static IReadOnlyList<LocatedMarker> FindMarkers()
     {
