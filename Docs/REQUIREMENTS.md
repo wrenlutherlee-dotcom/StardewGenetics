@@ -53,7 +53,7 @@
 | H06 | Item绑定 | 部分实现 | SmapiMaterialBinding、MaterialBinding、SmapiGeneticItemFactory；实际物品类型与所有入口仍需验收。 |
 | H07 | Crop绑定 | 部分实现 | SmapiPlantBinding、CropBindingGuard、HostCropInventoryObservation；主要普通作物路径已接入，异常实体场景待验收。 |
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
-| H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限候选补偿执行；多事务日志在 Crop 历史未被完整证明前保留。此前多事务恢复分析回调虽然接收 `history` 快照，却再次从 journal 读取最新历史，可能导致库存/Core 候选分析与 Crop 实体证明来自不同日志视图。本次修复为将同一 `history` 快照传入 `SmapiJointCropHistory.Collect`，使边界计算与候选识别使用同一事务历史证据，避免回调期间日志变化造成跨快照证明。Core Tests #1845（此前提交）通过；本次 Host 改动待 CI 构建验证。跨重载持久化确认和最终日志清理仍未完成。 |
+| H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限候选补偿执行；多事务日志在 Crop 历史未完整证明前保留。修复 `TryConfirmJournal` 的确认竞态：持久化验证回调执行后重新读取事务日志，要求完整序列化快照与验证前一致，且再次匹配同一 Core 检查点，才允许删除日志；若验证期间日志被推进/替换则拒绝清理。本次增加回归测试：验证回调期间将末事务状态改为 Applying，确认日志不会被删除；恢复 Applied 后方可确认。跨重载生产确认仍未接线，本次 Host/Core 测试待 CI 验证。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
 | H12 | 联机通信 | 未实现 | 当前可见代码有 Core 协议及客户端同步模型，未发现 Host 实际 SMAPI 消息收发适配器。 |
