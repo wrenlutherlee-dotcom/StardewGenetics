@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.TerrainFeatures;
@@ -18,7 +19,7 @@ internal static class SmapiHarvestMarkerRecovery
         bool checkpointCommitted,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,Game1.player)||
+        if(!Context.IsMainPlayer||Game1.player==null||
             string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return false;
 
         var markers=FindMarkers();
@@ -40,9 +41,8 @@ internal static class SmapiHarvestMarkerRecovery
 
         var crop=located.Crop;
         var dirt=located.Dirt;
-        if(!ReferenceEquals(located.Location.terrainFeatures[new Vector2(
-                (int)located.Tile.X,(int)located.Tile.Y)],dirt)||
-            !ReferenceEquals(dirt.crop,crop)||
+        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var initialFeature)||
+            !ReferenceEquals(initialFeature,dirt)||!ReferenceEquals(dirt.crop,crop)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
             return false;
 
