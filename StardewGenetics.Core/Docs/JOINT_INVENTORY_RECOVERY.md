@@ -28,3 +28,7 @@ After successful physical planting and before the applied receipt, Host records 
 AfterSnapshotMatches requires authoritative binding and equality of recorded local dirt fields, growth fields and Crop ModData. A recorded after-state that differs from the live snapshot is unknown, not a bound candidate. Global seeds-sown is deliberately excluded from per-tile matching. No recovery authorization follows from this classification alone.
 
 AfterSnapshotMatches 要求权威绑定及已记录局部土壤、生长字段和 Crop ModData 一致。存在后态记录但实体快照不一致时归为未知，而非已绑定候选。全局种植统计不参与单地块匹配。此分类本身不授权恢复。
+
+Historical harvest inspection classifies matching before-state, removal candidate, regrowth after-state, ambiguous equal endpoints or unknown evidence. It requires the transaction's authoritative pre-state material lookup and validates the existing marker, location and maturity evidence. Removal is only a candidate; this read-only interface does not authorize recovery or reconcile multiple markers.
+
+历史收获核验区分匹配前态、移除候选、再生后态、首尾相同的歧义及未知证据。要求对应事务前态的权威材料查询，并核验现有标记、位置及成熟周期证据。移除仅为候选；只读接口不授权恢复，也不协调多个标记。
