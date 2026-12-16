@@ -146,6 +146,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         private readonly PhysicalHostRecoveryFileSystem inner=new();
         internal readonly List<(string Path,int Bytes)> Writes=new();
+        internal readonly List<(long Prefix,int Bytes)> Appends=new();
+        internal bool FailNextArchiveAppend;
         public bool Exists(string path)=>inner.Exists(path);
         public string ReadAllText(string path)=>inner.ReadAllText(path);
         public void WriteTemporaryAndFlush(string path,string contents)
@@ -156,6 +158,123 @@ public sealed class HostRecoveryJournalTests : IDisposable
         public void ReplaceTemporary(string path)=>inner.ReplaceTemporary(path);
         public void Delete(string path)=>inner.Delete(path);
         public IReadOnlyList<string> EnumerateSnapshotFiles(string path)=>inner.EnumerateSnapshotFiles(path);
+        public byte[] ReadHistoryPrefix(string path,long length)=>inner.ReadHistoryPrefix(path,length);
+        public void AppendHistoryAndFlush(string path,long prefixLength,byte[] suffix)
+        {
+            Appends.Add((prefixLength,suffix.Length));
+            if(FailNextArchiveAppend)
+            {
+                FailNextArchiveAppend=false;
+                inner.AppendHistoryAndFlush(path,prefixLength,suffix[..Math.Max(1,suffix.Length/2)]);
+                throw new IOException("Injected interrupted archive append.");
+            }
+            inner.AppendHistoryAndFlush(path,prefixLength,suffix);
+        }
+    }
+
+    [Fact]
+    public void ArchivedHistoryAppendsOncePerIntentAndSurvivesInterruptedAppendAndRollback()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var initialState=core.CreateSave("save").Export(0);
+        var session=SaveBoundCheckpoint.Open(initialState,null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var files=new CountingSnapshotFileSystem();
+        var journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        var address=new InventoryAddress("adapter","bag","0");
+        string archivePath=JournalPath+".history";
+        var checkpoints=new List<string>{session.Capture()};
+        string saved=checkpoints[0];
+        JointInventoryIntent Prepare(string id,int revision)
+        {
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,revision,_=>true,out var prepared).Status);
+            var before=new GeneticInventorySlot(address,"material",50-revision);
+            return new(prepared!,new GeneticInventoryPlan(id,"adapter",revision,
+                new[]{new InventorySlotChange(address,before,before with {Quantity=before.Quantity-1})}));
+        }
+        void Commit(JointInventoryIntent intent)
+        {
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(intent));
+            journal.MarkApplying(intent.Core.Id);
+            journal.MarkApplied(intent.Core.Id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(intent.Core).Status);
+            scope.Complete(intent.Core.Id);
+            saved=session.Capture();
+        }
+        long CursorBytes()=>System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(JournalPath))!
+            ["ArchivedHistory"]!["Bytes"]!.GetValue<long>();
+        int CursorCount()=>System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(JournalPath))!
+            ["ArchivedHistory"]!["Count"]!.GetValue<int>();
+
+        for(int i=0;i<9;i++)
+        {
+            Commit(Prepare("tx"+i,i));
+            checkpoints.Add(saved);
+        }
+        Assert.Single(files.Appends); // 第九笔只把前八笔归档一次，状态更新不追加。
+        Assert.Equal(8,CursorCount());
+        Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(JournalPath))!["History"]);
+        long prefix=CursorBytes();
+        Assert.Equal(prefix,new FileInfo(archivePath).Length);
+        string manifest=File.ReadAllText(JournalPath);
+        var archived=File.ReadAllBytes(archivePath);
+        Assert.True(manifest.Length<archived.Length);
+        Assert.Equal(9,Open().IntentCount);
+        Assert.True(Open().TryReadHistoricalCoreBoundary(checkpoints[0],6,out var historical));
+        Assert.Equal(6,historical!.Revision);
+
+        // 只要主日志还未引用新尾部，部分追加失败不得破坏已提交历史。
+        var next=Prepare("tx9",9);
+        files.FailNextArchiveAppend=true;
+        Assert.Throws<IOException>(()=>journal.ForNext(saved).TryBegin(next));
+        Assert.Equal(manifest,File.ReadAllText(JournalPath));
+        Assert.True(new FileInfo(archivePath).Length>prefix);
+        Assert.Equal(9,Open().IntentCount);
+        Assert.True(Open().MatchesCheckpoint(saved));
+        journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        Commit(next);
+        checkpoints.Add(saved);
+        Assert.Equal(3,files.Appends.Count); // 初次归档、失败追加、成功重试。
+        Assert.Equal(prefix,files.Appends[^1].Prefix);
+        Assert.Equal(9,CursorCount());
+        Assert.Equal(CursorBytes(),new FileInfo(archivePath).Length);
+
+        // 已引用前缀被篡改必须拒绝，而不是将损坏当未引用尾部忽略。
+        archived=File.ReadAllBytes(archivePath);
+        var changed=archived.ToArray();
+        changed[5]^=1;
+        File.WriteAllBytes(archivePath,changed);
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,Open().Inspect(saved));
+        Assert.True(File.Exists(JournalPath));
+        File.WriteAllBytes(archivePath,archived);
+
+        // 仅先原子切换主日志游标；下一笔新事务追加时才丢弃旧尾部。
+        var middle=new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(address,"material",45)});
+        long previousLength=new FileInfo(archivePath).Length;
+        Assert.True(Open().TryConfirmRollbackToBoundary(checkpoints[5],middle,_=>true,out int retained));
+        Assert.Equal(5,retained);
+        Assert.Equal(4,CursorCount());
+        long retainedPrefix=CursorBytes();
+        Assert.Equal(previousLength,new FileInfo(archivePath).Length);
+        Assert.Equal(5,Open().IntentCount);
+        saved=checkpoints[5];
+        session=SaveBoundCheckpoint.Open(initialState,saved,Restore);
+        tx=new CoreTransactions(session.Store,Restore);
+        journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        Commit(Prepare("replacement",5));
+        Assert.Equal(retainedPrefix,files.Appends[^1].Prefix);
+        Assert.Equal(5,CursorCount());
+        Assert.Equal(CursorBytes(),new FileInfo(archivePath).Length);
+        Assert.Equal(new[]{"tx0","tx1","tx2","tx3","tx4","replacement"},
+            Open().ReadHistoryEvidence().Select(item=>item.TransactionId).ToArray());
+        Assert.True(Open().TryConfirmCommit(saved,
+            new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(address,"material",44)}),
+            _=>true));
+        Assert.False(File.Exists(JournalPath));
+        Assert.False(File.Exists(archivePath));
     }
 
     [Fact]

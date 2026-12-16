@@ -20,6 +20,23 @@ internal interface IHostRecoveryFileSystem
     void Delete(string path);
     // 可选枚举仅用于在主日志确认删除后回收孤立的只读快照。
     IReadOnlyList<string> EnumerateSnapshotFiles(string journalPath)=>Array.Empty<string>();
+
+    // 测试或其他宿主可使用原子替换的默认实现；生产文件系统提供真正的增量写入。
+    byte[] ReadHistoryPrefix(string path,long length)
+    {
+        if(length<0||length>int.MaxValue)throw new InvalidDataException("Invalid archive length.");
+        if(length==0)return Array.Empty<byte>();
+        byte[] bytes=Encoding.UTF8.GetBytes(ReadAllText(path));
+        if(bytes.LongLength<length)throw new InvalidDataException("Truncated recovery archive.");
+        return bytes[..(int)length];
+    }
+
+    void AppendHistoryAndFlush(string path,long prefixLength,byte[] suffix)
+    {
+        var prefix=ReadHistoryPrefix(path,prefixLength);
+        WriteTemporaryAndFlush(path,new UTF8Encoding(false,true).GetString(prefix.Concat(suffix).ToArray()));
+        ReplaceTemporary(path);
+    }
 }
 
 internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
@@ -443,14 +460,26 @@ internal static class HostJointHistoryAnalyzer
 internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IHostPlantingJournal
 {
     private sealed record CoreOnlyAdvance(long Revision,string Fingerprint);
+    private sealed record HistoryCursor(int Count,long Bytes,string Fingerprint);
+    private sealed record HistoryFrame(string PreviousFingerprint,Entry Entry);
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
-        string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null);
+        string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null,
+        HistoryCursor? ArchivedHistory=null)
+    {
+        // 只在当前加载视图中保存各前缀游标，用于原子截断；不写入主日志或历史帧。
+        [System.Text.Json.Serialization.JsonIgnore]
+        public HistoryCursor[]? ArchiveCursors {get;init;}
+    }
     internal const int MaxIntents=1024;
+    private const int InlineHistoryLimit=8;
     private const int InlineSnapshotLimit=4096;
     private const string SnapshotPrefix="sg.snapshot.v1:";
     private const string SnapshotFilePrefix=".snapshot-";
+    private string HistoryPath=>path+".history";
+    private static bool IsHash(string? value)=>value is {Length:64}&&
+        value.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F');
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
     private readonly string path;
@@ -480,8 +509,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 (entry.CoreCompleted&&entry.State!=InventoryApplyState.Applied))
                 throw new InvalidDataException("Invalid recovery journal.");
             if(entry.Previous!=null)throw new InvalidDataException("Recursive prototype journal requires reconciliation.");
+            if(entry.ArchivedHistory!=null)entry=ReadArchivedHistory(entry);
             var history=HistoryOf(entry);
-            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
+            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.ArchivedHistory!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
                 (x.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(x.HarvestMutation,x.Intent))))
                 throw new InvalidDataException("Invalid journal history.");
             if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent))
@@ -522,6 +552,83 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{faulted=true;throw;}
     }
+    /// <summary>读取主日志授权的历史前缀，未被游标引用的尾部不构成恢复证据。</summary>
+    private Entry ReadArchivedHistory(Entry entry)
+    {
+        var cursor=entry.ArchivedHistory!;
+        if(entry.History!=null||cursor.Count<1||cursor.Count>=MaxIntents||
+            cursor.Bytes<=0||cursor.Bytes>int.MaxValue||!IsHash(cursor.Fingerprint)||!files.Exists(HistoryPath))
+            throw new InvalidDataException("Invalid archived recovery history.");
+        byte[] bytes=files.ReadHistoryPrefix(HistoryPath,cursor.Bytes);
+        if(bytes.LongLength!=cursor.Bytes||bytes[^1]!=(byte)'\n')
+            throw new InvalidDataException("Incomplete recovery history frame.");
+        string raw=new UTF8Encoding(false,true).GetString(bytes);
+        var lines=raw.Split('\n');
+        if(lines.Length!=cursor.Count+1||lines[^1].Length!=0)
+            throw new InvalidDataException("Recovery archive count mismatch.");
+        var history=new Entry[cursor.Count];
+        var cursors=new HistoryCursor[cursor.Count];
+        string previous=string.Empty;
+        long offset=0;
+        for(int i=0;i<cursor.Count;i++)
+        {
+            var frame=JsonSerializer.Deserialize<HistoryFrame>(lines[i]);
+            if(frame==null||frame.Entry==null||frame.PreviousFingerprint!=previous||
+                frame.Entry.History!=null||frame.Entry.ArchivedHistory!=null||frame.Entry.Previous!=null)
+                throw new InvalidDataException("Invalid recovery history frame.");
+            previous=CheckpointFingerprint(lines[i]);
+            offset+=Encoding.UTF8.GetByteCount(lines[i])+1L;
+            history[i]=frame.Entry;
+            cursors[i]=new(i+1,offset,previous);
+        }
+        if(cursors[^1]!=cursor)throw new InvalidDataException("Recovery archive fingerprint mismatch.");
+        return entry with {History=history,ArchiveCursors=cursors};
+    }
+
+    // 截断只移动主日志游标；在主日志原子提交之前绝不截断旧归档。
+    private static Entry RetainedBoundary(Entry source,Entry[] chain,int retained)
+    {
+        int historyCount=retained-1;
+        var cursor=historyCount>0&&source.ArchiveCursors!=null?source.ArchiveCursors[historyCount-1]:null;
+        return chain[retained-1] with
+        {
+            History=historyCount==0?null:chain[..historyCount],
+            ArchivedHistory=cursor,
+            ArchiveCursors=null
+        };
+    }
+
+    private Entry PackHistory(Entry entry)
+    {
+        var history=HistoryOf(entry);
+        var packed=PackEntry(entry);
+        var cursor=entry.ArchivedHistory;
+        if(cursor==null&&history.Length<InlineHistoryLimit)
+            return packed with {History=entry.History?.Select(PackEntry).ToArray(),ArchiveCursors=null};
+
+        int count=cursor?.Count??0;
+        long length=cursor?.Bytes??0;
+        string previous=cursor?.Fingerprint??string.Empty;
+        if(count>history.Length||history.Length==0)
+            throw new InvalidDataException("Invalid append boundary.");
+        if(count<history.Length)
+        {
+            var suffix=new StringBuilder();
+            for(int i=count;i<history.Length;i++)
+            {
+                var item=PackEntry(history[i]) with {History=null,ArchivedHistory=null,ArchiveCursors=null};
+                string line=JsonSerializer.Serialize(new HistoryFrame(previous,item));
+                suffix.Append(line).Append('\n');
+                previous=CheckpointFingerprint(line);
+            }
+            byte[] bytes=Encoding.UTF8.GetBytes(suffix.ToString());
+            // 新历史帧先追加并 Flush；主日志替换失败时旧游标仍只指向已确认前缀。
+            files.AppendHistoryAndFlush(HistoryPath,length,bytes);
+            cursor=new(history.Length,checked(length+bytes.LongLength),previous);
+        }
+        return packed with {History=null,ArchivedHistory=cursor,ArchiveCursors=null};
+    }
+
     // 快照内容不可变；主日志只写引用，仍是唯一决定哪些恢复证据生效的原子提交点。
     private static bool TryParseSnapshotReference(string value,out string hash,out int byteLength)
     {
@@ -651,6 +758,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         try
         {
+            if(files.Exists(HistoryPath))files.Delete(HistoryPath);
+            if(files.Exists(HistoryPath+".tmp"))files.Delete(HistoryPath+".tmp");
             foreach(string file in referenced.Concat(files.EnumerateSnapshotFiles(path)).Distinct(StringComparer.Ordinal))
             {
                 string prefix=path+SnapshotFilePrefix;
@@ -669,7 +778,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         try
         {
-            var packed=PackEntry(entry) with {History=entry.History?.Select(PackEntry).ToArray()};
+            var packed=PackHistory(entry);
             var contents=JsonSerializer.Serialize(packed);
             files.WriteTemporaryAndFlush(path,contents);
             files.ReplaceTemporary(path);
@@ -935,8 +1044,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             ?currentCheckpoint:null;
         previous=TrimAdvances(previous,checkpoint.State.Revision);
         Persist(new(saveId,intent,InventoryApplyState.NotApplied,
-            History:history.Append(previous with {History=null}).ToArray(),
-            BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore));
+            History:history.Append(previous with {History=null,ArchivedHistory=null,ArchiveCursors=null}).ToArray(),
+            BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore,
+            ArchivedHistory:previous.ArchivedHistory));
         return true;
     }
 
@@ -1332,10 +1442,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(boundary==0)
                 DeleteJournal(entry);
             else
-                Persist(chain[boundary-1] with
-                {
-                    History=boundary==1?null:chain[..(boundary-1)]
-                });
+                Persist(RetainedBoundary(entry,chain,boundary));
             retainedIntentCount=boundary;
             return true;
         }
@@ -1415,10 +1522,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         try
         {
             if(boundary==0)DeleteJournal(entry);
-            else Persist(chain[boundary-1] with
-            {
-                History=boundary==1?null:chain[..(boundary-1)]
-            });
+            else Persist(RetainedBoundary(entry,chain,boundary));
             retainedIntentCount=boundary;
             return true;
         }
@@ -1951,7 +2055,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     !MatchesCheckpoint(savedCheckpoint,previous,previousHistory)||
                     !MatchesInventoryAtBoundary(inventory,history.Length,addressExists))
                     return false;
-                Persist(previous with {History=previousHistory.Length==0?null:previousHistory});
+                Persist(RetainedBoundary(entry,history,history.Length));
             }
             return true;
         }
