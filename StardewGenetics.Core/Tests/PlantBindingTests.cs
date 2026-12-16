@@ -27,5 +27,13 @@ public sealed class PlantBindingTests
         Assert.Equal(MaterialBindingStatus.ForeignSave,Resolve(raw,"seed","other").Binding!.Status);
         Assert.True(save.Lifecycle.ChangeState("plant","core.stored",new GeneticTime("game",2),"stored","test"));
         Assert.Equal(PlantBindingStatus.Inactive,Resolve(raw).Status);
+        // 终态死亡目前不能作为仍占据普通库存槽的合法材料。
+        Assert.True(save.Lifecycle.ChangeState("plant","core.dead",new GeneticTime("game",3),"dead","test"));
+        Assert.NotEqual(PlantBindingStatus.Resolved,Resolve(raw).Status);
+        var address=new InventoryAddress("stardew.inventory","location:Farm","crop:0,0");
+        var inventory=new GeneticInventorySnapshot("stardew.inventory",0,
+            new[]{new GeneticInventorySlot(address,"plant",1)});
+        Assert.False(GeneticInventoryValidation.MatchesLifecycle(inventory,save.Lifecycle));
+        Assert.False(save.Lifecycle.ChangeState("plant","core.active",new GeneticTime("game",4),"revive","test"));
     }
 }
