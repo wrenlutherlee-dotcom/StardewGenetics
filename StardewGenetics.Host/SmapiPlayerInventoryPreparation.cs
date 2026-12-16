@@ -12,7 +12,7 @@ internal static class SmapiPlayerInventoryPreparation
     internal static IReadOnlyList<PlayerSlotWrite>? Prepare(Farmer player,string saveId,
         GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> current,
-        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId)
+        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,bool cloneSplit=false)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
@@ -27,6 +27,17 @@ internal static class SmapiPlayerInventoryPreparation
             !guard.Matches(snapshot.Revision,observations,
                 observations.Select(slot=>slot.Address.ContainerId).Append(container.Id)
                     .Distinct(StringComparer.Ordinal).ToArray(),snapshot.AdapterId))return null;
+        Item? splitSourceItem=null;
+        if(cloneSplit)
+        {
+            var source=BatchInventoryPlan.FindSplitSource(snapshot,plan);
+            if(source==null||source.Address.ContainerId!=container.Id||
+                !int.TryParse(source.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int sourceIndex)||
+                sourceIndex<0||sourceIndex>=player.Items.Count||
+                sourceIndex.ToString(CultureInfo.InvariantCulture)!=source.Address.SlotId||
+                player.Items[sourceIndex] is not Item sourceItem)return null;
+            splitSourceItem=sourceItem;
+        }
         var writes=new List<PlayerSlotWrite>();
         foreach(var change in plan.Changes)
         {
@@ -83,9 +94,14 @@ internal static class SmapiPlayerInventoryPreparation
             if(change.After!=null)
             {
                 if(old!=null)return null;
-                var id=outputItemId(change);
-                if(string.IsNullOrWhiteSpace(id))return null;
-                replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
+                if(splitSourceItem!=null)
+                    replacement=SmapiGeneticItemFactory.CreateSplit(splitSourceItem,saveId,change.After,bindings,candidate);
+                else
+                {
+                    var id=outputItemId(change);
+                    if(string.IsNullOrWhiteSpace(id))return null;
+                    replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
+                }
                 if(replacement==null)return null;
             }
             var observedSlot=observations.SingleOrDefault(s=>s.Address==change.Address);

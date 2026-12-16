@@ -18,16 +18,17 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
     private readonly PhysicalInventoryGuard guard;
     private readonly Func<string,TrackedMaterial?> current,candidate;
     private readonly Func<InventorySlotChange,string?> outputItemId;
+    private readonly bool cloneSplit;
     private bool applied;
     private bool faulted;
     internal SmapiJointPlayerInventory(Farmer player,string saveId,SpeciesBindings bindings,
         HostJointRecoveryJournal journal,GeneticInventorySnapshot baseline,GeneticInventoryPlan expected,
         PhysicalInventoryGuard guard,Func<string,TrackedMaterial?> current,
-        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint)
+        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint,bool cloneSplit=false)
     {
         this.checkpoint=checkpoint;this.player=player;this.saveId=saveId;this.bindings=bindings;this.journal=journal;
         this.baseline=baseline;this.expected=expected;this.guard=guard;
-        this.current=current;this.candidate=candidate;this.outputItemId=outputItemId;
+        this.current=current;this.candidate=candidate;this.outputItemId=outputItemId;this.cloneSplit=cloneSplit;
         if(journal.ForNext(checkpoint).Read()!=null)throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
     }
     public string Id=>SmapiInventoryScanner.AdapterId;
@@ -60,7 +61,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
                 !intent.Inventory.Changes.SequenceEqual(plan.Changes)||
                 GetApplyState(plan.TransactionId)!=InventoryApplyState.NotApplied)return false;
             var writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
-                bindings,current,candidate,outputItemId);
+                bindings,current,candidate,outputItemId,cloneSplit);
             if(writes==null||!GeneticInventoryValidation.TryProject(baseline,plan,out var projected))return false;
             journal.MarkApplying(plan.TransactionId);
             if(SmapiWritablePlayerSlots.Apply(player,writes)!=PlayerSlotWriteStatus.Applied)

@@ -38,6 +38,20 @@ public static class BatchInventoryPlan
             new InventorySlotChange(target,second,new(target,outputId,quantity+second.Quantity))
         });
     }
+    /// <summary>仅识别与规范拆分计划完全一致的来源变更，不将普通消耗及产出视为拆分。</summary>
+    public static InventorySlotChange? FindSplitSource(GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan)
+    {
+        if(plan==null||plan.Changes.Count!=2)return null;
+        var source=plan.Changes[0];
+        var output=plan.Changes[1];
+        if(source.Before==null||source.After==null||output.Before!=null||output.After==null)return null;
+        var canonical=Split(plan.TransactionId,snapshot,source.Address,output.Address,
+            output.After.MaterialId,output.After.Quantity);
+        return canonical!=null&&canonical.AdapterId==plan.AdapterId&&
+            canonical.ExpectedRevision==plan.ExpectedRevision&&canonical.Changes.SequenceEqual(plan.Changes)
+            ?source:null;
+    }
+
     private static GeneticInventoryPlan? Prepare(string id,GeneticInventorySnapshot snapshot,InventorySlotChange[] changes)
     {
         var plan=new GeneticInventoryPlan(id,snapshot.AdapterId,snapshot.Revision,Array.AsReadOnly(changes));

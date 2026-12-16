@@ -25,6 +25,24 @@ public sealed class BatchInventoryPlanTests
     }
 
     [Fact]
+    public void SplitSourceRequiresExactCanonicalPlan()
+    {
+        var a=new InventoryAddress("game","player","0");
+        var b=new InventoryAddress("game","player","1");
+        var snapshot=new GeneticInventorySnapshot("game",1,new[]{new GeneticInventorySlot(a,"source",10)});
+        var plan=BatchInventoryPlan.Split("split",snapshot,a,b,"child",3)!;
+        Assert.Equal(plan.Changes[0],BatchInventoryPlan.FindSplitSource(snapshot,plan));
+        var reversed=new GeneticInventoryPlan(plan.TransactionId,plan.AdapterId,plan.ExpectedRevision,
+            plan.Changes.Reverse().ToArray());
+        Assert.Null(BatchInventoryPlan.FindSplitSource(snapshot,reversed));
+        var changed=new GeneticInventoryPlan(plan.TransactionId,plan.AdapterId,plan.ExpectedRevision,
+            new[]{plan.Changes[0],new InventorySlotChange(b,null,new(b,"child",4))});
+        Assert.Null(BatchInventoryPlan.FindSplitSource(snapshot,changed));
+        var stale=new GeneticInventorySnapshot("game",2,snapshot.Slots);
+        Assert.Null(BatchInventoryPlan.FindSplitSource(stale,plan));
+    }
+
+    [Fact]
     public void PartialMergeProjectsOnlyTransferredQuantity()
     {
         var a=new InventoryAddress("game","player","0");

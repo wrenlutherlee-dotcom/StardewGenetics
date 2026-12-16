@@ -1,4 +1,6 @@
+using System.Globalization;
 using StardewModdingAPI;
+using StardewGenetics.Core.Materials;
 using StardewValley;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.History;
@@ -48,6 +50,64 @@ internal sealed class HostJointTransactionExecutor
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
     }
 
+    /// <summary>已明确主机背包来源和目标槽的批次操作入口；不处理游标或外部容器。</summary>
+    internal JointCommitStatus ExecuteBatch(Farmer player,int sourceIndex,int targetIndex,int quantity,
+        bool split,MergePolicy policy,byte[] secret)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||secret==null||secret.Length<32||quantity<=0||
+            sourceIndex<0||targetIndex<0||sourceIndex>=player.Items.Count||targetIndex>=player.Items.Count||
+            sourceIndex==targetIndex||player.Items[sourceIndex] is not Item sourceItem||
+            !SmapiGeneticItemFactory.SupportsBatchItem(sourceItem))return JointCommitStatus.Rejected;
+        var targetItem=player.Items[targetIndex];
+        int maximum=sourceItem.maximumStackSize();
+        if(split)
+        {
+            if(targetItem!=null||quantity>=sourceItem.Stack)return JointCommitStatus.Rejected;
+        }
+        else
+        {
+            if(targetItem==null||!SmapiGeneticItemFactory.SupportsBatchItem(targetItem)||
+                sourceItem.GetType()!=targetItem.GetType()||ReferenceEquals(sourceItem,targetItem)||
+                SmapiItemFingerprint.Compute(sourceItem,true)!=SmapiItemFingerprint.Compute(targetItem,true))
+                return JointCommitStatus.Rejected;
+            maximum=Math.Min(maximum,targetItem.maximumStackSize());
+        }
+        var snapshot=session.Store.Read();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
+        var current=Restore(snapshot);
+        if(current==null)return JointCommitStatus.Rejected;
+        var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
+            current.Lifecycle.Find,out var observations);
+        if(scan.Snapshot==null)return JointCommitStatus.Rejected;
+        var container=SmapiItemContainer.Player(player,core.Bindings);
+        var source=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
+            sourceIndex.ToString(CultureInfo.InvariantCulture));
+        var target=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
+            targetIndex.ToString(CultureInfo.InvariantCulture));
+        var sourceSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==source);
+        var targetSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==target);
+        if(sourceSlot==null||sourceSlot.Quantity!=sourceItem.Stack||
+            (split?targetSlot!=null:targetSlot==null||targetSlot.Quantity!=targetItem!.Stack))
+            return JointCommitStatus.Rejected;
+        var id=HostStableIdentity.Derive(secret,"batch-transaction",snapshot.SaveId,
+            snapshot.Revision.ToString(CultureInfo.InvariantCulture),container.Id,source.SlotId,target.SlotId,
+            sourceSlot.MaterialId,targetSlot?.MaterialId??"empty",quantity.ToString(CultureInfo.InvariantCulture),
+            split?"split":"merge",policy.ToString());
+        var outputId=HostStableIdentity.Derive(secret,"batch-material",id);
+        var familyId=HostStableIdentity.Derive(secret,"batch-family",id);
+        var time=new GeneticTime("stardew:"+snapshot.SaveId,
+            checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var intent=new BatchJointPreparation(session.Store,Restore,core.Merge).Prepare(id,
+            core.EffectiveRuleFingerprint!,snapshot.Revision,scan.Snapshot,source,target,outputId,time,
+            split?quantity:null,maximum,policy,familyId,split?null:quantity);
+        if(intent==null)return JointCommitStatus.Rejected;
+        var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
+        if(guard==null)return JointCommitStatus.Rejected;
+        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true);
+    }
+
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,
@@ -76,7 +136,8 @@ internal sealed class HostJointTransactionExecutor
                     baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
                 var adapter=inventoryAdapterFactory==null
                     ?new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
-                        baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint)
+                        baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint,
+                        prepared.Events?.Any(e=>e!=null&&e.Type=="core.batch.split")==true)
                     :inventoryAdapterFactory(context);
                 if(adapter==null||adapter.Id!=plan.AdapterId)return JointCommitStatus.Rejected;
                 var coordinator=new JointInventoryTransaction(session.Store,adapter,
