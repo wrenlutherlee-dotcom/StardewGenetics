@@ -13,6 +13,7 @@
     <ProjectReference Include="../../StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
     <Compile Include="../Usings.cs;../RuntimeBoundaryTests.cs;../CalculationFulfillmentTests.cs;../CommittedCalculationsTests.cs;../CommittedResourceReaderTests.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostJointRecoveryJournal.cs" Link="Host/HostJointRecoveryJournal.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRecoverySnapshotStore.cs" Link="Host/HostRecoverySnapshotStore.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPartialHarvestRecoveryPlanner.cs" Link="Host/HostPartialHarvestRecoveryPlanner.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPartialHarvestOutputRollbackBatch.cs" Link="Host/HostPartialHarvestOutputRollbackBatch.cs" />
     <Compile Include="../../../StardewGenetics.Host/PhysicalHostRecoveryFileSystem.cs" Link="Host/PhysicalHostRecoveryFileSystem.cs" />

@@ -1,8 +1,6 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
-using System.IO.Compression;
-using System.Globalization;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
@@ -476,9 +474,6 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
     internal const int MaxIntents=1024;
     private const int InlineHistoryLimit=8;
-    private const int InlineSnapshotLimit=4096;
-    private const string SnapshotPrefix="sg.snapshot.v1:";
-    private const string SnapshotFilePrefix=".snapshot-";
     private string HistoryPath=>path+".history";
     private static bool IsHash(string? value)=>value is {Length:64}&&
         value.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F');
@@ -487,6 +482,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private readonly string path;
     private readonly string saveId;
     private readonly IHostRecoveryFileSystem files;
+    private readonly HostRecoverySnapshotStore snapshots;
     private bool faulted;
     private ValidatedHistory? validatedHistory;
     internal HostJointRecoveryJournal(string path,string saveId,IHostRecoveryFileSystem? files=null)
@@ -494,6 +490,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         this.path=path;
         this.saveId=saveId;
         this.files=files??new PhysicalHostRecoveryFileSystem();
+        snapshots=new(path,this.files);
         if(string.IsNullOrWhiteSpace(saveId))throw new ArgumentException("Missing save ID.");
     }
     private Entry? Load()
@@ -533,7 +530,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
                     core.ExpectedRevision<0||core.ExpectedRevision==long.MaxValue||
                     !transactionIds.Add(core.Id)||
-                    !SnapshotReferenceExists(core.CandidateJson)||!SnapshotReferenceExists(item.InitialHarvestCheckpoint))
+                    !snapshots.ReferenceExists(core.CandidateJson)||!snapshots.ReferenceExists(item.InitialHarvestCheckpoint))
                     throw new InvalidDataException("Invalid journal transaction chain.");
                 var advances=item.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>();
                 if(advances.Length>0&&(!item.CoreCompleted||
@@ -656,10 +653,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private Entry PackHistory(Entry entry)
     {
         var history=HistoryOf(entry);
-        var packed=PackEntry(entry);
+        var packed=PackEntry(entry,history.LastOrDefault()?.Intent.Core.CandidateJson);
         var cursor=entry.ArchivedHistory;
         if(cursor==null&&history.Length<InlineHistoryLimit)
-            return packed with {History=entry.History?.Select(PackEntry).ToArray(),ArchiveCursors=null};
+            return packed with {History=entry.History?.Select(item=>PackEntry(item)).ToArray(),ArchiveCursors=null};
 
         int count=cursor?.Count??0;
         long length=cursor?.Bytes??0;
@@ -684,98 +681,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return packed with {History=null,ArchivedHistory=cursor,ArchiveCursors=null};
     }
 
-    // 快照内容不可变；主日志只写引用，仍是唯一决定哪些恢复证据生效的原子提交点。
-    private static bool TryParseSnapshotReference(string value,out string hash,out int byteLength)
-    {
-        hash=string.Empty;
-        byteLength=0;
-        if(!value.StartsWith(SnapshotPrefix,StringComparison.Ordinal))return false;
-        var parts=value[SnapshotPrefix.Length..].Split(':');
-        if(parts.Length!=2||parts[0].Length!=64||
-            parts[0].Any(c=>!(c is >= '0' and <= '9' or >= 'A' and <= 'F'))||
-            !int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out byteLength)||
-            byteLength<=InlineSnapshotLimit||parts[1]!=byteLength.ToString(CultureInfo.InvariantCulture))
-            return false;
-        hash=parts[0];
-        return true;
-    }
-
-    private string SnapshotPath(string hash)=>path+SnapshotFilePrefix+hash;
-
-    private bool SnapshotReferenceExists(string? value)
-        =>value==null||!value.StartsWith(SnapshotPrefix,StringComparison.Ordinal)||
-            (TryParseSnapshotReference(value,out var hash,out _)&&files.Exists(SnapshotPath(hash)));
-
-    private bool TryReadSnapshot(string? stored,out string? raw)
-    {
-        raw=null;
-        if(stored==null)return false;
-        if(!stored.StartsWith(SnapshotPrefix,StringComparison.Ordinal))
-        {
-            // 原格式继续只读兼容；没有伪造或重建历史内容。
-            raw=stored;
-            return true;
-        }
-        if(!TryParseSnapshotReference(stored,out var hash,out var expectedLength))return false;
-        try
-        {
-            var file=SnapshotPath(hash);
-            if(!files.Exists(file))return false;
-            var compressed=Convert.FromBase64String(files.ReadAllText(file));
-            using var input=new MemoryStream(compressed,writable:false);
-            using var gzip=new GZipStream(input,CompressionMode.Decompress);
-            using var output=new MemoryStream();
-            var buffer=new byte[8192];
-            int count;
-            while((count=gzip.Read(buffer,0,buffer.Length))>0)
-            {
-                if(output.Length+count>expectedLength)return false;
-                output.Write(buffer,0,count);
-            }
-            if(output.Length!=expectedLength)return false;
-            var bytes=output.ToArray();
-            if(Convert.ToHexString(SHA256.HashData(bytes))!=hash)return false;
-            raw=new UTF8Encoding(false,true).GetString(bytes);
-            return true;
-        }
-        catch(IOException){return false;}
-        catch(UnauthorizedAccessException){return false;}
-        catch(FormatException){return false;}
-        catch(DecoderFallbackException){return false;}
-    }
-
-    private string PackSnapshot(string value)
-    {
-        if(value.StartsWith(SnapshotPrefix,StringComparison.Ordinal))
-        {
-            if(!SnapshotReferenceExists(value))throw new InvalidDataException("Missing recovery snapshot.");
-            return value;
-        }
-        var bytes=Encoding.UTF8.GetBytes(value);
-        if(bytes.Length<=InlineSnapshotLimit)return value;
-        string hash=Convert.ToHexString(SHA256.HashData(bytes));
-        string reference=SnapshotPrefix+hash+":"+bytes.Length.ToString(CultureInfo.InvariantCulture);
-        string file=SnapshotPath(hash);
-        if(files.Exists(file))
-        {
-            if(!TryReadSnapshot(reference,out var existing)||existing!=value)
-                throw new InvalidDataException("Recovery snapshot identity mismatch.");
-            return reference;
-        }
-        using var compressed=new MemoryStream();
-        using(var gzip=new GZipStream(compressed,CompressionLevel.Fastest,leaveOpen:true))
-            gzip.Write(bytes,0,bytes.Length);
-        // 不可变内容先落盘；如果随后主日志替换失败，旧主日志及其引用仍然有效。
-        files.WriteTemporaryAndFlush(file,Convert.ToBase64String(compressed.ToArray()));
-        files.ReplaceTemporary(file);
-        return reference;
-    }
-
-    private Entry PackEntry(Entry item)
+    private Entry PackEntry(Entry item,string? previous=null)
     {
         // 只编码新的长载荷；此前已编码的历史项不再重复写入快照。
-        string candidate=PackSnapshot(item.Intent.Core.CandidateJson);
-        string? before=item.InitialHarvestCheckpoint==null?null:PackSnapshot(item.InitialHarvestCheckpoint);
+        string candidate=snapshots.Pack(item.Intent.Core.CandidateJson,previous);
+        string? before=item.InitialHarvestCheckpoint==null?null:snapshots.Pack(item.InitialHarvestCheckpoint);
         return item with
         {
             Intent=item.Intent with {Core=item.Intent.Core with {CandidateJson=candidate}},
@@ -786,14 +696,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private bool TryDecodeCandidate(PreparedTransaction prepared,out CoreSaveSnapshot? candidate)
     {
         candidate=null;
-        return TryReadSnapshot(prepared.CandidateJson,out var raw)&&
+        return snapshots.TryRead(prepared.CandidateJson,out var raw)&&
             CoreSaveCodec.TryDecode(raw!,out candidate);
     }
 
     private bool TryUnpackIntent(JointInventoryIntent stored,out JointInventoryIntent? intent)
     {
         intent=null;
-        if(!TryReadSnapshot(stored.Core.CandidateJson,out var candidate))return false;
+        if(!snapshots.TryRead(stored.Core.CandidateJson,out var candidate))return false;
         intent=stored with {Core=stored.Core with {CandidateJson=candidate!}};
         return true;
     }
@@ -803,28 +713,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // 先删除已确认的唯一主日志，再回收快照；中断最多遗留无引用文件，不能留下缺失引用。
         files.Delete(path);
         validatedHistory=null;
-        var referenced=HistoryOf(entry).Append(entry)
-            .SelectMany(item=>new[]{item.Intent.Core.CandidateJson,item.InitialHarvestCheckpoint})
-            .Where(value=>value!=null&&TryParseSnapshotReference(value,out _,out _))
-            .Select(value=>{TryParseSnapshotReference(value!,out var hash,out _);return SnapshotPath(hash);});
-        CleanupOrphanSnapshots(referenced);
+        CleanupOrphanSnapshots(HistoryOf(entry).Append(entry)
+            .SelectMany(item=>new[]{item.Intent.Core.CandidateJson,item.InitialHarvestCheckpoint}));
     }
 
-    private void CleanupOrphanSnapshots(IEnumerable<string> referenced)
+    private void CleanupOrphanSnapshots(IEnumerable<string?> references)
     {
         try
         {
             if(files.Exists(HistoryPath))files.Delete(HistoryPath);
             if(files.Exists(HistoryPath+".tmp"))files.Delete(HistoryPath+".tmp");
-            foreach(string file in referenced.Concat(files.EnumerateSnapshotFiles(path)).Distinct(StringComparer.Ordinal))
-            {
-                string prefix=path+SnapshotFilePrefix;
-                if(!file.StartsWith(prefix,StringComparison.Ordinal))continue;
-                string suffix=file[prefix.Length..];
-                string hash=suffix.EndsWith(".tmp",StringComparison.Ordinal)?suffix[..^4]:suffix;
-                if(hash.Length==64&&hash.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F'))
-                    files.Delete(file);
-            }
+            snapshots.Cleanup(references);
         }
         catch(IOException){ /* 仅孤立快照；不可将已确认日志重新视为待恢复。 */ }
         catch(UnauthorizedAccessException){ }
@@ -1404,7 +1303,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
         if(item.HarvestMutation!=null&&item.InitialHarvestCheckpoint is { } storedBefore)
         {
-            if(!TryReadSnapshot(storedBefore,out var harvestBefore)||harvestBefore==null||
+            if(!snapshots.TryRead(storedBefore,out var harvestBefore)||harvestBefore==null||
                 item.BeforeCheckpointFingerprint!=CheckpointFingerprint(harvestBefore)||
                 !TryDecodeInitialCheckpoint(harvestBefore,item.Intent,out snapshot))return false;
         }
@@ -2163,7 +2062,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             foreach(var item in chain)
             {
                 if(!TryUnpackIntent(item.Intent,out var intent)||intent==null||
-                    (item.InitialHarvestCheckpoint!=null&&!TryReadSnapshot(item.InitialHarvestCheckpoint,out _)))return false;
+                    (item.InitialHarvestCheckpoint!=null&&!snapshots.TryRead(item.InitialHarvestCheckpoint,out _)))return false;
                 intents.Add(intent);
             }
             return verifyDurableJournal(intents.AsReadOnly());
@@ -2192,7 +2091,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(!TryDecodeCandidate(item.Intent.Core,out var candidate)||candidate==null||
                 candidate.SaveId!=saveId||candidate.Revision!=item.Intent.Core.ExpectedRevision+1)return false;
             if(item.InitialHarvestCheckpoint is { } storedBefore&&
-                (!TryReadSnapshot(storedBefore,out var raw)||raw==null||
+                (!snapshots.TryRead(storedBefore,out var raw)||raw==null||
                  item.BeforeCheckpointFingerprint!=CheckpointFingerprint(raw)||
                  !TryDecodeInitialCheckpoint(raw,item.Intent,out _)))return false;
         }
@@ -2210,7 +2109,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var latest=Load();
         if(latest==null||JournalIdentity(latest)!=JournalIdentity(entry)||
             !TryUnpackIntent(latest.Intent,out _)||
-            (latest.InitialHarvestCheckpoint!=null&&!TryReadSnapshot(latest.InitialHarvestCheckpoint,out _)))return false;
+            (latest.InitialHarvestCheckpoint!=null&&!snapshots.TryRead(latest.InitialHarvestCheckpoint,out _)))return false;
         try{DeleteJournal(latest);return true;}
         catch{faulted=true;throw;}
     }

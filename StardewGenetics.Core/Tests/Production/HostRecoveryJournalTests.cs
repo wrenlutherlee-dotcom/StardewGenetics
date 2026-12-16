@@ -349,6 +349,76 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void SnapshotDeltaPreservesExactBytesBoundsDependenciesAndFallsBackToFull()
+    {
+        var files=new CountingSnapshotFileSystem();
+        var store=new HostRecoverySnapshotStore(JournalPath,files);
+        string RandomPayload(int seed)
+        {
+            var bytes=new byte[16000];
+            new Random(seed).NextBytes(bytes);
+            return Convert.ToBase64String(bytes);
+        }
+        string basis=RandomPayload(17);
+        string first="新增🌱"+basis[..6200]+"changed"+basis[6250..];
+        string second=basis[..4000]+"another"+basis[4010..18000]+"结束";
+        string fullRef=store.Pack(basis);
+        string firstRef=store.Pack(first,fullRef);
+        string secondRef=store.Pack(second,firstRef);
+        string PathFor(string reference)=>JournalPath+".snapshot-"+reference.Split(':')[1];
+        Assert.StartsWith("sg.snapshot.v1:",fullRef);
+        Assert.StartsWith("sg.snapshot.delta.v1:",firstRef);
+        Assert.StartsWith("sg.snapshot.delta.v1:",secondRef);
+        Assert.Equal(fullRef.Split(':')[1],firstRef.Split(':')[3]);
+        Assert.Equal(fullRef.Split(':')[1],secondRef.Split(':')[3]); // 始终只依赖同一完整基准。
+        Assert.True(new FileInfo(PathFor(firstRef)).Length<new FileInfo(PathFor(fullRef)).Length/4);
+        var reopened=new HostRecoverySnapshotStore(JournalPath,files);
+        Assert.True(reopened.TryRead(firstRef,out var raw));
+        Assert.Equal(first,raw);
+        Assert.True(reopened.TryRead(secondRef,out raw));
+        Assert.Equal(second,raw);
+        Assert.Equal(firstRef,reopened.Pack(first)); // 内容寻址复用已有差分，即使调用者没有提供基准。
+        Assert.Equal(3,files.Writes.Count);
+
+        string unrelated=RandomPayload(19);
+        string fallback=reopened.Pack(unrelated,secondRef);
+        Assert.StartsWith("sg.snapshot.v1:",fallback);
+        string newAnchorDelta=reopened.Pack(unrelated+"尾部",fallback);
+        Assert.StartsWith("sg.snapshot.delta.v1:",newAnchorDelta);
+        Assert.Equal(fallback.Split(':')[1],newAnchorDelta.Split(':')[3]);
+        Assert.True(reopened.TryRead(newAnchorDelta,out raw));
+        Assert.Equal(unrelated+"尾部",raw);
+
+        // 文件头与差分指令均不可信；不允许越界复制、错误原文或缺失基准。
+        string deltaPath=PathFor(firstRef);
+        string original=File.ReadAllText(deltaPath);
+        using(var compressed=new MemoryStream())
+        {
+            using(var gzip=new System.IO.Compression.GZipStream(compressed,
+                System.IO.Compression.CompressionLevel.Fastest,leaveOpen:true))
+            using(var writer=new BinaryWriter(gzip))
+            {
+                writer.Write(256);
+                writer.Write(int.MaxValue);
+            }
+            File.WriteAllText(deltaPath,firstRef+"\n"+Convert.ToBase64String(compressed.ToArray()));
+        }
+        Assert.False(reopened.TryRead(firstRef,out _));
+        File.WriteAllText(deltaPath,original);
+        string fullPath=PathFor(fullRef),fullContents=File.ReadAllText(fullPath);
+        File.Delete(fullPath);
+        Assert.False(reopened.ReferenceExists(firstRef));
+        Assert.False(reopened.TryRead(firstRef,out _));
+        File.WriteAllText(fullPath,"bad payload");
+        Assert.False(reopened.TryRead(secondRef,out _));
+        File.WriteAllText(fullPath,fullContents);
+        Assert.True(reopened.TryRead(secondRef,out raw));
+        Assert.Equal(second,raw);
+        reopened.Cleanup(new[]{firstRef,secondRef,newAnchorDelta});
+        Assert.Empty(files.EnumerateSnapshotFiles(JournalPath));
+    }
+
+    [Fact]
     public void LargeHistoricalCandidatesRemainExactAcrossAppendReloadAndLegacyInlineRead()
     {
         var core=new GeneticsCore();
@@ -359,8 +429,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
         var state=core.CreateSave("save");
         for(int i=0;i<30;i++)
-            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"material-"+i,1,
+        {
+            string id=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes("material-"+i)));
+            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),id,1,
                 new GeneticTime("game",1),"created-"+i);
+        }
         CoreSaveState? Restore(CoreSaveSnapshot value)
             =>core.TryRestoreSave("save",value,out var restored)?restored:null;
         var session=SaveBoundCheckpoint.Open(state.Export(0),null,Restore);
@@ -368,6 +442,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var files=new CountingSnapshotFileSystem();
         var journal=new HostJointRecoveryJournal(JournalPath,"save",files);
         string initial=session.Capture(),saved=initial;
+        var checkpoints=new List<string>{initial};
         var candidates=new List<string>();
         var address=new InventoryAddress("adapter","bag","0");
         for(int i=0;i<3;i++)
@@ -385,6 +460,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared).Status);
             scope.Complete(id);
             saved=session.Capture();
+            checkpoints.Add(saved);
         }
         Assert.Equal(3,files.Writes.Count(x=>x.Path!=JournalPath));
         Assert.Equal(3,files.EnumerateSnapshotFiles(JournalPath).Count);
@@ -393,6 +469,50 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(candidates[2],Open().Read()!.Core.CandidateJson);
         var packed=File.ReadAllText(JournalPath);
         Assert.True(packed.Length<candidates.Sum(x=>x.Length));
+        var manifest=System.Text.Json.Nodes.JsonNode.Parse(packed)!;
+        string baseRef=manifest["History"]![0]!["Intent"]!["Core"]!["CandidateJson"]!.GetValue<string>();
+        string secondRef=manifest["History"]![1]!["Intent"]!["Core"]!["CandidateJson"]!.GetValue<string>();
+        string thirdRef=manifest["Intent"]!["Core"]!["CandidateJson"]!.GetValue<string>();
+        Assert.StartsWith("sg.snapshot.v1:",baseRef);
+        Assert.StartsWith("sg.snapshot.delta.v1:",secondRef);
+        Assert.StartsWith("sg.snapshot.delta.v1:",thirdRef);
+        Assert.Equal(baseRef.Split(':')[1],secondRef.Split(':')[3]);
+        Assert.Equal(baseRef.Split(':')[1],thirdRef.Split(':')[3]);
+
+        // 基准仍是全部候选的必要磁盘证据；缺失或损坏均不得清理主日志。
+        string basePath=JournalPath+".snapshot-"+baseRef.Split(':')[1];
+        string originalBase=File.ReadAllText(basePath);
+        File.Delete(basePath);
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,Open().Inspect(saved));
+        File.WriteAllText(basePath,"wrong");
+        Assert.False(Open().TryConfirmJournal(saved,_=>true));
+        Assert.True(File.Exists(JournalPath));
+        File.WriteAllText(basePath,originalBase);
+        Assert.True(Open().TryConfirmJournal(saved,items=>
+            items.Select(item=>item.Core.CandidateJson).SequenceEqual(candidates),clearJournal:false));
+
+        // 截断后仍保留基准，重试同一候选只复用已落盘的差分，不重新写入。
+        Assert.True(journal.TryConfirmRollbackToBoundary(checkpoints[2],
+            new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(address,"material",3)}),
+            _=>true,out int retained));
+        Assert.Equal(2,retained);
+        Assert.Equal(candidates[1],Open().Read()!.Core.CandidateJson);
+        Assert.True(File.Exists(basePath));
+        session=SaveBoundCheckpoint.Open(state.Export(0),checkpoints[2],Restore);
+        tx=new CoreTransactions(session.Store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("tx2","tx2",2,_=>true,out var retried).Status);
+        Assert.Equal(candidates[2],retried!.CandidateJson);
+        var retry=journal.ForNext(checkpoints[2]);
+        var retryBefore=new GeneticInventorySlot(address,"material",3);
+        Assert.True(retry.TryBegin(new(retried,new GeneticInventoryPlan("tx2","adapter",2,
+            new[]{new InventorySlotChange(address,retryBefore,retryBefore with {Quantity=2})}))));
+        journal.MarkApplying("tx2");journal.MarkApplied("tx2");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(retried).Status);
+        retry.Complete("tx2");
+        saved=session.Capture();
+        Assert.Equal(3,files.Writes.Count(x=>x.Path!=JournalPath));
+        packed=File.ReadAllText(JournalPath);
+
         // 既有内联格式保持可读，正常确认仍以原有准确候选及回执为依据。
         var legacy=System.Text.Json.Nodes.JsonNode.Parse(packed)!.AsObject();
         legacy["History"]![0]!["Intent"]!["Core"]!["CandidateJson"]=candidates[0];
