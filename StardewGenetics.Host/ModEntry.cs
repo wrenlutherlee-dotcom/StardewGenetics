@@ -95,7 +95,7 @@ public sealed class ModEntry : Mod
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
             SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
-                InterceptManagedConsumption,InterceptManagedCursorDrop);
+                InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove);
             SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
@@ -827,6 +827,27 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private bool InterceptManagedChestMove(Farmer player,StardewValley.Menus.ItemGrabMenu menu,int index,bool withdraw)
+    {
+        if(blocked||core==null||save==null||!save.CanBeginTransaction||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var status=SmapiContainerDiscovery.MoveChest(player,menu,index,withdraw,
+                snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
+            if(status==PlayerSlotWriteStatus.RecoveryRequired)save.BlockTransactions();
+            return status==PlayerSlotWriteStatus.Applied;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic chest transfer failed: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
     private void BlockUncertainCursorMove()
     {
         save?.BlockTransactions();
@@ -907,6 +928,9 @@ public sealed class ModEntry : Mod
             return HostInventoryAddressEvidence.IsConsistent(
                 containerExists:true,hasPhysicalItem:hasItem,hasBinding:itemHasBinding,isObserved:observed);
         }
+
+        if(HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _))
+            return SmapiContainerDiscovery.MatchesAddress(Game1.player,address,observed);
 
         if(HostGroundSlotAddress.TryParse(address,out _,out _))
             return SmapiGroundInventoryScanner.MatchesAddress(address,observed,Game1.player);

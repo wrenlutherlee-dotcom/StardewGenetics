@@ -1,4 +1,5 @@
 using StardewGenetics.Host;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Tests;
 
@@ -18,6 +19,35 @@ public sealed class HostInventoryAddressEvidenceTests
     {
         Assert.Equal(expected,HostInventoryAddressEvidence.IsConsistent(
             containerExists,hasPhysicalItem,hasBinding,isObserved));
+    }
+
+    [Fact]
+    public void ChestAddressRoundTripsUniqueMapAndExactSlot()
+    {
+        var address=HostInventoryAddressEvidence.ChestSlot("Shed:北/1",12,7,3);
+        Assert.True(HostInventoryAddressEvidence.TryChestSlot(address,out var map,out int x,out int y,out int slot));
+        Assert.Equal("Shed:北/1",map);
+        Assert.Equal(12,x);
+        Assert.Equal(7,y);
+        Assert.Equal(3,slot);
+        Assert.NotEqual(address,HostInventoryAddressEvidence.ChestSlot("Shed:北/2",12,7,3));
+        Assert.NotEqual(address,HostInventoryAddressEvidence.ChestSlot("Shed:北/1",12,8,3));
+        Assert.NotEqual(address,HostInventoryAddressEvidence.ChestSlot("Shed:北/1",12,7,4));
+    }
+
+    [Theory]
+    [InlineData("stardew.inventory","chest:Farm:01,2","0")]
+    [InlineData("stardew.inventory","chest:Farm:1,2","00")]
+    [InlineData("stardew.inventory","chest:Farm:1,2","cursor")]
+    [InlineData("stardew.inventory","chest:Farm:-1,2","0")]
+    [InlineData("stardew.inventory","chest:Farm:1,2:extra","0")]
+    [InlineData("stardew.inventory","chest:1","0")]
+    [InlineData("stardew.inventory","shipping:Farm:1,2","0")]
+    [InlineData("other","chest:Farm:1,2","0")]
+    public void ChestAddressRejectsAliasesAndUnsupportedStorage(string adapter,string container,string slot)
+    {
+        Assert.False(HostInventoryAddressEvidence.TryChestSlot(new InventoryAddress(adapter,container,slot),
+            out _,out _,out _,out _));
     }
 
     [Fact]

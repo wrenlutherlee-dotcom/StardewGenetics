@@ -227,6 +227,44 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.Same(item,inventory[0]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChestAppendTransferPreservesIdentityAndRestoresLengthOnVerificationFailure(bool verify)
+    {
+        var item=new TestOutput();
+        var unrelated=new TestOutput();
+        TestOutput? backpack=item;
+        var chest=new List<TestOutput>{unrelated};
+        var target=HostExactEmptySlotWrite<TestOutput>.ReserveList(item,chest,1,true,()=>true,
+            actual=>ReferenceEquals(actual,item)&&actual.Quantity==3);
+        Assert.NotNull(target);
+        Assert.Equal(verify?PlayerSlotWriteStatus.Applied:PlayerSlotWriteStatus.Rejected,
+            HostExactSlotTransfer.Move(item,()=>true,()=>backpack,value=>backpack=value,
+                actual=>ReferenceEquals(actual,item)&&actual.Quantity==3,target!,()=>verify));
+        Assert.Same(unrelated,chest[0]);
+        if(verify)
+        {
+            Assert.Null(backpack);
+            Assert.Equal(2,chest.Count);
+            Assert.Same(item,chest[1]);
+        }
+        else
+        {
+            Assert.Same(item,backpack);
+            Assert.Single(chest);
+        }
+        Assert.Equal(3,item.Quantity);
+    }
+
+    [Fact]
+    public void FixedBackpackCannotAppendPastCapacity()
+    {
+        var item=new TestOutput();
+        Assert.Null(HostExactEmptySlotWrite<TestOutput>.ReserveList(item,new List<TestOutput>(),
+            0,false,()=>true,_=>true));
+    }
+
     [Fact]
     public void GroundPickupFullSlotDoesNotDetachSource()
     {

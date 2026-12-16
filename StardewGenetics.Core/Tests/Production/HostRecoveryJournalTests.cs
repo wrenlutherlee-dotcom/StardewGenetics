@@ -80,11 +80,15 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false,false)]
-    [InlineData(true,false)]
-    [InlineData(false,true)]
-    [InlineData(true,true)]
-    public void BatchHistoryUsesSavedMaterialsRatherThanTransientCursorAddresses(bool savedPrefix,bool completedTail)
+    [InlineData(false,false,false)]
+    [InlineData(true,false,false)]
+    [InlineData(false,true,false)]
+    [InlineData(true,true,false)]
+    [InlineData(false,false,true)]
+    [InlineData(true,false,true)]
+    [InlineData(false,true,true)]
+    [InlineData(true,true,true)]
+    public void BatchHistoryUsesSavedMaterialsRatherThanTransientCursorAddresses(bool savedPrefix,bool completedTail,bool inChest)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("pack.schema",1);
@@ -105,7 +109,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var source=new InventoryAddress(adapter,player,"0");
         var cursor=new InventoryAddress(adapter,player,"cursor");
         var moved=new InventoryAddress(adapter,player,"7");
-        var another=new InventoryAddress(adapter,player,"8");
+        var another=inChest?HostInventoryAddressEvidence.ChestSlot("Farm",4,7,1):new InventoryAddress(adapter,player,"8");
         var baseline=new GeneticInventorySnapshot(adapter,0,new[]{new GeneticInventorySlot(source,"original",10)});
         string originalCheckpoint=session.Capture();
         var split=prepare.Prepare("split","rules",0,baseline,source,cursor,"child",
@@ -2260,8 +2264,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(Open().TryConfirmJointCommit(core,saved,inventory,_=>true,Crops,()=>true));
     }
 
-    [Fact]
-    public void FinalCommittedPlayerRelocationKeepsMaterialIdentityQuantityAndCropAddress()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FinalCommittedPlayerRelocationKeepsMaterialIdentityQuantityAndCropAddress(bool inChest)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("pack.schema",1);
@@ -2276,7 +2282,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var journal=Open();
         const string adapter="stardew.inventory",player="player:1";
         var old=new InventoryAddress(adapter,player,"0");
-        var moved=new InventoryAddress(adapter,player,"6");
+        var moved=inChest?HostInventoryAddressEvidence.ChestSlot("Farm",8,9,6):new InventoryAddress(adapter,player,"6");
         var crop=HostPlantSlotAddress.Create("Farm",4,7);
         string initial=session.Capture(),saved=initial;
         void Founder(string material,int quantity,long revision)

@@ -1219,6 +1219,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return false;}
     }
 
+    // 全量物理转移不会改变 Core；只在最终/旧存档材料对账中承认已核实的持久箱子地址。
+    // 事务计划与补偿入口仍保持原有玩家槽位白名单。
+    private static bool IsPersistentMovableSlot(InventoryAddress address,string player)
+        =>(IsCanonicalPlayerSlot(address)&&address.ContainerId==player)||
+            HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _);
+
     private static bool IsCanonicalPlayerSlot(InventoryAddress address,bool allowCursor=false)
         =>address.AdapterId=="stardew.inventory"&&address.ContainerId!=null&&
             address.ContainerId.StartsWith("player:",StringComparison.Ordinal)&&
@@ -1923,8 +1929,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(material!=null||slot!=null)return false;
             }
             else if(material==null||material.State!="core.active"||material.Quantity!=pair.Value||
-                slot==null||slot.Quantity!=pair.Value||slot.Address.ContainerId!=player||
-                !IsCanonicalPlayerSlot(slot.Address)||!addressExists(slot.Address))return false;
+                slot==null||slot.Quantity!=pair.Value||
+                !IsPersistentMovableSlot(slot.Address,player)||!addressExists(slot.Address))return false;
         }
         return true;
     }
@@ -2306,7 +2312,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             {
                 if(actual.Address!=expected.Address)return false;
             }
-            else if(!IsCanonicalPlayerSlot(actual.Address)||actual.Address.ContainerId!=playerContainerId)
+            else if(!IsPersistentMovableSlot(actual.Address,playerContainerId))
                 return false;
         }
         return true;

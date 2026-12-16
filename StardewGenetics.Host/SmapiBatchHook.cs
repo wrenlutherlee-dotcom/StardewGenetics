@@ -14,18 +14,21 @@ internal static class SmapiBatchHook
     private static Action? blockUncertainMove;
     private static Func<Farmer,int,Item,int,string,bool>? consume;
     private static Func<Farmer,bool>? drop;
+    private static Func<Farmer,ItemGrabMenu,int,bool,bool>? chestMove;
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
         Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,
-        Func<Farmer,int,Item,int,string,bool> executeConsumption,Func<Farmer,bool> executeDrop)
+        Func<Farmer,int,Item,int,string,bool> executeConsumption,Func<Farmer,bool> executeDrop,
+        Func<Farmer,ItemGrabMenu,int,bool,bool> executeChestMove)
     {
         batch=execute??throw new ArgumentNullException(nameof(execute));
         canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
         blockUncertainMove=onUncertainMove??throw new ArgumentNullException(nameof(onUncertainMove));
         consume=executeConsumption??throw new ArgumentNullException(nameof(executeConsumption));
         drop=executeDrop??throw new ArgumentNullException(nameof(executeDrop));
+        chestMove=executeChestMove??throw new ArgumentNullException(nameof(executeChestMove));
         void Patch(Type type,string method,Type[] args,string prefix)
         {
             var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
@@ -38,6 +41,10 @@ internal static class SmapiBatchHook
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(RightPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveKeyPress),new[]{typeof(Keys)},nameof(KeyPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.emergencyShutDown),Type.EmptyTypes,nameof(EmergencyPrefix));
+        Patch(typeof(ItemGrabMenu),nameof(ItemGrabMenu.receiveLeftClick),
+            new[]{typeof(int),typeof(int),typeof(bool)},nameof(ChestLeftPrefix));
+        Patch(typeof(ItemGrabMenu),nameof(ItemGrabMenu.receiveRightClick),
+            new[]{typeof(int),typeof(int),typeof(bool)},nameof(ChestRightPrefix));
         Patch(typeof(InventoryMenu),nameof(InventoryMenu.leftClick),
             new[]{typeof(int),typeof(int),typeof(Item),typeof(bool)},nameof(OtherLeftPrefix));
         Patch(typeof(InventoryMenu),nameof(InventoryMenu.rightClick),
@@ -64,7 +71,8 @@ internal static class SmapiBatchHook
     private static bool OtherLeftPrefix(InventoryMenu __instance,int x,int y,Item? toPlace,ref Item? __result)
     {
         if(SmapiConsumptionHook.TryHandleShopSale(__instance,x,y,toPlace,false,ref __result))return false;
-        return true;
+        if(!IsManaged(toPlace)&&!IsManaged(__instance.getItemAt(x,y)))return true;
+        __result=toPlace;return false;
     }
 
     private static bool OtherRightPrefix(InventoryMenu __instance,int x,int y,Item? toAddTo,
@@ -75,6 +83,31 @@ internal static class SmapiBatchHook
         if(!IsManaged(toAddTo)&&!IsManaged(__instance.getItemAt(x,y)))return true;
         __result=toAddTo;return false;
     }
+    private static bool ChestLeftPrefix(ItemGrabMenu __instance,int x,int y,bool playSound)
+        =>HandleChest(__instance,x,y,playSound,false);
+    private static bool ChestRightPrefix(ItemGrabMenu __instance,int x,int y,bool playSound)
+        =>HandleChest(__instance,x,y,playSound,true);
+
+    private static bool HandleChest(ItemGrabMenu menu,int x,int y,bool playSound,bool right)
+    {
+        var player=Game1.player;
+        if(player==null)return true;
+        if(IsManaged(menu.heldItem))return false;
+        var fromPlayer=menu.inventory.getItemAt(x,y);
+        var fromChest=menu.ItemsToGrabMenu?.getItemAt(x,y);
+        if(!IsManaged(fromPlayer)&&!IsManaged(fromChest))return true;
+        if(!Context.IsMainPlayer||menu.heldItem!=null||menu.context is not StardewValley.Objects.Chest||
+            menu.shippingBin||IsManaged(fromPlayer)&&IsManaged(fromChest))return false;
+        bool withdraw=IsManaged(fromChest);
+        var item=withdraw?fromChest:fromPlayer;
+        if(item==null||right&&item.Stack!=1)return false;
+        var source=withdraw?menu.ItemsToGrabMenu:menu.inventory;
+        int index=source.getInventoryPositionOfClick(x,y);
+        if(chestMove?.Invoke(player,menu,index,withdraw)==true&&playSound)
+            Game1.playSound("stoneStep");
+        return false;
+    }
+
     private static bool EmergencyPrefix()
         =>!IsManaged(Game1.player?.CursorSlotItem)||TryReturnCursor(Game1.player);
     private static bool KeyPrefix(Keys key)

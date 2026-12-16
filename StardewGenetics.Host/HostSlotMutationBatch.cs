@@ -31,6 +31,30 @@ internal sealed class HostExactEmptySlotWrite<T> where T:class
         this.canApply=canApply??throw new ArgumentNullException(nameof(canApply));
     }
 
+    /// <summary>保留定长列表空槽或动态容器末尾；逆向写入精确恢复原列表长度。</summary>
+    internal static HostExactEmptySlotWrite<T>? ReserveList(T item,IList<T> slots,int index,
+        bool allowAppend,Func<bool> available,Func<T,bool> matches)
+    {
+        if(item==null||slots==null||index<0||index>slots.Count||
+            (index==slots.Count&&!allowAppend))return null;
+        int count=slots.Count;
+        bool append=index==count,appendAttempted=false;
+        bool Available()=>available()&&(slots.Count==count||appendAttempted&&slots.Count==count+1);
+        T? Read()=>index<slots.Count?slots[index]:null;
+        void Write(T? value)
+        {
+            if(append&&value!=null&&slots.Count==count)
+            {
+                appendAttempted=true;
+                slots.Add(value);
+            }
+            else if(append&&value==null&&slots.Count==count+1)slots.RemoveAt(index);
+            else slots[index]=value!;
+        }
+        var reservation=new HostExactEmptySlotWrite<T>(item,Available,Read,Write,matches,()=>true);
+        return reservation.IsReady()?reservation:null;
+    }
+
     internal bool IsReady()=>!attempted&&available()&&canApply()&&read()==null&&matches(item);
 
     /// <summary>复核已写入的实体；Crop 变更后仍可验证，不依赖原 Crop 存在。</summary>

@@ -4,6 +4,7 @@ using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Menus;
 using StardewValley.Locations;
+using StardewValley.Buildings;
 using Object=StardewValley.Object;
 
 namespace StardewGenetics.Host;
@@ -49,6 +50,10 @@ internal static class SmapiConsumptionHook
             harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiConsumptionHook),prefix),
                 finalizer:finalizer==null?null:new HarmonyMethod(typeof(SmapiConsumptionHook),finalizer));
         }
+        // 出货箱尚无结算事务，原版建筑的快捷出货不经过 InventoryMenu。
+        Patch(typeof(Farm),nameof(Farm.shipItem),new[]{typeof(Item),typeof(Farmer)},nameof(ShippingItemPrefix));
+        Patch(typeof(ShippingBin),"shipItem",new[]{typeof(Item),typeof(Farmer)},nameof(ShippingItemPrefix));
+        Patch(typeof(ShippingBin),nameof(ShippingBin.leftClicked),Type.EmptyTypes,nameof(ShippingShortcutPrefix));
         Patch(typeof(Farmer),nameof(Farmer.eatHeldObject),Type.EmptyTypes,nameof(EatPrefix));
         Patch(typeof(NPC),nameof(NPC.tryToReceiveActiveObject),new[]{typeof(Farmer),typeof(bool)},
             nameof(GiftAttemptPrefix),nameof(GiftAttemptFinalizer));
@@ -59,6 +64,15 @@ internal static class SmapiConsumptionHook
             nameof(SalePrefix),nameof(SaleFinalizer));
         Patch(typeof(ShopMenu),nameof(ShopMenu.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},
             nameof(SalePrefix),nameof(SaleFinalizer));
+    }
+
+    private static bool ShippingItemPrefix(Item i)=>!SmapiBatchHook.IsManaged(i);
+
+    private static bool ShippingShortcutPrefix(ref bool __result)
+    {
+        if(!SmapiBatchHook.IsManaged(Game1.player?.ActiveObject))return true;
+        __result=false;
+        return false;
     }
 
     private static bool Host(Farmer player)=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player);
