@@ -37,21 +37,32 @@ public sealed partial class LifecycleService
     public GeneticRecord? MergeBatches(string firstId,string secondId,string newId,MaterialMergeService merge,
         MergePolicy policy,GeneticTime time,string firstEvent,string secondEvent,string newEvent,string? mixedFamilyId=null)
     {
+        if(!Available(firstId,time,out var first)||first==null)return null;
+        return MergeBatches(firstId,secondId,newId,first.Quantity,merge,policy,time,
+            firstEvent,secondEvent,newEvent,mixedFamilyId);
+    }
+
+    /// <summary>将来源批次的指定数量合入完整接收批次；未转入的来源保留原身份及遗传记录。</summary>
+    public GeneticRecord? MergeBatches(string firstId,string secondId,string newId,int quantity,MaterialMergeService merge,
+        MergePolicy policy,GeneticTime time,string firstEvent,string secondEvent,string newEvent,string? mixedFamilyId=null)
+    {
         if(firstId==secondId||!Available(firstId,time,out var first)||first==null||
             !Available(secondId,time,out var second)||second==null||first.State!=second.State||
             first.BiologicalStatus!=BiologicalStatus.Unknown||second.BiologicalStatus!=BiologicalStatus.Unknown||
             !NewBatch(newId)||!BatchEvents(firstEvent,secondEvent,newEvent)||
-            first.Quantity>int.MaxValue-second.Quantity)return null;
+            quantity<=0||quantity>first.Quantity||quantity>int.MaxValue-second.Quantity)return null;
         var plan=merge.Prepare(first.Record,second.Record,policy,mixedFamilyId);
         if(!plan.Allowed||plan.Material==null||validation.Validate(plan.Material).Count!=0)return null;
         var child=OperationRegistry.Snapshot(plan.Material with {MaterialId=newId});
         var level=(HistoryLevel)Math.Max((int)first.Level,(int)second.Level);
-        RecordBatch(firstId,first,first.Quantity,"core.consumed",time,firstEvent,"core.batch.merged",newId);
+        bool all=quantity==first.Quantity;
+        RecordBatch(firstId,first,all?first.Quantity:first.Quantity-quantity,all?"core.consumed":first.State,time,firstEvent,
+            all?"core.batch.merged":"core.batch.merge_transferred",newId);
         RecordBatch(secondId,second,second.Quantity,"core.consumed",time,secondEvent,"core.batch.merged",newId);
-        materials.Add(newId,new(child,first.State,first.Quantity+second.Quantity,level,time,time));
-        Append(newId,newEvent,time,"core.batch.merge_created",null,first.State,first.Quantity+second.Quantity,
+        materials.Add(newId,new(child,first.State,quantity+second.Quantity,level,time,time));
+        Append(newId,newEvent,time,"core.batch.merge_created",null,first.State,quantity+second.Quantity,
             System.Text.Json.JsonSerializer.Serialize(new[]{firstId,secondId}),level!=HistoryLevel.Off);
-        RecordOrigin(newId,BatchOriginKind.Merge,new BatchContribution(firstId,first.Quantity),new BatchContribution(secondId,second.Quantity));
+        RecordOrigin(newId,BatchOriginKind.Merge,new BatchContribution(firstId,quantity),new BatchContribution(secondId,second.Quantity));
         return OperationRegistry.Snapshot(child);
     }
     /// <summary>部分消耗保留剩余数量；全部消耗保留终止批次历史数量。</summary>

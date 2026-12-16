@@ -32,4 +32,41 @@ public sealed class BatchLifecycleTests
         Assert.Equal(BatchOriginKind.Merge,restored.Lifecycle.FindBatchOrigin("c")!.Kind);
         Assert.Equal(3,restored.Lifecycle.FindBatchOrigin("b")!.Sources.Single().Quantity);
     }
+
+    [Fact]
+    public void PartialMergeRetainsSourceIdentityAndRecordsActualContribution()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var save=core.CreateSave("save");
+        var time=new GeneticTime("game",1);
+        var record=core.InitialMaterials.Create("pack.plant");
+        save.Lifecycle.Track(record,"source",10,time,"e0");
+        save.Lifecycle.Track(record,"target",8,time,"e1");
+        var before=save.Lifecycle.Find("source")!;
+        Assert.Null(save.Lifecycle.MergeBatches("source","target","merged",0,core.Merge,
+            MergePolicy.SameGenotype,time,"e2","e3","e4"));
+        Assert.Null(save.Lifecycle.MergeBatches("source","target","merged",11,core.Merge,
+            MergePolicy.SameGenotype,time,"e2","e3","e4"));
+        Assert.Equal(10,save.Lifecycle.Find("source")!.Quantity);
+        Assert.Equal(8,save.Lifecycle.Find("target")!.Quantity);
+        Assert.NotNull(save.Lifecycle.MergeBatches("source","target","merged",2,core.Merge,
+            MergePolicy.SameGenotype,time,"e2","e3","e4"));
+        var remaining=save.Lifecycle.Find("source")!;
+        Assert.Equal("source",remaining.Record.MaterialId);
+        Assert.Equal(before.Record.Lineage,remaining.Record.Lineage);
+        Assert.Equal("core.active",remaining.State);
+        Assert.Equal(8,remaining.Quantity);
+        Assert.Equal("core.consumed",save.Lifecycle.Find("target")!.State);
+        Assert.Equal(10,save.Lifecycle.Find("merged")!.Quantity);
+        Assert.True(core.TryRestoreSave("save",save.Export(1),out var restored));
+        Assert.Equal(8,restored!.Lifecycle.Find("source")!.Quantity);
+        Assert.Equal(2,restored.Lifecycle.FindBatchOrigin("merged")!.Sources.Single(x=>x.MaterialId=="source").Quantity);
+        Assert.Equal(8,restored.Lifecycle.FindBatchOrigin("merged")!.Sources.Single(x=>x.MaterialId=="target").Quantity);
+        Assert.Equal(18,restored.Lifecycle.Find("source")!.Quantity+restored.Lifecycle.Find("merged")!.Quantity);
+    }
 }

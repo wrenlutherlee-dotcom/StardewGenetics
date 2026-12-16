@@ -23,4 +23,22 @@ public sealed class BatchInventoryPlanTests
         Assert.Equal(new GeneticInventorySlot(b,"merged",10),Assert.Single(combined!.Slots));
         Assert.False(GeneticInventoryValidation.TryProject(snapshot,merge!,out _));
     }
+
+    [Fact]
+    public void PartialMergeProjectsOnlyTransferredQuantity()
+    {
+        var a=new InventoryAddress("game","player","0");
+        var b=new InventoryAddress("game","player","1");
+        var snapshot=new GeneticInventorySnapshot("game",1,new[]{
+            new GeneticInventorySlot(a,"source",10),new GeneticInventorySlot(b,"target",8)});
+        Assert.Null(BatchInventoryPlan.Merge("tx",snapshot,a,b,"merged",10,0));
+        Assert.Null(BatchInventoryPlan.Merge("tx",snapshot,a,b,"merged",10,3));
+        Assert.Null(BatchInventoryPlan.Merge("tx",snapshot,a,b,"source",10,2));
+        var merge=BatchInventoryPlan.Merge("tx",snapshot,a,b,"merged",10,2);
+        Assert.NotNull(merge);
+        Assert.True(GeneticInventoryValidation.TryProject(snapshot,merge!,out var result));
+        Assert.Equal(new GeneticInventorySlot(a,"source",8),result!.Slots.Single(x=>x.Address==a));
+        Assert.Equal(new GeneticInventorySlot(b,"merged",10),result.Slots.Single(x=>x.Address==b));
+        Assert.Equal(18,result.Slots.Sum(x=>x.Quantity));
+    }
 }
