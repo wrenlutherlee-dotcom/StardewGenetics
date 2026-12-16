@@ -96,7 +96,7 @@ public sealed class ModEntry : Mod
                 new[] {
                     new RuntimeComponent("host",ModManifest.Version.ToString(),typeof(ModEntry).Module.ModuleVersionId.ToString("N")),
                     new RuntimeComponent("core","1",typeof(GeneticsCore).Module.ModuleVersionId.ToString("N")),
-                    new RuntimeComponent("game",Constants.GameVersion.ToString(),Constants.ApiVersion.ToString())
+                    new RuntimeComponent("game",Game1.version,Constants.ApiVersion.ToString())
                 });
             var harmony=new Harmony(ModManifest.UniqueID);
             SmapiGrowthHook.Install(harmony,ApplyGrowth);

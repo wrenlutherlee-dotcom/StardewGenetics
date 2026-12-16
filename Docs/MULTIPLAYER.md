@@ -9,7 +9,7 @@
 A3.1 仅允许只读 `protocol.probe`，不持有业务执行器、不调用 `GeneticHostProtocol.Handle`、不生成 Core 事务或发布资源视图。复用 `GeneticHostProtocol.HandshakesMatch` 及 `GeneticClientCache`；后者只创建空的会话范围缓存并在失效时清除。实现、编译及实机状态以 REQUIREMENTS.md 为准。
 
 - SMAPI 消息类型 `Genetics.Protocol.A3.1`，定向发送至同 ModID 的具体玩家。传输层验证真实 FromPlayerID、peer 安装 Mod、主/客机角色、主机实际在线 Farmer；只从当前 MasterPlayer 接受主机响应，载荷 Actor 仅用于一致性检查而不授予身份。主屏之外不处理，分屏不支持本阶段。
-- 客机 hello → 主机 challenge → 客机 confirm → 主机 ready；客机随后发探测 request。协议为 1，存档身份取双方共享的原版 uniqueIDForThisGame（不替代 Core 持久 SaveId），RuntimeRevision 由已加载内容指纹、Host/Core 实际程序集标识、游戏/SMAPI 版本计算。双方必须使用兼容内容与二进制。每次主机加载创建随机会话，挑战签发独立随机连接令牌并回显客机 nonce；主机确认前绝不处理请求。
+- 客机 hello → 主机 challenge → 客机 confirm → 主机 ready；客机随后发探测 request。协议为 1，存档身份取双方共享的原版 uniqueIDForThisGame（不替代 Core 持久 SaveId），RuntimeRevision 由已加载内容指纹、Host/Core 实际程序集标识、游戏公开版本 Game1.version / SMAPI Constants.ApiVersion 计算。双方必须使用兼容内容与二进制。每次主机加载创建随机会话，挑战签发独立随机连接令牌并回显客机 nonce；主机确认前绝不处理请求。
 - 每个挑战拥有主机单调时钟 30 秒租期，客机握手失败后每 10 秒重试，确认后每 20 秒重新握手；无需同步两台机器的系统时钟。旧会话/连接、修改租期、未确认请求拒绝；断连、失去可信观察、开始保存及重载清理/失效，不建立跨存档日志。客机保持空缓存，握手成功不代表业务就绪。
 - SMAPI 先处理外层消息，本 Mod 在身份检查、每 peer 每秒 12 条限制之后读取字符串，再检查内部 UTF-8 JSON 最大 2048 字节、12 个固定字段、禁止未知/重复字段、类型及 GUID 令牌。无可信关联或畸形包直接丢弃。最多 32 peer、64 待处理请求、每连接 64 个请求 ID、每 tick 处理最多 8 条；排队满/记录满返回 Unavailable，等待 3 秒超时拒绝。拒绝伪造 Actor、未知操作及异常响应源；排队后再次核验当前连接、在线身份及保存/恢复门禁。
 - 回执语义：Accepted 仅协议接受/探测完成（没有业务成功）；Rejected 拒绝身份、兼容性、未握手或过期队列；Conflict 同一已知探测 ID 复用为不同操作；Unavailable 未就绪或满限额；InvalidRequest 非白名单/字段；SessionMismatch 会话、连接或租期不匹配。重复待处理探测不重复入队，已完成探测复用回执；有限租期内的探测去重不代替 A3.2 全会话业务幂等。
