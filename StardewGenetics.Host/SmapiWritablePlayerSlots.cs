@@ -144,32 +144,31 @@ internal static class SmapiWritablePlayerSlots
                         state=>item.modData[SmapiMaterialBinding.Key]=state.Binding!,resized,after));
                 continue;
             }
-            mutations.Add(new HostSlotMutation(
-                ()=>
-                {
-                    if(write.BindMaterialId!=null)
-                        return SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
-                            write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
-                            write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
-                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
-                    if(!entry.Slot.Available()||!ReferenceEquals(entry.Slot.Read(),write.ExpectedItem))return false;
-                    entry.Slot.Write(write.Replacement);
-                    return entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.Replacement);
-                },
-                ()=>
-                {
-                    if(write.BindMaterialId!=null)
-                        return SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
-                            write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
-                            write.ExpectedFingerprint!)&&
-                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
-                    if(!entry.Slot.Available())return false;
-                    var current=entry.Slot.Read();
-                    if(!ReferenceEquals(current,write.Replacement)&&!ReferenceEquals(current,write.ExpectedItem))
-                        return false;
-                    entry.Slot.Write(write.ExpectedItem);
-                    return entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
-                }));
+            if(write.BindMaterialId!=null)
+            {
+                mutations.Add(new HostSlotMutation(
+                    ()=>SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
+                        write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
+                        write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
+                        entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem),
+                    ()=>SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
+                        write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
+                        write.ExpectedFingerprint!)&&
+                        entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem)));
+                continue;
+            }
+
+            // 前序槽位写入可能触发实体变化。真实替换前后均核对实例、数量和指纹，
+            // 补偿只处理本次尝试且前后态仍可证明的写入（包括未绑定出货结算载荷）。
+            int replacementQuantity=write.Replacement?.Stack??0;
+            string? replacementFingerprint=write.Replacement==null?null:SmapiItemFingerprint.Compute(write.Replacement);
+            bool Matches(Item? item,int quantity,string? fingerprint)
+                =>item==null?quantity==0&&fingerprint==null:
+                    item.Stack==quantity&&SmapiItemFingerprint.Compute(item)==fingerprint;
+            mutations.Add(HostSlotMutationBatch.CreateExactReplacement<Item>(entry.Slot.Available,
+                entry.Slot.Read,entry.Slot.Write,write.ExpectedItem,write.Replacement,
+                item=>Matches(item,write.ExpectedQuantity,write.ExpectedFingerprint),
+                item=>Matches(item,replacementQuantity,replacementFingerprint)));
         }
         if(sideEffect!=null)mutations.Add(sideEffect);
         if(verify!=null)mutations.Add(new HostSlotMutation(verify,()=>true));

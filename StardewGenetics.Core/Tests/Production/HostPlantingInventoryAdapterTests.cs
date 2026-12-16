@@ -79,6 +79,52 @@ public sealed class HostJointInventoryAdapterTests
     }
 
     [Fact]
+    public void RejectedPhysicalPreparationDoesNotMarkIntentApplyingOrWriteSlots()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        int preparations=0,writes=0;
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{writes++;return PlayerSlotWriteStatus.Applied;},
+            _=>{preparations++;return false;});
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(1,preparations);
+        Assert.Equal(0,writes);
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+        Assert.True(adapter.Read().Slots.SequenceEqual(baseline.Slots));
+    }
+
+    [Fact]
+    public void PreparesBeforeApplyingAndNeverPreparesAgainAfterSuccessfulWrite()
+    {
+        var (baseline,plan,after)=CreatePlan();
+        var journal=new FakeJournal(plan);
+        var actual=baseline;
+        int preparations=0,writes=0;
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>actual,_=>
+            {
+                Assert.Equal(InventoryApplyState.Unknown,journal.GetApplyStateForNext(plan.TransactionId,"checkpoint"));
+                Assert.Equal(1,preparations);
+                writes++;
+                actual=after;
+                return PlayerSlotWriteStatus.Applied;
+            },_=>
+            {
+                Assert.Equal(InventoryApplyState.NotApplied,journal.GetApplyStateForNext(plan.TransactionId,"checkpoint"));
+                preparations++;
+                return true;
+            });
+
+        Assert.True(adapter.TryApply(plan));
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(1,preparations);
+        Assert.Equal(1,writes);
+        Assert.Equal(InventoryApplyState.Applied,adapter.GetApplyState(plan.TransactionId));
+    }
+
+    [Fact]
     public void PhysicalMutationFailureLeavesAdapterQuarantinedAndNeverRetries()
     {
         var (baseline,plan,_)=CreatePlan();

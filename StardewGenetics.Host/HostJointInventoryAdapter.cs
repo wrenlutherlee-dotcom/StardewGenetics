@@ -21,13 +21,15 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
     private readonly IHostPlantingJournal journal;
     private readonly Func<GeneticInventorySnapshot> readPhysical;
     private readonly Func<GeneticInventoryPlan,PlayerSlotWriteStatus> applyPhysical;
+    private readonly Func<GeneticInventoryPlan,bool>? preparePhysical;
     private bool applied;
     private bool faulted;
 
     internal HostJointInventoryAdapter(GeneticInventorySnapshot baseline,
         GeneticInventoryPlan expected,string checkpoint,IHostPlantingJournal journal,
         Func<GeneticInventorySnapshot> readPhysical,
-        Func<GeneticInventoryPlan,PlayerSlotWriteStatus> applyPhysical)
+        Func<GeneticInventoryPlan,PlayerSlotWriteStatus> applyPhysical,
+        Func<GeneticInventoryPlan,bool>? preparePhysical=null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(expected);
@@ -39,6 +41,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         this.journal=journal??throw new ArgumentNullException(nameof(journal));
         this.readPhysical=readPhysical??throw new ArgumentNullException(nameof(readPhysical));
         this.applyPhysical=applyPhysical??throw new ArgumentNullException(nameof(applyPhysical));
+        this.preparePhysical=preparePhysical;
         if(!GeneticInventoryValidation.TryProject(this.baseline,this.expected,out var next)||next==null)
             throw new ArgumentException("Invalid joint inventory plan.");
         projected=next;
@@ -81,7 +84,8 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         try
         {
             var before=Read();
-            if(!before.Slots.ToHashSet().SetEquals(baseline.Slots))
+            if(!before.Slots.ToHashSet().SetEquals(baseline.Slots)||
+                (preparePhysical!=null&&!preparePhysical(expected)))
                 return false;
 
             // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。

@@ -175,7 +175,6 @@ public sealed class HostRecoveryJournalTests : IDisposable
         CoreSaveState? Restore(CoreSaveSnapshot value)
             =>core.TryRestoreSave("save",value,out var restored)?restored:null;
         var session=SaveBoundCheckpoint.Open(initial.Export(0),null,Restore);
-        var transactions=new CoreTransactions(session.Store,Restore);
         var prepare=new BatchJointPreparation(session.Store,Restore,core.Merge);
         var journal=Open();
         const string adapter="stardew.inventory",player="player:1";
@@ -188,24 +187,45 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var split=prepare.Prepare("split","rules",0,baseline,source,cursor,"child",
             new GeneticTime("game",2),3,999)!;
         Assert.NotNull(split);
-        void Begin(JointInventoryIntent intent,bool completed)
+        void Begin(JointInventoryIntent intent,GeneticInventorySnapshot before,bool completed)
         {
-            var scope=journal.ForNext(session.Capture());
-            Assert.True(scope.TryBegin(intent));
-            journal.MarkApplying(intent.Core.Id);
-            if(!completed)return;
-            journal.MarkApplied(intent.Core.Id);
-            Assert.Equal(TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
-            scope.Complete(intent.Core.Id);
+            var checkpoint=session.Capture();
+            var physical=before;
+            int writes=0;
+            var inventory=new HostJointInventoryAdapter(before,intent.Inventory,checkpoint,journal,
+                ()=>physical,plan=>
+                {
+                    writes++;
+                    if(!completed)return PlayerSlotWriteStatus.RecoveryRequired;
+                    if(!GeneticInventoryValidation.TryProject(physical,plan,out var projected)||projected==null)
+                        return PlayerSlotWriteStatus.Rejected;
+                    physical=projected;
+                    return PlayerSlotWriteStatus.Applied;
+                });
+            var coordinator=new JointInventoryTransaction(session.Store,inventory,journal.ForNext(checkpoint),Restore);
+            Assert.Equal(completed?JointCommitStatus.Committed:JointCommitStatus.RecoveryRequired,
+                coordinator.Begin(intent.Core,intent.Inventory));
+            Assert.Equal(1,writes);
+            Assert.Equal(completed?InventoryApplyState.Applied:InventoryApplyState.Unknown,
+                inventory.GetApplyState(intent.Core.Id));
+            Assert.Equal(intent.Core.ExpectedRevision+(completed?1L:0L),session.Store.Read().Revision);
+            Assert.Equal(10,physical.Slots.Sum(slot=>slot.Quantity));
+            Assert.True(GeneticInventoryValidation.MatchesLifecycle(physical,Restore(session.Store.Read())!.Lifecycle));
+            if(!completed)
+            {
+                Assert.False(inventory.TryApply(intent.Inventory));
+                Assert.Equal(1,writes);
+            }
         }
-        Begin(split,true);
+        Begin(split,baseline,true);
         string prefix=session.Capture();
+        var mergeSource=inChest?another:moved;
         var movedSplit=new GeneticInventorySnapshot(adapter,1,new[]{
-            new GeneticInventorySlot(moved,"original",7),new GeneticInventorySlot(cursor,"child",3)});
-        var merge=prepare.Prepare("merge","rules",1,movedSplit,moved,cursor,"combined",
+            new GeneticInventorySlot(mergeSource,"original",7),new GeneticInventorySlot(cursor,"child",3)});
+        var merge=prepare.Prepare("merge","rules",1,movedSplit,mergeSource,cursor,"combined",
             new GeneticTime("game",3),null,999,mergeQuantity:2)!;
         Assert.NotNull(merge);
-        Begin(merge,completedTail);
+        Begin(merge,movedSplit,completedTail);
         var saved=savedPrefix?prefix:originalCheckpoint;
         var actual=new GeneticInventorySnapshot(adapter,0,savedPrefix?new[]{
             new GeneticInventorySlot(another,"original",7),new GeneticInventorySlot(moved,"child",3)}
@@ -234,9 +254,11 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ShopResalePurchaseAndOvernightShippingShareTheSameCheckpointChain(bool savedSettlement)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public void ShopResalePurchaseAndOvernightShippingShareTheSameCheckpointChain(bool savedSettlement,bool temporaryBuyback)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("pack.schema",1);
@@ -250,48 +272,92 @@ public sealed class HostRecoveryJournalTests : IDisposable
         CoreSaveState? Restore(CoreSaveSnapshot value)
             =>core.TryRestoreSave("save",value,out var restored)?restored:null;
         var session=SaveBoundCheckpoint.Open(initial.Export(0),null,Restore);
-        var transactions=new CoreTransactions(session.Store,Restore);
         var prepare=new BatchJointPreparation(session.Store,Restore,core.Merge);
         var journal=Open();
         const string adapter="stardew.inventory",player="player:1";
         var backpack=new InventoryAddress(adapter,player,"0");
         var purchased=new InventoryAddress(adapter,player,"1");
-        var tomorrow=HostInventoryAddressEvidence.StockSlot("shop-tomorrow","Shop",0);
-        var today=HostInventoryAddressEvidence.StockSlot("shop-today","Shop",4);
-        var shipping=HostInventoryAddressEvidence.StockSlot("shipping","1",0);
+        var tomorrow=temporaryBuyback
+            ?HostInventoryAddressEvidence.StockSlot("shop-buyback","0123456789abcdef0123456789abcdef",0)
+            :HostInventoryAddressEvidence.StockSlot("shop-tomorrow","Shop",0);
+        var today=temporaryBuyback?tomorrow:HostInventoryAddressEvidence.StockSlot("shop-today","Shop",4);
+        var shipping=temporaryBuyback?HostInventoryAddressEvidence.ChestSlot("Farm",2,3,0,true):
+            HostInventoryAddressEvidence.StockSlot("shipping","1",0);
         GeneticInventorySnapshot View(long revision,params GeneticInventorySlot[] slots)=>new(adapter,revision,slots);
+        var original=new GeneticInventorySlot(backpack,"original",10);
+        var physical=View(0,original);
+        void Move(InventoryAddress source,InventoryAddress target)
+        {
+            Assert.DoesNotContain(physical.Slots,slot=>slot.Address==target);
+            var item=Assert.Single(physical.Slots.Where(slot=>slot.Address==source));
+            physical=physical with {Slots=physical.Slots.Select(slot=>slot==item
+                ?item with {Address=target}:slot).ToArray()};
+            Assert.True(GeneticInventoryValidation.MatchesLifecycle(physical,Restore(session.Store.Read())!.Lifecycle));
+        }
         void Commit(JointInventoryIntent intent)
         {
             Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
-            var scope=journal.ForNext(session.Capture());
-            Assert.True(scope.TryBegin(intent));
-            journal.MarkApplying(intent.Core.Id);
-            journal.MarkApplied(intent.Core.Id);
-            Assert.Equal(TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
-            scope.Complete(intent.Core.Id);
+            var before=physical;
+            Assert.True(GeneticInventoryValidation.TryProject(before,intent.Inventory,out var expected));
+            var checkpoint=session.Capture();
+            int writes=0;
+            var inventory=new HostJointInventoryAdapter(before,intent.Inventory,checkpoint,journal,
+                ()=>physical,plan=>
+                {
+                    writes++;
+                    if(!GeneticInventoryValidation.TryProject(physical,plan,out var next)||next==null)
+                        return PlayerSlotWriteStatus.Rejected;
+                    physical=next;
+                    return PlayerSlotWriteStatus.Applied;
+                });
+            var coordinator=new JointInventoryTransaction(session.Store,inventory,journal.ForNext(checkpoint),Restore);
+            Assert.Equal(JointCommitStatus.Committed,coordinator.Begin(intent.Core,intent.Inventory));
+            Assert.Equal(1,writes);
+            Assert.Equal(InventoryApplyState.Applied,inventory.GetApplyState(intent.Core.Id));
+            Assert.Equal(expected!.Revision,physical.Revision);
+            Assert.True(expected.Slots.ToHashSet().SetEquals(physical.Slots));
+            Assert.True(GeneticInventoryValidation.MatchesLifecycle(physical,Restore(session.Store.Read())!.Lifecycle));
+            Assert.Equal(intent.Core.ExpectedRevision+1,session.Store.Read().Revision);
         }
-        var original=new GeneticInventorySlot(backpack,"original",10);
-        Commit(prepare.Prepare("sale","rules",0,View(0,original),backpack,tomorrow,"sold",
+        Commit(prepare.Prepare("sale","rules",0,physical,backpack,tomorrow,"sold",
             new GeneticTime("game",2),3,999)!);
         var retained=original with {Quantity=7};
+        Assert.Equal(10,physical.Slots.Sum(slot=>slot.Quantity));
         // 白天转售队列进入次日商店：只改变地址，不改变 Core。
+        if(!temporaryBuyback)Move(tomorrow,today);
         var stock=new GeneticInventorySlot(today,"sold",3);
-        Commit(prepare.Prepare("purchase","rules",1,View(1,retained,stock),
+        Commit(prepare.Prepare("purchase","rules",1,physical,
             today,purchased,"returned",new GeneticTime("game",3),1,999)!);
         var remaining=stock with {Quantity=2};
         var returned=new GeneticInventorySlot(purchased,"returned",1);
+        Assert.Equal(10,physical.Slots.Sum(slot=>slot.Quantity));
+        if(temporaryBuyback)
+        {
+            // 仅会话回购库存关闭时，剩余两件才明确终止，不能随存档保留。
+            Commit(prepare.PrepareConsumption("expiry","rules",2,physical,today,2,
+                "buyback-expired",new GeneticTime("game",4))!);
+            Assert.Equal(8,physical.Slots.Sum(slot=>slot.Quantity));
+            Assert.DoesNotContain(physical.Slots,slot=>slot.Address==today);
+            Assert.Equal("core.consumed",Restore(session.Store.Read())!.Lifecycle.Find("sold")!.State);
+        }
+        long settlementRevision=session.Store.Read().Revision;
         var beforeSettlement=session.Capture();
-        Commit(prepare.PrepareConsumption("shipment","rules",2,View(2,retained,remaining,
-            returned with {Address=shipping}),shipping,1,"shipping",new GeneticTime("game",4))!);
+        var savedView=physical;
+        Move(purchased,shipping);
+        Commit(prepare.PrepareConsumption("shipment","rules",settlementRevision,physical,
+            shipping,1,"shipping",new GeneticTime("game",5))!);
         var settled=session.Capture();
-        var finalView=View(3,retained,remaining);
-        var savedView=View(2,retained,remaining,returned);
+        var finalView=physical;
+        Assert.Equal(temporaryBuyback?7:9,finalView.Slots.Sum(slot=>slot.Quantity));
+        Assert.True(finalView.Slots.ToHashSet().SetEquals(temporaryBuyback?new[]{retained}:new[]{retained,remaining}));
+        Assert.Equal("core.consumed",Restore(session.Store.Read())!.Lifecycle.Find("returned")!.State);
         IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> entries)
             =>HostCropHistoryAnalyzer.CollectBoundaries(entries,_=>null,true);
         if(savedSettlement)
         {
-            Assert.False(Open().TryConfirmJointCommit(core,settled,View(3,retained,remaining,
-                returned with {Address=shipping}),_=>true,Crops,()=>true,committedPlayerContainerId:player));
+            var unsettled=finalView with {Slots=finalView.Slots.Append(returned with {Address=shipping}).ToArray()};
+            Assert.False(Open().TryConfirmJointCommit(core,settled,unsettled,_=>true,Crops,()=>true,
+                committedPlayerContainerId:player));
             Assert.True(Open().TryConfirmJointCommit(core,settled,finalView,_=>true,Crops,()=>true,
                 committedPlayerContainerId:player));
         }
@@ -299,7 +365,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         {
             Assert.True(Open().TryConfirmSavedBatchBoundary(core,()=>beforeSettlement,()=>savedView,_=>true,
                 player,()=>true,out int retainedCount));
-            Assert.Equal(2,retainedCount);
+            Assert.Equal(temporaryBuyback?3:2,retainedCount);
             Assert.True(Open().TryConfirmJointCommit(core,beforeSettlement,savedView,_=>true,Crops,()=>true,
                 committedPlayerContainerId:player));
         }

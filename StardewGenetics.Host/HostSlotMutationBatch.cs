@@ -192,6 +192,30 @@ internal static class HostSlotMutationBatch
             });
     }
 
+    /// <summary>精确替换已有或空槽；写入、补偿均要求实体引用及调用方提供的状态仍匹配。</summary>
+    internal static HostSlotMutation CreateExactReplacement<T>(Func<bool> available,
+        Func<T?> read,Action<T?> write,T? before,T? after,
+        Func<T?,bool> matchesBefore,Func<T?,bool> matchesAfter) where T:class
+    {
+        // false = 精确前态，true = 精确后态，null = 无法证明（禁止覆盖）。
+        bool? ReadState()
+        {
+            var actual=read();
+            if(ReferenceEquals(actual,before)&&matchesBefore(actual))return false;
+            if(ReferenceEquals(actual,after)&&matchesAfter(actual))return true;
+            return null;
+        }
+        void WriteState(bool? toAfter)
+        {
+            if(!toAfter.HasValue)throw new InvalidOperationException("Unknown slot replacement state.");
+            var item=toAfter.Value?after:before;
+            var matches=toAfter.Value?matchesAfter:matchesBefore;
+            if(!matches(item))throw new InvalidOperationException("Slot replacement item changed.");
+            write(item);
+        }
+        return CreateStateMutation<bool?>(available,ReadState,WriteState,false,true);
+    }
+
     /// <summary>将同一库存事务的附加实体效果组合为一个可逆动作；不单独提交。</summary>
     internal static HostSlotMutation Compose(params HostSlotMutation[] mutations)
     {

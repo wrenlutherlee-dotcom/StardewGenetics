@@ -8,7 +8,7 @@ public sealed class HostTransactionFaultInjectionTests
     private sealed class ItemState
     {
         internal string Id { get; }
-        internal int Stack { get; }
+        internal int Stack { get; set; }
         internal Dictionary<string,string> ModData { get; }=new(StringComparer.Ordinal);
         internal ItemState(string id,int stack){Id=id;Stack=stack;}
         internal string Fingerprint()=>Id+":"+Stack+":"+string.Join("|",
@@ -262,6 +262,99 @@ public sealed class HostTransactionFaultInjectionTests
             quantity,binding,new HostSlotMutation(()=>false,()=>true)}));
         Assert.Equal((10,"original"),state);
         Assert.Equal(new[]{"quantity:7","binding:new","binding:original","quantity:10"},calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactReplacementPreservesSettlementQuantityAndRestoresOriginalOnLaterFailure(bool succeed)
+    {
+        var original=new ItemState("(O)24",7);
+        original.ModData["material"]="original";
+        var payload=new ItemState("(O)24",7);
+        string before=original.Fingerprint(),after=payload.Fingerprint();
+        ItemState? slot=original;
+        int writes=0;
+        var replace=HostSlotMutationBatch.CreateExactReplacement<ItemState>(
+            ()=>true,()=>slot,value=>{writes++;slot=value;},original,payload,
+            item=>item?.Fingerprint()==before,item=>item?.Fingerprint()==after);
+
+        var result=HostSlotMutationBatch.Apply(new[]{replace,new HostSlotMutation(()=>succeed,()=>true)});
+        Assert.Equal(succeed?PlayerSlotWriteStatus.Applied:PlayerSlotWriteStatus.Rejected,result);
+        Assert.Same(succeed?payload:original,slot);
+        Assert.Equal(7,slot!.Stack);
+        Assert.Equal(succeed?1:2,writes);
+        Assert.Equal(before,original.Fingerprint());
+        Assert.Equal(after,payload.Fingerprint());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactReplacementRestoresEmptyOrOccupiedSlotAfterLaterFailure(bool insert)
+    {
+        var item=new ItemState("(O)24",3);
+        item.ModData["material"]="child";
+        string fingerprint=item.Fingerprint();
+        ItemState? before=insert?null:item,after=insert?item:null;
+        ItemState? slot=before;
+        var replace=HostSlotMutationBatch.CreateExactReplacement<ItemState>(
+            ()=>true,()=>slot,value=>slot=value,before,after,
+            actual=>insert?actual==null:actual?.Fingerprint()==fingerprint,
+            actual=>insert?actual?.Fingerprint()==fingerprint:actual==null);
+
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.Apply(new[]{
+            replace,new HostSlotMutation(()=>false,()=>true)}));
+        Assert.Same(before,slot);
+        Assert.Equal(fingerprint,item.Fingerprint());
+    }
+
+    [Fact]
+    public void ExactReplacementRejectsSameSourceReferenceWithChangedQuantityBeforeWrite()
+    {
+        var original=new ItemState("(O)24",7);
+        var payload=new ItemState("(O)24",7);
+        string before=original.Fingerprint(),after=payload.Fingerprint();
+        ItemState? slot=original;
+        int writes=0;
+        var replace=HostSlotMutationBatch.CreateExactReplacement<ItemState>(
+            ()=>true,()=>slot,value=>{writes++;slot=value;},original,payload,
+            item=>item?.Fingerprint()==before,item=>item?.Fingerprint()==after);
+        original.Stack=6;
+
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.Apply(new[]{replace}));
+        Assert.Same(original,slot);
+        Assert.Equal(6,slot!.Stack);
+        Assert.Equal(0,writes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactReplacementNeverOverwritesAnUncertainPayloadOrRestoresAChangedDetachedSource(bool changePayload)
+    {
+        var original=new ItemState("(O)24",7);
+        original.ModData["material"]="original";
+        var payload=new ItemState("(O)24",7);
+        string before=original.Fingerprint(),after=payload.Fingerprint();
+        ItemState? slot=original;
+        int writes=0;
+        var replace=HostSlotMutationBatch.CreateExactReplacement<ItemState>(
+            ()=>true,()=>slot,value=>
+            {
+                writes++;
+                slot=value;
+                if(ReferenceEquals(value,payload))
+                {
+                    if(changePayload)payload.Stack=6;
+                    else original.Stack=6;
+                }
+            },original,payload,
+            item=>item?.Fingerprint()==before,item=>item?.Fingerprint()==after);
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostSlotMutationBatch.Apply(new[]{
+            replace,new HostSlotMutation(()=>false,()=>true)}));
+        Assert.Same(payload,slot);
+        Assert.Equal(1,writes);
     }
 
     [Fact]
