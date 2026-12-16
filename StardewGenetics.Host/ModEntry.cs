@@ -44,11 +44,15 @@ public sealed class ModEntry : Mod
     private bool growthBlocked;
     private bool colorBlocked;
     private bool pollinationBlocked;
+    private SmapiNetworkAdapter? network;
+    private string? networkRuntimeRevision;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
+        network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
+            ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save?.CanBeginTransaction==true);
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
@@ -88,6 +92,12 @@ public sealed class ModEntry : Mod
             }
             startup!.Complete(loaded.Core);
             core=loaded.Core;
+            networkRuntimeRevision=RuntimeRevision.Compute(loaded.ContentRevision??throw new InvalidOperationException("Missing content revision."),
+                new[] {
+                    new RuntimeComponent("host",ModManifest.Version.ToString(),typeof(ModEntry).Module.ModuleVersionId.ToString("N")),
+                    new RuntimeComponent("core","1",typeof(GeneticsCore).Module.ModuleVersionId.ToString("N")),
+                    new RuntimeComponent("game",Constants.GameVersion.ToString(),Constants.ApiVersion.ToString())
+                });
             var harmony=new Harmony(ModManifest.UniqueID);
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
@@ -111,7 +121,13 @@ public sealed class ModEntry : Mod
 
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
-        if(blocked||core==null||!Context.IsMainPlayer)return;
+        var runtimeRevision=networkRuntimeRevision;
+        if(Context.ScreenId!=0||blocked||core==null||runtimeRevision==null)return;
+        if(!Context.IsMainPlayer)
+        {
+            network?.Open(runtimeRevision);
+            return;
+        }
         CloseSave();
         growthBlocked=false;
         pollinationBlocked=false;
@@ -593,6 +609,7 @@ public sealed class ModEntry : Mod
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
+            network?.Open(runtimeRevision);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -1247,6 +1264,7 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
+        if(Context.ScreenId==0&&Context.IsMainPlayer)network?.SetSaving(true);
         if(!Context.IsMainPlayer||saveLifecycle==null)return;
         pendingJournalConfirmation=null;
         bool allowConfirmation=save?.CanBeginTransaction==true;
@@ -1312,6 +1330,7 @@ public sealed class ModEntry : Mod
     /// <summary>配对保存结束后读取真实主存档，并重新核对实体证据，才可清理已提交日志。</summary>
     private void OnSaved(object? sender,SavedEventArgs e)
     {
+        if(Context.ScreenId==0&&Context.IsMainPlayer)network?.SetSaving(false);
         if(!Context.IsMainPlayer)return;
         saveLifecycle?.OnSaved();
         var pending=pendingJournalConfirmation;
@@ -1400,6 +1419,7 @@ public sealed class ModEntry : Mod
 
     private void CloseSave()
     {
+        network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiConsumptionHook.ClearBuybackStocks();
         save?.Dispose();

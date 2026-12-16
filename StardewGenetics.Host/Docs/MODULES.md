@@ -10,7 +10,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
 | Lifecycle Hooks | 原版种植、成熟/突变、自然授粉、收获、花色、再生及作物移除的事件和 Harmony 适配。 |
-| Multiplayer | 拟由 Host 薄消息适配、可信行动者及会话请求协调器负责，调用既有事务执行器并投影授权视图；设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
+| Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。业务执行和授权视图留后续阶段；设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
 
 ## 启动与内容发现边界
 

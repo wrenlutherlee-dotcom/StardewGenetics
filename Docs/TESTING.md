@@ -28,9 +28,13 @@ dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:Incl
 
 上述为测试覆盖方向，不是对当前每项测试结果的声明。内存替身、临时目录和确定性状态机不证明真实 SMAPI 保存、操作系统崩溃或所有文件系统持久性。恢复范围以最近有效存档及必要一致性为准，不扩展到任意理论异常组合。
 
-## A3 多人联机测试矩阵（拟实施）
+## A3 多人联机测试矩阵
 
-既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；目前仅验证纯协议门禁、回执去重和缓存差量。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。
+A3.1 的 `HostNetworkSessionTests` 在 Production Tests 中链接纯 Host 协议文件，覆盖完整握手、版本/存档/修订不匹配、未确认、伪造 Actor 与非法 ModID、未知操作与严格 JSON、租期及等待超时、保存门禁、重复请求、速率/队列/peer 容量、断连及重连、主机重载、过期连接与错误响应源。不引入游戏依赖或可写业务执行器；拒绝路径断言无遗传业务派发。保留全部既有测试；不能以这些测试模拟真实双机或确认游戏实体写入。
+
+双机 A3.1 单独验收：双方加载同一存档及相同内容/二进制，核对主客端 SMAPI Trace 日志中相同探测 RequestId、仅协议 Accepted、无遗传业务/库存变化；测试错误版本/存档/运行时、未握手、断线重连、新主机会话、Saving/恢复阻塞、未安装 Mod 和不支持分屏。确认普通原版行为及原主机 A2 路径无回归，已绑定受管理客机操作仍拦截。实际命令和状态分别按本文件及 REQUIREMENTS.md。
+
+既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；已有验证限纯协议门禁、回执去重和缓存差量；新增 A3.1 测试与后续业务验收分别记录。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。
 
 | 层次 | 场景与验收 |
 |---|---|

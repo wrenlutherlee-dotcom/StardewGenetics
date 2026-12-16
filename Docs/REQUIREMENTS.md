@@ -37,7 +37,7 @@
 | C25 | 内容注册 | 自动化已验证 | GeneticContentPack、DefinitionRegistry、ContentFingerprint；ContentPackLoaderTests、DefinitionRegistryTests。 |
 | C26 | 事件权限契约 | 部分实现 | GeneticEvents、ReliableEventDelivery、事件策略入口及测试存在；完整 Host 订阅者生命周期和副作用确认待核验。 |
 | C27 | 数据版本规则兼容 | 部分实现 | DefinitionFingerprint、RuleCompatibility、SchemaCompatibility；兼容性测试存在，正式迁移策略与历史版本覆盖未完成。 |
-| C28 | 联机数据协议 | 部分实现 | `GeneticHostProtocol` 与 `GeneticSynchronization`/`GeneticClientCache` 有纯逻辑及两个生产测试；指定基线的 569 项测试含该覆盖。会话代际、生产事务回执关联、物理-only 操作幂等及授权视图投影尚缺，不能视为联机已实现；细项见 A3 专项核查。 |
+| C28 | 联机数据协议 | 部分实现 | 复用 GeneticHostProtocol 握手比较和 GeneticClientCache；A3.1 Host 会话门禁及只读探测测试已编写，待实际构建与 Production Tests。生产事务回执关联、物理-only 操作幂等及授权视图投影仍缺。 |
 | C29 | 性能及数据增长 | 未实现 | 未发现可作为验收依据的性能基准、长期存档增长或大规模材料压力测试。 |
 | C30 | 仅授权测试存档重置 | 部分实现 | DataRecovery/ProtectedSaveLoader 提供恢复及授权重建边界；测试覆盖存在，真实测试档授权流程仍需 Host 验收。 |
 
@@ -56,8 +56,8 @@
 | H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限单事务及多事务补偿，内存补偿后保留日志并冻结新遗传事务，等待保存及重载。SaveLoaded 已接入多事务最终联合确认：完整 Core 回执、最终库存边界、全部历史 Crop 边界及无残留标记同时匹配才清理日志；回滚截断后的已提交前缀复用此入口，证明不足仍保留。确认回调后复核完整日志及 Core 检查点。新日志仅在首笔为收获时保留精确前态检查点，已提交前缀的历史实体可只读查询；旧日志缺少该前态时仍拒绝推断。最终日志确认允许已提交且事件、地址和单槽库存计划一致的纯背包始祖登记，不误要求 Crop 证明；已提交的工具破坏/死亡移除根据一致的 Core 事件、库存计划、终态材料和真实空地块完成最终确认；不因此授权重建已删除 Crop。其他无实体证明的操作仍拒绝确认。成熟/授粉/受精等已知 Core-only 回执允许跨联合事务修订间隔，保存或后续联合事务前登记精确后继检查点指纹，未知修订仍拒绝；历史收获使用实际前态。单笔和多笔最终确认共用地块检查，允许同一存活绑定植株的正常生长及再生倒计时，成熟周期须与最终 Core 回执一致；回滚仍要求原有精确快照。完整最终存档允许同一主机背包的材料换位和旧槽位复用，逐材料核对最终数量、终态和当前绑定，田间仍按精确地址核验；未证明的跨容器转移、拆分和堆叠不适用。正常 Saving/Saved 配对在清理前须通过前后实体检查及真实主存档的检查点、本次唯一标记读取验证；未证明或恢复冻结时继续保留日志。日志大载荷改为独立压缩的不可变内容寻址快照，主日志仅保存引用和事务状态，避免状态更新重写历史 Core 快照；需用时校验原文指纹并恢复原文，最终确认后回收，旧内联格式仍可读。完成历史超过轻量内联阈值后，历史元数据改为带指纹连续性的独立追加归档，主日志只保留已授权前缀游标和当前事务；中断追加不改变旧游标，截断先提交游标再处理未引用尾部。会话复用只读历史前缀的解析结果，仍逐次读取授权字节并验证摘要，追加仅解析新帧，身份比对不重序列化历史。移除固定 1024 笔事务配额；库存与地块历史边界采用紧凑区间及求交，保留精确、冲突及部分应用判定，仅日志格式无法表示下一归档前缀时在实体事务前拒绝，不冻结正常保存；长候选跨修订采用有界完整基准字节差分，仅在显著减少压缩体积时启用；原文指纹、长度和完整基准均须校验，既有内联及完整压缩格式仍可读。综合历史分析复用同一检查点及日志视图，地址观察回调后重新核验日志身份与已保存边界，后续候选逐笔顺序解码及恢复，不重复读取已验证前缀；中间候选失败不返回部分授权。单次日志读取、检查点解码、历史集合及修订索引已复用，消除重复回执排序；Core Tests #1883 通过，实际游戏大规模性能仍待验收。未覆盖实体补偿及综合实机验收仍待处理。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。 背包、容器堆叠/拆分及遗传消耗的 `SmapiJointPlayerInventory` 亦委托同一通用适配器，保留 Applying 前精确槽位预检及物理写入后候选投影确认。共享适配器补充预检及 Applying 前后顺序断言；精确槽位替换在执行/逆序补偿时核对原实体、数量及指纹，未知前后态拒绝覆盖，并补充状态漂移、结算载荷及失败补偿回归测试；第三批相关模拟物理库存、事务中断及补偿回归已通过本地 Production Tests，Host 构建通过。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
 | H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；公开给其他 Mod 的稳定契约与权限边界尚为 Alpha。 |
-| H12 | 联机通信 | 未实现 | `ModEntry.Entry` 无 Multiplayer 事件注册；审查当前 Host 生产 C# 文件，未见 SMAPI `SendMessage`、消息接收或 peer 生命周期接入，亦未构造 `GeneticHostProtocol`/客户端缓存。待 A3 接入真实传输及会话管理。 |
-| H13 | 主机权威同步 | 未实现 | 主机本地事务和多处客机拒绝已有基础，但生产入口、联合库存、地址恢复及保存确认多限定 `Game1.player`；未建立可信远端行动者、权限、网络回执和授权视图投影。当前不能进行客机权威遗传操作，也不能证明未支持路径及不兼容客户端不会绕过；详见 A3 专项核查。 |
+| H12 | 联机通信 | 部分实现 | SmapiNetworkAdapter 接入定向消息和 peer 生命周期；HostNetworkSession/Client 实现握手、来源验证、会话/连接代际、有界请求与只读探测回执。尚未完成 Host 构建、自动化执行及真实双机验收。 |
+| H13 | 主机权威同步 | 未实现 | A3.1 仅通信探测，无任何远端业务执行/授权视图。既有主机本地事务不变；远端物理权限、真实多玩家库存及回执关联仍待 A3.2–A3.5。未装 Mod、分屏和未支持的原版/第三方路径不视为安全。 |
 | H14 | 种子始祖 | 部分实现 | SmapiFounderBootstrap、HostFounderCandidateSelection；当前入口限明确映射的玩家库存种子。 |
 | H15 | 产物始祖 | 部分实现 | 收获材料准备及绑定路径存在；所有普通/特殊产物始祖入口尚未闭合。 |
 | H16 | 现有植株 | 部分实现 | 现有 Crop 绑定/观察与恢复基础存在；旧档全地图植株补登记覆盖未证实。 |
@@ -98,25 +98,25 @@
 
 ## A3 多人联机专项源码核查
 
-审查基线：`feature/core-extraction-opencode`，`9fe126a48fef5812238e490121e4b5fb74e1f9d5`（仅文档变更，生产代码与上述已验证的 `5747cc2` 一致）。静态核查 Host 生产源码、Core 协议、事务/授权、库存与生产测试纳入范围；未再次运行测试、未查询 Actions、未进行实机验收。以下为 C28/H12/H13 子能力证据，不新增需求编号；“自动化已验证”仅指列出的纯逻辑覆盖，不等同真实联机。
+A3.1 在 `a2c485dc` 专项审查基线后接入通信门禁；以下为 C28/H12/H13 子能力证据，不新增需求编号。旧 569 项为 A2 历史基线，新增 16 个专项测试用例（含参数化）未运行：执行环境未安装 .NET SDK，Host Release Build 未执行；不得标记自动化通过或实机验收。
 
 | 核查项 | 状态 | 源码及验证边界 |
 |---|---|---|
-| 协议握手及请求检查 | 自动化已验证（限定） | `MultiplayerProtocol.cs` 的 `GeneticHostProtocol.Handle` 检查协议、SaveId、RuntimeRevision、请求长度及 Core 修订；`MultiplayerProtocolTests.HostRejectsMismatchAndReusesCommittedRequest` 覆盖不匹配、授权拒绝、成功、重放与冲突；完整会话/恶意载荷未覆盖。 |
-| 客户端缓存与差量 | 自动化已验证（限定） | `ClientSynchronization.cs` 的快照替换、同范围差量及版本检查；`ClientSynchronizationTests.DeltaUpdatesRemovesAndRejectsWrongScopeOrRevision` 覆盖添加/删除/替换、错范围和乱序。无 Host 投影、发送者认证或实际缓存挂载。 |
-| Host 消息发送与接收 | 未实现 | `ModEntry.Entry/OnSaveLoaded` 未接入 SMAPI Multiplayer 事件、消息或协议对象。 |
-| 身份与权限 | 部分实现 | 主机角色检查、`AuthoritativeMaterialAuthorization` 当前记录及所有权回调已存在；可信传输玩家身份、远端 Farmer/位置/容器及操作授权缺失。不能把 ModID 或载荷自述身份当作材料权限。 |
-| 客机材料及库存请求 | 未实现 | `InterceptManagedPlanting/CropHarvest/Batch/Consumption` 等仅主机本地执行，已有挂钩多为拒绝原版；无客机请求路由或结果反馈。（`SmapiConsumptionHook.ReducePrefix` 非礼物作用域仍放行，其他未覆盖路径与未装 Mod 客机也不能据此证明安全。） |
+| 协议握手及请求检查 | 部分实现 | 原 Core 协议回归保留；A3.1 HostNetworkWire/Session 复用握手比较，校验实际来源、Actor、版本、共享游戏身份、RuntimeRevision、随机会话/连接、租期、请求 ID、字段及白名单。新增测试待执行。 |
+| 客户端缓存与差量 | 部分实现 | 原 Core 缓存/差量回归保留；HostNetworkClient 仅在握手后创建会话范围的空 GeneticClientCache，断开/新握手清除，不发布或接受任何资源视图。 |
+| Host 消息发送与接收 | 已实现（待验证） | ModEntry 注册 SmapiNetworkAdapter；SMAPI ModMessageReceived、PeerConnected、PeerDisconnected、UpdateTicked，主客机定向发送及只读 probe；实际 SMAPI Host Release Build 与双机均待完成。 |
+| 身份与权限 | 部分实现 | A3.1 核验已连接、安装 Mod 的实际 SMAPI 发送者、在线 Farmer、主机源及握手身份；无实际远端材料/位置/容器授权。 |
+| 客机材料及库存请求 | 未实现 | 只允许 protocol.probe，不接受任何业务写操作；已知非主机通用 ReducePrefix 受管理扣料路径补拒绝，现有主机 A2 语义不变。未覆盖原版/第三方及未装 Mod 路径仍须实机核查。 |
 | 材料身份与数量同步 | 部分实现 | `MaterialBindingCodec`、`InventoryScan`、`GeneticInventoryValidation` 核验绑定与已观察槽位；`SmapiJointInventoryScanner.Scan` 只观察传入主机玩家及指定容器/地图，扫描调用通常传物理修订 0；`InventoryRevisionTracker` 有测试但未进入此生产链。缺远端物理观察/写入及授权视图；不能由局部扫描证明全局唯一或缺失即销毁。 |
 | 联合事务与多人协调 | 部分实现 | `HostJointTransactionExecutor`、`HostJointInventoryAdapter`、`HostTransactionExecutionGate` 与 `JointInventoryTransaction` 已用于主机业务并有模拟回归；固定 `Game1.player`、本地菜单/地图和现有事务 ID/指纹与协议委托不匹配，不能直接执行远端请求；整批移动不一定生成 Core 回执。 |
-| 重复请求及幂等 | 部分实现 | Core 按可信玩家隔离 ID、对原文载荷取指纹、复用回执，现有协议测试覆盖一次提交；未接入 Host 联合执行结果，未区分物理-only 成功、提交后清理失败、重放时材料已消耗及过期 ID。 |
-| 断线、重连、过期请求 | 未实现 | 无 peer 会话/连接代际、失效请求管理、在途结果查询和重连同步接线；现有客户端缓存不足以完成实机重连。 |
+| 重复请求及幂等 | 部分实现 | 原 Core 事务回执去重保留；A3.1 探测请求当前连接租期内有限去重，复用 ID 改成非白名单操作冲突；不宣称可跨连接复用业务结果，不生成 Core 回执。实际业务关联留 A3.2。 |
+| 断线、重连、过期请求 | 部分实现 | 对端断开/失去可信观察移除队列、连接与探测记录；主机重载更换会话，客机定期重新握手；主机租期及队列等待超时有专项测试，待编译、真实重连验证。 |
 | 同材料/同容器竞争 | 部分实现 | 既有主机串行执行及槽位/指纹前态验证；`SmapiContainerDiscovery.MoveChest` 验证本地主机菜单和 mutex 持锁。跨玩家共享锁、真实远端库存及共享/独立钱包容器唯一地址、冲突结果缺失。 |
 | 保存、加载及联机恢复 | 部分实现 | `HostSaveSession/HostSaveLifecycle` 的保存/恢复门禁、现有联合日志及检查点有测试；`ModEntry.IsPlayerInventoryAddress/OnSaving/TryConfirmLiveJournal` 主要限定主机背包、游标及其存储视图；缺远端实体地址证据、断连/重载会话重建和临时容器处理。 |
-| SMAPI Multiplayer API 接入 | 未实现 | Host 目前使用 SMAPI GameLoop、Player.InventoryChanged 等，不使用真实 Multiplayer 消息/peer API；`SmapiContainerDiscovery.Discover` 枚举在线玩家不等于生产联合库存扫描已覆盖多玩家。 |
-| 双机/分屏实机 | 实机待验收 | A2 的 569 项与 Host Release 构建只证明原有自动化/构建基线；未演练真实消息、主机远端 NetFields 写入、原版回放、竞争、断线或不兼容连接。 |
+| SMAPI Multiplayer API 接入 | 已实现（待验证） | 使用 SMAPI 原生 Multiplayer API；先核验 ModID/消息类型/实际 peer 再读取受限内部 JSON；分屏拒绝；未验证 SMAPI 外层反序列化、真实消息及游戏 API 构建。 |
+| 双机/分屏实机 | 实机待验收 | A3.1 仍须真实双机握手、定向探测响应、断线与主机重载、存档/规则不匹配和保存期间拒绝；分屏本阶段不支持；后续业务实机门禁不变。 |
 
-后续以 [MULTIPLAYER.md](MULTIPLAYER.md) 的拟实施契约、[ROADMAP.md](ROADMAP.md) 的阶段门禁及 [TESTING.md](TESTING.md) 的测试矩阵推进。A3 尚未开发，不改变现有其他 H 项和 A2 实机验收状态。
+后续以 [MULTIPLAYER.md](MULTIPLAYER.md) 的契约、[ROADMAP.md](ROADMAP.md) 的阶段门禁及 [TESTING.md](TESTING.md) 的测试矩阵推进。A3.1 源码已接线但验证门禁未关闭，不改变其他 H 项及 A2 实机验收状态，不进入 A3.2。
 
 ## 本轮扩展能力源码核查
 

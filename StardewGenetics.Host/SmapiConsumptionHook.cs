@@ -204,7 +204,10 @@ internal static class SmapiConsumptionHook
     private static bool ReducePrefix(Farmer __instance)
     {
         var scope=gift;
-        if(scope==null||!ReferenceEquals(scope.Player,__instance))return true;
+        // 未授权农场工人不能通过通用扣料入口改变已绑定材料。
+        // 原版非遗传物品与既有主机 A2 行为保持不变。
+        if(scope==null||!ReferenceEquals(scope.Player,__instance))
+            return !SmapiBatchHook.IsManaged(__instance.ActiveObject)||Host(__instance);
         if(scope.Committed&&!scope.ReductionSkipped)
         {
             scope.ReductionSkipped=true;

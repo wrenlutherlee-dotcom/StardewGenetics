@@ -26,7 +26,11 @@ public sealed class GeneticHostProtocol
         this.handshake=handshake;this.store=store;this.authorize=authorize;
         this.execute=execute;this.recoveryPending=recoveryPending;
     }
-    public bool Compatible(GeneticHandshake peer)=>peer==handshake;
+    /// <summary>比较已声明的协议、存档及有效运行时修订；不执行事务。</summary>
+    public static bool HandshakesMatch(GeneticHandshake expected,GeneticHandshake peer)
+        =>expected!=null&&expected.ProtocolVersion==1&&!string.IsNullOrWhiteSpace(expected.SaveId)&&
+            !string.IsNullOrWhiteSpace(expected.RuntimeRevision)&&peer==expected;
+    public bool Compatible(GeneticHandshake peer)=>HandshakesMatch(handshake,peer);
     public GeneticRequestResult Handle(string authenticatedPeer,GeneticHandshake peer,GeneticClientRequest request)
     {
         GeneticRequestResult Reply(GeneticRequestStatus status,TransactionReceipt? receipt=null)=>new(status,store.Read().Revision,receipt);
