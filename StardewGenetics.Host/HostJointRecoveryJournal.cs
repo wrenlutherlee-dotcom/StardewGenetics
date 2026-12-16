@@ -1211,8 +1211,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var entry=Load();
         if(entry==null)return InventoryApplyState.NotApplied;
         if(entry.Intent.Core.Id==transactionId)return entry.State;
-        if(HistoryOf(entry).Any(x=>x.Intent.Core.Id==transactionId))return InventoryApplyState.Unknown;
-        return MatchesCheckpoint(checkpoint,entry,HistoryOf(entry))?InventoryApplyState.NotApplied:InventoryApplyState.Unknown;
+        var history=HistoryOf(entry);
+        if(history.Any(x=>x.Intent.Core.Id==transactionId))return InventoryApplyState.Unknown;
+        return MatchesCheckpoint(checkpoint,entry,history)?InventoryApplyState.NotApplied:InventoryApplyState.Unknown;
     }
 
     internal InventoryApplyState GetApplyState(string transactionId)
@@ -1265,10 +1266,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 a.Revision==checkpoint.State.Revision&&a.Fingerprint==CheckpointFingerprint(saved)))
             return false;
 
-        var chain=priorEntries.Append(completed).ToArray();
         var receipts=checkpoint.Receipts.ToDictionary(r=>r.Revision);
         var jointRevisions=new HashSet<long>();
-        foreach(var item in chain)
+        foreach(var item in priorEntries.Append(completed))
         {
             var intent=item.Intent.Core;
             long revision=intent.ExpectedRevision+1;
@@ -1283,7 +1283,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
 
         // 每个跨过的修订必须有回执；仅允许当前已知不改变物理库存的成熟、授粉、受精事务。
-        long firstExpected=chain[0].Intent.Core.ExpectedRevision,last=firstExpected;
+        long firstExpected=(priorEntries.Count==0?completed:priorEntries[0]).Intent.Core.ExpectedRevision,last=firstExpected;
         foreach(var receipt in checkpoint.Receipts.Where(r=>r.Revision>firstExpected).OrderBy(r=>r.Revision))
         {
             if(receipt.Revision!=last+1||
