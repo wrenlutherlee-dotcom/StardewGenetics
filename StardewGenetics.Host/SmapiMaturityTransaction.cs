@@ -59,6 +59,24 @@ internal sealed class SmapiMaturityTransaction
             snapshot.SaveId,materialId,out long cycle))
             return false;
 
+        long previousHarvest=0;
+        if(cycle>0)
+        {
+            if(!MaturityPreparation.TryGetReceiptRevision(session.Store,materialId,cycle-1,out var previousMaturity)||
+                previousMaturity>snapshot.Revision)return false;
+            if(!HarvestPreparation.TryGetRegrowthReceiptRevision(session.Store,materialId,cycle-1,out previousHarvest))
+                return true; // 当前成熟周期尚未证明已收获，不推进。
+            if(!crop.fullyGrown.Value||previousHarvest<=previousMaturity||previousHarvest>snapshot.Revision)return false;
+        }
+        else if(crop.fullyGrown.Value)return false;
+
+        if(MaturityPreparation.TryGetReceiptRevision(session.Store,materialId,cycle,out var existing))
+        {
+            if(existing<=previousHarvest||existing>snapshot.Revision||
+                HarvestPreparation.HasRegrowthReceipt(session.Store,materialId,cycle))return false;
+            return WriteMarker(crop,snapshot.SaveId,materialId,cycle);
+        }
+
         long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
         var time=new GeneticTime("stardew:"+snapshot.SaveId,tick);
         var preparation=new MaturityPreparation(session.Store,
@@ -77,11 +95,16 @@ internal sealed class SmapiMaturityTransaction
         };
         if(!committed)return false;
 
-        string marker=SmapiMaturityCycleStateCodec.Encode(snapshot.SaveId,materialId,cycle);
+        return WriteMarker(crop,snapshot.SaveId,materialId,cycle);
+    }
+
+    private static bool WriteMarker(Crop crop,string saveId,string materialId,long cycle)
+    {
+        string marker=SmapiMaturityCycleStateCodec.Encode(saveId,materialId,cycle);
         crop.modData[SmapiMaturityCycleStateCodec.Key]=marker;
         if(!SmapiMaturityCycleStateCodec.IsCurrent(
             crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var written)?written:null,
-            snapshot.SaveId,materialId,cycle))
+            saveId,materialId,cycle))
             throw new InvalidOperationException("Maturity cycle marker verification failed.");
 
         return true;

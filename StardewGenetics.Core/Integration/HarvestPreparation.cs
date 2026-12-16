@@ -189,7 +189,11 @@ public sealed class HarvestPreparation
 
     /// <summary>确认指定周期存在唯一已提交的再生收获回执；不以实体状态替代提交证据。</summary>
     public static bool HasRegrowthReceipt(ICoreTransactionStore store,string materialId,long cycle)
+        =>TryGetRegrowthReceiptRevision(store,materialId,cycle,out _);
+
+    public static bool TryGetRegrowthReceiptRevision(ICoreTransactionStore store,string materialId,long cycle,out long revision)
     {
+        revision=0;
         if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
         var key=Hash(new {MaterialId=materialId,cycle});
         var ordinary=store.Find("core.harvest:"+key);
@@ -201,9 +205,11 @@ public sealed class HarvestPreparation
         try
         {
             using var payload=JsonDocument.Parse(events[0].Payload);
-            return payload.RootElement.TryGetProperty("cycle",out var c)&&
-                c.ValueKind==JsonValueKind.Number&&c.TryGetInt64(out var actual)&&actual==cycle&&
-                payload.RootElement.TryGetProperty("regrows",out var r)&&r.ValueKind==JsonValueKind.True;
+            if(!payload.RootElement.TryGetProperty("cycle",out var c)||
+                c.ValueKind!=JsonValueKind.Number||!c.TryGetInt64(out var actual)||actual!=cycle||
+                !payload.RootElement.TryGetProperty("regrows",out var r)||r.ValueKind!=JsonValueKind.True||receipt.Revision<=0)return false;
+            revision=receipt.Revision;
+            return true;
         }
         catch(JsonException){return false;}
         catch(InvalidOperationException){return false;}

@@ -45,7 +45,11 @@ public sealed class MaturityPreparation
     }
     /// <summary>查询指定材料和周期的已提交成熟事件，不重新执行突变。</summary>
     public static bool HasReceipt(ICoreTransactionStore store,string materialId,long cycle)
+        =>TryGetReceiptRevision(store,materialId,cycle,out _);
+
+    public static bool TryGetReceiptRevision(ICoreTransactionStore store,string materialId,long cycle,out long revision)
     {
+        revision=0;
         if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
         var receipt=store.Find("core.maturity:"+Hash(new {materialId,cycle}));
         if(receipt==null||receipt.Events.Count!=1)return false;
@@ -54,8 +58,10 @@ public sealed class MaturityPreparation
         try
         {
             using var payload=JsonDocument.Parse(e.Payload);
-            return payload.RootElement.TryGetProperty("cycle",out var c)&&
-                c.ValueKind==JsonValueKind.Number&&c.TryGetInt64(out var actual)&&actual==cycle;
+            if(!payload.RootElement.TryGetProperty("cycle",out var c)||
+                c.ValueKind!=JsonValueKind.Number||!c.TryGetInt64(out var actual)||actual!=cycle||receipt.Revision<=0)return false;
+            revision=receipt.Revision;
+            return true;
         }
         catch(JsonException){return false;}
         catch(InvalidOperationException){return false;}
