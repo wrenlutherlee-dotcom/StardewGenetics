@@ -65,7 +65,8 @@ internal static class SmapiHarvestSlotPreparation
             crop.tilePosition!=dirt.Tile||junimoHarvester!=null||isForcedScytheHarvest||
             player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe()||
             crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
-            crop.IsErrorCrop()||crop.phaseDays.Count==0||
+            crop.IsErrorCrop()||crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+            crop.phaseDays.Count==0||
             crop.currentPhase.Value<crop.phaseDays.Count-1||
             (crop.fullyGrown.Value&&crop.dayOfCurrentPhase.Value>0)||
             crop.GetHarvestMethod()!=HarvestMethod.Grab)
@@ -165,7 +166,6 @@ internal static class SmapiHarvestSlotPreparation
             harvest.Quality,harvest.MaximumStackSize){OutputSlots=Array.AsReadOnly(outputProofs)};
     }
 
-    /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
     /// <summary>在产物已写入后仅重新验证 Crop 本身，不要求预留背包槽仍为空。</summary>
     internal static bool RevalidateCrop(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
@@ -219,6 +219,7 @@ internal static class SmapiHarvestSlotPreparation
         return fingerprint==proof.Evidence.CropFingerprint;
     }
 
+    /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
     internal static bool Revalidate(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
     {
@@ -226,7 +227,7 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(proof.Player,Game1.player)||
             !ReferenceEquals(proof.Location,Game1.currentLocation)||
             !ReferenceEquals(proof.Dirt.crop,proof.Crop)||
-            proof.Player.Items.Count<=proof.OutputSlot||
+            proof.OutputSlot<0||proof.Player.Items.Count<=proof.OutputSlot||
             proof.Player.Items[proof.OutputSlot]!=null)return false;
 
         if(proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
