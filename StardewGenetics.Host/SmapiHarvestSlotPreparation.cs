@@ -78,8 +78,8 @@ internal static class SmapiHarvestSlotPreparation
         string seedId=crop.netSeedIndex.Value;
         string harvestId=crop.indexOfHarvest.Value;
         if(string.IsNullOrWhiteSpace(seedId)||string.IsNullOrWhiteSpace(harvestId)||
-            // 向日葵种子属于遗传材料，不能按普通副产物交付。
-            seedId=="431"||harvestId=="421")return null;
+            // 向日葵的特殊原版路径只允许已确认的种子/花朵配对。
+            (seedId=="431")!=(harvestId=="421"))return null;
 
         string harvestObjectId="(O)"+harvestId;
         var plantMapping=bindings.Find("stardew",seedId,MaterialRoles.Plant);
@@ -340,7 +340,7 @@ internal static class SmapiHarvestSlotPreparation
             ?new SmapiHarvestOutputSlot(address,-1,0):null;
     }
 
-    private static bool IsSupportedRoute(Crop crop,Farmer player,bool forced)
+    internal static bool IsSupportedRoute(Crop crop,Farmer player,bool forced)
     {
         bool scythe=player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe();
         var method=crop.GetHarvestMethod();

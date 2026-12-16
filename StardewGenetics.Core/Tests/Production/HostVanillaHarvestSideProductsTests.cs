@@ -37,6 +37,16 @@ public sealed class HostVanillaHarvestSideProductsTests
     }
 
     [Theory]
+    [InlineData("421",1,1)]
+    [InlineData("421",2,1)]
+    [InlineData("421",4,1)]
+    [InlineData("262",2,2)]
+    [InlineData("771",4,4)]
+    [InlineData("258",5,5)]
+    public void PrimaryQuantityDoesNotTurnVanillaSunflowerSeedsIntoFlowers(string id,int rolled,int expected)
+        =>Assert.Equal(expected,HostVanillaHarvestSideProducts.PrimaryQuantity(id,rolled));
+
+    [Theory]
     [InlineData("421")]
     [InlineData("24")]
     public void OtherCropsDoNotConsumeSideProductDraw(string id)

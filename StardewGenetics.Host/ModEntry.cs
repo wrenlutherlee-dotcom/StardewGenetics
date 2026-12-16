@@ -653,6 +653,12 @@ public sealed class ModEntry : Mod
 
         try
         {
+            // 催熟/同日直接收获可能未经过 DayStarted；不得把尚未处理的成熟周期
+            // 当作无授粉结果。先核验真实收获入口，再复用同一成熟与授粉事务。
+            if(junimoHarvester!=null||Game1.player==null||
+                !SmapiHarvestSlotPreparation.IsSupportedRoute(crop,Game1.player,isForcedScytheHarvest)||
+                xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y||
+                !TryPrepareHarvestCycle(dirt,crop))return false;
             bool vanillaResult=harvest.TryHarvest(crop,dirt,xTile,yTile,
                 junimoHarvester,isForcedScytheHarvest);
             if(!save.CanBeginTransaction)
@@ -853,6 +859,100 @@ public sealed class ModEntry : Mod
         catch(Exception ex){colorBlocked=true;Monitor.Log($"Flower color writes suspended: {ex}",LogLevel.Error);}
     }
 
+    /// <summary>为真实成熟收获补判当前周期，已提交周期只读复用，失败不放行收获。</summary>
+    private bool TryPrepareHarvestCycle(HoeDirt dirt,Crop crop)
+    {
+        if(blocked||maturityBlocked||pollinationBlocked||core==null||save==null||maturity==null||
+            !save.CanBeginTransaction||!SmapiMaturityHook.IsMature(crop)||
+            crop.forageCrop.Value||crop.isWildSeedCrop()||crop.IsErrorCrop()||
+            dirt.Location is not GameLocation location||!ReferenceEquals(location,Game1.currentLocation)||
+            !ReferenceEquals(Game1.player.currentLocation,location)||
+            !ReferenceEquals(dirt.crop,crop)||!ReferenceEquals(crop.Dirt,dirt)||
+            !ReferenceEquals(crop.currentLocation,location)||crop.tilePosition!=dirt.Tile||
+            !location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||!ReferenceEquals(feature,dirt)||
+            crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+            dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
+
+        var snapshot=save.Store.Read();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
+        var state=Restore(snapshot);
+        if(state==null)return false;
+        var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
+            core.Bindings,state.Lifecycle.Find);
+        var material=resolved.Binding?.Material;
+        string? id=material?.Record.MaterialId;
+        if(resolved.Status!=PlantBindingStatus.Resolved||material==null||
+            material.State!="core.active"||material.Quantity!=1||string.IsNullOrWhiteSpace(id))return false;
+        bool HasUnharvestedCycle(out long cycle)
+            =>SmapiMaturityCycleStateCodec.TryReadCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var marker)?marker:null,
+                snapshot.SaveId,id,out cycle)&&
+                MaturityPreparation.TryGetReceiptRevision(save.Store,id,cycle,out _)&&
+                !HarvestPreparation.HasAnyReceipt(save.Store,id,cycle);
+        if(!HasUnharvestedCycle(out long currentCycle))
+        {
+            if(!maturity.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
+            ApplyFlowerColor(crop);
+            state=Restore(save.Store.Read());
+            if(state==null)return false;
+        }
+        // 无需重复采集候选或重新计算已经终止的成熟周期。
+        if(PollinationOffspringReceipt.TryRead(save.Store,id,currentCycle,out _)||
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,id,currentCycle))return true;
+        long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
+        var target=new SmapiDailyPollination.Target(id,currentCycle,
+            SmapiPollinationCandidates.Collect(location,dirt.Tile,snapshot.SaveId,
+                core.Bindings,state.Lifecycle.Find));
+        return EnsurePollinationCycle(target,now,Restore,out _);
+    }
+
+    /// <summary>每日与直接收获共用同一周期授粉/受精入口，不重抽已提交结果。</summary>
+    private bool EnsurePollinationCycle(SmapiDailyPollination.Target target,long now,
+        Func<CoreSaveSnapshot,CoreSaveState?> restore,out bool fertilized)
+    {
+        fertilized=false;
+        if(core==null||save==null||!save.CanBeginTransaction)return false;
+        var store=save.Store;
+        var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
+        if(PollinationOffspringReceipt.TryRead(store,target.MaterialId,target.Cycle,out _)||
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,target.MaterialId,target.Cycle))return true;
+        var state=restore(store.Read());
+        if(state?.Pollination==null)return false;
+        var fertilize=new PollinationFertilizationPreparation(store,restore);
+        if(store.Find(id)!=null)
+        {
+            // 已提交传粉必须复用原花粉，不使用新的候选集合；过期结果由 Core 终止。
+            if(!state.Pollination.Export().Pending.Any(x=>x.Id==id&&x.RecipientId==target.MaterialId))return false;
+        }
+        else
+        {
+            if(store.Find(id+":fertilize")!=null)return false;
+            var plant=state.Lifecycle.Find(target.MaterialId);
+            if(plant==null)return false;
+            var rules=core.ReproductionRules.ForSpecies(plant.Record.Material.Identity.SpeciesId)
+                .Where(x=>x.Transfer==TransferMode.Pollination&&x.Mode!=ReproductionMode.Clonal).ToArray();
+            // 无规则或存在多条未确认优先级的规则时，沿用现有不结籽策略。
+            if(rules.Length!=1)return true;
+            var transfer=new PollinationPreparation(store,restore);
+            var result=transfer.Prepare(target.MaterialId,target.Cycle,rules[0].Id,
+                store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
+            if(result.Status==TransactionStatus.Prepared&&prepared!=null)result=transfer.Commit(prepared);
+            if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)return false;
+            if(PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,target.MaterialId,target.Cycle))return true;
+            state=restore(store.Read());
+            if(state?.Pollination==null||
+                !state.Pollination.Export().Pending.Any(x=>x.Id==id&&x.RecipientId==target.MaterialId))return false;
+        }
+        var fusion=fertilize.Prepare(target.MaterialId,target.Cycle,store.Read().Revision,now,out var offspring);
+        if(fusion.Status==TransactionStatus.Prepared&&offspring!=null)fusion=fertilize.Commit(offspring);
+        if(fusion.Status!=TransactionStatus.Committed&&fusion.Status!=TransactionStatus.Reused||
+            !PollinationOffspringReceipt.TryRead(store,target.MaterialId,target.Cycle,out _))return false;
+        fertilized=true;
+        return true;
+    }
+
     /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
@@ -915,56 +1015,17 @@ public sealed class ModEntry : Mod
             int committed=0;
             CoreSaveState? Restore(CoreSaveSnapshot value)=>
                 core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
-            var transfer=new PollinationPreparation(save.Store,Restore);
-            var fertilize=new PollinationFertilizationPreparation(save.Store,Restore);
             long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
             foreach(var target in targets)
             {
                 if(!save.CanBeginTransaction)break;
-                var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
-                // 已提交的周期必须优先恢复，不再依赖当前供粉候选或规则选择。
-                if(save.Store.Find(id)!=null)
+                if(!EnsurePollinationCycle(target,now,Restore,out bool fertilized))
                 {
-                    if(PollinationOffspringReceipt.TryRead(save.Store,target.MaterialId,target.Cycle,out _)||
-                        PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,target.MaterialId,target.Cycle))
-                        continue;
-                    var recovery=Restore(save.Store.Read());
-                    if(recovery?.Pollination==null)
-                        throw new InvalidOperationException("Pollination recovery state unavailable.");
-                    if(!recovery.Pollination.Export().Pending.Any(x=>x.Id==id&&x.RecipientId==target.MaterialId))
-                    {
-                        Monitor.Log($"Unresolved pollination cycle: {id}",LogLevel.Warn);
-                        continue;
-                    }
-                    var resumed=fertilize.Prepare(target.MaterialId,target.Cycle,save.Store.Read().Revision,now,out var pending);
-                    if(resumed.Status==TransactionStatus.Prepared&&pending!=null)
-                        resumed=fertilize.Commit(pending);
-                    if(resumed.Status!=TransactionStatus.Committed&&resumed.Status!=TransactionStatus.Reused)
-                        throw new InvalidOperationException($"Pollination recovery rejected: {id} / {resumed.Status}");
-                    committed++;
+                    var id=PollinationCycleIdentity.Create(target.MaterialId,target.Cycle);
+                    Monitor.Log($"Unresolved pollination cycle: {id}",LogLevel.Warn);
                     continue;
                 }
-                var plant=state.Lifecycle.Find(target.MaterialId);
-                if(plant==null)continue;
-                var rules=core.ReproductionRules.ForSpecies(plant.Record.Material.Identity.SpeciesId)
-                    .Where(x=>x.Transfer==TransferMode.Pollination&&x.Mode!=ReproductionMode.Clonal).ToArray();
-                // 多规则选择策略尚未确定，不擅自赋予某条规则优先级。
-                if(rules.Length!=1)continue;
-                var result=transfer.Prepare(target.MaterialId,target.Cycle,rules[0].Id,
-                    save.Store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
-                if(result.Status==TransactionStatus.Prepared&&prepared!=null)
-                    result=transfer.Commit(prepared);
-                if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
-                    throw new InvalidOperationException($"Pollination transaction rejected: {id} / {result.Status}");
-                var current=Restore(save.Store.Read());
-                if(current?.Pollination==null)throw new InvalidOperationException("Pollination state unavailable.");
-                if(!current.Pollination.FindPending(target.MaterialId,now).Any(x=>x.Id==id))continue;
-                var fusion=fertilize.Prepare(target.MaterialId,target.Cycle,save.Store.Read().Revision,now,out var offspring);
-                if(fusion.Status==TransactionStatus.Prepared&&offspring!=null)
-                    fusion=fertilize.Commit(offspring);
-                if(fusion.Status!=TransactionStatus.Committed&&fusion.Status!=TransactionStatus.Reused)
-                    throw new InvalidOperationException($"Fertilization transaction rejected: {id} / {fusion.Status}");
-                committed++;
+                if(fertilized)committed++;
             }
             Monitor.Log($"Daily mature pollination targets: {targets.Count}; fertilized: {committed}.",LogLevel.Trace);
         }

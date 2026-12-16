@@ -112,7 +112,7 @@ internal sealed class SmapiHarvestTransaction
         // 在准备任何 Core 候选之前确定主产物、授粉子代和普通副产物的全部容量。
         if(proof.OrdinarySideProductId is { } sideProductId)
         {
-             var ordinary=ItemRegistry.Create(sideProductId,1,0);
+            var ordinary=ItemRegistry.Create(sideProductId,1,0);
             var mixedProof=SmapiHarvestSlotPreparation.ReserveOrdinaryOutputs(proof,core.Bindings,
                 new[]{ordinary});
             if(mixedProof==null)return false;
@@ -127,7 +127,8 @@ internal sealed class SmapiHarvestTransaction
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
                 "stardew",proof.Evidence.SeedObjectId,
                 proof.Evidence.HarvestObjectId,outputRequests,
-                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address);
+                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
+                offspringObjectId:proof.OffspringSlot==null?null:"(O)"+proof.Evidence.SeedObjectId);
             if(intent!=null&&proof.IsFlower)
             {
                 colors=new HarvestFlowerColorPlanning(

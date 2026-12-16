@@ -76,14 +76,23 @@ public sealed class PollinationTransactionTests
             new GeneticInventorySlot(donor,"father",1)});
         var harvest=new HarvestPreparation(reloaded,Restore,bindings);
         var outputs=new[]{new HarvestOutputRequest(fruit,"fruit",1,999,2)};
+        // Host 可以使用不同的实际种子 ID，不能依赖植株 ID 的种子映射别名。
+        Assert.True(bindings.Register(new("game","qualified-seed",MaterialRoles.Seed,"Pack.Plant")));
+        Assert.Null(harvest.PrepareMany("rules",2,inventory,plant,"game","plant","fruit",
+            outputs,0,regrows,new GeneticTime("game",2),offspringOutput:seedSlot,
+            offspringObjectId:"missing-seed"));
         var intent=harvest.PrepareMany("rules",2,inventory,plant,"game","plant","fruit",
-            outputs,0,regrows,new GeneticTime("game",2),offspringOutput:seedSlot);
+            outputs,0,regrows,new GeneticTime("game",2),offspringOutput:seedSlot,
+            offspringObjectId:"qualified-seed");
         Assert.NotNull(intent);
         Assert.True(InventoryTransactionValidation.TryValidate(reloaded.Read(),intent!.Core,
             inventory,intent.Inventory,Restore,out var projected));
         var seedChange=Assert.Single(intent.Inventory.Changes.Where(x=>x.Address==seedSlot));
         Assert.Equal(0,seedChange.OutputQuality);
         Assert.Equal(seed.Record.MaterialId,seedChange.After!.MaterialId);
+        Assert.Equal(1,seedChange.After.Quantity);
+        Assert.Single(intent.Inventory.Changes.Where(x=>x.After?.MaterialId==
+            PollinationOffspringRegistration.MaterialId("mother",0)));
         Assert.True(CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next));
         var after=Restore(next!)!;
         Assert.Equal(regrows?"core.active":"core.consumed",after.Lifecycle.Find("mother")!.State);

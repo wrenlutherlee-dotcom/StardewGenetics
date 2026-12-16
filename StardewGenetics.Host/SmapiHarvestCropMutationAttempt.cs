@@ -191,12 +191,15 @@ internal sealed class SmapiHarvestCropMutationAttempt
     /// <summary>恢复同一 Crop 的原始再生字段、ModData 和稻田水缓存。</summary>
     internal bool TryRollback()
     {
+        // Apply 在首次实体写入前即可能拒绝；没有捕获前态也没有写入标记时，
+        // 不需要伪造 Crop 恢复动作。联合库存适配器仍会验证完整前态。
+        if(before==null)return !applied&&markerRaw==null&&removalMarkerRaw==null;
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
             !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt)||
             (proof.Dirt.crop!=null&&!ReferenceEquals(proof.Dirt.crop,proof.Crop))||
-            before==null||!HarvestCropMutationMarkerCodec.IsValid(before))
+            !HarvestCropMutationMarkerCodec.IsValid(before))
             return false;
 
         try

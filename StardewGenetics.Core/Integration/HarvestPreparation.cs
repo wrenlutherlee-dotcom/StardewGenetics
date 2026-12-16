@@ -81,14 +81,17 @@ public sealed class HarvestPreparation
             InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
             ?new(prepared,plan):null;
     }
-    /// <summary>为一次多产物收获准备联合事务；每个请求对应一个独立实体堆叠及其原版品质。</summary>
+    /// <summary>为一次多产物收获准备联合事务；每个请求对应独立堆叠及品质。
+    /// 子代对象标识可不同于植株对象标识，必须匹配注册的种子映射与已形成的受精结果。</summary>
     public JointInventoryIntent? PrepareMany(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress plant,string adapterId,
         string plantObjectId,string harvestObjectId,IReadOnlyList<HarvestOutputRequest> outputs,
-        long cycle,bool regrows,GeneticTime time,bool requiresFlowerColor=false,InventoryAddress? offspringOutput=null)
+        long cycle,bool regrows,GeneticTime time,bool requiresFlowerColor=false,
+        InventoryAddress? offspringOutput=null,string? offspringObjectId=null)
     {
         if(!GeneticInventoryValidation.Valid(inventory)||plant==null||time==null||
             outputs==null||outputs.Count<(offspringOutput==null?2:1)||cycle<0||
+            (offspringObjectId!=null&&(offspringOutput==null||string.IsNullOrWhiteSpace(offspringObjectId)))||
             string.IsNullOrWhiteSpace(rulesRevision)||string.IsNullOrWhiteSpace(adapterId)||
             string.IsNullOrWhiteSpace(plantObjectId)||string.IsNullOrWhiteSpace(harvestObjectId))
             return null;
@@ -130,8 +133,10 @@ public sealed class HarvestPreparation
         if(offspringOutput!=null)
         {
             // 当前宿主仅能交付与母本种子映射一致的子代，禁止错误物种实体绑定。
-            var seedMapping=bindings.Find(adapterId,plantObjectId,MaterialRoles.Seed);
+            // 植株对象和实际种子对象可以使用不同宿主标识；Core 不拼接游戏特定前缀。
+            var seedMapping=bindings.Find(adapterId,offspringObjectId??plantObjectId,MaterialRoles.Seed);
             if(seedMapping==null||seedMapping.CarrierDefinitionId!=null||
+                seedMapping.SpeciesId!=plantMapping.SpeciesId||
                 !PollinationOffspringReceipt.TryRead(store,source.MaterialId,cycle,out var offspring)||
                 offspring?.Status!=ReproductionStatus.Formed||offspring.Offspring==null||
                 offspring.Offspring.Material.Identity.SpeciesId!=seedMapping.SpeciesId)return null;
@@ -150,7 +155,7 @@ public sealed class HarvestPreparation
         var payload=JsonSerializer.Serialize(new
         {
             rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time,
-            requiresFlowerColor
+            requiresFlowerColor,offspringObjectId
         });
         var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>
         {

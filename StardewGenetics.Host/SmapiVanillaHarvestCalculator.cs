@@ -73,6 +73,9 @@ internal static class SmapiVanillaHarvestCalculator
             if(HostVanillaHarvestLuck.ShouldDouble(scytheRoute,luckChance,random.NextDouble))
                 quantity=checked(quantity*2);
 
+            // 原版向日葵在首件花朵后将额外输出改成种子；不能把随机原版种子
+            // 复制为额外遗传花朵或未经受精的种子。种子完全由既有 Core 周期结果交付。
+            quantity=HostVanillaHarvestSideProducts.PrimaryQuantity(crop.indexOfHarvest.Value,quantity);
             Item sample=ItemRegistry.Create(crop.indexOfHarvest.Value,1,quality);
             int maximumStack=sample.maximumStackSize();
             if(quantity<=0||maximumStack<=0||quantity>maximumStack)
