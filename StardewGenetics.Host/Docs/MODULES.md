@@ -60,7 +60,7 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 
 ## 多人协同事务最小闭环
 
-`HostRemoteTransactionCoordinator` 按「Host 权威协调、所属客机受控执行、Host 独立验证」承载规范拆分闭环：签发授权前复用 BatchInventoryPlan.FindSplitSource、InventoryScan、PhysicalInventoryGuard 与 InventoryTransactionValidation 核验材料身份、数量与槽位前态；客机执行成功仅记录 Executed，Host 经 SmapiRemoteSlotObservation.ReadHost 原始观察（不做生命周期解析，兼容 Core 提交前的新拆分材料）核对后态后才经同一 Core 事务存储提交，事务标识复用 GeneticHostProtocol 的 `peer:…:requestId` 方案并作为 Core 回执键。客机 `HostNetworkClient` 仅接受本玩家白名单授权、执行前核对实际前态、相同事务只执行一次；生产受控执行器保持缺失，任何授权只报告未执行。观察不可用、断线、租期到期、结果丢失进入待确认（周期只读复核恢复，不重新执行），冲突证据、声称已执行但观察漂移或 Core 提交冲突进入隔离（经既有 save.BlockTransactions 阻断写入）。不构成通用分布式事务系统，不修改既有单人及主机本地库存事务。
+`HostRemoteTransactionCoordinator` 按「Host 权威协调、所属客机受控执行、Host 独立验证」承载规范拆分闭环：签发授权前复用 BatchInventoryPlan.FindSplitSource、InventoryScan、PhysicalInventoryGuard 与 InventoryTransactionValidation 核验材料身份、数量与槽位前态，原位减量槽位后态期望继承前态物理指纹；客机执行成功仅记录 Executed，Host 经 SmapiRemoteSlotObservation.ReadHost 原始观察（不做生命周期解析，兼容 Core 提交前的新拆分材料）核对后态后才经同一 Core 事务存储提交，事务标识复用 GeneticHostProtocol 的 `peer:…:requestId` 方案并作为 Core 回执键。客机 `HostNetworkClient` 仅接受本玩家白名单授权、执行前核对实际前态、相同事务只执行一次；生产受控执行器保持缺失，任何授权只报告未执行。观察不可用、断线、租期到期、结果丢失进入待确认（周期只读复核恢复，不重新执行；证据缺失且仅观察前态时在 3 秒同步宽限内保持待确认，超宽限仍前态才拒绝），冲突证据、声称已执行但观察漂移或 Core 提交冲突进入隔离（经既有 save.BlockTransactions 阻断写入）。保存/会话门禁（CanBeginTransaction）关闭期间不签发授权、不提交 Core 事务；ledger 区分未完成事务容量（64）与终态去重记录，终态裁剪后已提交经 Core 回执幂等；待确认复核按 1 秒最小间隔节流。不构成通用分布式事务系统，不修改既有单人及主机本地库存事务。
 
 ## 支持范围与维护
 

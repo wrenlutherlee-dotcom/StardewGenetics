@@ -65,9 +65,9 @@ internal sealed record HostInventoryAuthorization(string TransactionId,string Re
         {
             if(slot==null||slot.Index<=last)return false;
             last=slot.Index;
-            // 授权槽位只表达已绑定材料或真正空槽；操作后指纹由执行产生，Host 通过独立观察核验。
-            if(!slot.Valid(requireFingerprint,allowUnbound:false)||!requireFingerprint&&slot.Fingerprint!=null)
-                return false;
+            // 授权槽位只表达已绑定材料或真正空槽；原位保留实体继承前态指纹，
+            // 新拆分材料的指纹由执行产生，Host 通过独立观察核验。
+            if(!slot.Valid(requireFingerprint,allowUnbound:false))return false;
         }
         return true;
     }

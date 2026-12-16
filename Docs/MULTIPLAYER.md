@@ -26,10 +26,11 @@ A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调�
 
 ## A3.3 协同事务最小闭环（Host 授权、所属客机受控执行、Host 独立验证）
 
-- 采用 Host 权威协调、所属客机受控执行、Host 独立验证。Host 签发受控授权 `HostInventoryAuthorization`（事务标识、目标玩家、涉及槽位、操作前预期状态、允许操作、操作后预期状态），事务标识复用 `GeneticHostProtocol` 的 `peer:…:requestId` 方案并直接作为 Core 回执键，不新建平行身份系统。当前白名单仅 `inventory.split`，且签发时强制 `BatchInventoryPlan.FindSplitSource` 规范拆分，复用 `InventoryScan`、`PhysicalInventoryGuard`、`InventoryTransactionValidation` 核验材料身份、数量与槽位前态；遗传规则、材料身份、数量及最终裁决权保留在 Host。
+- 采用 Host 权威协调、所属客机受控执行、Host 独立验证。Host 签发受控授权 `HostInventoryAuthorization`（事务标识、目标玩家、涉及槽位、操作前预期状态、允许操作、操作后预期状态），事务标识复用 `GeneticHostProtocol` 的 `peer:…:requestId` 方案并直接作为 Core 回执键，不新建平行身份系统。当前白名单仅 `inventory.split`，且签发时强制 `BatchInventoryPlan.FindSplitSource` 规范拆分，复用 `InventoryScan`、`PhysicalInventoryGuard`、`InventoryTransactionValidation` 核验材料身份、数量与槽位前态；原位减量槽位的后态期望继承前态物理指纹，新拆分材料后态指纹留待执行产生；遗传规则、材料身份、数量及最终裁决权保留在 Host。
 - 传输：新封包 Kind `authorization`（Host→客机，Status Authorized）与 `execution`（客机→Host，Status Executed/NotExecuted），载荷经严格规范化编解码（排序、字段、指纹、绑定、容量上限），沿用 A3.1 会话/连接/租期/保存门禁。会话对执行报告按请求标识及载荷哈希去重：相同载荷复用回执，冲突载荷拒绝且不进入裁决器；主机侧裁决回执新增 Committed/Pending/Quarantined 状态。
 - 客机 `HostNetworkClient` 仅接受本玩家、与包内请求标识一致且操作在白名单内的授权；执行前经注入的只读槽位观察核对实际前态，过期、重复、非法或状态不匹配的授权拒绝执行并如实报告；相同事务内容只执行一次并复用报告。执行器为受控委托（本阶段仅测试适配器提供），生产接线保持缺失：任何授权都只报告未执行，真实游戏库存写入门禁保持关闭。
 - Host 裁决器 `HostRemoteTransactionCoordinator` 不凭客机自报成功认定完成：客机执行成功仅记录 Executed，Host 通过独立原始槽位观察（`SmapiRemoteSlotObservation.ReadHost`，不做生命周期解析，以兼容 Core 提交前的新拆分材料）核对操作后状态、材料身份与数量后才经同一 Core 事务存储提交（复用 `CoreTransactions` 回执去重）。区分客机执行成功、Host 验证成功与最终提交；观察不可用、断线、租期到期、结果丢失进入待确认（PendingConfirmation），冲突证据、声称已执行但观察漂移或 Core 提交冲突进入隔离（Quarantined，经既有 `save.BlockTransactions` 阻断主机写入）。绝不盲目重新执行或补偿；待确认事务由周期只读观察复核（结果丢失可提交、未执行可拒绝）。
+- 定向审查修复后的裁决边界：执行证据缺失且仅观察到前态时，远端写入可能尚未同步，无法证明未执行，租期后 3 秒同步宽限内保持待确认，超过宽限仍观察前态才安全拒绝；有明确未执行证据且观察前态一致仍直接拒绝。物理指纹精确比较贯穿验证（授权前态继承至原位后态期望，客机报告结果与 Host 独立观察的绑定/数量/指纹完全一致），观察中同一物理绑定不得出现在多个槽位，授权槽位前后态数量守恒在签发与提交前双重断言。保存/会话门禁（`HostSaveSession.CanBeginTransaction`）关闭期间不签发新授权、不提交 Core 事务，`SmapiNetworkAdapter.OnTick` 保存期间不推进租期、不复核待确认事务。ledger 区分未完成事务容量（64）与终态去重记录：终态记录裁剪后已提交事务经 Core 回执仍幂等裁决，已拒绝重放保持拒绝。待确认周期复核按 1 秒最小间隔节流，避免每个游戏 Tick 重复扫描库存与计算物理指纹。
 - 生产接线：`ModEntry` → `SmapiNetworkAdapter` → 裁决器/会话 → wire → 客机会话 → 受控执行委托 → 证据 → 裁决器验证 → Core 提交；客机只读槽位读取与主机原始观察均为生产代码。当前没有任何生产业务触发签发授权，且客机执行器缺失，故真实远端库存写入仍完全关闭；该闭环不修改既有单人及 Host 本地玩家库存事务，不绕过遗传材料身份与数量守恒。验证状态见 REQUIREMENTS.md / TESTING.md。
 
 ## A3 后续最小必要设计

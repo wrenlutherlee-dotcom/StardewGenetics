@@ -122,6 +122,8 @@ A3.2 经用户确认在缺少双机验收环境时推进独立只读切片（基
 
 A3.3 在 A3.2 只读边界上完成 Host 权威协调、所属客机受控执行、Host 独立验证的最小生产闭环（基线 `b6eef2e`）：新增 `HostInventoryAuthorization`/`RemoteExecutionEvidence` 严格编解码、`HostRemoteTransactionCoordinator` 裁决器（签发规范拆分授权、证据裁决、独立原始槽位观察验证后经同一 Core 事务存储提交，待确认/隔离状态不盲目重试或补偿）、wire `authorization`/`execution` 封包及会话级载荷哈希去重、`SmapiRemoteSlotObservation` 生产主/客机只读槽位读取，并接入 ModEntry/SmapiNetworkAdapter。事务标识复用 `GeneticHostProtocol` 的 `peer:…:requestId` 方案并作为 Core 回执键。新增 `HostRemoteTransactionTests` 13 个 Fact（合法授权执行、非法发送者、非所属库存、前态漂移、重复授权/结果、非法材料身份与数量、执行未验证中间态、结果丢失观察恢复、断线不确定不盲目重试、待确认周期复核、租期到期、写入门禁关闭、严格编解码），实际执行 Production Tests 614/614 通过（含 A3.2 基线 601 项），Host Release Build 通过（0 错误）。生产无任何业务触发签发授权且客机受控执行器保持缺失，真实远端库存写入门禁仍关闭；双机实机验收未执行，不构成多人联机实机闭环。
 
+A3.3 定向审查修复（基线 `9eb85f8`，不重新设计多人事务架构、不扩大恢复范围）：1) 修复执行证据缺失时仅凭旧库存前态直接拒绝——租期后 3 秒同步宽限内保持待确认，超宽限仍观察前态才拒绝；2) 强化物理指纹精确比较（授权前态指纹继承至原位后态期望，客机报告与 Host 观察绑定/数量/指纹完全一致）、观察中物理绑定唯一性及授权槽位数量守恒双重断言；3) 裁决器接入 `HostSaveSession.CanBeginTransaction` 门禁（保存/会话暂停期间不签发新授权、不提交 Core 事务），`SmapiNetworkAdapter.OnTick` 保存期间不推进租期、不复核待确认事务；4) ledger 区分未完成事务容量（64）与终态去重记录，终态裁剪后已提交经 Core 回执幂等、已拒绝重放保持拒绝；5) 待确认周期复核按 1 秒最小间隔节流。新增回归测试 7 项（`HostRemoteTransactionTests` 13 → 20），实际执行 Production Tests 621/621 通过（0 失败、0 跳过），Host Release Build 通过（25 警告、0 错误，警告均在既有位置）。真实远端库存写入门禁保持关闭；双机实机验收未执行。
+
 ## 本轮扩展能力源码核查
 
 - C31：通用材料角色与物种定义基础已存在，但生殖内核仍按物种注入；当前生产 `ContractGeneticKernel` 的分离/克隆能力不等于完整重组及任意物种生命周期已完成。

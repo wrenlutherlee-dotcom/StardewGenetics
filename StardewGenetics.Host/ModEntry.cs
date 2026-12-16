@@ -823,7 +823,8 @@ public sealed class ModEntry : Mod
             ()=>{
                 save.BlockTransactions();
                 Monitor.Log("Remote inventory transaction quarantined; host writes suspended.",LogLevel.Error);
-            });
+            },
+            canOperate:()=>save.CanBeginTransaction);
     }
 
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)

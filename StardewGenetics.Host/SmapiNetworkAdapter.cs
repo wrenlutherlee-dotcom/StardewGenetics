@@ -200,8 +200,12 @@ internal sealed class SmapiNetworkAdapter
         {
             if(Context.IsMainPlayer)
             {
-                remoteCoordinator?.Expire(now);
-                if(remoteCoordinator?.HasPendingConfirmation==true)remoteCoordinator.ReconcilePending(now);
+                // 保存或会话暂停期间不推进租期、不复核待确认事务，杜绝保存窗口内的签发与提交。
+                if(!saving)
+                {
+                    remoteCoordinator?.Expire(now);
+                    if(remoteCoordinator?.HasPendingConfirmation==true)remoteCoordinator.ReconcilePending(now);
+                }
                 host?.Drain(now,Ready,ObservedRemote,(target,packet)=>{
                     Send(target,packet);
                     if(packet.Status==NetworkStatus.Accepted.ToString())
