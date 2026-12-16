@@ -1284,9 +1284,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
         // 每个跨过的修订必须有回执；仅允许当前已知不改变物理库存的成熟、授粉、受精事务。
         long firstExpected=(priorEntries.Count==0?completed:priorEntries[0]).Intent.Core.ExpectedRevision,last=firstExpected;
-        foreach(var receipt in checkpoint.Receipts.Where(r=>r.Revision>firstExpected).OrderBy(r=>r.Revision))
+        // 检查点允许无序回执；解码已保证修订唯一，按修订查找即可验证连续性，无需排序。
+        while(last<checkpoint.State.Revision)
         {
-            if(receipt.Revision!=last+1||
+            if(!receipts.TryGetValue(last+1,out var receipt)||
                 (!jointRevisions.Contains(receipt.Revision)&&!IsCoreOnlyReceipt(receipt)))return false;
             last=receipt.Revision;
         }
