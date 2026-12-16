@@ -25,12 +25,15 @@ internal static class HostCheckpointStorage
 
     /// <summary>只读验证实际主存档中主机玩家的内嵌检查点及本次唯一保存标记。</summary>
     internal static bool MatchesSavedCheckpoint(Stream stream,string checkpointKey,string checkpoint,
-        string confirmationKey,string confirmation)
+        string confirmationKey,string confirmation,string? additionalKey=null,string? additionalValue=null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if(string.IsNullOrWhiteSpace(checkpointKey)||string.IsNullOrEmpty(checkpoint)||
             string.IsNullOrWhiteSpace(confirmationKey)||string.IsNullOrWhiteSpace(confirmation)||
-            checkpointKey==confirmationKey)return false;
+            checkpointKey==confirmationKey||
+            (additionalKey!=null&&(string.IsNullOrWhiteSpace(additionalKey)||
+                additionalKey==checkpointKey||additionalKey==confirmationKey))||
+            (additionalKey==null&&additionalValue!=null))return false;
         try
         {
             using var reader=XmlReader.Create(stream,new XmlReaderSettings
@@ -53,17 +56,19 @@ internal static class HostCheckpointStorage
                 var player=XElement.Load(playerReader);
                 var modData=player.Elements("modData").SingleOrDefault();
                 if(modData==null)return false;
-                bool Matches(string key,string expected)
+                bool Matches(string key,string? expected)
                 {
                     var pairs=modData.Elements("item").Where(item=>
                         item.Elements("key").Elements("string").Any(value=>value.Value==key)).ToArray();
+                    if(expected==null)return pairs.Length==0;
                     return pairs.Length==1&&pairs[0].Elements("key").Count()==1&&
                         pairs[0].Elements("key").Elements("string").Count()==1&&
                         pairs[0].Elements("value").Count()==1&&
                         pairs[0].Elements("value").Elements("string").Count()==1&&
                         pairs[0].Elements("value").Elements("string").Single().Value==expected;
                 }
-                matched=Matches(checkpointKey,checkpoint)&&Matches(confirmationKey,confirmation);
+                matched=Matches(checkpointKey,checkpoint)&&Matches(confirmationKey,confirmation)&&
+                    (additionalKey==null||Matches(additionalKey,additionalValue));
             }
             return playerFound&&matched;
         }

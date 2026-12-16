@@ -2372,6 +2372,62 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void FinalConfirmationAllowsOnlyExplicitSavedGroundOmissionOfMovedFounder()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        const string adapter="stardew.inventory",player="player:1";
+        var address=new InventoryAddress(adapter,player,"0");
+        var output=new GeneticInventorySlot(address,"material",2);
+        var evt=new GeneticEventDraft("core.material.founder.registered","material",
+            System.Text.Json.JsonSerializer.Serialize(new {
+                SpeciesId="pack.plant",Address=address,Quantity=2,PhysicalFingerprint="fingerprint"}));
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("register","register",0,state=>{
+            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"material",2,
+                new GeneticTime("stardew:save",1),"created-material");
+            return true;
+        },out var prepared,new[]{evt}).Status);
+        var scope=journal.ForNext(session.Capture());
+        Assert.True(scope.TryBegin(new(prepared!,new GeneticInventoryPlan("register",adapter,0,
+            new[]{new InventorySlotChange(address,null,output)}))));
+        journal.MarkApplying("register");journal.MarkApplied("register");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        scope.Complete("register");
+        string saved=session.Capture();
+        var ground=output with {Address=HostGroundSlotAddress.Create("Farm","material")};
+        var live=new GeneticInventorySnapshot(adapter,1,new[]{ground});
+        var loaded=live with {Slots=Array.Empty<GeneticInventorySlot>()};
+        var proof=HostGroundSaveOmissions.Create("save",saved,Restore(session.Store.Read())!,
+            new GeneticTime("stardew:save",2),live);
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,_=>null,allowCommittedFinalEntries:true);
+        bool Confirm(GeneticInventorySnapshot view,HostGroundSaveOmissions? omissions,bool fromLoad)
+            =>Open().TryConfirmJointCommit(core,saved,view,_=>true,Crops,()=>true,
+                committedPlayerContainerId:player,clearJournal:false,omissions:omissions,loadedOmissions:fromLoad);
+        Assert.False(Confirm(live,null,false));
+        Assert.False(Confirm(loaded,null,true));
+        Assert.False(Confirm(live,proof,true));
+        Assert.False(Confirm(loaded,proof,false));
+        Assert.False(Confirm(live,proof with {CheckpointFingerprint="wrong"},false));
+        Assert.False(Confirm(loaded with {Slots=new[]{output}},proof,true));
+        Assert.True(Confirm(live,proof,false));
+        Assert.True(Confirm(loaded,proof,true));
+        Assert.True(File.Exists(JournalPath));
+        Assert.True(Open().TryConfirmJointCommit(core,saved,loaded,_=>true,Crops,()=>true,
+            committedPlayerContainerId:player,omissions:proof,loadedOmissions:true));
+        Assert.False(File.Exists(JournalPath));
+    }
+
+    [Fact]
     public void FinalConfirmationCombinesMovedPlayerMaterialWithProvenGroundDestruction()
     {
         var core=new GeneticsCore();

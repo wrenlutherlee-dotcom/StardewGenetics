@@ -63,6 +63,31 @@ public sealed class HostCheckpointStorageTests
     }
 
     [Fact]
+    public void SavedGroundOmissionEvidenceMustMatchExactlyOrBeAbsent()
+    {
+        var checkpoint=Checkpoint("save");
+        XElement Entry(string name,string value)=>new("item",
+            new XElement("key",new XElement("string",name)),
+            new XElement("value",new XElement("string",value)));
+        bool Matches(string? actual,string? expected,bool duplicate=false)
+        {
+            var modData=new XElement("modData",Entry("checkpoint",checkpoint),Entry("confirmation","save-marker"));
+            if(actual!=null)modData.Add(Entry("ground",actual));
+            if(duplicate)modData.Add(Entry("ground",actual??"duplicate"));
+            using var stream=new MemoryStream(Encoding.UTF8.GetBytes(
+                new XElement("SaveGame",new XElement("player",modData)).ToString()));
+            return HostCheckpointStorage.MatchesSavedCheckpoint(stream,"checkpoint",checkpoint,
+                "confirmation","save-marker","ground",expected);
+        }
+        Assert.True(Matches("proof","proof"));
+        Assert.True(Matches(null,null));
+        Assert.False(Matches(null,"proof"));
+        Assert.False(Matches("old","proof"));
+        Assert.False(Matches("proof",null));
+        Assert.False(Matches("proof","proof",true));
+    }
+
+    [Fact]
     public void StageValidatesBeforeWriteAndDetectsFailedReadback()
     {
         var valid=Checkpoint("save");

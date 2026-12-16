@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.History;
 using StardewModdingAPI;
 using HarmonyLib;
 using StardewValley;
@@ -19,7 +20,8 @@ public sealed class ModEntry : Mod
 {
     private const string EmbeddedCheckpointKey="StardewGenetics.Host/CheckpointV1";
     private const string SaveConfirmationKey="StardewGenetics.Host/SaveConfirmationV1";
-    private (string Checkpoint,string Confirmation)? pendingJournalConfirmation;
+    private const string GroundSaveOmissionsKey="StardewGenetics.Host/GroundSaveOmissionsV1";
+    private (string Checkpoint,string Confirmation,string? Omissions)? pendingJournalConfirmation;
     private GeneticsCore? core;
     private StartupApi? startup;
     private HostSaveSession? save;
@@ -118,11 +120,53 @@ public sealed class ModEntry : Mod
             // 内嵌检查点存在时绝不回退到独立文件，包括内容损坏的情况。
             var embedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var value);
             var saved=HostCheckpointStorage.Select(saveId,embedded,value,()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"));
+            string? physicalSavedCheckpoint=saved;
             var journalKey=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(saveId)));
             var journalDirectory=Path.Combine(Helper.DirectoryPath,"joint-recovery");
             Directory.CreateDirectory(journalDirectory);
             var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
             var recovery=journal.Inspect(saved);
+            HostGroundSaveOmissions? loadedOmissions=null;
+            string? projectedOmissionsCheckpoint=null;
+            if(Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var omissionRaw))
+            {
+                if(!embedded||saved==null||
+                    !TransactionCheckpointCodec.TryDecode(saved,out var rawCheckpoint)||rawCheckpoint==null||
+                    !core.TryRestoreSave(saveId,rawCheckpoint.State,out var rawState)||rawState==null)
+                    throw new InvalidDataException("Ground omissions lack their saved Core checkpoint.");
+                loadedOmissions=HostGroundSaveOmissions.Decode(omissionRaw,saved,rawState);
+                var loadedScan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
+                    core.Bindings,rawState.Lifecycle.Find,out _);
+                if(loadedScan.Snapshot==null||loadedScan.Issues.Count!=0)
+                    throw new InvalidDataException("Loaded ground omission inventory unavailable.");
+                CoreSaveState? RestoreOmissions(CoreSaveSnapshot snapshot)=>
+                    core.TryRestoreSave(saveId,snapshot,out var restored)?restored:null;
+                projectedOmissionsCheckpoint=loadedOmissions.ProjectLoadedCheckpoint(saved,
+                    loadedScan.Snapshot,RestoreOmissions);
+                // 同一旧存档再次加载时，未保存的后续事务可能以确定性投影为基线。
+                // 只选择日志明确认识的检查点，不根据修订数字猜测。
+                if(recovery==HostRecoveryStatus.Uncertain&&
+                    journal.Inspect(projectedOmissionsCheckpoint) is
+                        (HostRecoveryStatus.CheckpointMatches or HostRecoveryStatus.CheckpointBeforeIntent))
+                {
+                    saved=projectedOmissionsCheckpoint;
+                    recovery=journal.Inspect(saved);
+                    loadedOmissions=null;
+                    projectedOmissionsCheckpoint=null;
+                }
+            }
+            // 回滚的每次重新授权仍需读取真实保存的检查点及省略证明。
+            // 仅对本次已经验证的同一原文返回确定性加载投影。
+            string ReadLoadedCheckpoint(Farmer player)
+            {
+                bool hasEmbedded=player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
+                var current=HostCheckpointStorage.Select(saveId,hasEmbedded,raw,
+                    ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"));
+                if(current!=physicalSavedCheckpoint||
+                    (player.modData.TryGetValue(GroundSaveOmissionsKey,out var proofRaw)?proofRaw:null)!=omissionRaw)
+                    return string.Empty;
+                return saved??string.Empty;
+            }
             HostSaveSession? recoveredSession=null;
             bool awaitingForwardCheckpoint=false;
             bool awaitingRecoveryCheckpoint=false;
@@ -151,7 +195,23 @@ public sealed class ModEntry : Mod
                             core.Bindings,scanFind,out _);
                         if(scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
-                            if(journal.HasOrdinaryHarvestOutputs)
+                            if(loadedOmissions!=null&&recovery==HostRecoveryStatus.CheckpointMatches)
+                            {
+                                // 只在完整最终检查点下使用保存省略证据；不授权回滚/前滚。
+                                var savedOmissionCheckpoint=saved;
+                                string? confirmation=Game1.player.modData.TryGetValue(
+                                    SaveConfirmationKey,out var marker)?marker:null;
+                                if(SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers()&&
+                                    SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                        journal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),
+                                        verifyOrdinaryOutputs:()=>journal.MatchesOrdinarySaveConfirmation(savedOmissionCheckpoint,confirmation),
+                                        omissions:loadedOmissions,loadedOmissions:true))
+                                {
+                                    reconciled=true;
+                                    evidence=HostInventoryEvidence.After;
+                                }
+                            }
+                            else if(journal.HasOrdinaryHarvestOutputs)
                             {
                                 // 普通物品不在遗传库存投影中，旧的仅遗传库存恢复入口不能用于混合收获。
                                 // 仅当本次真实主存档的保存标记与日志证据相符，才允许最终确认。
@@ -198,10 +258,7 @@ public sealed class ModEntry : Mod
                                     }
                                     string ReadCheckpoint()
                                     {
-                                        bool embeddedCheckpoint=recoveryPlayer.modData.TryGetValue(
-                                            EmbeddedCheckpointKey,out var raw);
-                                        return HostCheckpointStorage.Select(saveId,embeddedCheckpoint,raw,
-                                            ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                        return ReadLoadedCheckpoint(recoveryPlayer);
                                     }
                                     if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
                                         AddressExists,CollectCrops,ValidateMarkers,out var authorization,
@@ -268,9 +325,7 @@ public sealed class ModEntry : Mod
                                         var recoveryPlayer=Game1.player;
                                         bool ReadCheckpoint(out string value)
                                         {
-                                            bool hasEmbedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
-                                            value=HostCheckpointStorage.Select(saveId,hasEmbedded,raw,
-                                                ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                            value=ReadLoadedCheckpoint(Game1.player);
                                             return !string.IsNullOrEmpty(value);
                                         }
                                         bool CropRestored=false;
@@ -357,9 +412,7 @@ public sealed class ModEntry : Mod
                                         }
                                         string ReadCheckpoint()
                                         {
-                                            bool hasEmbedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
-                                            return HostCheckpointStorage.Select(saveId,hasEmbedded,raw,
-                                                ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                            return ReadLoadedCheckpoint(Game1.player);
                                         }
                                         if(journal.TryExecuteJointRollback(authorization,core,ReadCheckpoint,
                                             CaptureInventory,AddressExists,CollectCrops,ValidateMarkers,
@@ -469,6 +522,14 @@ public sealed class ModEntry : Mod
                 return;
             }
             if(saved!=null)journal.TrimUnpersistedCoreOnlyAdvances(saved);
+            if(projectedOmissionsCheckpoint!=null)
+            {
+                // 未完成恢复链不能被省略投影覆盖。只在完整确认或截断后使用加载终态。
+                if(journal.IntentCount!=0||recoveredSession!=null||
+                    awaitingForwardCheckpoint||awaitingRecoveryCheckpoint)
+                    throw new InvalidDataException("Ground omission projection requires a reconciled save boundary.");
+                saved=projectedOmissionsCheckpoint;
+            }
             save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
             recoveryJournal=journal;
             if(awaitingRecoveryCheckpoint)
@@ -914,6 +975,14 @@ public sealed class ModEntry : Mod
                     !recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _)&&
                     !recoveryJournal.TryRecordCoreOnlyAdvance(checkpoint))
                     throw new InvalidOperationException("Unproven Core-only checkpoint advance.");
+                var omissions=CaptureGroundSaveOmissions(checkpoint);
+                string? omissionRaw=omissions?.Encode();
+                // 同一玩家主存档同时序列化检查点和本次省略证明；没有掉落时清除上一份证明。
+                if(omissionRaw==null)Game1.player.modData.Remove(GroundSaveOmissionsKey);
+                else Game1.player.modData[GroundSaveOmissionsKey]=omissionRaw;
+                if((Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var writtenOmissions)
+                    ?writtenOmissions:null)!=omissionRaw)
+                    throw new InvalidOperationException("Ground omission staging failed.");
                 HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
                     value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
                     ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
@@ -922,7 +991,7 @@ public sealed class ModEntry : Mod
                 {
                     try
                     {
-                        if(TryConfirmLiveJournal(checkpoint,clearJournal:false))
+                        if(TryConfirmLiveJournal(checkpoint,clearJournal:false,omissions:omissions))
                         {
                             string confirmation=Guid.NewGuid().ToString("N");
                             if(recoveryJournal.HasOrdinaryHarvestOutputs&&
@@ -930,7 +999,7 @@ public sealed class ModEntry : Mod
                                 throw new InvalidOperationException("Ordinary harvest save confirmation staging failed.");
                             Game1.player.modData[SaveConfirmationKey]=confirmation;
                             if(Game1.player.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
-                                pendingJournalConfirmation=(checkpoint,confirmation);
+                                pendingJournalConfirmation=(checkpoint,confirmation,omissionRaw);
                         }
                     }
                     catch(Exception ex)
@@ -965,10 +1034,14 @@ public sealed class ModEntry : Mod
             if(string.IsNullOrWhiteSpace(folder)||string.IsNullOrWhiteSpace(saveId)||
                 save.Capture()!=pending.Value.Checkpoint)return;
             using var stream=File.Open(Path.Combine(folder,saveId),FileMode.Open,FileAccess.Read,FileShare.Read);
-            if(!HostCheckpointStorage.MatchesSavedCheckpoint(stream,EmbeddedCheckpointKey,pending.Value.Checkpoint,
-                SaveConfirmationKey,pending.Value.Confirmation)||
+            var currentProof=CaptureGroundSaveOmissions(pending.Value.Checkpoint,pending.Value.Omissions);
+            if((currentProof?.Encode())!=pending.Value.Omissions||
+                !HostCheckpointStorage.MatchesSavedCheckpoint(stream,EmbeddedCheckpointKey,pending.Value.Checkpoint,
+                SaveConfirmationKey,pending.Value.Confirmation,
+                GroundSaveOmissionsKey,pending.Value.Omissions)||
                 !TryConfirmLiveJournal(pending.Value.Checkpoint,clearJournal:true,
-                    confirmation:pending.Value.Confirmation))
+                    confirmation:pending.Value.Confirmation,
+                    omissions:currentProof))
             {
                 Monitor.Log("Genetics save confirmation incomplete; recovery journal retained.",LogLevel.Warn);
                 return;
@@ -981,7 +1054,34 @@ public sealed class ModEntry : Mod
         }
     }
 
-    private bool TryConfirmLiveJournal(string checkpoint,bool clearJournal,string? confirmation=null)
+    /// <summary>从同一 Core 检查点及完整实时观察取得普通地面省略材料；不修改实际物品。</summary>
+    private HostGroundSaveOmissions? CaptureGroundSaveOmissions(string checkpoint,string? stagedProof=null)
+    {
+        // 未涉及地面遗传物品的正常存档不新增完整库存扫描或检查点恢复开销。
+        if(!SmapiGroundInventoryScanner.HasBoundGroundItems(Game1.player))return null;
+        if(core==null||Game1.player==null||
+            !TransactionCheckpointCodec.TryDecode(checkpoint,out var decoded)||decoded==null||
+            decoded.State.SaveId!=Constants.SaveFolderName||
+            !core.TryRestoreSave(decoded.State.SaveId,decoded.State,out var state)||state==null)
+            throw new InvalidDataException("Ground omission checkpoint unavailable.");
+        var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
+            state.Lifecycle.Find,out _);
+        if(scan.Snapshot==null||scan.Issues.Count!=0)
+            throw new InvalidDataException("Ground omission inventory unavailable.");
+        if(!HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot))return null;
+        var time=new GeneticTime("stardew:"+decoded.State.SaveId,
+            checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var proof=stagedProof==null
+            ?HostGroundSaveOmissions.Create(decoded.State.SaveId,checkpoint,state,time,scan.Snapshot)
+            :HostGroundSaveOmissions.Decode(stagedProof,checkpoint,state);
+        if(!proof.MatchesInventory(scan.Snapshot,loaded:false)||
+            !SmapiGroundInventoryScanner.CanOmitFromSave(Game1.player,proof))
+            throw new InvalidDataException("Ground material is not a confirmed ordinary transient item.");
+        return proof;
+    }
+
+    private bool TryConfirmLiveJournal(string checkpoint,bool clearJournal,string? confirmation=null,
+        HostGroundSaveOmissions? omissions=null)
     {
         if(core==null||recoveryJournal==null||Game1.player==null||
             !TransactionCheckpointCodec.TryDecode(checkpoint,out var decoded)||decoded==null||
@@ -990,12 +1090,14 @@ public sealed class ModEntry : Mod
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
             state.Lifecycle.Find,out _);
         return scan.Snapshot!=null&&scan.Issues.Count==0&&
-            !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot)&&
+            (omissions!=null?omissions.MatchesInventory(scan.Snapshot,loaded:false):
+                !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot))&&
             SmapiJointCropHistory.TryConfirmCommitted(decoded.State.SaveId,checkpoint,core,core.Bindings,
                 recoveryJournal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal,
                 // 保存前只读预检依赖本会话完整联合事务；清理时必须额外核对真实主存档标记。
                 verifyOrdinaryOutputs:()=>!clearJournal||
-                    recoveryJournal.MatchesOrdinarySaveConfirmation(checkpoint,confirmation));
+                    recoveryJournal.MatchesOrdinarySaveConfirmation(checkpoint,confirmation),
+                omissions:omissions);
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)

@@ -23,6 +23,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantSlotAddress.cs" Link="Host/HostPlantSlotAddress.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostGroundSlotAddress.cs" Link="Host/HostGroundSlotAddress.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostGroundSaveOmissions.cs" Link="Host/HostGroundSaveOmissions.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingSlotGuard.cs" Link="Host/HostPlantingSlotGuard.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingMutationBatch.cs" Link="Host/HostPlantingMutationBatch.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostJointInventoryAdapter.cs" Link="Host/HostJointInventoryAdapter.cs" />

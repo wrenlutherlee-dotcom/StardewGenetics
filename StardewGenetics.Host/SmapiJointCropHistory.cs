@@ -29,7 +29,8 @@ internal static class SmapiJointCropHistory
     internal static bool TryConfirmCommitted(string saveId,string savedCheckpoint,
         GeneticsCore core,SpeciesBindings bindings,HostJointRecoveryJournal journal,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,bool clearJournal=true,
-        Func<bool>? verifyOrdinaryOutputs=null)
+        Func<bool>? verifyOrdinaryOutputs=null,HostGroundSaveOmissions? omissions=null,
+        bool loadedOmissions=false)
     {
         if(!Context.IsMainPlayer||core==null||bindings==null||journal==null||
             snapshot==null||addressExists==null||string.IsNullOrWhiteSpace(saveId)||
@@ -40,7 +41,7 @@ internal static class SmapiJointCropHistory
             SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,
             committedPlayerContainerId:"player:"+Game1.player.UniqueMultiplayerID.ToString(
                 System.Globalization.CultureInfo.InvariantCulture),clearJournal:clearJournal,
-            verifyOrdinaryOutputs:verifyOrdinaryOutputs);
+            verifyOrdinaryOutputs:verifyOrdinaryOutputs,omissions:omissions,loadedOmissions:loadedOmissions);
     }
 
     /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>

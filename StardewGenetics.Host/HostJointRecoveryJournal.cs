@@ -1992,7 +1992,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>仅最终存档确认允许同一主机背包内的普通换位；田间槽位仍按地址核验。</summary>
     private bool MatchesCommittedInventory(Entry entry,string saved,
         StardewGenetics.Core.Runtime.GeneticsCore core,GeneticInventorySnapshot snapshot,
-        Func<InventoryAddress,bool> addressExists,string playerContainerId)
+        Func<InventoryAddress,bool> addressExists,string playerContainerId,
+        HostGroundSaveOmissions? omissions=null)
     {
         if(!MatchesCheckpoint(saved,entry,HistoryOf(entry))||snapshot.AdapterId!="stardew.inventory"||
             !IsCanonicalPlayerSlot(new(snapshot.AdapterId,playerContainerId,"0"))||
@@ -2068,6 +2069,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(!inventoryTouched)return false;
         var actualByAddress=snapshot.Slots.ToDictionary(slot=>slot.Address);
         var actualByMaterial=snapshot.Slots.ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
+        var omittedByMaterial=omissions?.Slots.ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
         foreach(var crop in cropProjection)
             if(!addressExists(crop.Key)||actualByAddress.GetValueOrDefault(crop.Key)!=crop.Value)return false;
         foreach(var pair in finalByMaterial)
@@ -2079,6 +2081,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             {
                 if(actual!=null||material.State is not ("core.consumed" or "core.dead" or "core.destroyed"))
                     return false;
+                continue;
+            }
+            // 已证明本次保存会省略的普通地面物品不是持久库存。
+            // 只允许最终材料对账采用这份证据，不为历史回滚伪造物理槽位。
+            if(omittedByMaterial!=null&&omittedByMaterial.TryGetValue(pair.Key,out var omitted))
+            {
+                if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _)||
+                    omitted.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
+                    material.State!="core.active"||
+                    (actual!=null&&(actual!=omitted||!addressExists(actual.Address))))return false;
                 continue;
             }
             if(actual==null||actual.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
@@ -2098,7 +2110,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
-        bool allowCommittedFinalEntries=false,string? committedPlayerContainerId=null)
+        bool allowCommittedFinalEntries=false,string? committedPlayerContainerId=null,
+        HostGroundSaveOmissions? omissions=null)
     {
         ArgumentNullException.ThrowIfNull(collectCrops);
         ArgumentNullException.ThrowIfNull(validateMarkers);
@@ -2111,9 +2124,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool exact=TryCollectJointHistory(core,saved,snapshot,addressExists,entry,
             out int persisted,out var candidates,out var inventory);
         // 仅完整最终检查点可采用材料身份对账，不产生任何可回滚或前滚的历史边界。
+        if(omissions!=null&&!allowCommittedFinalEntries)return Reject();
+        if(omissions!=null)exact=false;
         if(allowCommittedFinalEntries&&committedPlayerContainerId!=null&&
             (!exact||inventory?.CommonBoundaries.Contains(history.Count)!=true)&&
-            MatchesCommittedInventory(entry,saved,core,snapshot,addressExists,committedPlayerContainerId))
+            MatchesCommittedInventory(entry,saved,core,snapshot,addressExists,committedPlayerContainerId,omissions))
         {
             persisted=history.Count;
             candidates=new[]{persisted};
@@ -2348,11 +2363,23 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string savedCheckpoint,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null,bool clearJournal=true,
-        Func<bool>? verifyOrdinaryOutputs=null)
+        Func<bool>? verifyOrdinaryOutputs=null,HostGroundSaveOmissions? omissions=null,
+        bool loadedOmissions=false)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
-        // 原版 Debris 不进入主存档。活体掉落观察不能替代持久化证明。
-        if(HostGroundSlotAddress.ContainsTransientSlots(snapshot))return false;
+        // 没有同一检查点的完整省略证明时，仍禁止将活体 Debris 视为持久库存。
+        if(omissions==null)
+        {
+            if(HostGroundSlotAddress.ContainsTransientSlots(snapshot))return false;
+        }
+        else
+        {
+            if(!omissions.MatchesInventory(snapshot,loadedOmissions)||
+                !TransactionCheckpointCodec.TryDecode(savedCheckpoint,out var decoded)||decoded==null||
+                !core.TryRestoreSave(saveId,decoded.State,out var state)||state==null)return false;
+            try{HostGroundSaveOmissions.Decode(omissions.Encode(),savedCheckpoint,state);}
+            catch{return false;}
+        }
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
         // 不允许使用清理前的旧证据删除已被替换的日志。
         return TryConfirmJournalCore(savedCheckpoint,chain=>
@@ -2361,7 +2388,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(ordinary&&(verifyOrdinaryOutputs==null||!verifyOrdinaryOutputs()))return false;
             var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
                 collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true,
-                committedPlayerContainerId:committedPlayerContainerId);
+                committedPlayerContainerId:committedPlayerContainerId,omissions:omissions);
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
                 analysis.CommonBoundaries[0]==chain.Length&&
