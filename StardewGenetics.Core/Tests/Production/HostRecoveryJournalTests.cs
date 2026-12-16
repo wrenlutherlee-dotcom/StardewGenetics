@@ -56,6 +56,83 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(new[]{entry},_=>throw new InvalidOperationException(),false));
     }
 
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public void BatchHistoryUsesSavedMaterialsRatherThanTransientCursorAddresses(bool savedPrefix,bool completedTail)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var initial=core.CreateSave("save");
+        initial.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"original",10,
+            new GeneticTime("game",1),"created");
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(initial.Export(0),null,Restore);
+        var transactions=new CoreTransactions(session.Store,Restore);
+        var prepare=new BatchJointPreparation(session.Store,Restore,core.Merge);
+        var journal=Open();
+        const string adapter="stardew.inventory",player="player:1";
+        var source=new InventoryAddress(adapter,player,"0");
+        var cursor=new InventoryAddress(adapter,player,"cursor");
+        var moved=new InventoryAddress(adapter,player,"7");
+        var another=new InventoryAddress(adapter,player,"8");
+        var baseline=new GeneticInventorySnapshot(adapter,0,new[]{new GeneticInventorySlot(source,"original",10)});
+        string originalCheckpoint=session.Capture();
+        var split=prepare.Prepare("split","rules",0,baseline,source,cursor,"child",
+            new GeneticTime("game",2),3,999)!;
+        Assert.NotNull(split);
+        void Begin(JointInventoryIntent intent,bool completed)
+        {
+            var scope=journal.ForNext(session.Capture());
+            Assert.True(scope.TryBegin(intent));
+            journal.MarkApplying(intent.Core.Id);
+            if(!completed)return;
+            journal.MarkApplied(intent.Core.Id);
+            Assert.Equal(TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
+            scope.Complete(intent.Core.Id);
+        }
+        Begin(split,true);
+        string prefix=session.Capture();
+        var movedSplit=new GeneticInventorySnapshot(adapter,1,new[]{
+            new GeneticInventorySlot(moved,"original",7),new GeneticInventorySlot(cursor,"child",3)});
+        var merge=prepare.Prepare("merge","rules",1,movedSplit,moved,cursor,"combined",
+            new GeneticTime("game",3),null,999,mergeQuantity:2)!;
+        Assert.NotNull(merge);
+        Begin(merge,completedTail);
+        var saved=savedPrefix?prefix:originalCheckpoint;
+        var actual=new GeneticInventorySnapshot(adapter,0,savedPrefix?new[]{
+            new GeneticInventorySlot(another,"original",7),new GeneticInventorySlot(moved,"child",3)}
+            :new[]{new GeneticInventorySlot(another,"original",10)});
+        bool Reconcile(GeneticInventorySnapshot view,bool markers=true,string container=player)
+            =>journal.TryConfirmSavedBatchBoundary(core,()=>saved,()=>view,_=>true,container,
+                ()=>markers,out _);
+        string raw=File.ReadAllText(JournalPath);
+        Assert.False(Reconcile(actual,markers:false));
+        Assert.False(Reconcile(actual,container:"player:2"));
+        Assert.False(Reconcile(actual with {Slots=Array.Empty<GeneticInventorySlot>()}));
+        Assert.False(Reconcile(actual with {Slots=actual.Slots.Select(s=>s with {Quantity=s.Quantity+1}).ToArray()}));
+        Assert.False(Reconcile(actual with {Slots=actual.Slots.Select(s=>s.MaterialId=="original"
+            ?s with {Address=cursor}:s).ToArray()}));
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+        Assert.True(journal.TryConfirmSavedBatchBoundary(core,()=>saved,()=>actual,_=>true,player,
+            ()=>true,out int retained));
+        Assert.Equal(savedPrefix?1:0,retained);
+        if(savedPrefix)
+        {
+            Assert.True(Open().TryConfirmJointCommit(core,saved,actual,_=>true,
+                entries=>HostCropHistoryAnalyzer.CollectBoundaries(entries,_=>null,true),
+                ()=>true,committedPlayerContainerId:player));
+        }
+        Assert.False(File.Exists(JournalPath));
+    }
+
     [Fact]
     public void PlantingEntityClassificationDoesNotConfuseUnboundOrForeignCropWithBefore()
     {

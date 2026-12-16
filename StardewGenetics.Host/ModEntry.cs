@@ -94,7 +94,7 @@ public sealed class ModEntry : Mod
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
-            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor);
+            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -192,9 +192,35 @@ public sealed class ModEntry : Mod
                             core.TryRestoreSave(saveId,scanCandidateSnapshot,out var scanCandidateState)&&
                             scanCandidateState!=null)
                             scanFind=id=>scanCandidateState.Lifecycle.Find(id)??state.Lifecycle.Find(id);
+                        // 批次旧存档的材料数量与候选不同，必须用实际加载的 Core 记录核验。
+                        if(recovery==HostRecoveryStatus.CheckpointBeforeIntent&&loadedOmissions==null)
+                        {
+                            var player=Game1.player;
+                            GeneticInventorySnapshot? loadedView=null;
+                            GeneticInventorySnapshot? CaptureSavedInventory()
+                            {
+                                if(!ReferenceEquals(player,Game1.player))return null;
+                                var result=SmapiJointInventoryScanner.Scan(player,saveId,0,
+                                    core.Bindings,state.Lifecycle.Find,out _);
+                                loadedView=result.Issues.Count==0?result.Snapshot:null;
+                                return loadedView;
+                            }
+                            bool AddressExists(InventoryAddress address)
+                                =>loadedView!=null&&IsCurrentInventoryAddress(address,loadedView);
+                            if(journal.TryConfirmSavedBatchBoundary(core,()=>ReadLoadedCheckpoint(player),
+                                CaptureSavedInventory,AddressExists,SmapiItemContainer.Player(player).Id,
+                                SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,out int retained))
+                            {
+                                reconciled=retained==0||
+                                    (CaptureSavedInventory() is { } finalView&&
+                                     SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                         journal,finalView,AddressExists));
+                                if(reconciled)evidence=HostInventoryEvidence.Before;
+                            }
+                        }
                         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                            core.Bindings,scanFind,out _);
-                        if(scan.Snapshot!=null&&scan.Issues.Count==0)
+                            core.Bindings,reconciled?state.Lifecycle.Find:scanFind,out _);
+                        if(!reconciled&&scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
                             if(loadedOmissions!=null&&recovery==HostRecoveryStatus.CheckpointMatches)
                             {
@@ -759,6 +785,12 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Genetic batch transaction failed: {ex}",LogLevel.Error);
             return false;
         }
+    }
+
+    private void BlockUncertainCursorMove()
+    {
+        save?.BlockTransactions();
+        Monitor.Log("Genetic cursor move could not be compensated; host writes suspended.",LogLevel.Error);
     }
 
     // 整批换位不改变 Core 身份/数量；先验证当前主机联合库存，拒绝未知绑定。

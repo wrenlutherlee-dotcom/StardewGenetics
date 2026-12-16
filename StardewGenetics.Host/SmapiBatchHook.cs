@@ -11,14 +11,16 @@ internal static class SmapiBatchHook
 {
     private static Func<Farmer,int,int,int,bool,bool>? batch;
     private static Func<Farmer,int,bool>? canMove;
+    private static Action? blockUncertainMove;
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
-        Func<Farmer,int,bool> authorizeMove)
+        Func<Farmer,int,bool> authorizeMove,Action onUncertainMove)
     {
         batch=execute??throw new ArgumentNullException(nameof(execute));
         canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
+        blockUncertainMove=onUncertainMove??throw new ArgumentNullException(nameof(onUncertainMove));
         void Patch(Type type,string method,Type[] args,string prefix)
         {
             var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
@@ -30,6 +32,7 @@ internal static class SmapiBatchHook
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveLeftClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(LeftPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(RightPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveKeyPress),new[]{typeof(Keys)},nameof(KeyPrefix));
+        Patch(typeof(InventoryPage),nameof(InventoryPage.emergencyShutDown),Type.EmptyTypes,nameof(EmergencyPrefix));
         Patch(typeof(InventoryMenu),nameof(InventoryMenu.rightClick),
             new[]{typeof(int),typeof(int),typeof(Item),typeof(bool),typeof(bool)},nameof(OtherRightPrefix));
     }
@@ -56,6 +59,8 @@ internal static class SmapiBatchHook
         if(!IsManaged(toAddTo)&&!IsManaged(__instance.getItemAt(x,y)))return true;
         __result=toAddTo;return false;
     }
+    private static bool EmergencyPrefix()
+        =>!IsManaged(Game1.player?.CursorSlotItem)||TryReturnCursor(Game1.player);
     private static bool KeyPrefix(Keys key)
         =>key!=Keys.Delete||!IsManaged(Game1.player?.CursorSlotItem);
 
@@ -122,7 +127,19 @@ internal static class SmapiBatchHook
             state=>player.CursorSlotItem=state.Cursor,first,second));
         if(second!=after)mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
             state=>player.Items[index]=state.Slot,second,after));
-        return HostSlotMutationBatch.Apply(mutations)==PlayerSlotWriteStatus.Applied;
+        var status=HostSlotMutationBatch.Apply(mutations);
+        if(status==PlayerSlotWriteStatus.RecoveryRequired)blockUncertainMove?.Invoke();
+        if(status!=PlayerSlotWriteStatus.Applied)return false;
+        if(index==player.CurrentToolIndex)
+        {
+            try
+            {
+                slot?.actionWhenStopBeingHeld(player);
+                cursor?.actionWhenBeingHeld(player);
+            }
+            catch{blockUncertainMove?.Invoke();return false;}
+        }
+        return true;
     }
 
     internal static bool TryReturnCursor(Farmer player)

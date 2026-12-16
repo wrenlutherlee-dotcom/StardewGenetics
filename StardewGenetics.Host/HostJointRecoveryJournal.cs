@@ -1813,6 +1813,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             !MatchesInventoryAtBoundary(inventory,boundary,addressExists))
             return false;
 
+        return ConfirmRollbackBoundary(entry,boundary,out retainedIntentCount);
+    }
+
+    // 所有已证明的库存边界共用现有日志提交路径。
+    private bool ConfirmRollbackBoundary(Entry entry,int boundary,out int retainedIntentCount)
+    {
+        retainedIntentCount=0;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(boundary<0||boundary>=chain.Length)return false;
         try
         {
             if(boundary==0)
@@ -1827,6 +1836,85 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             faulted=true;
             throw;
         }
+    }
+
+    /// <summary>只读核对旧存档中的批次材料，不要求重现未保存的游标或背包地址。</summary>
+    private bool MatchesSavedBatchBoundary(Entry entry,int boundary,CoreSaveState saved,
+        GeneticInventorySnapshot view,string player,Func<InventoryAddress,bool> addressExists)
+    {
+        if(view.AdapterId!="stardew.inventory"||
+            !IsCanonicalPlayerSlot(new(view.AdapterId,player,"0"))||
+            !GeneticInventoryValidation.MatchesLifecycle(view,saved.Lifecycle)||
+            view.Slots.Any(slot=>slot.Address.ContainerId==player&&slot.Address.SlotId=="cursor"))
+            return false;
+        var tail=HistoryOf(entry).Append(entry).Skip(boundary).ToArray();
+        if(tail.Length==0||!tail.Any(item=>IsBatchInventoryOnly(item.Intent)))return false;
+        var expected=new Dictionary<string,int?>(StringComparer.Ordinal);
+        var projected=new Dictionary<string,int?>(StringComparer.Ordinal);
+        for(int i=0;i<tail.Length;i++)
+        {
+            var item=tail[i];
+            if(item.PlantingMutation!=null||item.HarvestMutation!=null||
+                (!IsBatchInventoryOnly(item.Intent)&&!IsFounderInventoryOnly(item))||
+                !TryReadBoundaryCandidate(item,i<tail.Length-1,out _))return false;
+            var changes=item.Intent.Inventory.Changes;
+            if(changes.Any(change=>change.Address.ContainerId!=player))return false;
+            var before=changes.Select(change=>change.Before).OfType<GeneticInventorySlot>()
+                .ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
+            foreach(var slot in before.Values)
+            {
+                if(projected.TryGetValue(slot.MaterialId,out int? quantity))
+                {
+                    if(quantity!=slot.Quantity)return false;
+                }
+                else expected.Add(slot.MaterialId,slot.Quantity);
+                projected[slot.MaterialId]=null;
+            }
+            foreach(var slot in changes.Select(change=>change.After).OfType<GeneticInventorySlot>())
+            {
+                if(!before.ContainsKey(slot.MaterialId))
+                {
+                    if(projected.ContainsKey(slot.MaterialId))return false;
+                    expected.Add(slot.MaterialId,null);
+                }
+                projected[slot.MaterialId]=slot.Quantity;
+            }
+        }
+        var actual=view.Slots.ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
+        foreach(var pair in expected)
+        {
+            var material=saved.Lifecycle.Find(pair.Key);
+            var slot=actual.GetValueOrDefault(pair.Key);
+            if(pair.Value==null)
+            {
+                if(material!=null||slot!=null)return false;
+            }
+            else if(material==null||material.State!="core.active"||material.Quantity!=pair.Value||
+                slot==null||slot.Quantity!=pair.Value||slot.Address.ContainerId!=player||
+                !IsCanonicalPlayerSlot(slot.Address)||!addressExists(slot.Address))return false;
+        }
+        return true;
+    }
+
+    /// <summary>在真实加载检查点、材料数量与无实体标记共同证明后确认未保存的库存批次后缀。</summary>
+    internal bool TryConfirmSavedBatchBoundary(StardewGenetics.Core.Runtime.GeneticsCore core,
+        Func<string> readCheckpoint,Func<GeneticInventorySnapshot?> captureInventory,
+        Func<InventoryAddress,bool> addressExists,string player,Func<bool> noPhysicalMarkers,
+        out int retainedIntentCount)
+    {
+        retainedIntentCount=0;
+        var entry=Load();
+        if(entry==null||HasOrdinaryOutputs(entry)||!noPhysicalMarkers())return false;
+        string saved=readCheckpoint();
+        if(!TryGetCheckpointBoundary(saved,entry,out int boundary,out var checkpoint)||checkpoint==null||
+            !core.TryRestoreSave(saveId,checkpoint.State,out var state)||state==null)return false;
+        string identity=JournalIdentity(entry);
+        bool Verify()=>noPhysicalMarkers()&&readCheckpoint()==saved&&
+            captureInventory() is { } view&&MatchesSavedBatchBoundary(entry,boundary,state,view,player,addressExists);
+        if(!Verify()||!Verify()||!noPhysicalMarkers()||readCheckpoint()!=saved)return false;
+        var current=Load();
+        if(current==null||JournalIdentity(current)!=identity)return false;
+        return ConfirmRollbackBoundary(current,boundary,out retainedIntentCount);
     }
 
     /// <summary>只读识别各槽位匹配的历史边界，不授权恢复操作。</summary>
