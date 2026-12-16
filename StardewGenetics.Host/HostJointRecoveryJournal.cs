@@ -2037,6 +2037,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                         previousCrop!=change.Before)return false;
                     cropProjection[change.Address]=change.After;
                 }
+                else if(change.Before==null&&change.After is { } groundOutput&&
+                    item.CoreCompleted&&item.State==InventoryApplyState.Applied&&
+                    item.HarvestMutation is { } harvest&&
+                    IsValidHarvestMutationEvidence(harvest,item.Intent)&&
+                    HostGroundSlotAddress.TryParse(change.Address,out var groundLocation,out var groundId)&&
+                    groundLocation==harvest.LocationName&&groundId==groundOutput.MaterialId&&
+                    groundOutput.Quantity==1)
+                {
+                    // 已提交的地面收获仍使用同一材料对账：拾取后核对主机背包，
+                    // 省略时核对同一保存证明，明确销毁时核对后续终止回执。
+                    // 这不是跨存档重建或未提交事务回滚授权。
+                    inventoryTouched=true;
+                }
                 else if(groundRemoval!=null&&change.Address==groundRemoval.Address)
                 {
                     // 仅完整已提交的原版销毁回执可以证明临时地面槽已结束。

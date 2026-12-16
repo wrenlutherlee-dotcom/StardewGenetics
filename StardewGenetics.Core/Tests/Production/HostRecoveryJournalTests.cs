@@ -2372,6 +2372,72 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CommittedGroundHarvestConfirmsPickedUpOrExplicitlyOmittedOutput()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        Assert.True(core.Bindings.Register(new("stardew","24",MaterialRoles.Plant,"pack.plant")));
+        Assert.True(core.Bindings.Register(new("stardew","(O)24",MaterialRoles.Harvest,"pack.plant")));
+        var state=core.CreateSave("save");
+        state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"plant",1,
+            new GeneticTime("stardew:save",1),"created-plant");
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(state.Export(0),null,Restore);
+        var journal=Open();
+        const string adapter="stardew.inventory",player="player:1";
+        var crop=HostPlantSlotAddress.Create("Farm",4,7);
+        var groundAddress=HostGroundSlotAddress.Create("Farm","fruit");
+        var initial=new GeneticInventorySnapshot(adapter,0,new[]{new GeneticInventorySlot(crop,"plant",1)});
+        var prep=new HarvestPreparation(session.Store,Restore,core.Bindings);
+        var time=new GeneticTime("stardew:save",2);
+        Assert.Null(prep.Prepare("rules",0,initial,crop,groundAddress,adapter,
+            "24","(O)24","fruit",1,1,999,false,time));
+        var intent=Assert.IsType<JointInventoryIntent>(prep.Prepare("rules",0,initial,crop,groundAddress,
+            "stardew","24","(O)24","fruit",1,1,999,false,time,quality:2));
+        var scope=journal.ForNext(session.Capture());
+        Assert.True(scope.TryBegin(intent));
+        journal.MarkApplying(intent.Core.Id);
+        var before=HarvestCropMutationMarkerCodec.Capture(false,0,4,
+            new[]{new KeyValuePair<string,string>("StardewGenetics.Host/material",
+                MaterialBindingCodec.Encode(new(1,"save","plant")))});
+        var marker=new HarvestCropMutationMarker(1,"save",intent.Core.Id,"plant",1,before,
+            false,0,4,"prepared");
+        Assert.True(journal.RecordHarvestMutationEvidence(intent.Core.Id,
+            HarvestCropMutationMarkerCodec.Encode(marker),"Farm",4,7,false));
+        journal.MarkApplied(intent.Core.Id);
+        Assert.Equal(TransactionStatus.Committed,new CoreTransactions(session.Store,Restore).Commit(intent.Core).Status);
+        scope.Complete(intent.Core.Id);
+        string saved=session.Capture();
+        var ground=new GeneticInventorySlot(groundAddress,"fruit",1);
+        var live=new GeneticInventorySnapshot(adapter,1,new[]{ground});
+        var loaded=live with {Slots=Array.Empty<GeneticInventorySlot>()};
+        var picked=live with {Slots=new[]{ground with {Address=new(adapter,player,"6")}}};
+        var proof=HostGroundSaveOmissions.Create("save",saved,Restore(session.Store.Read())!,
+            new GeneticTime("stardew:save",3),live);
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,item=>new(item.Index,false,true),
+                allowCommittedFinalEntries:true);
+        bool Confirm(GeneticInventorySnapshot snapshot,HostGroundSaveOmissions? omissions=null,bool fromLoad=false)
+            =>Open().TryConfirmJointCommit(core,saved,snapshot,_=>true,Crops,()=>true,
+                committedPlayerContainerId:player,clearJournal:false,omissions:omissions,loadedOmissions:fromLoad);
+        Assert.True(Confirm(picked));
+        Assert.False(Confirm(picked with {Slots=new[]{picked.Slots[0] with {Quantity=2}}}));
+        Assert.False(Confirm(loaded));
+        Assert.False(Confirm(live));
+        Assert.True(Confirm(live,proof));
+        Assert.True(Confirm(loaded,proof,true));
+        Assert.False(Confirm(picked,proof,true));
+        Assert.True(Open().TryConfirmJointCommit(core,saved,picked,_=>true,Crops,()=>true,
+            committedPlayerContainerId:player));
+        Assert.False(File.Exists(JournalPath));
+    }
+
+    [Fact]
     public void FinalConfirmationAllowsOnlyExplicitSavedGroundOmissionOfMovedFounder()
     {
         var core=new GeneticsCore();

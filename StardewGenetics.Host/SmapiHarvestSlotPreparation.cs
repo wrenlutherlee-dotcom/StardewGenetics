@@ -42,7 +42,10 @@ internal sealed record SmapiHarvestSlotProof(
 }
 
 /// <summary>一个独立收获产物对应的背包槽与品质。</summary>
-internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality);
+internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality)
+{
+    internal bool IsGround=>Slot==-1;
+}
 
 /// <summary>仅 Host 使用的普通产物及其预留空槽，不进入遗传库存计划。</summary>
 internal sealed record SmapiOrdinaryHarvestOutputSlot(int Slot,Item Item,HostOrdinaryHarvestOutputEvidence Evidence);
@@ -54,7 +57,9 @@ internal static class SmapiHarvestSlotPreparation
         HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find,JunimoHarvester? junimoHarvester=null,
         bool isForcedScytheHarvest=false,int? reservedOutputSlot=null,
-        IReadOnlyList<int>? reservedOutputSlots=null,Action? onInsufficientSlots=null)
+        IReadOnlyList<int>? reservedOutputSlots=null,Action? onInsufficientSlots=null,
+        Func<string,long,int,int,string>? deriveOutputId=null,
+        IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
@@ -105,40 +110,68 @@ internal static class SmapiHarvestSlotPreparation
         if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest,isForcedScytheHarvest)||
             harvest==null||harvest.Quantity<=0)return null;
 
-        int[] outputSlots;
-        if(reservedOutputSlots!=null)
+        bool scythe=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe;
+        var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
+        string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+        SmapiHarvestOutputSlot[] outputProofs;
+        if(scythe)
         {
-            outputSlots=reservedOutputSlots.ToArray();
-            if(reservedOutputSlot!=null||outputSlots.Length!=harvest.Quantity||
-                outputSlots.Distinct().Count()!=outputSlots.Length||
-                outputSlots.Any(slot=>slot<0||slot>=player.Items.Count||player.Items[slot]!=null))
-                return null;
-        }
-        else if(reservedOutputSlot!=null)
-        {
-            int slot=reservedOutputSlot.Value;
-            if(harvest.Quantity!=1||slot<0||
-                slot>=player.Items.Count||player.Items[slot]!=null)
-                return null;
-            outputSlots=new[]{reservedOutputSlot.Value};
+            // 原版镰刀产物直接落地；以 Core 稳定材料身份预留地址，不依赖背包容量。
+            if(reservedOutputSlot!=null||reservedOutputSlots!=null)return null;
+            if(reservedGroundOutputs!=null)
+            {
+                outputProofs=reservedGroundOutputs.ToArray();
+                if(outputProofs.Length!=harvest.Quantity||
+                    outputProofs.Where((slot,index)=>slot==null||!slot.IsGround||
+                        slot.Quality!=(index==0?harvest.Quality:0)||
+                        !HostGroundSlotAddress.TryParse(slot.Address,out var name,out _)||
+                        name!=location.NameOrUniqueName).Any())return null;
+            }
+            else
+            {
+                if(deriveOutputId==null)return null;
+                outputProofs=Enumerable.Range(0,harvest.Quantity).Select(index=>
+                    new SmapiHarvestOutputSlot(HostGroundSlotAddress.Create(location.NameOrUniqueName,
+                        deriveOutputId(materialId,cycle,harvest.Quantity,index)),
+                        -1,index==0?harvest.Quality:0)).ToArray();
+            }
         }
         else
         {
-            // 所有本轮主产物必须拥有独立空槽；先拒绝容量不足，不启动 Core 或物理事务。
-            outputSlots=FindEmptyPlayerSlots(player,harvest.Quantity);
-            if(outputSlots.Length!=harvest.Quantity)
+            if(reservedGroundOutputs!=null)return null;
+            int[] outputSlots;
+            if(reservedOutputSlots!=null)
             {
-                onInsufficientSlots?.Invoke();
-                return null;
+                outputSlots=reservedOutputSlots.ToArray();
+                if(reservedOutputSlot!=null||outputSlots.Length!=harvest.Quantity||
+                    outputSlots.Distinct().Count()!=outputSlots.Length||
+                    outputSlots.Any(slot=>slot<0||slot>=player.Items.Count||player.Items[slot]!=null))
+                    return null;
             }
+            else if(reservedOutputSlot!=null)
+            {
+                int slot=reservedOutputSlot.Value;
+                if(harvest.Quantity!=1||slot<0||slot>=player.Items.Count||player.Items[slot]!=null)
+                    return null;
+                outputSlots=new[]{slot};
+            }
+            else
+            {
+                outputSlots=FindEmptyPlayerSlots(player,harvest.Quantity);
+                if(outputSlots.Length!=harvest.Quantity)
+                {
+                    onInsufficientSlots?.Invoke();
+                    return null;
+                }
+            }
+            outputProofs=outputSlots.Select((slot,index)=>new SmapiHarvestOutputSlot(
+                new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
+                    slot.ToString(CultureInfo.InvariantCulture)),slot,index==0?harvest.Quality:0)).ToArray();
         }
-        int outputSlot=outputSlots[0];
-
-        var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
-        string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        var outputAddresses=outputSlots.Select(slot=>new InventoryAddress(
-            SmapiInventoryScanner.AdapterId,playerContainer,
-            slot.ToString(CultureInfo.InvariantCulture))).ToArray();
+        if(outputProofs.Length==0||outputProofs.Select(slot=>slot.Address).Distinct().Count()!=outputProofs.Length)
+            return null;
+        int outputSlot=outputProofs[0].Slot;
+        var outputAddresses=outputProofs.Select(slot=>slot.Address).ToArray();
         var outputAddress=outputAddresses[0];
         var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
         if(inventory.Snapshot==null||inventory.Issues.Count!=0||
@@ -159,15 +192,14 @@ internal static class SmapiHarvestSlotPreparation
             IsNotForcedScytheHarvest:!isForcedScytheHarvest,HasValidPlantMapping:true,
             HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
         {
-            IsScytheRoute=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe,
+            IsScytheRoute=scythe,
+            UsesNonIndexedOutput=scythe,
             IsAuthorizedForcedScytheRoute=isForcedScytheHarvest,
             AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()
         };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
 
-        var outputProofs=outputSlots.Select((slot,index)=>new SmapiHarvestOutputSlot(
-            outputAddresses[index],slot,index==0?harvest.Quality:0)).ToArray();
-        return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
+         return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
             outputSlot,regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
             harvest.Quality,harvest.MaximumStackSize)
             {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId};
@@ -238,22 +270,33 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(proof.Player,Game1.player)||
             !ReferenceEquals(proof.Location,Game1.currentLocation)||
             !ReferenceEquals(proof.Dirt.crop,proof.Crop)||
-            proof.OutputSlot<0||proof.Player.Items.Count<=proof.OutputSlot||
-            proof.Player.Items[proof.OutputSlot]!=null)return false;
-
-        if(proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
+            proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
             proof.OutputSlots.Count==0||proof.OutputSlots[0].Slot!=proof.OutputSlot||
-            proof.OutputSlots.Select(slot=>slot.Slot).Distinct().Count()!=proof.OutputSlots.Count)
+            proof.AllOutputSlots.Select(slot=>slot.Address).Distinct().Count()!=proof.AllOutputSlots.Count())
             return false;
-        if(proof.OffspringSlot is { } seed &&
-            (seed.Slot<0||seed.Slot>=proof.Player.Items.Count||proof.Player.Items[seed.Slot]!=null||
-             proof.OutputSlots.Any(x=>x.Slot==seed.Slot||x.Address==seed.Address)||
-             seed.Quality!=0||seed.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                seed.Slot.ToString(CultureInfo.InvariantCulture))))return false;
+
+        bool ground=proof.Evidence.UsesNonIndexedOutput;
+        if(ground!=proof.Evidence.IsScytheRoute||
+            proof.AllOutputSlots.Any(slot=>slot.IsGround!=ground))return false;
+        if(proof.OffspringSlot is { } seed)
+        {
+            if(seed.Quality!=0)return false;
+            if(ground)
+            {
+                var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
+                if(seed.Address!=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id)||
+                    !SmapiGroundInventoryScanner.MatchesAddress(seed.Address,false,proof.Player))return false;
+            }
+            else if(seed.Slot<0||seed.Slot>=proof.Player.Items.Count||proof.Player.Items[seed.Slot]!=null||
+                proof.OutputSlots.Any(x=>x.Slot==seed.Slot)||
+                seed.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
+                    "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
+                    seed.Slot.ToString(CultureInfo.InvariantCulture)))return false;
+        }
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
             saveId,bindings,find,isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
-            reservedOutputSlots:proof.OutputSlots.Select(slot=>slot.Slot).ToArray());
+            reservedOutputSlots:ground?null:proof.OutputSlots.Select(slot=>slot.Slot).ToArray(),
+            reservedGroundOutputs:ground?proof.OutputSlots:null);
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
@@ -270,7 +313,7 @@ internal static class SmapiHarvestSlotPreparation
             items.Count!=(proof.OrdinarySideProductId==null?0:1)||
             items.Any(item=>item==null||item.QualifiedItemId!=proof.OrdinarySideProductId||
                 item.Stack!=1||item is not StardewValley.Object obj||obj.Quality!=0))return null;
-        var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
+        var reserved=proof.AllOutputSlots.Where(x=>!x.IsGround).Select(x=>x.Slot).ToHashSet();
         var outputs=new List<SmapiOrdinaryHarvestOutputSlot>();
         foreach(var item in items)
         {
@@ -293,7 +336,7 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof.OrdinaryOutputs==null||
             proof.OrdinaryOutputs.Count!=(proof.OrdinarySideProductId==null?0:1))return false;
-        var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
+        var reserved=proof.AllOutputSlots.Where(x=>!x.IsGround).Select(x=>x.Slot).ToHashSet();
         var instances=new HashSet<Item>(ReferenceEqualityComparer.Instance);
         foreach(var output in proof.OrdinaryOutputs)
         {
@@ -322,6 +365,14 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof==null||proof.OffspringSlot!=null||!Context.IsMainPlayer||
             !ReferenceEquals(proof.Player,Game1.player))return null;
+        if(proof.Evidence.UsesNonIndexedOutput)
+        {
+            var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
+            var address=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id);
+            return !proof.OutputSlots.Any(slot=>slot.Address==address)&&
+                SmapiGroundInventoryScanner.MatchesAddress(address,false,proof.Player)
+                ?new SmapiHarvestOutputSlot(address,-1,0):null;
+        }
         var reserved=proof.OutputSlots.Select(x=>x.Slot)
             .Concat(proof.OrdinaryOutputs.Select(x=>x.Slot)).ToHashSet();
         for(int i=0;i<proof.Player.Items.Count;i++)

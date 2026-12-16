@@ -29,6 +29,21 @@ public sealed class HarvestSlotGuardTests
     }
 
     [Fact]
+    public void NonIndexedOutputRequiresExplicitSentinelAndStableAddress()
+    {
+        var indexed=Valid() with {IsGrabRoute=false,IsScytheRoute=true};
+        var ground=indexed with {UsesNonIndexedOutput=true,OutputSlot=-1,
+            OutputAddress=new InventoryAddress("smapi","Farm","debris:material")};
+        Assert.True(HarvestSlotGuard.IsValid(ground));
+        Assert.True(HarvestSlotGuard.Matches(ground,ground));
+        Assert.False(HarvestSlotGuard.IsValid(ground with {UsesNonIndexedOutput=false}));
+        Assert.False(HarvestSlotGuard.IsValid(ground with {OutputSlot=0}));
+        Assert.False(HarvestSlotGuard.Matches(indexed,ground));
+        Assert.False(HarvestSlotGuard.Matches(ground,ground with {
+            OutputAddress=new InventoryAddress("smapi","Farm","debris:other")}));
+    }
+
+    [Fact]
     public void AuthorizedForcedScytheRequiresScytheRouteAndStableInvocation()
     {
         var grab=Valid();

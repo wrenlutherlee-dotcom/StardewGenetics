@@ -30,6 +30,9 @@ public sealed record HarvestSlotEvidence(
     /// <summary>实际镰刀收获路径，包含原版镰刀方式与已确认的强制镰刀调用。</summary>
     public bool IsScytheRoute {get;init;}
 
+    /// <summary>宿主输出使用稳定实体地址而非数字槽位索引；-1 为明确的无索引标记。</summary>
+    public bool UsesNonIndexedOutput {get;init;}
+
     /// <summary>Host 已验证当前工具及真实强制镰刀调用参数；不允许普通 Grab 路径使用此标记。</summary>
     public bool IsAuthorizedForcedScytheRoute {get;init;}
 
@@ -58,7 +61,8 @@ public static class HarvestSlotGuard
             !string.IsNullOrWhiteSpace(evidence.HarvestObjectId)&&
             !string.IsNullOrWhiteSpace(evidence.CropBinding)&&
             !string.IsNullOrWhiteSpace(evidence.CropFingerprint)&&
-            evidence.MaturityCycle>=0&&evidence.OutputSlot>=0&&
+            evidence.MaturityCycle>=0&&
+            (evidence.UsesNonIndexedOutput?evidence.OutputSlot==-1:evidence.OutputSlot>=0)&&
             evidence.IsMainPlayer&&evidence.IsLoadedLocation&&
             evidence.IsCurrentLocation&&evidence.IsHoeDirt&&
             evidence.IsExactCrop&&evidence.IsMature&&evidence.IsLiving&&
@@ -84,6 +88,7 @@ public static class HarvestSlotGuard
             expected.CropFingerprint==actual.CropFingerprint&&
             expected.MaturityCycle==actual.MaturityCycle&&
             expected.OutputSlot==actual.OutputSlot&&
+            expected.UsesNonIndexedOutput==actual.UsesNonIndexedOutput&&
             expected.IsGrabRoute==actual.IsGrabRoute&&expected.IsScytheRoute==actual.IsScytheRoute&&
             expected.IsNotForcedScytheHarvest==actual.IsNotForcedScytheHarvest&&
             expected.IsAuthorizedForcedScytheRoute==actual.IsAuthorizedForcedScytheRoute;

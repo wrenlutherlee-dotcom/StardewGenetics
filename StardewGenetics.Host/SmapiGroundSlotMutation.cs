@@ -36,7 +36,8 @@ internal static class SmapiGroundSlotMutation
             !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
             !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
             binding.SaveId!=saveId||binding.MaterialId!=materialId||
-            item.Stack<=0||item.Stack>item.maximumStackSize())return null;
+            item.Stack<=0||item.Stack>item.maximumStackSize()||!item.canBeTrashed()||
+            item.QualifiedItemId=="(O)73")return null;
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material?.State!="core.active")return null;
 
@@ -76,6 +77,7 @@ internal static class SmapiGroundSlotMutation
                 if(!ReferenceEquals(value,item)||created!=null)
                     throw new InvalidOperationException("Invalid ground output write.");
                 created=new Debris(item,origin);
+                if(created.isEssentialItem())throw new InvalidOperationException("Essential ground output is unsupported.");
                 location.debris.Add(created);
                 return;
             }

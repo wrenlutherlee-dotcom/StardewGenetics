@@ -66,7 +66,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
             if(slot==null||change.After==null||
                 slot.Quality!=(change.OutputQuality??0))return PlayerSlotWriteStatus.Rejected;
             var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
-                context.Bindings,context.Candidate,context.OutputItemId,context.Plan,change,slot.Slot);
+                context.Bindings,context.Candidate,context.OutputItemId,context.Plan,change,slot);
             var prepared=outputAttempt.Prepare();
             if(prepared==null)return PlayerSlotWriteStatus.Rejected;
             outputMutations.Add(prepared);

@@ -48,9 +48,17 @@ internal sealed class SmapiHarvestTransaction
             !core.TryRestoreSave(saveId,currentSnapshot,out var currentState)||currentState==null)
             return false;
 
+        string DeriveOutputId(string parent,long cycle,int count,int index)
+            =>count==1
+                ?HostStableIdentity.Derive(secret,"harvest-material",saveId,parent,
+                    cycle.ToString(CultureInfo.InvariantCulture))
+                :HostStableIdentity.Derive(secret,"harvest-material",saveId,parent,
+                    cycle.ToString(CultureInfo.InvariantCulture),index.ToString(CultureInfo.InvariantCulture));
+
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
-            junimoHarvester,isForcedScytheHarvest,onInsufficientSlots:ShowInventoryFull);
+            junimoHarvester,isForcedScytheHarvest,onInsufficientSlots:ShowInventoryFull,
+            deriveOutputId:DeriveOutputId);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity)return false;
         // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。
 
@@ -69,14 +77,8 @@ internal sealed class SmapiHarvestTransaction
         var time=new GeneticTime("stardew:"+saveId,tick);
         var outputRequests=proof.OutputSlots.Select((slot,index)=>
         {
-            string materialId=proof.OutputSlots.Count==1
-                ?HostStableIdentity.Derive(secret,"harvest-material",saveId,
-                    proof.Evidence.MaterialId,
-                    proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture))
-                :HostStableIdentity.Derive(secret,"harvest-material",saveId,
-                    proof.Evidence.MaterialId,
-                    proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture),
-                    index.ToString(CultureInfo.InvariantCulture));
+            string materialId=DeriveOutputId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,
+                proof.OutputSlots.Count,index);
             return new HarvestOutputRequest(slot.Address,materialId,1,
                 proof.MaximumStackSize,slot.Quality);
         }).ToArray();
@@ -105,7 +107,7 @@ internal sealed class SmapiHarvestTransaction
             var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
             if(seedSlot==null)
             {
-                ShowInventoryFull();
+                if(!proof.Evidence.UsesNonIndexedOutput)ShowInventoryFull();
                 return false;
             }
             proof=proof with {OffspringSlot=seedSlot};
@@ -114,7 +116,7 @@ internal sealed class SmapiHarvestTransaction
         // 在准备任何 Core 候选之前确定主产物、授粉子代和普通副产物的全部容量。
         if(proof.OrdinarySideProductId is { } sideProductId)
         {
-            int reserved=proof.AllOutputSlots.Count();
+            int reserved=proof.AllOutputSlots.Count(slot=>!slot.IsGround);
             if(proof.Player.Items.Count(item=>item==null)<=reserved)
             {
                 ShowInventoryFull();
@@ -133,7 +135,7 @@ internal sealed class SmapiHarvestTransaction
         {
             intent=preparation.PrepareMany(core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                SmapiInventoryScanner.AdapterId,proof.Evidence.SeedObjectId,
+                "stardew",proof.Evidence.SeedObjectId,
                 proof.Evidence.HarvestObjectId,outputRequests,
                 proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address);
             if(intent!=null&&proof.IsFlower)
@@ -149,7 +151,7 @@ internal sealed class SmapiHarvestTransaction
                 new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
             intent=preparation.PrepareFlower(colors,core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.OutputSlots[0].Address,SmapiInventoryScanner.AdapterId,
+                proof.OutputSlots[0].Address,"stardew",
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
                 outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
                 outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
@@ -159,7 +161,7 @@ internal sealed class SmapiHarvestTransaction
         {
             intent=preparation.Prepare(core.EffectiveRuleFingerprint!,
                 currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.OutputSlots[0].Address,SmapiInventoryScanner.AdapterId,
+                proof.OutputSlots[0].Address,"stardew",
                 proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
                 outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
                 outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,

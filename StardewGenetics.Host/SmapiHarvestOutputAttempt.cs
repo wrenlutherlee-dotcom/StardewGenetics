@@ -6,7 +6,7 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
-/// <summary>一次精确收获产物写入；只写入预检时保留的空玩家槽，不合并现有堆叠。</summary>
+/// <summary>一次精确收获产物写入；按预检地址写入背包或临时地面，不合并现有堆叠。</summary>
 internal sealed class SmapiHarvestOutputAttempt
 {
     private readonly SmapiHarvestSlotProof proof;
@@ -16,12 +16,12 @@ internal sealed class SmapiHarvestOutputAttempt
     private readonly Func<InventorySlotChange,string?> outputItemId;
     private readonly GeneticInventoryPlan plan;
     private readonly InventorySlotChange outputChange;
-    private readonly int outputSlot;
+    private readonly SmapiHarvestOutputSlot outputSlot;
 
     internal SmapiHarvestOutputAttempt(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> candidate,
         Func<InventorySlotChange,string?> outputItemId,GeneticInventoryPlan plan,
-        InventorySlotChange outputChange,int outputSlot)
+        InventorySlotChange outputChange,SmapiHarvestOutputSlot outputSlot)
     {
         this.proof=proof??throw new ArgumentNullException(nameof(proof));
         this.saveId=saveId??throw new ArgumentNullException(nameof(saveId));
@@ -30,7 +30,7 @@ internal sealed class SmapiHarvestOutputAttempt
         this.outputItemId=outputItemId??throw new ArgumentNullException(nameof(outputItemId));
         this.plan=plan??throw new ArgumentNullException(nameof(plan));
         this.outputChange=outputChange??throw new ArgumentNullException(nameof(outputChange));
-        this.outputSlot=outputSlot;
+        this.outputSlot=outputSlot??throw new ArgumentNullException(nameof(outputSlot));
     }
 
     /// <summary>创建并绑定尚未进入库存的产物；预留精确槽位，不修改真实背包。</summary>
@@ -52,7 +52,7 @@ internal sealed class SmapiHarvestOutputAttempt
                 return null;
 
             var created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
-                bindings,candidate,change.OutputFlowerColor,change.OutputQuality??(offspring?0:proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality));
+                bindings,candidate,change.OutputFlowerColor,change.OutputQuality??outputSlot.Quality);
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
                 created.Stack>created.maximumStackSize())
@@ -66,7 +66,14 @@ internal sealed class SmapiHarvestOutputAttempt
                 resolved.Material.Quantity!=output.Quantity)
                 return null;
 
-            return SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot,
+            if(outputSlot.IsGround)
+            {
+                var origin=proof.Tile*64f+new Microsoft.Xna.Framework.Vector2(32f,32f);
+                return SmapiGroundSlotMutation.ReserveCreatedOutput(proof.Player,proof.Location,
+                    origin,outputSlot.Address,created,saveId,candidate,
+                    ()=>CanWriteReservedSlot(requireEmpty:true));
+            }
+            return SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot.Slot,
                 created,requireUnbound:false,canApply:()=>CanWriteReservedSlot(requireEmpty:true));
         }
         catch{return null;}
@@ -78,12 +85,17 @@ internal sealed class SmapiHarvestOutputAttempt
             !plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal))
             return false;
 
+        if(outputSlot.Address!=change.Address||
+            (outputSlot.IsGround&&
+                (!HostGroundSlotAddress.TryParse(outputSlot.Address,out var name,out var materialId)||
+                    name!=proof.Location.NameOrUniqueName||materialId!=change.After?.MaterialId)))
+            return false;
         if(IsOffspring(change))
-            return proof.OffspringSlot is { } seed&&seed.Slot==outputSlot&&seed.Address==change.Address&&
+            return proof.OffspringSlot is { } seed&&seed==outputSlot&&seed.Address==change.Address&&
                 change.Before==null&&change.After?.Quantity==1&&
                 (change.OutputQuality??0)==0&&change.OutputFlowerColor==null&&
                 itemId=="(O)"+proof.Evidence.SeedObjectId;
-        var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot.Slot==outputSlot);
+        var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot==outputSlot);
         return reserved!=null&&reserved.Address==change.Address&&
             change.Before==null&&change.After!=null&&
             reserved.Quality==(change.OutputQuality??proof.OutputQuality)&&
@@ -101,7 +113,7 @@ internal sealed class SmapiHarvestOutputAttempt
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
             !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
-            proof.Player.Items.Count<=outputSlot)return false;
+            (!outputSlot.IsGround&&(outputSlot.Slot<0||proof.Player.Items.Count<=outputSlot.Slot)))return false;
 
         if(!proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
             !ReferenceEquals(feature,proof.Dirt))return false;
@@ -109,6 +121,9 @@ internal sealed class SmapiHarvestOutputAttempt
         // Outputs are written before the Crop lifecycle mutation so an interrupted
         // partial output set leaves the original Crop available for recovery.
         if(!ReferenceEquals(proof.Dirt.crop,proof.Crop))return false;
-        return !requireEmpty||proof.Player.Items[outputSlot]==null;
+        if(!requireEmpty)return true;
+        if(outputSlot.IsGround)
+            return SmapiGroundInventoryScanner.MatchesAddress(outputSlot.Address,false,proof.Player);
+        return proof.Player.Items[outputSlot.Slot]==null;
     }
 }
