@@ -4,7 +4,7 @@
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-核验基线：`feature/core-extraction`，提交 `2737b5873d60cd7fe774787ff1c66e21ba70b958`。Core Tests #1883：通过；此前 Full Game Build #878（`b5cd9953ec6b2d9ef409e7b57b1895b5b1f0b5ae`）通过，后续性能修改未重新执行完整游戏构建。综合实机验收尚未进行。
+核验基线：`feature/core-extraction`，提交 `bb6ecd770a355c7e7246904e786a58d62779205d`。Core Tests #1890：通过；此前 Full Game Build #878（`b5cd9953ec6b2d9ef409e7b57b1895b5b1f0b5ae`）通过，后续性能及成熟周期修改未重新执行完整游戏构建。综合实机验收尚未进行。
 
 ## Core
 
@@ -64,7 +64,7 @@
 | H17 | 初始花色匹配 | 部分实现 | FlowerFounderSelection、SmapiFlowerColorHook；花色匹配测试存在，全部原版花朵/旧档场景待验收。 |
 | H18 | 田间种植 | 部分实现 | SmapiPlantingInputHook、SmapiVanillaPlantingAdapter、SmapiPlantingTransaction；仅接管明确映射普通种子入口。 |
 | H19 | 生长性状 | 部分实现 | SmapiGrowthHook、SmapiGrowthBaseline、Core Effect projection；具体效果与全部作物实机覆盖待验收。 |
-| H20 | 成熟 | 部分实现 | SmapiMaturityHook、SmapiMaturityTransaction；成熟周期提交与缓存存在，游戏日更新边界待实机验证。 |
+| H20 | 成熟 | 部分实现 | SmapiMaturityHook、SmapiMaturityTransaction；成熟周期提交与实体标记存在；每日授粉前补登记首次及再生成熟，依据成熟与再生收获回执修订顺序推进，已提交成熟仅补写标记，异常收获证据拒绝推进。Core Tests #1890 通过；Host 接线仍待完整游戏构建及综合实机验证。 |
 | H21 | 成熟突变 | 部分实现 | Core MutationService + SmapiMaturityTransaction/HarvestCropMutationRecovery；自动化测试存在，实机尚未验收。 |
 | H22 | 自然授粉候选 | 部分实现 | SmapiDailyPollination、SmapiPollinationCandidates；日更新候选采集存在，空间/环境与物种范围待核验。 |
 | H23 | 授粉受精 | 部分实现 | PollinationService、PollinationPreparation、PollinationFertilizationPreparation；Core 事务与 Host 调度存在，联机/实机未验收。 |
