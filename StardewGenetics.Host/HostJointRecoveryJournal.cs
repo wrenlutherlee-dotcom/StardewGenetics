@@ -1990,7 +1990,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     /// <summary>仅最终存档确认允许同一主机背包内的普通换位；田间槽位仍按地址核验。</summary>
-    private bool MatchesCommittedPlayerInventory(Entry entry,string saved,
+    private bool MatchesCommittedInventory(Entry entry,string saved,
         StardewGenetics.Core.Runtime.GeneticsCore core,GeneticInventorySnapshot snapshot,
         Func<InventoryAddress,bool> addressExists,string playerContainerId)
     {
@@ -2003,10 +2003,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
         var finalByMaterial=new Dictionary<string,GeneticInventorySlot?>(StringComparer.Ordinal);
         var cropProjection=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
-        bool playerTouched=false;
+        bool inventoryTouched=false;
         foreach(var item in HistoryOf(entry).Append(entry))
         {
             var plan=item.Intent.Inventory;
+            var groundRemoval=ReadGroundRemoval(item);
             if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)return false;
             var addresses=new HashSet<InventoryAddress>();
             var beforeMaterials=new HashSet<string>(StringComparer.Ordinal);
@@ -2035,11 +2036,22 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                         previousCrop!=change.Before)return false;
                     cropProjection[change.Address]=change.After;
                 }
+                else if(groundRemoval!=null&&change.Address==groundRemoval.Address)
+                {
+                    // 仅完整已提交的原版销毁回执可以证明临时地面槽已结束。
+                    // 不将地面槽视作持久化容器，不放宽未提交事务或地面新建产物的恢复授权。
+                    if(!addressExists(groundRemoval.Address)||
+                        snapshot.Slots.Any(slot=>slot.Address==groundRemoval.Address||
+                            slot.MaterialId==groundRemoval.MaterialId)||
+                        !groundRemoval.MatchesTerminalMaterial(core.Bindings,committed.Lifecycle.Find))
+                        return false;
+                    inventoryTouched=true;
+                }
                 else
                 {
                     if(!IsCanonicalPlayerSlot(change.Address)||change.Address.ContainerId!=playerContainerId)
                         return false;
-                    playerTouched=true;
+                    inventoryTouched=true;
                 }
             }
             // 同一事务先处理全部移除，再处理输出；允许事务内部合法的材料换位。
@@ -2053,7 +2065,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     finalByMaterial[after.MaterialId]=after;
                 }
         }
-        if(!playerTouched)return false;
+        if(!inventoryTouched)return false;
         var actualByAddress=snapshot.Slots.ToDictionary(slot=>slot.Address);
         var actualByMaterial=snapshot.Slots.ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
         foreach(var crop in cropProjection)
@@ -2101,7 +2113,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // 仅完整最终检查点可采用材料身份对账，不产生任何可回滚或前滚的历史边界。
         if(allowCommittedFinalEntries&&committedPlayerContainerId!=null&&
             (!exact||inventory?.CommonBoundaries.Contains(history.Count)!=true)&&
-            MatchesCommittedPlayerInventory(entry,saved,core,snapshot,addressExists,committedPlayerContainerId))
+            MatchesCommittedInventory(entry,saved,core,snapshot,addressExists,committedPlayerContainerId))
         {
             persisted=history.Count;
             candidates=new[]{persisted};
