@@ -181,10 +181,13 @@ internal sealed class SmapiHarvestTransaction
             int price=sample is StardewValley.Object obj?obj.Price:0;
             float experience=(float)(16.0*Math.Log(0.018*(double)price+1.0));
 
-            player.animateOnce(279+player.FacingDirection);
-            player.canMove=false;
-            player.currentLocation.playSound("harvest");
-            DelayedAction.playSoundAfterDelay("coin",260);
+            if(!proof.Evidence.IsScytheRoute)
+            {
+                player.animateOnce(279+player.FacingDirection);
+                player.canMove=false;
+                player.currentLocation.playSound("harvest");
+                DelayedAction.playSoundAfterDelay("coin",260);
+            }
             player.gainExperience(0,(int)Math.Round(experience));
         }
         catch

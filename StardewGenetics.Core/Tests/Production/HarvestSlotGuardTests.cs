@@ -15,6 +15,19 @@ public sealed class HarvestSlotGuardTests
     public void IsValid_AcceptsCompleteMatureGrabHarvestProof()
         =>Assert.True(HarvestSlotGuard.IsValid(Valid()));
 
+    [Fact]
+    public void ScytheRouteRequiresExclusiveRouteAndStableEvidence()
+    {
+        var grab=Valid();
+        var scythe=grab with {IsGrabRoute=false,IsScytheRoute=true};
+        Assert.True(HarvestSlotGuard.IsValid(scythe));
+        Assert.True(HarvestSlotGuard.Matches(scythe,scythe));
+        Assert.False(HarvestSlotGuard.Matches(grab,scythe));
+        Assert.False(HarvestSlotGuard.IsValid(grab with {IsScytheRoute=true}));
+        Assert.False(HarvestSlotGuard.IsValid(scythe with {IsNotForcedScytheHarvest=false}));
+        Assert.False(HarvestSlotGuard.IsValid(scythe with {HasNoJunimoHarvester=false}));
+    }
+
     [Theory]
     [InlineData(nameof(HarvestSlotEvidence.IsMainPlayer))]
     [InlineData(nameof(HarvestSlotEvidence.IsLoadedLocation))]

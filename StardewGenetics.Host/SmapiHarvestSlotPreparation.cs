@@ -62,13 +62,12 @@ internal static class SmapiHarvestSlotPreparation
             !ReferenceEquals(dirt.Location,location)||!ReferenceEquals(dirt.crop,crop)||
             !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
             crop.tilePosition!=dirt.Tile||junimoHarvester!=null||isForcedScytheHarvest||
-            player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe()||
             crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
             crop.IsErrorCrop()||crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             crop.phaseDays.Count==0||
             crop.currentPhase.Value<crop.phaseDays.Count-1||
             (crop.fullyGrown.Value&&crop.dayOfCurrentPhase.Value>0)||
-            crop.GetHarvestMethod()!=HarvestMethod.Grab)
+            !IsSupportedRoute(crop,player))
             return null;
 
         string seedId=crop.netSeedIndex.Value;
@@ -152,10 +151,11 @@ internal static class SmapiHarvestSlotPreparation
             seedId,harvestObjectId,binding,fingerprint,cycle,outputSlot,
             IsMainPlayer:true,IsLoadedLocation:true,IsCurrentLocation:true,
             IsHoeDirt:true,IsExactCrop:true,IsMature:true,IsLiving:true,
-            IsGrabRoute:true,HasNoJunimoHarvester:true,
+            IsGrabRoute:crop.GetHarvestMethod()==HarvestMethod.Grab,HasNoJunimoHarvester:true,
             IsNotForcedScytheHarvest:true,HasValidPlantMapping:true,
             HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
         {
+            IsScytheRoute=crop.GetHarvestMethod()==HarvestMethod.Scythe,
             AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()
         };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
@@ -189,7 +189,8 @@ internal static class SmapiHarvestSlotPreparation
             proof.Crop.phaseDays.Count==0||
             proof.Crop.currentPhase.Value<proof.Crop.phaseDays.Count-1||
             (proof.Crop.fullyGrown.Value&&proof.Crop.dayOfCurrentPhase.Value>0)||
-            proof.Crop.GetHarvestMethod()!=HarvestMethod.Grab||
+            !IsSupportedRoute(proof.Crop,proof.Player)||
+            proof.Evidence.IsScytheRoute!=(proof.Crop.GetHarvestMethod()==HarvestMethod.Scythe)||
             proof.Crop.netSeedIndex.Value!=proof.Evidence.SeedObjectId||
             "(O)"+proof.Crop.indexOfHarvest.Value!=proof.Evidence.HarvestObjectId||
             proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
@@ -264,6 +265,13 @@ internal static class SmapiHarvestSlotPreparation
             return new SmapiHarvestOutputSlot(address,i,0);
         }
         return null;
+    }
+
+    private static bool IsSupportedRoute(Crop crop,Farmer player)
+    {
+        bool scythe=player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe();
+        return crop.GetHarvestMethod()==HarvestMethod.Grab&&!scythe||
+            crop.GetHarvestMethod()==HarvestMethod.Scythe&&scythe;
     }
 
     private static int[] FindEmptyPlayerSlots(Farmer player,int count)
