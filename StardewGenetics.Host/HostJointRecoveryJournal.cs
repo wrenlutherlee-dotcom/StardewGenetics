@@ -52,6 +52,123 @@ internal enum HostInventoryHistoryKind { Invalid, Unknown, UniqueBoundary, Multi
 internal sealed record HostInventoryHistoryAnalysis(HostInventoryHistoryKind Kind,
     IReadOnlyList<int> CommonBoundaries,IReadOnlyList<int> PartialTransactionIndices);
 
+/// <summary>以不重叠的闭区间表示历史边界，避免数千地块各自展开全部事务索引。</summary>
+internal sealed class HostBoundarySet : IReadOnlyList<int>, ICollection<int>
+{
+    private readonly (int Start,int End)[] ranges;
+    internal static readonly HostBoundarySet Empty=new(Array.Empty<(int,int)>());
+    private HostBoundarySet((int Start,int End)[] ranges)
+    {
+        this.ranges=ranges;
+        Count=checked((int)ranges.Sum(r=>(long)r.End-r.Start+1));
+    }
+    // 事务边界包括 0，必须能由 IReadOnlyList<int>.Count 表示。
+    internal static bool ValidIntentCount(int count)=>count>0&&count<int.MaxValue;
+    public int Count {get;}
+    public int this[int index]
+    {
+        get
+        {
+            if(index<0||index>=Count)throw new ArgumentOutOfRangeException(nameof(index));
+            foreach(var range in ranges)
+            {
+                int length=range.End-range.Start+1;
+                if(index<length)return range.Start+index;
+                index-=length;
+            }
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+    }
+    public bool Contains(int value)
+    {
+        int low=0,high=ranges.Length-1;
+        while(low<=high)
+        {
+            int mid=low+(high-low)/2;
+            var range=ranges[mid];
+            if(value<range.Start)high=mid-1;
+            else if(value>range.End)low=mid+1;
+            else return true;
+        }
+        return false;
+    }
+    public IEnumerator<int> GetEnumerator()
+    {
+        foreach(var range in ranges)
+            for(int value=range.Start;value<=range.End;value++)yield return value;
+    }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator();
+    bool ICollection<int>.IsReadOnly=>true;
+    void ICollection<int>.Add(int item)=>throw new NotSupportedException();
+    void ICollection<int>.Clear()=>throw new NotSupportedException();
+    bool ICollection<int>.Remove(int item)=>throw new NotSupportedException();
+    void ICollection<int>.CopyTo(int[] array,int arrayIndex)
+    {
+        ArgumentNullException.ThrowIfNull(array);
+        if(arrayIndex<0||arrayIndex>array.Length||Count>array.Length-arrayIndex)
+            throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+        foreach(int value in this)array[arrayIndex++]=value;
+    }
+
+    internal static HostBoundarySet FromRanges(IEnumerable<(int Start,int End)> source)
+    {
+        var result=new List<(int Start,int End)>();
+        foreach(var range in source.OrderBy(x=>x.Start))
+        {
+            if(range.Start<0||range.End<range.Start||range.End==int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(source));
+            if(result.Count>0&&range.Start<=result[^1].End+1)
+                result[^1]=(result[^1].Start,Math.Max(result[^1].End,range.End));
+            else result.Add(range);
+        }
+        return result.Count==0?Empty:new(result.ToArray());
+    }
+
+    // 外部证据可能是任意列表；重复/越界仍严格拒绝，内部区间只校验端点。
+    internal static bool TryCreate(IReadOnlyList<int>? source,int max,out HostBoundarySet result)
+    {
+        result=Empty;
+        if(source==null||max<0||max==int.MaxValue)return false;
+        if(source is HostBoundarySet compact)
+        {
+            if(compact.ranges.Length>0&&compact.ranges[^1].End>max)return false;
+            result=compact;
+            return true;
+        }
+        var sorted=source.OrderBy(x=>x).ToArray();
+        var spans=new List<(int Start,int End)>();
+        foreach(int value in sorted)
+        {
+            if(value<0||value>max||spans.Count>0&&value<=spans[^1].End)return false;
+            if(spans.Count>0&&value==spans[^1].End+1)
+                spans[^1]=(spans[^1].Start,value);
+            else spans.Add((value,value));
+        }
+        result=spans.Count==0?Empty:new(spans.ToArray());
+        return true;
+    }
+
+    internal HostBoundarySet Intersect(HostBoundarySet other)
+    {
+        var result=new List<(int Start,int End)>();
+        int i=0,j=0;
+        while(i<ranges.Length&&j<other.ranges.Length)
+        {
+            var a=ranges[i];var b=other.ranges[j];
+            int start=Math.Max(a.Start,b.Start),end=Math.Min(a.End,b.End);
+            if(start<=end)result.Add((start,end));
+            if(a.End<=b.End)i++;
+            if(b.End<=a.End)j++;
+        }
+        return result.Count==0?Empty:new(result.ToArray());
+    }
+
+    // b 或 b+1 匹配某槽位时，b 才可能是部分应用事务索引。
+    internal HostBoundarySet AdjacentTransactions(int count)
+        =>FromRanges(ranges.Select(r=>(Start:Math.Max(0,r.Start-1),End:Math.Min(count-1,r.End)))
+            .Where(r=>r.Start<=r.End));
+}
+
 /// <summary>只读分析库存历史证据；候选事务不代表已证明的执行中断。</summary>
 internal static class HostInventoryHistoryAnalyzer
 {
@@ -59,28 +176,30 @@ internal static class HostInventoryHistoryAnalyzer
         IReadOnlyList<HostInventoryHistoryEvidence>? evidence,int intentCount)
     {
         HostInventoryHistoryAnalysis Result(HostInventoryHistoryKind kind,
-            int[]? common=null,int[]? partial=null)
-            =>new(kind,Array.AsReadOnly(common??Array.Empty<int>()),
-                Array.AsReadOnly(partial??Array.Empty<int>()));
-        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||evidence==null||evidence.Count==0||
-            evidence.Any(x=>x==null||x.Address==null||x.MatchingBoundaries==null||
-                x.MatchingBoundaries.Any(b=>b<0||b>intentCount)||
-                x.MatchingBoundaries.Distinct().Count()!=x.MatchingBoundaries.Count)||
-            evidence.Select(x=>x.Address).Distinct().Count()!=evidence.Count)
+            IReadOnlyList<int>? common=null,IReadOnlyList<int>? partial=null)
+            =>new(kind,common??HostBoundarySet.Empty,partial??HostBoundarySet.Empty);
+        if(!HostBoundarySet.ValidIntentCount(intentCount)||evidence==null||evidence.Count==0)
             return Result(HostInventoryHistoryKind.Invalid);
-        if(evidence.Any(x=>x.MatchingBoundaries.Count==0))
-            return Result(HostInventoryHistoryKind.Unknown);
-        var common=Enumerable.Range(0,intentCount+1)
-            .Where(b=>evidence.All(x=>x.MatchingBoundaries.Contains(b))).ToArray();
-        if(common.Length>0)
-            return Result(common.Length==1?HostInventoryHistoryKind.UniqueBoundary:
+        var sets=new List<HostBoundarySet>(evidence.Count);
+        var addresses=new HashSet<InventoryAddress>();
+        foreach(var item in evidence)
+        {
+            if(item==null||item.Address==null||!addresses.Add(item.Address)||
+                !HostBoundarySet.TryCreate(item.MatchingBoundaries,intentCount,out var set))
+                return Result(HostInventoryHistoryKind.Invalid);
+            sets.Add(set);
+        }
+        if(sets.Any(x=>x.Count==0))return Result(HostInventoryHistoryKind.Unknown);
+        var common=sets[0];
+        for(int i=1;i<sets.Count&&common.Count>0;i++)common=common.Intersect(sets[i]);
+        if(common.Count>0)
+            return Result(common.Count==1?HostInventoryHistoryKind.UniqueBoundary:
                 HostInventoryHistoryKind.MultipleBoundaries,common);
-        var partial=Enumerable.Range(0,intentCount).Where(b=>
-            evidence.All(x=>x.MatchingBoundaries.Contains(b)||x.MatchingBoundaries.Contains(b+1))&&
-            evidence.Any(x=>x.MatchingBoundaries.Contains(b)&&!x.MatchingBoundaries.Contains(b+1))&&
-            evidence.Any(x=>!x.MatchingBoundaries.Contains(b)&&x.MatchingBoundaries.Contains(b+1)))
-            .ToArray();
-        return Result(partial.Length>0?HostInventoryHistoryKind.PartialCandidate:
+        // 无全局共同边界时，如果每槽匹配 b 或 b+1，必然同时有仅前态、仅后态的槽。
+        var partial=sets[0].AdjacentTransactions(intentCount);
+        for(int i=1;i<sets.Count&&partial.Count>0;i++)
+            partial=partial.Intersect(sets[i].AdjacentTransactions(intentCount));
+        return Result(partial.Count>0?HostInventoryHistoryKind.PartialCandidate:
             HostInventoryHistoryKind.Mixed,partial:partial);
     }
 }
@@ -269,7 +388,7 @@ internal static class HostCropHistoryAnalyzer
         bool allowCommittedFinalEntries=false)
     {
         ArgumentNullException.ThrowIfNull(inspect);
-        if(history==null||history.Count<1||history.Count>HostJointRecoveryJournal.MaxIntents||
+        if(history==null||!HostBoundarySet.ValidIntentCount(history.Count)||
             history.Any(x=>x==null||string.IsNullOrWhiteSpace(x.TransactionId))||
             history.Select(x=>x.TransactionId).Distinct(StringComparer.Ordinal).Count()!=history.Count)
             return null;
@@ -300,22 +419,23 @@ internal static class HostCropHistoryAnalyzer
     internal static IReadOnlyList<int>? MatchingBoundaries(
         IReadOnlyList<HostCropHistoryObservation>? observations,int intentCount)
     {
-        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||observations==null||observations.Count==0||
+        if(!HostBoundarySet.ValidIntentCount(intentCount)||observations==null||observations.Count==0||
             observations.Any(x=>x==null||x.TransactionIndex<0||x.TransactionIndex>=intentCount)||
             observations.Select(x=>x.TransactionIndex).Distinct().Count()!=observations.Count)
             return null;
         var ordered=observations.OrderBy(x=>x.TransactionIndex).ToArray();
-        var result=new List<int>();
-        for(int boundary=0;boundary<=intentCount;boundary++)
+        var result=new List<(int Start,int End)>();
+        int start=0;
+        bool previousMatches=true;
+        foreach(var next in ordered)
         {
-            var previous=ordered.LastOrDefault(x=>x.TransactionIndex<boundary);
-            var next=ordered.FirstOrDefault(x=>x.TransactionIndex>=boundary);
             // 中间区间必须同时满足前一变更后态及下一变更前态。
-            // 自然生长导致两者不一致时保守拒绝，不推测未记录的变化。
-            if((previous==null||previous.AfterMatches)&&(next==null||next.BeforeMatches))
-                result.Add(boundary);
+            if(previousMatches&&next.BeforeMatches)result.Add((start,next.TransactionIndex));
+            start=next.TransactionIndex+1;
+            previousMatches=next.AfterMatches;
         }
-        return result.AsReadOnly();
+        if(previousMatches)result.Add((start,intentCount));
+        return HostBoundarySet.FromRanges(result);
     }
 }
 
@@ -376,9 +496,8 @@ internal static class HostJointHistoryAnalyzer
         IReadOnlyList<HostCropHistoryBoundaryEvidence>? crops,int expectedCropCount,
         HostTransactionHistoryEvidence? candidateEvidence,bool markersValidated)
     {
-        bool Valid(IReadOnlyList<int>? values)=>values!=null&&values.Count>0&&
-            values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
-        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||persistedBoundary<0||persistedBoundary>=intentCount||
+        bool Valid(IReadOnlyList<int>? values)=>HostBoundarySet.TryCreate(values,intentCount,out var set)&&set.Count>0;
+        if(!HostBoundarySet.ValidIntentCount(intentCount)||persistedBoundary<0||persistedBoundary>=intentCount||
             !markersValidated||!Valid(validatedCoreBoundaries)||
             !validatedCoreBoundaries!.Contains(persistedBoundary)||
             inventory==null||
@@ -431,26 +550,35 @@ internal static class HostJointHistoryAnalyzer
         IReadOnlyList<HostCropHistoryBoundaryEvidence>? crops,int expectedCropCount,bool markersValidated,
         bool allowNoCropPlots=false)
     {
-        HostJointHistoryAnalysis Result(HostJointHistoryKind kind,int[]? boundaries=null)
-            =>new(kind,Array.AsReadOnly(boundaries??Array.Empty<int>()));
-        bool Valid(IReadOnlyList<int>? values)=>values!=null&&
-            values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
-        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||persistedBoundary<0||persistedBoundary>intentCount||
+        HostJointHistoryAnalysis Result(HostJointHistoryKind kind,IReadOnlyList<int>? boundaries=null)
+            =>new(kind,boundaries??HostBoundarySet.Empty);
+        if(!HostBoundarySet.ValidIntentCount(intentCount)||persistedBoundary<0||persistedBoundary>intentCount||
             expectedCropCount<(allowNoCropPlots?0:1)||expectedCropCount>intentCount||crops==null||
-            crops.Count!=expectedCropCount||!Valid(validatedCoreBoundaries)||
-            inventory==null||!Valid(inventory.CommonBoundaries)||
-            crops.Any(x=>x==null||!Valid(x.MatchingBoundaries))||inventory.Kind==HostInventoryHistoryKind.Invalid)
+            crops.Count!=expectedCropCount||
+            !HostBoundarySet.TryCreate(validatedCoreBoundaries,intentCount,out var core)||
+            inventory==null||!HostBoundarySet.TryCreate(inventory.CommonBoundaries,intentCount,out var stock)||
+            inventory.Kind==HostInventoryHistoryKind.Invalid)
             return Result(HostJointHistoryKind.Invalid);
-        if(!markersValidated||validatedCoreBoundaries!.Count==0||
-            crops.Any(x=>x.MatchingBoundaries.Count==0)||inventory.Kind==HostInventoryHistoryKind.Unknown)
+        var plotSets=new List<HostBoundarySet>(crops.Count);
+        foreach(var crop in crops)
+        {
+            if(crop==null||!HostBoundarySet.TryCreate(crop.MatchingBoundaries,intentCount,out var set))
+                return Result(HostJointHistoryKind.Invalid);
+            plotSets.Add(set);
+        }
+        if(!markersValidated||core.Count==0||plotSets.Any(x=>x.Count==0)||
+            inventory.Kind==HostInventoryHistoryKind.Unknown)
             return Result(HostJointHistoryKind.Unknown);
         if(inventory.Kind is HostInventoryHistoryKind.Mixed or HostInventoryHistoryKind.PartialCandidate)
             return Result(HostJointHistoryKind.Conflict);
-        var common=validatedCoreBoundaries.Where(x=>x>=persistedBoundary&&
-            inventory.CommonBoundaries.Contains(x)&&crops.All(y=>y.MatchingBoundaries.Contains(x)))
-            .OrderBy(x=>x).ToArray();
-        return Result(common.Length==0?HostJointHistoryKind.Conflict:
-            common.Length==1?HostJointHistoryKind.UniqueBoundary:HostJointHistoryKind.Ambiguous,common);
+        var common=core.Intersect(stock).Intersect(HostBoundarySet.FromRanges(new[]{(persistedBoundary,intentCount)}));
+        foreach(var set in plotSets)
+        {
+            if(common.Count==0)break;
+            common=common.Intersect(set);
+        }
+        return Result(common.Count==0?HostJointHistoryKind.Conflict:
+            common.Count==1?HostJointHistoryKind.UniqueBoundary:HostJointHistoryKind.Ambiguous,common);
     }
 }
 
@@ -472,7 +600,6 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         [System.Text.Json.Serialization.JsonIgnore]
         public HistoryCursor[]? ArchiveCursors {get;init;}
     }
-    internal const int MaxIntents=1024;
     private const int InlineHistoryLimit=8;
     private string HistoryPath=>path+".history";
     private static bool IsHash(string? value)=>value is {Length:64}&&
@@ -512,7 +639,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(entry.ArchivedHistory!=null)entry=ReadArchivedHistory(entry);
             else validatedHistory=null;
             var history=HistoryOf(entry);
-            if(history.Length>=MaxIntents||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.ArchivedHistory!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
+            if(history.Length>=int.MaxValue-1||history.Any(x=>x==null||x.Previous!=null||x.History!=null||x.ArchivedHistory!=null||x.SaveId!=saveId||!x.CoreCompleted||x.State!=InventoryApplyState.Applied||x.Intent?.Core==null||x.Intent.Inventory==null||
                 (x.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(x.HarvestMutation,x.Intent))))
                 throw new InvalidDataException("Invalid journal history.");
             if(entry.HarvestMutation!=null&&!IsValidHarvestMutationEvidence(entry.HarvestMutation,entry.Intent))
@@ -557,7 +684,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private Entry ReadArchivedHistory(Entry entry)
     {
         var cursor=entry.ArchivedHistory!;
-        if(entry.History!=null||cursor.Count<1||cursor.Count>=MaxIntents||
+        if(entry.History!=null||cursor.Count<1||cursor.Count>=int.MaxValue-1||cursor.Count>cursor.Bytes||
             cursor.Bytes<=0||cursor.Bytes>int.MaxValue||!IsHash(cursor.Fingerprint)||!files.Exists(HistoryPath))
             throw new InvalidDataException("Invalid archived recovery history.");
         byte[] bytes=files.ReadHistoryPrefix(HistoryPath,cursor.Bytes);
@@ -674,6 +801,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 previous=CheckpointFingerprint(line);
             }
             byte[] bytes=Encoding.UTF8.GetBytes(suffix.ToString());
+            if(bytes.LongLength>int.MaxValue-length)
+                throw new InvalidDataException("Recovery archive exceeds addressable byte length.");
             // 新历史帧先追加并 Flush；主日志替换失败时旧游标仍只指向已确认前缀。
             files.AppendHistoryAndFlush(HistoryPath,length,bytes);
             cursor=new(history.Length,checked(length+bytes.LongLength),previous);
@@ -983,6 +1112,32 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         state=checkpoint.State;
         return true;
     }
+    /// <summary>只检查当前日志格式可表示的边界数量和归档字节长度，不设置玩法事务配额。</summary>
+    internal bool CanAppendIntent()
+    {
+        var entry=Load();
+        return entry==null||HasAppendCapacity(entry);
+    }
+
+    private static bool HasAppendCapacity(Entry entry)
+    {
+        var history=HistoryOf(entry);
+        if(history.Length>=int.MaxValue-2)return false;
+        var cursor=entry.ArchivedHistory;
+        if(cursor==null&&history.Length+1<InlineHistoryLimit)return true;
+        long bytes=cursor?.Bytes??0;
+        // 估算下一帧的实际 UTF-8 长度；旧内联大载荷压缩后只会进一步减小。
+        string fingerprint=cursor?.Fingerprint??string.Empty;
+        foreach(var item in history.Skip(cursor?.Count??0).Append(entry))
+        {
+            var frame=new HistoryFrame(fingerprint,item with {History=null,ArchivedHistory=null,ArchiveCursors=null});
+            bytes+=Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(frame))+1L;
+            if(bytes>int.MaxValue)return false;
+            fingerprint=new string('0',64);
+        }
+        return true;
+    }
+
     /// <summary>仅在同一会话已核验前笔完成时追加；保留全部恢复证据。</summary>
     internal bool TryAppend(JointInventoryIntent intent,string currentCheckpoint)
     {
@@ -992,7 +1147,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             intent.Core.Id!=intent.Inventory.TransactionId||
             intent.Core.ExpectedRevision!=checkpoint.State.Revision)return false;
         var history=HistoryOf(previous);
-        if(history.Length>=MaxIntents-1||previous.Intent.Core.Id==intent.Core.Id||history.Any(x=>x.Intent.Core.Id==intent.Core.Id))return false;
+        if(!HasAppendCapacity(previous)||previous.Intent.Core.Id==intent.Core.Id||history.Any(x=>x.Intent.Core.Id==intent.Core.Id))return false;
         // Core-only 间隔可能改变收获前的成熟状态与遗传内容，不能使用上一笔联合候选代替实际前态。
         bool gap=checkpoint.State.Revision!=previous.Intent.Core.ExpectedRevision+1;
         string? harvestBefore=gap&&intent.Core.Events?.Any(x=>x!=null&&x.Type=="core.harvest")==true
@@ -1194,7 +1349,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null||!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||
             checkpoint==null||checkpoint.State.SaveId!=saveId)return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
-        if(chain.Length==0||chain.Length>MaxIntents)return false;
+        if(!HostBoundarySet.ValidIntentCount(chain.Length))return false;
         var fingerprint=CheckpointFingerprint(saved);
 
         for(int boundary=0;boundary<chain.Length;boundary++)
@@ -1332,7 +1487,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null||!GeneticInventoryValidation.Valid(snapshot))return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(persistedIntentCount<0||persistedIntentCount>=chain.Length||
-            chain.Length>MaxIntents)return false;
+            !HostBoundarySet.ValidIntentCount(chain.Length))return false;
 
         var expectedAtBoundary=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
         var currentProjection=new Dictionary<InventoryAddress,GeneticInventorySlot?>();
@@ -1776,16 +1931,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         int count=HistoryOf(entry).Length+1;
         var evidence=InspectInventoryHistory(snapshot,addressExists,entry);
         if(evidence==null)return false;
-        var candidates=new List<int>();
         for(int boundary=persisted;boundary<=count;boundary++)
         {
             if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out var state,out _)||
                 state==null||!core.TryRestoreSave(saveId,state,out var restored)||restored==null)
                 return false;
-            candidates.Add(boundary);
         }
         inventory=HostInventoryHistoryAnalyzer.Analyze(evidence,count);
-        coreBoundaries=candidates.AsReadOnly();
+        coreBoundaries=HostBoundarySet.FromRanges(new[]{(persisted,count)});
         persistedBoundary=persisted;
         return true;
     }
@@ -1830,16 +1983,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var result=new List<HostInventoryHistoryEvidence>();
         foreach(var pair in histories)
         {
-            var matches=new List<int>();
+            var matches=new List<(int Start,int End)>();
             var history=pair.Value;
             for(int index=0;index<history.Count;index++)
             {
                 if(history[index].Slot!=actual.GetValueOrDefault(pair.Key))continue;
-                int end=index+1<history.Count?history[index+1].Boundary:chain.Length+1;
-                for(int boundary=history[index].Boundary;boundary<end;boundary++)
-                    matches.Add(boundary);
+                int end=index+1<history.Count?history[index+1].Boundary-1:chain.Length;
+                matches.Add((history[index].Boundary,end));
             }
-            result.Add(new(pair.Key,Array.AsReadOnly(matches.ToArray())));
+            result.Add(new(pair.Key,HostBoundarySet.FromRanges(matches)));
         }
         return Array.AsReadOnly(result.ToArray());
     }

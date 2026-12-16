@@ -1750,9 +1750,11 @@ public sealed class HostRecoveryJournalTests : IDisposable
     [Theory]
     [InlineData(129)]
     [InlineData(1024)]
-    public void AllHistoryAnalyzersShareTheExpandedBoundedJournalCapacity(int count)
+    [InlineData(1025)]
+    [InlineData(100000)]
+    public void AllHistoryAnalyzersAcceptRepresentableBoundariesBeyondFormerQuota(int count)
     {
-        Assert.True(count<=HostJointRecoveryJournal.MaxIntents);
+        Assert.True(HostBoundarySet.ValidIntentCount(count));
         var address=HostPlantSlotAddress.Create("Farm",4,7);
         var inventory=HostInventoryHistoryAnalyzer.Analyze(
             new[]{new HostInventoryHistoryEvidence(address,new[]{count})},count);
@@ -1764,10 +1766,125 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var result=HostJointHistoryAnalyzer.Analyze(count,count,new[]{count},inventory,crops,1,true);
         Assert.Equal(HostJointHistoryKind.UniqueBoundary,result.Kind);
         Assert.Equal(new[]{count},result.CommonBoundaries.ToArray());
-        int overflow=HostJointRecoveryJournal.MaxIntents+1;
+        int overflow=int.MaxValue;
         Assert.Equal(HostInventoryHistoryKind.Invalid,HostInventoryHistoryAnalyzer.Analyze(
             new[]{new HostInventoryHistoryEvidence(address,new[]{overflow})},overflow).Kind);
         Assert.Null(HostCropHistoryAnalyzer.MatchingBoundaries(observations,overflow));
+    }
+
+    [Fact]
+    public void CompactHistoryIntervalsMatchEnumeratedReferenceAndAvoidDensePlotEvidence()
+    {
+        var random=new Random(71);
+        // 与逐边界旧算法比较，确保区间求交与部分应用语义完全一致。
+        for(int trial=0;trial<100;trial++)
+        {
+            int count=random.Next(1,40);
+            var evidence=Enumerable.Range(0,random.Next(1,8)).Select(i=>
+                new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag",i.ToString()),
+                    Enumerable.Range(0,count+1).Where(_=>random.Next(2)==0).ToArray())).ToArray();
+            var result=HostInventoryHistoryAnalyzer.Analyze(evidence,count);
+            if(evidence.Any(e=>e.MatchingBoundaries.Count==0))
+            {Assert.Equal(HostInventoryHistoryKind.Unknown,result.Kind);continue;}
+            var common=Enumerable.Range(0,count+1).Where(b=>evidence.All(e=>e.MatchingBoundaries.Contains(b))).ToArray();
+            Assert.Equal(common,result.CommonBoundaries.ToArray());
+            if(common.Length>0)
+                Assert.Equal(common.Length==1?HostInventoryHistoryKind.UniqueBoundary:HostInventoryHistoryKind.MultipleBoundaries,result.Kind);
+            else
+            {
+                var partial=Enumerable.Range(0,count).Where(b=>
+                    evidence.All(e=>e.MatchingBoundaries.Contains(b)||e.MatchingBoundaries.Contains(b+1))&&
+                    evidence.Any(e=>e.MatchingBoundaries.Contains(b)&&!e.MatchingBoundaries.Contains(b+1))&&
+                    evidence.Any(e=>!e.MatchingBoundaries.Contains(b)&&e.MatchingBoundaries.Contains(b+1))).ToArray();
+                Assert.Equal(partial,result.PartialTransactionIndices.ToArray());
+                Assert.Equal(partial.Length>0?HostInventoryHistoryKind.PartialCandidate:HostInventoryHistoryKind.Mixed,result.Kind);
+            }
+        }
+
+        const int large=1000000,plots=4096;
+        var crops=Enumerable.Range(0,plots).Select(i=>
+        {
+            var boundaries=HostCropHistoryAnalyzer.MatchingBoundaries(
+                new[]{new HostCropHistoryObservation(i,false,true)},large)!;
+            Assert.IsType<HostBoundarySet>(boundaries);
+            Assert.Equal(large-i,boundaries.Count);
+            Assert.Equal(i+1,boundaries[0]);
+            Assert.Equal(large,boundaries[boundaries.Count-1]);
+            return new HostCropHistoryBoundaryEvidence("Farm",i,0,boundaries);
+        }).ToArray();
+        var stock=HostInventoryHistoryAnalyzer.Analyze(new[]{
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","0"),
+                HostBoundarySet.FromRanges(new[]{(0,large)}))},large);
+        var combined=HostJointHistoryAnalyzer.Analyze(large,large,
+            HostBoundarySet.FromRanges(new[]{(0,large)}),stock,crops,plots,true);
+        Assert.Equal(HostJointHistoryKind.UniqueBoundary,combined.Kind);
+        Assert.Equal(new[]{large},combined.CommonBoundaries.ToArray());
+        // 大范围的部分应用候选也无需创建百万个索引。
+        var partialLarge=HostInventoryHistoryAnalyzer.Analyze(new[]{
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","0"),
+                HostBoundarySet.FromRanges(new[]{(0,large-1)})),
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","1"),
+                HostBoundarySet.FromRanges(new[]{(large,large)}))},large);
+        Assert.Equal(HostInventoryHistoryKind.PartialCandidate,partialLarge.Kind);
+        Assert.Equal(new[]{large-1},partialLarge.PartialTransactionIndices.ToArray());
+        Assert.Equal(HostInventoryHistoryKind.Invalid,HostInventoryHistoryAnalyzer.Analyze(new[]{
+            new HostInventoryHistoryEvidence(new InventoryAddress("adapter","bag","0"),new[]{1,1})},large).Kind);
+    }
+
+    [Fact]
+    public void JournalAppendsBeyondFormer1024QuotaAndConfirmsPersistedHistory()
+    {
+        const int formerLimit=1024;
+        var core=new GeneticsCore();
+        var initial=core.CreateSave("save").Export(0);
+        var address=new InventoryAddress("adapter","bag","0");
+        JointInventoryIntent Prepare(int index)
+        {
+            string id="tx"+index;
+            var prepared=new PreparedTransaction(id,id,index,CoreSaveCodec.Encode(initial with {Revision=index+1}));
+            var before=new GeneticInventorySlot(address,"material",2000-index);
+            return new(prepared,new GeneticInventoryPlan(id,"adapter",index,
+                new[]{new InventorySlotChange(address,before,before with {Quantity=before.Quantity-1})}));
+        }
+        // 构造旧上限恰好已满的内联日志；追加与确认仍走真实文件、归档和事务入口。
+        var history=Enumerable.Range(0,formerLimit-1).Select(index=>new
+        {
+            SaveId="save",Intent=Prepare(index),State=InventoryApplyState.Applied,CoreCompleted=true
+        }).ToArray();
+        File.WriteAllText(JournalPath,System.Text.Json.JsonSerializer.Serialize(new
+        {
+            SaveId="save",Intent=Prepare(formerLimit-1),State=InventoryApplyState.Applied,CoreCompleted=true,
+            History=history
+        }));
+        string saved=TransactionCheckpointCodec.Encode(new(1,initial with {Revision=formerLimit},
+            Enumerable.Range(0,formerLimit).Select(i=>new TransactionReceipt("tx"+i,"tx"+i,i+1)).ToArray()));
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(initial,saved,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        Assert.Equal(formerLimit,journal.IntentCount);
+        Assert.True(journal.CanAppendIntent());
+        var next=Prepare(formerLimit);
+        var scope=journal.ForNext(saved);
+        Assert.True(scope.TryBegin(next));
+        Assert.Equal(formerLimit+1,Open().IntentCount);
+        journal.MarkApplying(next.Core.Id);journal.MarkApplied(next.Core.Id);
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(next.Core).Status);
+        scope.Complete(next.Core.Id);
+        string final=session.Capture();
+        var after=new GeneticInventorySnapshot("adapter",0,
+            new[]{new GeneticInventorySlot(address,"material",2000-formerLimit-1)});
+        var manifest=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(JournalPath))!;
+        Assert.Equal(formerLimit,manifest["ArchivedHistory"]!["Count"]!.GetValue<int>());
+        var reopened=Open();
+        Assert.True(reopened.CanAppendIntent());
+        Assert.True(reopened.MatchesCheckpoint(final));
+        var evidence=reopened.InspectInventoryHistory(after,_=>true);
+        Assert.Equal(new[]{formerLimit+1},Assert.Single(evidence!).MatchingBoundaries.ToArray());
+        Assert.True(reopened.TryConfirmCommit(final,after,_=>true));
+        Assert.False(File.Exists(JournalPath));
+        Assert.False(File.Exists(JournalPath+".history"));
     }
 
     [Fact]
