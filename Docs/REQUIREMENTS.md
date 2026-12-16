@@ -1,10 +1,10 @@
 # 统一需求清单
 
-本清单记录各层唯一需求状态。状态依据当前 `feature/core-extraction` 源码树、测试项目纳入范围及最近 CI 结果核定。自动化已验证仅表示相应核心逻辑有测试覆盖且同一源码快照的 Core Tests 已通过，不代表游戏实机验收。部分实现表示存在代码入口/测试，但需求范围尚未完整闭合。
+本清单记录各层唯一需求状态。状态依据当前 `feature/core-extraction-opencode` 源码树、测试项目纳入范围及最近 CI 结果核定。自动化已验证仅表示相应核心逻辑有测试覆盖且同一源码快照的 Core Tests 已通过，不代表游戏实机验收。部分实现表示存在代码入口/测试，但需求范围尚未完整闭合。
 
 状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
 
-核验基线：`feature/core-extraction`，提交 `bb6ecd770a355c7e7246904e786a58d62779205d`。Core Tests #1890：通过；此前 Full Game Build #878（`b5cd9953ec6b2d9ef409e7b57b1895b5b1f0b5ae`）通过，后续性能及成熟周期修改未重新执行完整游戏构建。综合实机验收尚未进行。
+核验基线：`feature/core-extraction-opencode`，提交 `9b261692b569efcb0bc4d12c21b97f97d412c200`。该源码快照本地 Core Tests（Production Tests）558 项全部通过，不代表远程 CI 或游戏实机验收。文内记录的最近远程结果为 Core Tests #1917 及 Full Game Build #912（见 C20、H43），其后提交未见完整游戏构建记录，本次同步未查询远程 CI 状态。综合实机验收尚未进行。
 
 ## Core
 
