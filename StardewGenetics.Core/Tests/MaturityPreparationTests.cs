@@ -47,5 +47,17 @@ public sealed class MaturityPreparationTests
         Assert.True(MaturityPreparation.HasReceipt(store,"plant",1));
         Assert.False(MaturityPreparation.HasReceipt(store,"plant",2));
         Assert.False(MaturityPreparation.HasReceipt(store,"other",0));
+        var death=new BiologicalDeathPreparation(store,Restore);
+        Assert.Equal(TransactionStatus.Prepared,death.Prepare("plant",2,later,"season",out var dying).Status);
+        Assert.Equal(TransactionStatus.Committed,death.Commit(dying!).Status);
+        Assert.Equal(TransactionStatus.Reused,death.Prepare("plant",3,new("game",20002),"season",out var repeated).Status);
+        Assert.Null(repeated);
+        var dead=Restore(store.Read())!.Lifecycle.Find("plant")!;
+        Assert.Equal(BiologicalStatus.Dead,dead.BiologicalStatus);
+        Assert.Equal("core.active",dead.State);
+        Assert.Equal(1,dead.Quantity);
+        Assert.Equal(later,dead.UpdatedAt);
+        Assert.Equal(TransactionStatus.Rejected,service.Prepare("plant",2,"rules",3,"mature",later,1,out _).Status);
+        Assert.Equal(3,store.Read().Revision);
     }
 }

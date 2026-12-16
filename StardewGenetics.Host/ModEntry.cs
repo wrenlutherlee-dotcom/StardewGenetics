@@ -661,6 +661,36 @@ public sealed class ModEntry : Mod
             !Context.IsMainPlayer||!save.CanBeginTransaction)return;
         try
         {
+            // 原版枯死实体仍占据耕地；只提交生物死亡，不执行库存移除。
+            var deathSnapshot=save.Store.Read();
+            CoreSaveState? RestoreDeath(CoreSaveSnapshot value)=>
+                core.TryRestoreSave(deathSnapshot.SaveId,value,out var restored)?restored:null;
+            var deathState=RestoreDeath(deathSnapshot)??throw new InvalidOperationException("Death snapshot unavailable.");
+            var death=new BiologicalDeathPreparation(save.Store,RestoreDeath);
+            var deathTime=new StardewGenetics.Core.History.GeneticTime("stardew:"+deathSnapshot.SaveId,
+                checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+            foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
+            {
+                if(location==null)continue;
+                foreach(var pair in location.terrainFeatures.Pairs)
+                {
+                    if(!save.CanBeginTransaction)return;
+                    if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||!crop.dead.Value||
+                        !ReferenceEquals(dirt.Location,location)||crop.tilePosition!=pair.Key||
+                        !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+                        crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+                        !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))continue;
+                    var binding=PlantBinding.Resolve(raw,deathSnapshot.SaveId,"stardew",crop.netSeedIndex.Value,
+                        core.Bindings,deathState.Lifecycle.Find);
+                    if(binding.Status!=PlantBindingStatus.Resolved)continue;
+                    var material=binding.Binding!.Material!;
+                    if(material.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead)continue;
+                    var result=death.Prepare(material.Record.MaterialId!,save.Store.Read().Revision,deathTime,"host.crop.dead",out var preparedDeath);
+                    if(result.Status==TransactionStatus.Prepared&&preparedDeath!=null)result=death.Commit(preparedDeath);
+                    if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
+                        throw new InvalidOperationException($"Crop death transaction rejected: {result.Status}");
+                }
+            }
             // 首次成熟及再生成熟均复用成熟事务；周期推进必须有 Core 回执证据。
             foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
             {
