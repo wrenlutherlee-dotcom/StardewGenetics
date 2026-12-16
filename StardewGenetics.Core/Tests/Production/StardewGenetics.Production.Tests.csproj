@@ -19,6 +19,7 @@
     <Compile Include="../../../StardewGenetics.Host/PhysicalHostRecoveryFileSystem.cs" Link="Host/PhysicalHostRecoveryFileSystem.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSlotMutationBatch.cs" Link="Host/HostSlotMutationBatch.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostNetworkSession.cs" Link="Host/HostNetworkSession.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteInventoryObservation.cs" Link="Host/HostRemoteInventoryObservation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveSession.cs" Link="Host/HostSaveSession.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveLifecycle.cs" Link="Host/HostSaveLifecycle.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />

@@ -34,6 +34,10 @@ A3.1 的 `HostNetworkSessionTests` 在 Production Tests 中链接纯 Host 协议
 
 双机 A3.1 单独验收：双方加载同一存档及相同内容/二进制，核对主客端 SMAPI Trace 日志中相同探测 RequestId、仅协议 Accepted、无遗传业务/库存变化；测试错误版本/存档/运行时、未握手、断线重连、新主机会话、Saving/恢复阻塞、未安装 Mod 和不支持分屏。确认普通原版行为及原主机 A2 路径无回归，已绑定受管理客机操作仍拦截。实际命令和状态分别按本文件及 REQUIREMENTS.md。
 
+A3.2 只读切片新增 `HostRemoteInventoryObservationTests`（16 个 Fact）并将生产观察模块链接到独立 Production Tests。覆盖两个远端库存身份隔离、实际观察槽位/引用及容量失败、重复材料/引用、错误数量/绑定/地址/指纹、Core/物理/视图独立修订、保存与重连失效；复用 A2 BatchJointPreparation/InventoryTransactionValidation/PhysicalInventoryGuard 验证拆分、部分合并候选和容量，以及 HostExactSlotTransfer 验证整批物理-only 转移、逆序补偿、后达客户端旧前态导致重复身份的风险模拟。网络测试涵盖认证观察、待处理重复、异操作冲突、过期与保存拒绝、严格回包及客机只读缓存失效。无实际远端写执行器、真实联机业务回执或恢复证据；上述为新增测试的场景，不表示自动化已通过，实际结果见 REQUIREMENTS.md。现有 585 项 A3.1 基线单独保留。
+
+下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
+
 既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；已有验证限纯协议门禁、回执去重和缓存差量；新增 A3.1 测试与后续业务验收分别记录。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。
 
 | 层次 | 场景与验收 |

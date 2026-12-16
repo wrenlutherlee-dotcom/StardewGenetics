@@ -5,13 +5,16 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
-/// <summary>仅在主屏幕使用 SMAPI 定向传输；不调用任何遗传业务入口。</summary>
+/// <summary>主屏幕 SMAPI 定向传输和只读远端观察；远端写入门禁保持关闭。</summary>
 internal sealed class SmapiNetworkAdapter
 {
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
     private readonly string modId;
     private readonly Func<bool> hostReady;
+    private readonly Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe;
+    private HostRemoteInventoryObservation? remoteInventory;
+    private string? gameId;
     private HostNetworkSession? host;
     private HostNetworkClient? client;
     private long hostId,localId;
@@ -19,9 +22,10 @@ internal sealed class SmapiNetworkAdapter
     private long clientWindow;
     private int clientCount;
 
-    internal SmapiNetworkAdapter(IModHelper helper,IMonitor monitor,string modId,Func<bool> hostReady)
+    internal SmapiNetworkAdapter(IModHelper helper,IMonitor monitor,string modId,Func<bool> hostReady,
+        Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe)
     {
-        this.helper=helper;this.monitor=monitor;this.modId=modId;this.hostReady=hostReady;
+        this.helper=helper;this.monitor=monitor;this.modId=modId;this.hostReady=hostReady;this.observe=observe;
         helper.Events.Multiplayer.ModMessageReceived+=OnMessage;
         helper.Events.Multiplayer.PeerConnected+=OnConnected;
         helper.Events.Multiplayer.PeerDisconnected+=OnDisconnected;
@@ -35,25 +39,31 @@ internal sealed class SmapiNetworkAdapter
         localId=Game1.player.UniqueMultiplayerID;
         hostId=Game1.MasterPlayer.UniqueMultiplayerID;
         // 客机没有本地 Host 检查点；使用两端共享的原版唯一游戏 ID，而非本地文件路径。
-        var handshake=new GeneticHandshake(1,"stardew:"+
-            Game1.uniqueIDForThisGame.ToString(System.Globalization.CultureInfo.InvariantCulture),runtimeRevision);
-        if(Context.IsMainPlayer&&localId==hostId)host=new HostNetworkSession(handshake);
-        else if(!Context.IsMainPlayer&&localId!=hostId)client=new HostNetworkClient(handshake,localId);
+        gameId=CurrentGameId();
+        var handshake=new GeneticHandshake(1,gameId,runtimeRevision);
+        if(Context.IsMainPlayer&&localId==hostId)
+        {
+            remoteInventory=new HostRemoteInventoryObservation(SmapiInventoryScanner.AdapterId);
+            host=new HostNetworkSession(handshake,ObserveRemoteInventory);
+        }
+        else if(!Context.IsMainPlayer&&localId!=hostId)client=new HostNetworkClient(handshake,localId,true);
     }
 
     internal void Close()
     {
         client?.Clear();
-        host=null;client=null;localId=hostId=0;saving=false;
+        host=null;client=null;remoteInventory=null;gameId=null;localId=hostId=0;saving=false;
         clientCount=0;clientWindow=0;
     }
 
     internal void SetSaving(bool value)
     {
         saving=value;
-        if(value)host?.Suspend();
+        if(value){host?.Suspend();remoteInventory?.InvalidateAll();client?.Clear();}
     }
-    private bool IsActive=>Context.ScreenId==0&&Context.IsWorldReady&&
+    private static string CurrentGameId()=>"stardew:"+
+        Game1.uniqueIDForThisGame.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private bool IsActive=>Context.ScreenId==0&&Context.IsWorldReady&&gameId==CurrentGameId()&&
         Game1.player!=null&&Game1.player.UniqueMultiplayerID==localId&&
         Game1.MasterPlayer!=null&&Game1.MasterPlayer.UniqueMultiplayerID==hostId;
     private bool Ready=>IsActive&&Context.IsMainPlayer&&!saving&&hostReady();
@@ -66,13 +76,24 @@ internal sealed class SmapiNetworkAdapter
         return peer;
     }
 
-    private bool ObservedRemote(long id)=>Peer(id) is {IsHost:false}&&
-        Game1.getOnlineFarmers().Any(f=>f.UniqueMultiplayerID==id);
+    private bool ObservedRemote(long id)
+    {
+        bool valid=Peer(id) is {IsHost:false}&&SmapiRemoteInventoryObservation.Resolve(id)!=null;
+        if(!valid)remoteInventory?.Invalidate(id);
+        return valid;
+    }
+
+    private RemoteInventoryView? ObserveRemoteInventory(long id)
+    {
+        if(!Ready||remoteInventory==null||!ObservedRemote(id))return null;
+        return observe(id,remoteInventory);
+    }
 
     private void OnConnected(object? sender,PeerConnectedEventArgs e)
     {
         if(Context.ScreenId!=0)return;
         host?.Disconnect(e.Peer.PlayerID);
+        remoteInventory?.Invalidate(e.Peer.PlayerID);
         if(e.Peer.PlayerID==hostId)client?.Clear();
     }
 
@@ -80,6 +101,7 @@ internal sealed class SmapiNetworkAdapter
     {
         if(Context.ScreenId!=0)return;
         host?.Disconnect(e.Peer.PlayerID);
+        remoteInventory?.Invalidate(e.Peer.PlayerID);
         if(e.Peer.PlayerID==hostId)client?.Clear();
     }
 
@@ -112,12 +134,15 @@ internal sealed class SmapiNetworkAdapter
                 if(now-clientWindow>=1000){clientWindow=now;clientCount=0;}
                 if(clientCount>=HostNetworkSession.MaxPerSecond)return;
                 clientCount++;
-                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet)||packet==null)return;
+                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet,allowInventoryView:true)||packet==null)return;
                 var prior=client.LastResult;
+                var priorView=client.InventoryView;
                 var reply=client.Receive(packet,true,now);
                 if(reply!=null)Send(hostId,reply);
                 if(prior!=client.LastResult&&client.LastResult is { } status)
                     monitor.Log($"Genetics A3.1 protocol result: {status} ({packet.RequestId}); no business transaction.",LogLevel.Trace);
+                if(priorView!=client.InventoryView&&client.InventoryView is { } view)
+                    monitor.Log($"Genetics A3.2 read-only inventory observation: core {view.CoreRevision}, physical {view.PhysicalRevision}, view {view.ViewRevision}; no write authority.",LogLevel.Trace);
             }
         }
         catch(Exception)
@@ -128,7 +153,7 @@ internal sealed class SmapiNetworkAdapter
 
     private void OnTick(object? sender,UpdateTickedEventArgs e)
     {
-        if(!IsActive)return;
+        if(!IsActive){if(Context.ScreenId==0)client?.Clear();return;}
         long now=Environment.TickCount64;
         try
         {
@@ -138,8 +163,11 @@ internal sealed class SmapiNetworkAdapter
                     if(packet.Status==NetworkStatus.Accepted.ToString())
                         monitor.Log($"Genetics A3.1 probe accepted from {target}: {packet.RequestId}; no business transaction.",LogLevel.Trace);
                 });
-            else if(Peer(hostId) is {IsHost:true}&&!saving&&client?.Tick(now) is { } hello)
-                Send(hostId,hello);
+            else if(Peer(hostId) is {IsHost:true}&&!saving)
+            {
+                if(client?.Tick(now) is { } hello)Send(hostId,hello);
+            }
+            else client?.Clear();
         }
         catch(Exception)
         {

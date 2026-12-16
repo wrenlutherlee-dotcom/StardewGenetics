@@ -6,7 +6,7 @@
 
 ## A3.1 通信门禁
 
-A3.1 仅允许只读 `protocol.probe`，不持有业务执行器、不调用 `GeneticHostProtocol.Handle`、不生成 Core 事务或发布资源视图。复用 `GeneticHostProtocol.HandshakesMatch` 及 `GeneticClientCache`；后者只创建空的会话范围缓存并在失效时清除。实现、编译及实机状态以 REQUIREMENTS.md 为准。
+A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调用 `GeneticHostProtocol.Handle`、不生成 Core 事务或发布资源视图。复用 `GeneticHostProtocol.HandshakesMatch` 及 `GeneticClientCache`；后者只创建空的会话范围缓存并在失效时清除。实现、编译及实机状态以 REQUIREMENTS.md 为准。
 
 - SMAPI 消息类型 `Genetics.Protocol.A3.1`，定向发送至同 ModID 的具体玩家。传输层验证真实 FromPlayerID、peer 安装 Mod、主/客机角色、主机实际在线 Farmer；只从当前 MasterPlayer 接受主机响应，载荷 Actor 仅用于一致性检查而不授予身份。主屏之外不处理，分屏不支持本阶段。
 - 客机 hello → 主机 challenge → 客机 confirm → 主机 ready；客机随后发探测 request。协议为 1，存档身份取双方共享的原版 uniqueIDForThisGame（不替代 Core 持久 SaveId），RuntimeRevision 由已加载内容指纹、Host/Core 实际程序集标识、游戏公开版本 Game1.version / SMAPI Constants.ApiVersion 计算。双方必须使用兼容内容与二进制。每次主机加载创建随机会话，挑战签发独立随机连接令牌并回显客机 nonce；主机确认前绝不处理请求。
@@ -14,6 +14,15 @@ A3.1 仅允许只读 `protocol.probe`，不持有业务执行器、不调用 `Ge
 - SMAPI 先处理外层消息，本 Mod 在身份检查、每 peer 每秒 12 条限制之后读取字符串，再检查内部 UTF-8 JSON 最大 2048 字节、12 个固定字段、禁止未知/重复字段、类型及 GUID 令牌。无可信关联或畸形包直接丢弃。最多 32 peer、64 待处理请求、每连接 64 个请求 ID、每 tick 处理最多 8 条；排队满/记录满返回 Unavailable，等待 3 秒超时拒绝。拒绝伪造 Actor、未知操作及异常响应源；排队后再次核验当前连接、在线身份及保存/恢复门禁。
 - 回执语义：Accepted 仅协议接受/探测完成（没有业务成功）；Rejected 拒绝身份、兼容性、未握手或过期队列；Conflict 同一已知探测 ID 复用为不同操作；Unavailable 未就绪或满限额；InvalidRequest 非白名单/字段；SessionMismatch 会话、连接或租期不匹配。重复待处理探测不重复入队，已完成探测复用回执；有限租期内的探测去重不代替 A3.2 全会话业务幂等。
 - 安全范围：网络无任何遗传写入能力，既有客机受管理挂钩继续拒绝，非主机通用已绑定物品扣料补拒绝。Mod 消息无法保护未安装 Mod 的原版/第三方直接 NetFields 写入，也不承诺 SMAPI 外层反序列化前的消息大小限制；不支持不兼容与分屏遗传联机写入，实机必须独立核查。
+
+## A3.2 当前只读背包切片与写入门禁
+
+- 沿用 A3.1 双向握手、当前 peer、存档/运行时、队列、租期及保存/恢复门禁；探测完成后客机自动请求 `inventory.observe`。不接受客户端指定目标玩家、槽位、材料、数量或权限。主机再次依据实际 sender 解析唯一在线远端 Farmer，验证当前地点、原版存档身份及真实列表；从同一权威 Core 检查点读取材料。
+- `SmapiRemoteInventoryObservation` 两次采集在线玩家实际 Items（含 host），要求合法容量、真实空槽、同一 Farmer/Inventory/Location/Item 引用及稳定数量、绑定与指纹。缺失、歧义、容量不一致、重复实体、不匹配绑定或重复材料使本次观察失败，而非空背包。使用 `InventoryScan`/MaterialBindingCodec 进行当前在线背包范围去重，`InventoryRevisionTracker` 每玩家独立跟踪观察（普通物品变化、引用/位置/容量变化、失效后重观测均推进）；不覆盖游标、离线 Farmer、其他容器或未同步的 NetFields。
+- 仅定向返回请求玩家已验证材料的槽号、身份、数量、指纹，以及分别独立的 Core、物理观察、视图修订；不发布其他玩家、普通物品、Core 内部状态或原始绑定。当前限定 48 槽及 33 个玩家观察者（含主机）；超限拒绝，非实际原版容量或写入授权。请求仍仅有 12 固定字段，最大 2048 UTF-8 字节；仅客机接受可信 observed 回包的额外 Payload，载荷最大 14000 UTF-8 字节、外层上限 30048 字节，严格规范化解码及材料/索引唯一性检查。未知或带载荷的请求拒绝。
+- `Observed` 仅表示一次只读主机观察，不是成功写入/远端实体已同步。与 probe 共用连接内请求 ID 和队列：重复待处理观察不重复入队，完成后的重复只读请求返回 Unavailable（不把旧视图作为新观察），异操作冲突。观察失败/超限返回 Unavailable。客机只接受对应连接及请求，复用 GeneticClientCache 全量替换；新握手、断开失效。暂无主动业务差量、真实 UI 或业务级幂等，不得把观察修订当作事务回执，不修改游戏物品。
+- 源码核查（公开 1.6 反编译仓库固定提交 `5225ef409e42a6159a82cf81200bf6eb315c9961`，非本机游戏 DLL）：[Game1.getOnlineFarmers](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Game1.cs#L10499-L10503) 包含主机；[Farmer.Items / netItems](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Farmer.cs#L1634-L1635) 为实际 Inventory，[Inventory](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley.Inventories/Inventory.cs#L13-L60) 基于包含空槽的 NetObjectList，支持索引读写。但 [broadcastFarmerDeltas](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Multiplayer.cs#L272-L285) 的常规广播限定本地玩家 root，[GameServer](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley.Network/GameServer.cs#L679-L727) 处理并转发客机 delta；不能据此保证主机远端修改会回传、后达的旧状态不覆盖或持久化正确。与 SMAPI 公共连接 API 契约一致：连接身份不等于物理写权限。
+- 所有远端事务写入口（拆分、合并、整批/部分转移及后续业务）仍拒绝；不放宽 Game1.player / ReferenceEquals、本地事务与保存恢复门禁，不构造虚假 Core 事务。未来须证明可靠远端写入、冲突控制及保存/恢复，再复用 A2 真实执行链和实际回执；内存替身不足以通过此门禁。需求与验证状态见 REQUIREMENTS.md / TESTING.md。
 
 ## A3 后续最小必要设计
 

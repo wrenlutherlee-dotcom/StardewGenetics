@@ -11,6 +11,8 @@ public sealed class InventoryRevisionTracker
     private bool valid;
     public long Revision {get;private set;}
     public InventoryRevisionTracker(InventoryContainers containers)=>this.containers=containers;
+    /// <summary>宿主实体或可观察范围失效后，下一次有效观察不得复用旧修订。</summary>
+    public void Invalidate(){valid=false;previous=null;}
     public InventoryScanResult Refresh(string saveId,Func<string,TrackedMaterial?> find)
     {
         var ids=containers.Ids.ToArray();

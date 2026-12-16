@@ -10,7 +10,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
 | Lifecycle Hooks | 原版种植、成熟/突变、自然授粉、收获、花色、再生及作物移除的事件和 Harmony 适配。 |
-| Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。业务执行和授权视图留后续阶段；设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
+| Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。A3.2 复用会话接入只读远端背包观察及最小授权视图；写入及业务回执门禁不开放。设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
 
 ## 启动与内容发现边界
 
@@ -53,6 +53,10 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 规范持久箱子、当日/次日真实转售库存按当前身份及数量参与已提交日志最终确认。纯库存旧存档边界仅认可规范批次计划、明确终止理由及实际持久材料，不许可任意跨容器历史补偿；主出货箱及临时回购地址只作为实际事务历史证据，不冒充持久存档。具体覆盖与验证状态见 REQUIREMENTS.md。
 
 临时掉落使用 HostGroundSlotAddress（地图唯一名称与材料身份）及 SmapiGroundInventoryScanner 复用联合库存观察。SmapiGroundSlotMutation 复用精确空槽写入、全量转移和移除补偿；SmapiGroundPickupHook 接管绑定物品的 collect 以及 updateChunks 的明确移除结果。已提交的地面销毁仅在唯一事件与计划、Core 终态及实际地面空地址一致时可参与最终确认，允许混合已验证的背包换位；不扩张历史回滚和实体重建授权。HostGroundSaveOmissions 将普通地面材料的地址、身份和数量与原 Core 检查点指纹、时间绑定，在同一主存档中暂存（不保存实体）；最终确认校验真实保存的同一证明，加载时确认材料不在当前观察范围后确定性投影销毁终态，不修改继续运行的会话。待处理事务链未完整确认时不得用投影覆盖检查点；特殊重要物品不走省略入口。临时掉落保存边界遵循 [PERSISTENCE.md](../../Docs/PERSISTENCE.md)，普通及强制镰刀全部遗传产物、Grab 额外主产物、授粉子代和普通副产物已接入地面生成；Grab 首件仍使用精确背包槽。普通地面副产物使用同一写入和补偿适配，日志地址仅用于交付证据，不绑定材料、不修改原版拾取及存档机制；最终确认复用真实保存标记，未知尾链仍保留门禁。需求状态见 REQUIREMENTS.md。
+
+## 多人背包观察
+
+`SmapiRemoteInventoryObservation` 按可信 sender 解析实际在线 Farmer、当前地点与真实 Items；仅读取含空槽的完整当前背包，双采样验证列表和实体引用、数量与指纹。`HostRemoteInventoryObservation` 与 Core InventoryScan、InventoryRevisionTracker 复用单玩家观察修订及跨在线背包去重，向认证申请者投影有限的自身材料视图，`HostNetworkSession` 在既有队列内调度，客机复用 GeneticClientCache，不重新执行物理操作。无法观察、保存/恢复、会话失效均不授予操作权限。生产 A2 的本地主机写入、全量移动、拆分合并及恢复链不改变；未证明远端 NetFields 广播、竞争和存档边界前，远端业务入口继续拒绝。具体写入门禁见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，验证状态见 REQUIREMENTS.md。
 
 ## 支持范围与维护
 

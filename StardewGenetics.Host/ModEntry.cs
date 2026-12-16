@@ -52,7 +52,8 @@ public sealed class ModEntry : Mod
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
-            ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save?.CanBeginTransaction==true);
+            ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save?.CanBeginTransaction==true,
+            ObserveRemoteInventory);
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
@@ -782,6 +783,29 @@ public sealed class ModEntry : Mod
             save.BlockTransactions();
             Monitor.Log($"Genetic ground pickup failed: {ex}",LogLevel.Error);
             return false;
+        }
+    }
+
+    // 只读诊断入口：绑定真实 Host Core 检查点并观察当前在线背包。
+    // 原有 A2 写入路径仍仅允许本地主机，不能以此观察替代远端同步证明。
+    private RemoteInventoryView? ObserveRemoteInventory(long actor,HostRemoteInventoryObservation observer)
+    {
+        if(blocked||core==null||save==null||!Context.IsMainPlayer||!save.CanBeginTransaction)return null;
+        try
+        {
+            var checkpoint=save.Store.Read();
+            if(!core.TryRestoreSave(checkpoint.SaveId,checkpoint,out var state)||state==null)
+            {observer.InvalidateAll();return null;}
+            var frames=SmapiRemoteInventoryObservation.CaptureOnline(actor,core.Bindings);
+            var current=save.Store.Read();
+            if(current.SaveId!=checkpoint.SaveId||current.Revision!=checkpoint.Revision||!save.CanBeginTransaction)
+            {observer.InvalidateAll();return null;}
+            return observer.Observe(actor,checkpoint.SaveId,checkpoint.Revision,frames,state.Lifecycle.Find);
+        }
+        catch(Exception)
+        {
+            observer.InvalidateAll();
+            return null;
         }
     }
 
