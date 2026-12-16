@@ -45,6 +45,8 @@ public sealed class PlantRemovalPreparation
                 material.Record.Material.Kind==GeneticMaterialKind.Individual&&
                 material.Record.Material.Identity.SpeciesId==mapping.SpeciesId&&
                 GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle)&&
+                (reason!=PlantRemovalReason.Death||material.BiologicalStatus==BiologicalStatus.Dead||
+                    state.Lifecycle.RecordDeath(source.MaterialId,time,id+":death","plant removal"))&&
                 state.Lifecycle.ChangeState(source.MaterialId,nextState,time,id+":state","core.plant.removal",reason.ToString());
         },out var prepared,new[]{new GeneticEventDraft("core.plant.removal",source.MaterialId,payload)});
         return result.Status==TransactionStatus.Prepared&&prepared!=null&&

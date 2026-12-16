@@ -9,10 +9,12 @@ namespace StardewGenetics.Tests;
 public sealed class PlantRemovalPreparationTests
 {
     [Theory]
-    [InlineData(PlantRemovalReason.Death,"core.dead")]
-    [InlineData(PlantRemovalReason.Destruction,"core.destroyed")]
-    [InlineData(PlantRemovalReason.ConfirmedMissing,"core.unknown")]
-    public void RemovalRetainsGeneticHistory(PlantRemovalReason reason,string expected)
+    [InlineData(PlantRemovalReason.Death,"core.dead",false)]
+    [InlineData(PlantRemovalReason.Death,"core.dead",true)]
+    [InlineData(PlantRemovalReason.Destruction,"core.destroyed",false)]
+    [InlineData(PlantRemovalReason.Destruction,"core.destroyed",true)]
+    [InlineData(PlantRemovalReason.ConfirmedMissing,"core.unknown",true)]
+    public void RemovalRetainsGeneticHistory(PlantRemovalReason reason,string expected,bool previouslyDead)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("pack.schema",1);
@@ -23,6 +25,8 @@ public sealed class PlantRemovalPreparationTests
         Assert.True(core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.plant")));
         var save=core.CreateSave("save");
         save.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"plant",1,new GeneticTime("game",1),"created");
+        if(previouslyDead)
+            Assert.True(save.Lifecycle.RecordDeath("plant",new("game",1),"death","season"));
         var store=new InMemoryCoreTransactionStore(save.Export(0));
         CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>core.TryRestoreSave("save",snapshot,out var state)?state:null;
         var address=new InventoryAddress("game","field","0");
@@ -38,5 +42,15 @@ public sealed class PlantRemovalPreparationTests
         Assert.Equal(new[]{"a","a"},material.Record.Material.Genes["A"]);
         Assert.Equal("core.active",Restore(store.Read())!.Lifecycle.Find("plant")!.State);
         Assert.Null(service.Prepare("event","rules",0,inventory with {Slots=Array.Empty<GeneticInventorySlot>()},address,"game","plant",reason,new GeneticTime("game",2)));
+        var expectedBiology=previouslyDead||reason==PlantRemovalReason.Death?BiologicalStatus.Dead:BiologicalStatus.Unknown;
+        Assert.Equal(expectedBiology,material.BiologicalStatus);
+        Assert.Equal(TransactionStatus.Committed,new CoreTransactions(store,Restore).Commit(intent.Core).Status);
+        Assert.True(InMemoryCoreTransactionStore.TryRestore(store.Export(),Restore,out var recovered));
+        var restored=Restore(recovered!.Read())!.Lifecycle.Find("plant")!;
+        Assert.Equal(expected,restored.State);
+        Assert.Equal(expectedBiology,restored.BiologicalStatus);
+        Assert.Equal(1,restored.Quantity);
+        Assert.Equal(TransactionStatus.Reused,new CoreTransactions(recovered,Restore).Commit(intent.Core).Status);
+        Assert.Equal(1,recovered.Read().Revision);
     }
 }
