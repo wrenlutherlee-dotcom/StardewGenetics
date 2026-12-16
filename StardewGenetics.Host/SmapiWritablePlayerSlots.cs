@@ -57,20 +57,25 @@ internal static class SmapiWritablePlayerSlots
         return reservation.IsReady()?reservation:null;
     }
 
-    internal static PlayerSlotWriteStatus Apply(Farmer player,IReadOnlyList<PlayerSlotWrite> writes)
+    internal static PlayerSlotWriteStatus Apply(Farmer player,IReadOnlyList<PlayerSlotWrite> writes,
+        Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
+        Func<bool>? verify=null,HostSlotMutation? sideEffect=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||writes.Count==0)
             return PlayerSlotWriteStatus.Rejected;
         var container="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        var indices=new HashSet<int>();
-        var prepared=new List<(int Index,PlayerSlotWrite Write)>();
+        var addresses=new HashSet<InventoryAddress>();
+        var prepared=new List<(SmapiPhysicalItemSlot Slot,PlayerSlotWrite Write)>();
         var replacements=new HashSet<Item>(ReferenceEqualityComparer.Instance);
         foreach(var write in writes)
         {
-            if(write.Address.AdapterId!=SmapiInventoryScanner.AdapterId||write.Address.ContainerId!=container||
-                !SmapiItemContainer.TryPlayerIndex(player,write.Address.SlotId,out int index)||
-                !indices.Add(index))return PlayerSlotWriteStatus.Rejected;
-            var actual=SmapiItemContainer.ReadPlayerSlot(player,index);
+            if(write.Address.AdapterId!=SmapiInventoryScanner.AdapterId||
+                !addresses.Add(write.Address))return PlayerSlotWriteStatus.Rejected;
+            var slot=resolveSlot!=null?resolveSlot(write.Address):
+                write.Address.ContainerId==container&&SmapiItemContainer.TryPlayerIndex(player,write.Address.SlotId,out int index)
+                    ?SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player)):null;
+            if(slot==null||slot.Address!=write.Address||!slot.Available())return PlayerSlotWriteStatus.Rejected;
+            var actual=slot.Read();
             if(!ReferenceEquals(actual,write.ExpectedItem)||
                 (actual==null?write.ExpectedQuantity!=0||write.ExpectedFingerprint!=null:
                     actual.Stack!=write.ExpectedQuantity||SmapiItemFingerprint.Compute(actual)!=write.ExpectedFingerprint))
@@ -113,7 +118,7 @@ internal static class SmapiWritablePlayerSlots
                      ReferenceEquals(player.CursorSlotItem,write.Replacement))))
                     return PlayerSlotWriteStatus.Rejected;
             }
-            prepared.Add((index,write));
+            prepared.Add((slot,write));
         }
 
         var mutations=new List<HostSlotMutation>();
@@ -124,8 +129,7 @@ internal static class SmapiWritablePlayerSlots
             {
                 var item=write.ExpectedItem!;
                 bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
-                    SmapiItemContainer.IsValidPlayerIndex(player,entry.Index)&&
-                    ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),item)&&
+                    entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),item)&&
                     SmapiItemFingerprint.Compute(item,true)==update.StableFingerprint;
                 (int Quantity,string? Binding) Read()=> (item.Stack,
                     item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null);
@@ -147,9 +151,10 @@ internal static class SmapiWritablePlayerSlots
                         return SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
                             write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
                             write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
-                            ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
-                    SmapiItemContainer.WritePlayerSlot(player,entry.Index,write.Replacement);
-                    return ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.Replacement);
+                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
+                    if(!entry.Slot.Available()||!ReferenceEquals(entry.Slot.Read(),write.ExpectedItem))return false;
+                    entry.Slot.Write(write.Replacement);
+                    return entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.Replacement);
                 },
                 ()=>
                 {
@@ -157,14 +162,17 @@ internal static class SmapiWritablePlayerSlots
                         return SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
                             write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
                             write.ExpectedFingerprint!)&&
-                            ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
-                    var current=SmapiItemContainer.ReadPlayerSlot(player,entry.Index);
+                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
+                    if(!entry.Slot.Available())return false;
+                    var current=entry.Slot.Read();
                     if(!ReferenceEquals(current,write.Replacement)&&!ReferenceEquals(current,write.ExpectedItem))
                         return false;
-                    SmapiItemContainer.WritePlayerSlot(player,entry.Index,write.ExpectedItem);
-                    return ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
+                    entry.Slot.Write(write.ExpectedItem);
+                    return entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem);
                 }));
         }
+        if(sideEffect!=null)mutations.Add(sideEffect);
+        if(verify!=null)mutations.Add(new HostSlotMutation(verify,()=>true));
         return HostSlotMutationBatch.Apply(mutations);
     }
 }

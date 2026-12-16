@@ -102,7 +102,7 @@ internal static class HostExactSlotTransfer
 {
     internal static PlayerSlotWriteStatus Move<T>(T item,Func<bool> available,
         Func<T?> read,Action<T?> write,Func<T,bool> matches,
-        HostExactEmptySlotWrite<T> destination,Func<bool> verify) where T:class
+        HostExactEmptySlotWrite<T> destination,Func<bool> verify,HostSlotMutation? sideEffect=null) where T:class
     {
         if(item==null||destination==null)return PlayerSlotWriteStatus.Rejected;
         bool SourceMatches()=>available()&&ReferenceEquals(read(),item)&&matches(item);
@@ -113,7 +113,7 @@ internal static class HostExactSlotTransfer
         catch{return PlayerSlotWriteStatus.Rejected;}
         bool sourceAttempted=false;
         bool destinationRestored=true;
-        return HostSlotMutationBatch.Apply(new[]{
+        var mutations=new List<HostSlotMutation>{
             new HostSlotMutation(
                 ()=>{
                     if(!SourceMatches()||!destination.IsReady())return false;
@@ -131,12 +131,13 @@ internal static class HostExactSlotTransfer
                     return SourceMatches();
                 }),
             new HostSlotMutation(destination.TryApply,
-                ()=>destinationRestored=destination.TryRollback()),
-            new HostSlotMutation(
-                ()=>available()&&read()==null&&destination.IsApplied()&&verify()&&
-                    available()&&read()==null&&destination.IsApplied(),
-                ()=>true)
-        });
+                ()=>destinationRestored=destination.TryRollback())
+        };
+        if(sideEffect!=null)mutations.Add(sideEffect);
+        mutations.Add(new HostSlotMutation(
+            ()=>available()&&read()==null&&destination.IsApplied()&&verify()&&
+                available()&&read()==null&&destination.IsApplied(),()=>true));
+        return HostSlotMutationBatch.Apply(mutations);
     }
 }
 
@@ -189,6 +190,30 @@ internal static class HostSlotMutationBatch
                 write(before);
                 return Matches(before);
             });
+    }
+
+    /// <summary>将同一库存事务的附加实体效果组合为一个可逆动作；不单独提交。</summary>
+    internal static HostSlotMutation Compose(params HostSlotMutation[] mutations)
+    {
+        var attempted=new List<HostSlotMutation>();
+        return new HostSlotMutation(()=>
+        {
+            foreach(var mutation in mutations)
+            {
+                attempted.Add(mutation);
+                if(!mutation.Apply())return false;
+            }
+            return true;
+        },()=>
+        {
+            bool restored=true;
+            foreach(var mutation in attempted.AsEnumerable().Reverse())
+            {
+                try{if(!mutation.Rollback())restored=false;}
+                catch{restored=false;}
+            }
+            return restored;
+        });
     }
 
     internal static PlayerSlotWriteStatus Apply(IReadOnlyList<HostSlotMutation> mutations)

@@ -257,6 +257,44 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.Equal(3,item.Quantity);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransferAndEconomicSideEffectAreCompensatedTogether(bool verify)
+    {
+        var item=new TestOutput();
+        TestOutput? source=item;
+        var inventory=new TestOutput?[1];
+        var target=Reserve(inventory,0,item);
+        int money=100;
+        var economic=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>money,value=>money=value,100,150);
+        var status=HostExactSlotTransfer.Move(item,()=>true,()=>source,value=>source=value,
+            actual=>ReferenceEquals(actual,item),target,()=>verify,economic);
+        Assert.Equal(verify?PlayerSlotWriteStatus.Applied:PlayerSlotWriteStatus.Rejected,status);
+        Assert.Equal(verify?150:100,money);
+        if(verify){Assert.Null(source);Assert.Same(item,inventory[0]);}
+        else{Assert.Same(item,source);Assert.Null(inventory[0]);}
+    }
+
+    [Fact]
+    public void FailureAddingBuybackRowRestoresMoneyAndExactMaterialTransfer()
+    {
+        var item=new TestOutput();
+        TestOutput? source=item;
+        var inventory=new TestOutput?[1];
+        int money=100;bool row=false;
+        var economic=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>money,value=>money=value,100,150);
+        var rowMutation=new HostSlotMutation(()=>{row=true;throw new InvalidOperationException("row write failed");},
+            ()=>{row=false;return true;});
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>source,value=>source=value,actual=>ReferenceEquals(actual,item),Reserve(inventory,0,item),
+            ()=>true,HostSlotMutationBatch.Compose(economic,rowMutation)));
+        Assert.Equal(100,money);
+        Assert.False(row);
+        Assert.Same(item,source);
+        Assert.Null(inventory[0]);
+    }
+
     [Fact]
     public void FixedBackpackCannotAppendPastCapacity()
     {

@@ -11,11 +11,17 @@ internal static class SmapiPlayerInventoryPreparation
     internal static IReadOnlyList<PlayerSlotWrite>? Prepare(Farmer player,string saveId,
         GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> current,
-        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,bool cloneSplit=false)
+        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,bool cloneSplit=false,
+        Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
+        Func<InventorySlotChange,Item?>? ordinaryReplacement=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
         var container=SmapiItemContainer.Player(player,bindings);
+        SmapiPhysicalItemSlot? Resolve(InventoryAddress address)
+            =>resolveSlot!=null?resolveSlot(address):
+                address.ContainerId==container.Id&&SmapiItemContainer.TryPlayerIndex(player,address.SlotId,out int index)
+                    ?SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player)):null;
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,
             bindings,current,out var observations);
         if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=snapshot.Slots.Count||
@@ -25,25 +31,25 @@ internal static class SmapiPlayerInventoryPreparation
             !guard.Requirements.ToHashSet().SetEquals(expected.Requirements)||
             !guard.Matches(snapshot.Revision,observations,
                 observations.Select(slot=>slot.Address.ContainerId).Append(container.Id)
+                    .Concat(plan.Changes.Where(change=>Resolve(change.Address)?.Available()==true).Select(change=>change.Address.ContainerId))
                     .Distinct(StringComparer.Ordinal).ToArray(),snapshot.AdapterId))return null;
         Item? splitSourceItem=null;
         if(cloneSplit)
         {
             var source=BatchInventoryPlan.FindSplitSource(snapshot,plan);
-            if(source==null||source.Address.ContainerId!=container.Id||
-                !SmapiItemContainer.TryPlayerIndex(player,source.Address.SlotId,out int sourceIndex)||
-                SmapiItemContainer.ReadPlayerSlot(player,sourceIndex) is not Item sourceItem)return null;
+            if(source==null||Resolve(source.Address) is not { } sourceSlot||!sourceSlot.Available()||
+                sourceSlot.Read() is not Item sourceItem)return null;
             splitSourceItem=sourceItem;
         }
         var writes=new List<PlayerSlotWrite>();
         foreach(var change in plan.Changes)
         {
-            if(change.Address.ContainerId!=container.Id||
-                !SmapiItemContainer.TryPlayerIndex(player,change.Address.SlotId,out int index))return null;
-            var old=SmapiItemContainer.ReadPlayerSlot(player,index);
+            if(Resolve(change.Address) is not { } physical||!physical.Available())return null;
+            var old=physical.Read();
             // 已存在的映射物品登记为始祖时只写入 ModData，保留原 Item 实例及全部游戏属性。
             if(change.Before==null&&change.After!=null&&old!=null)
             {
+                if(resolveSlot!=null)return null;
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
                 var material=candidate(change.After.MaterialId);
@@ -98,6 +104,14 @@ internal static class SmapiPlayerInventoryPreparation
                     replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
                 }
                 if(replacement==null)return null;
+            }
+            else if(ordinaryReplacement!=null)
+            {
+                replacement=ordinaryReplacement(change);
+                if(old==null||replacement==null||ReferenceEquals(old,replacement)||
+                    replacement.Stack!=old.Stack||SmapiBatchHook.IsManaged(replacement)||
+                    SmapiItemFingerprint.Compute(replacement,true)!=SmapiItemFingerprint.Compute(old,true))
+                    return null;
             }
             var observedSlot=observations.SingleOrDefault(s=>s.Address==change.Address);
             writes.Add(new(change.Address,old,observedSlot?.PhysicalFingerprint,observedSlot?.Quantity??0,replacement));

@@ -1,6 +1,8 @@
 using StardewValley;
 using StardewValley.Objects;
 using StardewValley.Menus;
+using StardewValley.Locations;
+using StardewGenetics.Core.Transactions;
 using StardewModdingAPI;
 using StardewGenetics.Core.History;
 using Microsoft.Xna.Framework;
@@ -16,128 +18,220 @@ internal static class SmapiContainerDiscovery
     private sealed record MapChest(GameLocation Location,Vector2 Tile,Chest Chest)
     {
         internal InventoryAddress Address(int index)=>HostInventoryAddressEvidence.ChestSlot(
-            Location.NameOrUniqueName,(int)Tile.X,(int)Tile.Y,index);
-        internal IList<Item> Items=>Chest.Items;
+            Location.NameOrUniqueName,(int)Tile.X,(int)Tile.Y,index,
+            Chest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin);
+        internal IList<Item>? ReadItems(Farmer player)
+        {
+            if(Chest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin&&player.team.useSeparateWallets.Value)
+                return Chest.separateWalletItems.TryGetValue(player.UniqueMultiplayerID,out var items)?items:null;
+            return Chest.Items;
+        }
+    }
+
+    internal sealed record Stock(string Kind,string Owner,IList<Item> Items,Func<bool> Available)
+    {
+        internal InventoryAddress Address(int index)=>HostInventoryAddressEvidence.StockSlot(Kind,Owner,index);
+        internal SmapiPhysicalItemSlot? Slot(int index,bool append=false)=>
+            index<0?null:SmapiPhysicalItemSlot.List(Address(index),Items,index,append,Available);
+        internal SmapiPhysicalItemSlot? Empty()=>Slot(EmptyIndex(Items,int.MaxValue),true);
     }
 
     private static bool Supported(Chest chest)=>chest.playerChest.Value&&!chest.fridge.Value&&
         chest.GlobalInventoryId==null&&chest.SpecialChestType is
-            (Chest.SpecialChestTypes.None or Chest.SpecialChestTypes.BigChest);
+            (Chest.SpecialChestTypes.None or Chest.SpecialChestTypes.BigChest or Chest.SpecialChestTypes.MiniShippingBin);
+
+    private static IReadOnlyList<GameLocation> PersistentLocations()
+    {
+        var seen=new HashSet<GameLocation>(ReferenceEqualityComparer.Instance);
+        Utility.ForEachLocation(location=>{seen.Add(location);return true;},
+            includeInteriors:true,includeGenerated:false);
+        return seen.ToArray();
+    }
 
     private static IEnumerable<MapChest> PersistentChests()
     {
-        var seen=new HashSet<GameLocation>(ReferenceEqualityComparer.Instance);
-        // 原版工具还遍历不直接出现在 Game1.locations 的持久建筑内部，
-        // 排除矿井等临时生成地图，避免离开棚屋后遗传库存从扫描中消失。
-        Utility.ForEachLocation(location=>{seen.Add(location);return true;},
-            includeInteriors:true,includeGenerated:false);
-        foreach(var location in seen)
-        {
+        foreach(var location in PersistentLocations())
             foreach(var pair in location.Objects.Pairs)
                 if(pair.Value is Chest chest&&Supported(chest)&&pair.Key.X>=0&&pair.Key.Y>=0&&
                     pair.Key.X==(int)pair.Key.X&&pair.Key.Y==(int)pair.Key.Y)
                     yield return new(location,pair.Key,chest);
-        }
     }
 
-    /// <summary>只观察规范普通地图箱子，排除冰箱、共享库存和出货箱。</summary>
-    internal static IReadOnlyList<ObservedInventorySlot> ReadPersistentChests(Farmer player,SpeciesBindings bindings)
+    internal static Stock ShopStock(ShopLocation location,bool tomorrow)
+    {
+        IList<Item> list=tomorrow?location.itemsToStartSellingTomorrow:location.itemsFromPlayerToSell;
+        return new(tomorrow?"shop-tomorrow":"shop-today",location.NameOrUniqueName,list,
+            ()=>Context.IsMainPlayer&&PersistentLocations().Any(map=>ReferenceEquals(map,location)));
+    }
+
+    internal static Stock MainShipping(Farmer player)
+    {
+        var farm=Game1.getFarm();var list=farm.getShippingBin(player);
+        return new("shipping",player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),list,
+            ()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+                ReferenceEquals(Game1.getFarm(),farm)&&ReferenceEquals(farm.getShippingBin(player),list));
+    }
+
+    private static IEnumerable<Stock> Stocks(Farmer player)
+    {
+        foreach(var shop in PersistentLocations().OfType<ShopLocation>())
+        {
+            yield return ShopStock(shop,false);
+            yield return ShopStock(shop,true);
+        }
+        yield return MainShipping(player);
+        foreach(var buyback in SmapiConsumptionHook.BuybackStocks())yield return buyback;
+    }
+
+    /// <summary>观察受支持的原版物料库存，不将商店展示/回购代理当作第二份实体。</summary>
+    internal static IReadOnlyList<ObservedInventorySlot> ReadStorage(Farmer player,SpeciesBindings bindings)
     {
         var result=new List<ObservedInventorySlot>();
+        void Observe(IList<Item> list,Func<int,InventoryAddress> address)
+        {
+            for(int i=0;i<list.Count;i++)
+                if(list[i] is Item item&&SmapiBatchHook.IsManaged(item))
+                    result.Add(SmapiItemContainer.ObserveItem(address(i),item,bindings));
+        }
         foreach(var chest in PersistentChests())
-            for(int i=0;i<chest.Items.Count;i++)
-                if(chest.Items[i] is Item item&&SmapiBatchHook.IsManaged(item))
-                    result.Add(SmapiItemContainer.ObserveItem(chest.Address(i),item,bindings));
+            if(chest.ReadItems(player) is { } items)Observe(items,chest.Address);
+        foreach(var stock in Stocks(player))Observe(stock.Items,stock.Address);
         return result.AsReadOnly();
     }
 
-    /// <summary>恢复确认必须重新定位实际箱子及物品，不能只相信地址字符串。</summary>
+    /// <summary>恢复确认必须重新定位实际物品，不能只相信地址字符串。</summary>
     internal static bool MatchesAddress(Farmer player,InventoryAddress address,bool observed)
     {
-        if(!HostInventoryAddressEvidence.TryChestSlot(address,out var location,out int x,out int y,out int index))
-            return false;
-        var matches=PersistentChests().Where(chest=>chest.Location.NameOrUniqueName==location&&
-            chest.Tile.X==x&&chest.Tile.Y==y).ToArray();
-        if(matches.Length!=1||index>=matches[0].Items.Count)return false;
-        var item=matches[0].Items[index];
+        IList<Item>? items=null;int index;
+        bool mini=HostInventoryAddressEvidence.TryChestSlot(address,out var location,out int x,out int y,out index,true);
+        if(mini||HostInventoryAddressEvidence.TryChestSlot(address,out location,out x,out y,out index))
+        {
+            var matches=PersistentChests().Where(chest=>chest.Location.NameOrUniqueName==location&&
+                chest.Tile.X==x&&chest.Tile.Y==y&&
+                (chest.Chest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin)==mini).ToArray();
+            if(matches.Length==1)items=matches[0].ReadItems(player);
+        }
+        else if(HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out var owner,out index))
+        {
+            var matches=Stocks(player).Where(stock=>stock.Kind==kind&&stock.Owner==owner).ToArray();
+            if(matches.Length==1&&matches[0].Available())items=matches[0].Items;
+        }
+        if(items==null||index>=items.Count)return false;
+        var item=items[index];
         return HostInventoryAddressEvidence.IsConsistent(true,item!=null,SmapiBatchHook.IsManaged(item),observed);
     }
 
-    /// <summary>在主机持有普通箱子原版互斥锁时，直接转移完整原 Item，保留身份和数量。</summary>
-    internal static PlayerSlotWriteStatus MoveChest(Farmer player,ItemGrabMenu menu,int sourceIndex,
-        bool fromChest,string saveId,SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+    private static int EmptyIndex(IList<Item> items,int capacity)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
-            Constants.SaveFolderName!=saveId||menu.heldItem!=null||
+        for(int i=0;i<Math.Min(items.Count,capacity);i++)if(items[i]==null)return i;
+        return items.Count<capacity?items.Count:-1;
+    }
+
+    private static IEnumerable<int> Targets(IList<Item> items,int capacity,Item source,bool preferMerge)
+    {
+        if(preferMerge)
+            for(int i=0;i<Math.Min(items.Count,capacity);i++)
+                if(items[i] is Item other&&SmapiBatchHook.IsManaged(other)&&
+                    other.Stack<other.maximumStackSize()&&other.GetType()==source.GetType()&&
+                    SmapiBatchHook.VanillaCompatible(other,source)&&
+                    SmapiItemFingerprint.Compute(other,true)==SmapiItemFingerprint.Compute(source,true))
+                    yield return i;
+        int empty=EmptyIndex(items,capacity);
+        if(empty>=0)yield return empty;
+    }
+
+    internal static SmapiPhysicalItemSlot? EmptyPlayer(Farmer player)
+    {
+        int index=EmptyIndex(player.Items,player.Items.Count);
+        return index<0?null:SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player));
+    }
+
+    /// <summary>原版箱子菜单显式转移，右键数量及合并由同一批次执行器处理。</summary>
+    internal static bool MoveChest(Farmer player,ItemGrabMenu menu,int sourceIndex,bool fromChest,int quantity,
+        bool preferMerge,Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool> execute)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||menu.heldItem!=null||
             menu.context is not Chest sourceChest||!Supported(sourceChest)||
             !ReferenceEquals(menu.sourceItem,sourceChest)||menu.shippingBin||
-            !ReferenceEquals(menu.inventory.actualInventory,player.Items))return PlayerSlotWriteStatus.Rejected;
+            !ReferenceEquals(menu.inventory.actualInventory,player.Items))return false;
         var matches=PersistentChests().Where(chest=>ReferenceEquals(chest.Chest,sourceChest)&&
             ReferenceEquals(chest.Location,player.currentLocation)).ToArray();
-        if(matches.Length!=1)return PlayerSlotWriteStatus.Rejected;
-        var chest=matches[0];
-        var chestItems=chest.Items;
-        if(!ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory,chestItems))return PlayerSlotWriteStatus.Rejected;
+        if(matches.Length!=1)return false;
+        var chest=matches[0];var chestItems=chest.ReadItems(player);
+        if(chestItems==null||!ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory,chestItems))return false;
         bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
-            Constants.SaveFolderName==saveId&&ReferenceEquals(Game1.activeClickableMenu,menu)&&
-            ReferenceEquals(player.currentLocation,chest.Location)&&
+            ReferenceEquals(Game1.activeClickableMenu,menu)&&ReferenceEquals(player.currentLocation,chest.Location)&&
             chest.Location.Objects.TryGetValue(chest.Tile,out var current)&&ReferenceEquals(current,sourceChest)&&
             Supported(sourceChest)&&sourceChest.GetMutex().IsLockHeld()&&
-            ReferenceEquals(sourceChest.Items,chestItems)&&menu.heldItem==null&&
+            ReferenceEquals(chest.ReadItems(player),chestItems)&&menu.heldItem==null&&
             ReferenceEquals(menu.inventory.actualInventory,player.Items)&&
             ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory,chestItems);
-        if(!Available())return PlayerSlotWriteStatus.Rejected;
-
+        if(!Available())return false;
         IList<Item> source=fromChest?chestItems:player.Items;
-        IList<Item> target=fromChest?player.Items:chestItems;
         if(sourceIndex<0||sourceIndex>=source.Count||source[sourceIndex] is not Item item||
-            !SmapiBatchHook.IsManaged(item)||!SmapiGeneticItemFactory.SupportsBatchItem(item)||
-            !(fromChest?menu.ItemsToGrabMenu:menu.inventory).highlightMethod(item))
-            return PlayerSlotWriteStatus.Rejected;
-        int targetIndex=-1;
-        for(int i=0;i<target.Count;i++)
-            if(target[i]==null){targetIndex=i;break;}
-        if(targetIndex<0&&!fromChest&&target.Count<sourceChest.GetActualCapacity())targetIndex=target.Count;
-        if(targetIndex<0||(!fromChest&&targetIndex>=sourceChest.GetActualCapacity()))return PlayerSlotWriteStatus.Rejected;
-        int sourceCount=source.Count;
-        var playerId=SmapiItemContainer.Player(player).Id;
-        InventoryAddress PlayerAddress(int index)=>new(SmapiInventoryScanner.AdapterId,playerId,
-            index.ToString(CultureInfo.InvariantCulture));
-        var sourceAddress=fromChest?chest.Address(sourceIndex):PlayerAddress(sourceIndex);
-        var targetAddress=fromChest?PlayerAddress(targetIndex):chest.Address(targetIndex);
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
-        if(scan.Snapshot==null)return PlayerSlotWriteStatus.Rejected;
-        var original=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==sourceAddress);
-        if(original==null||original.Quantity!=item.Stack||
-            scan.Snapshot.Slots.Any(slot=>slot.Address==targetAddress))return PlayerSlotWriteStatus.Rejected;
-        var expected=scan.Snapshot.Slots.Where(slot=>slot.Address!=sourceAddress)
-            .Append(original with {Address=targetAddress}).ToHashSet();
-        var fingerprint=SmapiItemFingerprint.Compute(item);
-        bool Matches(Item actual)=>ReferenceEquals(actual,item)&&actual.Stack==original.Quantity&&
-            SmapiItemFingerprint.Compute(actual)==fingerprint&&
-            SmapiMaterialBinding.Resolve(actual,saveId,find).Material?.Record.MaterialId==original.MaterialId;
-        bool SourceAvailable()=>Available()&&source.Count==sourceCount;
-        var destination=HostExactEmptySlotWrite<Item>.ReserveList(item,target,targetIndex,
-            !fromChest,Available,Matches);
-        if(destination==null)return PlayerSlotWriteStatus.Rejected;
-        bool Verify()
+            !SmapiBatchHook.IsManaged(item)||quantity<=0||quantity>item.Stack||
+            !(fromChest?menu.ItemsToGrabMenu:menu.inventory).highlightMethod(item))return false;
+        // 出货箱材料须保持可按实际数量撤回，不自动与既有材料合并。
+        bool mini=sourceChest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin;
+        if(mini&&!fromChest&&!item.canBeShipped())return false;
+        IList<Item> target=fromChest?player.Items:chestItems;
+        int capacity=fromChest?player.Items.Count:sourceChest.GetActualCapacity();
+        foreach(int targetIndex in Targets(target,capacity,item,preferMerge&&(fromChest||!mini)).ToArray())
         {
-            var after=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
-            return after.Snapshot!=null&&expected.SetEquals(after.Snapshot.Slots);
+            if(!Available()||sourceIndex>=source.Count||!ReferenceEquals(source[sourceIndex],item))return false;
+            int amount=targetIndex<target.Count&&target[targetIndex] is Item existing?
+                Math.Min(quantity,existing.maximumStackSize()-existing.Stack):quantity;
+            if(amount<=0)continue;
+            var playerSlot=SmapiPhysicalItemSlot.Player(player,fromChest?targetIndex:sourceIndex,Available);
+            var chestSlot=SmapiPhysicalItemSlot.List(chest.Address(fromChest?sourceIndex:targetIndex),chestItems,
+                fromChest?sourceIndex:targetIndex,!fromChest,Available);
+            if(chestSlot!=null&&execute(fromChest?chestSlot:playerSlot,fromChest?playerSlot:chestSlot,amount,null))
+                return true;
         }
-        var status=HostExactSlotTransfer.Move(item,SourceAvailable,()=>source[sourceIndex],
-            value=>source[sourceIndex]=value!,Matches,destination,Verify);
-        if(status==PlayerSlotWriteStatus.Applied)
+        return false;
+    }
+
+    /// <summary>主出货箱中尚未结算的物品仍是原材料，允许原版撤回最后一件。</summary>
+    internal static bool MoveShipping(Farmer player,Item item,int quantity,bool withdraw,
+        Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool> execute)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!SmapiBatchHook.IsManaged(item)||
+            !item.canBeShipped()||quantity<=0||quantity>item.Stack)return false;
+        var farm=Game1.getFarm();var stock=MainShipping(player);
+        if(withdraw)
         {
-            try
-            {
-                if(!fromChest&&sourceIndex==player.CurrentToolIndex)item.actionWhenStopBeingHeld(player);
-                if(fromChest&&targetIndex==player.CurrentToolIndex)item.actionWhenBeingHeld(player);
-                if(!Matches(item)||!Verify())return PlayerSlotWriteStatus.RecoveryRequired;
-            }
-            catch{return PlayerSlotWriteStatus.RecoveryRequired;}
+            if(!ReferenceEquals(farm.lastItemShipped,item)||quantity!=item.Stack)return false;
+            int index=Enumerable.Range(0,stock.Items.Count).FirstOrDefault(i=>ReferenceEquals(stock.Items[i],item),-1);
+            var source=stock.Slot(index);
+            var target=EmptyPlayer(player);
+            if(source==null||target==null||!execute(source,target,quantity,null))return false;
+            farm.lastItemShipped=null;
+            return true;
         }
-        return status;
+        int sourceIndex=Enumerable.Range(0,player.Items.Count).FirstOrDefault(i=>ReferenceEquals(player.Items[i],item),-1);
+        if(sourceIndex<0)return false;
+        var targetSlot=stock.Empty();
+        var sourceSlot=SmapiPhysicalItemSlot.Player(player,sourceIndex,()=>ReferenceEquals(player,Game1.player));
+        if(targetSlot==null||!execute(sourceSlot,targetSlot,quantity,null))return false;
+        farm.lastItemShipped=targetSlot.Read();
+        if(farm.lastItemShipped is StardewValley.Object shipped)farm.showShipment(shipped,false);
+        if(player.ActiveObject==null){player.showNotCarrying();player.Halt();}
+        return true;
+    }
+
+    /// <summary>列出原版夜间将实际结算的主机出货材料，调用方逐槽完成联合终止。</summary>
+    internal static IEnumerable<SmapiPhysicalItemSlot> ShippingSlots(Farmer player)
+    {
+        var stock=MainShipping(player);
+        for(int i=0;i<stock.Items.Count;i++)
+            if(SmapiBatchHook.IsManaged(stock.Items[i])&&stock.Slot(i) is { } slot)yield return slot;
+        foreach(var chest in PersistentChests())
+            if(chest.Chest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin&&chest.ReadItems(player) is { } items)
+                for(int i=0;i<items.Count;i++)
+                    if(SmapiBatchHook.IsManaged(items[i])&&SmapiPhysicalItemSlot.List(chest.Address(i),items,i,false,
+                        ()=>Context.IsMainPlayer&&chest.Location.Objects.TryGetValue(chest.Tile,out var current)&&
+                            ReferenceEquals(current,chest.Chest)&&ReferenceEquals(chest.ReadItems(player),items)) is { } slot)
+                        yield return slot;
     }
 
     internal static InventoryContainers Discover(SpeciesBindings bindings,CarrierService carriers)
@@ -163,7 +257,8 @@ internal static class SmapiContainerDiscovery
                     if(Supported(chest)&&pair.Key.X>=0&&pair.Key.Y>=0&&
                         pair.Key.X==(int)pair.Key.X&&pair.Key.Y==(int)pair.Key.Y)
                         Add(new SmapiItemContainer(HostInventoryAddressEvidence.ChestSlot(location.NameOrUniqueName,
-                            (int)pair.Key.X,(int)pair.Key.Y,0).ContainerId,()=>chest.Items,bindings));
+                            (int)pair.Key.X,(int)pair.Key.Y,0,chest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin).ContainerId,
+                            ()=>chest.GetItemsForPlayer(),bindings));
                 }
                 else if(obj.heldObject.Value!=null)
                     Add(new SmapiItemContainer(id+":held",()=>new Item?[]{obj.heldObject.Value},bindings));

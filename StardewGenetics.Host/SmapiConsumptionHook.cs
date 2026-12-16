@@ -5,6 +5,9 @@ using StardewValley;
 using StardewValley.Menus;
 using StardewValley.Locations;
 using StardewValley.Buildings;
+using StardewValley.Util;
+using StardewValley.GameData.Shops;
+using Microsoft.Xna.Framework;
 using Object=StardewValley.Object;
 
 namespace StardewGenetics.Host;
@@ -14,6 +17,11 @@ internal static class SmapiConsumptionHook
 {
     private static Func<Farmer,int,Item,int,string,bool>? consume;
     private static Action? block;
+    private static Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool>? transfer;
+    private static Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool>? retire;
+    private static Func<Farmer,Item,int,bool,bool>? shippingMove;
+    private static Func<bool>? settle;
+    private static readonly Dictionary<ShopMenu,SmapiContainerDiscovery.Stock> buybacks=new(ReferenceEqualityComparer.Instance);
     [ThreadStatic] private static GiftScope? gift;
     [ThreadStatic] private static SaleScope? sale;
 
@@ -39,10 +47,14 @@ internal static class SmapiConsumptionHook
     }
     private sealed class GiftRejectedException : Exception {}
 
-    internal static void Install(Harmony harmony,Func<Farmer,int,Item,int,string,bool> execute,Action onUncertain)
+    internal static void Install(Harmony harmony,Func<Farmer,int,Item,int,string,bool> execute,Action onUncertain,
+        Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool> executeTransfer,
+        Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool> executeRetirement,
+        Func<Farmer,Item,int,bool,bool> executeShipping,Func<bool> settleBeforeNight)
     {
         consume=execute??throw new ArgumentNullException(nameof(execute));
         block=onUncertain??throw new ArgumentNullException(nameof(onUncertain));
+        transfer=executeTransfer;retire=executeRetirement;shippingMove=executeShipping;settle=settleBeforeNight;
         void Patch(Type type,string name,Type[] args,string prefix,string? finalizer=null)
         {
             var target=AccessTools.Method(type,name,args)??throw new InvalidOperationException(
@@ -50,11 +62,22 @@ internal static class SmapiConsumptionHook
             harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiConsumptionHook),prefix),
                 finalizer:finalizer==null?null:new HarmonyMethod(typeof(SmapiConsumptionHook),finalizer));
         }
-        // 出货箱尚无结算事务，原版建筑的快捷出货不经过 InventoryMenu。
-        Patch(typeof(Farm),nameof(Farm.shipItem),new[]{typeof(Item),typeof(Farmer)},nameof(ShippingItemPrefix));
-        Patch(typeof(ShippingBin),"shipItem",new[]{typeof(Item),typeof(Farmer)},nameof(ShippingItemPrefix));
+        // 建筑快捷出货不经过 InventoryMenu，夜间处理开始前完成精确结算。
+        Patch(typeof(Farm),nameof(Farm.shipItem),new[]{typeof(Item),typeof(Farmer)},nameof(FarmShippingPrefix));
+        Patch(typeof(ShippingBin),"shipItem",new[]{typeof(Item),typeof(Farmer)},nameof(BuildingShippingPrefix));
         Patch(typeof(ShippingBin),nameof(ShippingBin.leftClicked),Type.EmptyTypes,nameof(ShippingShortcutPrefix));
+        Patch(typeof(Game1),nameof(Game1.newDayAfterFade),new[]{typeof(Action)},nameof(NightPrefix));
+        Patch(typeof(SynchronizedShopStock),nameof(SynchronizedShopStock.UpdateLocalStockWithSyncedQuanitities),
+            new[]{typeof(string),typeof(Dictionary<ISalable,ItemStockInformation> )},nameof(ResaleStockPrefix));
+        Patch(typeof(ShopMenu),"tryToPurchaseItem",
+            new[]{typeof(ISalable),typeof(ISalable),typeof(int),typeof(int),typeof(int)},nameof(PurchasePrefix));
+        Patch(typeof(ShopMenu),"cleanupBeforeExit",Type.EmptyTypes,nameof(CloseShopPrefix));
+        Patch(typeof(ShopMenu),nameof(ShopMenu.emergencyShutDown),Type.EmptyTypes,nameof(CloseShopPrefix));
+        Patch(typeof(ShopLocation),nameof(ShopLocation.DayUpdate),new[]{typeof(int)},
+            nameof(ShopDayPrefix),nameof(ShopDayFinalizer));
         Patch(typeof(Farmer),nameof(Farmer.eatHeldObject),Type.EmptyTypes,nameof(EatPrefix));
+        // 玩家间礼物使用原版网络克隆提案，必须等主机权威网络入口接管后才能允许绑定物品。
+        Patch(typeof(Farmer),nameof(Farmer.checkAction),new[]{typeof(Farmer),typeof(GameLocation)},nameof(PlayerGiftPrefix));
         Patch(typeof(NPC),nameof(NPC.tryToReceiveActiveObject),new[]{typeof(Farmer),typeof(bool)},
             nameof(GiftAttemptPrefix),nameof(GiftAttemptFinalizer));
         Patch(typeof(NPC),nameof(NPC.receiveGift),
@@ -66,11 +89,41 @@ internal static class SmapiConsumptionHook
             nameof(SalePrefix),nameof(SaleFinalizer));
     }
 
-    private static bool ShippingItemPrefix(Item i)=>!SmapiBatchHook.IsManaged(i);
-
-    private static bool ShippingShortcutPrefix(ref bool __result)
+    private static bool FarmShippingPrefix(Farm __instance,Item i,Farmer who)
     {
-        if(!SmapiBatchHook.IsManaged(Game1.player?.ActiveObject))return true;
+        if(!SmapiBatchHook.IsManaged(i))return true;
+        if(ReferenceEquals(__instance,Game1.getFarm()))shippingMove?.Invoke(who,i,i.Stack,false);
+        return false;
+    }
+
+    private static bool BuildingShippingPrefix(Item i,Farmer who,Farm ___farm)
+    {
+        if(!SmapiBatchHook.IsManaged(i))return true;
+        if(ReferenceEquals(___farm,Game1.getFarm()))shippingMove?.Invoke(who,i,i.Stack,false);
+        return false;
+    }
+
+    private static bool ShippingShortcutPrefix(ShippingBin __instance,Farm ___farm,ref bool __result)
+    {
+        var player=Game1.player;
+        if(player?.ActiveObject is not Object item||!SmapiBatchHook.IsManaged(item))return true;
+        __result=ReferenceEquals(___farm,Game1.getFarm())&&ReferenceEquals(player.currentLocation,___farm)&&
+            Vector2.Distance(player.Tile,new Vector2((int)__instance.tileX+0.5f,(int)__instance.tileY))<=2f&&
+            shippingMove?.Invoke(player,item,item.Stack,false)==true;
+        return false;
+    }
+
+    private static bool NightPrefix()
+    {
+        if(!Context.IsMainPlayer)return true;
+        if(settle?.Invoke()==true)return true;
+        block?.Invoke();
+        throw new InvalidOperationException("Genetic shipping settlement not verified; reload the last valid save.");
+    }
+
+    private static bool PlayerGiftPrefix(Farmer who,ref bool __result)
+    {
+        if(!SmapiBatchHook.IsManaged(who.ActiveObject))return true;
         __result=false;
         return false;
     }
@@ -79,7 +132,7 @@ internal static class SmapiConsumptionHook
     private static bool ExactSource(Farmer player,int index,Item item)
         =>Host(player)&&index>=0&&index<player.Items.Count&&ReferenceEquals(player.Items[index],item);
     // 原版效果对象不是可重新投入库存的遗传材料；保留品质、颜色和其余数据。
-    private static Item? Payload(Item item,int quantity)
+    internal static Item? Payload(Item item,int quantity)
     {
         if(!SmapiGeneticItemFactory.SupportsBatchItem(item)||quantity<=0||quantity>item.Stack)return null;
         int oldQuantity=item.Stack;
@@ -137,7 +190,7 @@ internal static class SmapiConsumptionHook
     {
         var scope=gift;
         if(scope==null||!ReferenceEquals(scope.Npc,__instance)||!ReferenceEquals(scope.Player,giver))
-            return true;
+            return !SmapiBatchHook.IsManaged(o);
         // 只有原版已通过拒绝、礼物次数等检查并真实调用 receiveGift 时才提交。
         if(scope.Committed||!ReferenceEquals(scope.Item,o)||!ExactSource(giver,scope.Index,o)||
             !__instance.CanReceiveGifts()||Payload(o,1) is not Object payload||
@@ -196,29 +249,288 @@ internal static class SmapiConsumptionHook
         return __exception;
     }
 
-    // 普通商店允许回购，且可能保留次日转售库存。两者属于转移而非终止；
-    // 在这些物品拥有权威库存适配之前，不能清除遗传绑定或重新抽取基因型。
+    internal static IEnumerable<SmapiContainerDiscovery.Stock> BuybackStocks()=>buybacks.Values.ToArray();
+
+    internal static void ClearBuybackStocks()=>buybacks.Clear();
+
+    private static SmapiContainerDiscovery.Stock Buyback(ShopMenu menu)
+    {
+        if(!buybacks.TryGetValue(menu,out var stock))
+        {
+            var list=new List<Item>();
+            stock=new("shop-buyback",Guid.NewGuid().ToString("N"),list,
+                ()=>Context.IsMainPlayer&&buybacks.TryGetValue(menu,out var current)&&ReferenceEquals(current.Items,list));
+            buybacks.Add(menu,stock);
+        }
+        return stock;
+    }
+
+    /// <summary>原版临时回购库存仅在营业菜单会话内存在；关闭才明确终止剩余材料。</summary>
+    internal static bool RetireClosedBuybacks(bool all=false)
+    {
+        if(!Context.IsMainPlayer)return false;
+        foreach(var pair in buybacks.ToArray())
+        {
+            if(!all&&ReferenceEquals(Game1.activeClickableMenu,pair.Key))continue;
+            if(!RetireBuyback(pair.Key))return false;
+        }
+        return true;
+    }
+
+    private static bool RetireBuyback(ShopMenu menu)
+    {
+        if(!buybacks.TryGetValue(menu,out var stock))return true;
+        for(int i=0;i<stock.Items.Count;i++)
+            if(stock.Items[i] is Item item&&SmapiBatchHook.IsManaged(item)&&
+                (stock.Slot(i) is not { } slot||
+                    retire?.Invoke(slot,item,item.Stack,"buyback-expired",null,null)!=true))return false;
+        if(stock.Items.Any(SmapiBatchHook.IsManaged))return false;
+        buybacks.Remove(menu);
+        return true;
+    }
+
+    private static bool CloseShopPrefix(ShopMenu __instance)
+    {
+        if(!buybacks.ContainsKey(__instance))return true;
+        if(RetireBuyback(__instance))return true;
+        block?.Invoke();
+        return false;
+    }
+
+    /// <summary>买卖金钱与实际槽位变更共用逆序补偿；原版收益统计随余额核对。</summary>
+    private static HostSlotMutation? MoneyMutation(Farmer player,int delta,bool buyback)
+    {
+        if(delta==int.MinValue||!Host(player))return null;
+        int before=player.Money;
+        long next=(long)before+delta;
+        uint earned=player.totalMoneyEarned,individual=player.stats.IndividualMoneyEarned;
+        bool separate=player.useSeparateWallets;
+        long earnings=(long)earned+(delta>0||buyback?delta:0);
+        long personal=(long)individual+(separate&&(delta>0||buyback)?delta:0);
+        if(next<0||next>int.MaxValue||earnings<0||earnings>uint.MaxValue||personal<0||personal>uint.MaxValue)return null;
+        bool attempted=false;
+        bool Matches(int money,uint total,uint solo)=>Host(player)&&player.Money==money&&
+            player.totalMoneyEarned==total&&player.stats.IndividualMoneyEarned==solo;
+        return new HostSlotMutation(()=>
+        {
+            if(!Matches(before,earned,individual))return false;
+            attempted=true;
+            if(buyback)
+            {
+                player.totalMoneyEarned=(uint)earnings;
+                if(separate)player.stats.IndividualMoneyEarned=(uint)personal;
+            }
+            ShopMenu.chargePlayer(player,0,-delta);
+            return Matches((int)next,(uint)earnings,(uint)personal);
+        },()=>
+        {
+            if(!attempted||Matches(before,earned,individual))return true;
+            if(!Host(player)||(player.Money!=before&&player.Money!=(int)next)||
+                (player.totalMoneyEarned!=earned&&player.totalMoneyEarned!=(uint)earnings)||
+                (player.stats.IndividualMoneyEarned!=individual&&player.stats.IndividualMoneyEarned!=(uint)personal))
+                return false;
+            player.Money=before;
+            player.totalMoneyEarned=earned;
+            if(separate)player.stats.IndividualMoneyEarned=individual;
+            return Matches(before,earned,individual);
+        });
+    }
+
+    // 唯一遗传库存由实际 Item 数量决定，而不是原版按商品索引复用的全局 stock key。
+    private static void ResaleStockPrefix(Dictionary<ISalable,ItemStockInformation> local_stock)
+    {
+        foreach(var pair in local_stock.ToArray())
+        {
+            var info=pair.Value;
+            if(info.ItemToSyncStack is not Item actual||!SmapiBatchHook.IsManaged(actual))continue;
+            info.LimitedStockMode=LimitedStockMode.None;
+            info.Stock=actual.Stack;
+            local_stock[pair.Key]=info;
+        }
+    }
+
+    // 回购代理及次日库存的物理 ItemToSyncStack 均指向唯一权威材料，不交付 getOne 的绑定副本。
+    private static bool PurchasePrefix(ShopMenu __instance,ISalable item,ISalable held_item,
+        int stockToBuy,ref bool __result)
+    {
+        var shop=__instance;
+        if(!shop.itemPriceAndStock.TryGetValue(item,out var info))return !SmapiBatchHook.IsManaged(item as Item);
+        var actual=info.ItemToSyncStack as Item;
+        if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))return true;
+        __result=false;
+        var player=Game1.player;
+        int rowIndex=shop.forSale.IndexOf(item);
+        if(!Host(player)||!ReferenceEquals(Game1.activeClickableMenu,shop)||rowIndex<0||
+            (shop.canPurchaseCheck!=null&&!shop.canPurchaseCheck(rowIndex))||
+            actual==null||!SmapiBatchHook.IsManaged(actual)||held_item!=null||
+            shop.heldItem!=null||shop.readOnly||shop.currency!=0||shop.onPurchase!=null||
+            info.TradeItem!=null||info.ActionsOnPurchase?.Count>0||info.Stock!=actual.Stack||
+            info.Price<0||stockToBuy<=0||stockToBuy>actual.Stack)return false;
+        bool buyback=shop.buyBackItems.Contains(item);
+        SmapiContainerDiscovery.Stock? stock=null;
+        if(buyback&&buybacks.TryGetValue(shop,out var temporary)&&temporary.Items.Any(value=>ReferenceEquals(value,actual)))
+            stock=temporary;
+        else if(Game1.currentLocation is ShopLocation location)
+        {
+            var candidate=SmapiContainerDiscovery.ShopStock(location,buyback);
+            if(candidate.Items.Any(value=>ReferenceEquals(value,actual)))stock=candidate;
+        }
+        if(stock==null)return false;
+        int index=Enumerable.Range(0,stock.Items.Count).FirstOrDefault(i=>ReferenceEquals(stock.Items[i],actual),-1);
+        var source=stock.Slot(index);
+        var target=SmapiContainerDiscovery.EmptyPlayer(player);
+        long total=(long)info.Price*stockToBuy;
+        if(source==null||target==null||total>int.MaxValue||MoneyMutation(player,-(int)total,buyback) is not { } money)
+            return false;
+        try
+        {
+            int remaining=info.Stock-stockToBuy;
+            var next=info;next.Stock=remaining;
+            var stockEffect=HostSlotMutationBatch.CreateStateMutation(
+                ()=>Host(player)&&shop.itemPriceAndStock.ContainsKey(item),
+                ()=>shop.itemPriceAndStock[item],value=>shop.itemPriceAndStock[item]=value,info,next);
+            if(transfer?.Invoke(source,target,stockToBuy,HostSlotMutationBatch.Compose(money,stockEffect))!=true)
+                return false;
+            if(remaining==0)
+            {
+                if(stock.Items[index]!=null)throw new InvalidOperationException("Purchased stock still occupied.");
+                stock.Items.RemoveAt(index);
+                shop.buyBackItems.Remove(item);
+                shop.buyBackItemsToResellTomorrow.Remove(item);
+                __result=true; // 原版调用者清理商品行。
+            }
+            Game1.playSound("purchase");
+        }
+        catch{block?.Invoke();}
+        return false;
+    }
+
+    // 原版 ShopLocation 合并只比较 Name/Quality，会破坏遗传身份。
+    // 在存在遗传材料时复现相同队列顺序和容量，仅允许普通库存互相合并。
+    private static void ShopDayPrefix(ShopLocation __instance,out List<Item>? __state)
+    {
+        __state=null;
+        if(!Context.IsMainPlayer)return;
+        var today=__instance.itemsFromPlayerToSell;
+        var tomorrow=__instance.itemsToStartSellingTomorrow;
+        if(!today.Any(SmapiBatchHook.IsManaged)&&!tomorrow.Any(SmapiBatchHook.IsManaged))return;
+        var originalToday=today.ToArray();var originalTomorrow=tomorrow.ToArray();
+        var quantities=originalToday.Concat(originalTomorrow).Where(item=>item!=null)
+            .Distinct<Item>(ReferenceEqualityComparer.Instance).ToDictionary(item=>item,item=>item.Stack,
+                (IEqualityComparer<Item>)ReferenceEqualityComparer.Instance);
+        try
+        {
+            for(int i=tomorrow.Count-1;i>=0;i--)
+            {
+                if(today.Count>=ShopLocation.maxItemsToSellFromPlayer)break;
+                var item=tomorrow[i];
+                if(item==null){tomorrow.RemoveAt(i);continue;}
+                var match=SmapiBatchHook.IsManaged(item)?null:today.FirstOrDefault(other=>other!=null&&
+                    !SmapiBatchHook.IsManaged(other)&&other.Name==item.Name&&other.Quality==item.Quality);
+                if(match!=null)match.Stack=checked(match.Stack+item.Stack);
+                tomorrow.RemoveAt(i);
+                if(match==null)today.Add(item);
+            }
+            __state=tomorrow.ToList();
+            tomorrow.Clear(); // 原版队列循环已兑现，仍执行原版 base.DayUpdate。
+        }
+        catch
+        {
+            __state=null;
+            try
+            {
+                today.Clear();tomorrow.Clear();
+                foreach(var pair in quantities)pair.Key.Stack=pair.Value;
+                foreach(var item in originalToday)today.Add(item);
+                foreach(var item in originalTomorrow)tomorrow.Add(item);
+            }
+            catch{block?.Invoke();}
+            throw;
+        }
+    }
+
+    private static Exception? ShopDayFinalizer(ShopLocation __instance,List<Item>? __state,Exception? __exception)
+    {
+        if(__state==null)return __exception;
+        try
+        {
+            if(__instance.itemsToStartSellingTomorrow.Count!=0)
+                throw new InvalidOperationException("Shop stock changed during daily update.");
+            foreach(var item in __state)__instance.itemsToStartSellingTomorrow.Add(item);
+        }
+        catch(Exception ex){block?.Invoke();return __exception??ex;}
+        return __exception;
+    }
+
     internal static bool TryHandleShopSale(InventoryMenu menu,int x,int y,Item? held,bool right,ref Item? result)
     {
         var scope=sale;
         if(scope==null||!ReferenceEquals(scope.Shop.inventory,menu)||
             menu.getItemAt(x,y) is not Item item||!SmapiBatchHook.IsManaged(item))return false;
         result=held;
-        var shop=scope.Shop;
-        var player=Game1.player;
+        var shop=scope.Shop;var player=Game1.player;
         int index=menu.getInventoryPositionOfClick(x,y);
         if(held!=null||scope.Committed||!ExactSource(player,index,item)||
             !ReferenceEquals(menu.actualInventory,player.Items)||shop.heldItem!=null||shop.readOnly||
-            shop.safetyTimer>0||shop.onSell!=null||shop.currency!=0||shop.CanBuyback()||
-            !shop.highlightItemToSell(item)||
-            (item is Object obj&&obj.Edibility!=-300&&Game1.currentLocation is ShopLocation))return true;
+            shop.safetyTimer>0||shop.onSell!=null||shop.currency!=0||!shop.highlightItemToSell(item))return true;
         int quantity=right?(Game1.oldKBState.IsKeyDown(Keys.LeftShift)?item.Stack/2+item.Stack%2:1):item.Stack;
+        bool buyback=shop.CanBuyback();
+        // 左键原版出售进入次日转售；右键仅按原版约 4% 概率进入。
+        var location=item is Object obj&&obj.Edibility!=-300&&(!right||Game1.random.NextDouble()<0.04)
+            ?Game1.currentLocation as ShopLocation:null;
         try
         {
-            var payload=Payload(item,quantity);
-            if(payload==null||consume?.Invoke(player,index,item,quantity,"sale")!=true)return true;
+            var field=AccessTools.Field(typeof(ShopMenu),"sellPercentage");
+            if(field?.GetValue(shop) is not float multiplier||!float.IsFinite(multiplier)||multiplier<0)return true;
+            int unit=(int)(item.sellToStorePrice(-1L)*multiplier);
+            long total=(long)unit*quantity;
+            if(unit<0||total>int.MaxValue||MoneyMutation(player,(int)total,false) is not { } money)return true;
+            var source=SmapiPhysicalItemSlot.Player(player,index,()=>Host(player)&&ReferenceEquals(Game1.activeClickableMenu,shop));
+            if(!buyback&&location==null)
+            {
+                if(retire?.Invoke(source,item,quantity,"sale",null,money)!=true)return true;
+            }
+            else
+            {
+                var stock=location!=null?SmapiContainerDiscovery.ShopStock(location,true):Buyback(shop);
+                var destination=stock.Empty();
+                // 仅菜单展示代理不带绑定；真实回购库存由 ItemToSyncStack 唯一定位。
+                var row=buyback?Payload(item,1):null;
+                if(destination==null||buyback&&row==null)return true;
+                HostSlotMutation effect=money;
+                if(row!=null)
+                {
+                    Item? backing=null;bool attempted=false;
+                    var registration=new HostSlotMutation(()=>
+                    {
+                        if(!Host(player)||shop.itemPriceAndStock.ContainsKey(row)||
+                            destination.Read() is not Item actual||!SmapiBatchHook.IsManaged(actual)||
+                            actual.Stack!=quantity)return false;
+                        backing=actual;attempted=true;
+                        shop.itemPriceAndStock.Add(row,new ItemStockInformation(unit,quantity,
+                            stockMode:LimitedStockMode.None,itemToSyncStack:actual));
+                        shop.buyBackItems.Add(row);
+                        shop.forSale.Add(row);
+                        return shop.itemPriceAndStock.TryGetValue(row,out var added)&&
+                            ReferenceEquals(added.ItemToSyncStack,backing)&&shop.buyBackItems.Contains(row);
+                    },()=>
+                    {
+                        if(!attempted)return true;
+                        if(shop.itemPriceAndStock.TryGetValue(row,out var current)&&
+                            !ReferenceEquals(current.ItemToSyncStack,backing))return false;
+                        shop.itemPriceAndStock.Remove(row);
+                        shop.buyBackItems.Remove(row);
+                        shop.forSale.Remove(row);
+                        return !shop.itemPriceAndStock.ContainsKey(row)&&!shop.buyBackItems.Contains(row);
+                    });
+                    effect=HostSlotMutationBatch.Compose(money,registration);
+                }
+                if(transfer?.Invoke(source,destination,quantity,effect)!=true)return true;
+                if(buyback)shop.applyTab();
+            }
             scope.Committed=true;
-            result=payload;
+            Game1.playSound("sell");
+            Game1.playSound("purchase");
         }
         catch{block?.Invoke();}
         return true;

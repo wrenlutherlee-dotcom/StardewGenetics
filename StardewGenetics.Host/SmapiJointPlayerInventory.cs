@@ -19,16 +19,22 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
     private readonly Func<string,TrackedMaterial?> current,candidate;
     private readonly Func<InventorySlotChange,string?> outputItemId;
     private readonly bool cloneSplit;
+    private readonly Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot;
+    private readonly Func<InventorySlotChange,Item?>? ordinaryReplacement;
+    private readonly HostSlotMutation? sideEffect;
     private bool applied;
     private bool faulted;
     internal SmapiJointPlayerInventory(Farmer player,string saveId,SpeciesBindings bindings,
         HostJointRecoveryJournal journal,GeneticInventorySnapshot baseline,GeneticInventoryPlan expected,
         PhysicalInventoryGuard guard,Func<string,TrackedMaterial?> current,
-        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint,bool cloneSplit=false)
+        Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint,bool cloneSplit=false,
+        Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
+        Func<InventorySlotChange,Item?>? ordinaryReplacement=null,HostSlotMutation? sideEffect=null)
     {
         this.checkpoint=checkpoint;this.player=player;this.saveId=saveId;this.bindings=bindings;this.journal=journal;
         this.baseline=baseline;this.expected=expected;this.guard=guard;
         this.current=current;this.candidate=candidate;this.outputItemId=outputItemId;this.cloneSplit=cloneSplit;
+        this.resolveSlot=resolveSlot;this.ordinaryReplacement=ordinaryReplacement;this.sideEffect=sideEffect;
         if(journal.ForNext(checkpoint).Read()!=null)throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
     }
     public string Id=>SmapiInventoryScanner.AdapterId;
@@ -61,10 +67,17 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
                 !intent.Inventory.Changes.SequenceEqual(plan.Changes)||
                 GetApplyState(plan.TransactionId)!=InventoryApplyState.NotApplied)return false;
             var writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
-                bindings,current,candidate,outputItemId,cloneSplit);
+                bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement);
             if(writes==null||!GeneticInventoryValidation.TryProject(baseline,plan,out var projected))return false;
             journal.MarkApplying(plan.TransactionId);
-            if(SmapiWritablePlayerSlots.Apply(player,writes)!=PlayerSlotWriteStatus.Applied)
+            bool Verify()
+            {
+                var actual=SmapiJointInventoryScanner.Scan(player,saveId,checked(baseline.Revision+1),
+                    bindings,candidate,out _);
+                return projected!=null&&actual.Snapshot!=null&&
+                    actual.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
+            }
+            if(SmapiWritablePlayerSlots.Apply(player,writes,resolveSlot,Verify,sideEffect)!=PlayerSlotWriteStatus.Applied)
             {faulted=true;return false;}
             applied=true;
             var actual=Read();

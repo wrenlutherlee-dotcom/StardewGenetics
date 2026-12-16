@@ -1144,7 +1144,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return false;}
     }
 
-    /// <summary>仅承认事件载荷与规范批次计划完全相同的同一玩家库存事务。</summary>
+    /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
@@ -1156,8 +1156,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return false;
         var source=plan.Changes[0];var target=plan.Changes[1];
         if(source?.Before==null||target?.After==null||source.Address==null||target.Address==null||
-            !IsCanonicalPlayerSlot(source.Address,true)||!IsCanonicalPlayerSlot(target.Address,true)||
-            source.Address.ContainerId!=target.Address.ContainerId||
+            !IsCanonicalBatchSlot(source.Address)||!IsCanonicalBatchSlot(target.Address)||
+            (!IsCanonicalPlayerSlot(source.Address,true)&&!IsCanonicalPlayerSlot(target.Address,true))||
+            (IsCanonicalPlayerSlot(source.Address,true)&&IsCanonicalPlayerSlot(target.Address,true)&&
+                source.Address.ContainerId!=target.Address.ContainerId)||
             evt.SubjectId!=target.After.MaterialId)return false;
         try
         {
@@ -1194,7 +1196,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         GeneticInventoryPlan plan)
     {
         if(plan.Changes is not {Count:1}||plan.Changes[0] is not {Before:{ } before} change||
-            change.Address==null||!IsCanonicalPlayerSlot(change.Address,true)||
+            change.Address==null||!IsCanonicalBatchSlot(change.Address)||
             before.Address!=change.Address||before.MaterialId!=evt.SubjectId||
             before.Quantity<=0||change.OutputQuality!=null||change.OutputFlowerColor!=null)return false;
         try
@@ -1207,11 +1209,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 return false;
             string? reason=data.GetProperty("reason").GetString();
             if(evt.Type=="core.material.destroyed")
-                return reason=="player-trash"&&change.After==null&&
+                return IsCanonicalPlayerSlot(change.Address,true)&&reason=="player-trash"&&change.After==null&&
                     data.GetProperty("adapterId").GetString()=="stardew"&&
                     !string.IsNullOrWhiteSpace(data.GetProperty("objectId").GetString());
-            if(reason is not ("sale" or "food" or "gift"))return false;
+            if(reason is not ("sale" or "food" or "gift" or "shipping" or "buyback-expired"))return false;
+            if(reason=="shipping"&&!HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _,true)&&
+                !(HostInventoryAddressEvidence.TryStockSlot(change.Address,out var kind,out _,out _)&&kind=="shipping"))
+                return false;
+            if(reason=="buyback-expired"&&!(HostInventoryAddressEvidence.TryStockSlot(change.Address,
+                out var stockKind,out _,out _)&&stockKind=="shop-buyback"))return false;
+            if(reason is ("sale" or "food" or "gift")&&!IsCanonicalPlayerSlot(change.Address,true))return false;
             int quantity=data.GetProperty("quantity").GetInt32();
+            if(reason is ("shipping" or "buyback-expired")&&quantity!=before.Quantity)return false;
             var baseline=new GeneticInventorySnapshot(plan.AdapterId,plan.ExpectedRevision,new[]{before});
             var expected=BatchInventoryPlan.Consume(plan.TransactionId,baseline,change.Address,quantity);
             return expected!=null&&expected.Changes.SequenceEqual(plan.Changes);
@@ -1220,10 +1229,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     // 全量物理转移不会改变 Core；只在最终/旧存档材料对账中承认已核实的持久箱子地址。
-    // 事务计划与补偿入口仍保持原有玩家槽位白名单。
+    // 规范批次计划允许已接入容器，历史实体补偿仍不授权任意跨容器重建。
     private static bool IsPersistentMovableSlot(InventoryAddress address,string player)
         =>(IsCanonicalPlayerSlot(address)&&address.ContainerId==player)||
-            HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _);
+            HostInventoryAddressEvidence.IsPersistentStorage(address);
+
+    private static bool IsCanonicalBatchSlot(InventoryAddress address)
+        =>IsCanonicalPlayerSlot(address,true)||
+            HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _)||
+            HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
+            HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _);
+
+    private static bool IsTransientStock(InventoryAddress address)
+        =>HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out _,out _)&&
+            kind is ("shipping" or "shop-buyback");
+
+    private static bool IsAuthorizedBatchSlot(InventoryAddress address,string player)
+        =>IsCanonicalBatchSlot(address)&&(!IsCanonicalPlayerSlot(address,true)||address.ContainerId==player)&&
+            (!HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out var owner,out _)||
+                kind!="shipping"||player=="player:"+owner);
 
     private static bool IsCanonicalPlayerSlot(InventoryAddress address,bool allowCursor=false)
         =>address.AdapterId=="stardew.inventory"&&address.ContainerId!=null&&
@@ -1884,7 +1908,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(view.AdapterId!="stardew.inventory"||
             !IsCanonicalPlayerSlot(new(view.AdapterId,player,"0"))||
             !GeneticInventoryValidation.MatchesLifecycle(view,saved.Lifecycle)||
-            view.Slots.Any(slot=>slot.Address.ContainerId==player&&slot.Address.SlotId=="cursor"))
+            view.Slots.Any(slot=>slot.Address.ContainerId==player&&slot.Address.SlotId=="cursor"||
+                IsTransientStock(slot.Address)))
             return false;
         var tail=HistoryOf(entry).Append(entry).Skip(boundary).ToArray();
         if(tail.Length==0||!tail.Any(item=>IsBatchInventoryOnly(item.Intent)))return false;
@@ -1897,7 +1922,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 (!IsBatchInventoryOnly(item.Intent)&&!IsFounderInventoryOnly(item))||
                 !TryReadBoundaryCandidate(item,i<tail.Length-1,out _))return false;
             var changes=item.Intent.Inventory.Changes;
-            if(changes.Any(change=>change.Address.ContainerId!=player))return false;
+            if(changes.Any(change=>!IsAuthorizedBatchSlot(change.Address,player)))return false;
             var before=changes.Select(change=>change.Before).OfType<GeneticInventorySlot>()
                 .ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
             foreach(var slot in before.Values)
@@ -2188,7 +2213,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             ()=>verifyRestored()&&Authorized(),quarantine);
     }
 
-    /// <summary>仅最终存档确认允许同一主机背包内的普通换位；田间槽位仍按地址核验。</summary>
+    /// <summary>仅最终存档确认允许已授权持久物品换位；田间槽位仍按地址核验。</summary>
     private bool MatchesCommittedInventory(Entry entry,string saved,
         StardewGenetics.Core.Runtime.GeneticsCore core,GeneticInventorySnapshot snapshot,
         Func<InventoryAddress,bool> addressExists,string playerContainerId,
@@ -2262,8 +2287,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 }
                 else
                 {
-                    if(!IsCanonicalPlayerSlot(change.Address,IsBatchInventoryOnly(item.Intent))||
-                        change.Address.ContainerId!=playerContainerId)
+                    if(IsBatchInventoryOnly(item.Intent)?!IsAuthorizedBatchSlot(change.Address,playerContainerId):
+                        !IsCanonicalPlayerSlot(change.Address)||change.Address.ContainerId!=playerContainerId)
                         return false;
                     inventoryTouched=true;
                 }
@@ -2581,7 +2606,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool loadedOmissions=false)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
-        if(snapshot.Slots.Any(slot=>slot.Address.SlotId=="cursor"&&IsCanonicalPlayerSlot(slot.Address,true)))return false;
+        if(snapshot.Slots.Any(slot=>slot.Address.SlotId=="cursor"&&IsCanonicalPlayerSlot(slot.Address,true)||
+            IsTransientStock(slot.Address)))return false;
         // 没有同一检查点的完整省略证明时，仍禁止将活体 Debris 视为持久库存。
         if(omissions==null)
         {

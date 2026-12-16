@@ -54,6 +54,79 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(intent with {Inventory=foreign}));
     }
 
+    [Theory]
+    [InlineData("shipping","shipping",5,true)]
+    [InlineData("shipping","mini",5,true)]
+    [InlineData("shipping","shipping",1,false)]
+    [InlineData("shipping","chest",5,false)]
+    [InlineData("shipping","shop-today",5,false)]
+    [InlineData("buyback-expired","shop-buyback",5,true)]
+    [InlineData("buyback-expired","shop-buyback",1,false)]
+    [InlineData("buyback-expired","shop-tomorrow",5,false)]
+    [InlineData("sale","shop-today",5,false)]
+    public void SettlementHistoryRequiresExplicitTerminalQuantityAndAuthorizedContainer(
+        string reason,string kind,int quantity,bool accepted)
+    {
+        var address=kind switch
+        {
+            "mini"=>HostInventoryAddressEvidence.ChestSlot("Farm",3,4,0,true),
+            "chest"=>HostInventoryAddressEvidence.ChestSlot("Farm",3,4,0),
+            _=>HostInventoryAddressEvidence.StockSlot(kind,kind=="shipping"?"42":
+                kind=="shop-buyback"?"0123456789abcdef0123456789abcdef":"Shop",0)
+        };
+        var before=new GeneticInventorySnapshot(address.AdapterId,0,new[]{new GeneticInventorySlot(address,"old",5)});
+        var plan=BatchInventoryPlan.Consume("tx",before,address,quantity)!;
+        var payload=System.Text.Json.JsonSerializer.Serialize(new {plan,quantity,reason});
+        var intent=new JointInventoryIntent(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+            Events=new[]{new GeneticEventDraft("core.batch.consume","old",payload)}},plan);
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+    }
+
+    [Theory]
+    [InlineData("chest",true)]
+    [InlineData("mini",true)]
+    [InlineData("shop-tomorrow",true)]
+    [InlineData("shop-buyback",true)]
+    [InlineData("shipping",true)]
+    [InlineData("other-player",false)]
+    [InlineData("unknown",false)]
+    public void CrossContainerSplitRequiresCanonicalDestination(string kind,bool accepted)
+    {
+        var a=new InventoryAddress("stardew.inventory","player:42","0");
+        var b=kind switch
+        {
+            "chest"=>HostInventoryAddressEvidence.ChestSlot("Farm",3,4,0),
+            "mini"=>HostInventoryAddressEvidence.ChestSlot("Farm",3,4,0,true),
+            "other-player"=>new InventoryAddress(a.AdapterId,"player:43","0"),
+            "unknown"=>new InventoryAddress(a.AdapterId,"mystery","0"),
+            _=>HostInventoryAddressEvidence.StockSlot(kind,kind=="shipping"?"42":
+                kind=="shop-buyback"?"0123456789abcdef0123456789abcdef":"Shop",0)
+        };
+        var baseline=new GeneticInventorySnapshot(a.AdapterId,0,new[]{new GeneticInventorySlot(a,"old",10)});
+        var plan=BatchInventoryPlan.Split("tx",baseline,a,b,"new",3)!;
+        var intent=new JointInventoryIntent(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+            Events=new[]{new GeneticEventDraft("core.batch.split","new",System.Text.Json.JsonSerializer.Serialize(
+                new {plan,splitQuantity=3,maximumStack=999}))}},plan);
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+    }
+
+    [Fact]
+    public void CrossContainerPartialMergeHistoryConservesExactTransferredQuantity()
+    {
+        var source=new InventoryAddress("stardew.inventory","player:42","0");
+        var target=HostInventoryAddressEvidence.ChestSlot("Farm",2,3,0);
+        var before=new GeneticInventorySnapshot(source.AdapterId,0,new[]{
+            new GeneticInventorySlot(source,"a",10),new GeneticInventorySlot(target,"b",7)});
+        var plan=BatchInventoryPlan.Merge("tx",before,source,target,"merged",999,3)!;
+        JointInventoryIntent Intent(int quantity)=>new(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+            Events=new[]{new GeneticEventDraft("core.batch.merge","merged",System.Text.Json.JsonSerializer.Serialize(
+                new {plan,splitQuantity=(int?)null,maximumStack=999,mergeQuantity=quantity}))}},plan);
+        Assert.Equal(7,plan.Changes[0].After!.Quantity);
+        Assert.Equal(10,plan.Changes[1].After!.Quantity);
+        Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(Intent(3)));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(Intent(4)));
+    }
+
     [Fact]
     public void CommittedBatchAllowsNoCropProofOnlyForExactCanonicalPlan()
     {
@@ -156,6 +229,79 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Assert.True(Open().TryConfirmJointCommit(core,saved,actual,_=>true,
                 entries=>HostCropHistoryAnalyzer.CollectBoundaries(entries,_=>null,true),
                 ()=>true,committedPlayerContainerId:player));
+        }
+        Assert.False(File.Exists(JournalPath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShopResalePurchaseAndOvernightShippingShareTheSameCheckpointChain(bool savedSettlement)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var initial=core.CreateSave("save");
+        initial.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"original",10,
+            new GeneticTime("game",1),"created");
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(initial.Export(0),null,Restore);
+        var transactions=new CoreTransactions(session.Store,Restore);
+        var prepare=new BatchJointPreparation(session.Store,Restore,core.Merge);
+        var journal=Open();
+        const string adapter="stardew.inventory",player="player:1";
+        var backpack=new InventoryAddress(adapter,player,"0");
+        var purchased=new InventoryAddress(adapter,player,"1");
+        var tomorrow=HostInventoryAddressEvidence.StockSlot("shop-tomorrow","Shop",0);
+        var today=HostInventoryAddressEvidence.StockSlot("shop-today","Shop",4);
+        var shipping=HostInventoryAddressEvidence.StockSlot("shipping","1",0);
+        GeneticInventorySnapshot View(long revision,params GeneticInventorySlot[] slots)=>new(adapter,revision,slots);
+        void Commit(JointInventoryIntent intent)
+        {
+            Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+            var scope=journal.ForNext(session.Capture());
+            Assert.True(scope.TryBegin(intent));
+            journal.MarkApplying(intent.Core.Id);
+            journal.MarkApplied(intent.Core.Id);
+            Assert.Equal(TransactionStatus.Committed,transactions.Commit(intent.Core).Status);
+            scope.Complete(intent.Core.Id);
+        }
+        var original=new GeneticInventorySlot(backpack,"original",10);
+        Commit(prepare.Prepare("sale","rules",0,View(0,original),backpack,tomorrow,"sold",
+            new GeneticTime("game",2),3,999)!);
+        var retained=original with {Quantity=7};
+        // 白天转售队列进入次日商店：只改变地址，不改变 Core。
+        var stock=new GeneticInventorySlot(today,"sold",3);
+        Commit(prepare.Prepare("purchase","rules",1,View(1,retained,stock),
+            today,purchased,"returned",new GeneticTime("game",3),1,999)!);
+        var remaining=stock with {Quantity=2};
+        var returned=new GeneticInventorySlot(purchased,"returned",1);
+        var beforeSettlement=session.Capture();
+        Commit(prepare.PrepareConsumption("shipment","rules",2,View(2,retained,remaining,
+            returned with {Address=shipping}),shipping,1,"shipping",new GeneticTime("game",4))!);
+        var settled=session.Capture();
+        var finalView=View(3,retained,remaining);
+        var savedView=View(2,retained,remaining,returned);
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> entries)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(entries,_=>null,true);
+        if(savedSettlement)
+        {
+            Assert.False(Open().TryConfirmJointCommit(core,settled,View(3,retained,remaining,
+                returned with {Address=shipping}),_=>true,Crops,()=>true,committedPlayerContainerId:player));
+            Assert.True(Open().TryConfirmJointCommit(core,settled,finalView,_=>true,Crops,()=>true,
+                committedPlayerContainerId:player));
+        }
+        else
+        {
+            Assert.True(Open().TryConfirmSavedBatchBoundary(core,()=>beforeSettlement,()=>savedView,_=>true,
+                player,()=>true,out int retainedCount));
+            Assert.Equal(2,retainedCount);
+            Assert.True(Open().TryConfirmJointCommit(core,beforeSettlement,savedView,_=>true,Crops,()=>true,
+                committedPlayerContainerId:player));
         }
         Assert.False(File.Exists(JournalPath));
     }
@@ -2265,9 +2411,11 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FinalCommittedPlayerRelocationKeepsMaterialIdentityQuantityAndCropAddress(bool inChest)
+    [InlineData("player")]
+    [InlineData("chest")]
+    [InlineData("shop-tomorrow")]
+    [InlineData("shop-today")]
+    public void FinalCommittedPlayerRelocationKeepsMaterialIdentityQuantityAndCropAddress(string destination)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("pack.schema",1);
@@ -2282,7 +2430,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var journal=Open();
         const string adapter="stardew.inventory",player="player:1";
         var old=new InventoryAddress(adapter,player,"0");
-        var moved=inChest?HostInventoryAddressEvidence.ChestSlot("Farm",8,9,6):new InventoryAddress(adapter,player,"6");
+        var moved=destination switch
+        {
+            "chest"=>HostInventoryAddressEvidence.ChestSlot("Farm",8,9,6),
+            "player"=>new InventoryAddress(adapter,player,"6"),
+            _=>HostInventoryAddressEvidence.StockSlot(destination,"Shop",6)
+        };
         var crop=HostPlantSlotAddress.Create("Farm",4,7);
         string initial=session.Capture(),saved=initial;
         void Founder(string material,int quantity,long revision)

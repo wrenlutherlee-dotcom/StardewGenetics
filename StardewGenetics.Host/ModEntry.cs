@@ -50,6 +50,7 @@ public sealed class ModEntry : Mod
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
+        helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.DayStarted+=OnDayStarted;
         helper.Events.GameLoop.Saving+=OnSaving;
@@ -95,8 +96,9 @@ public sealed class ModEntry : Mod
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
             SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
-                InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove);
-            SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove);
+                InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
+            SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
+                InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -827,23 +829,90 @@ public sealed class ModEntry : Mod
         }
     }
 
-    private bool InterceptManagedChestMove(Farmer player,StardewValley.Menus.ItemGrabMenu menu,int index,bool withdraw)
+    private bool InterceptManagedChestMove(Farmer player,StardewValley.Menus.ItemGrabMenu menu,int index,
+        bool withdraw,int quantity,bool preferMerge)
+        =>SmapiContainerDiscovery.MoveChest(player,menu,index,withdraw,quantity,preferMerge,InterceptManagedTransfer);
+
+    private bool InterceptManagedShippingMove(Farmer player,Item item,int quantity,bool withdraw)
+        =>SmapiContainerDiscovery.MoveShipping(player,item,quantity,withdraw,InterceptManagedTransfer);
+
+    private bool InterceptManagedTransfer(SmapiPhysicalItemSlot source,SmapiPhysicalItemSlot target,int quantity,
+        HostSlotMutation? sideEffect)
     {
-        if(blocked||core==null||save==null||!save.CanBeginTransaction||
-            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer)return false;
         try
         {
-            var snapshot=save.Store.Read();
-            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
-            var status=SmapiContainerDiscovery.MoveChest(player,menu,index,withdraw,
-                snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
-            if(status==PlayerSlotWriteStatus.RecoveryRequired)save.BlockTransactions();
-            return status==PlayerSlotWriteStatus.Applied;
+            var player=Game1.player;
+            var oldActive=player.ActiveObject;
+            var status=groundTransactions.ExecuteTransfer(player,source,target,quantity,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,hostSecret,sideEffect);
+            if(status==JointCommitStatus.RecoveryRequired)save.BlockTransactions();
+            if(status!=JointCommitStatus.Committed)return false;
+            if(!ReferenceEquals(oldActive,player.ActiveObject))
+            {
+                oldActive?.actionWhenStopBeingHeld(player);
+                player.ActiveObject?.actionWhenBeingHeld(player);
+            }
+            return true;
         }
         catch(Exception ex)
         {
             save.BlockTransactions();
-            Monitor.Log($"Genetic chest transfer failed: {ex}",LogLevel.Error);
+            Monitor.Log($"Genetic transfer failed; host writes suspended: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    private bool InterceptManagedRetirement(SmapiPhysicalItemSlot slot,Item item,int quantity,string reason,
+        Item? payload,HostSlotMutation? sideEffect)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer)return false;
+        try
+        {
+            var status=groundTransactions.ExecuteConsumptionAt(Game1.player,slot,item,quantity,reason,
+                hostSecret,payload,sideEffect);
+            if(status==JointCommitStatus.RecoveryRequired)save.BlockTransactions();
+            return status==JointCommitStatus.Committed;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic retirement failed; host writes suspended: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    private void OnClosedShopTick(object? sender,UpdateTickedEventArgs e)
+    {
+        if(!Context.IsWorldReady||!Context.IsMainPlayer)return;
+        if(!SmapiConsumptionHook.RetireClosedBuybacks())save?.BlockTransactions();
+    }
+
+    // 在 Game1 启动原版夜间任务之前，用独立未绑定结算载荷替换已联合终止的遗传材料。
+    // 原版仍负责出货统计、特殊订单回调、金钱及迷你出货箱搬运/清理。
+    private bool SettleBeforeNight()
+    {
+        if(!Context.IsMainPlayer)return true;
+        try
+        {
+            if(!SmapiConsumptionHook.RetireClosedBuybacks(all:true))return false;
+            foreach(var slot in SmapiContainerDiscovery.ShippingSlots(Game1.player).ToArray())
+            {
+                var item=slot.Read();
+                if(item==null||!SmapiBatchHook.IsManaged(item)||
+                    SmapiConsumptionHook.Payload(item,item.Stack) is not Item payload||
+                    !InterceptManagedRetirement(slot,item,item.Stack,"shipping",payload,null))return false;
+                var farm=Game1.getFarm();
+                if(ReferenceEquals(farm.lastItemShipped,item))farm.lastItemShipped=payload;
+            }
+            return !SmapiContainerDiscovery.ShippingSlots(Game1.player).Any();
+        }
+        catch(Exception ex)
+        {
+            save?.BlockTransactions();
+            Monitor.Log($"Shipping settlement failed: {ex}",LogLevel.Error);
             return false;
         }
     }
@@ -929,7 +998,9 @@ public sealed class ModEntry : Mod
                 containerExists:true,hasPhysicalItem:hasItem,hasBinding:itemHasBinding,isObserved:observed);
         }
 
-        if(HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _))
+        if(HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _)||
+            HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
+            HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _))
             return SmapiContainerDiscovery.MatchesAddress(Game1.player,address,observed);
 
         if(HostGroundSlotAddress.TryParse(address,out _,out _))
@@ -1186,6 +1257,9 @@ public sealed class ModEntry : Mod
             if(SmapiBatchHook.IsManaged(Game1.player.CursorSlotItem)&&
                 !SmapiBatchHook.TryReturnCursor(Game1.player))
                 throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
+            if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any()||
+                SmapiContainerDiscovery.MainShipping(Game1.player).Items.Any(SmapiBatchHook.IsManaged))
+                throw new InvalidOperationException("Unsettled temporary genetic stock cannot be saved.");
             saveLifecycle.StageCheckpoint(checkpoint=>
             {
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
@@ -1327,6 +1401,7 @@ public sealed class ModEntry : Mod
     private void CloseSave()
     {
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
+        SmapiConsumptionHook.ClearBuybackStocks();
         save?.Dispose();
         save=null;
         saveLifecycle=null;

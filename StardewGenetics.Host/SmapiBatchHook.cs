@@ -14,14 +14,16 @@ internal static class SmapiBatchHook
     private static Action? blockUncertainMove;
     private static Func<Farmer,int,Item,int,string,bool>? consume;
     private static Func<Farmer,bool>? drop;
-    private static Func<Farmer,ItemGrabMenu,int,bool,bool>? chestMove;
+    private static Func<Farmer,ItemGrabMenu,int,bool,int,bool,bool>? chestMove;
+    private static Func<Farmer,Item,int,bool,bool>? shippingMove;
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
         Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,
         Func<Farmer,int,Item,int,string,bool> executeConsumption,Func<Farmer,bool> executeDrop,
-        Func<Farmer,ItemGrabMenu,int,bool,bool> executeChestMove)
+        Func<Farmer,ItemGrabMenu,int,bool,int,bool,bool> executeChestMove,
+        Func<Farmer,Item,int,bool,bool> executeShippingMove)
     {
         batch=execute??throw new ArgumentNullException(nameof(execute));
         canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
@@ -29,6 +31,7 @@ internal static class SmapiBatchHook
         consume=executeConsumption??throw new ArgumentNullException(nameof(executeConsumption));
         drop=executeDrop??throw new ArgumentNullException(nameof(executeDrop));
         chestMove=executeChestMove??throw new ArgumentNullException(nameof(executeChestMove));
+        shippingMove=executeShippingMove??throw new ArgumentNullException(nameof(executeShippingMove));
         void Patch(Type type,string method,Type[] args,string prefix)
         {
             var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
@@ -93,17 +96,32 @@ internal static class SmapiBatchHook
         var player=Game1.player;
         if(player==null)return true;
         if(IsManaged(menu.heldItem))return false;
+        if(menu.shippingBin&&menu.lastShippedHolder?.containsPoint(x,y)==true&&
+            Game1.getFarm().lastItemShipped is Item last&&IsManaged(last))
+        {
+            if(!right&&menu.heldItem==null&&shippingMove?.Invoke(player,last,last.Stack,true)==true&&playSound)
+                Game1.playSound("coin");
+            return false;
+        }
         var fromPlayer=menu.inventory.getItemAt(x,y);
         var fromChest=menu.ItemsToGrabMenu?.getItemAt(x,y);
         if(!IsManaged(fromPlayer)&&!IsManaged(fromChest))return true;
-        if(!Context.IsMainPlayer||menu.heldItem!=null||menu.context is not StardewValley.Objects.Chest||
-            menu.shippingBin||IsManaged(fromPlayer)&&IsManaged(fromChest))return false;
+        if(!Context.IsMainPlayer||menu.heldItem!=null||IsManaged(fromPlayer)&&IsManaged(fromChest))return false;
+        bool shift=Game1.oldKBState.IsKeyDown(Keys.LeftShift);
+        if(menu.shippingBin)
+        {
+            if(IsManaged(fromPlayer)&&fromPlayer!=null&&menu.inventory.highlightMethod(fromPlayer))
+                shippingMove?.Invoke(player,fromPlayer,right?(shift?fromPlayer.Stack/2+fromPlayer.Stack%2:1):fromPlayer.Stack,false);
+            return false;
+        }
+        if(menu.context is not StardewValley.Objects.Chest)return false;
         bool withdraw=IsManaged(fromChest);
         var item=withdraw?fromChest:fromPlayer;
-        if(item==null||right&&item.Stack!=1)return false;
+        if(item==null)return false;
+        int quantity=right?(shift?item.Stack/2+item.Stack%2:1):item.Stack;
         var source=withdraw?menu.ItemsToGrabMenu:menu.inventory;
         int index=source.getInventoryPositionOfClick(x,y);
-        if(chestMove?.Invoke(player,menu,index,withdraw)==true&&playSound)
+        if(chestMove?.Invoke(player,menu,index,withdraw,quantity,shift&&!right)==true&&playSound)
             Game1.playSound("stoneStep");
         return false;
     }

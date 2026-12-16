@@ -62,3 +62,39 @@ internal sealed class SmapiItemContainer : IInventoryContainer
     internal static SmapiItemContainer Player(Farmer player,SpeciesBindings? bindings=null)=>new(
         "player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),()=>player.Items,bindings);
 }
+
+
+/// <summary>同一会话内精确物理槽；动态容器的末尾写入失败时恢复原长度。</summary>
+internal sealed record SmapiPhysicalItemSlot(InventoryAddress Address,Func<bool> Available,
+    Func<Item?> Read,Action<Item?> Write)
+{
+    internal static SmapiPhysicalItemSlot Player(Farmer player,int index,Func<bool>? allowed=null)
+    {
+        bool Available()=>StardewModdingAPI.Context.IsMainPlayer&&
+            SmapiItemContainer.IsValidPlayerIndex(player,index)&&(allowed==null||allowed());
+        return new(new(SmapiInventoryScanner.AdapterId,SmapiItemContainer.Player(player).Id,
+            SmapiItemContainer.PlayerSlotId(index)),Available,()=>SmapiItemContainer.ReadPlayerSlot(player,index),
+            value=>SmapiItemContainer.WritePlayerSlot(player,index,value));
+    }
+
+    internal static SmapiPhysicalItemSlot? List(InventoryAddress address,IList<Item> items,int index,
+        bool allowAppend,Func<bool> available)
+    {
+        int count=items.Count;
+        if(index<0||index>count||index==count&&!allowAppend)return null;
+        bool append=index==count,attempted=false;
+        bool Available()=>available()&&(items.Count==count||append&&attempted&&items.Count==count+1);
+        Item? Read()=>index<items.Count?items[index]:null;
+        void Write(Item? item)
+        {
+            if(!Available())throw new InvalidOperationException("Physical inventory slot unavailable.");
+            if(append&&item!=null&&items.Count==count)
+            {attempted=true;items.Add(item);}
+            else if(append&&item==null&&items.Count==count+1)items.RemoveAt(index);
+            else if(!append)items[index]=item!;
+            else if(item!=null&&items.Count==count+1)items[index]=item;
+            else if(item!=null)throw new InvalidOperationException("Invalid appended slot write.");
+        }
+        return new(address,Available,Read,Write);
+    }
+}

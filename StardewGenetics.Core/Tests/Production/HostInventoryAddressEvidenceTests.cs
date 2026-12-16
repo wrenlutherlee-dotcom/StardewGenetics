@@ -51,6 +51,37 @@ public sealed class HostInventoryAddressEvidenceTests
     }
 
     [Fact]
+    public void OnlyPersistentStockAndMiniShippingAreEligibleForSavedMaterialRelocation()
+    {
+        var mini=HostInventoryAddressEvidence.ChestSlot("Farm",4,5,1,true);
+        Assert.False(HostInventoryAddressEvidence.TryChestSlot(mini,out _,out _,out _,out _));
+        Assert.True(HostInventoryAddressEvidence.TryChestSlot(mini,out var map,out int x,out int y,out int slot,true));
+        Assert.Equal(("Farm",4,5,1),(map,x,y,slot));
+        Assert.True(HostInventoryAddressEvidence.IsPersistentStorage(mini));
+        var tomorrow=HostInventoryAddressEvidence.StockSlot("shop-tomorrow","Shop:1",3);
+        Assert.True(HostInventoryAddressEvidence.TryStockSlot(tomorrow,out var kind,out var owner,out slot));
+        Assert.Equal(("shop-tomorrow","Shop:1",3),(kind,owner,slot));
+        Assert.True(HostInventoryAddressEvidence.IsPersistentStorage(tomorrow));
+        Assert.True(HostInventoryAddressEvidence.IsPersistentStorage(
+            HostInventoryAddressEvidence.StockSlot("shop-today","Shop:1",3)));
+        Assert.False(HostInventoryAddressEvidence.IsPersistentStorage(
+            HostInventoryAddressEvidence.StockSlot("shipping","42",0)));
+        Assert.False(HostInventoryAddressEvidence.IsPersistentStorage(
+            HostInventoryAddressEvidence.StockSlot("shop-buyback","0123456789abcdef0123456789abcdef",0)));
+    }
+
+    [Theory]
+    [InlineData("stock:shipping:042","0")]
+    [InlineData("stock:shipping:42","01")]
+    [InlineData("stock:shop-buyback:Shop","0")]
+    [InlineData("stock:shop-today:Shop","cursor")]
+    [InlineData("stock:unknown:Shop","0")]
+    [InlineData("stock:shop-today:Shop:1","0")]
+    public void StockAddressRejectsMalformedScope(string container,string slot)
+        =>Assert.False(HostInventoryAddressEvidence.TryStockSlot(
+            new InventoryAddress("stardew.inventory",container,slot),out _,out _,out _));
+
+    [Fact]
     public void UnboundPhysicalCropCannotBeMistakenForEmptyCropSlot()
     {
         // HoeDirt 仍存在，但作物已创建而绑定写入失败；扫描器会忽略未绑定作物。

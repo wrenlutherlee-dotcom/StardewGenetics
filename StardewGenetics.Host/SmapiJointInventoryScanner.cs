@@ -6,7 +6,7 @@ using StardewGenetics.Core.Integration;
 namespace StardewGenetics.Host;
 
 /// <summary>
-/// 将玩家背包、普通地图箱子、已加载地图的田间作物与已绑定地面掉落合并为只读遗传库存视图。
+/// 将玩家背包、普通地图箱子、商店实际库存、待结算出货箱、已加载地图的田间作物与已绑定地面掉落合并为只读遗传库存视图。
 /// 该扫描不代表覆盖未加载容器，也不授权实体写入或证明临时掉落已持久化。
 /// </summary>
 internal static class SmapiJointInventoryScanner
@@ -81,7 +81,7 @@ internal static class SmapiJointInventoryScanner
         observed.AddRange(SmapiItemContainer.Player(player,bindings).Read());
         if(player.CursorSlotItem is Item cursor)
             observed.Add(SmapiItemContainer.ObserveItem(SmapiItemContainer.CursorAddress(player),cursor,bindings));
-        observed.AddRange(SmapiContainerDiscovery.ReadPersistentChests(player,bindings));
+        observed.AddRange(SmapiContainerDiscovery.ReadStorage(player,bindings));
         observed.AddRange(SmapiCropInventoryScanner.ReadLoadedLocations(loaded,bindings));
         var ground=SmapiGroundInventoryScanner.ReadLoadedLocations(loaded,bindings,out var groundIssues);
         if(groundIssues.Count!=0)return new(null,groundIssues);

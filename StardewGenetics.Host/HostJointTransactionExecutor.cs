@@ -24,6 +24,7 @@ internal sealed class HostJointTransactionExecutor
     private readonly HostSaveSession session;
     private readonly HostJointRecoveryJournal journal;
     private readonly HostTransactionExecutionGate gate=new();
+    private bool moving;
     internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal)
     {this.core=core;this.session=session;this.journal=journal;}
 
@@ -50,26 +51,36 @@ internal sealed class HostJointTransactionExecutor
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
     }
 
-    /// <summary>主机背包与游标间的批次操作入口；不处理外部容器。</summary>
+    /// <summary>主机背包及游标复用统一容器批次执行入口。</summary>
     internal JointCommitStatus ExecuteBatch(Farmer player,int sourceIndex,int targetIndex,int quantity,
         bool split,MergePolicy policy,byte[] secret)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
-            !core.RulesFrozen||secret==null||secret.Length<32||quantity<=0||
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !SmapiItemContainer.IsValidPlayerIndex(player,sourceIndex)||
             !SmapiItemContainer.IsValidPlayerIndex(player,targetIndex)||
-            sourceIndex==targetIndex||SmapiItemContainer.ReadPlayerSlot(player,sourceIndex) is not Item sourceItem||
-            !SmapiGeneticItemFactory.SupportsBatchItem(sourceItem))return JointCommitStatus.Rejected;
-        var targetItem=SmapiItemContainer.ReadPlayerSlot(player,targetIndex);
+            split!=(SmapiItemContainer.ReadPlayerSlot(player,targetIndex)==null))return JointCommitStatus.Rejected;
+        return ExecuteTransfer(player,SmapiPhysicalItemSlot.Player(player,sourceIndex),
+            SmapiPhysicalItemSlot.Player(player,targetIndex),quantity,policy,secret);
+    }
+
+    /// <summary>在两个已授权精确槽位间转移；整批移动保留身份，部分移动/合并复用 Core 批次规则。</summary>
+    internal JointCommitStatus ExecuteTransfer(Farmer player,SmapiPhysicalItemSlot sourcePhysical,
+        SmapiPhysicalItemSlot targetPhysical,int quantity,MergePolicy policy,byte[] secret,
+        HostSlotMutation? sideEffect=null)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||quantity<=0||
+            sourcePhysical.Address==targetPhysical.Address||!sourcePhysical.Available()||!targetPhysical.Available()||
+            sourcePhysical.Read() is not Item sourceItem||!SmapiGeneticItemFactory.SupportsBatchItem(sourceItem)||
+            quantity>sourceItem.Stack)return JointCommitStatus.Rejected;
+        var source=sourcePhysical.Address;var target=targetPhysical.Address;
+        var targetItem=targetPhysical.Read();
         int maximum=sourceItem.maximumStackSize();
-        if(split)
+        bool split=targetItem==null;
+        if(!split)
         {
-            if(targetItem!=null||quantity>=sourceItem.Stack)return JointCommitStatus.Rejected;
-        }
-        else
-        {
-            if(targetItem==null||!SmapiGeneticItemFactory.SupportsBatchItem(targetItem)||
-                sourceItem.GetType()!=targetItem.GetType()||ReferenceEquals(sourceItem,targetItem)||
+            if(!SmapiGeneticItemFactory.SupportsBatchItem(targetItem!)||
+                sourceItem.GetType()!=targetItem!.GetType()||ReferenceEquals(sourceItem,targetItem)||
                 !SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)||
                 SmapiItemFingerprint.Compute(sourceItem,true)!=SmapiItemFingerprint.Compute(targetItem,true))
                 return JointCommitStatus.Rejected;
@@ -83,20 +94,47 @@ internal sealed class HostJointTransactionExecutor
         var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
             current.Lifecycle.Find,out var observations);
         if(scan.Snapshot==null)return JointCommitStatus.Rejected;
-        var container=SmapiItemContainer.Player(player,core.Bindings);
-        var source=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
-            SmapiItemContainer.PlayerSlotId(sourceIndex));
-        var target=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
-            SmapiItemContainer.PlayerSlotId(targetIndex));
         var sourceSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==source);
         var targetSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==target);
         if(sourceSlot==null||sourceSlot.Quantity!=sourceItem.Stack||
             (split?targetSlot!=null:targetSlot==null||targetSlot.Quantity!=targetItem!.Stack))
             return JointCommitStatus.Rejected;
-        var id=HostStableIdentity.Derive(secret,"batch-transaction",snapshot.SaveId,
-            snapshot.Revision.ToString(CultureInfo.InvariantCulture),container.Id,source.SlotId,target.SlotId,
-            sourceSlot.MaterialId,targetSlot?.MaterialId??"empty",quantity.ToString(CultureInfo.InvariantCulture),
-            split?"split":"merge",policy.ToString());
+        if(split&&quantity==sourceItem.Stack)
+        {
+            string fingerprint=SmapiItemFingerprint.Compute(sourceItem);
+            bool Matches(Item item)=>ReferenceEquals(item,sourceItem)&&item.Stack==sourceSlot.Quantity&&
+                SmapiItemFingerprint.Compute(item)==fingerprint;
+            var destination=new HostExactEmptySlotWrite<Item>(sourceItem,targetPhysical.Available,
+                targetPhysical.Read,targetPhysical.Write,Matches,()=>true);
+            var expected=scan.Snapshot.Slots.Where(slot=>slot.Address!=source)
+                .Append(sourceSlot with {Address=target}).ToHashSet();
+            bool Verify()
+            {
+                var after=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
+                    current.Lifecycle.Find,out _);
+                return after.Snapshot!=null&&expected.SetEquals(after.Snapshot.Slots);
+            }
+            moving=true;
+            try
+            {
+                var result=HostExactSlotTransfer.Move(sourceItem,sourcePhysical.Available,sourcePhysical.Read,
+                    sourcePhysical.Write,Matches,destination,Verify,sideEffect);
+                if(result==PlayerSlotWriteStatus.RecoveryRequired)session.BlockTransactions();
+                return result==PlayerSlotWriteStatus.Applied?JointCommitStatus.Committed:
+                    result==PlayerSlotWriteStatus.RecoveryRequired?JointCommitStatus.RecoveryRequired:JointCommitStatus.Rejected;
+            }
+            finally{moving=false;}
+        }
+        // 保留既有背包批次稳定标识；跨容器才加入独立目标容器域。
+        var id=source.ContainerId==target.ContainerId
+            ?HostStableIdentity.Derive(secret,"batch-transaction",snapshot.SaveId,
+                snapshot.Revision.ToString(CultureInfo.InvariantCulture),source.ContainerId,source.SlotId,target.SlotId,
+                sourceSlot.MaterialId,targetSlot?.MaterialId??"empty",quantity.ToString(CultureInfo.InvariantCulture),
+                split?"split":"merge",policy.ToString())
+            :HostStableIdentity.Derive(secret,"batch-transaction",snapshot.SaveId,
+                snapshot.Revision.ToString(CultureInfo.InvariantCulture),source.ContainerId,source.SlotId,
+                target.ContainerId,target.SlotId,sourceSlot.MaterialId,targetSlot?.MaterialId??"empty",
+                quantity.ToString(CultureInfo.InvariantCulture),split?"split":"merge",policy.ToString());
         var outputId=HostStableIdentity.Derive(secret,"batch-material",id);
         var familyId=HostStableIdentity.Derive(secret,"batch-family",id);
         var time=new GeneticTime("stardew:"+snapshot.SaveId,
@@ -107,19 +145,35 @@ internal sealed class HostJointTransactionExecutor
         if(intent==null)return JointCommitStatus.Rejected;
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
         if(guard==null)return JointCommitStatus.Rejected;
-        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true);
+        SmapiPhysicalItemSlot? Resolve(InventoryAddress address)=>address==source?sourcePhysical:
+            address==target?targetPhysical:null;
+        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true,
+            context=>new SmapiJointPlayerInventory(player,context.SaveId,context.Bindings,context.Journal,
+                context.Baseline,context.Plan,context.Guard,context.Current,context.Candidate,
+                context.OutputItemId,context.Checkpoint,split,Resolve,sideEffect:sideEffect));
     }
 
-    /// <summary>兑现精确背包/游标消耗；销毁与普通消耗使用不同 Core 生命周期。</summary>
+    /// <summary>精确背包或游标消耗。</summary>
     internal JointCommitStatus ExecuteConsumption(Farmer player,int index,Item expected,int quantity,
         string reason,byte[] secret)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
-            !core.RulesFrozen||secret==null||secret.Length<32||
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !SmapiItemContainer.IsValidPlayerIndex(player,index)||
-            !ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,index),expected)||
-            !SmapiGeneticItemFactory.SupportsBatchItem(expected)||quantity<=0||quantity>expected.Stack||
             reason is not ("trash" or "sale" or "food" or "gift"))return JointCommitStatus.Rejected;
+        return ExecuteConsumptionAt(player,SmapiPhysicalItemSlot.Player(player,index),expected,quantity,reason,secret);
+    }
+
+    /// <summary>终止已明确结算的材料，允许原版结算使用等量未绑定效果物品。</summary>
+    internal JointCommitStatus ExecuteConsumptionAt(Farmer player,SmapiPhysicalItemSlot physical,Item expected,
+        int quantity,string reason,byte[] secret,Item? settlementPayload=null,HostSlotMutation? sideEffect=null)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||!physical.Available()||
+            !ReferenceEquals(physical.Read(),expected)||
+            !SmapiGeneticItemFactory.SupportsBatchItem(expected)||quantity<=0||quantity>expected.Stack||
+            reason is not ("trash" or "sale" or "food" or "gift" or "shipping" or "buyback-expired")||
+            reason is ("shipping" or "buyback-expired")&&quantity!=expected.Stack||
+            (reason=="shipping")!=(settlementPayload!=null))return JointCommitStatus.Rejected;
         var current=session.Store.Read();
         CoreSaveState? Restore(CoreSaveSnapshot value)=>
             core.TryRestoreSave(current.SaveId,value,out var restored)?restored:null;
@@ -128,14 +182,17 @@ internal sealed class HostJointTransactionExecutor
         var scan=SmapiJointInventoryScanner.Scan(player,current.SaveId,0,core.Bindings,
             state.Lifecycle.Find,out var observations);
         if(scan.Snapshot==null)return JointCommitStatus.Rejected;
-        var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,SmapiItemContainer.Player(player).Id,
-            SmapiItemContainer.PlayerSlotId(index));
+        var address=physical.Address;
         var source=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
         if(source==null||source.Quantity!=expected.Stack)return JointCommitStatus.Rejected;
         var time=new GeneticTime("stardew:"+current.SaveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
-        var id=HostStableIdentity.Derive(secret,"consume",current.SaveId,
-            current.Revision.ToString(CultureInfo.InvariantCulture),source.MaterialId,address.SlotId,
-            quantity.ToString(CultureInfo.InvariantCulture),reason);
+        var id=reason is ("shipping" or "buyback-expired")
+            ?HostStableIdentity.Derive(secret,"consume",current.SaveId,
+                current.Revision.ToString(CultureInfo.InvariantCulture),source.MaterialId,address.ContainerId,address.SlotId,
+                quantity.ToString(CultureInfo.InvariantCulture),reason)
+            :HostStableIdentity.Derive(secret,"consume",current.SaveId,
+                current.Revision.ToString(CultureInfo.InvariantCulture),source.MaterialId,address.SlotId,
+                quantity.ToString(CultureInfo.InvariantCulture),reason);
         JointInventoryIntent? intent=reason=="trash"
             ?quantity==source.Quantity?new MaterialDestructionPreparation(session.Store,Restore,core.Bindings)
                 .Prepare(core.EffectiveRuleFingerprint!,current.Revision,scan.Snapshot,address,
@@ -145,7 +202,11 @@ internal sealed class HostJointTransactionExecutor
         if(intent==null)return JointCommitStatus.Rejected;
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
         if(guard==null)return JointCommitStatus.Rejected;
-        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true);
+        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true,
+            context=>new SmapiJointPlayerInventory(player,context.SaveId,context.Bindings,context.Journal,
+                context.Baseline,context.Plan,context.Guard,context.Current,context.Candidate,
+                context.OutputItemId,context.Checkpoint,false,address=>address==physical.Address?physical:null,
+                settlementPayload==null?null:_=>settlementPayload,sideEffect));
     }
 
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
