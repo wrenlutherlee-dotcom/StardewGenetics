@@ -491,6 +491,47 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(Open().TryConfirmJournal(saved,items=>
             items.Select(item=>item.Core.CandidateJson).SequenceEqual(candidates),clearJournal:false));
 
+        // 综合分析从首个持久化边界开始只读取每个候选一次。
+        var countingFiles=new ReadCountingFileSystem();
+        var bulk=new HostJointRecoveryJournal(JournalPath,"save",countingFiles);
+        var finalInventory=new GeneticInventorySnapshot("adapter",0,
+            new[]{new GeneticInventorySlot(address,"material",2)});
+        Assert.True(bulk.TryCollectJointHistory(core,initial,finalInventory,_=>true,
+            out int persistedBoundary,out var boundaries,out var inventoryAnalysis));
+        Assert.Equal(0,persistedBoundary);
+        Assert.Equal(new[]{0,1,2,3},boundaries.ToArray());
+        Assert.Equal(new[]{3},inventoryAnalysis!.CommonBoundaries.ToArray());
+        Assert.Equal(2,countingFiles.ReadCount); // 回调前后各读一次主日志。
+        Assert.Equal(5,countingFiles.SnapshotReadCount); // 完整候选一次，两个差分各读取自身及基准一次。
+
+        // 不允许只验证末项，损坏中间候选时不能返回前缀或任何恢复授权。
+        string middlePath=JournalPath+".snapshot-"+secondRef.Split(':')[1];
+        string originalMiddle=File.ReadAllText(middlePath);
+        File.WriteAllText(middlePath,"bad delta");
+        Assert.False(Open().TryCollectJointHistory(core,initial,finalInventory,_=>true,
+            out _,out boundaries,out inventoryAnalysis));
+        Assert.Empty(boundaries);
+        Assert.Null(inventoryAnalysis);
+        File.WriteAllText(middlePath,originalMiddle);
+
+        // 库存地址回调替换主日志后，禁止基于旧视图继续分析。
+        bool changed=false;
+        Assert.False(Open().TryCollectJointHistory(core,initial,finalInventory,_=>
+        {
+            if(!changed)
+            {
+                changed=true;
+                var modified=System.Text.Json.Nodes.JsonNode.Parse(packed)!.AsObject();
+                modified["CoreCompleted"]=false;
+                File.WriteAllText(JournalPath,modified.ToJsonString());
+            }
+            return true;
+        },out _,out boundaries,out inventoryAnalysis));
+        Assert.True(changed);
+        Assert.Empty(boundaries);
+        Assert.Null(inventoryAnalysis);
+        File.WriteAllText(JournalPath,packed);
+
         // 截断后仍保留基准，重试同一候选只复用已落盘的差分，不重新写入。
         Assert.True(journal.TryConfirmRollbackToBoundary(checkpoints[2],
             new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(address,"material",3)}),
@@ -1703,10 +1744,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
     private sealed class ReadCountingFileSystem : IHostRecoveryFileSystem
     {
         internal int ReadCount {get;private set;}
+        internal int SnapshotReadCount {get;private set;}
         public bool Exists(string path)=>File.Exists(path);
         public string ReadAllText(string path)
         {
-            if(!path.Contains(".snapshot-",StringComparison.Ordinal))ReadCount++;
+            if(path.Contains(".snapshot-",StringComparison.Ordinal))SnapshotReadCount++;
+            else ReadCount++;
             return File.ReadAllText(path);
         }
         public void WriteTemporaryAndFlush(string path,string contents)=>throw new NotSupportedException();
@@ -1837,6 +1880,9 @@ public sealed class HostRecoveryJournalTests : IDisposable
         const int formerLimit=1024;
         var core=new GeneticsCore();
         var initial=core.CreateSave("save").Export(0);
+        string initialCheckpoint=TransactionCheckpointCodec.Encode(new(1,initial,Array.Empty<TransactionReceipt>()));
+        string initialFingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(initialCheckpoint)));
         var address=new InventoryAddress("adapter","bag","0");
         JointInventoryIntent Prepare(int index)
         {
@@ -1849,7 +1895,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         // 构造旧上限恰好已满的内联日志；追加与确认仍走真实文件、归档和事务入口。
         var history=Enumerable.Range(0,formerLimit-1).Select(index=>new
         {
-            SaveId="save",Intent=Prepare(index),State=InventoryApplyState.Applied,CoreCompleted=true
+            SaveId="save",Intent=Prepare(index),State=InventoryApplyState.Applied,CoreCompleted=true,
+            BeforeCheckpointFingerprint=index==0?initialFingerprint:null
         }).ToArray();
         File.WriteAllText(JournalPath,System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -1882,6 +1929,13 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(reopened.MatchesCheckpoint(final));
         var evidence=reopened.InspectInventoryHistory(after,_=>true);
         Assert.Equal(new[]{formerLimit+1},Assert.Single(evidence!).MatchingBoundaries.ToArray());
+        // 从旧存档起点顺序验证完整长链，而非仅测试最终边界或小规模模拟。
+        Assert.True(reopened.TryCollectJointHistory(core,initialCheckpoint,after,_=>true,
+            out int persisted,out var boundaries,out var inventory));
+        Assert.Equal(0,persisted);
+        Assert.Equal(formerLimit+2,boundaries.Count);
+        Assert.Equal(formerLimit+1,boundaries[boundaries.Count-1]);
+        Assert.Equal(new[]{formerLimit+1},inventory!.CommonBoundaries.ToArray());
         Assert.True(reopened.TryConfirmCommit(final,after,_=>true));
         Assert.False(File.Exists(JournalPath));
         Assert.False(File.Exists(JournalPath+".history"));

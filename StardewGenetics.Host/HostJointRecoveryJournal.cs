@@ -941,13 +941,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal IReadOnlyList<HostTransactionHistoryEvidence> ReadHistoryEvidence()
     {
         var entry=Load();
-        if(entry==null)return Array.Empty<HostTransactionHistoryEvidence>();
-        return Array.AsReadOnly(HistoryOf(entry).Append(entry).Select((item,index)=>
+        return entry==null?Array.Empty<HostTransactionHistoryEvidence>():ReadHistoryEvidence(entry);
+    }
+
+    private static IReadOnlyList<HostTransactionHistoryEvidence> ReadHistoryEvidence(Entry entry)
+        =>Array.AsReadOnly(HistoryOf(entry).Append(entry).Select((item,index)=>
             new HostTransactionHistoryEvidence(index,item.Intent.Core.Id,
                 item.Intent.Core.ExpectedRevision,item.State,item.CoreCompleted,
                 item.HarvestMutation,item.PlantingMutation,IsFounderInventoryOnly(item),
                 ReadCommittedRemoval(item))).ToArray());
-    }
 
     // 仅白名单化生产始祖登记的实际事件与单背包槽计划；其他无 Crop 证明的条目仍未知。
     private static bool IsFounderInventoryOnly(Entry item)
@@ -1235,10 +1237,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>核验指定已完成事务及其前序链是否精确对应已读取的游戏检查点。</summary>
     private bool MatchesCheckpoint(string saved,Entry completed,
         IReadOnlyList<Entry> priorEntries,bool allowUnrecordedAdvance=false)
+        =>TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)&&checkpoint!=null&&
+            MatchesCheckpoint(saved,checkpoint,completed,priorEntries,allowUnrecordedAdvance);
+
+    private bool MatchesCheckpoint(string saved,TransactionCheckpoint checkpoint,Entry completed,
+        IReadOnlyList<Entry> priorEntries,bool allowUnrecordedAdvance=false)
     {
-        if(!completed.CoreCompleted||completed.State!=InventoryApplyState.Applied||
-            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
-            return false;
+        if(!completed.CoreCompleted||completed.State!=InventoryApplyState.Applied)return false;
         var prepared=completed.Intent.Core;
         long committedRevision=prepared.ExpectedRevision+1;
         if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
@@ -1344,10 +1349,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         =>TryGetCheckpointBoundary(saved,Load(),out persistedIntentCount);
 
     private bool TryGetCheckpointBoundary(string saved,Entry? entry,out int persistedIntentCount)
+        =>TryGetCheckpointBoundary(saved,entry,out persistedIntentCount,out _);
+
+    private bool TryGetCheckpointBoundary(string saved,Entry? entry,out int persistedIntentCount,
+        out TransactionCheckpoint? decodedCheckpoint)
     {
         persistedIntentCount=0;
+        decodedCheckpoint=null;
         if(entry==null||!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||
             checkpoint==null||checkpoint.State.SaveId!=saveId)return false;
+        decodedCheckpoint=checkpoint;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(!HostBoundarySet.ValidIntentCount(chain.Length))return false;
         var fingerprint=CheckpointFingerprint(saved);
@@ -1363,7 +1374,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     checkpoint.Receipts.Any(receipt=>receipt.Id==first.Id))
                     return false;
             }
-            else if(!MatchesCheckpoint(saved,chain[boundary-1],
+            else if(!MatchesCheckpoint(saved,checkpoint,chain[boundary-1],
                 chain.Take(boundary-1).ToArray()))
                 return false;
             persistedIntentCount=boundary;
@@ -1377,7 +1388,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(checkpoint.State.Revision!=completed.Intent.Core.ExpectedRevision+1&&
                 !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
                     a.Revision==checkpoint.State.Revision&&a.Fingerprint==fingerprint))continue;
-            if(!MatchesCheckpoint(saved,completed,chain.Take(boundary-1).ToArray()))return false;
+            if(!MatchesCheckpoint(saved,checkpoint,completed,chain.Take(boundary-1).ToArray()))return false;
             persistedIntentCount=boundary;
             return true;
         }
@@ -1397,23 +1408,32 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         state=null;
         persistedBoundary=false;
-        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out var persisted)||
-            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)
-            return false;
-        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out var persisted,out var checkpoint)||
+            checkpoint==null)return false;
+        return TryReadHistoricalCoreBoundary(HistoryOf(entry).Append(entry).ToArray(),checkpoint,persisted,
+            boundary,out state,out persistedBoundary);
+    }
+
+    // 同一次已核验检查点内，候选仍必须逐笔满足存档身份、修订及前序完成条件。
+    private bool TryReadBoundaryCandidate(Entry item,bool requireCompleted,out CoreSaveSnapshot? candidate)
+    {
+        candidate=null;
+        return (!requireCompleted||item.CoreCompleted&&item.State==InventoryApplyState.Applied)&&
+            TryDecodeCandidate(item.Intent.Core,out candidate)&&candidate!=null&&
+            candidate.SaveId==saveId&&candidate.Revision==item.Intent.Core.ExpectedRevision+1;
+    }
+
+    private bool TryReadHistoricalCoreBoundary(Entry[] chain,TransactionCheckpoint checkpoint,
+        int persisted,int boundary,out CoreSaveSnapshot? state,out bool persistedBoundary)
+    {
+        state=null;
+        persistedBoundary=false;
         if(boundary<persisted||boundary>chain.Length)return false;
         if(boundary==persisted){state=checkpoint.State;persistedBoundary=true;return true;}
         CoreSaveSnapshot? validatedCandidate=null;
         for(int i=persisted;i<boundary;i++)
-        {
-            var item=chain[i];
-            if(!TryDecodeCandidate(item.Intent.Core,out var candidate)||
-                candidate==null||candidate.SaveId!=saveId||
-                candidate.Revision!=item.Intent.Core.ExpectedRevision+1||
-                (i<boundary-1&&(!item.CoreCompleted||item.State!=InventoryApplyState.Applied)))
+            if(!TryReadBoundaryCandidate(chain[i],requireCompleted:i<boundary-1,out validatedCandidate))
                 return false;
-            validatedCandidate=candidate;
-        }
         state=validatedCandidate;
         return state!=null;
     }
@@ -1455,14 +1475,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // 已持久化前缀只开放实体查询，不使旧边界重新成为可提交或补偿的候选。
         long requiredRevision=item.Intent.Core.ExpectedRevision+(item.PlantingMutation!=null?1:0);
         CoreSaveSnapshot? snapshot;
-        if(!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
+        if(!TryGetCheckpointBoundary(saved,entry,out int persisted,out var checkpoint)||checkpoint==null)
+            return false;
         if(item.HarvestMutation!=null&&item.InitialHarvestCheckpoint is { } storedBefore)
         {
             if(!snapshots.TryRead(storedBefore,out var harvestBefore)||harvestBefore==null||
                 item.BeforeCheckpointFingerprint!=CheckpointFingerprint(harvestBefore)||
                 !TryDecodeInitialCheckpoint(harvestBefore,item.Intent,out snapshot))return false;
         }
-        else if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _)||
+        else if(!TryReadHistoricalCoreBoundary(chain,checkpoint,persisted,boundary,out snapshot,out _)||
             snapshot==null||snapshot.Revision!=requiredRevision)
         {
             if(boundary==0||boundary>persisted||
@@ -1657,9 +1678,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var entry=Load();
         if(entry==null)return false;
         string fingerprint=CheckpointFingerprint(JournalIdentity(entry));
-        var history=ReadHistoryEvidence();
+        var history=ReadHistoryEvidence(entry);
         if(history.Count==0||!validateMarkers(history)||
-            !TryCollectJointHistory(core,saved,snapshot,addressExists,
+            !TryCollectJointHistory(core,saved,snapshot,addressExists,entry,
                 out int persisted,out var boundaries,out var inventory))return false;
         var crops=collectCrops(history);
         int? index=HostJointHistoryAnalyzer.FindPartialCandidate(history.Count,persisted,
@@ -1889,9 +1910,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var entry=Load();
         if(entry==null)return Reject();
         string fingerprint=JournalIdentity(entry);
-        var history=ReadHistoryEvidence();
+        var history=ReadHistoryEvidence(entry);
         if(history.Count==0||!validateMarkers(history))return Reject();
-        bool exact=TryCollectJointHistory(core,saved,snapshot,addressExists,
+        bool exact=TryCollectJointHistory(core,saved,snapshot,addressExists,entry,
             out int persisted,out var candidates,out var inventory);
         // 仅完整最终检查点可采用材料身份对账，不产生任何可回滚或前滚的历史边界。
         if(allowCommittedFinalEntries&&committedPlayerContainerId!=null&&
@@ -1920,25 +1941,42 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
         out HostInventoryHistoryAnalysis? inventory)
+        =>TryCollectJointHistory(core,saved,snapshot,addressExists,Load(),
+            out persistedBoundary,out coreBoundaries,out inventory);
+
+    private bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,Entry? entry,
+        out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
+        out HostInventoryHistoryAnalysis? inventory)
     {
         persistedBoundary=0;
         coreBoundaries=Array.Empty<int>();
         inventory=null;
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(addressExists);
-        var entry=Load();
         if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
-        int count=HistoryOf(entry).Length+1;
+        string identity=JournalIdentity(entry);
         var evidence=InspectInventoryHistory(snapshot,addressExists,entry);
         if(evidence==null)return false;
-        for(int boundary=persisted;boundary<=count;boundary++)
+
+        // 地址观察是外部回调：结束后重新读取并核验同一日志、同一已保存边界。
+        var latest=Load();
+        if(latest==null||JournalIdentity(latest)!=identity||
+            !TryGetCheckpointBoundary(saved,latest,out int confirmed,out var checkpoint)||
+            confirmed!=persisted||checkpoint==null||
+            !core.TryRestoreSave(saveId,checkpoint.State,out var restored)||restored==null)return false;
+
+        // 以前为每个 boundary 从 persisted 重读全部候选，形成二次解压/校验。
+        // 顺序检查完整后缀，每个候选只解码和恢复一次；失败不得返回部分候选授权。
+        var chain=HistoryOf(latest).Append(latest).ToArray();
+        for(int i=persisted;i<chain.Length;i++)
         {
-            if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out var state,out _)||
-                state==null||!core.TryRestoreSave(saveId,state,out var restored)||restored==null)
+            if(!TryReadBoundaryCandidate(chain[i],requireCompleted:i<chain.Length-1,out var state)||
+                state==null||!core.TryRestoreSave(saveId,state,out restored)||restored==null)
                 return false;
         }
-        inventory=HostInventoryHistoryAnalyzer.Analyze(evidence,count);
-        coreBoundaries=HostBoundarySet.FromRanges(new[]{(persisted,count)});
+        inventory=HostInventoryHistoryAnalyzer.Analyze(evidence,chain.Length);
+        coreBoundaries=HostBoundarySet.FromRanges(new[]{(persisted,chain.Length)});
         persistedBoundary=persisted;
         return true;
     }
