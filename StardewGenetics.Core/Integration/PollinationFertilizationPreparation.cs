@@ -25,7 +25,7 @@ public sealed class PollinationFertilizationPreparation
         var events=new List<GeneticEventDraft>();
         return transactions.Prepare(id,id,revision,state=>{
             var plant=state.Lifecycle.Find(materialId);
-            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
+            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||plant.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead||
                 state.Pollination==null)return false;
             // 已消耗但缺少受精回执属于不一致状态，不能补造终止结果。
             var before=state.Pollination.Export();

@@ -9,8 +9,12 @@ public sealed record GeneticTime(string ClockId,long Tick);
 public sealed record LifecycleState(string Id,bool Terminal);
 public sealed record MaterialHistoryEntry(long Sequence,string EventId,string MaterialId,GeneticTime Time,
     string OperationId,string? PreviousState,string State,int Quantity,string? Detail);
+public enum BiologicalStatus { Unknown, Alive, Dead }
 public sealed record TrackedMaterial(GeneticRecord Record,string State,int Quantity,HistoryLevel Level,
-    GeneticTime CreatedAt,GeneticTime UpdatedAt);
+    GeneticTime CreatedAt,GeneticTime UpdatedAt)
+{
+    public BiologicalStatus BiologicalStatus {get;init;}
+}
 
 /// <summary>材料状态独立于家系。时间由宿主提供，事件序号由服务分配。</summary>
 public sealed partial class LifecycleService
@@ -60,6 +64,19 @@ public sealed partial class LifecycleService
         bool keep=current.Level>=HistoryLevel.Standard || current.Level==HistoryLevel.Basic &&
             (states[next].Terminal || next=="core.sold" || next=="core.lost");
         Append(materialId,eventId,time,operationId,current.State,next,current.Quantity,detail,keep);
+        return true;
+    }
+
+    /// <summary>登记宿主确认的单个生物死亡，保留材料身份、数量及持有状态。</summary>
+    public bool RecordDeath(string materialId,GeneticTime time,string eventId,string reason)
+    {
+        if(!materials.TryGetValue(materialId,out var current)||current.State!="core.active"||
+            current.Quantity!=1||current.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            current.BiologicalStatus==BiologicalStatus.Dead||!ValidTime(time)||!ValidEvent(eventId)||
+            string.IsNullOrWhiteSpace(reason)||time.ClockId!=current.UpdatedAt.ClockId||
+            time.Tick<current.UpdatedAt.Tick)return false;
+        materials[materialId]=current with {BiologicalStatus=BiologicalStatus.Dead,UpdatedAt=time};
+        Append(materialId,eventId,time,"core.biological.death",current.State,current.State,current.Quantity,reason,current.Level!=HistoryLevel.Off);
         return true;
     }
 

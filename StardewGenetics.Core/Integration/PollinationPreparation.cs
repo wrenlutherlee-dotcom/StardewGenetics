@@ -25,7 +25,7 @@ public sealed class PollinationPreparation
         var events=new List<GeneticEventDraft>();
         return transactions.Prepare(id,id,revision,state=>{
             var plant=state.Lifecycle.Find(materialId);
-            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
+            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||plant.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead||
                 plant.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
                 state.Pollination==null)return false;
             var verified=new List<PollenCandidate>();
@@ -36,7 +36,7 @@ public sealed class PollinationPreparation
                     string.IsNullOrWhiteSpace(candidate.Donor.IndividualId)||
                     !donorIds.Add(candidate.Donor.IndividualId))return false;
                 var donor=state.Lifecycle.Find(candidate.Donor.IndividualId);
-                if(donor==null||donor.Quantity!=1||donor.State!="core.active")return false;
+                if(donor==null||donor.Quantity!=1||donor.State!="core.active"||donor.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead)return false;
                 verified.Add(candidate with {Donor=new ReproductionParent(candidate.Donor.IndividualId,donor.Record)});
             }
             var result=state.Pollination.Transfer(id,ruleId,new ReproductionParent(materialId,plant.Record),

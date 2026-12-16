@@ -14,7 +14,7 @@ public sealed partial class LifecycleService
     public bool ChangeGenetics(string materialId,GeneticRecord replacement,GeneticTime time,string eventId,
         string operationId,IReadOnlyList<string>? donorMaterialIds=null)
     {
-        if(!materials.TryGetValue(materialId,out var current) || states[current.State].Terminal ||
+        if(!materials.TryGetValue(materialId,out var current) || states[current.State].Terminal || current.BiologicalStatus==BiologicalStatus.Dead ||
             current.State!="core.active" && current.State!="core.stored" ||
             !ValidTime(time) || !ValidEvent(eventId) || string.IsNullOrWhiteSpace(operationId) ||
             time.ClockId!=current.UpdatedAt.ClockId || time.Tick<current.UpdatedAt.Tick ||

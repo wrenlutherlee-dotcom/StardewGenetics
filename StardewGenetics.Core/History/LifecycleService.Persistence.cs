@@ -40,6 +40,8 @@ public sealed partial class LifecycleService
                 string.IsNullOrWhiteSpace(m.Record.MaterialId) || m.Quantity<=0 ||
                 string.IsNullOrWhiteSpace(m.State)||!states.ContainsKey(m.State) ||
                 !Enum.IsDefined(typeof(HistoryLevel),m.Level) ||
+                !Enum.IsDefined(typeof(BiologicalStatus),m.BiologicalStatus) ||
+                m.BiologicalStatus!=BiologicalStatus.Unknown && (m.Quantity!=1 || m.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual) ||
                 !ValidTime(m.CreatedAt)||!ValidTime(m.UpdatedAt) ||
                 m.CreatedAt.ClockId!=m.UpdatedAt.ClockId || m.CreatedAt.Tick>m.UpdatedAt.Tick ||
                 !restored.TryAdd(m.Record.MaterialId,m with {Record=OperationRegistry.Snapshot(m.Record)}))

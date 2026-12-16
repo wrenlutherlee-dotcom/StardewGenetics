@@ -33,7 +33,7 @@ public sealed class MaturityPreparation
         var events=new List<GeneticEventDraft>();
         return transactions.Prepare(id,fingerprint,revision,state=>{
             var plant=state.Lifecycle.Find(materialId);
-            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
+            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||plant.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead||
                 plant.Record.Material.Kind!=GeneticMaterialKind.Individual||
                 plant.UpdatedAt.ClockId!=time.ClockId||plant.UpdatedAt.Tick>time.Tick)return false;
             var outcome=mutations.Apply(plant.Record,trigger,random.Create(current.SaveId,"maturity",id,fingerprint),environmentFactor);

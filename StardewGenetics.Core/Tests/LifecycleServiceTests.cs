@@ -30,5 +30,19 @@ public sealed class LifecycleServiceTests
         Assert.Equal(founder.Lineage,service.Find("material")!.Record.Lineage);
         Assert.Equal("material",material.MaterialId);
         Assert.Single(lineage.Export().Nodes);
+        service.Track(founder,"living",1,time,"e7");
+        Assert.True(service.RecordDeath("living",time,"e8","season"));
+        Assert.False(service.RecordDeath("living",time,"e9","season"));
+        var dead=service.Find("living")!;
+        Assert.Equal(BiologicalStatus.Dead,dead.BiologicalStatus);
+        Assert.Equal("core.active",dead.State);
+        Assert.Equal(1,dead.Quantity);
+        Assert.Equal("living",dead.Record.MaterialId);
+        Assert.Null(service.SplitBatch("living","split",1,time,"e10","e11"));
+        var restored=new LifecycleService(defs);
+        Assert.True(restored.Restore(service.Export()));
+        Assert.Equal(BiologicalStatus.Dead,restored.Find("living")!.BiologicalStatus);
+        Assert.True(restored.ChangeState("living","core.dead",time,"e12","remove"));
+        Assert.Equal(BiologicalStatus.Dead,restored.Find("living")!.BiologicalStatus);
     }
 }

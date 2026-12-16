@@ -24,7 +24,7 @@ public sealed partial class LifecycleService
     /// <summary>拆分保留遗传信息，创建独立批次身份。</summary>
     public GeneticRecord? SplitBatch(string sourceId,string newId,int quantity,GeneticTime time,string sourceEvent,string newEvent)
     {
-        if(!Available(sourceId,time,out var source)||source==null||quantity<=0||quantity>=source.Quantity||
+        if(!Available(sourceId,time,out var source)||source==null||source.BiologicalStatus!=BiologicalStatus.Unknown||quantity<=0||quantity>=source.Quantity||
             !NewBatch(newId)||!BatchEvents(sourceEvent,newEvent))return null;
         var child=OperationRegistry.Snapshot(source.Record with {MaterialId=newId});
         RecordBatch(sourceId,source,source.Quantity-quantity,source.State,time,sourceEvent,"core.batch.split",newId);
@@ -39,6 +39,7 @@ public sealed partial class LifecycleService
     {
         if(firstId==secondId||!Available(firstId,time,out var first)||first==null||
             !Available(secondId,time,out var second)||second==null||first.State!=second.State||
+            first.BiologicalStatus!=BiologicalStatus.Unknown||second.BiologicalStatus!=BiologicalStatus.Unknown||
             !NewBatch(newId)||!BatchEvents(firstEvent,secondEvent,newEvent)||
             first.Quantity>int.MaxValue-second.Quantity)return null;
         var plan=merge.Prepare(first.Record,second.Record,policy,mixedFamilyId);
