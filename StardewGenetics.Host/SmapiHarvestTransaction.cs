@@ -148,6 +148,14 @@ internal sealed class SmapiHarvestTransaction
         }
 
         if(intent==null)return false;
+        if(proof.OrdinarySideProductId is { } sideProductId)
+        {
+            var ordinary=ItemRegistry.Create(sideProductId,1,0);
+            var mixedProof=SmapiHarvestSlotPreparation.ReserveOrdinaryOutputs(proof,core.Bindings,
+                new[]{ordinary});
+            if(mixedProof==null)return false;
+            proof=mixedProof;
+        }
         var physicalGuard=PhysicalInventoryGuard.ForPlan(
             scan.Snapshot,intent.Inventory,observations);
         if(physicalGuard==null)return false;

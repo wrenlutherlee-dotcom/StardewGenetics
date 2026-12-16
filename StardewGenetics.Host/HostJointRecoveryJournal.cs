@@ -964,16 +964,39 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>在任何普通产物写入前持久化其空槽及精确实体目标；仅限当前 Applying 收获。</summary>
     internal bool RecordOrdinaryHarvestOutputs(string transactionId,
-        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs)
+        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs,
+        HostHarvestMutationEvidence cropEvidence)
     {
         var entry=Load();
         if(entry==null||outputs==null||entry.Intent.Core.Id!=transactionId||
             entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
             entry.OrdinaryHarvestOutputs!=null||entry.HarvestMutation!=null)return false;
         var copy=Array.AsReadOnly(outputs.ToArray());
-        if(!ValidOrdinaryHarvestOutputs(copy,entry.Intent))return false;
-        Persist(entry with {OrdinaryHarvestOutputs=copy});
+        if(!ValidOrdinaryHarvestOutputs(copy,entry.Intent)||
+            !IsValidHarvestMutationEvidence(cropEvidence,entry.Intent))return false;
+        // 同一次原子日志替换保存普通产物与 Crop 前态，避免输出前态已有而 Crop 证明缺失。
+        Persist(entry with {OrdinaryHarvestOutputs=copy,HarvestMutation=cropEvidence});
         return true;
+    }
+
+    /// <summary>仅确认全部未保存普通输出的精确空槽前态；不移动或删除任何实际物品。</summary>
+    private bool MatchesOrdinaryRollbackBoundary(Entry entry,int boundary,
+        Func<InventoryAddress,bool>? isEmpty,string? savedConfirmation,string savedCheckpoint)
+    {
+        if(!HasOrdinaryOutputs(entry))return true;
+        if(isEmpty==null)return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(boundary<0||boundary>=chain.Length)return false;
+        // 已持久化普通产物允许正常移动/消费，但必须有该前缀的真实保存证明。
+        if(chain.Take(boundary).Any(item=>item.OrdinaryHarvestOutputs!=null))
+        {
+            var proof=chain[boundary-1].OrdinarySaveConfirmation;
+            if(proof==null||proof.Confirmation!=savedConfirmation||
+                proof.CheckpointFingerprint!=CheckpointFingerprint(savedCheckpoint))return false;
+        }
+        return chain.Skip(boundary).SelectMany(item=>
+                item.OrdinaryHarvestOutputs??Array.Empty<HostOrdinaryHarvestOutputEvidence>())
+            .Select(output=>output.Address).Distinct().All(isEmpty);
     }
 
     internal IReadOnlyList<HostOrdinaryHarvestOutputEvidence> ReadOrdinaryHarvestOutputs(string transactionId)
@@ -1694,19 +1717,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
-        out JointRollbackAuthorization? authorization)
+        out JointRollbackAuthorization? authorization,
+        Func<InventoryAddress,bool>? ordinarySlotEmpty=null,string? savedConfirmation=null)
     {
         authorization=null;
         var entry=Load();
-        if(entry==null||HasOrdinaryOutputs(entry)||!TryGetCheckpointBoundary(saved,entry,out int persisted)||
-            persisted>=HistoryOf(entry).Length+1)return false;
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted)||
+            persisted>=HistoryOf(entry).Length+1||
+            !MatchesOrdinaryRollbackBoundary(entry,persisted,ordinarySlotEmpty,savedConfirmation,saved))
+            return false;
         string fingerprint=CheckpointFingerprint(JournalIdentity(entry));
         var analysis=AnalyzeJointHistory(core,saved,snapshot,addressExists,collectCrops,validateMarkers);
         var finalEntry=Load();
         if(analysis.Kind!=HostJointHistoryKind.UniqueBoundary||
             analysis.CommonBoundaries.Count!=1||analysis.CommonBoundaries[0]!=persisted||
-            finalEntry==null||CheckpointFingerprint(JournalIdentity(finalEntry))!=fingerprint)
+            finalEntry==null||CheckpointFingerprint(JournalIdentity(finalEntry))!=fingerprint||
+            !MatchesOrdinaryRollbackBoundary(finalEntry,persisted,ordinarySlotEmpty,savedConfirmation,saved))
             return false;
+        var confirmed=Load();
+        if(confirmed==null||CheckpointFingerprint(JournalIdentity(confirmed))!=fingerprint)return false;
         authorization=new(saveId,CheckpointFingerprint(saved),fingerprint,persisted);
         return true;
     }
@@ -1716,9 +1745,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
-        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers)
+        Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
+        Func<InventoryAddress,bool>? ordinarySlotEmpty=null,string? savedConfirmation=null)
         =>authorization!=null&&TryAuthorizeJointRollback(core,saved,snapshot,addressExists,
-            collectCrops,validateMarkers,out var current)&&current==authorization;
+            collectCrops,validateMarkers,out var current,ordinarySlotEmpty,savedConfirmation)&&current==authorization;
 
     /// <summary>仅截断已证明未应用的日志后缀；不修改 Core、库存或 Crop。</summary>
     internal bool TryExecuteJointRollback(JointRollbackAuthorization authorization,
@@ -1726,7 +1756,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<GeneticInventorySnapshot> captureInventory,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
-        Func<bool> noPhysicalMarkers,out int retainedIntentCount)
+        Func<bool> noPhysicalMarkers,out int retainedIntentCount,
+        Func<InventoryAddress,bool>? ordinarySlotEmpty=null,string? savedConfirmation=null)
     {
         retainedIntentCount=0;
         ArgumentNullException.ThrowIfNull(readCheckpoint);
@@ -1736,7 +1767,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string saved=readCheckpoint();
         var inventory=captureInventory();
         if(!RevalidateJointRollback(authorization,core,saved,inventory,addressExists,
-            collectCrops,validateMarkers))return false;
+            collectCrops,validateMarkers,ordinarySlotEmpty,savedConfirmation))return false;
         // 截断后不得遗留失去日志证明的实体标记。
         if(!noPhysicalMarkers()||readCheckpoint()!=saved)return false;
         var latest=captureInventory();
@@ -1748,7 +1779,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             !TryGetCheckpointBoundary(saved,entry,out int boundary)||
             boundary!=authorization.Boundary)return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
-        if(boundary>=chain.Length)return false;
+        if(boundary>=chain.Length||
+            !MatchesOrdinaryRollbackBoundary(entry,boundary,ordinarySlotEmpty,savedConfirmation,saved))return false;
+        var final=Load();
+        if(final==null||JournalIdentity(final)!=JournalIdentity(entry))return false;
         try
         {
             if(boundary==0)DeleteJournal(entry);

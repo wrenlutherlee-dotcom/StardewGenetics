@@ -602,19 +602,24 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new[]{new InventorySlotChange(genetic,null,new GeneticInventorySlot(genetic,"fruit",1))})};
         var ordinary=new HostOrdinaryHarvestOutputEvidence(
             new InventoryAddress("stardew.inventory","player:1","1"),"(O)178",2,new string('A',64));
+        var before=new HarvestCropStateSnapshot(1,false,0,0,Array.Empty<HarvestCropModDataEntry>());
+        var marker=new HarvestCropMutationMarker(1,"save","tx","plant",3,before,false,0,0,"prepared");
+        var cropEvidence=new HostHarvestMutationEvidence("tx",HarvestCropMutationMarkerCodec.Encode(marker),
+            "Farm",4,7,false);
         Assert.True(journal.TryBegin(intent));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary},cropEvidence));
         journal.MarkApplying("tx");
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("other",new[]{ordinary}));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary,ordinary}));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Address=genetic}}));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Quantity=0}}));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Fingerprint="invalid"}}));
-        Assert.True(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
-        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("other",new[]{ordinary},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary,ordinary},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Address=genetic}},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Quantity=0}},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Fingerprint="invalid"}},cropEvidence));
+        Assert.True(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary},cropEvidence));
         var loaded=Open();
         Assert.True(loaded.HasOrdinaryHarvestOutputs);
         Assert.Equal(ordinary,Assert.Single(loaded.ReadOrdinaryHarvestOutputs("tx")));
+        Assert.Equal(cropEvidence,loaded.GetHarvestMutationEvidence("tx"));
         Assert.Empty(loaded.ReadOrdinaryHarvestOutputs("other"));
         Assert.False(loaded.MatchesOrdinarySaveConfirmation("checkpoint",null));
         loaded.MarkApplied("tx");
@@ -630,7 +635,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         journal.MarkApplying("tx");
         Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{
             new HostOrdinaryHarvestOutputEvidence(new("stardew.inventory","player:1","0"),
-                "(O)178",1,new string('A',64))}));
+                "(O)178",1,new string('A',64))},null!));
         Assert.False(journal.HasOrdinaryHarvestOutputs);
     }
 

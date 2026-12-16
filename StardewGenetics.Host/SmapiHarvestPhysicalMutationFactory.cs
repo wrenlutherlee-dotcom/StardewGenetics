@@ -21,6 +21,10 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 context.Bindings,context.Current))
             return PlayerSlotWriteStatus.Rejected;
 
+        if(proof.OrdinaryOutputs.Count!=(proof.OrdinarySideProductId==null?0:1)||
+            proof.OrdinaryOutputs.Any(output=>output.Evidence.QualifiedItemId!=proof.OrdinarySideProductId||
+                output.Evidence.Quantity!=1))return PlayerSlotWriteStatus.Rejected;
+
         var outputChanges=context.Plan.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
         if(outputChanges.Length!=proof.AllOutputSlots.Count()||
@@ -80,10 +84,14 @@ internal static class SmapiHarvestPhysicalMutationFactory
             outputMutations.Add(prepared);
         }
         // 普通输出不属于 Core 计划，必须在触碰任何产物槽之前写入同一联合日志。
-        if(proof.OrdinaryOutputs.Count>0&&
-            !context.Journal.RecordOrdinaryHarvestOutputs(context.Plan.TransactionId,
-                proof.OrdinaryOutputs.Select(output=>output.Evidence).ToArray()))
-            return PlayerSlotWriteStatus.Rejected;
+        if(proof.OrdinaryOutputs.Count>0)
+        {
+            var cropEvidence=cropAttempt.PrepareOrdinaryEvidence();
+            if(cropEvidence==null||
+                !context.Journal.RecordOrdinaryHarvestOutputs(context.Plan.TransactionId,
+                    proof.OrdinaryOutputs.Select(output=>output.Evidence).ToArray(),cropEvidence))
+                return PlayerSlotWriteStatus.Rejected;
+        }
         return HostHarvestPhysicalMutationBatch.ApplyPrepared(outputMutations,
             ()=>cropAttempt.TryApply()==PlayerSlotWriteStatus.Applied,
             cropAttempt.TryRollback);

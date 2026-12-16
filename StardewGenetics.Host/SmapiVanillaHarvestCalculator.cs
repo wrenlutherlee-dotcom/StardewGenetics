@@ -7,7 +7,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>原版普通 Grab 作物收获的品质、数量与幸运翻倍计算结果。</summary>
 internal sealed record SmapiVanillaHarvestResult(
-    int Quantity,int Quality,int MaximumStackSize);
+    int Quantity,int Quality,int MaximumStackSize,string? OrdinarySideProductId=null);
 
 /// <summary>
 /// 按 Stardew Valley 1.6 Crop.harvest 的随机数调用顺序计算普通收获结果。
@@ -77,7 +77,9 @@ internal static class SmapiVanillaHarvestCalculator
             if(quantity<=0||maximumStack<=0||quantity>maximumStack)
                 return false;
 
-            result=new SmapiVanillaHarvestResult(quantity,quality,maximumStack);
+            string? sideProduct=HostVanillaHarvestSideProducts.Roll(crop.indexOfHarvest.Value,
+                random.NextDouble);
+            result=new SmapiVanillaHarvestResult(quantity,quality,maximumStack,sideProduct);
             return true;
         }
         catch(ArgumentException)

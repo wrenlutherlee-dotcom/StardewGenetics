@@ -38,6 +38,7 @@ internal sealed record SmapiHarvestSlotProof(
         = Array.Empty<SmapiHarvestOutputSlot>();
     internal IReadOnlyList<SmapiOrdinaryHarvestOutputSlot> OrdinaryOutputs { get; init; }
         = Array.Empty<SmapiOrdinaryHarvestOutputSlot>();
+    internal string? OrdinarySideProductId { get; init; }
 }
 
 /// <summary>一个独立收获产物对应的背包槽与品质。</summary>
@@ -49,13 +50,7 @@ internal sealed record SmapiOrdinaryHarvestOutputSlot(int Slot,Item Item,HostOrd
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
 internal static class SmapiHarvestSlotPreparation
 {
-    private static readonly HashSet<string> SpecialHarvestIds=new(StringComparer.Ordinal)
-    {
-        "262", // hay side-product
-        "771"  // mixed-seed side-product
-    };
-
-    internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
+     internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
         HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find,JunimoHarvester? junimoHarvester=null,
         bool isForcedScytheHarvest=false,int? reservedOutputSlot=null,
@@ -78,8 +73,7 @@ internal static class SmapiHarvestSlotPreparation
         string seedId=crop.netSeedIndex.Value;
         string harvestId=crop.indexOfHarvest.Value;
         if(string.IsNullOrWhiteSpace(seedId)||string.IsNullOrWhiteSpace(harvestId)||
-            SpecialHarvestIds.Contains(harvestId)||
-            // 原版向日葵收获包含独立种子副产物，不能按普通单一物品路径兑现。
+            // 向日葵种子属于遗传材料，不能按普通副产物交付。
             seedId=="431"||harvestId=="421")return null;
 
         string harvestObjectId="(O)"+harvestId;
@@ -169,7 +163,8 @@ internal static class SmapiHarvestSlotPreparation
             outputAddresses[index],slot,index==0?harvest.Quality:0)).ToArray();
         return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
             outputSlot,regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
-            harvest.Quality,harvest.MaximumStackSize){OutputSlots=Array.AsReadOnly(outputProofs)};
+            harvest.Quality,harvest.MaximumStackSize)
+            {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId};
     }
 
     /// <summary>在产物已写入后仅重新验证 Crop 本身，不要求预留背包槽仍为空。</summary>
@@ -219,7 +214,8 @@ internal static class SmapiHarvestSlotPreparation
             !SmapiVanillaHarvestCalculator.TryCalculate(proof.Crop,proof.Dirt,
                 proof.Player,out var harvest)||harvest==null||
             harvest.Quantity!=proof.OutputQuantity||harvest.Quality!=proof.OutputQuality||
-            harvest.MaximumStackSize!=proof.MaximumStackSize)return false;
+            harvest.MaximumStackSize!=proof.MaximumStackSize||
+            harvest.OrdinarySideProductId!=proof.OrdinarySideProductId)return false;
 
         string fingerprint=Fingerprint(proof.Location,proof.Dirt,proof.Crop,
             regrowDays,proof.Player,harvest);
@@ -252,6 +248,7 @@ internal static class SmapiHarvestSlotPreparation
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
+            actual.OrdinarySideProductId==proof.OrdinarySideProductId&&
             HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence)&&
             RevalidateOrdinaryOutputs(proof,bindings);
     }
@@ -260,7 +257,10 @@ internal static class SmapiHarvestSlotPreparation
     internal static SmapiHarvestSlotProof? ReserveOrdinaryOutputs(SmapiHarvestSlotProof proof,
         SpeciesBindings bindings,IReadOnlyList<Item> items)
     {
-        if(proof==null||bindings==null||items==null||proof.OrdinaryOutputs.Count!=0)return null;
+        if(proof==null||bindings==null||items==null||proof.OrdinaryOutputs.Count!=0||
+            items.Count!=(proof.OrdinarySideProductId==null?0:1)||
+            items.Any(item=>item==null||item.QualifiedItemId!=proof.OrdinarySideProductId||
+                item.Stack!=1||item is not StardewValley.Object obj||obj.Quality!=0))return null;
         var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
         var outputs=new List<SmapiOrdinaryHarvestOutputSlot>();
         foreach(var item in items)
@@ -364,7 +364,7 @@ internal static class SmapiHarvestSlotPreparation
             AverageLuckLevel=player.team.AverageLuckLevel(),
             AverageDailyLuck=player.team.AverageDailyLuck(),
             HarvestQuantity=harvest.Quantity,HarvestQuality=harvest.Quality,
-            MaximumStackSize=harvest.MaximumStackSize
+            MaximumStackSize=harvest.MaximumStackSize,OrdinarySideProductId=harvest.OrdinarySideProductId
         });
         return Convert.ToHexString(SHA256.HashData(payload));
     }

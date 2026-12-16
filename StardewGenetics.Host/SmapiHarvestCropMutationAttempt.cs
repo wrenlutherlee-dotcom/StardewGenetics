@@ -24,6 +24,7 @@ internal sealed class SmapiHarvestCropMutationAttempt
     private string? markerRaw;
     private string? removalMarkerRaw;
     private bool applied;
+    private HarvestCropMutationMarker? preparedOrdinaryMarker;
 
     internal SmapiHarvestCropMutationAttempt(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,string transactionId,
@@ -36,6 +37,23 @@ internal sealed class SmapiHarvestCropMutationAttempt
         this.transactionId=transactionId??throw new ArgumentNullException(nameof(transactionId));
         this.journal=journal??throw new ArgumentNullException(nameof(journal));
         originalPaddyWater=proof.Dirt.nearWaterForPaddy.Value;
+    }
+
+    /// <summary>混合收获写入任何产物前捕获 Crop 前态，与普通输出证据一起持久化。</summary>
+    internal HostHarvestMutationEvidence? PrepareOrdinaryEvidence()
+    {
+        if(applied||preparedOrdinaryMarker!=null||
+            !SmapiHarvestSlotPreparation.RevalidateCrop(proof,saveId,bindings,find)||
+            proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))return null;
+        var snapshot=HarvestCropMutationMarkerCodec.Capture(
+            proof.Crop.fullyGrown.Value,proof.Crop.dayOfCurrentPhase.Value,
+            proof.Crop.currentPhase.Value,proof.Crop.modData.Pairs);
+        preparedOrdinaryMarker=new HarvestCropMutationMarker(1,saveId,transactionId,
+            proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,snapshot,
+            proof.Regrows||snapshot.FullyGrown,
+            proof.Regrows?proof.RegrowDays:snapshot.DayOfCurrentPhase,snapshot.CurrentPhase,"prepared");
+        return new(transactionId,HarvestCropMutationMarkerCodec.Encode(preparedOrdinaryMarker),
+            proof.Location.NameOrUniqueName,(int)proof.Tile.X,(int)proof.Tile.Y,proof.Regrows);
     }
 
     /// <summary>产物槽写入后重验原 Crop，再应用生命周期变更；失败时只补偿本次可证明的写入。</summary>
@@ -52,19 +70,21 @@ internal sealed class SmapiHarvestCropMutationAttempt
                 proof.Crop.dayOfCurrentPhase.Value,
                 proof.Crop.currentPhase.Value,
                 proof.Crop.modData.Pairs);
-            if(proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
+            if(proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+                (preparedOrdinaryMarker!=null&&
+                 !HarvestCropMutationMarkerCodec.MatchesBefore(preparedOrdinaryMarker,before)))
                 return PlayerSlotWriteStatus.Rejected;
 
             if(!proof.Regrows)
             {
                 if(proof.Dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
                     return PlayerSlotWriteStatus.Rejected;
-                var removalMarker=new HarvestCropMutationMarker(
+                var removalMarker=preparedOrdinaryMarker??new HarvestCropMutationMarker(
                     1,saveId,transactionId,proof.Evidence.MaterialId,
                     proof.Evidence.MaturityCycle,before,before.FullyGrown,
                     before.DayOfCurrentPhase,before.CurrentPhase,"prepared");
                 removalMarkerRaw=HarvestCropMutationMarkerCodec.Encode(removalMarker);
-                if(!journal.RecordHarvestMutationEvidence(transactionId,removalMarkerRaw,
+                if(preparedOrdinaryMarker==null&&!journal.RecordHarvestMutationEvidence(transactionId,removalMarkerRaw,
                     proof.Location.NameOrUniqueName,(int)proof.Tile.X,(int)proof.Tile.Y,
                     regrows:false))
                     return PlayerSlotWriteStatus.Rejected;
@@ -90,12 +110,12 @@ internal sealed class SmapiHarvestCropMutationAttempt
                 return PlayerSlotWriteStatus.Applied;
             }
 
-            var marker=new HarvestCropMutationMarker(
+            var marker=preparedOrdinaryMarker??new HarvestCropMutationMarker(
                 1,saveId,transactionId,proof.Evidence.MaterialId,
                 proof.Evidence.MaturityCycle,before,true,proof.RegrowDays,
                 before.CurrentPhase,"prepared");
             markerRaw=HarvestCropMutationMarkerCodec.Encode(marker);
-            if(!journal.RecordHarvestMutationEvidence(transactionId,markerRaw,
+            if(preparedOrdinaryMarker==null&&!journal.RecordHarvestMutationEvidence(transactionId,markerRaw,
                 proof.Location.NameOrUniqueName,(int)proof.Tile.X,(int)proof.Tile.Y,
                 regrows:true))
                 return PlayerSlotWriteStatus.Rejected;

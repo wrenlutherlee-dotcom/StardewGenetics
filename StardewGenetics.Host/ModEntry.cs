@@ -163,6 +163,59 @@ public sealed class ModEntry : Mod
                                     reconciled=true;
                                     evidence=HostInventoryEvidence.After;
                                 }
+                                else if(recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
+                                    SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers())
+                                {
+                                    var recoveryPlayer=Game1.player;
+                                    string? confirmation=recoveryPlayer.modData.TryGetValue(
+                                        SaveConfirmationKey,out var savedMarker)?savedMarker:null;
+                                    bool EmptyOrdinarySlot(InventoryAddress address)
+                                        =>Context.IsMainPlayer&&ReferenceEquals(Game1.player,recoveryPlayer)&&
+                                            address.AdapterId==SmapiInventoryScanner.AdapterId&&
+                                            address.ContainerId=="player:"+recoveryPlayer.UniqueMultiplayerID.ToString(
+                                                System.Globalization.CultureInfo.InvariantCulture)&&
+                                            int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
+                                                System.Globalization.CultureInfo.InvariantCulture,out int slot)&&
+                                            slot>=0&&slot<recoveryPlayer.Items.Count&&recoveryPlayer.Items[slot]==null;
+                                    GeneticInventorySnapshot? freshView=scan.Snapshot;
+                                    bool AddressExists(InventoryAddress address)
+                                        =>freshView!=null&&IsCurrentInventoryAddress(address,freshView);
+                                    IReadOnlyList<HostCropHistoryBoundaryEvidence>? CollectCrops(
+                                        IReadOnlyList<HostTransactionHistoryEvidence> history)
+                                        =>SmapiJointCropHistory.Collect(saveId,saved,core,core.Bindings,journal,history);
+                                    bool ValidateMarkers(IReadOnlyList<HostTransactionHistoryEvidence> history)
+                                        =>SmapiHarvestMarkerRecovery.ValidateHistoricalPhysicalMarkers(saveId,history);
+                                    GeneticInventorySnapshot CaptureInventory()
+                                    {
+                                        var fresh=SmapiJointInventoryScanner.Scan(recoveryPlayer,saveId,0,
+                                            core.Bindings,scanFind,out _);
+                                        if(fresh.Snapshot==null||fresh.Issues.Count!=0)
+                                            throw new InvalidOperationException("Mixed harvest recovery inventory unavailable.");
+                                        freshView=fresh.Snapshot;
+                                        return fresh.Snapshot;
+                                    }
+                                    string ReadCheckpoint()
+                                    {
+                                        bool embeddedCheckpoint=recoveryPlayer.modData.TryGetValue(
+                                            EmbeddedCheckpointKey,out var raw);
+                                        return HostCheckpointStorage.Select(saveId,embeddedCheckpoint,raw,
+                                            ()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"))??string.Empty;
+                                    }
+                                    if(journal.TryAuthorizeJointRollback(core,saved,scan.Snapshot,
+                                        AddressExists,CollectCrops,ValidateMarkers,out var authorization,
+                                        EmptyOrdinarySlot,confirmation)&&authorization!=null&&
+                                        journal.TryExecuteJointRollback(authorization,core,ReadCheckpoint,
+                                            CaptureInventory,AddressExists,CollectCrops,ValidateMarkers,
+                                            SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,out int retained,
+                                            EmptyOrdinarySlot,confirmation))
+                                    {
+                                        reconciled=retained==0||
+                                            SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                                journal,CaptureInventory(),AddressExists,
+                                                verifyOrdinaryOutputs:()=>journal.MatchesOrdinarySaveConfirmation(saved,confirmation));
+                                        if(reconciled)evidence=HostInventoryEvidence.Before;
+                                    }
+                                }
                             }
                             else if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {

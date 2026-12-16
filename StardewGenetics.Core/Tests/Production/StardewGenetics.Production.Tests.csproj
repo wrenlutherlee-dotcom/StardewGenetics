@@ -35,6 +35,7 @@
     <Compile Include="../../../StardewGenetics.Host/HarvestCropMutationRecovery.cs" Link="Host/HarvestCropMutationRecovery.cs" />
     <Compile Include="../HarvestCropMutationRecoveryTests.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostHarvestPhysicalMutationBatch.cs" Link="Host/HostHarvestPhysicalMutationBatch.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostVanillaHarvestSideProducts.cs" Link="Host/HostVanillaHarvestSideProducts.cs" />
     <Compile Include="../HarvestPhysicalMutationBatchTests.cs" />
     <Compile Include="**/*.cs" Exclude="bin/**;obj/**" />
     <Compile Include="../AlleleExpressionTests.cs;../BatchJointPreparationTests.cs;../BatchLifecycleTests.cs;../CalculationJournalTests.cs;../CalculationRandomTests.cs" />
