@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using StardewValley;
 using StardewValley.TerrainFeatures;
+using StardewValley.GameData.Crops;
 
 namespace StardewGenetics.Host;
 
@@ -67,7 +68,8 @@ internal static class SmapiVanillaHarvestCalculator
                 player.team.AverageLuckLevel()/1500.0+
                 player.team.AverageDailyLuck()/1200.0+
                 9.999999747378752E-05;
-            if(random.NextDouble()<luckChance)
+            // 原版镰刀分支不执行 Grab 的幸运翻倍抽样。
+            if(crop.GetHarvestMethod()==HarvestMethod.Grab&&random.NextDouble()<luckChance)
                 quantity=checked(quantity*2);
 
             Item sample=ItemRegistry.Create(crop.indexOfHarvest.Value,1,quality);
