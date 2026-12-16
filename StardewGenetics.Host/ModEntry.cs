@@ -661,6 +661,24 @@ public sealed class ModEntry : Mod
             !Context.IsMainPlayer||!save.CanBeginTransaction)return;
         try
         {
+            // 仅补登记尚无周期标记的首次成熟植株；不能从已再生状态推断历史周期。
+            foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
+            {
+                if(location==null)continue;
+                foreach(var pair in location.terrainFeatures.Pairs)
+                {
+                    if(maturityBlocked||!save.CanBeginTransaction)return;
+                    if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||
+                        !ReferenceEquals(dirt.Location,location)||crop.tilePosition!=pair.Key||
+                        !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+                        !SmapiMaturityHook.IsMature(crop)||crop.fullyGrown.Value||
+                        !crop.modData.ContainsKey(SmapiMaterialBinding.Key)||
+                        crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key)||
+                        crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))continue;
+                    ApplyMaturity(dirt,crop);
+                }
+            }
+            if(maturityBlocked||!save.CanBeginTransaction)return;
             var snapshot=save.Store.Read();
             if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
                 throw new InvalidOperationException("Pollination snapshot unavailable.");
