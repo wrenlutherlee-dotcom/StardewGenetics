@@ -26,6 +26,15 @@ public sealed class DevelopmentRulesTests
         Assert.True(result.Viable);
         Assert.False(result.Fertile);
         Assert.Contains(result.Abnormalities,a => a.Type == "nonreference_ploidy");
+        // 材料终态不改变其遗传发育能力；实际死亡不能由 Evaluate 推断。
+        var lifecycle=new StardewGenetics.Core.History.LifecycleService(registry);
+        lifecycle.Track(record,"plant",1,new("game",1),"created");
+        Assert.True(lifecycle.ChangeState("plant","core.dead",new("game",2),"dead","test"));
+        Assert.True(rules.Evaluate(lifecycle.Find("plant")!.Record).Viable);
+        var restored=new StardewGenetics.Core.History.LifecycleService(registry);
+        Assert.True(restored.Restore(lifecycle.Export()));
+        Assert.Equal("core.dead",restored.Find("plant")!.State);
+        Assert.True(rules.Evaluate(restored.Find("plant")!.Record).Viable);
         var born = rules.RecordBirthOutcome(record,new Random(1));
         Assert.False(rules.Evaluate(born).Viable);
         Assert.Same(born,rules.RecordBirthOutcome(born,new Random(2)));

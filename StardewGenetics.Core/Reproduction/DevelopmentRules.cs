@@ -13,6 +13,7 @@ public sealed record DevelopmentRule(
     int MaxMissingChromosomes = 0, int MaxExtraChromosomes = 0,
     double RandomDevelopmentFailureChance = 0);
 
+/// <summary>遗传发育能力评估，不表示宿主个体当前实际存活状态；环境死亡不属于遗传异常。</summary>
 public sealed record DevelopmentAssessment(bool Valid, bool Viable, bool Fertile,
     IReadOnlyList<GeneticAbnormality> Abnormalities, IReadOnlyList<string> Reasons);
 
