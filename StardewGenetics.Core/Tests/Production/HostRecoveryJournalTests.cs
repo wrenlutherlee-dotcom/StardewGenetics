@@ -226,6 +226,25 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(Open().TryReadHistoricalCoreBoundary(checkpoints[0],6,out var historical));
         Assert.Equal(6,historical!.Revision);
 
+        // 相同磁盘前缀复用只读历史对象，不将可变的反序列化列表交给确认回调。
+        IReadOnlyList<InventorySlotChange> ReadFirstChanges(HostJointRecoveryJournal owner)
+        {
+            IReadOnlyList<InventorySlotChange>? result=null;
+            Assert.True(owner.TryConfirmJournal(saved,intents=>
+            {
+                result=intents[0].Inventory.Changes;
+                var list=Assert.IsAssignableFrom<IList<InventorySlotChange>>(result);
+                Assert.Throws<NotSupportedException>(()=>{list[0]=list[0] with {After=null};});
+                return true;
+            },clearJournal:false));
+            return result!;
+        }
+        var firstChanges=ReadFirstChanges(journal);
+        Assert.Same(firstChanges,ReadFirstChanges(journal));
+        var independentReader=Open();
+        var independentChanges=ReadFirstChanges(independentReader);
+        Assert.NotSame(firstChanges,independentChanges);
+
         // 只要主日志还未引用新尾部，部分追加失败不得破坏已提交历史。
         var next=Prepare("tx9",9);
         files.FailNextArchiveAppend=true;
@@ -234,9 +253,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(new FileInfo(archivePath).Length>prefix);
         Assert.Equal(9,Open().IntentCount);
         Assert.True(Open().MatchesCheckpoint(saved));
+        Assert.Same(independentChanges,ReadFirstChanges(independentReader)); // 孤立尾部不使已授权前缀失效。
         journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        var retainedChanges=ReadFirstChanges(journal);
         Commit(next);
         checkpoints.Add(saved);
+        Assert.Same(retainedChanges,ReadFirstChanges(journal)); // 只解析新增的已授权历史帧。
         Assert.Equal(3,files.Appends.Count); // 初次归档、失败追加、成功重试。
         Assert.Equal(prefix,files.Appends[^1].Prefix);
         Assert.Equal(9,CursorCount());
@@ -246,25 +268,38 @@ public sealed class HostRecoveryJournalTests : IDisposable
         archived=File.ReadAllBytes(archivePath);
         var changed=archived.ToArray();
         changed[5]^=1;
-        File.WriteAllBytes(archivePath,changed);
+        Assert.Throws<InvalidDataException>(()=>journal.TryConfirmJournal(saved,_=>
+        {
+            File.WriteAllBytes(archivePath,changed);
+            return true; // 即使回调确认，授权前缀变化也不允许删除证据。
+        }));
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,journal.Inspect(saved));
         Assert.Equal(HostRecoveryStatus.InvalidEvidence,Open().Inspect(saved));
         Assert.True(File.Exists(JournalPath));
+        File.WriteAllBytes(archivePath,archived);
+        var truncatedReader=Open();
+        Assert.Equal(10,truncatedReader.IntentCount);
+        File.WriteAllBytes(archivePath,archived[..^1]);
+        Assert.Equal(HostRecoveryStatus.InvalidEvidence,truncatedReader.Inspect(saved));
         File.WriteAllBytes(archivePath,archived);
 
         // 仅先原子切换主日志游标；下一笔新事务追加时才丢弃旧尾部。
         var middle=new GeneticInventorySnapshot("adapter",0,new[]{new GeneticInventorySlot(address,"material",45)});
         long previousLength=new FileInfo(archivePath).Length;
-        Assert.True(Open().TryConfirmRollbackToBoundary(checkpoints[5],middle,_=>true,out int retained));
+        journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        Assert.Equal(10,journal.IntentCount); // 缓存较长历史后，在同一读取器回滚。
+        Assert.True(journal.TryConfirmRollbackToBoundary(checkpoints[5],middle,_=>true,out int retained));
         Assert.Equal(5,retained);
         Assert.Equal(4,CursorCount());
         long retainedPrefix=CursorBytes();
         Assert.Equal(previousLength,new FileInfo(archivePath).Length);
-        Assert.Equal(5,Open().IntentCount);
+        Assert.Equal(5,journal.IntentCount);
         saved=checkpoints[5];
         session=SaveBoundCheckpoint.Open(initialState,saved,Restore);
         tx=new CoreTransactions(session.Store,Restore);
-        journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        var shortenedChanges=ReadFirstChanges(journal);
         Commit(Prepare("replacement",5));
+        Assert.Same(shortenedChanges,ReadFirstChanges(journal));
         Assert.Equal(retainedPrefix,files.Appends[^1].Prefix);
         Assert.Equal(5,CursorCount());
         Assert.Equal(CursorBytes(),new FileInfo(archivePath).Length);
