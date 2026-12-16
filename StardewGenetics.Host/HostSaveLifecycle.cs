@@ -49,4 +49,12 @@ internal sealed class HostSaveLifecycle
         checkpointStaged=false;
         session.OnSaveFailed();
     }
+
+    /// <summary>保存开始时存在未收敛远端事务：SMAPI Saving 不能取消原版保存，
+    /// 因此不暂存新检查点并冻结当前会话直到重新加载，避免保存边界后错误提交 Core。</summary>
+    internal void FreezeForUnresolvedRemoteSave()
+    {
+        checkpointStaged=false;
+        session.OnSaveFailed();
+    }
 }

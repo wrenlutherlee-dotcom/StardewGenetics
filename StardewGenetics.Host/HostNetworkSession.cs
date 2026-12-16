@@ -8,7 +8,7 @@ namespace StardewGenetics.Host;
 /// <summary>通信及只读观察回执；Accepted/Observed 均不是业务事务结果。
 /// Authorized/Executed/NotExecuted/Committed/Pending/Quarantined 仅为远端协同事务的受控裁决信号。</summary>
 internal enum NetworkStatus { Accepted, Rejected, Conflict, Unavailable, InvalidRequest, SessionMismatch, Observed,
-    Authorized, Executed, NotExecuted, Committed, Pending, Quarantined }
+    Authorized, Executed, NotExecuted, Indeterminate, Committed, Pending, Quarantined }
 
 internal sealed record NetworkPacket(string Kind,int ProtocolVersion,string SaveId,string RuntimeRevision,
     long Actor,string Nonce,string Session,string Connection,long ExpiresAt,string RequestId,
@@ -83,17 +83,36 @@ internal static class HostNetworkWire
                 bool authorization=p.Kind=="authorization"&&
                     p.Status==NetworkStatus.Authorized.ToString()&&
                     HostRemoteTransactionOperations.Allowed(p.Operation)&&
-                    HostInventoryAuthorization.Decode(p.Payload)!=null;
+                    HostInventoryAuthorization.Decode(p.Payload) is { } authorizationValue&&
+                    authorizationValue.Actor==p.Actor&&authorizationValue.RequestId==p.RequestId&&
+                    authorizationValue.Operation==p.Operation&&
+                    authorizationValue.TransactionId==
+                        HostInventoryAuthorization.TransactionIdOf(p.Actor,p.RequestId);
                 bool execution=p.Kind=="execution"&&
+                    p.Operation==HostRemoteTransactionOperations.Split&&
                     (p.Status==NetworkStatus.Executed.ToString()||
-                        p.Status==NetworkStatus.NotExecuted.ToString())&&
-                    RemoteExecutionEvidence.Decode(p.Payload)!=null;
-                if(!(view||authorization||execution))return false;
+                        p.Status==NetworkStatus.NotExecuted.ToString()||
+                        p.Status==NetworkStatus.Indeterminate.ToString())&&
+                    RemoteExecutionEvidence.Decode(p.Payload) is { } executionValue&&
+                    executionValue.Actor==p.Actor&&executionValue.Operation==p.Operation&&
+                    executionValue.TransactionId==
+                        HostInventoryAuthorization.TransactionIdOf(p.Actor,p.RequestId)&&
+                    (p.Status==NetworkStatus.Indeterminate.ToString()
+                        ?executionValue.Uncertain&&!executionValue.Applied
+                        :p.Status==NetworkStatus.Executed.ToString()
+                            ?executionValue.Applied&&!executionValue.Uncertain
+                            :!executionValue.Applied&&!executionValue.Uncertain);
+                bool split=p.Kind=="request"&&p.Status==""&&
+                    p.Operation==HostRemoteTransactionOperations.Split&&
+                    p.RequestId!=""&&p.Operation!=""&&
+                    RemoteSplitRequest.Decode(p.Payload)!=null;
+                if(!(view||authorization||execution||split))return false;
             }
             if(!hasPayload&&(p.Status==NetworkStatus.Observed.ToString()||
                 p.Status==NetworkStatus.Authorized.ToString()||
                 p.Status==NetworkStatus.Executed.ToString()||
-                p.Status==NetworkStatus.NotExecuted.ToString()))return false;
+                p.Status==NetworkStatus.NotExecuted.ToString()||
+                p.Status==NetworkStatus.Indeterminate.ToString()))return false;
             packet=p;
             return true;
         }
@@ -116,6 +135,7 @@ internal sealed class HostNetworkSession
     private readonly GeneticHandshake handshake;
     private readonly Func<long,RemoteInventoryView?>? observe;
     private readonly Func<long,NetworkPacket,NetworkPacket?>? execute;
+    private readonly Func<long,NetworkPacket,NetworkPacket?>? split;
     private readonly string session=Guid.NewGuid().ToString("N");
     private readonly Dictionary<long,Peer> peers=new();
     private readonly Queue<(long Sender,NetworkPacket Packet,long Received)> queue=new();
@@ -126,15 +146,24 @@ internal sealed class HostNetworkSession
         internal int Count;
         internal NetworkPacket? Challenge;
         internal bool Confirmed;
-        // 仅探测/只读观察去重，不替代 Core 回执或实际事务幂等。
-        internal Dictionary<string,(string Operation,NetworkStatus? Status)> Requests=new(StringComparer.Ordinal);
+        // 仅协议请求去重，不替代 Core 回执或实际事务幂等；拆分请求额外绑定载荷哈希与完整回执。
+        internal Dictionary<string,RequestRecord> Requests=new(StringComparer.Ordinal);
         // 客机执行报告按请求标识及载荷哈希去重；冲突载荷不进入裁决器。
         internal Dictionary<string,(string PayloadHash,NetworkPacket Reply)> Executions=new(StringComparer.Ordinal);
     }
 
+    private sealed class RequestRecord
+    {
+        internal string Operation="";
+        internal string? PayloadHash;
+        internal NetworkStatus? Status;
+        internal NetworkPacket? Reply;
+    }
+
     internal HostNetworkSession(GeneticHandshake handshake,Func<long,RemoteInventoryView?>? observe=null,
-        Func<long,NetworkPacket,NetworkPacket?>? execute=null)
-    {this.handshake=handshake;this.observe=observe;this.execute=execute;}
+        Func<long,NetworkPacket,NetworkPacket?>? execute=null,
+        Func<long,NetworkPacket,NetworkPacket?>? split=null)
+    {this.handshake=handshake;this.observe=observe;this.execute=execute;this.split=split;}
     internal int QueueCount=>queue.Count;
     // 保存开始后即使没有游戏 tick，也不允许等待请求跨越保存边界。
     internal void Suspend()
@@ -175,7 +204,10 @@ internal sealed class HostNetworkSession
         NetworkPacket Error(NetworkStatus status)=>p.Reply("error",status) with {Payload=""};
         if(!peers.TryGetValue(sender,out var peer)||p.Actor!=sender)return Error(NetworkStatus.Rejected);
         if(!GeneticHostProtocol.HandshakesMatch(handshake,p.Handshake))return Error(NetworkStatus.Rejected);
-        if(p.Kind!="execution"&&(p.Status!=""||p.Payload!=""))return Error(NetworkStatus.InvalidRequest);
+        bool splitRequest=p.Kind=="request"&&p.Status==""&&
+            p.Operation==HostRemoteTransactionOperations.Split&&p.Payload!="";
+        if(p.Kind!="execution"&&!splitRequest&&(p.Status!=""||p.Payload!=""))
+            return Error(NetworkStatus.InvalidRequest);
         if(!ready)return Error(NetworkStatus.Unavailable);
         if(p.Kind=="hello")
         {
@@ -199,10 +231,11 @@ internal sealed class HostNetworkSession
         }
         if(p.Kind=="execution")
         {
-            // 执行报告只允许已知授权对应的两种状态；重复载荷复用回执，冲突载荷拒绝且不进入裁决器。
+            // 执行报告只允许 Executed/NotExecuted/Indeterminate；重复载荷复用回执，冲突载荷拒绝且不进入裁决器。
             if(!HostNetworkWire.Token(p.RequestId)||p.Operation==""||p.Payload==""||
                 !(p.Status==NetworkStatus.Executed.ToString()||
-                    p.Status==NetworkStatus.NotExecuted.ToString()))
+                    p.Status==NetworkStatus.NotExecuted.ToString()||
+                    p.Status==NetworkStatus.Indeterminate.ToString()))
                 return Error(NetworkStatus.InvalidRequest);
             if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
             string hash=PayloadHash(p.Payload);
@@ -216,14 +249,26 @@ internal sealed class HostNetworkSession
         if(p.Kind!="request"||!HostNetworkWire.Token(p.RequestId))
             return Error(NetworkStatus.InvalidRequest);
         if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
+        bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
+        bool isObserve=p.Operation==HostNetworkWire.Observe;
+        string? payloadHash=isSplit&&p.Payload!=""?PayloadHash(p.Payload):null;
         if(peer.Requests.TryGetValue(p.RequestId,out var prior))
-            return p.Operation!=prior.Operation?Error(NetworkStatus.Conflict):
-                !prior.Status.HasValue?null:prior.Operation==HostNetworkWire.Observe
-                    ?Error(NetworkStatus.Unavailable):p.Reply("result",prior.Status.Value);
-        if(p.Operation!=HostNetworkWire.Probe&&(p.Operation!=HostNetworkWire.Observe||observe==null))
+        {
+            if(p.Operation!=prior.Operation)return Error(NetworkStatus.Conflict);
+            if(isSplit&&prior.PayloadHash!=payloadHash)return Error(NetworkStatus.Conflict);
+            if(prior.Status==null&&prior.Reply==null)return null;
+            if(isSplit)return prior.Reply??Error(NetworkStatus.Unavailable);
+            return prior.Operation==HostNetworkWire.Observe
+                ?Error(NetworkStatus.Unavailable):
+                prior.Status.HasValue?p.Reply("result",prior.Status.Value):Error(NetworkStatus.Unavailable);
+        }
+        if(p.Operation!=HostNetworkWire.Probe&&!(isObserve&&observe!=null)&&!(isSplit&&split!=null))
             return Error(NetworkStatus.InvalidRequest);
+        if(isSplit&&(p.Payload==""||RemoteSplitRequest.Decode(p.Payload)==null))
+            return Error(NetworkStatus.InvalidRequest);
+        if(!isSplit&&p.Payload!="")return Error(NetworkStatus.InvalidRequest);
         if(queue.Count>=MaxQueue||peer.Requests.Count>=MaxRequests)return Error(NetworkStatus.Unavailable);
-        peer.Requests.Add(p.RequestId,(p.Operation,null));
+        peer.Requests.Add(p.RequestId,new RequestRecord{Operation=p.Operation,PayloadHash=payloadHash});
         queue.Enqueue((sender,p,now));
         return null;
     }
@@ -232,7 +277,7 @@ internal sealed class HostNetworkSession
         p.Session==session&&p.Connection==c.Connection&&p.Nonce==c.Nonce&&
         p.ExpiresAt==c.ExpiresAt&&now<c.ExpiresAt;
 
-    private static string PayloadHash(string payload)
+    internal static string PayloadHash(string payload)
         =>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
 
     /// <summary>向已握手客机签发受控授权；授权范围、材料与数量由 Host 裁决器决定。</summary>
@@ -257,6 +302,7 @@ internal sealed class HostNetworkSession
             var status=!ready?NetworkStatus.Unavailable:now-received>=QueueMs?
                 NetworkStatus.Rejected:NetworkStatus.Accepted;
             string payload="";
+            NetworkPacket response;
             if(status==NetworkStatus.Accepted&&p.Operation==HostNetworkWire.Observe)
             {
                 // 已通过当前会话/peer/租期/保存门禁，仅读取主机观察，不派发任何事务。
@@ -266,9 +312,24 @@ internal sealed class HostNetworkSession
                 if(payload!=""&&Encoding.UTF8.GetByteCount(HostNetworkWire.Encode(
                     p.Reply("result",status) with {Payload=payload}))>HostNetworkWire.MaxViewBytes)
                 {payload="";status=NetworkStatus.Unavailable;}
+                response=p.Reply("result",status) with {Payload=payload};
             }
-            peer.Requests[p.RequestId]=(p.Operation,status);
-            reply(sender,p.Reply("result",status) with {Payload=payload});
+            else if(status==NetworkStatus.Accepted&&p.Operation==HostRemoteTransactionOperations.Split)
+            {
+                // 拆分意图由 Host 游戏线程上的受控处理链生成候选与授权，或返回既有裁决。
+                try{response=split?.Invoke(sender,p)??p.Reply("result",NetworkStatus.Unavailable);}
+                catch(Exception){response=p.Reply("result",NetworkStatus.Unavailable);}
+                if(response.RequestId!=p.RequestId||response.Operation!=p.Operation||response.Status=="")
+                    response=p.Reply("result",NetworkStatus.Unavailable);
+            }
+            else response=p.Reply("result",status) with {Payload=""};
+            if(peer.Requests.TryGetValue(p.RequestId,out var record))
+            {
+                record.Operation=p.Operation;
+                record.Status=status;
+                record.Reply=response;
+            }
+            reply(sender,response);
         }
     }
 }
@@ -282,9 +343,13 @@ internal sealed class HostNetworkClient
     private readonly bool observeInventory;
     private readonly Func<IReadOnlyList<int>,IReadOnlyList<RemoteSlotExpectation>?>? observeSlots;
     private readonly Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,
-        IReadOnlyList<RemoteSlotExpectation>?>? execute;
-    // 相同授权内容只执行一次并复用报告；同事务不同内容拒绝，不执行。
+        RemoteExecutionOutcome?>? execute;
+    // 相同授权内容只执行一次并复用报告；连接代际变化不恢复已执行事务的执行权，容量有界。
     private readonly Dictionary<string,(string Hash,NetworkPacket Report)> executions=new(StringComparer.Ordinal);
+    // 拆分意图与结果查询记录；重连后同一请求只查询既有结果，不重新生成授权。
+    private readonly Dictionary<string,(string Hash,RemoteSplitRequest Request,NetworkStatus? Result)>
+        splitRequests=new(StringComparer.Ordinal);
+    private bool executionFaulted;
     private NetworkPacket? hello,challenge,probe,observation;
     private long nextHello;
     internal bool Ready {get;private set;}
@@ -295,7 +360,7 @@ internal sealed class HostNetworkClient
     internal HostNetworkClient(GeneticHandshake handshake,long actor,bool observeInventory=false,
         Func<IReadOnlyList<int>,IReadOnlyList<RemoteSlotExpectation>?>? observeSlots=null,
         Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,
-            IReadOnlyList<RemoteSlotExpectation>?>? execute=null)
+            RemoteExecutionOutcome?>? execute=null)
     {
         this.handshake=handshake;this.actor=actor;this.observeInventory=observeInventory;
         this.observeSlots=observeSlots;this.execute=execute;
@@ -305,8 +370,39 @@ internal sealed class HostNetworkClient
     {
         Ready=false;LastResult=null;hello=challenge=probe=observation=null;nextHello=0;InventoryView=null;
         Cache?.Clear();Cache=null;
-        executions.Clear();
+        // executions/splitRequests/executionFaulted 保留在同一客机会话内，避免重连后重复执行。
     }
+
+    /// <summary>客机发起一次规范拆分意图请求；只传意图与预期前态，不传材料身份或候选结果。</summary>
+    internal NetworkPacket? RequestSplit(string requestId,RemoteSplitRequest? request)
+    {
+        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
+            return null;
+        string? payload=request.Encode();
+        if(payload==null)return null;
+        string hash=HostNetworkSession.PayloadHash(payload);
+        if(splitRequests.TryGetValue(requestId,out var prior))
+            return prior.Hash==hash?BuildSplitRequest(requestId,request,payload):null;
+        if(splitRequests.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
+        splitRequests.Add(requestId,(hash,request,null));
+        return BuildSplitRequest(requestId,request,payload);
+    }
+
+    /// <summary>重连后按原请求身份查询既有结果；不改变请求内容也不授权新事务。</summary>
+    internal NetworkPacket? QuerySplit(string requestId)
+    {
+        if(!Ready||challenge==null||!splitRequests.TryGetValue(requestId,out var entry))return null;
+        string? payload=entry.Request.Encode();
+        return payload==null?null:BuildSplitRequest(requestId,entry.Request,payload);
+    }
+
+    internal NetworkStatus? SplitResult(string requestId)
+        =>splitRequests.TryGetValue(requestId,out var entry)?entry.Result:null;
+
+    private NetworkPacket BuildSplitRequest(string requestId,RemoteSplitRequest request,string payload)
+        =>new("request",handshake.ProtocolVersion,handshake.SaveId,handshake.RuntimeRevision,actor,
+            challenge!.Nonce,challenge.Session,challenge.Connection,challenge.ExpiresAt,requestId,
+            HostRemoteTransactionOperations.Split,"",payload);
 
     internal NetworkPacket? Tick(long now)
     {
@@ -337,6 +433,11 @@ internal sealed class HostNetworkClient
         }
         if(challenge==null||p.Session!=challenge.Session||p.Connection!=challenge.Connection||
             p.ExpiresAt!=challenge.ExpiresAt)return null;
+        if(now>=challenge.ExpiresAt)
+        {
+            Clear();
+            return null;
+        }
         if(p.Kind=="error"&&TryStatus(p,out var error)&&error!=NetworkStatus.Accepted&&
             (probe==null?HostNetworkWire.NoRequest(p):p.RequestId==probe.RequestId&&p.Operation==probe.Operation))
         {
@@ -377,18 +478,46 @@ internal sealed class HostNetworkClient
             HostNetworkWire.Token(p.RequestId)&&HostRemoteTransactionOperations.Allowed(p.Operation)&&
             HostInventoryAuthorization.Decode(p.Payload) is { } authorization)
         {
-            // 仅接受本玩家且与包内请求标识一致的授权；非法、重复或状态不匹配均不执行。
-            if(authorization.Actor!=actor||authorization.RequestId!=p.RequestId)return null;
+            // 仅接受本玩家且与包内请求标识、事务身份一致的授权；非法、重复或状态不匹配均不执行。
+            if(authorization.Actor!=actor||authorization.RequestId!=p.RequestId||
+                authorization.Operation!=p.Operation||
+                authorization.TransactionId!=HostInventoryAuthorization.TransactionIdOf(actor,authorization.RequestId)||
+                !RemoteSplitPlanRules.TryParse(authorization,out _))return null;
+            if(splitRequests.TryGetValue(authorization.RequestId,out var split))
+                splitRequests[authorization.RequestId]=split with {Result=NetworkStatus.Authorized};
             string hash=AuthorizationHash(authorization);
             if(executions.TryGetValue(authorization.TransactionId,out var prior))
-                return prior.Hash==hash?prior.Report:RefusedReport(p,authorization);
-            if(executions.Count>=HostNetworkSession.MaxRequests)return null;
+                return prior.Hash==hash?RebindReport(p,prior.Report):RefusedReport(p,authorization);
+            if(executions.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
             var report=BuildReport(p,authorization);
             if(report!=null)executions.Add(authorization.TransactionId,(hash,report));
             return report;
         }
+        if(Ready&&p.Operation==HostRemoteTransactionOperations.Split&&
+            (p.Kind is "result" or "error")&&
+            splitRequests.TryGetValue(p.RequestId,out var splitRequest)&&
+            TryStatus(p,out var splitStatus))
+        {
+            splitRequests[p.RequestId]=splitRequest with {Result=splitStatus};
+            return null;
+        }
         return null;
     }
+
+    private static NetworkPacket RebindReport(NetworkPacket authorization,NetworkPacket report)
+        =>report with
+        {
+            ProtocolVersion=authorization.ProtocolVersion,
+            SaveId=authorization.SaveId,
+            RuntimeRevision=authorization.RuntimeRevision,
+            Actor=authorization.Actor,
+            Nonce=authorization.Nonce,
+            Session=authorization.Session,
+            Connection=authorization.Connection,
+            ExpiresAt=authorization.ExpiresAt,
+            RequestId=authorization.RequestId,
+            Operation=authorization.Operation
+        };
 
     private static string AuthorizationHash(HostInventoryAuthorization authorization)
     {
@@ -435,16 +564,33 @@ internal sealed class HostNetworkClient
         if(!PreStateMatches(authorization,observed))
             return ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
                 authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
-        IReadOnlyList<RemoteSlotExpectation>? result=null;
+        RemoteExecutionOutcome? outcome=null;
         if(execute!=null)
         {
-            try{result=execute(authorization,observed);}catch{result=null;}
+            try{outcome=execute(authorization,observed);}
+            catch{outcome=RemoteExecutionOutcome.Indeterminate();}
         }
-        if(result==null)
+        if(outcome==null||!outcome.Valid())
+            outcome=outcome==null?RemoteExecutionOutcome.NotExecuted():RemoteExecutionOutcome.Indeterminate();
+        if(outcome.Uncertain)
+        {
+            executionFaulted=true;
+            return ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null){Uncertain=true},NetworkStatus.Indeterminate);
+        }
+        if(!outcome.Applied||outcome.Result==null)
             return ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
                 authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
-        return ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
-            authorization.Operation,actor,true,observed,result),NetworkStatus.Executed);
+        var report=ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
+            authorization.Operation,actor,true,observed,outcome.Result),NetworkStatus.Executed);
+        if(report==null)
+        {
+            // 已执行但结果无法形成有效证据时，不能虚报成功或未执行。
+            executionFaulted=true;
+            return ExecutionReport(p,authorization,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null){Uncertain=true},NetworkStatus.Indeterminate);
+        }
+        return report;
     }
 
     private NetworkPacket? RefusedReport(NetworkPacket p,HostInventoryAuthorization authorization)

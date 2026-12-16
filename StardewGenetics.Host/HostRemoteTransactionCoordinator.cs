@@ -17,9 +17,9 @@ internal enum RemoteTransactionStatus { Authorized, Executed, Committed, Rejecte
 internal sealed class HostRemoteTransactionCoordinator
 {
     internal const int MaxPending=64;
+    /// <summary>已拒绝/已提交事务的裁剪墓碑上限；达到上限后拒绝新授权，不因裁剪恢复旧请求执行权。</summary>
+    internal const int MaxRejectedTombstones=1024;
     internal const long DefaultLeaseMs=30000;
-    /// <summary>证据缺失时允许远端写入同步的宽限；宽限内观察前态不证明未执行，保持待确认。</summary>
-    internal const long SyncGraceMs=3000;
     /// <summary>待确认事务周期复核的最小间隔；避免每个游戏 Tick 重复观察库存与计算指纹。</summary>
     internal const long ReconcileIntervalMs=1000;
     private readonly ICoreTransactionStore store;
@@ -33,6 +33,7 @@ internal sealed class HostRemoteTransactionCoordinator
     private readonly Func<bool>? canOperate;
     private readonly long leaseMs;
     private readonly Dictionary<string,Entry> ledger=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,(RemoteTransactionStatus Status,string RequestHash)> tombstones=new(StringComparer.Ordinal);
     private long nextReconcile;
 
     private sealed class Entry
@@ -43,6 +44,7 @@ internal sealed class HostRemoteTransactionCoordinator
         internal RemoteExecutionEvidence? Evidence;
         internal TransactionReceipt? Receipt;
         internal long ExpiresAt;
+        internal string RequestHash="";
     }
 
     /// <param name="observeSlots">Host 对目标玩家当前背包的原始槽位观察（绑定/数量/指纹，
@@ -74,15 +76,18 @@ internal sealed class HostRemoteTransactionCoordinator
     /// </summary>
     internal HostInventoryAuthorization? Issue(long actor,string requestId,PreparedTransaction core,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,
-        IReadOnlyList<ObservedInventorySlot> observations,long now)
+        IReadOnlyList<ObservedInventorySlot> observations,long now,
+        string? requestHash=null,IReadOnlyList<RemoteSlotExpectation>? observedSlots=null)
     {
         if(actor<=0||!HostNetworkWire.Token(requestId)||core==null||baseline==null||plan==null||
             observations==null||!Available())return null;
-        // 终态记录不占未完成容量；裁剪后经 Core 回执或拒绝语义保持幂等。
+        // 终态记录不占未完成容量；裁剪后经 Core 回执或拒绝/提交墓碑保持幂等。
         TrimFinalEntries();
         if(OpenCount()>=MaxPending)return null;
+        if(tombstones.Count>=MaxRejectedTombstones)return null;
         var id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
-        if(core.Id!=id||plan.TransactionId!=id||ledger.ContainsKey(id))return null;
+        if(core.Id!=id||plan.TransactionId!=id||ledger.ContainsKey(id)||
+            tombstones.ContainsKey(id)||store.Find(id)!=null)return null;
         // 当前最小闭环仅允许规范拆分计划；整批移动等物理-only 操作留待真实回传证明后开放。
         if(BatchInventoryPlan.FindSplitSource(baseline,plan)==null)return null;
         var container=HostRemoteInventoryObservation.ContainerId(actor);
@@ -98,8 +103,24 @@ internal sealed class HostRemoteTransactionCoordinator
         {
             if(slot==null||slot.Address==null||!byAddress.TryAdd(slot.Address,slot))return null;
         }
+        var observedByIndex=new Dictionary<int,RemoteSlotExpectation>();
+        if(observedSlots!=null)
+        {
+            foreach(var slot in observedSlots)
+            {
+                if(slot==null||!observedByIndex.TryAdd(slot.Index,slot))return null;
+            }
+        }
+        string? StableFor(int index,ObservedInventorySlot observed)
+        {
+            if(observedSlots==null)return observed.PhysicalFingerprint;
+            if(!observedByIndex.TryGetValue(index,out var slot)||slot.Binding!=observed.Binding||
+                slot.Quantity!=observed.Quantity||slot.Fingerprint!=observed.PhysicalFingerprint||
+                !RemoteSlotExpectation.IsFingerprint(slot.StableFingerprint))return null;
+            return slot.StableFingerprint;
+        }
         var before=new List<RemoteSlotExpectation>();
-        var after=new List<RemoteSlotExpectation>();
+        var beforeStable=new Dictionary<int,string>();
         foreach(var change in plan.Changes)
         {
             int index=SlotIndex(change.Address,container);
@@ -107,16 +128,30 @@ internal sealed class HostRemoteTransactionCoordinator
             {
                 if(!byAddress.TryGetValue(change.Address,out var observed)||observed.Binding==null||
                     observed.Quantity!=change.Before.Quantity||observed.PhysicalFingerprint==null)return null;
-                before.Add(new(index,observed.Binding,change.Before.Quantity,observed.PhysicalFingerprint));
+                string? stable=StableFor(index,observed);
+                if(stable==null)return null;
+                before.Add(new(index,observed.Binding,change.Before.Quantity,observed.PhysicalFingerprint,stable));
+                beforeStable[index]=stable;
             }
             else before.Add(new(index,null,0,null));
+        }
+        var sourceChange=plan.Changes.FirstOrDefault(c=>c.Before!=null&&c.After!=null);
+        if(sourceChange==null)return null;
+        int sourceIndex=SlotIndex(sourceChange.Address,container);
+        if(!beforeStable.TryGetValue(sourceIndex,out var sourceStable))return null;
+        var after=new List<RemoteSlotExpectation>();
+        foreach(var change in plan.Changes)
+        {
+            int index=SlotIndex(change.Address,container);
             if(change.After!=null)
             {
-                // 原位减量保留同一物理实体：后态期望继承前态指纹，可精确拒绝实体替换；
-                // 新拆分材料的指纹由执行产生，期望留空，Host 通过独立观察核验。
-                string? inherited=change.Before!=null?byAddress[change.Address].PhysicalFingerprint:null;
+                // 原位减量保留同一物理实体：后态期望继承前态物理指纹与稳定属性指纹；
+                // 新拆分材料的物理指纹由执行产生（期望留空），稳定属性约束继承来源物品并由 Host 独立核验。
+                bool retained=change.Before!=null;
+                string? inherited=retained?byAddress[change.Address].PhysicalFingerprint:null;
+                string stable=retained?beforeStable[index]:sourceStable;
                 after.Add(new(index,MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId)),
-                    change.After.Quantity,inherited));
+                    change.After.Quantity,inherited,stable));
             }
             else after.Add(new(index,null,0,null));
         }
@@ -124,34 +159,98 @@ internal sealed class HostRemoteTransactionCoordinator
             HostRemoteTransactionOperations.Split,actor,
             Array.AsReadOnly(before.OrderBy(s=>s.Index).ToArray()),
             Array.AsReadOnly(after.OrderBy(s=>s.Index).ToArray()));
-        if(authorization.Encode()==null||!Conservation(authorization))return null;
-        ledger.Add(id,new Entry{Authorization=authorization,Core=core,ExpiresAt=now+leaseMs});
+        if(authorization.Encode()==null||!Conservation(authorization)||
+            Conflicts(actor,authorization))return null;
+        if(!RemoteSplitPlanRules.TryParse(authorization,out var splitPlan)||splitPlan==null)return null;
+        string? canonicalHash=RemoteSplitRequest.ContentHashOf(splitPlan);
+        if(canonicalHash==null||(requestHash!=null&&requestHash!=canonicalHash))return null;
+        // 简单保守的全局串行：Core 候选绑定当前修订，任何并发在途事务都可能使后续提交失效。
+        if(HasOpenTransaction)return null;
+        ledger.Add(id,new Entry{Authorization=authorization,Core=core,ExpiresAt=now+leaseMs,
+            RequestHash=canonicalHash});
         return authorization;
     }
 
-    /// <summary>接收客机执行证据并裁决；已提交/拒绝/隔离事务不再变化，冲突证据进入待确认。</summary>
+    /// <summary>授权前占用精确槽位与材料身份；任何未终态事务不得与其他授权重叠。</summary>
+    private bool Conflicts(long actor,HostInventoryAuthorization authorization)
+    {
+        var slots=authorization.Before.Concat(authorization.After).Select(s=>s.Index).ToHashSet();
+        var bindings=authorization.Before.Concat(authorization.After)
+            .Where(s=>s.Binding!=null).Select(s=>s.Binding!).ToHashSet(StringComparer.Ordinal);
+        foreach(var entry in ledger.Values)
+        {
+            if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
+                or RemoteTransactionStatus.Quarantined)continue;
+            var open=entry.Authorization;
+            if(open.Actor==actor&&open.Before.Concat(open.After).Any(s=>slots.Contains(s.Index)))
+                return true;
+            if(open.Before.Concat(open.After).Any(s=>s.Binding!=null&&bindings.Contains(s.Binding)))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>是否存在未终态事务；宿主本地/自动事务据此串行避让，防止 Core 修订在途失效。</summary>
+    internal bool HasOpenTransaction=>OpenCount()>0;
+
+    /// <summary>保存边界是否存在未收敛（含已隔离）远端事务：无法取消原版保存时必须保持写入冻结。</summary>
+    internal bool HasUnresolvedTransaction=>ledger.Values.Any(e=>e.Status is RemoteTransactionStatus.Authorized
+        or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
+        or RemoteTransactionStatus.Quarantined);
+
+    /// <summary>接收客机执行证据并裁决；终态事务不重开，冲突或不确定证据进入隔离。</summary>
     internal RemoteTransactionStatus ReportEvidence(long actor,string requestId,
         RemoteExecutionEvidence evidence,long now)
     {
-        if(evidence==null)return RemoteTransactionStatus.Rejected;
+        if(evidence==null||actor<=0||!HostNetworkWire.Token(requestId)||
+            !evidence.Valid()||evidence.Actor!=actor||
+            evidence.Operation!=HostRemoteTransactionOperations.Split||
+            evidence.TransactionId!=HostInventoryAuthorization.TransactionIdOf(actor,requestId))
+            return RemoteTransactionStatus.Rejected;
         if(!ledger.TryGetValue(evidence.TransactionId,out var entry))
         {
-            // 终态记录已裁剪：复用 Core 回执保持已提交事务的幂等裁决，其余保持拒绝。
+            // 终态记录已裁剪：身份已绑定当前行动者与请求；复用 Core 回执或终态墓碑保持幂等。
+            if(tombstones.TryGetValue(evidence.TransactionId,out var tombstone))
+                return tombstone.Status==RemoteTransactionStatus.Committed
+                    ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected;
             return store.Find(evidence.TransactionId)!=null
                 ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected;
         }
-        if(actor<=0||actor!=entry.Authorization.Actor||evidence.Actor!=actor||
+        if(actor!=entry.Authorization.Actor||evidence.Actor!=actor||
             requestId!=entry.Authorization.RequestId||
             evidence.Operation!=entry.Authorization.Operation)return RemoteTransactionStatus.Rejected;
         if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)return entry.Status;
-        if(now>entry.ExpiresAt)
+            or RemoteTransactionStatus.Quarantined)
         {
-            entry.Status=RemoteTransactionStatus.PendingConfirmation;
+            // 迟到消息不得重开终态；但已拒绝事务出现可能已执行/不确定的新证据时必须隔离而非忽略。
+            if(entry.Status==RemoteTransactionStatus.Rejected&&
+                (evidence.Applied||evidence.Uncertain)&&
+                (entry.Evidence==null||!SameEvidence(entry.Evidence,evidence)))
+            {
+                entry.Evidence=evidence;
+                Quarantine(entry);
+                return entry.Status;
+            }
             return entry.Status;
         }
-        if(entry.Evidence!=null&&entry.Evidence!=evidence)
+        if(entry.Evidence!=null)
         {
+            if(SameEvidence(entry.Evidence,evidence))return entry.Status;
+            if(evidence.Uncertain)entry.Evidence=evidence;
+            Quarantine(entry);
+            return entry.Status;
+        }
+        // 不确定证据必须先于租期判断保留并隔离，过期不能把补偿失败降级为待确认或丢失。
+        if(evidence.Uncertain)
+        {
+            entry.Evidence=evidence;
+            Quarantine(entry);
+            return entry.Status;
+        }
+        if(now>entry.ExpiresAt)
+        {
+            // 过期仍保留收到的执行失败/成功证据，待确认状态不丢弃证据；后续只读复核可据此裁决。
+            entry.Evidence=evidence;
             entry.Status=RemoteTransactionStatus.PendingConfirmation;
             return entry.Status;
         }
@@ -161,8 +260,8 @@ internal sealed class HostRemoteTransactionCoordinator
             return VerifyEntry(entry,now);
         }
         // 客机声称已执行：其执行前观察必须与授权前态一致，执行后必须与授权后态一致。
-        if(!entry.Authorization.Before.SequenceEqual(evidence.Observed)||
-            evidence.Result==null||!ResultMatches(entry.Authorization,evidence.Result))
+        if(!RemoteSlotExpectationRules.SameList(entry.Authorization.Before,evidence.Observed)||
+            !RemoteSlotExpectationRules.MatchesAfter(entry.Authorization,evidence.Result))
         {
             Quarantine(entry);
             return entry.Status;
@@ -171,6 +270,41 @@ internal sealed class HostRemoteTransactionCoordinator
         entry.Evidence=evidence;
         entry.Status=RemoteTransactionStatus.Executed;
         return entry.Status;
+    }
+
+    /// <summary>按行动者、请求身份与规范化请求内容摘要查询既有授权或裁决；
+    /// 同一 RequestId 携带不同内容一律拒绝，不重新签发不确定或终态事务。</summary>
+    internal (RemoteTransactionStatus? Status,HostInventoryAuthorization? Authorization) Lookup(
+        long actor,string requestId,string requestHash,long now)
+    {
+        if(actor<=0||!HostNetworkWire.Token(requestId)||!RemoteSlotExpectation.IsFingerprint(requestHash))
+            return (RemoteTransactionStatus.Rejected,null);
+        var id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
+        if(ledger.TryGetValue(id,out var entry))
+        {
+            if(entry.Authorization.Actor!=actor||entry.Authorization.RequestId!=requestId||
+                entry.RequestHash!=requestHash)
+                return (RemoteTransactionStatus.Rejected,null);
+            if(entry.Status==RemoteTransactionStatus.Authorized)
+            {
+                if(now>entry.ExpiresAt)
+                {
+                    entry.Status=RemoteTransactionStatus.PendingConfirmation;
+                    return (entry.Status,null);
+                }
+                return Available()?(entry.Status,entry.Authorization):
+                    (RemoteTransactionStatus.PendingConfirmation,null);
+            }
+            return (entry.Status,null);
+        }
+        if(tombstones.TryGetValue(id,out var tombstone))
+        {
+            if(tombstone.RequestHash!=requestHash)return (RemoteTransactionStatus.Rejected,null);
+            return (tombstone.Status==RemoteTransactionStatus.Committed
+                ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected,null);
+        }
+        // 已提交但缺少请求摘要墓碑时不能证明内容一致，拒绝查询且不允许重新签发。
+        return store.Find(id)!=null?(RemoteTransactionStatus.Rejected,null):(null,null);
     }
 
     /// <summary>对指定事务执行 Host 独立观察验证；验证通过才提交 Core，不依赖客机自报成功。</summary>
@@ -191,8 +325,13 @@ internal sealed class HostRemoteTransactionCoordinator
         foreach(var entry in ledger.Values)
         {
             if(entry.Authorization.Actor!=actor||entry.Status is RemoteTransactionStatus.Committed
-                or RemoteTransactionStatus.Rejected or RemoteTransactionStatus.Quarantined)continue;
+                or RemoteTransactionStatus.Rejected)continue;
             any=true;
+            if(entry.Status==RemoteTransactionStatus.Quarantined)
+            {
+                worst=RemoteTransactionStatus.Quarantined;
+                continue;
+            }
             var status=VerifyEntry(entry,now);
             if(Rank(status)>Rank(worst))worst=status;
         }
@@ -235,7 +374,7 @@ internal sealed class HostRemoteTransactionCoordinator
         }
     }
 
-    /// <summary>保存/会话失效：未终态事务全部待确认，不再接受新签发。</summary>
+    /// <summary>保存/会话失效：未终态事务全部待确认且保留已收到证据，不再接受新签发或提交。</summary>
     internal void Suspend()
     {
         foreach(var entry in ledger.Values)
@@ -258,30 +397,19 @@ internal sealed class HostRemoteTransactionCoordinator
         _=>3
     };
 
-    private static bool ResultMatches(HostInventoryAuthorization authorization,
-        IReadOnlyList<RemoteSlotExpectation> result)
-    {
-        if(result.Count!=authorization.After.Count)return false;
-        for(int i=0;i<result.Count;i++)
-        {
-            var expected=authorization.After[i];
-            var actual=result[i];
-            if(actual==null||actual.Index!=expected.Index||actual.Quantity!=expected.Quantity||
-                actual.Binding!=expected.Binding)return false;
-            if(actual.Quantity>0&&actual.Fingerprint==null)return false;
-            if(actual.Quantity==0&&actual.Fingerprint!=null)return false;
-            // 原位实体后态指纹必须与授权继承的前态指纹一致；新拆分材料期望无指纹，仅要求非空。
-            if(actual.Quantity>0&&expected.Fingerprint!=null&&actual.Fingerprint!=expected.Fingerprint)
-                return false;
-        }
-        return true;
-    }
+    private static bool SameEvidence(RemoteExecutionEvidence left,RemoteExecutionEvidence right)
+        =>left.TransactionId==right.TransactionId&&left.Operation==right.Operation&&
+            left.Actor==right.Actor&&left.Applied==right.Applied&&left.Uncertain==right.Uncertain&&
+            RemoteSlotExpectationRules.SameList(left.Observed,right.Observed)&&
+            RemoteSlotExpectationRules.SameList(left.Result,right.Result);
 
     /// <summary>Host 独立观察裁决：客机执行成功、Host 验证成功与 Core 提交分别记录。
     /// 执行证据缺失且仅观察到前态时，远端写入可能尚未同步，无法证明未执行，
-    /// 宽限窗口内保持待确认，超过宽限且前态稳定才安全拒绝。</summary>
+    /// 任何固定超时都不构成安全拒绝；保持待确认并继续只读观察，直到明确证据或后态出现。</summary>
     private RemoteTransactionStatus VerifyEntry(Entry entry,long now)
     {
+        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
+            or RemoteTransactionStatus.Quarantined)return entry.Status;
         if(!Available())
         {
             entry.Status=RemoteTransactionStatus.PendingConfirmation;
@@ -316,16 +444,18 @@ internal sealed class HostRemoteTransactionCoordinator
                 // 客机明确报告未执行且 Host 独立观察确认前态：安全拒绝。
                 return Reject(entry);
             }
-            // 证据缺失：网络同步可能延迟，旧前态不能证明未执行；
-            // 宽限窗口内保持待确认，超过宽限仍观察前态才拒绝。
-            if(now>entry.ExpiresAt+SyncGraceMs)
-            {
-                return Reject(entry);
-            }
+            // 证据缺失：旧前态与任何固定宽限都不能证明远端未执行，迟到同步仍可能到达。
+            // 保持待确认，继续只读观察，不盲目重试、拒绝或补偿。
             entry.Status=RemoteTransactionStatus.PendingConfirmation;
             return entry.Status;
         }
         if(ObservationMatches(entry.Authorization.After,null,observed))return Commit(entry);
+        // 后态材料身份/数量/物理结构已出现但稳定属性不匹配：属于可证明属性篡改，必须隔离。
+        if(ObservationMatches(entry.Authorization.After,null,observed,verifyStable:false))
+        {
+            Quarantine(entry);
+            return entry.Status;
+        }
         entry.Status=RemoteTransactionStatus.PendingConfirmation;
         return entry.Status;
     }
@@ -339,6 +469,7 @@ internal sealed class HostRemoteTransactionCoordinator
         {
             if(slot==null||!slot.Valid(requireFingerprint:true,allowUnbound:true)||!indices.Add(slot.Index))
                 return false;
+            if(slot.Quantity>0&&!RemoteSlotExpectation.IsFingerprint(slot.StableFingerprint))return false;
             // 材料身份唯一性：同一物理实体绑定不得出现在多个槽位。
             if(slot.Quantity>0&&slot.Binding!=null&&!bindings.Add(slot.Binding))return false;
         }
@@ -346,7 +477,8 @@ internal sealed class HostRemoteTransactionCoordinator
     }
 
     private static bool ObservationMatches(IReadOnlyList<RemoteSlotExpectation> expected,
-        IReadOnlyList<RemoteSlotExpectation>? reported,IReadOnlyList<RemoteSlotExpectation> observed)
+        IReadOnlyList<RemoteSlotExpectation>? reported,IReadOnlyList<RemoteSlotExpectation> observed,
+        bool verifyStable=true)
     {
         var byIndex=new Dictionary<int,RemoteSlotExpectation>();
         foreach(var slot in observed)
@@ -366,19 +498,27 @@ internal sealed class HostRemoteTransactionCoordinator
             if(!byIndex.TryGetValue(slot.Index,out var actual))return false;
             if(slot.Quantity==0)
             {
-                if(actual.Quantity!=0||actual.Binding!=null||actual.Fingerprint!=null)return false;
+                if(actual.Quantity!=0||actual.Binding!=null||actual.Fingerprint!=null||
+                    actual.StableFingerprint!=null)return false;
                 continue;
             }
-            if(actual.Binding!=slot.Binding||actual.Quantity!=slot.Quantity||actual.Fingerprint==null)
+            if(actual.Binding!=slot.Binding||actual.Quantity!=slot.Quantity||
+                !RemoteSlotExpectation.IsFingerprint(actual.Fingerprint)||
+                !RemoteSlotExpectation.IsFingerprint(actual.StableFingerprint))
                 return false;
             // 物理指纹：期望携带指纹（授权前态）时与观察精确一致，拒绝同绑定同数量的实体替换。
             if(slot.Fingerprint!=null&&actual.Fingerprint!=slot.Fingerprint)return false;
-            // 客机报告与 Host 独立观察必须完全一致（绑定/数量/指纹），不单独采信任一指纹。
+            // 稳定属性指纹：Host 独立读取目标物品重新计算，必须继承授权来源约束，
+            // 不能依据客机自报结果跳过或替换。
+            if(verifyStable&&slot.StableFingerprint!=null&&
+                actual.StableFingerprint!=slot.StableFingerprint)return false;
+            // 客机报告与 Host 独立观察必须完全一致（绑定/数量/物理与稳定属性指纹），不单独采信任一指纹。
             if(fingerprints!=null)
             {
                 if(!fingerprints.TryGetValue(slot.Index,out var reportedSlot)||
                     reportedSlot.Binding!=actual.Binding||reportedSlot.Quantity!=actual.Quantity||
-                    reportedSlot.Fingerprint!=actual.Fingerprint)return false;
+                    reportedSlot.Fingerprint!=actual.Fingerprint||
+                    (verifyStable&&reportedSlot.StableFingerprint!=actual.StableFingerprint))return false;
             }
         }
         return true;
@@ -391,7 +531,21 @@ internal sealed class HostRemoteTransactionCoordinator
             entry.Status=RemoteTransactionStatus.PendingConfirmation;
             return entry.Status;
         }
-        if(entry.Core==null||!Conservation(entry.Authorization))
+        if(entry.Core==null||entry.Core.Id!=entry.Authorization.TransactionId||
+            !Conservation(entry.Authorization))
+        {
+            Quarantine(entry);
+            return entry.Status;
+        }
+        // Core 候选绑定授权时的修订；其他写入推进修订后不能静默重建或覆盖，必须隔离。
+        long revision;
+        try{revision=store.Read().Revision;}
+        catch
+        {
+            Quarantine(entry);
+            return entry.Status;
+        }
+        if(revision!=entry.Core.ExpectedRevision)
         {
             Quarantine(entry);
             return entry.Status;
@@ -440,13 +594,19 @@ internal sealed class HostRemoteTransactionCoordinator
         =>ledger.Values.Count(e=>e.Status is RemoteTransactionStatus.Authorized
             or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation);
 
-    /// <summary>裁剪已提交/已拒绝的终态记录：已提交经 Core 回执幂等，已拒绝重放保持拒绝。
-    /// 隔离记录保留用于拒绝重放；终态 Core 候选已在裁决时释放。</summary>
+    /// <summary>裁剪已提交/已拒绝的终态记录：两者转入有界墓碑并保留规范化请求摘要，
+    /// 使裁剪后仍能拒绝不同内容重放且保持幂等；隔离记录保留用于拒绝重放。
+    /// 墓碑达到上限后拒绝新授权，绝不因裁剪恢复旧请求执行权。</summary>
     private void TrimFinalEntries()
     {
-        foreach(var pair in ledger.Where(p=>p.Value.Status is RemoteTransactionStatus.Committed
-            or RemoteTransactionStatus.Rejected).Select(p=>p.Key).ToArray())
-            ledger.Remove(pair);
+        foreach(var pair in ledger.ToArray())
+        {
+            if(pair.Value.Status is not (RemoteTransactionStatus.Committed
+                or RemoteTransactionStatus.Rejected))continue;
+            if(tombstones.Count>=MaxRejectedTombstones)break;
+            tombstones.Add(pair.Key,(pair.Value.Status,pair.Value.RequestHash));
+            ledger.Remove(pair.Key);
+        }
     }
 
     /// <summary>授权槽位前后态数量守恒：仅允许拆分（总量不变），不引入凭空增减。</summary>

@@ -23,6 +23,9 @@ internal sealed class SmapiNetworkAdapter
     private long clientWindow;
     private int clientCount;
 
+    /// <summary>真实远端库存写入门禁；双机实机与保存一致性未验收前保持关闭。</summary>
+    internal static readonly bool RealRemoteWritesEnabled=false;
+
     internal SmapiNetworkAdapter(IModHelper helper,IMonitor monitor,string modId,Func<bool> hostReady,
         Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe)
     {
@@ -33,7 +36,8 @@ internal sealed class SmapiNetworkAdapter
         helper.Events.GameLoop.UpdateTicked+=OnTick;
     }
 
-    internal void Open(string runtimeRevision,Func<HostRemoteTransactionCoordinator>? hostCoordinatorFactory=null)
+    internal void Open(string runtimeRevision,Func<HostRemoteTransactionCoordinator>? hostCoordinatorFactory=null,
+        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? splitHandlerFactory=null)
     {
         Close();
         if(Context.ScreenId!=0||Game1.player==null||Game1.MasterPlayer==null)return;
@@ -46,13 +50,22 @@ internal sealed class SmapiNetworkAdapter
         {
             remoteInventory=new HostRemoteInventoryObservation(SmapiInventoryScanner.AdapterId);
             remoteCoordinator=hostCoordinatorFactory?.Invoke();
-            host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport);
+            var splitHandler=remoteCoordinator==null?null:splitHandlerFactory?.Invoke(remoteCoordinator);
+            host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport,splitHandler);
         }
         else if(!Context.IsMainPlayer&&localId!=hostId)
         {
-            // 受控执行器保持缺失：未经双机实机验证，任何授权都只报告未执行，绝不修改真实库存。
+            var player=Game1.player;
+            if(player==null)return;
+            Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,RemoteExecutionOutcome?>? execute=null;
+            if(RealRemoteWritesEnabled)
+            {
+                long guestId=localId;
+                execute=(authorization,_)=>SmapiRemoteSplitExecutor.Execute(authorization,guestId,player);
+            }
+            // 写入门禁关闭时 execute 为 null：任何授权只报告未执行，绝不修改真实库存。
             client=new HostNetworkClient(handshake,localId,true,
-                indices=>SmapiRemoteSlotObservation.ReadClient(Game1.player,indices),null);
+                indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute);
         }
     }
 
@@ -63,6 +76,9 @@ internal sealed class SmapiNetworkAdapter
         saving=false;
         clientCount=0;clientWindow=0;
     }
+
+    /// <summary>是否存在未收敛（含已隔离）远端事务；保存开始时据此保留证据并冻结写入直到重载。</summary>
+    internal bool HasUnresolvedRemoteTransaction=>remoteCoordinator?.HasUnresolvedTransaction==true;
 
     internal void SetSaving(bool value)
     {

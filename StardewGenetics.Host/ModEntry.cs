@@ -610,7 +610,8 @@ public sealed class ModEntry : Mod
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
-            network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId));
+            network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
+                CreateRemoteSplitHandler(saveId));
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -809,22 +810,48 @@ public sealed class ModEntry : Mod
         }
     }
 
-    // 远端库存事务裁决器：签发受控授权、独立观察验证并经同一 Core 事务存储提交；
-    // 当前无任何生产业务触发签发，真实远端库存写入门禁保持关闭。
+    // 远端库存事务裁决器：签发受控授权、独立观察验证并经同一 Core 事务存储提交。
+    // 在途远端事务期间通过外部门禁串行阻止本地/自动事务推进 Core 修订；真实写入门禁仍关闭。
     private Func<HostRemoteTransactionCoordinator>? CreateRemoteTransactionCoordinator(string saveId)
     {
         if(core==null||save==null)return null;
         bool TryRestore(CoreSaveSnapshot value,out CoreSaveState? state)
             =>core.TryRestoreSave(value.SaveId,value,out state);
         CoreSaveState? Restore(CoreSaveSnapshot value)=>TryRestore(value,out var state)?state:null;
-        return ()=>new HostRemoteTransactionCoordinator(save.Store,Restore,SmapiInventoryScanner.AdapterId,saveId,
-            SmapiRemoteSlotObservation.ReadHost,
-            id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
-            ()=>{
-                save.BlockTransactions();
-                Monitor.Log("Remote inventory transaction quarantined; host writes suspended.",LogLevel.Error);
-            },
-            canOperate:()=>save.CanBeginTransaction);
+        return ()=>{
+            HostRemoteTransactionCoordinator? coordinator=null;
+            coordinator=new HostRemoteTransactionCoordinator(save.Store,Restore,SmapiInventoryScanner.AdapterId,saveId,
+                SmapiRemoteSlotObservation.ReadHost,
+                id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
+                ()=>{
+                    save.BlockTransactions();
+                    Monitor.Log("Remote inventory transaction quarantined; host writes suspended.",LogLevel.Error);
+                },
+                canOperate:()=>save.SessionUsable);
+            save.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+            return coordinator;
+        };
+    }
+
+    // 规范拆分请求的最小 Host 处理链；真实写入门禁关闭时明确返回 Unavailable，不签发授权或写库存。
+    private Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>?
+        CreateRemoteSplitHandler(string saveId)
+    {
+        if(core==null||save==null)return null;
+        bool TryRestore(CoreSaveSnapshot value,out CoreSaveState? state)
+            =>core.TryRestoreSave(value.SaveId,value,out state);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>TryRestore(value,out var state)?state:null;
+        return coordinator=>{
+            if(!SmapiNetworkAdapter.RealRemoteWritesEnabled)
+                return (_,p)=>p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+            var service=new HostRemoteSplitService(core,save.Store,Restore,
+                id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
+                SmapiRemoteSlotObservation.ReadHost,SmapiInventoryScanner.AdapterId,saveId,
+                ()=>new StardewGenetics.Core.History.GeneticTime("stardew:"+saveId,
+                    checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay)),
+                coordinator);
+            return (sender,p)=>service.HandlePacket(sender,p,Environment.TickCount64);
+        };
     }
 
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)
@@ -1306,9 +1333,24 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
-        if(Context.ScreenId==0&&Context.IsMainPlayer)network?.SetSaving(true);
+        bool unresolvedRemote=false;
+        if(Context.ScreenId==0&&Context.IsMainPlayer)
+        {
+            // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
+            // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
+            network?.SetSaving(true);
+            unresolvedRemote=network?.HasUnresolvedRemoteTransaction==true;
+            if(unresolvedRemote)
+            {
+                // 在途/待确认/已隔离远端事务尚无持久化证明；不能取消保存时维持 fail-closed，
+                // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
+                Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
+                saveLifecycle?.FreezeForUnresolvedRemoteSave();
+            }
+        }
         if(!Context.IsMainPlayer||saveLifecycle==null)return;
         pendingJournalConfirmation=null;
+        if(unresolvedRemote)return;
         bool allowConfirmation=save?.CanBeginTransaction==true;
         try
         {
@@ -1464,6 +1506,7 @@ public sealed class ModEntry : Mod
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiConsumptionHook.ClearBuybackStocks();
+        save?.SetExternalGate(null);
         save?.Dispose();
         save=null;
         saveLifecycle=null;

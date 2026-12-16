@@ -12,6 +12,7 @@ internal sealed class HostSaveSession : IDisposable
     private bool saving;
     private bool writeBlocked;
     private bool recoveryCheckpointPending;
+    private Func<bool>? externalGate;
     internal ICoreTransactionStore Store=>checkpoint.Store;
     private HostSaveSession(SaveBoundCheckpoint checkpoint)=>this.checkpoint=checkpoint;
     internal static HostSaveSession Open(GeneticsCore core,string saveId,string? saved)
@@ -21,8 +22,14 @@ internal sealed class HostSaveSession : IDisposable
         return new(SaveBoundCheckpoint.Open(core.CreateSave(saveId).Export(0),saved,Restore));
     }
 
-    /// <summary>只允许在存档已加载且没有保存或恢复故障时发起事务。</summary>
-    internal bool CanBeginTransaction=>!disposed&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
+    /// <summary>存档会话自身是否可用；不含外部在途远端事务串行门禁。</summary>
+    internal bool SessionUsable=>!disposed&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
+
+    /// <summary>只允许在存档已加载、没有保存/恢复故障且外部在途门禁放行时发起本地或自动事务。</summary>
+    internal bool CanBeginTransaction=>SessionUsable&&(externalGate?.Invoke()??true);
+
+    /// <summary>由 Host 远端事务协调器注册在途串行门禁；协调器自身裁决使用 SessionUsable。</summary>
+    internal void SetExternalGate(Func<bool>? gate)=>externalGate=gate;
 
     /// <summary>事务期间出现不确定状态时禁止继续写入，直到重新加载并核验存档。</summary>
     internal void BlockTransactions()=>writeBlocked=true;

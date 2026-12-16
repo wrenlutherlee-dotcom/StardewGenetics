@@ -24,7 +24,7 @@ dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:Incl
 - 多事务部分恢复按地块身份核对 Crop 历史边界：仅允许候选事务对应地块跨越候选边界，其他受影响地块必须仍能证明处于持久化边界。
 - 多事务候选补偿覆盖库存槽逆向恢复后 Crop 补偿中断的重试；库存已全部恢复时必须生成空库存步骤并继续 Crop 补偿，重复执行已完成候选不得重复修改实体。
 - 检查点、库存前后投影和槽位地址必须一致；丢弃未持久化尾项不得损坏已确认前缀。
-- Saving/Saved 成功配对、暂存异常、缺失或迟到回调、重复回调、显式失败；仅成功配对解除保存门禁。
+- Saving/Saved 成功配对、暂存异常、缺失或迟到回调、重复回调、显式失败；仅成功配对解除保存门禁。SMAPI Saving 不能取消原版保存，保存开始存在未收敛远端事务时仅挂起并冻结 Host 会话直到重载，不通过抛异常伪称阻止保存。
 
 上述为测试覆盖方向，不是对当前每项测试结果的声明。内存替身、临时目录和确定性状态机不证明真实 SMAPI 保存、操作系统崩溃或所有文件系统持久性。恢复范围以最近有效存档及必要一致性为准，不扩展到任意理论异常组合。
 
@@ -36,7 +36,9 @@ A3.1 的 `HostNetworkSessionTests` 在 Production Tests 中链接纯 Host 协议
 
 A3.2 只读切片新增 `HostRemoteInventoryObservationTests`（16 个 Fact）并将生产观察模块链接到独立 Production Tests。覆盖两个远端库存身份隔离、实际观察槽位/引用及容量失败、重复材料/引用、错误数量/绑定/地址/指纹、Core/物理/视图独立修订、保存与重连失效；复用 A2 BatchJointPreparation/InventoryTransactionValidation/PhysicalInventoryGuard 验证拆分、部分合并候选和容量，以及 HostExactSlotTransfer 验证整批物理-only 转移、逆序补偿、后达客户端旧前态导致重复身份的风险模拟。网络测试涵盖认证观察、待处理重复、异操作冲突、过期与保存拒绝、严格回包及客机只读缓存失效。无实际远端写执行器、真实联机业务回执或恢复证据；上述为新增测试的场景，不表示自动化已通过，实际结果见 REQUIREMENTS.md。现有 585 项 A3.1 基线单独保留。
 
-A3.3 协同事务新增 `HostRemoteTransactionTests`（20 个 Fact），将 `HostRemoteTransactionAuthorization`/`HostRemoteTransactionCoordinator` 生产源链接到独立 Production Tests，并复用 A2 的 BatchJointPreparation、InventoryScan、PhysicalInventoryGuard、InventoryTransactionValidation 与 InMemoryCoreTransactionStore。覆盖：合法 Host 授权及所属客机执行并一次提交（断言数量守恒、Core 回执与槽位终态）、非法发送者与非可信来源拒绝、非所属玩家库存操作拒绝、执行前状态漂移报告且不盲目执行、重复授权不重复执行、重复结果不重复提交、非法材料身份/数量拒绝签发与伪造证据隔离、客机执行成功但 Host 尚未验证的中间态（Executed 与 Committed 分离）、执行结果丢失经独立观察恢复且不重新执行、断线与观察不可用禁止盲目重试、待确认事务周期只读复核、租期到期不重试、真实远端写入门禁关闭（无执行器只报告未执行且库存不变）及 authorization/execution 严格编解码拒绝伪造。定向审查修复新增回归：执行证据缺失时旧前态观察在同步宽限内保持待确认、超宽限才安全拒绝；前态物理指纹替换不被当作前态未变；同一物理绑定出现在多个槽位时观察无效且不裁决；保存/会话门禁关闭期间拒绝签发与 Core 提交、恢复后复核提交；ledger 仅未完成事务占用 64 条容量、终态记录裁剪后已提交事务经 Core 回执仍幂等、已拒绝重放保持拒绝；待确认周期复核按最小间隔节流不重复观察。以上为受控内存替身与纯逻辑验证，不代表真实 SMAPI 双机、远端 NetFields 收敛或业务闭环；实际结果见 REQUIREMENTS.md。
+A3.3 协同事务新增 `HostRemoteTransactionTests`，将 `HostRemoteTransactionAuthorization`/`HostRemoteTransactionCoordinator`/`HostRemoteSplitExecution`/`HostRemoteSplitService` 等生产纯逻辑源链接到独立 Production Tests，并复用 A2 的 BatchJointPreparation、InventoryScan、PhysicalInventoryGuard、InventoryTransactionValidation、HostSlotMutationBatch 与 InMemoryCoreTransactionStore。A3.3-A 原有 20 个 Fact 保留：合法 Host 授权及所属客机执行并一次提交、非法发送者/非可信来源/非所属玩家拒绝、前态漂移、重复授权/结果、非法材料身份与数量、执行与验证前中间态、结果丢失经独立观察恢复、断线/观察不可用不盲目重试、周期只读复核、租期到期、写入门禁关闭、严格编解码、前态物理指纹替换与重复绑定观察无效、保存门禁及终态裁剪回执幂等/拒绝重放、复核节流。A3.3-B 新增 19 个 Fact（共 39 个），覆盖：固定宽限移除后证据缺失且仅前态始终待确认、超时后迟到物理同步经观察提交且不重新执行；冲突证据/不确定证据隔离且不提交；已拒绝终态收到迟到"已执行"证据升级隔离、已提交终态不被迟到消息或后续物理漂移重开/重复提交；Core 修订漂移使已准备候选隔离、Core 提交失败/异常隔离且不重试执行；已拒绝记录裁剪后重放拒绝且禁止重新签发、已提交记录裁剪后旧候选不能重新授权；非所属玩家伪造 Core 回执查询被拒绝且不泄露结果；重连客户端复用已执行报告不重复执行；保存挂起将授权/已执行事务转为待确认并由 `HostSaveSession` 外部门禁阻止本地/自动事务（在途事务保存边界在 R1 中改为挂起并冻结会话直到重载，不伪称取消原版保存）；`inventory.split` 严格请求编解码与伪造/状态错配拒绝；Host 拆分服务生成候选与 Host 派生的输出材料身份、前态/目标占用/竞争请求拒绝；完整网络链请求→授权→执行→裁决→断线重连结果查询；受控纯逻辑执行器合法拆分与数量守恒、原版属性/非遗传 ModData 继承、Host 新身份绑定、目标占用/前态不一致/非所属/非规范授权拒绝、首次写入失败逆序补偿为未执行、补偿无法证明时进入不确定状态。以上为受控内存替身与纯逻辑验证，不代表真实 SMAPI 双机、远端 NetFields 收敛、真实 Farmer.Inventory 写入或保存持久化闭环；实际结果见 REQUIREMENTS.md。
+
+A3.3-B-R1 新增 13 个 Fact（`HostRemoteTransactionTests` 39 → 52，Production Tests 640 → 653 全部通过，0 失败、0 跳过），覆盖：规范拆分请求字段级 SHA-256 摘要与非规范编码拒绝；同一 RequestId 相同/不同数量、来源槽、目标槽、绑定、指纹与非所属玩家拒绝；断线重连清空连接级去重缓存后异载荷拒绝；已拒绝/已提交终态裁剪后保留摘要墓碑且不重发；Host 从真实来源生成稳定属性约束、品质/类型/非遗传 ModData 篡改拒绝、客机报告与 Host 独立观察不一致/属性不可读/指纹缺失或非法不提交；保存边界挂起保留证据并冻结会话直到重载且 `Saved` 不解除；租期内/外 Uncertain 均隔离且重复/乱序证据幂等、隔离后 Applied/NotExecuted 不覆盖也不提交；过期保留执行失败证据并可经观察确认拒绝。以上仍为纯逻辑/内存替身验证，不证明真实 SMAPI 双机、保存取消（不存在该接口）或保存持久化。
 
 下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
 

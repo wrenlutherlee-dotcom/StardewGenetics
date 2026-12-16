@@ -35,6 +35,8 @@ public sealed class HostRemoteTransactionTests
         internal int Quarantined;
         internal int ObserveCount;
         internal bool ObservationUnavailable;
+        internal bool ObservationStableUnavailable;
+        internal bool ObservationMalformed;
         internal bool GateOpen=true;
         internal Fixture()
         {
@@ -58,16 +60,38 @@ public sealed class HostRemoteTransactionTests
                     kv.Key.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 kv.Value.Binding,kv.Value.Quantity,PhysicalFingerprint:kv.Value.Fingerprint)).ToArray();
         // Host 对目标玩家全部 48 槽的原始观察。
+        internal static RemoteSlotExpectation Normalize(RemoteSlotExpectation slot)
+            =>slot.Quantity>0&&slot.StableFingerprint==null?slot with {StableFingerprint=slot.Fingerprint}:slot;
         internal IReadOnlyList<RemoteSlotExpectation> ReadSlots()
             =>Enumerable.Range(0,RemoteInventoryView.MaxSlots).Select(i=>
-                RemoteSlots.TryGetValue(i,out var s)?s:new(i,null,0,null)).ToArray();
-        internal HostRemoteTransactionCoordinator Coordinator()
-            =>new(Store,Restore,Adapter,SaveId,_=>{ObserveCount++;return ObservationUnavailable?null:ReadSlots();},
-                Find,()=>Quarantined++,canOperate:()=>GateOpen);
+                RemoteSlots.TryGetValue(i,out var s)?Normalize(s):new(i,null,0,null)).ToArray();
+        internal IReadOnlyList<RemoteSlotExpectation>? HostSlots()
+        {
+            ObserveCount++;
+            if(ObservationUnavailable)return null;
+            var slots=ReadSlots();
+            if(ObservationStableUnavailable)
+                return slots.Select(s=>s.Quantity>0?s with {StableFingerprint=null}:s).ToArray();
+            if(ObservationMalformed)
+                return slots.Select(s=>s.Index==2&&s.Quantity>0?s with {Fingerprint="bad"}:s).ToArray();
+            return slots;
+        }
+        internal HostRemoteTransactionCoordinator Coordinator(StardewGenetics.Core.Transactions.ICoreTransactionStore? store=null)
+            =>new(store??Store,Restore,Adapter,SaveId,_=>HostSlots(),Find,()=>Quarantined++,canOperate:()=>GateOpen);
+        internal HostRemoteSplitService SplitService(HostRemoteTransactionCoordinator coordinator,
+            Func<long,IReadOnlyList<RemoteSlotExpectation>?>? observe=null)
+        {
+            Core.FreezeRules();
+            return new HostRemoteSplitService(Core,Store,Restore,
+                id=>Restore(Store.Read())?.Lifecycle.Find(id),observe??(_=>ReadSlots()),Adapter,SaveId,
+                ()=>new GeneticTime("game",2),coordinator);
+        }
         internal (PreparedTransaction Core,GeneticInventorySnapshot Baseline,GeneticInventoryPlan Plan,string RequestId)
             PrepareSplit(int quantity=3,string outputId="new",int targetIndex=2)
+            =>PrepareSplitFor(Guid.NewGuid().ToString("N"),quantity,outputId,targetIndex);
+        internal (PreparedTransaction Core,GeneticInventorySnapshot Baseline,GeneticInventoryPlan Plan,string RequestId)
+            PrepareSplitFor(string requestId,int quantity=3,string outputId="new",int targetIndex=2)
         {
-            var requestId=Guid.NewGuid().ToString("N");
             var id=HostInventoryAuthorization.TransactionIdOf(2,requestId);
             var observations=Observations();
             var current=Store.Read();
@@ -81,14 +105,28 @@ public sealed class HostRemoteTransactionTests
             Assert.NotNull(intent);
             return (intent!.Core,baseline,intent.Inventory,requestId);
         }
+        internal void AdvanceCoreRevision()
+        {
+            var current=Store.Read();
+            var observations=Observations().Append(new ObservedInventorySlot(
+                new(Adapter,"player:2","1"),Binding("b"),5,PhysicalFingerprint:Fp("b-1"))).ToArray();
+            var baseline=InventoryScan.Scan(Adapter,current.Revision,SaveId,observations,Find).Snapshot!;
+            string id="other-"+Guid.NewGuid().ToString("N");
+            var intent=new BatchJointPreparation(Store,Restore,Core.Merge).Prepare(id,"rules",current.Revision,
+                baseline,new(Adapter,"player:2","1"),new(Adapter,"player:2","3"),"other-out",
+                new GeneticTime("game",2),1,999);
+            Assert.NotNull(intent);
+            var result=new CoreTransactions(Store,Restore).Commit(intent!.Core);
+            Assert.Equal(TransactionStatus.Committed,result.Status);
+        }
         internal IReadOnlyList<RemoteSlotExpectation> ReadClientSlots(IReadOnlyList<int> indices)
-            =>indices.Select(i=>RemoteSlots.TryGetValue(i,out var s)?s:new(i,null,0,null)).ToArray();
+            =>indices.Select(i=>RemoteSlots.TryGetValue(i,out var s)?Normalize(s):new(i,null,0,null)).ToArray();
         // 受控执行适配器：仅核对前态后应用授权后态；不判定任何遗传结果。
-        internal IReadOnlyList<RemoteSlotExpectation> Execute(HostInventoryAuthorization auth,
+        internal RemoteExecutionOutcome? Execute(HostInventoryAuthorization auth,
             IReadOnlyList<RemoteSlotExpectation> observed)
         {
             Executed++;
-            if(!observed.SequenceEqual(auth.Before))return null!;
+            if(!observed.SequenceEqual(auth.Before))return null;
             var prev=observed.ToDictionary(o=>o.Index);
             var result=new List<RemoteSlotExpectation>();
             foreach(var slot in auth.After)
@@ -106,8 +144,19 @@ public sealed class HostRemoteTransactionTests
                 result.Add(after);
                 RemoteSlots[slot.Index]=after;
             }
-            return result.ToArray();
+            return RemoteExecutionOutcome.Executed(result.ToArray());
         }
+    }
+
+    private sealed class FaultingStore : StardewGenetics.Core.Transactions.ICoreTransactionStore
+    {
+        private readonly StardewGenetics.Core.Transactions.ICoreTransactionStore inner;
+        internal bool FailCommit;
+        internal FaultingStore(StardewGenetics.Core.Transactions.ICoreTransactionStore inner)=>this.inner=inner;
+        public CoreSaveSnapshot Read()=>inner.Read();
+        public TransactionReceipt? Find(string id)=>inner.Find(id);
+        public bool TryCommit(long expectedRevision,CoreSaveSnapshot next,TransactionReceipt receipt)
+            =>!FailCommit&&inner.TryCommit(expectedRevision,next,receipt);
     }
 
     private static NetworkPacket Receive(HostNetworkSession host,NetworkPacket p,long? sender=null,long now=Now)
@@ -256,8 +305,8 @@ public sealed class HostRemoteTransactionTests
         var conflicting=first with {Payload=new RemoteExecutionEvidence(
             HostInventoryAuthorization.TransactionIdOf(2,requestId),first.Operation,2,true,
             authorization.Before,
-            new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),4,Fp("new-2"))}).Encode()!};
+            new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),4,Fp("new-2"),Fp("a-0"))}).Encode()!};
         Assert.Equal(NetworkStatus.Conflict.ToString(),Receive(host,conflicting).Status);
         Assert.Equal(1,f.Executed);
         Assert.Equal(1L,f.Store.Read().Revision);
@@ -282,10 +331,10 @@ public sealed class HostRemoteTransactionTests
         var coordinator=f.Coordinator();
         foreach(var forged in new[]
         {
-            new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))},
-            new[]{new RemoteSlotExpectation(0,Binding("b"),7,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))}
+            new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))},
+            new[]{new RemoteSlotExpectation(0,Binding("b"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))}
         })
         {
             var (nextCore,nextBaseline,nextPlan,nextRequest)=f.PrepareSplit();
@@ -308,14 +357,14 @@ public sealed class HostRemoteTransactionTests
         var coordinator=f.Coordinator();
         var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
         var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
-            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))});
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
         // 客机执行成功：仅记录执行证据，尚未验证、未提交。
         Assert.Equal(RemoteTransactionStatus.Executed,
             coordinator.ReportEvidence(2,requestId,evidence,Now));
         Assert.Equal(0L,f.Store.Read().Revision);
         f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
-        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
         // 观察不可用：保持待确认。
         f.ObservationUnavailable=true;
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
@@ -363,27 +412,25 @@ public sealed class HostRemoteTransactionTests
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,Now));
         Assert.Equal(0,f.Executed);
         Assert.Equal(0L,f.Store.Read().Revision);
-        // 观察恢复但执行证据缺失：旧前态不能证明未执行，同步宽限内保持待确认，仍不执行。
+        // 观察恢复但执行证据缺失：旧前态与任何固定超时都不能证明未执行，始终待确认。
         f.ObservationUnavailable=false;
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,Now));
-        Assert.Equal(0,f.Executed);
-        Assert.Equal(0L,f.Store.Read().Revision);
-        // 超过宽限仍观察前态：安全拒绝，仍不执行。
-        long settled=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+
-            HostRemoteTransactionCoordinator.SyncGraceMs+1;
-        Assert.Equal(RemoteTransactionStatus.Rejected,coordinator.Reconcile(2,settled));
+        long later=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+600000;
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,later));
         Assert.Equal(0,f.Executed);
         Assert.Equal(0L,f.Store.Read().Revision);
         // 已执行但断线且结果丢失：待确认后经观察提交，不重新执行。
-        var (secondCore,secondBaseline,secondPlan,secondRequest)=f.PrepareSplit(targetIndex:1,outputId:"new2");
-        var second=coordinator.Issue(2,secondRequest,secondCore,secondBaseline,secondPlan,f.Observations(),Now)!;
-        var (host,client)=ConnectClient(f,coordinator);
+        var g=new Fixture();
+        var (secondCore,secondBaseline,secondPlan,secondRequest)=g.PrepareSplit();
+        var secondCoordinator=g.Coordinator();
+        var second=secondCoordinator.Issue(2,secondRequest,secondCore,secondBaseline,secondPlan,g.Observations(),Now)!;
+        var (host,client)=ConnectClient(g,secondCoordinator);
         Assert.NotNull(client.Receive(host.Authorize(2,second)!,true,Now));
-        Assert.Equal(1,f.Executed);
-        coordinator.MarkDisconnected(2);
-        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Reconcile(2,Now));
-        Assert.Equal(1,f.Executed);
-        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(1,g.Executed);
+        secondCoordinator.MarkDisconnected(2);
+        Assert.Equal(RemoteTransactionStatus.Committed,secondCoordinator.Reconcile(2,Now));
+        Assert.Equal(1,g.Executed);
+        Assert.Equal(1L,g.Store.Read().Revision);
     }
 
     [Fact]
@@ -488,23 +535,23 @@ public sealed class HostRemoteTransactionTests
     }
 
     [Fact]
-    public void MissingExecutionEvidenceWithPreStateStaysPendingWithinSyncGrace()
+    public void MissingExecutionEvidenceWithPreStateNeverRejectsByTimeout()
     {
         var f=new Fixture();
         var (core,baseline,plan,requestId)=f.PrepareSplit();
         var coordinator=f.Coordinator();
         var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
-        // 执行证据缺失（结果丢失/断线）：仅凭旧前态不能证明未执行，同步宽限内保持待确认。
+        // 执行证据缺失（结果丢失/断线）：仅凭旧前态不能证明未执行，租期后仍待确认。
         coordinator.Expire(Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1);
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
             coordinator.Reconcile(2,Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1));
         Assert.Equal(0L,f.Store.Read().Revision);
-        // 超过宽限仍观察前态：未执行得到证明，安全拒绝。
-        long settled=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+
-            HostRemoteTransactionCoordinator.SyncGraceMs+1;
-        Assert.Equal(RemoteTransactionStatus.Rejected,coordinator.Reconcile(2,settled));
+        // 远超旧同步宽限仍观察前态：超时本身不是未执行证明，继续保持待确认且不隔离。
+        long later=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+600000;
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,later));
         Assert.Equal(0L,f.Store.Read().Revision);
         Assert.Equal(0,f.Quarantined);
+        Assert.Equal(0,f.Executed);
     }
 
     [Fact]
@@ -535,9 +582,8 @@ public sealed class HostRemoteTransactionTests
         // 同一物理绑定出现在两个槽位：材料身份不再唯一，观察无效，
         // 即使超过同步宽限也不提交、不拒绝、不隔离。
         f.RemoteSlots[3]=new(3,Binding("a"),5,Fp("a-duplicate"));
-        long settled=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+
-            HostRemoteTransactionCoordinator.SyncGraceMs+1;
-        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,settled));
+        long later=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+60000;
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,later));
         Assert.Equal(0L,f.Store.Read().Revision);
         Assert.Equal(0,f.Quarantined);
     }
@@ -555,10 +601,10 @@ public sealed class HostRemoteTransactionTests
         Assert.Null(coordinator.Issue(2,nextRequest,nextCore,nextBaseline,nextPlan,f.Observations(),Now));
         // 客机已执行，但门禁关闭期间 Host 不提交 Core 事务，保持待确认。
         var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
-            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))});
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
         f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
-        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
         Assert.Equal(RemoteTransactionStatus.Executed,coordinator.ReportEvidence(2,requestId,evidence,Now));
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
             coordinator.Verify(authorization.TransactionId,Now));
@@ -572,41 +618,52 @@ public sealed class HostRemoteTransactionTests
     }
 
     [Fact]
-    public void LedgerCapacityCountsOpenTransactionsOnly()
+    public void LedgerSerializesOpenTransactionsAndKeepsTrimmedRejectionsClosed()
     {
         var f=new Fixture();
         var coordinator=f.Coordinator();
-        var issued=new List<(HostInventoryAuthorization Auth,string RequestId)>();
+        // 简单保守串行控制：单个在途事务占用槽位与 Core 修订，期间拒绝重复授权。
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var first=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        Assert.NotNull(first);
+        Assert.True(coordinator.HasOpenTransaction);
+        var (nextCore,nextBaseline,nextPlan,nextRequest)=f.PrepareSplit(targetIndex:1,outputId:"new2");
+        Assert.Null(coordinator.Issue(2,nextRequest,nextCore,nextBaseline,nextPlan,f.Observations(),Now));
+        // 明确拒绝后释放串行门禁与资源占用。
+        var evidence=new RemoteExecutionEvidence(first.TransactionId,first.Operation,2,false,
+            first.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.False(coordinator.HasOpenTransaction);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 连续拒绝 64 笔后仍可触发终态裁剪并继续签发；终态记录不占未完成容量。
+        var rejected=new List<(HostInventoryAuthorization Auth,string RequestId)>();
         for(int i=0;i<HostRemoteTransactionCoordinator.MaxPending;i++)
         {
-            var (core,baseline,plan,requestId)=f.PrepareSplit();
-            var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now);
+            var prepared=f.PrepareSplit(targetIndex:(i%20)+1,outputId:"o"+i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var authorization=coordinator.Issue(2,prepared.RequestId,prepared.Core,prepared.Baseline,
+                prepared.Plan,f.Observations(),Now);
             Assert.NotNull(authorization);
-            issued.Add((authorization!,requestId));
-        }
-        // 未完成事务容量耗尽时拒绝新签发。
-        {
-            var (core,baseline,plan,requestId)=f.PrepareSplit();
-            Assert.Null(coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now));
-        }
-        // 全部明确拒绝（客机报告未执行且观察前态未变）后释放容量。
-        foreach(var (authorization,requestId) in issued)
-        {
-            var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
-                authorization.Before,null);
+            rejected.Add((authorization!,prepared.RequestId));
+            var rejectEvidence=new RemoteExecutionEvidence(authorization!.TransactionId,
+                authorization.Operation,2,false,authorization.Before,null);
             Assert.Equal(RemoteTransactionStatus.Rejected,
-                coordinator.ReportEvidence(2,requestId,evidence,Now));
+                coordinator.ReportEvidence(2,prepared.RequestId,rejectEvidence,Now));
         }
-        Assert.Equal(0L,f.Store.Read().Revision);
-        // 终态记录不占容量：可以继续签发。
-        var (nextCore,nextBaseline,nextPlan,nextRequest)=f.PrepareSplit();
-        Assert.NotNull(coordinator.Issue(2,nextRequest,nextCore,nextBaseline,nextPlan,f.Observations(),Now));
-        // 已裁剪的拒绝记录重放保持拒绝。
-        var first=issued[0];
-        var replay=new RemoteExecutionEvidence(first.Auth.TransactionId,first.Auth.Operation,2,false,
-            first.Auth.Before,null);
+        var (next2Core,next2Baseline,next2Plan,next2Request)=f.PrepareSplit(targetIndex:21,outputId:"after");
+        Assert.NotNull(coordinator.Issue(2,next2Request,next2Core,next2Baseline,next2Plan,f.Observations(),Now));
+        // 已裁剪的拒绝记录重放保持拒绝，且不能重新准备/签发同一请求。
+        var trimmed=rejected[0];
+        var replay=new RemoteExecutionEvidence(trimmed.Auth.TransactionId,trimmed.Auth.Operation,2,false,
+            trimmed.Auth.Before,null);
         Assert.Equal(RemoteTransactionStatus.Rejected,
-            coordinator.ReportEvidence(2,first.RequestId,replay,Now));
+            coordinator.ReportEvidence(2,trimmed.RequestId,replay,Now));
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,trimmed.RequestId,replay,Now));
+        // 串行在途事务仍存在，即使构造新的候选也不能重新签发已拒绝请求。
+        var forged=f.PrepareSplitFor(trimmed.RequestId,targetIndex:22,outputId:"forged");
+        Assert.Null(coordinator.Issue(2,trimmed.RequestId,forged.Core,forged.Baseline,forged.Plan,
+            f.Observations(),Now));
     }
 
     [Fact]
@@ -617,11 +674,11 @@ public sealed class HostRemoteTransactionTests
         var (core,baseline,plan,requestId)=f.PrepareSplit();
         var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
         var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
-            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))});
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
         Assert.Equal(RemoteTransactionStatus.Executed,coordinator.ReportEvidence(2,requestId,evidence,Now));
         f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
-        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
         Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
         // 再次签发触发终态裁剪；已提交事务重放经 Core 回执仍裁决为 Committed。
         var (secondCore,secondBaseline,secondPlan,secondRequest)=f.PrepareSplit(targetIndex:1,outputId:"new2");
@@ -642,11 +699,11 @@ public sealed class HostRemoteTransactionTests
         var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
         // 客机执行成功但观察不可用：保持待确认。
         var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
-            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0")),
-                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"))});
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
         Assert.Equal(RemoteTransactionStatus.Executed,coordinator.ReportEvidence(2,requestId,evidence,Now));
         f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
-        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
         f.ObservationUnavailable=true;
         Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
             coordinator.Verify(authorization.TransactionId,Now));
@@ -666,5 +723,1190 @@ public sealed class HostRemoteTransactionTests
         Assert.True(f.ObserveCount>observed);
         Assert.Equal(RemoteTransactionStatus.Committed,coordinator.StatusOf(authorization.TransactionId));
         Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void CoreRevisionChangeInvalidatesPreparedCandidateAndQuarantines()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        // 未经过门禁的其他写入推进 Core 修订后，旧候选不能静默重建或覆盖。
+        f.AdvanceCoreRevision();
+        Assert.Equal(1L,f.Store.Read().Revision);
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        Assert.Equal(RemoteTransactionStatus.Executed,coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Verify(authorization.TransactionId,Now));
+    }
+
+    [Fact]
+    public void CoreCommitFailureAfterGuestExecutionQuarantinesWithoutRetry()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var faulting=new FaultingStore(f.Store);
+        var coordinator=f.Coordinator(faulting);
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var (host,client)=ConnectClient(f,coordinator);
+        faulting.FailCommit=true;
+        var report=client.Receive(host.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        var reply=Receive(host,report);
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),reply.Status);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+        Assert.Equal(1,f.Executed);
+        // 故障解除后也不得重试提交或重新执行。
+        faulting.FailCommit=false;
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Verify(authorization.TransactionId,Now));
+        coordinator.Reconcile(2,Now);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(1,f.Executed);
+    }
+
+    [Fact]
+    public void ConflictingOrUncertainEvidenceQuarantinesWithoutCommit()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        // 前态观察漂移使首次未执行证据保持待确认，而不是立即拒绝。
+        f.RemoteSlots[0]=new(0,Binding("a"),9,Fp("a-0"));
+        var first=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.ReportEvidence(2,requestId,first,Now));
+        var same=RemoteExecutionEvidence.Decode(first.Encode()!)!;
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.ReportEvidence(2,requestId,same,Now));
+        Assert.Equal(0,f.Quarantined);
+        // 相同请求的不同执行证据冲突：隔离而非错误裁决。
+        var conflicting=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,conflicting,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 客机无法证明补偿结果：Host 直接隔离，不虚报未执行。
+        var g=new Fixture();
+        var (c2,b2,p2,r2)=g.PrepareSplit();
+        var coordinator2=g.Coordinator();
+        var authorization2=coordinator2.Issue(2,r2,c2,b2,p2,g.Observations(),Now)!;
+        var uncertain=new RemoteExecutionEvidence(authorization2.TransactionId,authorization2.Operation,2,false,
+            authorization2.Before,null){Uncertain=true};
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator2.ReportEvidence(2,r2,uncertain,Now));
+        Assert.Equal(1,g.Quarantined);
+        Assert.Equal(0L,g.Store.Read().Revision);
+        Assert.Null(g.Store.Find(authorization2.TransactionId));
+    }
+
+    [Fact]
+    public void LateEvidenceDoesNotReopenTerminalTransactions()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var notExecuted=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,requestId,notExecuted,Now));
+        // 已拒绝事务收到迟到"已执行"证据时隔离而不重开、不提交。
+        var lateExecuted=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,lateExecuted,Now));
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 已提交事务保持已提交，迟到不同证据不改变终态或重复提交。
+        var g=new Fixture();
+        var (c2,b2,p2,r2)=g.PrepareSplit();
+        var coordinator2=g.Coordinator();
+        var auth2=coordinator2.Issue(2,r2,c2,b2,p2,g.Observations(),Now)!;
+        g.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        g.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var executed2=new RemoteExecutionEvidence(auth2.TransactionId,auth2.Operation,2,true,
+            auth2.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator2.ReportEvidence(2,r2,executed2,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator2.Verify(auth2.TransactionId,Now));
+        var lateNotExecuted=new RemoteExecutionEvidence(auth2.TransactionId,auth2.Operation,2,false,
+            auth2.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            coordinator2.ReportEvidence(2,r2,lateNotExecuted,Now));
+        Assert.Equal(1L,g.Store.Read().Revision);
+        Assert.Equal(0,g.Executed);
+    }
+
+    [Fact]
+    public void TrimmedCommittedRecordCannotBeReauthorizedOrCreateCandidate()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
+        var (nextCore,nextBaseline,nextPlan,nextRequest)=f.PrepareSplit(quantity:2,outputId:"new2",targetIndex:1);
+        Assert.NotNull(coordinator.Issue(2,nextRequest,nextCore,nextBaseline,nextPlan,f.Observations(),Now));
+        Assert.Null(coordinator.StatusOf(authorization.TransactionId));
+        // 已提交终态裁剪后：旧候选/同一请求不能重新签发，当前修订也不会改变。
+        Assert.Null(coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now));
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.NotNull(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void ForgedNonOwnerReceiptQueryDoesNotLeakResult()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
+        var (nextCore,nextBaseline,nextPlan,nextRequest)=f.PrepareSplit(quantity:2,outputId:"new2",targetIndex:1);
+        Assert.NotNull(coordinator.Issue(2,nextRequest,nextCore,nextBaseline,nextPlan,f.Observations(),Now));
+        Assert.Null(coordinator.StatusOf(authorization.TransactionId));
+        // 非所属玩家不能借 Core 回执查询或伪造他人的已提交结果。
+        var forgedOwnerIdentity=new RemoteExecutionEvidence(authorization.TransactionId,
+            authorization.Operation,3,true,authorization.Before,evidence.Result);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(3,requestId,forgedOwnerIdentity,Now));
+        var ownDerived=new RemoteExecutionEvidence(HostInventoryAuthorization.TransactionIdOf(3,requestId),
+            authorization.Operation,3,true,authorization.Before,evidence.Result);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(3,requestId,ownDerived,Now));
+        Assert.True(RemoteSplitPlanRules.TryParse(authorization,out var splitPlan));
+        string requestHash=RemoteSplitRequest.ContentHashOf(splitPlan!)!;
+        var otherLookup=coordinator.Lookup(3,requestId,requestHash,Now);
+        Assert.Null(otherLookup.Status);
+        Assert.Null(otherLookup.Authorization);
+        var ownerLookup=coordinator.Lookup(2,requestId,requestHash,Now);
+        Assert.Equal(RemoteTransactionStatus.Committed,ownerLookup.Status);
+        Assert.Null(ownerLookup.Authorization);
+    }
+
+    [Fact]
+    public void ReconnectedClientReusesExecutedReportWithoutReexecution()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var (host,client)=ConnectClient(f,coordinator);
+        var first=client.Receive(host.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),first.Status);
+        Assert.Equal(1,f.Executed);
+        // 模拟断线重连与新连接代际：已执行事务不得再次执行，只复用报告。
+        host.Disconnect(2);
+        long reconnect=Now+20000;
+        var hello=client.Tick(reconnect)!;
+        var challenge=Receive(host,hello,now:reconnect);
+        var ready=Receive(host,client.Receive(challenge,true,reconnect)!,now:reconnect);
+        Assert.Null(Receive(host,client.Receive(ready,true,reconnect)!,now:reconnect));
+        var resent=host.Authorize(2,authorization)!;
+        Assert.NotEqual(first.Connection,resent.Connection);
+        var report=client.Receive(resent,true,reconnect)!;
+        Assert.Equal(first.Payload,report.Payload);
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(resent.Session,report.Session);
+        Assert.Equal(resent.Connection,report.Connection);
+        Assert.Equal(1,f.Executed);
+        var reply=Receive(host,report,now:reconnect);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void LatePhysicalSyncAfterLeaseTimeoutCommitsWithoutReexecution()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        // 结果丢失且租期到期：仅观察旧前态不能拒绝，保持待确认。
+        coordinator.Expire(Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Reconcile(2,Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 超时之后迟到同步到达完整后态：Host 只读观察恢复验证并提交，不重新执行。
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            coordinator.Reconcile(2,Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+100000));
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(3,f.Find("new")!.Quantity);
+        Assert.Equal(7,f.Find("a")!.Quantity);
+    }
+
+    [Fact]
+    public void HostSplitServiceGeneratesCandidateAndRejectsPreconditionOrCompetition()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var coordinator=f.Coordinator();
+        Func<long,IReadOnlyList<RemoteSlotExpectation>?> observe=_=>f.ReadSlots();
+        var service=new HostRemoteSplitService(f.Core,f.Store,f.Restore,
+            id=>f.Restore(f.Store.Read())?.Lifecycle.Find(id),observe,Adapter,SaveId,
+            ()=>new GeneticTime("game",2),coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var outcome=service.Handle(2,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,outcome.Status);
+        var auth=outcome.Authorization!;
+        Assert.Equal(HostRemoteTransactionOperations.Split,auth.Operation);
+        Assert.Equal(2L,auth.Actor);
+        var outputBinding=auth.After.Single(s=>s.Index==2).Binding!;
+        Assert.True(MaterialBindingCodec.TryDecode(outputBinding,out var outputMaterial));
+        Assert.Equal(SaveId,outputMaterial!.SaveId);
+        Assert.True(MaterialBindingCodec.TryDecode(Binding("a"),out var sourceMaterial));
+        Assert.NotEqual(sourceMaterial!.MaterialId,outputMaterial.MaterialId);
+        Assert.Equal(outputMaterial.MaterialId,HostRemoteSplitService.OutputIdFor(SaveId,auth.TransactionId));
+        Assert.True(RemoteSplitPlanRules.TryParse(auth,out _));
+        // 同一请求查询复用同一授权，不重新生成候选。
+        var again=service.Handle(2,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,again.Status);
+        Assert.Same(auth,again.Authorization);
+        Assert.Equal(auth.TransactionId,again.Authorization!.TransactionId);
+        // 同一槽位/材料的竞争请求被拒绝。
+        var competing=service.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,1,2,Binding("a"),10,Fp("a-0")),Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,competing.Status);
+        var otherActor=service.Handle(3,Guid.NewGuid().ToString("N"),request,Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,otherActor.Status);
+        // 客机预期前态不一致或目标占用时拒绝，不签发授权。
+        var wrongPre=service.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("wrong")),Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,wrongPre.Status);
+        // 非规范请求编解码拒绝。
+        Assert.Null(RemoteSplitRequest.Decode(request.Encode()!+" "));
+        Assert.False(new RemoteSplitRequest(0,2,10,Binding("a"),10,Fp("a-0")).Valid());
+        Assert.False(new RemoteSplitRequest(0,2,3,Binding("a"),10,"bad").Valid());
+        // 目标槽被普通物品占用时 Host 拒绝，不生成候选或授权。
+        var g=new Fixture();
+        g.Core.FreezeRules();
+        g.RemoteSlots[2]=new(2,null,1,Fp("occupied"));
+        var occupiedCoordinator=g.Coordinator();
+        var occupiedService=new HostRemoteSplitService(g.Core,g.Store,g.Restore,
+            id=>g.Restore(g.Store.Read())?.Lifecycle.Find(id),_=>g.ReadSlots(),Adapter,SaveId,
+            ()=>new GeneticTime("game",2),occupiedCoordinator);
+        var occupied=occupiedService.Handle(2,Guid.NewGuid().ToString("N"),request,Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,occupied.Status);
+        Assert.Null(occupied.Authorization);
+        Assert.False(occupiedCoordinator.HasOpenTransaction);
+        Assert.Equal(0L,g.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void HostSplitRequestNetworkChainAndReconnectResultQuery()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var coordinator=f.Coordinator();
+        HostRemoteSplitService? service=null;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p),
+            split:(sender,p)=>service!.HandlePacket(sender,p,Now));
+        service=new HostRemoteSplitService(f.Core,f.Store,f.Restore,
+            id=>f.Restore(f.Store.Read())?.Lifecycle.Find(id),_=>f.ReadSlots(),Adapter,SaveId,
+            ()=>new GeneticTime("game",2),coordinator);
+        // 绕过 probe 队列：仅验证 ready 后的拆分请求/授权/执行/裁决链。
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        // 先清空登录后的只读 probe，再验证拆分请求链。
+        host.Drain(Now,true,_=>true,(_,_)=>{});
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var splitPacket=client.RequestSplit(requestId,request)!;
+        Assert.Equal(HostRemoteTransactionOperations.Split,splitPacket.Operation);
+        Assert.Equal("request",splitPacket.Kind);
+        Assert.Null(Receive(host,splitPacket));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+        var authorizationPacket=Assert.Single(outbox);
+        Assert.Equal("authorization",authorizationPacket.Kind);
+        Assert.Equal(NetworkStatus.Authorized.ToString(),authorizationPacket.Status);
+        Assert.Equal(requestId,authorizationPacket.RequestId);
+        var report=client.Receive(authorizationPacket,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,f.Executed);
+        var reply=Receive(host,report);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,f.Store.Read().Revision);
+        var completed=HostInventoryAuthorization.Decode(authorizationPacket.Payload)!;
+        Assert.True(MaterialBindingCodec.TryDecode(
+            completed.After.Single(s=>s.Index==2).Binding!,out var outputMaterial));
+        Assert.Equal(3,f.Find(outputMaterial!.MaterialId)!.Quantity);
+        Assert.Equal(7,f.Find("a")!.Quantity);
+        // 断线重连后用相同请求身份查询既有终态结果，不重新签发或执行。
+        host.Disconnect(2);
+        long reconnect=Now+20000;
+        var newChallenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var newReady=Receive(host,client.Receive(newChallenge,true,reconnect)!,now:reconnect);
+        Assert.Null(Receive(host,client.Receive(newReady,true,reconnect)!,now:reconnect));
+        host.Drain(reconnect,true,_=>true,(_,_)=>{});
+        var query=client.QuerySplit(requestId)!;
+        Assert.Null(Receive(host,query,now:reconnect));
+        outbox.Clear();
+        host.Drain(reconnect,true,_=>true,(_,p)=>outbox.Add(p));
+        var result=Assert.Single(outbox);
+        Assert.Equal("result",result.Kind);
+        Assert.Equal(NetworkStatus.Committed.ToString(),result.Status);
+        client.Receive(result,true,reconnect);
+        Assert.Equal(NetworkStatus.Committed,client.SplitResult(requestId));
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void CommittedTransactionStaysTerminalWhenPhysicalStateLaterChanges()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
+        var receipt=f.Store.Find(authorization.TransactionId)!;
+        // 提交后远端物理状态后续变化不重开、不重提、不误隔离。
+        f.RemoteSlots[0]=new(0,null,0,null);
+        f.RemoteSlots[2]=new(2,Binding("new"),1,Fp("new-2"));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0,f.Quarantined);
+        Assert.Equal(1L,f.Store.Read().Revision);
+        var unchanged=f.Store.Find(authorization.TransactionId)!;
+        Assert.Equal(receipt.Id,unchanged.Id);
+        Assert.Equal(receipt.Fingerprint,unchanged.Fingerprint);
+        Assert.Equal(receipt.Revision,unchanged.Revision);
+    }
+
+    [Fact]
+    public void SaveSuspensionMarksExecutedPendingUntilGateReopens()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        f.GateOpen=false;
+        coordinator.Suspend();
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 保存门禁恢复后仍须独立观察核验后提交，不重新执行。
+        f.GateOpen=true;
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void SaveBoundarySuspendsInFlightAndBlocksHostTransactionsOrCommit()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var saved=TransactionCheckpointCodec.Encode(new InMemoryCoreTransactionStore(f.Save.Export(0)).Export());
+        using var session=HostSaveSession.Open(f.Core,SaveId,saved);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>f.Core.TryRestoreSave(value.SaveId,value,out var state)?state:null;
+        TrackedMaterial? Find(string id)=>Restore(session.Store.Read())?.Lifecycle.Find(id);
+        var coordinator=new HostRemoteTransactionCoordinator(session.Store,Restore,Adapter,SaveId,
+            _=>f.ReadSlots(),Find,()=>f.Quarantined++,canOperate:()=>session.SessionUsable);
+        session.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+        string requestId=Guid.NewGuid().ToString("N");
+        var id=HostInventoryAuthorization.TransactionIdOf(2,requestId);
+        var current=session.Store.Read();
+        var observations=f.Observations();
+        var baseline=InventoryScan.Scan(Adapter,current.Revision,SaveId,observations,Find).Snapshot!;
+        var intent=new BatchJointPreparation(session.Store,Restore,f.Core.Merge).Prepare(id,"rules",
+            current.Revision,baseline,new(Adapter,"player:2","0"),new(Adapter,"player:2","2"),
+            "new",new GeneticTime("game",2),3,999);
+        Assert.NotNull(intent);
+        var authorization=coordinator.Issue(2,requestId,intent!.Core,baseline,intent.Inventory,
+            observations,Now)!;
+        // 在途远端事务阻塞本地/自动事务进入，同时协调器自身仍可复核。
+        Assert.True(coordinator.HasOpenTransaction);
+        Assert.False(session.CanBeginTransaction);
+        Assert.True(session.SessionUsable);
+        var second=f.PrepareSplitFor(Guid.NewGuid().ToString("N"),targetIndex:1,outputId:"new2");
+        Assert.Null(coordinator.Issue(2,second.RequestId,second.Core,second.Baseline,second.Plan,
+            f.Observations(),Now));
+        // 保存开始：在途事务挂起为待确认，不签发、不提交；保存门禁期间保持。
+        coordinator.Suspend();
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        session.CaptureForSaving();
+        Assert.False(session.SessionUsable);
+        coordinator.Verify(authorization.TransactionId,Now);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        session.OnSaved();
+        Assert.True(session.SessionUsable);
+        // 证据缺失且观察前态：保存后不得凭超时拒绝或推进，仍待确认并继续阻塞本地事务。
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Reconcile(2,Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+600000));
+        Assert.False(session.CanBeginTransaction);
+        Assert.Equal(0L,session.Store.Read().Revision);
+        // 明确未执行证据加前态观察才安全拒绝并释放资源与本地门禁。
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.True(session.CanBeginTransaction);
+        Assert.False(coordinator.HasOpenTransaction);
+        Assert.Equal(0L,session.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void RealWriteGateClosedRejectsSplitRequestWhenUnwired()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var host=new HostNetworkSession(Handshake);
+        var client=new HostNetworkClient(Handshake,2);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        var request=ready with {Kind="request",Status="",
+            RequestId=Guid.NewGuid().ToString("N"),Operation=HostRemoteTransactionOperations.Split,
+            Payload=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")).Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(request),out var decoded,true));
+        Assert.Equal(NetworkStatus.InvalidRequest.ToString(),
+            Receive(host,decoded!).Status);
+        // 客机无执行器时任何授权只报告未执行且不修改库存。
+        var coordinator=f.Coordinator();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var client2=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,null);
+        var host2=new HostNetworkSession(Handshake,execute:(s,p)=>ExecuteReport(f,coordinator,s,p));
+        var c2=Receive(host2,client2.Tick(Now)!);
+        var r2=Receive(host2,client2.Receive(c2,true,Now)!);
+        Assert.Null(Receive(host2,client2.Receive(r2,true,Now)!));
+        var report=client2.Receive(host2.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.NotExecuted.ToString(),report.Status);
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(10,f.RemoteSlots[0].Quantity);
+    }
+
+    [Fact]
+    public void SplitWireStrictlyRejectsSpoofAndMismatchedExecutionStatus()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var splitRequest=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var request=NetworkPacket.Hello(Handshake,2) with {Kind="request",Status="",
+            RequestId=requestId,Operation=HostRemoteTransactionOperations.Split,Payload=splitRequest.Encode()!};
+        string encoded=HostNetworkWire.Encode(request);
+        Assert.True(HostNetworkWire.TryDecode(encoded,out _,true));
+        string tamperedPayload=request.Payload.Replace("\"Quantity\":3","\"Quantity\":0");
+        Assert.NotEqual(request.Payload,tamperedPayload);
+        Assert.False(HostNetworkWire.TryDecode(HostNetworkWire.Encode(
+            request with {Payload=tamperedPayload}),out _,true));
+        Assert.False(HostNetworkWire.TryDecode(HostNetworkWire.Encode(
+            request with {Operation="inventory.merge"}),out _,true));
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null){Uncertain=true};
+        var execution=request with {Kind="execution",Status=NetworkStatus.Indeterminate.ToString(),
+            Payload=evidence.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(execution),out _,true));
+        Assert.False(HostNetworkWire.TryDecode(HostNetworkWire.Encode(
+            execution with {Status=NetworkStatus.NotExecuted.ToString()}),out _,true));
+        Assert.False(HostNetworkWire.TryDecode(HostNetworkWire.Encode(
+            execution with {Status=NetworkStatus.Executed.ToString()}),out _,true));
+        // 伪造事务身份不匹配的授权/执行载荷被严格拒绝。
+        var spoofed=new RemoteExecutionEvidence(HostInventoryAuthorization.TransactionIdOf(3,requestId),
+            authorization.Operation,2,false,authorization.Before,null);
+        Assert.False(HostNetworkWire.TryDecode(HostNetworkWire.Encode(
+            execution with {Status=NetworkStatus.NotExecuted.ToString(),Payload=spoofed.Encode()!}),out _,true));
+    }
+
+    [Fact]
+    public void SplitRequestCanonicalHashBindsAllRequestFields()
+    {
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        string? encoded=request.Encode();
+        Assert.NotNull(encoded);
+        Assert.Equal(HostNetworkSession.PayloadHash(encoded!),request.ContentHash());
+        Assert.Equal(request.ContentHash(),RemoteSplitRequest.Decode(encoded!)!.ContentHash());
+        Assert.Equal(request.ContentHash(),new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")).ContentHash());
+        var variants=new[]
+        {
+            new RemoteSplitRequest(0,1,3,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(1,2,3,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,2,3,Binding("b"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,2,3,Binding("a"),9,Fp("a-0")),
+            new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("other"))
+        };
+        foreach(var variant in variants)
+        {
+            Assert.True(variant.Valid());
+            Assert.NotEqual(request.ContentHash(),variant.ContentHash());
+        }
+        // 非规范 JSON（空白/字段顺序变化）不能绕过规范解码；摘要始终基于规范内容。
+        string nonCanonical=encoded!.Replace("{\"SourceIndex\":0","{ \"SourceIndex\":0");
+        Assert.NotEqual(encoded,nonCanonical);
+        Assert.Null(RemoteSplitRequest.Decode(nonCanonical));
+        Assert.NotNull(RemoteSplitRequest.Decode(encoded));
+    }
+
+    [Fact]
+    public void SplitServiceRejectsSameRequestIdWithChangedContent()
+    {
+        var f=new Fixture();
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        string transactionId=HostInventoryAuthorization.TransactionIdOf(2,requestId);
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var first=service.Handle(2,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,first.Status);
+        Assert.NotNull(first.Authorization);
+        // 同一请求、相同内容重复发送：复用既有授权，不重新生成候选。
+        var repeat=service.Handle(2,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,repeat.Status);
+        Assert.Same(first.Authorization,repeat.Authorization);
+        // 同一 RequestId、不同来源槽/目标槽/数量/绑定/指纹：同一事务标识下全部拒绝，
+        // 不返回旧授权，也不签发新的执行权。
+        foreach(var changed in new[]
+        {
+            new RemoteSplitRequest(1,2,3,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,1,3,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0")),
+            new RemoteSplitRequest(0,2,3,Binding("b"),5,Fp("b-0"))
+        })
+        {
+            var rejected=service.Handle(2,requestId,changed,Now);
+            Assert.Equal(RemoteTransactionStatus.Rejected,rejected.Status);
+            Assert.Null(rejected.Authorization);
+            Assert.Equal(transactionId,HostInventoryAuthorization.TransactionIdOf(2,requestId));
+        }
+        Assert.Equal(RemoteTransactionStatus.Authorized,coordinator.StatusOf(transactionId));
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 相同 RequestId 被非所属玩家使用不能读取或复用所属玩家授权。
+        var otherActor=service.Handle(3,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,otherActor.Status);
+        Assert.Null(otherActor.Authorization);
+        var otherLookup=coordinator.Lookup(3,requestId,request.ContentHash()!,Now);
+        Assert.NotEqual(RemoteTransactionStatus.Authorized,otherLookup.Status);
+        Assert.Null(otherLookup.Authorization);
+    }
+
+    [Fact]
+    public void ReconnectWithChangedSplitPayloadIsRejectedByHostTransactionBinding()
+    {
+        var f=new Fixture();
+        var coordinator=f.Coordinator();
+        HostRemoteSplitService? service=null;
+        var host=new HostNetworkSession(Handshake,split:(sender,p)=>service!.HandlePacket(sender,p,Now));
+        service=f.SplitService(coordinator);
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,null);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        host.Drain(Now,true,_=>true,(_,_)=>{});
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        Assert.Null(Receive(host,client.RequestSplit(requestId,request)!));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+        var authorization=Assert.Single(outbox);
+        Assert.Equal("authorization",authorization.Kind);
+        Assert.Equal(NetworkStatus.Authorized.ToString(),authorization.Status);
+        // 断线重连后连接级去重缓存清空；新连接同一 RequestId 携带不同内容必须由 Host 事务层拒绝。
+        host.Disconnect(2);
+        long reconnect=Now+20000;
+        var second=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,null);
+        var reconnectChallenge=Receive(host,second.Tick(reconnect)!,now:reconnect);
+        var reconnectReady=Receive(host,second.Receive(reconnectChallenge,true,reconnect)!,now:reconnect);
+        Assert.Null(Receive(host,second.Receive(reconnectReady,true,reconnect)!,now:reconnect));
+        host.Drain(reconnect,true,_=>true,(_,_)=>{});
+        var changed=new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0"));
+        Assert.NotEqual(request.ContentHash(),changed.ContentHash());
+        Assert.Null(Receive(host,second.RequestSplit(requestId,changed)!,now:reconnect));
+        outbox.Clear();
+        host.Drain(reconnect,true,_=>true,(_,p)=>outbox.Add(p));
+        var rejected=Assert.Single(outbox);
+        Assert.Equal("result",rejected.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),rejected.Status);
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void TrimmedRejectedAndCommittedEntriesKeepRequestHashBinding()
+    {
+        // 已拒绝终态裁剪后：相同内容保持拒绝，不同内容同样拒绝，不能重新签发。
+        var rejectedFixture=new Fixture();
+        var rejectedCoordinator=rejectedFixture.Coordinator();
+        var rejectedService=rejectedFixture.SplitService(rejectedCoordinator);
+        string rejectedId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var rejectedAuth=rejectedService.Handle(2,rejectedId,request,Now).Authorization!;
+        var notExecuted=new RemoteExecutionEvidence(rejectedAuth.TransactionId,rejectedAuth.Operation,
+            2,false,rejectedAuth.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            rejectedCoordinator.ReportEvidence(2,rejectedId,notExecuted,Now));
+        var nextRejected=rejectedService.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,1,2,Binding("a"),10,Fp("a-0")),Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,nextRejected.Status);
+        Assert.Null(rejectedCoordinator.StatusOf(rejectedAuth.TransactionId));
+        Assert.Equal(RemoteTransactionStatus.Rejected,rejectedService.Handle(2,rejectedId,request,Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Rejected,rejectedService.Handle(2,rejectedId,
+            new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0")),Now).Status);
+
+        // 已提交终态裁剪后：相同内容经墓碑保持已提交，不同内容拒绝且不能重新签发。
+        var committedFixture=new Fixture();
+        var committedCoordinator=committedFixture.Coordinator();
+        var committedService=committedFixture.SplitService(committedCoordinator);
+        string committedId=Guid.NewGuid().ToString("N");
+        var committedRequest=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var committedAuth=committedService.Handle(2,committedId,committedRequest,Now).Authorization!;
+        var committedExecution=committedFixture.Execute(committedAuth,committedAuth.Before)!;
+        var committedEvidence=new RemoteExecutionEvidence(committedAuth.TransactionId,
+            committedAuth.Operation,2,true,committedAuth.Before,committedExecution.Result);
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            committedCoordinator.ReportEvidence(2,committedId,committedEvidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            committedCoordinator.Verify(committedAuth.TransactionId,Now));
+        var nextCommitted=committedService.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,1,2,Binding("a"),7,Fp("a-0")),Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,nextCommitted.Status);
+        Assert.Null(committedCoordinator.StatusOf(committedAuth.TransactionId));
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            committedService.Handle(2,committedId,committedRequest,Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Rejected,committedService.Handle(2,committedId,
+            new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0")),Now).Status);
+        Assert.Equal(1,committedFixture.Executed);
+    }
+
+    [Fact]
+    public void HostSplitAuthorizationBindsStableAttributeConstraintAndIndependentVerification()
+    {
+        var f=new Fixture();
+        f.RemoteSlots[0]=new(0,Binding("a"),10,Fp("a-0"),Fp("a-stable"));
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var outcome=service.Handle(2,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,outcome.Status);
+        var authorization=outcome.Authorization!;
+        Assert.Equal(Fp("a-stable"),authorization.Before.Single(s=>s.Index==0).StableFingerprint);
+        Assert.Equal(Fp("a-stable"),authorization.After.Single(s=>s.Index==0).StableFingerprint);
+        // 新拆分材料物理指纹未知，但稳定属性约束必须由 Host 根据真实来源物品生成。
+        var targetAfter=authorization.After.Single(s=>s.Index==2);
+        Assert.Null(targetAfter.Fingerprint);
+        Assert.Equal(Fp("a-stable"),targetAfter.StableFingerprint);
+        Assert.True(RemoteSplitPlanRules.TryParse(authorization,out _));
+        var executed=f.Execute(authorization,authorization.Before)!;
+        Assert.True(executed.Applied);
+        Assert.Equal(Fp("a-stable"),f.RemoteSlots[2]!.StableFingerprint);
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,executed.Result);
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(7,f.Find("a")!.Quantity);
+        Assert.True(MaterialBindingCodec.TryDecode(targetAfter.Binding!,out var outputMaterial));
+        Assert.Equal(3,f.Find(outputMaterial!.MaterialId)!.Quantity);
+        Assert.Equal(3,f.Find(HostRemoteSplitService.OutputIdFor(SaveId,authorization.TransactionId))!.Quantity);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void HostIndependentObservationRejectsTamperedStableAttributes()
+    {
+        var f=new Fixture();
+        f.RemoteSlots[0]=new(0,Binding("a"),10,Fp("a-0"),Fp("a-stable"));
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var authorization=service.Handle(2,requestId,request,Now).Authorization!;
+        var executed=f.Execute(authorization,authorization.Before)!;
+        // 目标材料身份与数量正确，但品质/非遗传属性被篡改（稳定属性指纹漂移）。
+        f.RemoteSlots[2]=f.RemoteSlots[2]! with {StableFingerprint=Fp("tampered")};
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,executed.Result);
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        Assert.False(coordinator.HasOpenTransaction);
+    }
+
+    [Fact]
+    public void GuestReportedStableFingerprintMismatchCannotSubstituteHostObservation()
+    {
+        var f=new Fixture();
+        f.RemoteSlots[0]=new(0,Binding("a"),10,Fp("a-0"),Fp("a-stable"));
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        var authorization=service.Handle(2,requestId,
+            new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")),Now).Authorization!;
+        var executed=f.Execute(authorization,authorization.Before)!;
+        var tamperedEvidence=new RemoteExecutionEvidence(authorization.TransactionId,
+            authorization.Operation,2,true,authorization.Before,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-stable")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("reported"))});
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,tamperedEvidence,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // Host 独立观察到正确属性也不能凭客机篡改后的自报结果通过。
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.Verify(authorization.TransactionId,Now));
+    }
+
+    [Fact]
+    public void HostAttributeObservationUnavailableOrMalformedNeverCommits()
+    {
+        var f=new Fixture();
+        f.RemoteSlots[0]=new(0,Binding("a"),10,Fp("a-0"),Fp("a-stable"));
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator);
+        string requestId=Guid.NewGuid().ToString("N");
+        var authorization=service.Handle(2,requestId,
+            new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")),Now).Authorization!;
+        var executed=f.Execute(authorization,authorization.Before)!;
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,executed.Result);
+        // 客机报告新物品指纹为空或格式非法：证据本身无效，拒绝且不提交。
+        var missing=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-stable")),
+                new RemoteSlotExpectation(2,Binding("new"),3,null,Fp("a-stable"))});
+        Assert.False(missing.Valid());
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,requestId,missing,Now));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // Host 无法读取新物品稳定属性：保持待确认，不提交。
+        f.ObservationStableUnavailable=true;
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 指纹格式非法同样不能通过独立观察。
+        f.ObservationStableUnavailable=false;
+        f.ObservationMalformed=true;
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 属性恢复可读后仍可经独立观察验证提交，不重新执行。
+        f.ObservationMalformed=false;
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(1,f.Executed);
+    }
+
+    [Fact]
+    public void SplitServiceRejectsMissingSourceStableAttributes()
+    {
+        var f=new Fixture();
+        var coordinator=f.Coordinator();
+        var service=f.SplitService(coordinator,_=>f.ReadSlots()
+            .Select(s=>s.Index==0?s with {StableFingerprint=null}:s).ToArray());
+        var outcome=service.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")),Now);
+        Assert.Equal(RemoteTransactionStatus.Rejected,outcome.Status);
+        Assert.Null(outcome.Authorization);
+        Assert.False(coordinator.HasOpenTransaction);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ClientSplitExecutorRejectsTamperedCloneAttributesAndType()
+    {
+        // 品质被篡改。
+        var quality=CreateSplitFixture();
+        quality.Store.MutateClone=clone=>clone.Quality=2;
+        var qualityOutcome=HostRemoteSplitExecution.Execute(quality.Auth,2,quality.Store);
+        Assert.False(qualityOutcome.Applied);
+        Assert.False(qualityOutcome.Uncertain);
+        Assert.Equal(10,quality.Store.Slots[0]!.Stack);
+        Assert.Null(quality.Store.Slots[2]);
+        // 原版类型被替换。
+        var type=CreateSplitFixture();
+        type.Store.MutateClone=clone=>clone.Kind="ColoredObject";
+        var typeOutcome=HostRemoteSplitExecution.Execute(type.Auth,2,type.Store);
+        Assert.False(typeOutcome.Applied);
+        Assert.False(typeOutcome.Uncertain);
+        Assert.Equal("Object",type.Store.Slots[0]!.Kind);
+        Assert.Null(type.Store.Slots[2]);
+        // 非遗传 ModData 被篡改。
+        var modData=CreateSplitFixture();
+        modData.Store.MutateClone=clone=>clone.ModData["extra"]="tampered";
+        var modDataOutcome=HostRemoteSplitExecution.Execute(modData.Auth,2,modData.Store);
+        Assert.False(modDataOutcome.Applied);
+        Assert.False(modDataOutcome.Uncertain);
+        Assert.Equal(10,modData.Store.Slots[0]!.Stack);
+        Assert.Null(modData.Store.Slots[2]);
+    }
+
+    [Fact]
+    public void ExpiredLeaseStillQuarantinesUncertainEvidenceAndPreservesIsolation()
+    {
+        var f=new Fixture();
+        var coordinator=f.Coordinator();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        long expired=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1000;
+        coordinator.Expire(expired);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        var uncertain=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,false,authorization.Before,null){Uncertain=true};
+        // 租期结束后收到 Uncertain：优先隔离并保留证据，不降级为待确认。
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,uncertain,expired));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        Assert.False(coordinator.HasOpenTransaction);
+        // 重复 Uncertain 与乱序证据保持幂等，不重复触发隔离门禁。
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,uncertain,expired));
+        Assert.Equal(1,f.Quarantined);
+        var applied=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,applied,expired));
+        var notExecuted=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,false,authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,notExecuted,expired));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.Verify(authorization.TransactionId,expired));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Reconcile(2,expired));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void ExpiredLeasePreservesNotExecutedEvidenceAndStillRejectsOnObservation()
+    {
+        var f=new Fixture();
+        var coordinator=f.Coordinator();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        long expired=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1000;
+        coordinator.Expire(expired);
+        var notExecuted=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,false,authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.ReportEvidence(2,requestId,notExecuted,expired));
+        // 过期收到的执行失败证据被保留：观察确认前态后可安全拒绝，而非丢弃证据永久待确认。
+        Assert.Equal(RemoteTransactionStatus.Rejected,coordinator.Reconcile(2,expired));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(0,f.Executed);
+        // 重复证据与后续正常报告保持终态拒绝，不重新提交。
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(2,requestId,notExecuted,expired));
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void UnresolvedSaveBoundaryFreezesSessionUntilReloadWithoutCommitting()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var saved=TransactionCheckpointCodec.Encode(new InMemoryCoreTransactionStore(f.Save.Export(0)).Export());
+        using var session=HostSaveSession.Open(f.Core,SaveId,saved);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            f.Core.TryRestoreSave(value.SaveId,value,out var state)?state:null;
+        TrackedMaterial? Find(string id)=>Restore(session.Store.Read())?.Lifecycle.Find(id);
+        var coordinator=new HostRemoteTransactionCoordinator(session.Store,Restore,Adapter,SaveId,
+            _=>f.HostSlots(),Find,()=>f.Quarantined++,canOperate:()=>session.SessionUsable);
+        session.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+        var lifecycle=new HostSaveLifecycle(session);
+        string requestId=Guid.NewGuid().ToString("N");
+        var id=HostInventoryAuthorization.TransactionIdOf(2,requestId);
+        var current=session.Store.Read();
+        var observations=f.Observations();
+        var baseline=InventoryScan.Scan(Adapter,current.Revision,SaveId,observations,Find).Snapshot!;
+        var intent=new BatchJointPreparation(session.Store,Restore,f.Core.Merge).Prepare(id,"rules",
+            current.Revision,baseline,new(Adapter,"player:2","0"),new(Adapter,"player:2","2"),
+            "new",new GeneticTime("game",2),3,999);
+        Assert.NotNull(intent);
+        var authorization=coordinator.Issue(2,requestId,intent!.Core,baseline,intent.Inventory,
+            observations,Now,observedSlots:f.ReadSlots())!;
+        var second=f.PrepareSplitFor(Guid.NewGuid().ToString("N"),targetIndex:1,outputId:"new2");
+        var executed=f.Execute(authorization,authorization.Before)!;
+        var evidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,true,authorization.Before,executed.Result);
+        Assert.Equal(RemoteTransactionStatus.Executed,
+            coordinator.ReportEvidence(2,requestId,evidence,Now));
+        // 保存边界无法由 SMAPI Saving 取消：网络挂起并把事务转待确认，Host 冻结到重载。
+        coordinator.Suspend();
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        lifecycle.FreezeForUnresolvedRemoteSave();
+        Assert.False(session.SessionUsable);
+        Assert.False(session.CanBeginTransaction);
+        // OnSaved 不能重新开放被冻结的会话，保存后也不得凭保存前内存证据提交 Core。
+        lifecycle.OnSaved();
+        Assert.False(session.SessionUsable);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.Reconcile(2,Now));
+        Assert.Equal(0L,session.Store.Read().Revision);
+        Assert.Null(session.Store.Find(authorization.TransactionId));
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        // 冻结期间不签发新授权。
+        Assert.Null(coordinator.Issue(2,second.RequestId,second.Core,second.Baseline,second.Plan,
+            f.Observations(),Now));
+    }
+
+    private sealed class FakeItem
+    {
+        internal string Kind="Object";
+        internal int Quality;
+        internal string? Color;
+        internal int Stack;
+        internal Dictionary<string,string> ModData=new(StringComparer.Ordinal);
+    }
+
+    private sealed class FakeSplitStore : IRemoteSplitSlotStore<FakeItem>
+    {
+        private const string BindingKey="StardewGenetics.Host/material";
+        internal readonly FakeItem?[] Slots=new FakeItem?[4];
+        internal Action<int,FakeItem?>? OnWrite;
+        internal Action<FakeItem>? MutateClone;
+        public bool SessionValid()=>true;
+        public bool InRange(int index)=>index>=0&&index<Slots.Length;
+        public FakeItem? Read(int index)=>InRange(index)?Slots[index]:null;
+        public void Write(int index,FakeItem? item)
+        {
+            if(!InRange(index))throw new InvalidOperationException();
+            OnWrite?.Invoke(index,item);
+            if(OnWrite!=null)return;
+            Slots[index]=item;
+        }
+        public bool IsSupportedSource(FakeItem item)=>item.Kind is "Object" or "ColoredObject";
+        public bool IsSameItemType(FakeItem left,FakeItem right)=>left.Kind==right.Kind;
+        public bool IsOnlyAt(FakeItem item,int index)=>InRange(index)&&ReferenceEquals(Slots[index],item)&&
+            !Slots.Where((_,i)=>i!=index).Any(other=>ReferenceEquals(other,item));
+        public bool IsDetached(FakeItem item)=>!Slots.Any(other=>ReferenceEquals(other,item));
+        public int Quantity(FakeItem item)=>item.Stack;
+        public void SetQuantity(FakeItem item,int quantity)=>item.Stack=quantity;
+        public string? Binding(FakeItem item)
+            =>item.ModData.TryGetValue(BindingKey,out var value)?value:null;
+        public void SetBinding(FakeItem item,string? binding)
+        {
+            if(binding==null)item.ModData.Remove(BindingKey);
+            else item.ModData[BindingKey]=binding;
+        }
+        public string Fingerprint(FakeItem item)
+        {
+            var data=item.ModData.OrderBy(p=>p.Key,StringComparer.Ordinal)
+                .Select(p=>p.Key+"="+p.Value).ToArray();
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                item.Kind+"|"+item.Quality+"|"+item.Color+"|"+string.Join("&",data))));
+        }
+        public string StableFingerprint(FakeItem item)
+        {
+            var data=item.ModData.Where(p=>p.Key!=BindingKey).OrderBy(p=>p.Key,StringComparer.Ordinal)
+                .Select(p=>p.Key+"="+p.Value).ToArray();
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                item.Kind+"|"+item.Quality+"|"+item.Color+"|"+string.Join("&",data))));
+        }
+        public FakeItem? CloneOne(FakeItem source)
+        {
+            var clone=new FakeItem{Kind=source.Kind,Quality=source.Quality,Color=source.Color,
+                Stack=source.Stack,ModData=source.ModData.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal)};
+            MutateClone?.Invoke(clone);
+            return clone;
+        }
+    }
+
+    private static (HostInventoryAuthorization Auth,FakeSplitStore Store,FakeItem Source) CreateSplitFixture(
+        long actor=2,int quantity=3)
+    {
+        var store=new FakeSplitStore();
+        var sourceBinding=Binding("a");
+        var outputBinding=Binding("new");
+        string requestId=Guid.NewGuid().ToString("N");
+        var source=new FakeItem{Kind="Object",Quality=1,Stack=10,
+            ModData=new(StringComparer.Ordinal){{"StardewGenetics.Host/material",sourceBinding},{"extra","keep"}}};
+        store.Slots[0]=source;
+        store.Slots[2]=null;
+        store.Slots[1]=null;
+        string sourceStable=store.StableFingerprint(source);
+        var before=Array.AsReadOnly(new[]{
+            new RemoteSlotExpectation(0,sourceBinding,10,store.Fingerprint(source),sourceStable),
+            new RemoteSlotExpectation(2,null,0,null)});
+        var after=Array.AsReadOnly(new[]{
+            new RemoteSlotExpectation(0,sourceBinding,10-quantity,store.Fingerprint(source),sourceStable),
+            new RemoteSlotExpectation(2,outputBinding,quantity,null,sourceStable)});
+        var auth=new HostInventoryAuthorization(
+            HostInventoryAuthorization.TransactionIdOf(actor,requestId),requestId,
+            HostRemoteTransactionOperations.Split,actor,before,after);
+        return (auth,store,source);
+    }
+
+    [Fact]
+    public void ClientSplitExecutorAppliesCanonicalSplitAndPreservesAttributes()
+    {
+        var (auth,store,source)=CreateSplitFixture();
+        var outcome=HostRemoteSplitExecution.Execute(auth,2,store);
+        Assert.True(outcome.Applied);
+        Assert.False(outcome.Uncertain);
+        Assert.NotNull(outcome.Result);
+        // 实际核心：来源减量保留原实体，目标获得 Host 授权的新身份与独立实例。
+        Assert.Equal(7,source.Stack);
+        Assert.Equal(Binding("a"),store.Binding(source));
+        var created=store.Slots[2]!;
+        Assert.NotSame(source,created);
+        Assert.Equal(3,created.Stack);
+        Assert.Equal(Binding("new"),store.Binding(created));
+        Assert.Equal(1,created.Quality);
+        Assert.Equal("keep",created.ModData["extra"]);
+        Assert.Equal(store.StableFingerprint(source),store.StableFingerprint(created));
+        Assert.Equal(auth.After.Single(s=>s.Index==2).StableFingerprint,store.StableFingerprint(created));
+        Assert.NotEqual(store.Fingerprint(source),store.Fingerprint(created));
+        Assert.True(RemoteSlotExpectationRules.MatchesAfter(auth,outcome.Result));
+        Assert.Equal(10,store.Slots.Where(s=>s!=null).Sum(s=>s!.Stack));
+    }
+
+    [Fact]
+    public void ClientSplitExecutorRejectsMismatchOccupiedNonOwnerAndNonCanonical()
+    {
+        var (auth,store,_)=CreateSplitFixture();
+        // 非所属玩家。
+        var wrongActor=HostRemoteSplitExecution.Execute(auth,3,store);
+        Assert.False(wrongActor.Applied);
+        Assert.False(wrongActor.Uncertain);
+        // 目标槽被占用。
+        store.Slots[2]=new FakeItem{Kind="Object",Stack=1};
+        var occupied=HostRemoteSplitExecution.Execute(auth,2,store);
+        Assert.False(occupied.Applied);
+        Assert.False(occupied.Uncertain);
+        Assert.Equal(1,store.Slots[2]!.Stack);
+        store.Slots[2]=null;
+        // 前态指纹不一致。
+        store.Slots[0]!.ModData["extra"]="changed";
+        var drifted=HostRemoteSplitExecution.Execute(auth,2,store);
+        Assert.False(drifted.Applied);
+        Assert.False(drifted.Uncertain);
+        Assert.Equal(10,store.Slots[0]!.Stack);
+        // 非规范拆分（目标后态带指纹或数量不守恒）不执行。
+        store.Slots[0]!.ModData["extra"]="keep";
+        var source=store.Slots[0]!;
+        string sourceStable=store.StableFingerprint(source);
+        var before=auth.Before;
+        var afterWrong=Array.AsReadOnly(new[]{
+            new RemoteSlotExpectation(0,Binding("a"),7,store.Fingerprint(source),sourceStable),
+            new RemoteSlotExpectation(2,Binding("new"),2,Fp("new-2"),sourceStable)});
+        var nonCanonical=auth with {After=afterWrong};
+        var rejected=HostRemoteSplitExecution.Execute(nonCanonical,2,store);
+        Assert.False(rejected.Applied);
+        Assert.False(rejected.Uncertain);
+        Assert.Equal(10,store.Slots[0]!.Stack);
+        Assert.Null(store.Slots[2]);
+    }
+
+    [Fact]
+    public void ClientSplitExecutorCompensatesFirstWriteFailureAsNotExecuted()
+    {
+        var (auth,store,source)=CreateSplitFixture();
+        store.OnWrite=(index,_)=>{
+            if(index==2)throw new InvalidOperationException("simulated target failure");
+            throw new InvalidOperationException("unexpected direct write");
+        };
+        // OnWrite 截断所有写入：来源变更在写入时抛出，需验证补偿成功才报告未执行。
+        var outcome=HostRemoteSplitExecution.Execute(auth,2,store);
+        Assert.False(outcome.Applied);
+        Assert.False(outcome.Uncertain);
+        Assert.Equal(10,store.Slots[0]!.Stack);
+        Assert.Null(store.Slots[2]);
+    }
+
+    [Fact]
+    public void ClientSplitExecutorReportsIndeterminateWhenCompensationCannotBeProven()
+    {
+        var (auth,store,source)=CreateSplitFixture();
+        // 目标写入被原版路径替换为另一个实例（模拟合堆吞掉新身份），
+        // 目标无法精确撤销且来源已减量，必须进入不确定而非虚报未执行。
+        store.OnWrite=(index,item)=>{
+            if(index==2)
+            {
+                store.Slots[2]=new FakeItem{Kind="Object",Stack=item?.Stack??0,
+                    ModData=new(StringComparer.Ordinal){{"StardewGenetics.Host/material",Binding("intruder")}}};
+            }
+            else
+            {
+                store.Slots[index]=item;
+            }
+        };
+        var outcome=HostRemoteSplitExecution.Execute(auth,2,store);
+        Assert.False(outcome.Applied);
+        Assert.True(outcome.Uncertain);
+        Assert.Null(outcome.Result);
     }
 }

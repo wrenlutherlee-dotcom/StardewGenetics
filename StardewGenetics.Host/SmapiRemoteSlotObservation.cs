@@ -33,7 +33,7 @@ internal static class SmapiRemoteSlotObservation
             var item=items[index];
             slots.Add(item==null?new(index,null,0,null):new(index,
                 item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null,
-                item.Stack,SmapiItemFingerprint.Compute(item)));
+                item.Stack,SmapiItemFingerprint.Compute(item),SmapiItemFingerprint.Compute(item,true)));
         }
         return slots.AsReadOnly();
     }
@@ -49,7 +49,7 @@ internal static class SmapiRemoteSlotObservation
             var item=items[i];
             slots[i]=item==null?new(i,null,0,null):new(i,
                 item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null,
-                item.Stack,SmapiItemFingerprint.Compute(item));
+                item.Stack,SmapiItemFingerprint.Compute(item),SmapiItemFingerprint.Compute(item,true));
         }
         if(!ReferenceEquals(items,player.Items)||count!=items.Count)return null;
         return slots;
