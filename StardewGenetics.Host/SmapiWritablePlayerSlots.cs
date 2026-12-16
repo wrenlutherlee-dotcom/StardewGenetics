@@ -16,6 +16,44 @@ internal sealed record PlayerSlotWrite(InventoryAddress Address,Item? ExpectedIt
 /// <summary>仅主机本地背包的同步槽位写入；支持原物品就地绑定及新物品替换。</summary>
 internal static class SmapiWritablePlayerSlots
 {
+    /// <summary>为未绑定的普通收获物预留独立空槽；调用方传入本批次已预留的全部槽位。</summary>
+    internal static (int Slot,HostExactEmptySlotWrite<Item> Write)? ReserveOrdinaryOutput(
+        Farmer player,Item item,IReadOnlyCollection<int> reservedSlots)
+    {
+        if(player==null||item==null||reservedSlots==null||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return null;
+        for(int i=0;i<player.Items.Count;i++)
+        {
+            if(reservedSlots.Contains(i)||player.Items[i]!=null)continue;
+            var reservation=ReserveEmptyOutput(player,i,item,requireUnbound:true);
+            if(reservation!=null)return (i,reservation);
+        }
+        return null;
+    }
+
+    /// <summary>保留物品实例、数量与实体指纹；普通物品不调用遗传绑定或材料登记。</summary>
+    internal static HostExactEmptySlotWrite<Item>? ReserveEmptyOutput(Farmer player,int index,
+        Item item,bool requireUnbound,Func<bool>? canApply=null)
+    {
+        bool Available()=>player!=null&&Context.IsMainPlayer&&
+            ReferenceEquals(player,Game1.player)&&index>=0&&index<player.Items.Count;
+        if(!Available()||item==null||player.Items[index]!=null||item.Stack<=0||
+            item.Stack>item.maximumStackSize()||
+            (requireUnbound&&item.modData.ContainsKey(SmapiMaterialBinding.Key))||
+            player.Items.Any(existing=>ReferenceEquals(existing,item)))return null;
+
+        int quantity=item.Stack;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
+        bool Matches(Item actual)=>actual.Stack==quantity&&
+            SmapiItemFingerprint.Compute(actual)==fingerprint&&
+            (!requireUnbound||!actual.modData.ContainsKey(SmapiMaterialBinding.Key))&&
+            !player.Items.Where((_,slot)=>slot!=index).Any(other=>ReferenceEquals(other,actual));
+        var reservation=new HostExactEmptySlotWrite<Item>(item,Available,
+            ()=>player.Items[index],value=>player.Items[index]=value,Matches,
+            ()=>canApply==null||canApply());
+        return reservation.IsReady()?reservation:null;
+    }
+
     internal static PlayerSlotWriteStatus Apply(Farmer player,IReadOnlyList<PlayerSlotWrite> writes)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||writes.Count==0)

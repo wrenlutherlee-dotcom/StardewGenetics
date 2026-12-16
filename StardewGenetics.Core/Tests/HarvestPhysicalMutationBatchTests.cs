@@ -165,6 +165,121 @@ public sealed class HarvestPhysicalMutationBatchTests
         Assert.True(seed);
     }
 
+    private sealed class TestOutput
+    {
+        internal int Quantity=3;
+        internal string Fingerprint="(O)262:0:original";
+    }
+
+    private static HostExactEmptySlotWrite<TestOutput> Reserve(TestOutput?[] inventory,int slot,
+        TestOutput item,Action<TestOutput?>? setter=null)
+    {
+        int quantity=item.Quantity;
+        string fingerprint=item.Fingerprint;
+        return new(item,()=>true,()=>inventory[slot],
+            setter??(value=>inventory[slot]=value),
+            actual=>actual.Quantity==quantity&&actual.Fingerprint==fingerprint,
+            ()=>true);
+    }
+
+    [Fact]
+    public void ExactOrdinaryOutputPreservesEntityAndQuantity()
+    {
+        var inventory=new TestOutput?[1];
+        var item=new TestOutput();
+        var write=Reserve(inventory,0,item);
+        Assert.True(write.IsReady());
+        Assert.Equal(PlayerSlotWriteStatus.Applied,
+            HostSlotMutationBatch.Apply(new[]{write.Mutation}));
+        Assert.Same(item,inventory[0]);
+        Assert.Equal(3,inventory[0]!.Quantity);
+        Assert.Equal("(O)262:0:original",inventory[0]!.Fingerprint);
+    }
+
+    [Fact]
+    public void OccupiedReservedSlotRejectsWithoutOverwritingOrRemovingOtherItem()
+    {
+        var inventory=new TestOutput?[1];
+        var write=Reserve(inventory,0,new TestOutput());
+        Assert.True(write.IsReady());
+        var unrelated=new TestOutput();
+        inventory[0]=unrelated;
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,
+            HostSlotMutationBatch.Apply(new[]{write.Mutation}));
+        Assert.Same(unrelated,inventory[0]);
+    }
+
+    [Fact]
+    public void ChangedQuantityRefusesRollback()
+    {
+        var inventory=new TestOutput?[1];
+        var item=new TestOutput();
+        var write=Reserve(inventory,0,item);
+        Assert.True(write.TryApply());
+        item.Quantity++;
+        Assert.False(write.TryRollback());
+        Assert.Same(item,inventory[0]);
+    }
+
+    [Fact]
+    public void ChangedCandidateBeforeWriteIsRejected()
+    {
+        var inventory=new TestOutput?[1];
+        var item=new TestOutput();
+        var write=Reserve(inventory,0,item);
+        item.Fingerprint="changed";
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,
+            HostSlotMutationBatch.Apply(new[]{write.Mutation}));
+        Assert.Null(inventory[0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OrdinaryAndGeneticOutputsShareOrderedCompensation(bool failCrop)
+    {
+        var inventory=new TestOutput?[2];
+        var calls=new List<string>();
+        var ordinary=new TestOutput();
+        var genetic=new TestOutput{Fingerprint="bound"};
+        var first=Reserve(inventory,0,genetic,value=>
+        {
+            inventory[0]=value;
+            calls.Add(value==null?"genetic.undo":"genetic.write");
+        });
+        var second=Reserve(inventory,1,ordinary,value=>
+        {
+            inventory[1]=value;
+            calls.Add(value==null?"ordinary.undo":"ordinary.write");
+            if(value!=null&&!failCrop)throw new InvalidOperationException("setter failed after write");
+        });
+        var mutation=new HostHarvestPhysicalMutation(
+            ()=>{calls.Add("crop.write");return false;},
+            ()=>{calls.Add("crop.undo");return true;},
+            new[]{first.Mutation,second.Mutation});
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.All(inventory,item=>Assert.Null(item));
+        Assert.Equal(failCrop
+            ?new[]{"genetic.write","ordinary.write","crop.write","crop.undo","ordinary.undo","genetic.undo"}
+            :new[]{"genetic.write","ordinary.write","ordinary.undo","genetic.undo"},calls);
+    }
+
+    [Fact]
+    public void SuccessfulOrdinaryAndGeneticOutputsPrecedeCrop()
+    {
+        var inventory=new TestOutput?[2];
+        var genetic=new TestOutput{Fingerprint="bound"};
+        var ordinary=new TestOutput();
+        var first=Reserve(inventory,0,genetic);
+        var second=Reserve(inventory,1,ordinary);
+        var mutation=new HostHarvestPhysicalMutation(
+            ()=>ReferenceEquals(inventory[0],genetic)&&ReferenceEquals(inventory[1],ordinary),
+            ()=>true,new[]{first.Mutation,second.Mutation});
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.Same(genetic,inventory[0]);
+        Assert.Same(ordinary,inventory[1]);
+    }
+
     [Fact]
     public void ExceptionsAreCompensatedInReverseOrder()
     {

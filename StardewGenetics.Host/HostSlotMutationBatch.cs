@@ -7,6 +7,68 @@ internal enum PlayerSlotWriteStatus { Applied, Rejected, RecoveryRequired }
 /// <summary>单个真实库存槽位的应用与精确补偿动作。</summary>
 internal sealed record HostSlotMutation(Func<bool> Apply,Func<bool> Rollback);
 
+/// <summary>已预留空槽的一次物理写入；仅补偿实际尝试写入的同一实体，不覆盖其他物品。</summary>
+internal sealed class HostExactEmptySlotWrite<T> where T:class
+{
+    private readonly T item;
+    private readonly Func<bool> available;
+    private readonly Func<T?> read;
+    private readonly Action<T?> write;
+    private readonly Func<T,bool> matches;
+    private readonly Func<bool> canApply;
+    private bool attempted;
+    private bool applied;
+    private bool restored;
+
+    internal HostExactEmptySlotWrite(T item,Func<bool> available,Func<T?> read,
+        Action<T?> write,Func<T,bool> matches,Func<bool> canApply)
+    {
+        this.item=item??throw new ArgumentNullException(nameof(item));
+        this.available=available??throw new ArgumentNullException(nameof(available));
+        this.read=read??throw new ArgumentNullException(nameof(read));
+        this.write=write??throw new ArgumentNullException(nameof(write));
+        this.matches=matches??throw new ArgumentNullException(nameof(matches));
+        this.canApply=canApply??throw new ArgumentNullException(nameof(canApply));
+    }
+
+    internal bool IsReady()=>!attempted&&available()&&canApply()&&read()==null&&matches(item);
+
+    internal bool TryApply()
+    {
+        if(!IsReady())return false;
+        // 必须在 setter 之前登记；setter 可能修改槽位后抛出异常。
+        attempted=true;
+        write(item);
+        applied=available()&&ReferenceEquals(read(),item)&&matches(item);
+        return applied;
+    }
+
+    internal bool TryRollback()
+    {
+        // 预检拒绝时未产生本次变更，不能清理其他操作占据的槽位。
+        if(!attempted||restored)return true;
+        try
+        {
+            if(!available())return false;
+            var actual=read();
+            if(actual==null)
+            {
+                // 已确认写入的物品随后消失，不能证明材料仍在原位。
+                if(applied)return false;
+                restored=true;
+                return true;
+            }
+            if(!ReferenceEquals(actual,item)||!matches(actual))return false;
+            write(null);
+            restored=available()&&read()==null;
+            return restored;
+        }
+        catch{return false;}
+    }
+
+    internal HostSlotMutation Mutation=>new(TryApply,TryRollback);
+}
+
 /// <summary>批量应用主机槽位变更；失败时按逆序补偿，无法证明完整恢复则要求隔离。</summary>
 internal static class HostSlotMutationBatch
 {

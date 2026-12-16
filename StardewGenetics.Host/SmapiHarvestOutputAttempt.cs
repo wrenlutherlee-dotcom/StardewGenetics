@@ -17,9 +17,7 @@ internal sealed class SmapiHarvestOutputAttempt
     private readonly GeneticInventoryPlan plan;
     private readonly InventorySlotChange outputChange;
     private readonly int outputSlot;
-    private Item? created;
-    private string? createdFingerprint;
-    private bool applied;
+    private HostExactEmptySlotWrite<Item>? slotWrite;
 
     internal SmapiHarvestOutputAttempt(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> candidate,
@@ -41,7 +39,7 @@ internal sealed class SmapiHarvestOutputAttempt
     {
         var change=outputChange;
         var itemId=outputItemId(change)??string.Empty;
-        if(applied||!TryGetOutputChange(change,itemId)||
+        if(slotWrite!=null||!TryGetOutputChange(change,itemId)||
             !CanWriteReservedSlot(requireEmpty:true))return PlayerSlotWriteStatus.Rejected;
 
         try
@@ -54,7 +52,7 @@ internal sealed class SmapiHarvestOutputAttempt
                 itemMapping.CarrierDefinitionId!=null||mapping.SpeciesId!=itemMapping.SpeciesId)
                 return PlayerSlotWriteStatus.Rejected;
 
-            created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
+            var created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
                 bindings,candidate,change.OutputFlowerColor,change.OutputQuality??(offspring?0:proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality));
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
@@ -69,14 +67,11 @@ internal sealed class SmapiHarvestOutputAttempt
                 resolved.Material.Quantity!=output.Quantity)
                 return PlayerSlotWriteStatus.Rejected;
 
-            createdFingerprint=SmapiItemFingerprint.Compute(created);
-            proof.Player.Items[outputSlot]=created;
-            if(!ReferenceEquals(proof.Player.Items[outputSlot],created)||
-                SmapiItemFingerprint.Compute(created)!=createdFingerprint)
-                throw new InvalidOperationException("Harvest output slot write verification failed.");
-
-            applied=true;
-            return PlayerSlotWriteStatus.Applied;
+            slotWrite=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot,
+                created,requireUnbound:false,canApply:()=>CanWriteReservedSlot(requireEmpty:true));
+            if(slotWrite==null)return PlayerSlotWriteStatus.Rejected;
+            if(slotWrite.TryApply())return PlayerSlotWriteStatus.Applied;
+            return TryRollback()?PlayerSlotWriteStatus.Rejected:PlayerSlotWriteStatus.RecoveryRequired;
         }
         catch
         {
@@ -87,25 +82,7 @@ internal sealed class SmapiHarvestOutputAttempt
     }
 
     /// <summary>只移除本次写入且身份指纹仍未变化的同一物品。</summary>
-    internal bool TryRollback()
-    {
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            proof.Player.Items.Count<=outputSlot)return false;
-        var actual=proof.Player.Items[outputSlot];
-        if(created==null)return !applied&&actual==null;
-        if(!ReferenceEquals(actual,created))return !applied&&actual==null;
-        if(createdFingerprint==null||SmapiItemFingerprint.Compute(created)!=createdFingerprint)
-            return false;
-
-        try
-        {
-            proof.Player.Items[outputSlot]=null;
-            bool restored=proof.Player.Items[outputSlot]==null;
-            if(restored)applied=false;
-            return restored;
-        }
-        catch{return false;}
-    }
+    internal bool TryRollback()=>slotWrite?.TryRollback()??true;
 
     private bool TryGetOutputChange(InventorySlotChange change,string itemId)
     {
