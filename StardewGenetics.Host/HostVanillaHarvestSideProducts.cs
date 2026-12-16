@@ -14,3 +14,11 @@ internal static class HostVanillaHarvestSideProducts
         };
     }
 }
+
+ 
+/// <summary>原版幸运翻倍仅属于 Grab 分支；镰刀和强制镰刀不消耗此随机数。</summary>
+internal static class HostVanillaHarvestLuck
+{
+    internal static bool ShouldDouble(bool scytheRoute,double chance,Func<double> next)
+        =>!scytheRoute&&next()<chance;
+}

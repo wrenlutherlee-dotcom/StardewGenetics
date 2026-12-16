@@ -38,7 +38,7 @@ internal sealed class SmapiHarvestTransaction
         if(!Context.IsMainPlayer||Game1.player==null||Game1.currentLocation==null||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint)||
-            junimoHarvester!=null||isForcedScytheHarvest||
+            junimoHarvester!=null||
             xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y)
             return false;
 
@@ -50,16 +50,13 @@ internal sealed class SmapiHarvestTransaction
 
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
-            junimoHarvester,isForcedScytheHarvest);
+            junimoHarvester,isForcedScytheHarvest,onInsufficientSlots:ShowInventoryFull);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity)return false;
         // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。
 
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
             core.Bindings,currentState.Lifecycle.Find,out var observations);
-        if(scan.Snapshot==null||scan.Issues.Count!=0||
-            !SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
-                core.Bindings,currentState.Lifecycle.Find))
-            return false;
+        if(scan.Snapshot==null||scan.Issues.Count!=0)return false;
 
         var plantSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>
             slot.Address==proof.Evidence.PlantAddress);
@@ -106,9 +103,31 @@ internal sealed class SmapiHarvestTransaction
                 offspring.Offspring.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
                 return false;
             var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
-            if(seedSlot==null)return false;
+            if(seedSlot==null)
+            {
+                ShowInventoryFull();
+                return false;
+            }
             proof=proof with {OffspringSlot=seedSlot};
         }
+
+        // 在准备任何 Core 候选之前确定主产物、授粉子代和普通副产物的全部容量。
+        if(proof.OrdinarySideProductId is { } sideProductId)
+        {
+            int reserved=proof.AllOutputSlots.Count();
+            if(proof.Player.Items.Count(item=>item==null)<=reserved)
+            {
+                ShowInventoryFull();
+                return false;
+            }
+            var ordinary=ItemRegistry.Create(sideProductId,1,0);
+            var mixedProof=SmapiHarvestSlotPreparation.ReserveOrdinaryOutputs(proof,core.Bindings,
+                new[]{ordinary});
+            if(mixedProof==null)return false;
+            proof=mixedProof;
+        }
+        if(!SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
+            core.Bindings,currentState.Lifecycle.Find))return false;
 
         if(outputRequests.Length>1||proof.OffspringSlot!=null)
         {
@@ -148,14 +167,6 @@ internal sealed class SmapiHarvestTransaction
         }
 
         if(intent==null)return false;
-        if(proof.OrdinarySideProductId is { } sideProductId)
-        {
-            var ordinary=ItemRegistry.Create(sideProductId,1,0);
-            var mixedProof=SmapiHarvestSlotPreparation.ReserveOrdinaryOutputs(proof,core.Bindings,
-                new[]{ordinary});
-            if(mixedProof==null)return false;
-            proof=mixedProof;
-        }
         var physicalGuard=PhysicalInventoryGuard.ForPlan(
             scan.Snapshot,intent.Inventory,observations);
         if(physicalGuard==null)return false;
@@ -177,6 +188,13 @@ internal sealed class SmapiHarvestTransaction
         if(status==JointCommitStatus.RecoveryRequired)
             session.BlockTransactions();
         return false;
+    }
+
+    /// <summary>容量不足时保留 Crop 与全部材料，使用原版背包满提示。</summary>
+    private static void ShowInventoryFull()
+    {
+        try{Game1.showRedMessage(Game1.content.LoadString("Strings\\StringsFromCSFiles:Crop.cs.588"));}
+        catch{/* 提示失败不得改变收获事务。 */}
     }
 
     /// <summary>恢复原版 Grab 收获的动画、音效与耕种经验；表现失败不回滚已提交事务。</summary>

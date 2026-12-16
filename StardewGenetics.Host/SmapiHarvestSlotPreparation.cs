@@ -50,24 +50,24 @@ internal sealed record SmapiOrdinaryHarvestOutputSlot(int Slot,Item Item,HostOrd
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
 internal static class SmapiHarvestSlotPreparation
 {
-     internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
+    internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
         HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find,JunimoHarvester? junimoHarvester=null,
         bool isForcedScytheHarvest=false,int? reservedOutputSlot=null,
-        IReadOnlyList<int>? reservedOutputSlots=null)
+        IReadOnlyList<int>? reservedOutputSlots=null,Action? onInsufficientSlots=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
             !ReferenceEquals(player.currentLocation,location)||
             !ReferenceEquals(dirt.Location,location)||!ReferenceEquals(dirt.crop,crop)||
             !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
-            crop.tilePosition!=dirt.Tile||junimoHarvester!=null||isForcedScytheHarvest||
+            crop.tilePosition!=dirt.Tile||junimoHarvester!=null||
             crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
             crop.IsErrorCrop()||crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             crop.phaseDays.Count==0||
             crop.currentPhase.Value<crop.phaseDays.Count-1||
             (crop.fullyGrown.Value&&crop.dayOfCurrentPhase.Value>0)||
-            !IsSupportedRoute(crop,player))
+            !IsSupportedRoute(crop,player,isForcedScytheHarvest))
             return null;
 
         string seedId=crop.netSeedIndex.Value;
@@ -102,7 +102,7 @@ internal static class SmapiHarvestSlotPreparation
         if(tileX<0||tileY<0||!location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||
             !ReferenceEquals(feature,dirt))return null;
 
-        if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest)||
+        if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest,isForcedScytheHarvest)||
             harvest==null||harvest.Quantity<=0)return null;
 
         int[] outputSlots;
@@ -124,8 +124,13 @@ internal static class SmapiHarvestSlotPreparation
         }
         else
         {
+            // 所有本轮主产物必须拥有独立空槽；先拒绝容量不足，不启动 Core 或物理事务。
             outputSlots=FindEmptyPlayerSlots(player,harvest.Quantity);
-            if(outputSlots.Length!=harvest.Quantity)return null;
+            if(outputSlots.Length!=harvest.Quantity)
+            {
+                onInsufficientSlots?.Invoke();
+                return null;
+            }
         }
         int outputSlot=outputSlots[0];
 
@@ -150,11 +155,12 @@ internal static class SmapiHarvestSlotPreparation
             seedId,harvestObjectId,binding,fingerprint,cycle,outputSlot,
             IsMainPlayer:true,IsLoadedLocation:true,IsCurrentLocation:true,
             IsHoeDirt:true,IsExactCrop:true,IsMature:true,IsLiving:true,
-            IsGrabRoute:crop.GetHarvestMethod()==HarvestMethod.Grab,HasNoJunimoHarvester:true,
-            IsNotForcedScytheHarvest:true,HasValidPlantMapping:true,
+            IsGrabRoute:!isForcedScytheHarvest&&crop.GetHarvestMethod()==HarvestMethod.Grab,HasNoJunimoHarvester:true,
+            IsNotForcedScytheHarvest:!isForcedScytheHarvest,HasValidPlantMapping:true,
             HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
         {
-            IsScytheRoute=crop.GetHarvestMethod()==HarvestMethod.Scythe,
+            IsScytheRoute=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe,
+            IsAuthorizedForcedScytheRoute=isForcedScytheHarvest,
             AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()
         };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
@@ -189,8 +195,10 @@ internal static class SmapiHarvestSlotPreparation
             proof.Crop.phaseDays.Count==0||
             proof.Crop.currentPhase.Value<proof.Crop.phaseDays.Count-1||
             (proof.Crop.fullyGrown.Value&&proof.Crop.dayOfCurrentPhase.Value>0)||
-            !IsSupportedRoute(proof.Crop,proof.Player)||
-            proof.Evidence.IsScytheRoute!=(proof.Crop.GetHarvestMethod()==HarvestMethod.Scythe)||
+            !HarvestSlotGuard.IsValid(proof.Evidence)||
+            !IsSupportedRoute(proof.Crop,proof.Player,proof.Evidence.IsAuthorizedForcedScytheRoute)||
+            proof.Evidence.IsScytheRoute!=(proof.Evidence.IsAuthorizedForcedScytheRoute||
+                proof.Crop.GetHarvestMethod()==HarvestMethod.Scythe)||
             proof.Crop.netSeedIndex.Value!=proof.Evidence.SeedObjectId||
             "(O)"+proof.Crop.indexOfHarvest.Value!=proof.Evidence.HarvestObjectId||
             proof.Crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))
@@ -212,7 +220,7 @@ internal static class SmapiHarvestSlotPreparation
         int regrowDays=proof.Crop.GetData()?.RegrowDays??-1;
         if(regrowDays!=proof.RegrowDays||(regrowDays>0)!=proof.Regrows||
             !SmapiVanillaHarvestCalculator.TryCalculate(proof.Crop,proof.Dirt,
-                proof.Player,out var harvest)||harvest==null||
+                proof.Player,out var harvest,proof.Evidence.IsAuthorizedForcedScytheRoute)||harvest==null||
             harvest.Quantity!=proof.OutputQuantity||harvest.Quality!=proof.OutputQuality||
             harvest.MaximumStackSize!=proof.MaximumStackSize||
             harvest.OrdinarySideProductId!=proof.OrdinarySideProductId)return false;
@@ -244,7 +252,8 @@ internal static class SmapiHarvestSlotPreparation
                 "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
                 seed.Slot.ToString(CultureInfo.InvariantCulture))))return false;
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
-            saveId,bindings,find,reservedOutputSlots:proof.OutputSlots.Select(slot=>slot.Slot).ToArray());
+            saveId,bindings,find,isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
+            reservedOutputSlots:proof.OutputSlots.Select(slot=>slot.Slot).ToArray());
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
@@ -282,12 +291,15 @@ internal static class SmapiHarvestSlotPreparation
 
     internal static bool RevalidateOrdinaryOutputs(SmapiHarvestSlotProof proof,SpeciesBindings bindings)
     {
-        if(proof.OrdinaryOutputs==null)return false;
+        if(proof.OrdinaryOutputs==null||
+            proof.OrdinaryOutputs.Count!=(proof.OrdinarySideProductId==null?0:1))return false;
         var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
         var instances=new HashSet<Item>(ReferenceEqualityComparer.Instance);
         foreach(var output in proof.OrdinaryOutputs)
         {
             if(output==null||output.Item==null||output.Evidence==null||
+                output.Evidence.QualifiedItemId!=proof.OrdinarySideProductId||
+                output.Evidence.Quantity!=1||output.Item is not StardewValley.Object obj||obj.Quality!=0||
                 !reserved.Add(output.Slot)||!instances.Add(output.Item)||
                 output.Slot<0||output.Slot>=proof.Player.Items.Count||
                 proof.Player.Items[output.Slot]!=null||
@@ -308,8 +320,8 @@ internal static class SmapiHarvestSlotPreparation
     /// <summary>为授粉子代预留独立空槽，不占用普通收获产物槽。</summary>
     internal static SmapiHarvestOutputSlot? ReserveOffspringSlot(SmapiHarvestSlotProof proof)
     {
-        if(proof==null||!Context.IsMainPlayer||!ReferenceEquals(proof.Player,Game1.player))
-            return null;
+        if(proof==null||proof.OffspringSlot!=null||!Context.IsMainPlayer||
+            !ReferenceEquals(proof.Player,Game1.player))return null;
         var reserved=proof.OutputSlots.Select(x=>x.Slot)
             .Concat(proof.OrdinaryOutputs.Select(x=>x.Slot)).ToHashSet();
         for(int i=0;i<proof.Player.Items.Count;i++)
@@ -323,11 +335,12 @@ internal static class SmapiHarvestSlotPreparation
         return null;
     }
 
-    private static bool IsSupportedRoute(Crop crop,Farmer player)
+    private static bool IsSupportedRoute(Crop crop,Farmer player,bool forced)
     {
         bool scythe=player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe();
-        return crop.GetHarvestMethod()==HarvestMethod.Grab&&!scythe||
-            crop.GetHarvestMethod()==HarvestMethod.Scythe&&scythe;
+        var method=crop.GetHarvestMethod();
+        if(method!=HarvestMethod.Grab&&method!=HarvestMethod.Scythe)return false;
+        return forced?scythe:method==HarvestMethod.Grab?!scythe:scythe;
     }
 
     private static int[] FindEmptyPlayerSlots(Farmer player,int count)

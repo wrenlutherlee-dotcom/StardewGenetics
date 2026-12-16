@@ -28,6 +28,20 @@ public sealed class HarvestSlotGuardTests
         Assert.False(HarvestSlotGuard.IsValid(scythe with {HasNoJunimoHarvester=false}));
     }
 
+    [Fact]
+    public void AuthorizedForcedScytheRequiresScytheRouteAndStableInvocation()
+    {
+        var grab=Valid();
+        var scythe=grab with {IsGrabRoute=false,IsScytheRoute=true};
+        var forced=scythe with {IsNotForcedScytheHarvest=false,IsAuthorizedForcedScytheRoute=true};
+        Assert.True(HarvestSlotGuard.IsValid(forced));
+        Assert.True(HarvestSlotGuard.Matches(forced,forced));
+        Assert.False(HarvestSlotGuard.Matches(scythe,forced));
+        Assert.False(HarvestSlotGuard.IsValid(forced with {IsAuthorizedForcedScytheRoute=false}));
+        Assert.False(HarvestSlotGuard.IsValid(forced with {IsNotForcedScytheHarvest=true}));
+        Assert.False(HarvestSlotGuard.IsValid(forced with {IsScytheRoute=false,IsGrabRoute=true}));
+    }
+
     [Theory]
     [InlineData(nameof(HarvestSlotEvidence.IsMainPlayer))]
     [InlineData(nameof(HarvestSlotEvidence.IsLoadedLocation))]

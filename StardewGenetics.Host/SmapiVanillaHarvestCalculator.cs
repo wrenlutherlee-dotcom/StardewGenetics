@@ -17,7 +17,7 @@ internal static class SmapiVanillaHarvestCalculator
 {
     /// <summary>复现原版品质、基础堆叠、额外收获及团队幸运翻倍规则。</summary>
     internal static bool TryCalculate(Crop crop,HoeDirt soil,Farmer player,
-        out SmapiVanillaHarvestResult? result)
+        out SmapiVanillaHarvestResult? result,bool isForcedScytheHarvest=false)
     {
         result=null;
         if(crop==null||soil==null||player==null||
@@ -69,7 +69,8 @@ internal static class SmapiVanillaHarvestCalculator
                 player.team.AverageDailyLuck()/1200.0+
                 9.999999747378752E-05;
             // 原版镰刀分支不执行 Grab 的幸运翻倍抽样。
-            if(crop.GetHarvestMethod()==HarvestMethod.Grab&&random.NextDouble()<luckChance)
+            bool scytheRoute=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe;
+            if(HostVanillaHarvestLuck.ShouldDouble(scytheRoute,luckChance,random.NextDouble))
                 quantity=checked(quantity*2);
 
             Item sample=ItemRegistry.Create(crop.indexOfHarvest.Value,1,quality);

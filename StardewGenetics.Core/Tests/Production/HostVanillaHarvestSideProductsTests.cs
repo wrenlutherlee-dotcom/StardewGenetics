@@ -17,6 +17,26 @@ public sealed class HostVanillaHarvestSideProductsTests
     }
 
     [Theory]
+    [InlineData(false,0.09,true,1)]
+    [InlineData(false,0.1,false,1)]
+    [InlineData(true,0.0,false,0)]
+    public void GrabLuckDrawIsSkippedOnScytheRoute(bool scythe,double roll,bool expected,int expectedCalls)
+    {
+        int calls=0;
+        Assert.Equal(expected,HostVanillaHarvestLuck.ShouldDouble(scythe,0.1,()=>{calls++;return roll;}));
+        Assert.Equal(expectedCalls,calls);
+    }
+
+    [Fact]
+    public void ScytheSideProductUsesNextDrawWithoutGrabLuck()
+    {
+        var rolls=new Queue<double>(new[]{0.3,0.9});
+        Assert.False(HostVanillaHarvestLuck.ShouldDouble(true,0.1,()=>rolls.Dequeue()));
+        Assert.Equal("(O)178",HostVanillaHarvestSideProducts.Roll("262",()=>rolls.Dequeue()));
+        Assert.Single(rolls);
+    }
+
+    [Theory]
     [InlineData("421")]
     [InlineData("24")]
     public void OtherCropsDoNotConsumeSideProductDraw(string id)

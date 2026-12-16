@@ -27,8 +27,11 @@ public sealed record HarvestSlotEvidence(
     bool HasValidHarvestMapping,
     bool OutputSlotIsEmpty)
 {
-    /// <summary>原版镰刀收获路径，不包含强制镰刀收获。</summary>
+    /// <summary>实际镰刀收获路径，包含原版镰刀方式与已确认的强制镰刀调用。</summary>
     public bool IsScytheRoute {get;init;}
+
+    /// <summary>Host 已验证当前工具及真实强制镰刀调用参数；不允许普通 Grab 路径使用此标记。</summary>
+    public bool IsAuthorizedForcedScytheRoute {get;init;}
 
     /// <summary>同一次收获中除首件外的其他预留空槽。</summary>
     public IReadOnlyList<InventoryAddress> AdditionalOutputAddresses { get; init; }
@@ -60,7 +63,9 @@ public static class HarvestSlotGuard
             evidence.IsCurrentLocation&&evidence.IsHoeDirt&&
             evidence.IsExactCrop&&evidence.IsMature&&evidence.IsLiving&&
             (evidence.IsGrabRoute!=evidence.IsScytheRoute)&&evidence.HasNoJunimoHarvester&&
-            evidence.IsNotForcedScytheHarvest&&
+            (evidence.IsNotForcedScytheHarvest
+                ?!evidence.IsAuthorizedForcedScytheRoute
+                :evidence.IsScytheRoute&&evidence.IsAuthorizedForcedScytheRoute)&&
             evidence.HasValidPlantMapping&&evidence.HasValidHarvestMapping&&
             evidence.OutputSlotIsEmpty;
 
@@ -79,5 +84,7 @@ public static class HarvestSlotGuard
             expected.CropFingerprint==actual.CropFingerprint&&
             expected.MaturityCycle==actual.MaturityCycle&&
             expected.OutputSlot==actual.OutputSlot&&
-            expected.IsGrabRoute==actual.IsGrabRoute&&expected.IsScytheRoute==actual.IsScytheRoute;
+            expected.IsGrabRoute==actual.IsGrabRoute&&expected.IsScytheRoute==actual.IsScytheRoute&&
+            expected.IsNotForcedScytheHarvest==actual.IsNotForcedScytheHarvest&&
+            expected.IsAuthorizedForcedScytheRoute==actual.IsAuthorizedForcedScytheRoute;
 }
