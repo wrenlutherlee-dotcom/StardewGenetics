@@ -32,7 +32,8 @@ internal sealed class SmapiMaturityTransaction
     {
         if(!Context.IsMainPlayer||!session.CanBeginTransaction||
             !ReferenceEquals(dirt.crop,crop)||!SmapiMaturityHook.IsMature(crop)||
-            crop.dead.Value||!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
+            crop.dead.Value||crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
             return false;
 
         var location=dirt.Location;

@@ -35,5 +35,13 @@ public sealed class MaturityPreparationTests
         Assert.All(plant.Record.Material.Genes["A"],a=>Assert.Equal(chance==1?"A":"a",a));
         Assert.Equal(TransactionStatus.Reused,service.Prepare("plant",0,"rules",1,"mature",time,1,out _).Status);
         Assert.Equal(TransactionStatus.Conflict,service.Prepare("plant",0,"rules",1,"mature",time,2,out _).Status);
+        // 跨日重试不能仅凭稳定事务 ID 认定为同一请求。
+        var later=new GeneticTime("game",10002);
+        Assert.Equal(TransactionStatus.Conflict,service.Prepare("plant",0,"rules",1,"mature",later,1,out var retry).Status);
+        Assert.Null(retry);
+        Assert.Equal(1,store.Read().Revision);
+        Assert.Equal(TransactionStatus.Prepared,service.Prepare("plant",1,"rules",1,"mature",later,1,out var next).Status);
+        Assert.Equal(TransactionStatus.Committed,new CoreTransactions(store,Restore).Commit(next!).Status);
+        Assert.Equal(2,store.Read().Revision);
     }
 }
