@@ -183,6 +183,24 @@ public sealed class HostJointInventoryAdapterTests
         Assert.Equal(InventoryApplyState.Applied,adapter.GetApplyState(plan.TransactionId));
     }
 
+    [Fact]
+    public void RejectsCallerMutationOfPlanAfterProjection()
+    {
+        var (baseline,plan,_)=CreatePlan();
+        var changes=plan.Changes.ToArray();
+        plan=plan with {Changes=changes};
+        var journal=new FakeJournal(plan);
+        int calls=0;
+        var adapter=new HostJointInventoryAdapter(baseline,plan,"checkpoint",journal,
+            ()=>baseline,_=>{calls++;return PlayerSlotWriteStatus.Applied;});
+
+        changes[0]=changes[0] with {After=null};
+
+        Assert.False(adapter.TryApply(plan));
+        Assert.Equal(0,calls);
+        Assert.Equal(InventoryApplyState.NotApplied,adapter.GetApplyState(plan.TransactionId));
+    }
+
     private sealed class FakeJournal : IHostPlantingJournal
     {
         private readonly GeneticInventoryPlan expected;
