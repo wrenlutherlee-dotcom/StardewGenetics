@@ -1067,9 +1067,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return true;
     }
 
-    public JointInventoryIntent? Read()
+    public JointInventoryIntent? Read()=>ReadEntry(Load());
+
+    private JointInventoryIntent? ReadEntry(Entry? entry)
     {
-        var entry=Load();
         if(entry==null)return null;
         if(TryUnpackIntent(entry.Intent,out var intent))return intent;
         faulted=true;
@@ -1144,8 +1145,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryAppend(JointInventoryIntent intent,string currentCheckpoint)
     {
         var previous=Load();
-        if(previous==null||!MatchesCheckpoint(currentCheckpoint,previous,HistoryOf(previous))||
-            !TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null||
+        if(previous==null||!TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null||
+            !MatchesCheckpoint(currentCheckpoint,checkpoint,previous,HistoryOf(previous))||
             intent.Core.Id!=intent.Inventory.TransactionId||
             intent.Core.ExpectedRevision!=checkpoint.State.Revision)return false;
         var history=HistoryOf(previous);
@@ -1173,8 +1174,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         private bool started;
         internal NextIntent(HostJointRecoveryJournal owner,string checkpoint)
         {this.owner=owner;this.checkpoint=checkpoint;}
-        public JointInventoryIntent? Read()=>started?owner.Read():
-            owner.MatchesCheckpoint(checkpoint)?null:owner.Read();
+        public JointInventoryIntent? Read()
+        {
+            var entry=owner.Load();
+            return !started&&entry!=null&&owner.MatchesCheckpoint(checkpoint,entry,HistoryOf(entry))
+                ?null:owner.ReadEntry(entry);
+        }
         public bool TryBegin(JointInventoryIntent intent)
         {
             if(started)return false;
@@ -1305,10 +1310,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryRecordCoreOnlyAdvance(string currentCheckpoint)
     {
         var entry=Load();
-        if(entry==null)return false;
-        if(MatchesCheckpoint(currentCheckpoint,entry,HistoryOf(entry)))return true;
-        if(!MatchesCheckpoint(currentCheckpoint,entry,HistoryOf(entry),allowUnrecordedAdvance:true)||
-            !TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null)
+        if(entry==null||!TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null)return false;
+        var history=HistoryOf(entry);
+        if(MatchesCheckpoint(currentCheckpoint,checkpoint,entry,history))return true;
+        if(!MatchesCheckpoint(currentCheckpoint,checkpoint,entry,history,allowUnrecordedAdvance:true))
             return false;
         var advances=entry.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>();
         long revision=checkpoint.State.Revision;
