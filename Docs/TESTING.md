@@ -36,6 +36,8 @@ A3.1 的 `HostNetworkSessionTests` 在 Production Tests 中链接纯 Host 协议
 
 A3.2 只读切片新增 `HostRemoteInventoryObservationTests`（16 个 Fact）并将生产观察模块链接到独立 Production Tests。覆盖两个远端库存身份隔离、实际观察槽位/引用及容量失败、重复材料/引用、错误数量/绑定/地址/指纹、Core/物理/视图独立修订、保存与重连失效；复用 A2 BatchJointPreparation/InventoryTransactionValidation/PhysicalInventoryGuard 验证拆分、部分合并候选和容量，以及 HostExactSlotTransfer 验证整批物理-only 转移、逆序补偿、后达客户端旧前态导致重复身份的风险模拟。网络测试涵盖认证观察、待处理重复、异操作冲突、过期与保存拒绝、严格回包及客机只读缓存失效。无实际远端写执行器、真实联机业务回执或恢复证据；上述为新增测试的场景，不表示自动化已通过，实际结果见 REQUIREMENTS.md。现有 585 项 A3.1 基线单独保留。
 
+A3.3 协同事务新增 `HostRemoteTransactionTests`（13 个 Fact），将 `HostRemoteTransactionAuthorization`/`HostRemoteTransactionCoordinator` 生产源链接到独立 Production Tests，并复用 A2 的 BatchJointPreparation、InventoryScan、PhysicalInventoryGuard、InventoryTransactionValidation 与 InMemoryCoreTransactionStore。覆盖：合法 Host 授权及所属客机执行并一次提交（断言数量守恒、Core 回执与槽位终态）、非法发送者与非可信来源拒绝、非所属玩家库存操作拒绝、执行前状态漂移报告且不盲目执行、重复授权不重复执行、重复结果不重复提交、非法材料身份/数量拒绝签发与伪造证据隔离、客机执行成功但 Host 尚未验证的中间态（Executed 与 Committed 分离）、执行结果丢失经独立观察恢复且不重新执行、断线与观察不可用禁止盲目重试、待确认事务周期只读复核、租期到期不重试、真实远端写入门禁关闭（无执行器只报告未执行且库存不变）及 authorization/execution 严格编解码拒绝伪造。以上为受控内存替身与纯逻辑验证，不代表真实 SMAPI 双机、远端 NetFields 收敛或业务闭环；实际结果见 REQUIREMENTS.md。
+
 下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
 
 既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；已有验证限纯协议门禁、回执去重和缓存差量；新增 A3.1 测试与后续业务验收分别记录。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。

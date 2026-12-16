@@ -610,7 +610,7 @@ public sealed class ModEntry : Mod
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
-            network?.Open(runtimeRevision);
+            network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId));
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -807,6 +807,23 @@ public sealed class ModEntry : Mod
             observer.InvalidateAll();
             return null;
         }
+    }
+
+    // 远端库存事务裁决器：签发受控授权、独立观察验证并经同一 Core 事务存储提交；
+    // 当前无任何生产业务触发签发，真实远端库存写入门禁保持关闭。
+    private Func<HostRemoteTransactionCoordinator>? CreateRemoteTransactionCoordinator(string saveId)
+    {
+        if(core==null||save==null)return null;
+        bool TryRestore(CoreSaveSnapshot value,out CoreSaveState? state)
+            =>core.TryRestoreSave(value.SaveId,value,out state);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>TryRestore(value,out var state)?state:null;
+        return ()=>new HostRemoteTransactionCoordinator(save.Store,Restore,SmapiInventoryScanner.AdapterId,saveId,
+            SmapiRemoteSlotObservation.ReadHost,
+            id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
+            ()=>{
+                save.BlockTransactions();
+                Monitor.Log("Remote inventory transaction quarantined; host writes suspended.",LogLevel.Error);
+            });
     }
 
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)

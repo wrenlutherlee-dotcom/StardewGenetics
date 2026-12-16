@@ -10,7 +10,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
 | Lifecycle Hooks | 原版种植、成熟/突变、自然授粉、收获、花色、再生及作物移除的事件和 Harmony 适配。 |
-| Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。A3.2 复用会话接入只读远端背包观察及最小授权视图；写入及业务回执门禁不开放。设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
+| Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。A3.2 复用会话接入只读远端背包观察及最小授权视图；A3.3 在只读边界上承载受控授权（authorization/execution 封包、载荷哈希去重、Committed/Pending/Quarantined 裁决回执）：HostRemoteTransactionCoordinator 签发规范拆分授权、证据裁决并经同一 Core 事务存储独立观察验证后提交；HostRemoteTransactionAuthorization 严格编解码授权与执行证据；SmapiRemoteSlotObservation 提供主/客机只读槽位读取。生产无业务触发签发且客机受控执行器缺失，真实远端写入及业务回执门禁不开放。设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
 
 ## 启动与内容发现边界
 
@@ -57,6 +57,10 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 ## 多人背包观察
 
 `SmapiRemoteInventoryObservation` 按可信 sender 解析实际在线 Farmer、当前地点与真实 Items；仅读取含空槽的完整当前背包，双采样验证列表和实体引用、数量与指纹。`HostRemoteInventoryObservation` 与 Core InventoryScan、InventoryRevisionTracker 复用单玩家观察修订及跨在线背包去重，向认证申请者投影有限的自身材料视图，`HostNetworkSession` 在既有队列内调度，客机复用 GeneticClientCache，不重新执行物理操作。无法观察、保存/恢复、会话失效均不授予操作权限。生产 A2 的本地主机写入、全量移动、拆分合并及恢复链不改变；未证明远端 NetFields 广播、竞争和存档边界前，远端业务入口继续拒绝。具体写入门禁见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，验证状态见 REQUIREMENTS.md。
+
+## 多人协同事务最小闭环
+
+`HostRemoteTransactionCoordinator` 按「Host 权威协调、所属客机受控执行、Host 独立验证」承载规范拆分闭环：签发授权前复用 BatchInventoryPlan.FindSplitSource、InventoryScan、PhysicalInventoryGuard 与 InventoryTransactionValidation 核验材料身份、数量与槽位前态；客机执行成功仅记录 Executed，Host 经 SmapiRemoteSlotObservation.ReadHost 原始观察（不做生命周期解析，兼容 Core 提交前的新拆分材料）核对后态后才经同一 Core 事务存储提交，事务标识复用 GeneticHostProtocol 的 `peer:…:requestId` 方案并作为 Core 回执键。客机 `HostNetworkClient` 仅接受本玩家白名单授权、执行前核对实际前态、相同事务只执行一次；生产受控执行器保持缺失，任何授权只报告未执行。观察不可用、断线、租期到期、结果丢失进入待确认（周期只读复核恢复，不重新执行），冲突证据、声称已执行但观察漂移或 Core 提交冲突进入隔离（经既有 save.BlockTransactions 阻断写入）。不构成通用分布式事务系统，不修改既有单人及主机本地库存事务。
 
 ## 支持范围与维护
 

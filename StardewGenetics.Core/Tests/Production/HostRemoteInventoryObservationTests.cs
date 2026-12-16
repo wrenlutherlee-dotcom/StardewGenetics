@@ -361,7 +361,7 @@ public sealed class HostRemoteInventoryObservationTests
         host.Drain(100,true,_=>true,(_,p)=>result=p);
         var wire=HostNetworkWire.Encode(result!);
         Assert.False(HostNetworkWire.TryDecode(wire,out _));
-        Assert.True(HostNetworkWire.TryDecode(wire,out var decoded,allowInventoryView:true));
+        Assert.True(HostNetworkWire.TryDecode(wire,out var decoded,allowPayload:true));
         Assert.Null(client.Receive(decoded!,false,100));
         Assert.Null(client.InventoryView);
         Assert.Null(client.Receive(decoded!,true,100));

@@ -24,6 +24,14 @@ A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调�
 - 源码核查（公开 1.6 反编译仓库固定提交 `5225ef409e42a6159a82cf81200bf6eb315c9961`，非本机游戏 DLL）：[Game1.getOnlineFarmers](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Game1.cs#L10499-L10503) 包含主机；[Farmer.Items / netItems](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Farmer.cs#L1634-L1635) 为实际 Inventory，[Inventory](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley.Inventories/Inventory.cs#L13-L60) 基于包含空槽的 NetObjectList，支持索引读写。但 [broadcastFarmerDeltas](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley/Multiplayer.cs#L272-L285) 的常规广播限定本地玩家 root，[GameServer](https://github.com/Dannode36/StardewValleyDecompiled/blob/5225ef409e42a6159a82cf81200bf6eb315c9961/Stardew%20Valley/StardewValley.Network/GameServer.cs#L679-L727) 处理并转发客机 delta；不能据此保证主机远端修改会回传、后达的旧状态不覆盖或持久化正确。与 SMAPI 公共连接 API 契约一致：连接身份不等于物理写权限。
 - 所有远端事务写入口（拆分、合并、整批/部分转移及后续业务）仍拒绝；不放宽 Game1.player / ReferenceEquals、本地事务与保存恢复门禁，不构造虚假 Core 事务。未来须证明可靠远端写入、冲突控制及保存/恢复，再复用 A2 真实执行链和实际回执；内存替身不足以通过此门禁。需求与验证状态见 REQUIREMENTS.md / TESTING.md。
 
+## A3.3 协同事务最小闭环（Host 授权、所属客机受控执行、Host 独立验证）
+
+- 采用 Host 权威协调、所属客机受控执行、Host 独立验证。Host 签发受控授权 `HostInventoryAuthorization`（事务标识、目标玩家、涉及槽位、操作前预期状态、允许操作、操作后预期状态），事务标识复用 `GeneticHostProtocol` 的 `peer:…:requestId` 方案并直接作为 Core 回执键，不新建平行身份系统。当前白名单仅 `inventory.split`，且签发时强制 `BatchInventoryPlan.FindSplitSource` 规范拆分，复用 `InventoryScan`、`PhysicalInventoryGuard`、`InventoryTransactionValidation` 核验材料身份、数量与槽位前态；遗传规则、材料身份、数量及最终裁决权保留在 Host。
+- 传输：新封包 Kind `authorization`（Host→客机，Status Authorized）与 `execution`（客机→Host，Status Executed/NotExecuted），载荷经严格规范化编解码（排序、字段、指纹、绑定、容量上限），沿用 A3.1 会话/连接/租期/保存门禁。会话对执行报告按请求标识及载荷哈希去重：相同载荷复用回执，冲突载荷拒绝且不进入裁决器；主机侧裁决回执新增 Committed/Pending/Quarantined 状态。
+- 客机 `HostNetworkClient` 仅接受本玩家、与包内请求标识一致且操作在白名单内的授权；执行前经注入的只读槽位观察核对实际前态，过期、重复、非法或状态不匹配的授权拒绝执行并如实报告；相同事务内容只执行一次并复用报告。执行器为受控委托（本阶段仅测试适配器提供），生产接线保持缺失：任何授权都只报告未执行，真实游戏库存写入门禁保持关闭。
+- Host 裁决器 `HostRemoteTransactionCoordinator` 不凭客机自报成功认定完成：客机执行成功仅记录 Executed，Host 通过独立原始槽位观察（`SmapiRemoteSlotObservation.ReadHost`，不做生命周期解析，以兼容 Core 提交前的新拆分材料）核对操作后状态、材料身份与数量后才经同一 Core 事务存储提交（复用 `CoreTransactions` 回执去重）。区分客机执行成功、Host 验证成功与最终提交；观察不可用、断线、租期到期、结果丢失进入待确认（PendingConfirmation），冲突证据、声称已执行但观察漂移或 Core 提交冲突进入隔离（Quarantined，经既有 `save.BlockTransactions` 阻断主机写入）。绝不盲目重新执行或补偿；待确认事务由周期只读观察复核（结果丢失可提交、未执行可拒绝）。
+- 生产接线：`ModEntry` → `SmapiNetworkAdapter` → 裁决器/会话 → wire → 客机会话 → 受控执行委托 → 证据 → 裁决器验证 → Core 提交；客机只读槽位读取与主机原始观察均为生产代码。当前没有任何生产业务触发签发授权，且客机执行器缺失，故真实远端库存写入仍完全关闭；该闭环不修改既有单人及 Host 本地玩家库存事务，不绕过遗传材料身份与数量守恒。验证状态见 REQUIREMENTS.md / TESTING.md。
+
 ## A3 后续最小必要设计
 
 ### 传输与会话

@@ -5,7 +5,7 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
-/// <summary>主屏幕 SMAPI 定向传输和只读远端观察；远端写入门禁保持关闭。</summary>
+/// <summary>主屏幕 SMAPI 定向传输、只读远端观察及受控远端事务承载；真实远端写入门禁保持关闭。</summary>
 internal sealed class SmapiNetworkAdapter
 {
     private readonly IModHelper helper;
@@ -14,6 +14,7 @@ internal sealed class SmapiNetworkAdapter
     private readonly Func<bool> hostReady;
     private readonly Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe;
     private HostRemoteInventoryObservation? remoteInventory;
+    private HostRemoteTransactionCoordinator? remoteCoordinator;
     private string? gameId;
     private HostNetworkSession? host;
     private HostNetworkClient? client;
@@ -32,7 +33,7 @@ internal sealed class SmapiNetworkAdapter
         helper.Events.GameLoop.UpdateTicked+=OnTick;
     }
 
-    internal void Open(string runtimeRevision)
+    internal void Open(string runtimeRevision,Func<HostRemoteTransactionCoordinator>? hostCoordinatorFactory=null)
     {
         Close();
         if(Context.ScreenId!=0||Game1.player==null||Game1.MasterPlayer==null)return;
@@ -44,22 +45,35 @@ internal sealed class SmapiNetworkAdapter
         if(Context.IsMainPlayer&&localId==hostId)
         {
             remoteInventory=new HostRemoteInventoryObservation(SmapiInventoryScanner.AdapterId);
-            host=new HostNetworkSession(handshake,ObserveRemoteInventory);
+            remoteCoordinator=hostCoordinatorFactory?.Invoke();
+            host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport);
         }
-        else if(!Context.IsMainPlayer&&localId!=hostId)client=new HostNetworkClient(handshake,localId,true);
+        else if(!Context.IsMainPlayer&&localId!=hostId)
+        {
+            // 受控执行器保持缺失：未经双机实机验证，任何授权都只报告未执行，绝不修改真实库存。
+            client=new HostNetworkClient(handshake,localId,true,
+                indices=>SmapiRemoteSlotObservation.ReadClient(Game1.player,indices),null);
+        }
     }
 
     internal void Close()
     {
         client?.Clear();
-        host=null;client=null;remoteInventory=null;gameId=null;localId=hostId=0;saving=false;
+        host=null;client=null;remoteInventory=null;remoteCoordinator=null;gameId=null;localId=hostId=0;
+        saving=false;
         clientCount=0;clientWindow=0;
     }
 
     internal void SetSaving(bool value)
     {
         saving=value;
-        if(value){host?.Suspend();remoteInventory?.InvalidateAll();client?.Clear();}
+        if(value)
+        {
+            host?.Suspend();
+            remoteCoordinator?.Suspend();
+            remoteInventory?.InvalidateAll();
+            client?.Clear();
+        }
     }
     private static string CurrentGameId()=>"stardew:"+
         Game1.uniqueIDForThisGame.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -89,11 +103,37 @@ internal sealed class SmapiNetworkAdapter
         return observe(id,remoteInventory);
     }
 
+    /// <summary>客机执行报告经裁决器处理：独立观察验证通过才提交，绝不凭客机自报成功认定完成。</summary>
+    private NetworkPacket? ExecuteRemoteReport(long sender,NetworkPacket p)
+    {
+        if(remoteCoordinator==null||RemoteExecutionEvidence.Decode(p.Payload) is not { } evidence)return null;
+        long now=Environment.TickCount64;
+        var status=remoteCoordinator.ReportEvidence(sender,p.RequestId,evidence,now);
+        if(status is RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)
+            status=remoteCoordinator.Verify(evidence.TransactionId,now);
+        var wire=status switch
+        {
+            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
+            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
+            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
+            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
+            _=>NetworkStatus.Unavailable
+        };
+        if(status==RemoteTransactionStatus.Committed)
+            monitor.Log($"Genetics remote transaction committed: {evidence.TransactionId}; host-verified.",LogLevel.Trace);
+        else if(status==RemoteTransactionStatus.PendingConfirmation)
+            monitor.Log($"Genetics remote transaction pending confirmation: {evidence.TransactionId}; no blind retry.",LogLevel.Trace);
+        else if(status==RemoteTransactionStatus.Quarantined)
+            monitor.Log($"Genetics remote transaction quarantined: {evidence.TransactionId}; host writes suspended.",LogLevel.Error);
+        return p.Reply("result",wire) with {Payload=""};
+    }
+
     private void OnConnected(object? sender,PeerConnectedEventArgs e)
     {
         if(Context.ScreenId!=0)return;
         host?.Disconnect(e.Peer.PlayerID);
         remoteInventory?.Invalidate(e.Peer.PlayerID);
+        remoteCoordinator?.MarkDisconnected(e.Peer.PlayerID);
         if(e.Peer.PlayerID==hostId)client?.Clear();
     }
 
@@ -102,6 +142,7 @@ internal sealed class SmapiNetworkAdapter
         if(Context.ScreenId!=0)return;
         host?.Disconnect(e.Peer.PlayerID);
         remoteInventory?.Invalidate(e.Peer.PlayerID);
+        remoteCoordinator?.MarkDisconnected(e.Peer.PlayerID);
         if(e.Peer.PlayerID==hostId)client?.Clear();
     }
 
@@ -125,7 +166,7 @@ internal sealed class SmapiNetworkAdapter
             if(Context.IsMainPlayer)
             {
                 if(host==null||!ObservedRemote(e.FromPlayerID)||!host.Admit(e.FromPlayerID,now))return;
-                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet)||packet==null)return;
+                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet,allowPayload:true)||packet==null)return;
                 var reply=host.Receive(e.FromPlayerID,packet,now,Ready);
                 if(reply!=null)Send(e.FromPlayerID,reply);
             }
@@ -134,7 +175,7 @@ internal sealed class SmapiNetworkAdapter
                 if(now-clientWindow>=1000){clientWindow=now;clientCount=0;}
                 if(clientCount>=HostNetworkSession.MaxPerSecond)return;
                 clientCount++;
-                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet,allowInventoryView:true)||packet==null)return;
+                if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet,allowPayload:true)||packet==null)return;
                 var prior=client.LastResult;
                 var priorView=client.InventoryView;
                 var reply=client.Receive(packet,true,now);
@@ -158,11 +199,15 @@ internal sealed class SmapiNetworkAdapter
         try
         {
             if(Context.IsMainPlayer)
+            {
+                remoteCoordinator?.Expire(now);
+                if(remoteCoordinator?.HasPendingConfirmation==true)remoteCoordinator.ReconcilePending(now);
                 host?.Drain(now,Ready,ObservedRemote,(target,packet)=>{
                     Send(target,packet);
                     if(packet.Status==NetworkStatus.Accepted.ToString())
                         monitor.Log($"Genetics A3.1 probe accepted from {target}: {packet.RequestId}; no business transaction.",LogLevel.Trace);
                 });
+            }
             else if(Peer(hostId) is {IsHost:true}&&!saving)
             {
                 if(client?.Tick(now) is { } hello)Send(hostId,hello);
