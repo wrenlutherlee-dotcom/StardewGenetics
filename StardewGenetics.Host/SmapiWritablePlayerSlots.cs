@@ -11,7 +11,10 @@ internal sealed record PlayerSlotWrite(InventoryAddress Address,Item? ExpectedIt
     string? ExpectedFingerprint,int ExpectedQuantity,Item? Replacement,
     string? BindSaveId=null,string? BindMaterialId=null,string? BindSpeciesId=null,
     GeneticMaterialKind? BindKind=null,string? ExpectedBinding=null,
-    Func<string,TrackedMaterial?>? FindMaterial=null);
+    Func<string,TrackedMaterial?>? FindMaterial=null,PlayerSlotStateChange? StateChange=null);
+
+/// <summary>已验证的在位物品数量及身份变更，保留其他游戏属性。</summary>
+internal sealed record PlayerSlotStateChange(int Quantity,string BeforeBinding,string AfterBinding,string StableFingerprint);
 
 /// <summary>仅主机本地背包的同步槽位写入；支持原物品就地绑定及新物品替换。</summary>
 internal static class SmapiWritablePlayerSlots
@@ -74,7 +77,21 @@ internal static class SmapiWritablePlayerSlots
                     actual.Stack!=write.ExpectedQuantity||SmapiItemFingerprint.Compute(actual)!=write.ExpectedFingerprint))
                 return PlayerSlotWriteStatus.Rejected;
 
-            if(write.BindMaterialId!=null)
+            if(write.StateChange is { } update)
+            {
+                if(actual==null||write.Replacement!=null||write.BindMaterialId!=null||
+                    write.BindSaveId!=null||write.BindSpeciesId!=null||write.BindKind!=null||
+                    write.ExpectedBinding!=null||write.FindMaterial!=null||
+                    update.Quantity<=0||update.Quantity>actual.maximumStackSize()||
+                    !actual.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||raw!=update.BeforeBinding||
+                    !MaterialBindingCodec.TryDecode(update.BeforeBinding,out var beforeBinding)||
+                    !MaterialBindingCodec.TryDecode(update.AfterBinding,out var afterBinding)||
+                    beforeBinding!.SaveId!=afterBinding!.SaveId||
+                    SmapiItemFingerprint.Compute(actual,true)!=update.StableFingerprint||
+                    (actual.Stack==update.Quantity&&raw==update.AfterBinding))
+                    return PlayerSlotWriteStatus.Rejected;
+            }
+            else if(write.BindMaterialId!=null)
             {
                 if(actual==null||write.Replacement!=null||string.IsNullOrWhiteSpace(write.BindSaveId)||
                     string.IsNullOrWhiteSpace(write.BindSpeciesId)||write.BindKind==null||
@@ -99,10 +116,30 @@ internal static class SmapiWritablePlayerSlots
             prepared.Add((index,write));
         }
 
-        var mutations=prepared.Select(entry=>
+        var mutations=new List<HostSlotMutation>();
+        foreach(var entry in prepared)
         {
             var write=entry.Write;
-            return new HostSlotMutation(
+            if(write.StateChange is { } update)
+            {
+                var item=write.ExpectedItem!;
+                bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+                    entry.Index>=0&&entry.Index<player.Items.Count&&ReferenceEquals(player.Items[entry.Index],item)&&
+                    SmapiItemFingerprint.Compute(item,true)==update.StableFingerprint;
+                (int Quantity,string? Binding) Read()=> (item.Stack,
+                    item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null);
+                (int Quantity,string? Binding) before=(write.ExpectedQuantity,update.BeforeBinding);
+                (int Quantity,string? Binding) resized=(update.Quantity,update.BeforeBinding);
+                (int Quantity,string? Binding) after=(update.Quantity,update.AfterBinding);
+                if(before!=resized)
+                    mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
+                        state=>item.Stack=state.Quantity,before,resized));
+                if(resized!=after)
+                    mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
+                        state=>item.modData[SmapiMaterialBinding.Key]=state.Binding!,resized,after));
+                continue;
+            }
+            mutations.Add(new HostSlotMutation(
                 ()=>
                 {
                     if(write.BindMaterialId!=null)
@@ -125,8 +162,8 @@ internal static class SmapiWritablePlayerSlots
                         return false;
                     player.Items[entry.Index]=write.ExpectedItem;
                     return ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
-                });
-        }).ToArray();
+                }));
+        }
         return HostSlotMutationBatch.Apply(mutations);
     }
 }

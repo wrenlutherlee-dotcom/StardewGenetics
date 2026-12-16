@@ -144,6 +144,29 @@ internal static class HostSlotMutationBatch
             })});
     }
 
+    /// <summary>原位变更的精确前后态；仅撤销本次尝试且仍可证明的状态。</summary>
+    internal static HostSlotMutation CreateStateMutation<TState>(Func<bool> available,
+        Func<TState> read,Action<TState> write,TState before,TState after)
+    {
+        var comparer=EqualityComparer<TState>.Default;
+        bool Matches(TState expected)=>available()&&comparer.Equals(read(),expected);
+        bool attempted=false;
+        return new HostSlotMutation(
+            ()=>{
+                if(!Matches(before))return false;
+                attempted=true;
+                write(after);
+                return Matches(after);
+            },
+            ()=>{
+                if(!attempted)return true;
+                if(Matches(before))return true;
+                if(!Matches(after))return false;
+                write(before);
+                return Matches(before);
+            });
+    }
+
     internal static PlayerSlotWriteStatus Apply(IReadOnlyList<HostSlotMutation> mutations)
     {
         if(mutations==null||mutations.Count==0||mutations.Any(m=>m==null||m.Apply==null||m.Rollback==null))

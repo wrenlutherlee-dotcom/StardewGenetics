@@ -55,8 +55,30 @@ internal static class SmapiPlayerInventoryPreparation
                 continue;
             }
 
-            // 其余情况只允许整批消耗或真正空槽产出，避免覆盖现有物品的额外游戏状态。
-            if(change.Before!=null&&change.After!=null)return null;
+            // 已占用遗传槽只允许经当前及候选权威记录同时验证的原位数量/身份更新。
+            // 保留原 Item，不通过 ItemRegistry 重建现有物品。
+            if(change.Before!=null&&change.After!=null)
+            {
+                if(old==null||change.After.Quantity>old.maximumStackSize())return null;
+                var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
+                var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
+                if(observed==null||observed.Binding==null||observed.PhysicalFingerprint==null||
+                    observed.Quantity!=change.Before.Quantity||mapping==null||mapping.CarrierDefinitionId!=null||
+                    !MaterialBindingCodec.TryDecode(observed.Binding,out var oldBinding)||
+                    oldBinding!.MaterialId!=change.Before.MaterialId||
+                    MaterialBindingCodec.Resolve(observed.Binding,saveId,change.Before.Quantity,current,
+                        mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                    return null;
+                var nextBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
+                if(MaterialBindingCodec.Resolve(nextBinding,saveId,change.After.Quantity,candidate,
+                    mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                    return null;
+                writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
+                    StateChange:new(change.After.Quantity,observed.Binding,nextBinding,SmapiItemFingerprint.Compute(old,true))));
+                continue;
+            }
+
+            // 其余情况只允许整批消耗或真正空槽产出。
             Item? replacement=null;
             if(change.After!=null)
             {

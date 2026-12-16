@@ -248,4 +248,33 @@ public sealed class HostTransactionFaultInjectionTests
         Assert.Equal(0,executed);
         Assert.Equal(0,blocked);
     }
+    [Fact]
+    public void QuantityAndIdentityWritesRollbackInReverseOrderAfterLaterFailure()
+    {
+        (int Quantity,string Binding) state=(10,"original");
+        (int Quantity,string Binding) resized=(7,"original"), rebound=(7,"new");
+        var calls=new List<string>();
+        var quantity=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>state,
+            value=>{state=value;calls.Add("quantity:"+value.Quantity);},state,resized);
+        var binding=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>state,
+            value=>{state=value;calls.Add("binding:"+value.Binding);},resized,rebound);
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.Apply(new[]{
+            quantity,binding,new HostSlotMutation(()=>false,()=>true)}));
+        Assert.Equal((10,"original"),state);
+        Assert.Equal(new[]{"quantity:7","binding:new","binding:original","quantity:10"},calls);
+    }
+
+    [Fact]
+    public void ExactStateWriteCompensatesSetterFailureButDoesNotOverwriteUnknownState()
+    {
+        int state=10;
+        var known=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>state,
+            value=>{state=value;if(value==7)throw new IOException();},10,7);
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.Apply(new[]{known}));
+        Assert.Equal(10,state);
+        var unknown=HostSlotMutationBatch.CreateStateMutation(()=>true,()=>state,
+            value=>{state=6;throw new IOException();},10,7);
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostSlotMutationBatch.Apply(new[]{unknown}));
+        Assert.Equal(6,state);
+    }
 }

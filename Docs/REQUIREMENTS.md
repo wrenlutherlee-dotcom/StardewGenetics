@@ -29,7 +29,7 @@
 | C17 | 家系世代亲本 | 自动化已验证 | LineageService、OffspringRegistration；LineageServiceTests、OffspringRegistrationTests。 |
 | C18 | 历史来源 | 自动化已验证 | LifecycleService、BatchOrigin、GeneticHistory；LifecyclePersistenceTests、GeneticHistoryTests。 |
 | C19 | 材料身份生命周期 | 自动化已验证 | GeneticMaterial、LifecycleService、MaterialBinding；LifecycleServiceTests、MaterialBindingTests。 |
-| C20 | 拆分合并消耗 | 已实现 | LifecycleService.Batches、MaterialMergeService；原完整批次操作已通过自动化验证；新增部分合并重载及数量守恒测试待本次验证。 |
+| C20 | 拆分合并消耗 | 已实现 | LifecycleService.Batches、MaterialMergeService；完整及部分合并的生命周期和数量投影已通过 Core Tests #1917；部分合并联合候选准备新增验证待执行。 |
 | C21 | 序列化恢复 | 部分实现 | CoreSaveState、ProtectedSaveLoader、TransactionCheckpoint；快照及恢复测试存在，完整 Host/真实存档恢复仍未验收。 |
 | C22 | 确定性随机幂等 | 自动化已验证 | CalculationRandom、CalculationJournal、CommittedCalculations；CalculationRandomTests、CalculationJournalTests、CommittedCalculationsTests。 |
 | C23 | 统一事务 | 部分实现 | CoreTransactions、JointInventoryTransaction；Core/Production 事务测试覆盖，Host 游戏实体全路径及崩溃边界仍待验收。 |
@@ -87,7 +87,7 @@
 | H40 | 地图作物扫描 | 部分实现 | SmapiCropInventoryScanner、SmapiJointCropHistory；仅已加载/受支持地图实体，不构成全世界扫描证明。 |
 | H41 | 箱子容器 | 未实现 | Core 有容器抽象，但未发现 Host 对原版箱子及第三方容器的完整扫描/事务适配。 |
 | H42 | 转移 | 部分实现 | Host 库存计划、实体事务与恢复适配存在；跨容器、跨玩家完整转移闭环未证实。 |
-| H43 | 同基因型堆叠 | 部分实现 | Core GeneticEquivalence/MaterialMergeService 已实现；LifecycleService 与 BatchInventoryPlan 增加按实际转入量的部分合并，保留剩余来源身份、记录实际来源贡献；新增测试待验证。Host 原版 Item 堆叠钩子、带状态槽位写入及物理数量一致性尚未接入。 |
+| H43 | 同基因型堆叠 | 部分实现 | Core GeneticEquivalence/MaterialMergeService 已实现；LifecycleService 与 BatchInventoryPlan 增加按实际转入量的部分合并，保留剩余来源身份、记录实际来源贡献；Core Tests #1917 及 Full Game Build #912 通过；本次补齐部分合并联合候选准备及主机已占用遗传槽原位数量、身份写入（复用精确逆序补偿），待自动化及游戏构建验证。原版堆叠钩子、拆分产物的属性保留、临时手持物品及保存确认仍未接入。 |
 | H44 | 混合家系 | 部分实现 | Core MaterialMergeService 支持混合来源语义；Host 物品合堆投影尚未验收。 |
 | H45 | 拆分数量 | 部分实现 | Core LifecycleService 支持批次拆分；Host 原版物品拆分同步尚未验收。 |
 | H46 | 出售赠礼丢弃消耗 | 部分实现 | Core 批次消耗/生命周期模型存在；Host 对出售、赠礼、丢弃和加工的统一消耗入口未闭合。 |
