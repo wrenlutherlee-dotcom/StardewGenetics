@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.IO.Compression;
+using System.Globalization;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
@@ -16,6 +18,8 @@ internal interface IHostRecoveryFileSystem
     void WriteTemporaryAndFlush(string path,string contents);
     void ReplaceTemporary(string path);
     void Delete(string path);
+    // 可选枚举仅用于在主日志确认删除后回收孤立的只读快照。
+    IReadOnlyList<string> EnumerateSnapshotFiles(string journalPath)=>Array.Empty<string>();
 }
 
 internal enum HostInventoryEvidence { Before, After, MixedOrDifferent, Invalid }
@@ -444,6 +448,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
         string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null);
     internal const int MaxIntents=1024;
+    private const int InlineSnapshotLimit=4096;
+    private const string SnapshotPrefix="sg.snapshot.v1:";
+    private const string SnapshotFilePrefix=".snapshot-";
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
     private readonly string path;
@@ -491,7 +498,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
                     core.ExpectedRevision<0||core.ExpectedRevision==long.MaxValue||
-                    !transactionIds.Add(core.Id))
+                    !transactionIds.Add(core.Id)||
+                    !SnapshotReferenceExists(core.CandidateJson)||!SnapshotReferenceExists(item.InitialHarvestCheckpoint))
                     throw new InvalidDataException("Invalid journal transaction chain.");
                 var advances=item.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>();
                 if(advances.Length>0&&(!item.CoreCompleted||
@@ -514,11 +522,155 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{faulted=true;throw;}
     }
+    // 快照内容不可变；主日志只写引用，仍是唯一决定哪些恢复证据生效的原子提交点。
+    private static bool TryParseSnapshotReference(string value,out string hash,out int byteLength)
+    {
+        hash=string.Empty;
+        byteLength=0;
+        if(!value.StartsWith(SnapshotPrefix,StringComparison.Ordinal))return false;
+        var parts=value[SnapshotPrefix.Length..].Split(':');
+        if(parts.Length!=2||parts[0].Length!=64||
+            parts[0].Any(c=>!(c is >= '0' and <= '9' or >= 'A' and <= 'F'))||
+            !int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out byteLength)||
+            byteLength<=InlineSnapshotLimit||parts[1]!=byteLength.ToString(CultureInfo.InvariantCulture))
+            return false;
+        hash=parts[0];
+        return true;
+    }
+
+    private string SnapshotPath(string hash)=>path+SnapshotFilePrefix+hash;
+
+    private bool SnapshotReferenceExists(string? value)
+        =>value==null||!value.StartsWith(SnapshotPrefix,StringComparison.Ordinal)||
+            (TryParseSnapshotReference(value,out var hash,out _)&&files.Exists(SnapshotPath(hash)));
+
+    private bool TryReadSnapshot(string? stored,out string? raw)
+    {
+        raw=null;
+        if(stored==null)return false;
+        if(!stored.StartsWith(SnapshotPrefix,StringComparison.Ordinal))
+        {
+            // 原格式继续只读兼容；没有伪造或重建历史内容。
+            raw=stored;
+            return true;
+        }
+        if(!TryParseSnapshotReference(stored,out var hash,out var expectedLength))return false;
+        try
+        {
+            var file=SnapshotPath(hash);
+            if(!files.Exists(file))return false;
+            var compressed=Convert.FromBase64String(files.ReadAllText(file));
+            using var input=new MemoryStream(compressed,writable:false);
+            using var gzip=new GZipStream(input,CompressionMode.Decompress);
+            using var output=new MemoryStream();
+            var buffer=new byte[8192];
+            int count;
+            while((count=gzip.Read(buffer,0,buffer.Length))>0)
+            {
+                if(output.Length+count>expectedLength)return false;
+                output.Write(buffer,0,count);
+            }
+            if(output.Length!=expectedLength)return false;
+            var bytes=output.ToArray();
+            if(Convert.ToHexString(SHA256.HashData(bytes))!=hash)return false;
+            raw=new UTF8Encoding(false,true).GetString(bytes);
+            return true;
+        }
+        catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        catch(FormatException){return false;}
+        catch(DecoderFallbackException){return false;}
+    }
+
+    private string PackSnapshot(string value)
+    {
+        if(value.StartsWith(SnapshotPrefix,StringComparison.Ordinal))
+        {
+            if(!SnapshotReferenceExists(value))throw new InvalidDataException("Missing recovery snapshot.");
+            return value;
+        }
+        var bytes=Encoding.UTF8.GetBytes(value);
+        if(bytes.Length<=InlineSnapshotLimit)return value;
+        string hash=Convert.ToHexString(SHA256.HashData(bytes));
+        string reference=SnapshotPrefix+hash+":"+bytes.Length.ToString(CultureInfo.InvariantCulture);
+        string file=SnapshotPath(hash);
+        if(files.Exists(file))
+        {
+            if(!TryReadSnapshot(reference,out var existing)||existing!=value)
+                throw new InvalidDataException("Recovery snapshot identity mismatch.");
+            return reference;
+        }
+        using var compressed=new MemoryStream();
+        using(var gzip=new GZipStream(compressed,CompressionLevel.Fastest,leaveOpen:true))
+            gzip.Write(bytes,0,bytes.Length);
+        // 不可变内容先落盘；如果随后主日志替换失败，旧主日志及其引用仍然有效。
+        files.WriteTemporaryAndFlush(file,Convert.ToBase64String(compressed.ToArray()));
+        files.ReplaceTemporary(file);
+        return reference;
+    }
+
+    private Entry PackEntry(Entry item)
+    {
+        // 只编码新的长载荷；此前已编码的历史项不再重复写入快照。
+        string candidate=PackSnapshot(item.Intent.Core.CandidateJson);
+        string? before=item.InitialHarvestCheckpoint==null?null:PackSnapshot(item.InitialHarvestCheckpoint);
+        return item with
+        {
+            Intent=item.Intent with {Core=item.Intent.Core with {CandidateJson=candidate}},
+            InitialHarvestCheckpoint=before
+        };
+    }
+
+    private bool TryDecodeCandidate(PreparedTransaction prepared,out CoreSaveSnapshot? candidate)
+    {
+        candidate=null;
+        return TryReadSnapshot(prepared.CandidateJson,out var raw)&&
+            CoreSaveCodec.TryDecode(raw!,out candidate);
+    }
+
+    private bool TryUnpackIntent(JointInventoryIntent stored,out JointInventoryIntent? intent)
+    {
+        intent=null;
+        if(!TryReadSnapshot(stored.Core.CandidateJson,out var candidate))return false;
+        intent=stored with {Core=stored.Core with {CandidateJson=candidate!}};
+        return true;
+    }
+
+    private void DeleteJournal(Entry entry)
+    {
+        // 先删除已确认的唯一主日志，再回收快照；中断最多遗留无引用文件，不能留下缺失引用。
+        files.Delete(path);
+        var referenced=HistoryOf(entry).Append(entry)
+            .SelectMany(item=>new[]{item.Intent.Core.CandidateJson,item.InitialHarvestCheckpoint})
+            .Where(value=>value!=null&&TryParseSnapshotReference(value,out _,out _))
+            .Select(value=>{TryParseSnapshotReference(value!,out var hash,out _);return SnapshotPath(hash);});
+        CleanupOrphanSnapshots(referenced);
+    }
+
+    private void CleanupOrphanSnapshots(IEnumerable<string> referenced)
+    {
+        try
+        {
+            foreach(string file in referenced.Concat(files.EnumerateSnapshotFiles(path)).Distinct(StringComparer.Ordinal))
+            {
+                string prefix=path+SnapshotFilePrefix;
+                if(!file.StartsWith(prefix,StringComparison.Ordinal))continue;
+                string suffix=file[prefix.Length..];
+                string hash=suffix.EndsWith(".tmp",StringComparison.Ordinal)?suffix[..^4]:suffix;
+                if(hash.Length==64&&hash.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F'))
+                    files.Delete(file);
+            }
+        }
+        catch(IOException){ /* 仅孤立快照；不可将已确认日志重新视为待恢复。 */ }
+        catch(UnauthorizedAccessException){ }
+    }
+
     private void Persist(Entry entry)
     {
         try
         {
-            var contents=JsonSerializer.Serialize(entry);
+            var packed=PackEntry(entry) with {History=entry.History?.Select(PackEntry).ToArray()};
+            var contents=JsonSerializer.Serialize(packed);
             files.WriteTemporaryAndFlush(path,contents);
             files.ReplaceTemporary(path);
         }
@@ -720,7 +872,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return true;
     }
 
-    public JointInventoryIntent? Read()=>Load()?.Intent;
+    public JointInventoryIntent? Read()
+    {
+        var entry=Load();
+        if(entry==null)return null;
+        if(TryUnpackIntent(entry.Intent,out var intent))return intent;
+        faulted=true;
+        throw new InvalidDataException("Invalid recovery snapshot.");
+    }
     internal int IntentCount
     {
         get
@@ -737,6 +896,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private bool TryBeginCore(JointInventoryIntent intent,string? beforeCheckpoint)
     {
         if(Load()!=null||intent.Core.Id!=intent.Inventory.TransactionId)return false;
+        // 此时没有主日志（亦没有中断的主日志替换）；上次中断留下的快照均无有效引用。
+        CleanupOrphanSnapshots(Array.Empty<string>());
         // 只有整条链首笔为收获时才需要额外保存前态；其余历史边界已有上一笔候选。
         // 保留精确检查点原文而不是从提交后已消耗植株反推前态。
         string? initialHarvestCheckpoint=null;
@@ -807,7 +968,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     bool IHostPlantingJournal.MatchesIntent(GeneticInventoryPlan plan)
     {
-        var intent=Read()?.Inventory;
+        var intent=Load()?.Intent.Inventory;
         return intent!=null&&plan!=null&&intent.TransactionId==plan.TransactionId&&
             intent.AdapterId==plan.AdapterId&&intent.ExpectedRevision==plan.ExpectedRevision&&
             intent.Changes.SequenceEqual(plan.Changes);
@@ -862,7 +1023,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         long committedRevision=prepared.ExpectedRevision+1;
         if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
             checkpoint.State.SaveId!=saveId||checkpoint.State.Revision<committedRevision||
-            !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var candidate)||candidate==null||
+            !TryDecodeCandidate(prepared,out var candidate)||candidate==null||
             candidate.SaveId!=saveId||candidate.Revision!=committedRevision)
             return false;
         if(checkpoint.State.Revision==committedRevision)
@@ -1026,7 +1187,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         for(int i=persisted;i<boundary;i++)
         {
             var item=chain[i];
-            if(!CoreSaveCodec.TryDecode(item.Intent.Core.CandidateJson,out var candidate)||
+            if(!TryDecodeCandidate(item.Intent.Core,out var candidate)||
                 candidate==null||candidate.SaveId!=saveId||
                 candidate.Revision!=item.Intent.Core.ExpectedRevision+1||
                 (i<boundary-1&&(!item.CoreCompleted||item.State!=InventoryApplyState.Applied)))
@@ -1075,24 +1236,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         long requiredRevision=item.Intent.Core.ExpectedRevision+(item.PlantingMutation!=null?1:0);
         CoreSaveSnapshot? snapshot;
         if(!TryGetCheckpointBoundary(saved,entry,out int persisted))return false;
-        if(item.HarvestMutation!=null&&item.InitialHarvestCheckpoint is { } harvestBefore)
+        if(item.HarvestMutation!=null&&item.InitialHarvestCheckpoint is { } storedBefore)
         {
-            if(item.BeforeCheckpointFingerprint!=CheckpointFingerprint(harvestBefore)||
+            if(!TryReadSnapshot(storedBefore,out var harvestBefore)||harvestBefore==null||
+                item.BeforeCheckpointFingerprint!=CheckpointFingerprint(harvestBefore)||
                 !TryDecodeInitialCheckpoint(harvestBefore,item.Intent,out snapshot))return false;
         }
         else if(!TryReadHistoricalCoreBoundary(saved,boundary,entry,out snapshot,out _)||
             snapshot==null||snapshot.Revision!=requiredRevision)
         {
             if(boundary==0||boundary>persisted||
-                !CoreSaveCodec.TryDecode(chain[boundary-1].Intent.Core.CandidateJson,out snapshot)||
+                !TryDecodeCandidate(chain[boundary-1].Intent.Core,out snapshot)||
                 snapshot==null||snapshot.SaveId!=saveId||snapshot.Revision!=requiredRevision)
                 return false;
         }
         if(snapshot==null||!core.TryRestoreSave(saveId,snapshot,out var restored)||restored==null)
             return false;
+        if(!TryUnpackIntent(item.Intent,out intent))return false;
         evidence=new(index,item.Intent.Core.Id,item.Intent.Core.ExpectedRevision,item.State,
             item.CoreCompleted,item.HarvestMutation,item.PlantingMutation);
-        intent=item.Intent;
         find=restored.Lifecycle.Find;
         return true;
     }
@@ -1168,7 +1330,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         try
         {
             if(boundary==0)
-                files.Delete(path);
+                DeleteJournal(entry);
             else
                 Persist(chain[boundary-1] with
                 {
@@ -1252,7 +1414,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(boundary>=chain.Length)return false;
         try
         {
-            if(boundary==0)files.Delete(path);
+            if(boundary==0)DeleteJournal(entry);
             else Persist(chain[boundary-1] with
             {
                 History=boundary==1?null:chain[..(boundary-1)]
@@ -1744,14 +1906,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
         // 不允许使用清理前的旧证据删除已被替换的日志。
-        return TryConfirmJournal(savedCheckpoint,intents=>
+        return TryConfirmJournalCore(savedCheckpoint,chain=>
         {
             var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
                 collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true,
                 committedPlayerContainerId:committedPlayerContainerId);
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
-                analysis.CommonBoundaries[0]==intents.Count;
+                analysis.CommonBoundaries[0]==chain.Length;
         },clearJournal);
     }
 
@@ -1760,8 +1922,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<InventoryAddress,bool> addressExists)
     {
         ArgumentNullException.ThrowIfNull(addressExists);
-        return TryConfirmJournal(savedCheckpoint,_=>
-            InspectInventory(inventory,addressExists)==HostInventoryEvidence.After);
+        return TryConfirmJournalCore(savedCheckpoint,_=>
+            InspectInventory(inventory,addressExists)==HostInventoryEvidence.After,clearJournal:true);
     }
 
     /// <summary>仅在加载的游戏存档证明待处理事务的检查点与库存均未应用时撤销日志尾项。</summary>
@@ -1775,7 +1937,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var history=HistoryOf(entry);
         try
         {
-            if(history.Length==0)files.Delete(path);
+            if(history.Length==0)DeleteJournal(entry);
             else
             {
                 var previous=history[^1];
@@ -1835,11 +1997,27 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool clearJournal=true)
     {
         ArgumentNullException.ThrowIfNull(verifyDurableJournal);
+        return TryConfirmJournalCore(savedCheckpoint,chain=>
+        {
+            var intents=new List<JointInventoryIntent>(chain.Length);
+            foreach(var item in chain)
+            {
+                if(!TryUnpackIntent(item.Intent,out var intent)||intent==null||
+                    (item.InitialHarvestCheckpoint!=null&&!TryReadSnapshot(item.InitialHarvestCheckpoint,out _)))return false;
+                intents.Add(intent);
+            }
+            return verifyDurableJournal(intents.AsReadOnly());
+        },clearJournal);
+    }
+
+    private bool TryConfirmJournalCore(string savedCheckpoint,Func<Entry[],bool> verify,bool clearJournal)
+    {
         var entry=Load();
         if(entry==null||!MatchesCheckpoint(savedCheckpoint,entry,HistoryOf(entry)))return false;
         var serialized=JsonSerializer.Serialize(entry);
-        var intents=HistoryOf(entry).Append(entry).Select(item=>item.Intent).ToArray();
-        if(intents.Length==0||!verifyDurableJournal(Array.AsReadOnly(intents)))return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        // 生产最终确认仅需要事务数、回执和实体证据，不必把所有候选快照同时加载至内存。
+        if(!verify(chain))return false;
 
         // The verifier may perform multiple disk/game reads. Re-read the journal before
         // deleting it so a changed/replaced transaction chain cannot be removed using
@@ -1848,7 +2026,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(latest==null||!string.Equals(serialized,JsonSerializer.Serialize(latest),StringComparison.Ordinal)||
             !MatchesCheckpoint(savedCheckpoint,latest,HistoryOf(latest)))return false;
         if(!clearJournal)return true;
-        try{files.Delete(path);return true;}
+        // 不允许在核验回调期间替换或损坏独立快照后使用旧证据删除日志。
+        foreach(var item in HistoryOf(latest).Append(latest))
+        {
+            if(!TryDecodeCandidate(item.Intent.Core,out var candidate)||candidate==null||
+                candidate.SaveId!=saveId||candidate.Revision!=item.Intent.Core.ExpectedRevision+1)return false;
+            if(item.InitialHarvestCheckpoint is { } storedBefore&&
+                (!TryReadSnapshot(storedBefore,out var raw)||raw==null||
+                 item.BeforeCheckpointFingerprint!=CheckpointFingerprint(raw)||
+                 !TryDecodeInitialCheckpoint(raw,item.Intent,out _)))return false;
+        }
+        try{DeleteJournal(latest);return true;}
         catch{faulted=true;throw;}
     }
 
@@ -1857,8 +2045,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         var entry=Load();
         if(entry==null||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
-            entry.State!=InventoryApplyState.Applied||HistoryOf(entry).Length!=0||!verifyDurableCheckpoint(entry.Intent))return false;
-        try{files.Delete(path);return true;}
+            entry.State!=InventoryApplyState.Applied||HistoryOf(entry).Length!=0||
+            !TryUnpackIntent(entry.Intent,out var intent)||intent==null||!verifyDurableCheckpoint(intent))return false;
+        var latest=Load();
+        if(latest==null||JsonSerializer.Serialize(latest)!=JsonSerializer.Serialize(entry)||
+            !TryUnpackIntent(latest.Intent,out _)||
+            (latest.InitialHarvestCheckpoint!=null&&!TryReadSnapshot(latest.InitialHarvestCheckpoint,out _)))return false;
+        try{DeleteJournal(latest);return true;}
         catch{faulted=true;throw;}
     }
 }

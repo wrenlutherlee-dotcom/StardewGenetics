@@ -738,7 +738,7 @@ public sealed class ModEntry : Mod
             saveLifecycle.StageCheckpoint(checkpoint=>
             {
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
-                if(recoveryJournal!=null&&recoveryJournal.Read()!=null&&
+                if(recoveryJournal!=null&&recoveryJournal.IntentCount>0&&
                     !recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _)&&
                     !recoveryJournal.TryRecordCoreOnlyAdvance(checkpoint))
                     throw new InvalidOperationException("Unproven Core-only checkpoint advance.");
@@ -746,7 +746,7 @@ public sealed class ModEntry : Mod
                     value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
                     ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
                 // 保存前只读预检：仍保留日志。只有全部实体证据通过才暂存本次唯一标记。
-                if(allowConfirmation&&recoveryJournal?.Read()!=null)
+                if(allowConfirmation&&recoveryJournal?.IntentCount>0)
                 {
                     try
                     {

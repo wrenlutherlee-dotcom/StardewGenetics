@@ -23,4 +23,12 @@ internal sealed class PhysicalHostRecoveryFileSystem : IHostRecoveryFileSystem
 
     public void Delete(string path)
         =>File.Delete(path);
+
+    public IReadOnlyList<string> EnumerateSnapshotFiles(string journalPath)
+    {
+        string directory=Path.GetDirectoryName(journalPath)??".";
+        if(!Directory.Exists(directory))return Array.Empty<string>();
+        return Directory.EnumerateFiles(directory,Path.GetFileName(journalPath)+".snapshot-*")
+            .ToArray();
+    }
 }

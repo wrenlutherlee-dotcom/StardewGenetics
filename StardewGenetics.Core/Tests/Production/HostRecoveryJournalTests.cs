@@ -142,6 +142,121 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.Equal(after.SeedsSown,persisted.After.SeedsSown);
     }
 
+    private sealed class CountingSnapshotFileSystem : IHostRecoveryFileSystem
+    {
+        private readonly PhysicalHostRecoveryFileSystem inner=new();
+        internal readonly List<(string Path,int Bytes)> Writes=new();
+        public bool Exists(string path)=>inner.Exists(path);
+        public string ReadAllText(string path)=>inner.ReadAllText(path);
+        public void WriteTemporaryAndFlush(string path,string contents)
+        {
+            Writes.Add((path,System.Text.Encoding.UTF8.GetByteCount(contents)));
+            inner.WriteTemporaryAndFlush(path,contents);
+        }
+        public void ReplaceTemporary(string path)=>inner.ReplaceTemporary(path);
+        public void Delete(string path)=>inner.Delete(path);
+        public IReadOnlyList<string> EnumerateSnapshotFiles(string path)=>inner.EnumerateSnapshotFiles(path);
+    }
+
+    [Fact]
+    public void LargeSnapshotIsWrittenOnceAndStateUpdatesOnlyReplaceLightweightManifest()
+    {
+        var files=new CountingSnapshotFileSystem();
+        string payload=new string('x',24000);
+        var original=Intent() with {Core=Intent().Core with {CandidateJson=payload}};
+        var journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        Assert.True(journal.TryBegin(original));
+        string snapshot=Assert.Single(files.EnumerateSnapshotFiles(JournalPath));
+        string compressed=File.ReadAllText(snapshot);
+        Assert.Contains("sg.snapshot.v1:",File.ReadAllText(JournalPath));
+        Assert.DoesNotContain(payload,File.ReadAllText(JournalPath));
+        journal.MarkApplying("tx");journal.MarkApplied("tx");journal.Complete("tx");
+        Assert.Single(files.Writes.Where(x=>x.Path==snapshot));
+        Assert.Equal(4,files.Writes.Count(x=>x.Path==JournalPath));
+        Assert.True(files.Writes.Where(x=>x.Path==JournalPath).Sum(x=>x.Bytes)<payload.Length);
+        Assert.True(new FileInfo(snapshot).Length<payload.Length);
+        Assert.Equal(payload,Open().Read()!.Core.CandidateJson);
+
+        // 损坏的不可变载荷、回调期间替换载荷均不允许删除恢复证据。
+        File.WriteAllText(snapshot,"invalid");
+        Assert.False(Open().TryConfirmCheckpoint("tx",_=>true));
+        Assert.True(File.Exists(JournalPath));
+        File.WriteAllText(snapshot,compressed);
+        Assert.False(Open().TryConfirmCheckpoint("tx",intent=>{
+            Assert.Equal(payload,intent.Core.CandidateJson);
+            File.WriteAllText(snapshot,"invalid");
+            return true;
+        }));
+        Assert.True(File.Exists(JournalPath));
+        File.WriteAllText(snapshot,compressed);
+        Assert.True(Open().TryConfirmCheckpoint("tx",intent=>intent.Core.CandidateJson==payload));
+        Assert.False(File.Exists(JournalPath));
+        Assert.Empty(files.EnumerateSnapshotFiles(JournalPath));
+    }
+
+    [Fact]
+    public void LargeHistoricalCandidatesRemainExactAcrossAppendReloadAndLegacyInlineRead()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var state=core.CreateSave("save");
+        for(int i=0;i<30;i++)
+            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"material-"+i,1,
+                new GeneticTime("game",1),"created-"+i);
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(state.Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var files=new CountingSnapshotFileSystem();
+        var journal=new HostJointRecoveryJournal(JournalPath,"save",files);
+        string initial=session.Capture(),saved=initial;
+        var candidates=new List<string>();
+        var address=new InventoryAddress("adapter","bag","0");
+        for(int i=0;i<3;i++)
+        {
+            string id="tx"+i;
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,i,_=>true,out var prepared).Status);
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(prepared!.CandidateJson)>4096);
+            candidates.Add(prepared.CandidateJson);
+            var before=new GeneticInventorySlot(address,"material",5-i);
+            var after=before with {Quantity=before.Quantity-1};
+            var scope=journal.ForNext(saved);
+            Assert.True(scope.TryBegin(new(prepared,new GeneticInventoryPlan(id,"adapter",i,
+                new[]{new InventorySlotChange(address,before,after)}))));
+            journal.MarkApplying(id);journal.MarkApplied(id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared).Status);
+            scope.Complete(id);
+            saved=session.Capture();
+        }
+        Assert.Equal(3,files.Writes.Count(x=>x.Path!=JournalPath));
+        Assert.Equal(3,files.EnumerateSnapshotFiles(JournalPath).Count);
+        Assert.True(Open().TryReadHistoricalCoreBoundary(initial,2,out var restoredCandidate));
+        Assert.Equal(candidates[1],CoreSaveCodec.Encode(restoredCandidate!));
+        Assert.Equal(candidates[2],Open().Read()!.Core.CandidateJson);
+        var packed=File.ReadAllText(JournalPath);
+        Assert.True(packed.Length<candidates.Sum(x=>x.Length));
+        // 既有内联格式保持可读，正常确认仍以原有准确候选及回执为依据。
+        var legacy=System.Text.Json.Nodes.JsonNode.Parse(packed)!.AsObject();
+        legacy["History"]![0]!["Intent"]!["Core"]!["CandidateJson"]=candidates[0];
+        legacy["History"]![1]!["Intent"]!["Core"]!["CandidateJson"]=candidates[1];
+        legacy["Intent"]!["Core"]!["CandidateJson"]=candidates[2];
+        File.WriteAllText(JournalPath,legacy.ToJsonString());
+        Assert.True(Open().TryReadHistoricalCoreBoundary(initial,2,out restoredCandidate));
+        Assert.Equal(candidates[1],CoreSaveCodec.Encode(restoredCandidate!));
+        // 只读预检不得改变旧日志或回收文件。
+        Assert.True(Open().TryConfirmJournal(saved,items=>
+            items.Select(item=>item.Core.CandidateJson).SequenceEqual(candidates),clearJournal:false));
+        Assert.Equal(3,files.EnumerateSnapshotFiles(JournalPath).Count);
+        Assert.True(Open().TryConfirmJournal(saved,items=>
+            items.Select(item=>item.Core.CandidateJson).SequenceEqual(candidates)));
+        Assert.False(File.Exists(JournalPath));
+        Assert.Empty(files.EnumerateSnapshotFiles(JournalPath));
+    }
+
     [Fact]
     public void CompletionSurvivesReloadUntilExplicitConfirmation()
     {
@@ -1069,7 +1184,12 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var root=System.Text.Json.Nodes.JsonNode.Parse(persistedJournal)!.AsObject();
         Assert.Null(root["InitialHarvestCheckpoint"]);
         Assert.Null(root["History"]![1]!["InitialHarvestCheckpoint"]);
-        Assert.Equal(initialCheckpoint,root["History"]![0]!["InitialHarvestCheckpoint"]!.GetValue<string>());
+        string storedBefore=root["History"]![0]!["InitialHarvestCheckpoint"]!.GetValue<string>();
+        if(storedBefore.StartsWith("sg.snapshot.v1:",StringComparison.Ordinal))
+            Assert.StartsWith("sg.snapshot.v1:"+Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(initialCheckpoint)))+":",
+                storedBefore);
+        else Assert.Equal(initialCheckpoint,storedBefore);
         // 旧日志没有首笔前态，或前态被替换，一律不得合成前态。
         foreach(string? invalid in new string?[]{null,checkpointAfterFirst,"broken"})
         {
@@ -1310,7 +1430,11 @@ public sealed class HostRecoveryJournalTests : IDisposable
     {
         internal int ReadCount {get;private set;}
         public bool Exists(string path)=>File.Exists(path);
-        public string ReadAllText(string path){ReadCount++;return File.ReadAllText(path);}
+        public string ReadAllText(string path)
+        {
+            if(!path.Contains(".snapshot-",StringComparison.Ordinal))ReadCount++;
+            return File.ReadAllText(path);
+        }
         public void WriteTemporaryAndFlush(string path,string contents)=>throw new NotSupportedException();
         public void ReplaceTemporary(string path)=>throw new NotSupportedException();
         public void Delete(string path)=>throw new NotSupportedException();

@@ -56,7 +56,7 @@ internal sealed class HostJointTransactionExecutor
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
         return gate.Execute(session.CanBeginTransaction,
-            ()=>journal.Read()!=null,
+            ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
             {
