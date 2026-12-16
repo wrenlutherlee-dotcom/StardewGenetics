@@ -35,6 +35,30 @@ internal sealed class SmapiItemContainer : IInventoryContainer
             RequireSpeciesMapping:bindings!=null,CarrierDefinitionId:mapping?.CarrierDefinitionId);
     }
 
+    // 游标是同一玩家的临时槽，不混入普通背包索引或始祖发现。
+    internal const int CursorIndex=-1;
+    internal const string CursorSlotId="cursor";
+    internal static bool IsValidPlayerIndex(Farmer player,int index)
+        =>index==CursorIndex||index>=0&&index<player.Items.Count;
+    internal static string PlayerSlotId(int index)
+        =>index==CursorIndex?CursorSlotId:index.ToString(CultureInfo.InvariantCulture);
+    internal static bool TryPlayerIndex(Farmer player,string slotId,out int index)
+    {
+        if(slotId==CursorSlotId){index=CursorIndex;return true;}
+        return int.TryParse(slotId,NumberStyles.None,CultureInfo.InvariantCulture,out index)&&
+            index>=0&&index<player.Items.Count&&PlayerSlotId(index)==slotId;
+    }
+    internal static Item? ReadPlayerSlot(Farmer player,int index)
+        =>index==CursorIndex?player.CursorSlotItem:player.Items[index];
+    internal static void WritePlayerSlot(Farmer player,int index,Item? item)
+    {
+        if(index==CursorIndex)player.CursorSlotItem=item;
+        else player.Items[index]=item;
+    }
+    internal static InventoryAddress CursorAddress(Farmer player)
+        =>new(SmapiInventoryScanner.AdapterId,"player:"+player.UniqueMultiplayerID.ToString(
+            CultureInfo.InvariantCulture),CursorSlotId);
+
     internal static SmapiItemContainer Player(Farmer player,SpeciesBindings? bindings=null)=>new(
         "player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),()=>player.Items,bindings);
 }

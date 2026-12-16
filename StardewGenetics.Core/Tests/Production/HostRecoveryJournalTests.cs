@@ -32,6 +32,31 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void CommittedBatchAllowsNoCropProofOnlyForExactCanonicalPlan()
+    {
+        var a=new InventoryAddress("stardew.inventory","player:42","0");
+        var b=new InventoryAddress("stardew.inventory","player:42","cursor");
+        var baseline=new GeneticInventorySnapshot(a.AdapterId,0,new[]{new GeneticInventorySlot(a,"old",10)});
+        var plan=BatchInventoryPlan.Split("tx",baseline,a,b,"new",3)!;
+        JointInventoryIntent IntentFor(GeneticInventoryPlan actual,GeneticInventoryPlan recorded,string type)
+            =>new(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+                Events=new[]{new GeneticEventDraft(type,"new",System.Text.Json.JsonSerializer.Serialize(
+                    new {plan=recorded,splitQuantity=3,maximumStack=999}))}},actual);
+        Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(IntentFor(plan,plan,"core.batch.split")));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(IntentFor(plan,plan,"core.harvest")));
+        var changed=new GeneticInventoryPlan("tx",a.AdapterId,0,new[]{
+            plan.Changes[0],new InventorySlotChange(b,null,new(b,"new",4))});
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(IntentFor(changed,changed,"core.batch.split")));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(IntentFor(plan,changed,"core.batch.split")));
+        var entry=new HostTransactionHistoryEvidence(0,"tx",0,InventoryApplyState.Applied,true,null,null,
+            InventoryOnlyBatch:true);
+        Assert.True(HostCropHistoryAnalyzer.IsCommittedBatch(entry));
+        Assert.False(HostCropHistoryAnalyzer.IsCommittedBatch(entry with {CoreCompleted=false}));
+        Assert.Empty(HostCropHistoryAnalyzer.CollectBoundaries(new[]{entry},_=>throw new InvalidOperationException(),true)!);
+        Assert.Null(HostCropHistoryAnalyzer.CollectBoundaries(new[]{entry},_=>throw new InvalidOperationException(),false));
+    }
+
+    [Fact]
     public void PlantingEntityClassificationDoesNotConfuseUnboundOrForeignCropWithBefore()
     {
         var address=HostPlantSlotAddress.Create("Farm",4,7);

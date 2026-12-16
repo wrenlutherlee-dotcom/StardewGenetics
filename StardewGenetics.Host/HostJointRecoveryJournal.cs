@@ -355,7 +355,7 @@ internal sealed record HostTransactionHistoryEvidence(int Index,string Transacti
     long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
     HostHarvestMutationEvidence? HarvestMutation,HostPlantingMutationEvidence? PlantingMutation,
     bool InventoryOnlyFounder=false,HostPlantRemovalHistoryEvidence? CommittedRemoval=null,
-    HostGroundRemovalHistoryEvidence? GroundRemoval=null);
+    HostGroundRemovalHistoryEvidence? GroundRemoval=null,bool InventoryOnlyBatch=false);
 
 /// <summary>同一地块的事务边界候选；只使用相邻实体变更的证据。</summary>
 internal sealed record HostCropHistoryObservation(int TransactionIndex,bool BeforeMatches,bool AfterMatches);
@@ -374,7 +374,7 @@ internal static class HostCropHistoryAnalyzer
         {
             var item=history[i];
             if(item==null||item.Index!=i)return 0;
-            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)))continue;
+            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)||IsCommittedBatch(item)))continue;
             if(!TryGetPlot(item,allowCommittedFinalEntries,out var plot))return 0;
             plots.Add(plot);
         }
@@ -384,11 +384,16 @@ internal static class HostCropHistoryAnalyzer
     /// <summary>确认已提交的纯背包登记条目，不要求不存在的 Crop 证明。</summary>
     internal static bool IsCommittedFounder(HostTransactionHistoryEvidence item)
         =>item.InventoryOnlyFounder&&item.CoreCompleted&&item.ApplyState==InventoryApplyState.Applied&&
-            item.PlantingMutation==null&&item.HarvestMutation==null&&item.CommittedRemoval==null&&item.GroundRemoval==null;
+            !item.InventoryOnlyBatch&&item.PlantingMutation==null&&item.HarvestMutation==null&&item.CommittedRemoval==null&&item.GroundRemoval==null;
+
+    internal static bool IsCommittedBatch(HostTransactionHistoryEvidence item)
+        =>item.InventoryOnlyBatch&&item.CoreCompleted&&item.ApplyState==InventoryApplyState.Applied&&
+            !item.InventoryOnlyFounder&&item.PlantingMutation==null&&item.HarvestMutation==null&&
+            item.CommittedRemoval==null&&item.GroundRemoval==null;
 
     internal static bool IsCommittedGroundRemoval(HostTransactionHistoryEvidence item)
         =>item.GroundRemoval!=null&&item.CoreCompleted&&item.ApplyState==InventoryApplyState.Applied&&
-            !item.InventoryOnlyFounder&&item.PlantingMutation==null&&item.HarvestMutation==null&&
+            !item.InventoryOnlyFounder&&!item.InventoryOnlyBatch&&item.PlantingMutation==null&&item.HarvestMutation==null&&
             item.CommittedRemoval==null;
 
     private static bool TryGetPlot(HostTransactionHistoryEvidence item,bool allowCommittedFinalEntries,
@@ -437,7 +442,7 @@ internal static class HostCropHistoryAnalyzer
         {
             var item=history[i];
             if(item.Index!=i)return null;
-            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)))continue;
+            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)||IsCommittedBatch(item)))continue;
             if(!TryGetPlot(item,allowCommittedFinalEntries,out var key))return null;
             var observation=inspect(item);
             if(observation==null||observation.TransactionIndex!=i)return null;
@@ -1108,7 +1113,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             new HostTransactionHistoryEvidence(index,item.Intent.Core.Id,
                 item.Intent.Core.ExpectedRevision,item.State,item.CoreCompleted,
                 item.HarvestMutation,item.PlantingMutation,IsFounderInventoryOnly(item),
-                ReadCommittedRemoval(item),ReadGroundRemoval(item))).ToArray());
+                ReadCommittedRemoval(item),ReadGroundRemoval(item),
+                item.HarvestMutation==null&&item.PlantingMutation==null&&IsBatchInventoryOnly(item.Intent))).ToArray());
 
     // 仅白名单化生产始祖登记的实际事件与单背包槽计划；其他无 Crop 证明的条目仍未知。
     private static bool IsFounderInventoryOnly(Entry item)
@@ -1137,15 +1143,59 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return false;}
     }
 
-    private static bool IsCanonicalPlayerSlot(InventoryAddress address)
+    /// <summary>仅承认事件载荷与规范批次计划完全相同的同一玩家库存事务。</summary>
+    internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
+    {
+        if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
+            evt.Type is not ("core.batch.split" or "core.batch.merge")||
+            intent.Inventory is not {Changes:{Count:2}} plan||
+            plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
+        var source=plan.Changes[0];var target=plan.Changes[1];
+        if(source?.Before==null||target?.After==null||source.Address==null||target.Address==null||
+            !IsCanonicalPlayerSlot(source.Address,true)||!IsCanonicalPlayerSlot(target.Address,true)||
+            source.Address.ContainerId!=target.Address.ContainerId||
+            evt.SubjectId!=target.After.MaterialId)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(evt.Payload);
+            var data=payload.RootElement;
+            var recorded=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("plan").GetRawText());
+            if(recorded==null||recorded.TransactionId!=plan.TransactionId||recorded.AdapterId!=plan.AdapterId||
+                recorded.ExpectedRevision!=plan.ExpectedRevision||!recorded.Changes.SequenceEqual(plan.Changes))
+                return false;
+            var before=new GeneticInventorySnapshot(plan.AdapterId,plan.ExpectedRevision,
+                plan.Changes.Select(c=>c.Before).OfType<GeneticInventorySlot>().ToArray());
+            int maximum=data.GetProperty("maximumStack").GetInt32();
+            if(maximum<=0||plan.Changes.Any(c=>c.After!=null&&c.After.Quantity>maximum))return false;
+            GeneticInventoryPlan? canonical;
+            if(evt.Type=="core.batch.split")
+            {
+                if(data.TryGetProperty("mergeQuantity",out var merged)&&merged.ValueKind!=JsonValueKind.Null)return false;
+                canonical=BatchInventoryPlan.Split(plan.TransactionId,before,source.Address,target.Address,
+                    evt.SubjectId,data.GetProperty("splitQuantity").GetInt32());
+            }
+            else
+            {
+                if(data.GetProperty("splitQuantity").ValueKind!=JsonValueKind.Null)return false;
+                int quantity=data.TryGetProperty("mergeQuantity",out var actual)?actual.GetInt32():source.Before.Quantity;
+                canonical=BatchInventoryPlan.Merge(plan.TransactionId,before,source.Address,target.Address,
+                    evt.SubjectId,maximum,quantity);
+            }
+            return canonical!=null&&canonical.Changes.SequenceEqual(plan.Changes);
+        }
+        catch{return false;}
+    }
+
+    private static bool IsCanonicalPlayerSlot(InventoryAddress address,bool allowCursor=false)
         =>address.AdapterId=="stardew.inventory"&&address.ContainerId!=null&&
             address.ContainerId.StartsWith("player:",StringComparison.Ordinal)&&
             long.TryParse(address.ContainerId["player:".Length..],System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture,out long playerId)&&
             address.ContainerId=="player:"+playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)&&
-            int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
+            (allowCursor&&address.SlotId=="cursor"||
+             int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture,out int slot)&&slot>=0&&
-            address.SlotId==slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
+             address.SlotId==slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static HostPlantRemovalHistoryEvidence? ReadCommittedRemoval(Entry item)
     {
@@ -2085,7 +2135,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 }
                 else
                 {
-                    if(!IsCanonicalPlayerSlot(change.Address)||change.Address.ContainerId!=playerContainerId)
+                    if(!IsCanonicalPlayerSlot(change.Address,IsBatchInventoryOnly(item.Intent))||
+                        change.Address.ContainerId!=playerContainerId)
                         return false;
                     inventoryTouched=true;
                 }
@@ -2181,7 +2232,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return HostJointHistoryAnalyzer.Analyze(history.Count,persisted,candidates,
             inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history,allowFinalEntries),true,
             allowNoCropPlots:allowFinalEntries&&history.All(item=>
-                HostCropHistoryAnalyzer.IsCommittedFounder(item)||HostCropHistoryAnalyzer.IsCommittedGroundRemoval(item)));
+                HostCropHistoryAnalyzer.IsCommittedFounder(item)||HostCropHistoryAnalyzer.IsCommittedGroundRemoval(item)||
+                HostCropHistoryAnalyzer.IsCommittedBatch(item)));
     }
 
     internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
@@ -2402,6 +2454,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool loadedOmissions=false)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
+        if(snapshot.Slots.Any(slot=>slot.Address.SlotId=="cursor"&&IsCanonicalPlayerSlot(slot.Address,true)))return false;
         // 没有同一检查点的完整省略证明时，仍禁止将活体 Debris 视为持久库存。
         if(omissions==null)
         {

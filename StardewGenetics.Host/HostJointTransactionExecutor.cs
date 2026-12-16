@@ -50,16 +50,17 @@ internal sealed class HostJointTransactionExecutor
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
     }
 
-    /// <summary>已明确主机背包来源和目标槽的批次操作入口；不处理游标或外部容器。</summary>
+    /// <summary>主机背包与游标间的批次操作入口；不处理外部容器。</summary>
     internal JointCommitStatus ExecuteBatch(Farmer player,int sourceIndex,int targetIndex,int quantity,
         bool split,MergePolicy policy,byte[] secret)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
             !core.RulesFrozen||secret==null||secret.Length<32||quantity<=0||
-            sourceIndex<0||targetIndex<0||sourceIndex>=player.Items.Count||targetIndex>=player.Items.Count||
-            sourceIndex==targetIndex||player.Items[sourceIndex] is not Item sourceItem||
+            !SmapiItemContainer.IsValidPlayerIndex(player,sourceIndex)||
+            !SmapiItemContainer.IsValidPlayerIndex(player,targetIndex)||
+            sourceIndex==targetIndex||SmapiItemContainer.ReadPlayerSlot(player,sourceIndex) is not Item sourceItem||
             !SmapiGeneticItemFactory.SupportsBatchItem(sourceItem))return JointCommitStatus.Rejected;
-        var targetItem=player.Items[targetIndex];
+        var targetItem=SmapiItemContainer.ReadPlayerSlot(player,targetIndex);
         int maximum=sourceItem.maximumStackSize();
         if(split)
         {
@@ -69,6 +70,7 @@ internal sealed class HostJointTransactionExecutor
         {
             if(targetItem==null||!SmapiGeneticItemFactory.SupportsBatchItem(targetItem)||
                 sourceItem.GetType()!=targetItem.GetType()||ReferenceEquals(sourceItem,targetItem)||
+                !SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)||
                 SmapiItemFingerprint.Compute(sourceItem,true)!=SmapiItemFingerprint.Compute(targetItem,true))
                 return JointCommitStatus.Rejected;
             maximum=Math.Min(maximum,targetItem.maximumStackSize());
@@ -83,9 +85,9 @@ internal sealed class HostJointTransactionExecutor
         if(scan.Snapshot==null)return JointCommitStatus.Rejected;
         var container=SmapiItemContainer.Player(player,core.Bindings);
         var source=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
-            sourceIndex.ToString(CultureInfo.InvariantCulture));
+            SmapiItemContainer.PlayerSlotId(sourceIndex));
         var target=new InventoryAddress(SmapiInventoryScanner.AdapterId,container.Id,
-            targetIndex.ToString(CultureInfo.InvariantCulture));
+            SmapiItemContainer.PlayerSlotId(targetIndex));
         var sourceSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==source);
         var targetSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==target);
         if(sourceSlot==null||sourceSlot.Quantity!=sourceItem.Stack||

@@ -79,6 +79,8 @@ internal static class SmapiJointInventoryScanner
 
         var observed=new List<ObservedInventorySlot>();
         observed.AddRange(SmapiItemContainer.Player(player,bindings).Read());
+        if(player.CursorSlotItem is Item cursor)
+            observed.Add(SmapiItemContainer.ObserveItem(SmapiItemContainer.CursorAddress(player),cursor,bindings));
         observed.AddRange(SmapiCropInventoryScanner.ReadLoadedLocations(loaded,bindings));
         var ground=SmapiGroundInventoryScanner.ReadLoadedLocations(loaded,bindings,out var groundIssues);
         if(groundIssues.Count!=0)return new(null,groundIssues);

@@ -68,10 +68,9 @@ internal static class SmapiWritablePlayerSlots
         foreach(var write in writes)
         {
             if(write.Address.AdapterId!=SmapiInventoryScanner.AdapterId||write.Address.ContainerId!=container||
-                !int.TryParse(write.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int index)||
-                index<0||index>=player.Items.Count||index.ToString(CultureInfo.InvariantCulture)!=write.Address.SlotId||
+                !SmapiItemContainer.TryPlayerIndex(player,write.Address.SlotId,out int index)||
                 !indices.Add(index))return PlayerSlotWriteStatus.Rejected;
-            var actual=player.Items[index];
+            var actual=SmapiItemContainer.ReadPlayerSlot(player,index);
             if(!ReferenceEquals(actual,write.ExpectedItem)||
                 (actual==null?write.ExpectedQuantity!=0||write.ExpectedFingerprint!=null:
                     actual.Stack!=write.ExpectedQuantity||SmapiItemFingerprint.Compute(actual)!=write.ExpectedFingerprint))
@@ -110,7 +109,8 @@ internal static class SmapiWritablePlayerSlots
                 if(write.Replacement!=null&&(write.Replacement.Stack<=0||
                     write.Replacement.Stack>write.Replacement.maximumStackSize()||
                     !replacements.Add(write.Replacement)||
-                    player.Items.Any(item=>ReferenceEquals(item,write.Replacement))))
+                    (player.Items.Any(item=>ReferenceEquals(item,write.Replacement))||
+                     ReferenceEquals(player.CursorSlotItem,write.Replacement))))
                     return PlayerSlotWriteStatus.Rejected;
             }
             prepared.Add((index,write));
@@ -124,7 +124,8 @@ internal static class SmapiWritablePlayerSlots
             {
                 var item=write.ExpectedItem!;
                 bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
-                    entry.Index>=0&&entry.Index<player.Items.Count&&ReferenceEquals(player.Items[entry.Index],item)&&
+                    SmapiItemContainer.IsValidPlayerIndex(player,entry.Index)&&
+                    ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),item)&&
                     SmapiItemFingerprint.Compute(item,true)==update.StableFingerprint;
                 (int Quantity,string? Binding) Read()=> (item.Stack,
                     item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null);
@@ -146,9 +147,9 @@ internal static class SmapiWritablePlayerSlots
                         return SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
                             write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
                             write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
-                            ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
-                    player.Items[entry.Index]=write.Replacement;
-                    return ReferenceEquals(player.Items[entry.Index],write.Replacement);
+                            ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
+                    SmapiItemContainer.WritePlayerSlot(player,entry.Index,write.Replacement);
+                    return ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.Replacement);
                 },
                 ()=>
                 {
@@ -156,12 +157,12 @@ internal static class SmapiWritablePlayerSlots
                         return SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
                             write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
                             write.ExpectedFingerprint!)&&
-                            ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
-                    var current=player.Items[entry.Index];
+                            ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
+                    var current=SmapiItemContainer.ReadPlayerSlot(player,entry.Index);
                     if(!ReferenceEquals(current,write.Replacement)&&!ReferenceEquals(current,write.ExpectedItem))
                         return false;
-                    player.Items[entry.Index]=write.ExpectedItem;
-                    return ReferenceEquals(player.Items[entry.Index],write.ExpectedItem);
+                    SmapiItemContainer.WritePlayerSlot(player,entry.Index,write.ExpectedItem);
+                    return ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,entry.Index),write.ExpectedItem);
                 }));
         }
         return HostSlotMutationBatch.Apply(mutations);

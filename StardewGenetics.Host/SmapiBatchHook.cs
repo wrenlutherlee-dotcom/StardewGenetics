@@ -1,0 +1,135 @@
+using HarmonyLib;
+using Microsoft.Xna.Framework.Input;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.Menus;
+
+namespace StardewGenetics.Host;
+
+/// <summary>只授权主机原版背包的显式批次操作；其他原版合堆/右键拆分不得绕过材料事务。</summary>
+internal static class SmapiBatchHook
+{
+    private static Func<Farmer,int,int,int,bool,bool>? batch;
+    private static Func<Farmer,int,bool>? canMove;
+    [ThreadStatic] private static bool checkingCompatibility;
+    internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
+
+    internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
+        Func<Farmer,int,bool> authorizeMove)
+    {
+        batch=execute??throw new ArgumentNullException(nameof(execute));
+        canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
+        void Patch(Type type,string method,Type[] args,string prefix)
+        {
+            var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
+                $"Vanilla batch method unavailable: {type.Name}.{method}");
+            harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiBatchHook),prefix));
+        }
+        Patch(typeof(Item),nameof(Item.canStackWith),new[]{typeof(ISalable)},nameof(CanStackPrefix));
+        Patch(typeof(Item),nameof(Item.addToStack),new[]{typeof(Item)},nameof(AddStackPrefix));
+        Patch(typeof(InventoryPage),nameof(InventoryPage.receiveLeftClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(LeftPrefix));
+        Patch(typeof(InventoryPage),nameof(InventoryPage.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(RightPrefix));
+        Patch(typeof(InventoryPage),nameof(InventoryPage.receiveKeyPress),new[]{typeof(Keys)},nameof(KeyPrefix));
+        Patch(typeof(InventoryMenu),nameof(InventoryMenu.rightClick),
+            new[]{typeof(int),typeof(int),typeof(Item),typeof(bool),typeof(bool)},nameof(OtherRightPrefix));
+    }
+
+    // 仅联合事务预检时询问原版兼容性；普通自动整理、拾取、机器及第三方合堆仍拒绝。
+    internal static bool VanillaCompatible(Item target,Item source)
+    {
+        bool previous=checkingCompatibility;
+        try{checkingCompatibility=true;return target.canStackWith(source);}
+        finally{checkingCompatibility=previous;}
+    }
+    private static bool CanStackPrefix(Item __instance,ISalable other,ref bool __result)
+    {
+        if(checkingCompatibility||!IsManaged(__instance)&&!IsManaged(other as Item))return true;
+        __result=false;return false;
+    }
+    private static bool AddStackPrefix(Item __instance,Item otherStack,ref int __result)
+    {
+        if(!IsManaged(__instance)&&!IsManaged(otherStack))return true;
+        __result=otherStack?.Stack??0;return false;
+    }
+    private static bool OtherRightPrefix(InventoryMenu __instance,int x,int y,Item? toAddTo,ref Item? __result)
+    {
+        if(!IsManaged(toAddTo)&&!IsManaged(__instance.getItemAt(x,y)))return true;
+        __result=toAddTo;return false;
+    }
+    private static bool KeyPrefix(Keys key)
+        =>key!=Keys.Delete||!IsManaged(Game1.player?.CursorSlotItem);
+
+    private static bool LeftPrefix(InventoryPage __instance,int x,int y,bool playSound)
+        =>Handle(__instance,x,y,playSound,false);
+    private static bool RightPrefix(InventoryPage __instance,int x,int y,bool playSound)
+        =>Handle(__instance,x,y,playSound,true);
+
+    private static bool Handle(InventoryPage page,int x,int y,bool playSound,bool right)
+    {
+        var player=Game1.player;
+        if(player==null)return true;
+        int index=page.inventory.getInventoryPositionOfClick(x,y);
+        bool valid=index>=0&&index<player.Items.Count;
+        var slot=valid?player.Items[index]:null;
+        var cursor=player.CursorSlotItem;
+        if(!IsManaged(slot)&&!IsManaged(cursor))return true;
+        // 游标持有遗传物品时，垃圾桶、菜单外丢弃及装备操作暂不属于已授权的库存批次路径。
+        if(!valid||!Context.IsMainPlayer)return false;
+        bool ok=false;
+        if(right)
+        {
+            if(IsManaged(slot)&&slot!=null)
+            {
+                int quantity=Game1.oldKBState.IsKeyDown(Keys.LeftShift)?slot.Stack/2+slot.Stack%2:1;
+                if(cursor==null)
+                    ok=quantity==slot.Stack?TryMoveCursor(player,index):
+                        batch?.Invoke(player,index,SmapiItemContainer.CursorIndex,quantity,true)==true;
+                else if(IsManaged(cursor))
+                {
+                    quantity=Math.Min(quantity,cursor.maximumStackSize()-cursor.Stack);
+                    if(quantity>0)ok=batch?.Invoke(player,index,SmapiItemContainer.CursorIndex,quantity,false)==true;
+                }
+            }
+        }
+        else if(IsManaged(cursor)&&IsManaged(slot)&&cursor!=null&&slot!=null&&VanillaCompatible(slot,cursor))
+        {
+            int quantity=Math.Min(cursor.Stack,slot.maximumStackSize()-slot.Stack);
+            if(quantity>0)ok=batch?.Invoke(player,SmapiItemContainer.CursorIndex,index,quantity,false)==true;
+        }
+        else ok=TryMoveCursor(player,index);
+        if(playSound&&ok)Game1.playSound("stoneStep");
+        return false;
+    }
+
+    // 整批换位仅改变位置，保留原 Item 实例和身份。逆序补偿共用既有精确状态写入。
+    private static bool TryMoveCursor(Farmer player,int index)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            index<0||index>=player.Items.Count||canMove?.Invoke(player,index)!=true)return false;
+        var slot=player.Items[index];var cursor=player.CursorSlotItem;
+        if(ReferenceEquals(slot,cursor)||slot!=null&&cursor!=null&&ReferenceEquals(slot.modData,cursor.modData))
+            return false;
+        bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&index>=0&&index<player.Items.Count;
+        (Item? Slot,Item? Cursor) Read()=> (player.Items[index],player.CursorSlotItem);
+        var before=(Slot:slot,Cursor:cursor);
+        var first=(Slot:(Item?)null,Cursor:cursor);
+        var second=(Slot:(Item?)null,Cursor:slot);
+        var after=(Slot:cursor,Cursor:slot);
+        var mutations=new List<HostSlotMutation>();
+        if(before!=first)mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
+            state=>player.Items[index]=state.Slot,before,first));
+        if(first!=second)mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
+            state=>player.CursorSlotItem=state.Cursor,first,second));
+        if(second!=after)mutations.Add(HostSlotMutationBatch.CreateStateMutation(Available,Read,
+            state=>player.Items[index]=state.Slot,second,after));
+        return HostSlotMutationBatch.Apply(mutations)==PlayerSlotWriteStatus.Applied;
+    }
+
+    internal static bool TryReturnCursor(Farmer player)
+    {
+        if(!IsManaged(player.CursorSlotItem))return true;
+        for(int i=0;i<player.Items.Count;i++)
+            if(player.Items[i]==null)return TryMoveCursor(player,i);
+        return false;
+    }
+}

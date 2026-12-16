@@ -1,4 +1,3 @@
-using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.History;
@@ -32,20 +31,16 @@ internal static class SmapiPlayerInventoryPreparation
         {
             var source=BatchInventoryPlan.FindSplitSource(snapshot,plan);
             if(source==null||source.Address.ContainerId!=container.Id||
-                !int.TryParse(source.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int sourceIndex)||
-                sourceIndex<0||sourceIndex>=player.Items.Count||
-                sourceIndex.ToString(CultureInfo.InvariantCulture)!=source.Address.SlotId||
-                player.Items[sourceIndex] is not Item sourceItem)return null;
+                !SmapiItemContainer.TryPlayerIndex(player,source.Address.SlotId,out int sourceIndex)||
+                SmapiItemContainer.ReadPlayerSlot(player,sourceIndex) is not Item sourceItem)return null;
             splitSourceItem=sourceItem;
         }
         var writes=new List<PlayerSlotWrite>();
         foreach(var change in plan.Changes)
         {
             if(change.Address.ContainerId!=container.Id||
-                !int.TryParse(change.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int index)||
-                index<0||index>=player.Items.Count||
-                index.ToString(CultureInfo.InvariantCulture)!=change.Address.SlotId)return null;
-            var old=player.Items[index];
+                !SmapiItemContainer.TryPlayerIndex(player,change.Address.SlotId,out int index))return null;
+            var old=SmapiItemContainer.ReadPlayerSlot(player,index);
             // 已存在的映射物品登记为始祖时只写入 ModData，保留原 Item 实例及全部游戏属性。
             if(change.Before==null&&change.After!=null&&old!=null)
             {

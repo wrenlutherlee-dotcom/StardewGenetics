@@ -94,6 +94,7 @@ public sealed class ModEntry : Mod
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
+            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -737,6 +738,50 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var result=groundTransactions.ExecuteBatch(player,source,target,quantity,split,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,hostSecret);
+            if(result==JointCommitStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log("Genetic batch transaction requires recovery.",LogLevel.Error);
+            }
+            return result==JointCommitStatus.Committed;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic batch transaction failed: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    // 整批换位不改变 Core 身份/数量；先验证当前主机联合库存，拒绝未知绑定。
+    private bool CanMoveManagedCursor(Farmer player,int index)
+    {
+        if(blocked||core==null||save==null||!save.CanBeginTransaction||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            index<0||index>=player.Items.Count)return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            return core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)&&state!=null&&
+                SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
+                    state.Lifecycle.Find,out _).Snapshot!=null;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic cursor validation failed: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
     {
         if(!e.IsLocalPlayer||!Context.IsMainPlayer||
@@ -782,12 +827,9 @@ public sealed class ModEntry : Mod
         bool observed=snapshot.Slots.Any(slot=>slot.Address==address);
         if(IsPlayerInventoryAddress(address))
         {
-            if(!int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,out int index)||
-                index<0||index>=Game1.player.Items.Count||
-                index.ToString(System.Globalization.CultureInfo.InvariantCulture)!=address.SlotId)
+            if(!SmapiItemContainer.TryPlayerIndex(Game1.player,address.SlotId,out int index))
                 return false;
-            var item=Game1.player.Items[index];
+            var item=SmapiItemContainer.ReadPlayerSlot(Game1.player,index);
             bool hasItem=item!=null;
             bool itemHasBinding=item!=null&&item.modData.ContainsKey(SmapiMaterialBinding.Key);
             return HostInventoryAddressEvidence.IsConsistent(
@@ -1043,6 +1085,11 @@ public sealed class ModEntry : Mod
         bool allowConfirmation=save?.CanBeginTransaction==true;
         try
         {
+            // 游标不是可依赖的持久容器。正常菜单关闭前应归还物品；
+            // 强制保存时尽可能归入真实空槽，否则拒绝暂存不完整的 Core 检查点。
+            if(SmapiBatchHook.IsManaged(Game1.player.CursorSlotItem)&&
+                !SmapiBatchHook.TryReturnCursor(Game1.player))
+                throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
             saveLifecycle.StageCheckpoint(checkpoint=>
             {
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
