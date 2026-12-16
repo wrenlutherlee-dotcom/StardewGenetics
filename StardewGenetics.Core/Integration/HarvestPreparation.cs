@@ -187,5 +187,27 @@ public sealed class HarvestPreparation
         return deliversOffspring==(outcome.Status==ReproductionStatus.Formed);
     }
 
+    /// <summary>确认指定周期存在唯一已提交的再生收获回执；不以实体状态替代提交证据。</summary>
+    public static bool HasRegrowthReceipt(ICoreTransactionStore store,string materialId,long cycle)
+    {
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
+        var key=Hash(new {MaterialId=materialId,cycle});
+        var ordinary=store.Find("core.harvest:"+key);
+        var flower=store.Find("core.harvest.flower:"+key);
+        if((ordinary==null)==(flower==null))return false;
+        var receipt=ordinary??flower!;
+        var events=receipt.Events.Where(e=>e.Type=="core.harvest"&&e.SubjectId==materialId).ToArray();
+        if(events.Length!=1)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(events[0].Payload);
+            return payload.RootElement.TryGetProperty("cycle",out var c)&&
+                c.ValueKind==JsonValueKind.Number&&c.TryGetInt64(out var actual)&&actual==cycle&&
+                payload.RootElement.TryGetProperty("regrows",out var r)&&r.ValueKind==JsonValueKind.True;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+
     private static string Hash<T>(T value)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 }

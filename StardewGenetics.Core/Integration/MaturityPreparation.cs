@@ -43,5 +43,23 @@ public sealed class MaturityPreparation
             return true;
         },out prepared,events);
     }
+    /// <summary>查询指定材料和周期的已提交成熟事件，不重新执行突变。</summary>
+    public static bool HasReceipt(ICoreTransactionStore store,string materialId,long cycle)
+    {
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
+        var receipt=store.Find("core.maturity:"+Hash(new {materialId,cycle}));
+        if(receipt==null||receipt.Events.Count!=1)return false;
+        var e=receipt.Events[0];
+        if(e.Type!="core.maturity"||e.SubjectId!=materialId)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(e.Payload);
+            return payload.RootElement.TryGetProperty("cycle",out var c)&&
+                c.ValueKind==JsonValueKind.Number&&c.TryGetInt64(out var actual)&&actual==cycle;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+
     private static string Hash<T>(T value)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 }

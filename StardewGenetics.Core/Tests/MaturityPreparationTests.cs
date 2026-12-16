@@ -43,5 +43,9 @@ public sealed class MaturityPreparationTests
         Assert.Equal(TransactionStatus.Prepared,service.Prepare("plant",1,"rules",1,"mature",later,1,out var next).Status);
         Assert.Equal(TransactionStatus.Committed,new CoreTransactions(store,Restore).Commit(next!).Status);
         Assert.Equal(2,store.Read().Revision);
+        Assert.True(MaturityPreparation.HasReceipt(store,"plant",0));
+        Assert.True(MaturityPreparation.HasReceipt(store,"plant",1));
+        Assert.False(MaturityPreparation.HasReceipt(store,"plant",2));
+        Assert.False(MaturityPreparation.HasReceipt(store,"other",0));
     }
 }
