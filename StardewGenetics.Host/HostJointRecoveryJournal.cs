@@ -1207,7 +1207,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null)return InventoryApplyState.NotApplied;
         if(entry.Intent.Core.Id==transactionId)return entry.State;
         if(HistoryOf(entry).Any(x=>x.Intent.Core.Id==transactionId))return InventoryApplyState.Unknown;
-        return MatchesCheckpoint(checkpoint)?InventoryApplyState.NotApplied:InventoryApplyState.Unknown;
+        return MatchesCheckpoint(checkpoint,entry,HistoryOf(entry))?InventoryApplyState.NotApplied:InventoryApplyState.Unknown;
     }
 
     internal InventoryApplyState GetApplyState(string transactionId)
