@@ -47,8 +47,7 @@ internal static class SmapiHarvestSlotPreparation
     private static readonly HashSet<string> SpecialHarvestIds=new(StringComparer.Ordinal)
     {
         "262", // hay side-product
-        "771", // mixed-seed side-product
-        "421"  // coffee changes its harvest item ID during vanilla harvest
+        "771"  // mixed-seed side-product
     };
 
     internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
@@ -75,7 +74,9 @@ internal static class SmapiHarvestSlotPreparation
         string seedId=crop.netSeedIndex.Value;
         string harvestId=crop.indexOfHarvest.Value;
         if(string.IsNullOrWhiteSpace(seedId)||string.IsNullOrWhiteSpace(harvestId)||
-            SpecialHarvestIds.Contains(harvestId))return null;
+            SpecialHarvestIds.Contains(harvestId)||
+            // 原版向日葵收获包含独立种子副产物，不能按普通单一物品路径兑现。
+            seedId=="431"||harvestId=="421")return null;
 
         string harvestObjectId="(O)"+harvestId;
         var plantMapping=bindings.Find("stardew",seedId,MaterialRoles.Plant);

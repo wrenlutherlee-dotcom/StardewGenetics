@@ -79,7 +79,7 @@ internal sealed class SmapiHarvestTransaction
                 :HostStableIdentity.Derive(secret,"harvest-material",saveId,
                     proof.Evidence.MaterialId,
                     proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture),
-                    slot.Slot.ToString(CultureInfo.InvariantCulture));
+                    index.ToString(CultureInfo.InvariantCulture));
             return new HarvestOutputRequest(slot.Address,materialId,1,
                 proof.MaximumStackSize,slot.Quality);
         }).ToArray();
