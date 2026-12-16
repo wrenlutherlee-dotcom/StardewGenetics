@@ -52,6 +52,20 @@ public sealed class HarvestPreparationTests
         Assert.Equal(regrows?1L:0L,revision);
         Assert.False(HarvestPreparation.HasAnyReceipt(store,"plant",1));
         Assert.False(HarvestPreparation.HasRegrowthReceipt(store,"other",0));
+        // 未提交的候选收获不能绕过后续生物死亡状态。
+        var deadStore=new InMemoryCoreTransactionStore(save.Export(0));
+        var death=new BiologicalDeathPreparation(deadStore,Restore);
+        var time=new GeneticTime("game",2);
+        Assert.Equal(TransactionStatus.Prepared,death.Prepare("plant",0,time,"season",out var dying).Status);
+        Assert.Equal(TransactionStatus.Committed,death.Commit(dying!).Status);
+        var deadHarvest=new HarvestPreparation(deadStore,Restore,core.Bindings);
+        Assert.Null(deadHarvest.Prepare("rules",1,inventory,a,b,"game","plant","fruit","fruit",0,1,999,regrows,time));
+        Assert.Null(deadHarvest.PrepareMany("rules",1,inventory,a,"game","plant","fruit",
+            new[]{new HarvestOutputRequest(b,"fruit",1,999,0),
+                new HarvestOutputRequest(new InventoryAddress("game","player","1"),"fruit2",1,999,0)},
+            0,regrows,time));
+        Assert.Equal(TransactionStatus.Conflict,new CoreTransactions(deadStore,Restore).Commit(intent.Core).Status);
+        Assert.Equal(1,deadStore.Read().Revision);
     }
     [Theory]
     [InlineData(false)]

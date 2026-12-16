@@ -682,8 +682,8 @@ public sealed class ModEntry : Mod
                         !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))continue;
                     var binding=PlantBinding.Resolve(raw,deathSnapshot.SaveId,"stardew",crop.netSeedIndex.Value,
                         core.Bindings,deathState.Lifecycle.Find);
-                    if(binding.Status!=PlantBindingStatus.Resolved)continue;
-                    var material=binding.Binding!.Material!;
+                    if(binding.Status!=PlantBindingStatus.Resolved||binding.Binding?.Material==null)continue;
+                    var material=binding.Binding.Material;
                     if(material.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead)continue;
                     var result=death.Prepare(material.Record.MaterialId!,save.Store.Read().Revision,deathTime,"host.crop.dead",out var preparedDeath);
                     if(result.Status==TransactionStatus.Prepared&&preparedDeath!=null)result=death.Commit(preparedDeath);

@@ -67,6 +67,7 @@ public sealed class HarvestPreparation
         var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>{
             var material=state.Lifecycle.Find(source.MaterialId);
             if(material==null||material.State!="core.active"||material.Quantity!=1||
+                material.BiologicalStatus==BiologicalStatus.Dead||
                 material.Record.Material.Kind!=GeneticMaterialKind.Individual||
                 material.Record.Material.Identity.SpeciesId!=plantMapping.SpeciesId||
                 state.Lifecycle.Find(outputId)!=null||
@@ -155,6 +156,7 @@ public sealed class HarvestPreparation
         {
             var material=state.Lifecycle.Find(source.MaterialId);
             if(material==null||material.State!="core.active"||material.Quantity!=1||
+                material.BiologicalStatus==BiologicalStatus.Dead||
                 material.Record.Material.Kind!=GeneticMaterialKind.Individual||
                 material.Record.Material.Identity.SpeciesId!=plantMapping.SpeciesId||
                 !GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle))

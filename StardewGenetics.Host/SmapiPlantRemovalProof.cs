@@ -44,6 +44,7 @@ internal sealed class SmapiPlantRemovalProof
             !Location.terrainFeatures.TryGetValue(Tile,out var feature)||
             !ReferenceEquals(feature,Dirt)||!ReferenceEquals(Dirt.crop,Crop)||
             Crop.netSeedIndex.Value!=SeedObjectId||
+            (Reason==PlantRemovalReason.Death&&!Crop.dead.Value)||
             !Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
             raw!=Binding)return false;
         return true;
