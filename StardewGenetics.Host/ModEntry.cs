@@ -30,6 +30,7 @@ public sealed class ModEntry : Mod
     private SmapiPlantRemovalTransaction? plantRemoval;
     private SmapiMaturityTransaction? maturity;
     private SmapiHarvestTransaction? harvest;
+    private HostJointTransactionExecutor? groundTransactions;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
@@ -90,7 +91,7 @@ public sealed class ModEntry : Mod
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
-            SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup);
+            SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -475,6 +476,7 @@ public sealed class ModEntry : Mod
             saveLifecycle=new HostSaveLifecycle(save);
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
+            groundTransactions=transactionExecutor;
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
@@ -602,6 +604,30 @@ public sealed class ModEntry : Mod
         if(!founderBootstrapPending)return;
         founderBootstrapPending=false;
         TryRegisterFounders(Game1.player);
+    }
+
+    /// <summary>原版明确请求自然移除时才允许材料终止；失败保留掉落引用并阻止外层删除。</summary>
+    private bool InterceptManagedGroundRetirement(Debris debris,GameLocation location)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||
+            !Context.IsMainPlayer||!save.CanBeginTransaction)return false;
+        try
+        {
+            var status=SmapiGroundSlotMutation.TryRetire(debris,location,Game1.player,
+                core,save,groundTransactions);
+            if(status==JointCommitStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log("Genetic ground retirement requires recovery.",LogLevel.Error);
+            }
+            return status==JointCommitStatus.Committed;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic ground retirement failed: {ex}",LogLevel.Error);
+            return false;
+        }
     }
 
     /// <summary>仅权威主机允许全量拾取已绑定掉落；普通掉落继续原版路径。</summary>
@@ -991,6 +1017,7 @@ public sealed class ModEntry : Mod
         plantRemoval=null;
         maturity=null;
         harvest=null;
+        groundTransactions=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
         harvestBlocked=false;

@@ -2,6 +2,9 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Integration;
 using System.Globalization;
 
@@ -86,6 +89,92 @@ internal static class SmapiGroundSlotMutation
         }
         var reservation=new HostExactEmptySlotWrite<Item>(item,Available,Read,Write,Matches,canApply);
         return reservation.IsReady()?reservation:null;
+    }
+
+    /// <summary>只在原版 updateChunks 明确请求移除且仍持有遗传 Item 时提交销毁。
+    /// 不根据扫描缺失、地图卸载或存档回调推断材料已消失。</summary>
+    internal static JointCommitStatus TryRetire(Debris debris,GameLocation location,Farmer player,
+        GeneticsCore core,HostSaveSession session,HostJointTransactionExecutor executor)
+    {
+        if(debris?.item is not Item item||location==null||player==null||core==null||
+            session==null||executor==null||!session.CanBeginTransaction||
+            string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint)||
+            !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !HostGroundSlotAddress.TryCreate(location.NameOrUniqueName,raw,out var address)||address==null)
+            return JointCommitStatus.Rejected;
+        var current=session.Store.Read();
+        string saveId=current.SaveId;
+        bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+            Constants.SaveFolderName==saveId&&
+            Loaded(player).Count(map=>map.NameOrUniqueName==location.NameOrUniqueName&&
+                ReferenceEquals(map,location))==1&&
+            Loaded(player).Count(map=>map.NameOrUniqueName==location.NameOrUniqueName)==1&&
+            location.debris.Count(value=>ReferenceEquals(value,debris))==1;
+        if(!Available()||!core.TryRestoreSave(saveId,current,out var state)||state==null)
+            return JointCommitStatus.Rejected;
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,out var observed);
+        if(scan.Snapshot==null||scan.Issues.Count!=0)return JointCommitStatus.Rejected;
+        var baseline=scan.Snapshot;
+        var source=baseline.Slots.SingleOrDefault(slot=>slot.Address==address);
+        if(source==null||source.Quantity!=item.Stack)return JointCommitStatus.Rejected;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
+        string objectId=item.QualifiedItemId;
+        bool Matches(Item actual)=>actual.QualifiedItemId==objectId&&actual.Stack==source.Quantity&&
+            SmapiItemFingerprint.Compute(actual)==fingerprint&&
+            SmapiMaterialBinding.Resolve(actual,saveId,state.Lifecycle.Find).Material?.Record.MaterialId==source.MaterialId;
+        if(!Matches(item))return JointCommitStatus.Rejected;
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+        var time=new GeneticTime("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var intent=new MaterialDestructionPreparation(session.Store,Restore,core.Bindings).Prepare(
+            core.EffectiveRuleFingerprint!,current.Revision,baseline,address,"stardew",
+            objectId,"ground-expired",time);
+        if(intent==null)return JointCommitStatus.Rejected;
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,intent.Inventory,observed);
+        if(guard==null)return JointCommitStatus.Rejected;
+
+        IRecoverableGeneticInventoryAdapter? Adapter(HostJointInventoryContext context)
+        {
+            if(!Available()||!ReferenceEquals(debris.item,item)||!Matches(item))return null;
+            bool applied=false;
+            GeneticInventorySnapshot Read()
+            {
+                if(!Available())throw new InvalidOperationException("Ground removal location unavailable.");
+                var actual=SmapiJointInventoryScanner.Scan(player,saveId,
+                    applied?checked(baseline.Revision+1):baseline.Revision,core.Bindings,
+                    applied?context.Candidate:context.Current,out var observations);
+                if(actual.Snapshot==null||actual.Issues.Count!=0)
+                    throw new InvalidOperationException("Ground removal inventory unavailable.");
+                if(!applied)
+                {
+                    var covered=observations.Select(slot=>slot.Address.ContainerId)
+                        .Append(address.ContainerId).Distinct(StringComparer.Ordinal).ToArray();
+                    if(!guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))
+                        throw new InvalidOperationException("Ground removal guard changed.");
+                }
+                return actual.Snapshot;
+            }
+            PlayerSlotWriteStatus Apply(GeneticInventoryPlan plan)
+            {
+                if(!GeneticInventoryValidation.TryProject(baseline,plan,out var expected)||expected==null)
+                    return PlayerSlotWriteStatus.Rejected;
+                bool Verify()
+                {
+                    var after=SmapiJointInventoryScanner.Scan(player,saveId,expected.Revision,
+                        core.Bindings,context.Candidate,out _);
+                    return after.Snapshot!=null&&after.Issues.Count==0&&
+                        expected.Slots.ToHashSet().SetEquals(after.Snapshot.Slots);
+                }
+                var status=HostSlotMutationBatch.RemoveExact(item,Available,()=>debris.item,
+                    value=>debris.item=value!,Matches,Verify);
+                applied=status==PlayerSlotWriteStatus.Applied;
+                return status;
+            }
+            return new HostJointInventoryAdapter(baseline,intent.Inventory,context.Checkpoint,
+                context.Journal,Read,Apply);
+        }
+        // 外层原版循环在 true 后负责移除 Debris；这里仅在联合提交成功后允许该移除。
+        return executor.Execute(player,intent.Core,baseline,intent.Inventory,guard,_=>null,
+            _=>true,Adapter);
     }
 
     /// <summary>将现有遗传掉落完整移入主机空槽，不进行合并、拆分或始祖登记。</summary>

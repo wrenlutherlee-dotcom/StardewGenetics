@@ -323,11 +323,27 @@ internal sealed record HostPlantRemovalHistoryEvidence(string TransactionId,Inve
     }
 }
 
+/// <summary>由完整销毁计划和明确原版掉落消失事件导出的库存终止证明。</summary>
+internal sealed record HostGroundRemovalHistoryEvidence(InventoryAddress Address,string MaterialId,
+    int Quantity,string ObjectId)
+{
+    internal bool MatchesTerminalMaterial(SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+    {
+        var mapping=bindings.Find("stardew",ObjectId,MaterialRoles.Item);
+        var material=find(MaterialId);
+        return mapping!=null&&mapping.CarrierDefinitionId==null&&material!=null&&
+            material.Record.MaterialId==MaterialId&&material.Quantity==Quantity&&
+            material.State=="core.destroyed"&&material.Record.Material.Kind==GeneticMaterialKind.Individual&&
+            material.Record.Material.Identity.SpeciesId==mapping.SpeciesId;
+    }
+}
+
 /// <summary>事务历史的只读实体证据索引。</summary>
 internal sealed record HostTransactionHistoryEvidence(int Index,string TransactionId,
     long ExpectedRevision,InventoryApplyState ApplyState,bool CoreCompleted,
     HostHarvestMutationEvidence? HarvestMutation,HostPlantingMutationEvidence? PlantingMutation,
-    bool InventoryOnlyFounder=false,HostPlantRemovalHistoryEvidence? CommittedRemoval=null);
+    bool InventoryOnlyFounder=false,HostPlantRemovalHistoryEvidence? CommittedRemoval=null,
+    HostGroundRemovalHistoryEvidence? GroundRemoval=null);
 
 /// <summary>同一地块的事务边界候选；只使用相邻实体变更的证据。</summary>
 internal sealed record HostCropHistoryObservation(int TransactionIndex,bool BeforeMatches,bool AfterMatches);
@@ -346,7 +362,7 @@ internal static class HostCropHistoryAnalyzer
         {
             var item=history[i];
             if(item==null||item.Index!=i)return 0;
-            if(allowCommittedFinalEntries&&IsCommittedFounder(item))continue;
+            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)))continue;
             if(!TryGetPlot(item,allowCommittedFinalEntries,out var plot))return 0;
             plots.Add(plot);
         }
@@ -356,7 +372,12 @@ internal static class HostCropHistoryAnalyzer
     /// <summary>确认已提交的纯背包登记条目，不要求不存在的 Crop 证明。</summary>
     internal static bool IsCommittedFounder(HostTransactionHistoryEvidence item)
         =>item.InventoryOnlyFounder&&item.CoreCompleted&&item.ApplyState==InventoryApplyState.Applied&&
-            item.PlantingMutation==null&&item.HarvestMutation==null&&item.CommittedRemoval==null;
+            item.PlantingMutation==null&&item.HarvestMutation==null&&item.CommittedRemoval==null&&item.GroundRemoval==null;
+
+    internal static bool IsCommittedGroundRemoval(HostTransactionHistoryEvidence item)
+        =>item.GroundRemoval!=null&&item.CoreCompleted&&item.ApplyState==InventoryApplyState.Applied&&
+            !item.InventoryOnlyFounder&&item.PlantingMutation==null&&item.HarvestMutation==null&&
+            item.CommittedRemoval==null;
 
     private static bool TryGetPlot(HostTransactionHistoryEvidence item,bool allowCommittedFinalEntries,
         out (string Location,int X,int Y) plot)
@@ -404,7 +425,7 @@ internal static class HostCropHistoryAnalyzer
         {
             var item=history[i];
             if(item.Index!=i)return null;
-            if(allowCommittedFinalEntries&&IsCommittedFounder(item))continue;
+            if(allowCommittedFinalEntries&&(IsCommittedFounder(item)||IsCommittedGroundRemoval(item)))continue;
             if(!TryGetPlot(item,allowCommittedFinalEntries,out var key))return null;
             var observation=inspect(item);
             if(observation==null||observation.TransactionIndex!=i)return null;
@@ -1065,7 +1086,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             new HostTransactionHistoryEvidence(index,item.Intent.Core.Id,
                 item.Intent.Core.ExpectedRevision,item.State,item.CoreCompleted,
                 item.HarvestMutation,item.PlantingMutation,IsFounderInventoryOnly(item),
-                ReadCommittedRemoval(item))).ToArray());
+                ReadCommittedRemoval(item),ReadGroundRemoval(item))).ToArray());
 
     // 仅白名单化生产始祖登记的实际事件与单背包槽计划；其他无 Crop 证明的条目仍未知。
     private static bool IsFounderInventoryOnly(Entry item)
@@ -1134,6 +1155,36 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 reason is not (PlantRemovalReason.Death or PlantRemovalReason.Destruction))
                 return null;
             return new(item.Intent.Core.Id,change.Address,before.MaterialId,plantObjectId,reason);
+        }
+        catch{return null;}
+    }
+
+    private static HostGroundRemovalHistoryEvidence? ReadGroundRemoval(Entry item)
+    {
+        if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
+            item.HarvestMutation!=null||item.PlantingMutation!=null||
+            item.Intent.Core.Events is not {Count:1} events||
+            events[0] is not {Type:"core.material.destroyed"} removal||
+            item.Intent.Inventory.Changes is not {Count:1} changes||
+            changes[0] is not {Before:{ } before,After:null} change||
+            !HostGroundSlotAddress.TryParse(change.Address,out _,out var materialId)||
+            before.Address!=change.Address||before.MaterialId!=materialId||
+            before.MaterialId!=removal.SubjectId||before.Quantity<=0||
+            change.OutputQuality!=null||change.OutputFlowerColor!=null)return null;
+        try
+        {
+            using var payload=JsonDocument.Parse(removal.Payload);
+            var data=payload.RootElement;
+            var plan=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("plan").GetRawText());
+            var objectId=data.GetProperty("objectId").GetString();
+            if(plan==null||plan.TransactionId!=item.Intent.Core.Id||
+                plan.AdapterId!="stardew.inventory"||plan.AdapterId!=item.Intent.Inventory.AdapterId||
+                plan.ExpectedRevision!=item.Intent.Inventory.ExpectedRevision||
+                plan.Changes==null||!plan.Changes.SequenceEqual(changes)||
+                data.GetProperty("adapterId").GetString()!="stardew"||
+                data.GetProperty("reason").GetString()!="ground-expired"||
+                string.IsNullOrWhiteSpace(objectId))return null;
+            return new(change.Address,materialId,before.Quantity,objectId);
         }
         catch{return null;}
     }
@@ -2067,7 +2118,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool allowFinalEntries=allowCommittedFinalEntries&&persisted==history.Count;
         return HostJointHistoryAnalyzer.Analyze(history.Count,persisted,candidates,
             inventory,crops,HostCropHistoryAnalyzer.CountExpectedPlots(history,allowFinalEntries),true,
-            allowNoCropPlots:allowFinalEntries&&history.All(HostCropHistoryAnalyzer.IsCommittedFounder));
+            allowNoCropPlots:allowFinalEntries&&history.All(item=>
+                HostCropHistoryAnalyzer.IsCommittedFounder(item)||HostCropHistoryAnalyzer.IsCommittedGroundRemoval(item)));
     }
 
     internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,

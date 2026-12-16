@@ -119,6 +119,31 @@ internal static class HostExactSlotTransfer
 /// <summary>批量应用主机槽位变更；失败时按逆序补偿，无法证明完整恢复则要求隔离。</summary>
 internal static class HostSlotMutationBatch
 {
+    /// <summary>移除已确认销毁的精确实体；验证失败时仅恢复本次尝试移除的实例。</summary>
+    internal static PlayerSlotWriteStatus RemoveExact<T>(T item,Func<bool> available,
+        Func<T?> read,Action<T?> write,Func<T,bool> matches,Func<bool> verify) where T:class
+    {
+        bool SourceMatches()=>available()&&ReferenceEquals(read(),item)&&matches(item);
+        try{if(item==null||!SourceMatches())return PlayerSlotWriteStatus.Rejected;}
+        catch{return PlayerSlotWriteStatus.Rejected;}
+        bool attempted=false;
+        return Apply(new[]{new HostSlotMutation(
+            ()=>{
+                if(!SourceMatches())return false;
+                attempted=true;
+                write(null);
+                return available()&&read()==null&&verify()&&available()&&read()==null;
+            },
+            ()=>{
+                if(!attempted)return true;
+                if(!available()||!matches(item))return false;
+                if(ReferenceEquals(read(),item))return true;
+                if(read()!=null)return false;
+                write(item);
+                return SourceMatches();
+            })});
+    }
+
     internal static PlayerSlotWriteStatus Apply(IReadOnlyList<HostSlotMutation> mutations)
     {
         if(mutations==null||mutations.Count==0||mutations.Any(m=>m==null||m.Apply==null||m.Rollback==null))

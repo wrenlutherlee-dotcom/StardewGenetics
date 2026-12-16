@@ -183,6 +183,37 @@ public sealed class HarvestPhysicalMutationBatchTests
     }
 
     [Fact]
+    public void GroundRetirementOnlyRemovesExactItem()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostSlotMutationBatch.RemoveExact(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>actual.Quantity==3,()=>ground==null));
+        Assert.Null(ground);
+    }
+
+    [Fact]
+    public void GroundRetirementRestoresItemWhenVerificationFails()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostSlotMutationBatch.RemoveExact(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>true,()=>false));
+        Assert.Same(item,ground);
+    }
+
+    [Fact]
+    public void GroundRetirementNeverOverwritesForeignItem()
+    {
+        var item=new TestOutput();
+        var foreign=new TestOutput();
+        TestOutput? ground=item;
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostSlotMutationBatch.RemoveExact(item,()=>true,
+            ()=>ground,value=>ground=value==null?foreign:value,actual=>true,()=>true));
+        Assert.Same(foreign,ground);
+    }
+
+    [Fact]
     public void GroundPickupMovesExactEntityWithoutCopying()
     {
         var item=new TestOutput();

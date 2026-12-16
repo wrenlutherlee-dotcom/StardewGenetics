@@ -82,6 +82,14 @@ internal static class SmapiJointCropHistory
             if(!TransactionCheckpointCodec.TryDecode(savedCheckpoint,out checkpoint)||checkpoint==null||
                 !core.TryRestoreSave(saveId,checkpoint.State,out committed)||committed==null)
                 return null;
+            // 地面终止不占用 Crop 地块；仍须独立核对最终 Core 终态和实际地面物品确已移除。
+            foreach(var item in history.Where(HostCropHistoryAnalyzer.IsCommittedGroundRemoval))
+            {
+                var removal=item.GroundRemoval!;
+                if(!removal.MatchesTerminalMaterial(bindings,committed.Lifecycle.Find)||
+                    !SmapiGroundInventoryScanner.MatchesAddress(removal.Address,false,Game1.player))
+                    return null;
+            }
         }
         return HostCropHistoryAnalyzer.CollectBoundaries(history,item=>
         {
