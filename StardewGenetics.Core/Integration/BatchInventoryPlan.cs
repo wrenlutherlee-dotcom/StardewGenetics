@@ -38,6 +38,17 @@ public static class BatchInventoryPlan
             new InventorySlotChange(target,second,new(target,outputId,quantity+second.Quantity))
         });
     }
+    /// <summary>部分消耗保留来源身份；整批消耗移除物理槽位。</summary>
+    public static GeneticInventoryPlan? Consume(string transactionId,GeneticInventorySnapshot snapshot,
+        InventoryAddress address,int quantity)
+    {
+        if(!GeneticInventoryValidation.Valid(snapshot)||quantity<=0)return null;
+        var source=snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
+        if(source==null||quantity>source.Quantity)return null;
+        return Prepare(transactionId,snapshot,new[]{new InventorySlotChange(address,source,
+            quantity==source.Quantity?null:source with {Quantity=source.Quantity-quantity})});
+    }
+
     /// <summary>仅识别与规范拆分计划完全一致的来源变更，不将普通消耗及产出视为拆分。</summary>
     public static InventorySlotChange? FindSplitSource(GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan)
     {

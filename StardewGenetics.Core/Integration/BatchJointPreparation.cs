@@ -17,6 +17,26 @@ public sealed class BatchJointPreparation
     private readonly MaterialMergeService merge;
     public BatchJointPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,MaterialMergeService merge)
     {this.store=store;this.restore=restore;this.merge=merge;transactions=new(store,restore);}
+    /// <summary>准备宿主已明确授权的实际物品消耗，不将转移或生物死亡视为消耗。</summary>
+    public JointInventoryIntent? PrepareConsumption(string id,string rulesRevision,long coreRevision,
+        GeneticInventorySnapshot inventory,InventoryAddress address,int quantity,string reason,GeneticTime time)
+    {
+        if(string.IsNullOrWhiteSpace(rulesRevision)||string.IsNullOrWhiteSpace(reason)||time==null)return null;
+        var plan=BatchInventoryPlan.Consume(id,inventory,address,quantity);
+        var current=store.Read();
+        if(plan==null||current.Revision!=coreRevision)return null;
+        string materialId=plan.Changes[0].Before!.MaterialId;
+        string payload=JsonSerializer.Serialize(new {rulesRevision,plan,quantity,reason,time});
+        string fingerprint=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
+        var result=transactions.Prepare(id,fingerprint,coreRevision,state=>
+            GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle)&&
+            state.Lifecycle.ConsumeBatch(materialId,quantity,time,id+":0"),
+            out var prepared,new[]{new GeneticEventDraft("core.batch.consume",materialId,payload)});
+        return result.Status==TransactionStatus.Prepared&&prepared!=null&&
+            InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _)
+            ?new(prepared,plan):null;
+    }
+
     public JointInventoryIntent? Prepare(string id,string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress source,InventoryAddress target,
         string outputId,GeneticTime time,int? splitQuantity,int maximumStack,

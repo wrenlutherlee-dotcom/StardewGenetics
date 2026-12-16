@@ -31,6 +31,29 @@ public sealed class HostRecoveryJournalTests : IDisposable
             Array.Empty<InventorySlotChange>()));
     }
 
+    [Theory]
+    [InlineData("food",1,true)]
+    [InlineData("gift",1,true)]
+    [InlineData("sale",10,true)]
+    [InlineData("food",2,false)]
+    [InlineData("transfer",1,false)]
+    public void PlayerConsumptionHistoryRequiresExactQuantityAndExplicitReason(string reason,int quantity,bool accepted)
+    {
+        var a=new InventoryAddress("stardew.inventory","player:42","0");
+        var before=new GeneticInventorySnapshot(a.AdapterId,0,new[]{new GeneticInventorySlot(a,"old",10)});
+        int planned=reason=="sale"?10:1;
+        var plan=BatchInventoryPlan.Consume("tx",before,a,planned)!;
+        var payload=System.Text.Json.JsonSerializer.Serialize(new {plan,quantity,reason});
+        var intent=new JointInventoryIntent(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+            Events=new[]{new GeneticEventDraft("core.batch.consume","old",payload)}},plan);
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+        var source=plan.Changes[0].Before!;
+        var ground=HostGroundSlotAddress.Create("Farm",source.MaterialId);
+        var foreign=new GeneticInventoryPlan("tx",a.AdapterId,0,new[]{
+            new InventorySlotChange(ground,source with {Address=ground},null)});
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(intent with {Inventory=foreign}));
+    }
+
     [Fact]
     public void CommittedBatchAllowsNoCropProofOnlyForExactCanonicalPlan()
     {

@@ -29,7 +29,7 @@
 | C17 | 家系世代亲本 | 自动化已验证 | LineageService、OffspringRegistration；LineageServiceTests、OffspringRegistrationTests。 |
 | C18 | 历史来源 | 自动化已验证 | LifecycleService、BatchOrigin、GeneticHistory；LifecyclePersistenceTests、GeneticHistoryTests。 |
 | C19 | 材料身份生命周期 | 自动化已验证 | GeneticMaterial、LifecycleService、MaterialBinding；LifecycleServiceTests、MaterialBindingTests。 |
-| C20 | 拆分合并消耗 | 已实现 | LifecycleService.Batches、MaterialMergeService；完整及部分合并的生命周期和数量投影已通过 Core Tests #1917；部分合并联合候选准备新增验证待执行。 |
+| C20 | 拆分合并消耗 | 已实现 | LifecycleService.Batches、MaterialMergeService；完整及部分合并的生命周期和数量投影已通过 Core Tests #1917；部分合并联合候选准备、精确整批/部分消耗候选及数量/终态测试已补充，新增验证待执行。 |
 | C21 | 序列化恢复 | 部分实现 | CoreSaveState、ProtectedSaveLoader、TransactionCheckpoint；快照及恢复测试存在，完整 Host/真实存档恢复仍未验收。 |
 | C22 | 确定性随机幂等 | 自动化已验证 | CalculationRandom、CalculationJournal、CommittedCalculations；CalculationRandomTests、CalculationJournalTests、CommittedCalculationsTests。 |
 | C23 | 统一事务 | 部分实现 | CoreTransactions、JointInventoryTransaction；Core/Production 事务测试覆盖，Host 游戏实体全路径及崩溃边界仍待验收。 |
@@ -86,11 +86,11 @@
 | H39 | 背包扫描 | 部分实现 | SmapiInventoryScanner、FounderBootstrap；仅主机玩家背包登记/观察路径，完整库存一致性待验收。 |
 | H40 | 地图作物扫描 | 部分实现 | SmapiCropInventoryScanner、SmapiJointCropHistory；仅已加载/受支持地图实体，不构成全世界扫描证明。 |
 | H41 | 箱子容器 | 未实现 | Core 有容器抽象，但未发现 Host 对原版箱子及第三方容器的完整扫描/事务适配。 |
-| H42 | 转移 | 部分实现 | Host 库存计划、实体事务与恢复适配存在；跨容器、跨玩家完整转移闭环未证实。 |
+| H42 | 转移 | 部分实现 | 主机背包与游标的全量换位保留原 Item、材料身份及数量；部分移动复用拆分，目标合堆复用完整/部分合并；原版背包菜单外丢弃通过精确全量转移形成 Item 型临时地面掉落，复用既有拾取、销毁及保存省略路径。未知状态拒绝并复用逆序补偿。跨容器、跨玩家完整转移尚未完成；新增路径待完整构建及实机验证。 |
 | H43 | 同基因型堆叠 | 部分实现 | Core GeneticEquivalence/MaterialMergeService 已实现；LifecycleService 与 BatchInventoryPlan 增加按实际转入量的部分合并，保留剩余来源身份、记录实际来源贡献；Core Tests #1917 及 Full Game Build #912 通过；本次补齐部分合并联合候选准备及主机已占用遗传槽原位数量、身份写入（复用精确逆序补偿），待自动化及游戏构建验证。主机原版 InventoryPage 左键显式完整/部分合并已接入联合事务；原版自动合堆及未授权右键拆分拒绝遗传物品，合并核对原版兼容性、类型、品质、花色及非遗传 ModData。游标加入联合库存观察与精确槽位写入；已提交规范批次计划复用最终材料身份对账与保存确认，游标须归还真实背包槽；未保存纯库存批次后缀可从有效存档核验原材料并确认边界（见 H45）。自动化、游戏构建与实机均待验证；其他菜单及客机操作不在本批授权范围。 |
 | H44 | 混合家系 | 部分实现 | Core MaterialMergeService 支持混合来源语义；主机显式合并使用 SameGenotype 并由 Core 记录混合家系及实际来源贡献，自动合并仍禁用；待自动化及实机验证。 |
 | H45 | 拆分数量 | 部分实现 | Core LifecycleService 支持批次拆分；Host 明确槽位拆分执行入口复用联合事务，精确识别规范拆分计划并通过原物品 getOne 复制独立拆分产物，校验品质、花色及非遗传 ModData、重新绑定新材料身份；新增规范计划识别测试待验证。原版主机 InventoryPage 右键单个、Shift+右键半批拆分及向游标部分合并已接入；整批换位保留原物品，保存前归还游标，已提交批次复用最终材料对账及确认。仅含规范批次/始祖登记的未保存后缀，按真实加载检查点、首次涉及材料身份及原数量、实际主机背包槽和无残留 Crop 标记进行双重核验；复用现有日志边界确认，不要求重现游标位置，不重建物品；已保存前缀仍须通过独立最终确认。异常关闭菜单优先归还游标；无法精确补偿则阻止新的遗传事务。混合其他业务的未保存后缀仍沿用既有联合恢复门禁，不放宽未知状态。待自动化、构建与实机验证。 |
-| H46 | 出售赠礼丢弃消耗 | 部分实现 | Core 批次消耗/生命周期模型存在；Host 对出售、赠礼、丢弃和加工的统一消耗入口未闭合。 |
+| H46 | 出售赠礼丢弃消耗 | 部分实现 | Core 增加按明确实际数量的联合消耗计划/候选，部分消耗保留材料身份，全部消费保留终止历史；垃圾桶整批销毁使用既有 core.destroyed 规则。Host 主机原版背包垃圾桶及 Delete、普通手持食用、原版普通 NPC 接受礼物入口已接入精确消耗；相关事件与规范库存计划纳入最终保存确认及纯库存旧存档边界核验。受限的无回购、无次日转售普通货币商店出售接入，保留原版后续效果；普通回购/转售商店与出货箱尚无权威库存适配，不能清除遗传绑定或重新抽取基因型，未完成出售闭环。特殊订单/任务、加工、客机及第三方入口尚未完整覆盖；所有新增入口待自动化、完整构建及实机验证。 |
 | H47 | 加工自动化 | 未实现 | 未发现原版加工机及 Automate 等自动化模组的遗传消耗/产物适配。 |
 | H48 | 满包原版行为 | 部分实现 | Grab 仅要求首件遗传主产物独立空背包槽，容量不足在 Core 候选准备及联合事务前拒绝并提示；额外遗传主产物、授粉子代、普通副产物均预留地面交付，镰刀全部产物不要求空背包槽。已接入地面精确写入、主机拾取、明确自然销毁及普通临时掉落保存省略处理。普通副产物保持原版未绑定拾取与存续，遗传拾取暂不合并；特殊转移、未知未保存尾链及普通物品堆叠尚未完整覆盖。不持久化或重建普通地面掉落实体，待综合验收。 |
 | H49 | 其他模组默认作物 | 部分实现 | ContentPack/物种注册与 Host 内容发现基础存在；自动为未知第三方作物安全赋默认规则尚未证实。 |

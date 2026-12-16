@@ -197,6 +197,40 @@ internal static class SmapiGroundSlotMutation
             _=>true,Adapter);
     }
 
+    /// <summary>将游标上的完整遗传材料转移为普通临时地面物品，不结束 Core 生命周期。</summary>
+    internal static PlayerSlotWriteStatus TryDropCursor(Farmer player,string saveId,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+    {
+        if(player?.CursorSlotItem is not Item item||player.currentLocation is not GameLocation location||
+            !IsCurrent(player,location)||Constants.SaveFolderName!=saveId||
+            !item.canBeTrashed()||!SmapiGeneticItemFactory.SupportsBatchItem(item)||
+            !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !HostGroundSlotAddress.TryCreate(location.NameOrUniqueName,raw,out var address)||address==null)
+            return PlayerSlotWriteStatus.Rejected;
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
+        var sourceAddress=SmapiItemContainer.CursorAddress(player);
+        var source=scan.Snapshot?.Slots.SingleOrDefault(slot=>slot.Address==sourceAddress);
+        if(scan.Snapshot==null||scan.Issues.Count!=0||source==null||source.Quantity!=item.Stack||
+            scan.Snapshot.Slots.Any(slot=>slot.Address==address))return PlayerSlotWriteStatus.Rejected;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
+        bool Available()=>IsCurrent(player,location)&&Constants.SaveFolderName==saveId;
+        bool Matches(Item actual)=>ReferenceEquals(item,actual)&&actual.Stack==source.Quantity&&
+            SmapiItemFingerprint.Compute(actual)==fingerprint&&
+            SmapiMaterialBinding.Resolve(actual,saveId,find).Material?.Record.MaterialId==source.MaterialId;
+        var destination=ReserveCreatedOutput(player,location,player.getStandingPosition(),address,item,
+            saveId,find,Available);
+        if(destination==null)return PlayerSlotWriteStatus.Rejected;
+        var expected=scan.Snapshot.Slots.Where(slot=>slot.Address!=sourceAddress)
+            .Append(new GeneticInventorySlot(address,source.MaterialId,source.Quantity)).ToHashSet();
+        bool Verify()
+        {
+            var after=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
+            return after.Snapshot!=null&&after.Issues.Count==0&&expected.SetEquals(after.Snapshot.Slots);
+        }
+        return HostExactSlotTransfer.Move(item,Available,()=>player.CursorSlotItem,
+            value=>player.CursorSlotItem=value!,Matches,destination,Verify);
+    }
+
     /// <summary>将现有遗传掉落完整移入主机空槽，不进行合并、拆分或始祖登记。</summary>
     internal static PlayerSlotWriteStatus TryPickup(Debris debris,Farmer player,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)

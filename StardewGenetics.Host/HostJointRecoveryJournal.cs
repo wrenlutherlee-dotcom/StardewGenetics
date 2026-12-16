@@ -6,6 +6,7 @@ using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Events;
 
 namespace StardewGenetics.Host;
 
@@ -1147,9 +1148,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
-            evt.Type is not ("core.batch.split" or "core.batch.merge")||
-            intent.Inventory is not {Changes:{Count:2}} plan||
+            intent.Inventory is not { } plan||
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
+        if(evt.Type is "core.batch.consume" or "core.material.destroyed")
+            return IsPlayerConsumption(intent,evt,plan);
+        if(evt.Type is not ("core.batch.split" or "core.batch.merge")||plan.Changes is not {Count:2})
+            return false;
         var source=plan.Changes[0];var target=plan.Changes[1];
         if(source?.Before==null||target?.After==null||source.Address==null||target.Address==null||
             !IsCanonicalPlayerSlot(source.Address,true)||!IsCanonicalPlayerSlot(target.Address,true)||
@@ -1182,6 +1186,35 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     evt.SubjectId,maximum,quantity);
             }
             return canonical!=null&&canonical.Changes.SequenceEqual(plan.Changes);
+        }
+        catch{return false;}
+    }
+
+    private static bool IsPlayerConsumption(JointInventoryIntent intent,GeneticEventDraft evt,
+        GeneticInventoryPlan plan)
+    {
+        if(plan.Changes is not {Count:1}||plan.Changes[0] is not {Before:{ } before} change||
+            change.Address==null||!IsCanonicalPlayerSlot(change.Address,true)||
+            before.Address!=change.Address||before.MaterialId!=evt.SubjectId||
+            before.Quantity<=0||change.OutputQuality!=null||change.OutputFlowerColor!=null)return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(evt.Payload);
+            var data=payload.RootElement;
+            var recorded=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("plan").GetRawText());
+            if(recorded==null||recorded.TransactionId!=intent.Core.Id||recorded.AdapterId!=plan.AdapterId||
+                recorded.ExpectedRevision!=plan.ExpectedRevision||!recorded.Changes.SequenceEqual(plan.Changes))
+                return false;
+            string? reason=data.GetProperty("reason").GetString();
+            if(evt.Type=="core.material.destroyed")
+                return reason=="player-trash"&&change.After==null&&
+                    data.GetProperty("adapterId").GetString()=="stardew"&&
+                    !string.IsNullOrWhiteSpace(data.GetProperty("objectId").GetString());
+            if(reason is not ("sale" or "food" or "gift"))return false;
+            int quantity=data.GetProperty("quantity").GetInt32();
+            var baseline=new GeneticInventorySnapshot(plan.AdapterId,plan.ExpectedRevision,new[]{before});
+            var expected=BatchInventoryPlan.Consume(plan.TransactionId,baseline,change.Address,quantity);
+            return expected!=null&&expected.Changes.SequenceEqual(plan.Changes);
         }
         catch{return false;}
     }

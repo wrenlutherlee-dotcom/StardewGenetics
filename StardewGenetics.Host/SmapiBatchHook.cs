@@ -12,15 +12,20 @@ internal static class SmapiBatchHook
     private static Func<Farmer,int,int,int,bool,bool>? batch;
     private static Func<Farmer,int,bool>? canMove;
     private static Action? blockUncertainMove;
+    private static Func<Farmer,int,Item,int,string,bool>? consume;
+    private static Func<Farmer,bool>? drop;
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
-        Func<Farmer,int,bool> authorizeMove,Action onUncertainMove)
+        Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,
+        Func<Farmer,int,Item,int,string,bool> executeConsumption,Func<Farmer,bool> executeDrop)
     {
         batch=execute??throw new ArgumentNullException(nameof(execute));
         canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
         blockUncertainMove=onUncertainMove??throw new ArgumentNullException(nameof(onUncertainMove));
+        consume=executeConsumption??throw new ArgumentNullException(nameof(executeConsumption));
+        drop=executeDrop??throw new ArgumentNullException(nameof(executeDrop));
         void Patch(Type type,string method,Type[] args,string prefix)
         {
             var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
@@ -33,6 +38,8 @@ internal static class SmapiBatchHook
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},nameof(RightPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.receiveKeyPress),new[]{typeof(Keys)},nameof(KeyPrefix));
         Patch(typeof(InventoryPage),nameof(InventoryPage.emergencyShutDown),Type.EmptyTypes,nameof(EmergencyPrefix));
+        Patch(typeof(InventoryMenu),nameof(InventoryMenu.leftClick),
+            new[]{typeof(int),typeof(int),typeof(Item),typeof(bool)},nameof(OtherLeftPrefix));
         Patch(typeof(InventoryMenu),nameof(InventoryMenu.rightClick),
             new[]{typeof(int),typeof(int),typeof(Item),typeof(bool),typeof(bool)},nameof(OtherRightPrefix));
     }
@@ -54,15 +61,38 @@ internal static class SmapiBatchHook
         if(!IsManaged(__instance)&&!IsManaged(otherStack))return true;
         __result=otherStack?.Stack??0;return false;
     }
-    private static bool OtherRightPrefix(InventoryMenu __instance,int x,int y,Item? toAddTo,ref Item? __result)
+    private static bool OtherLeftPrefix(InventoryMenu __instance,int x,int y,Item? toPlace,ref Item? __result)
     {
+        if(SmapiConsumptionHook.TryHandleShopSale(__instance,x,y,toPlace,false,ref __result))return false;
+        return true;
+    }
+
+    private static bool OtherRightPrefix(InventoryMenu __instance,int x,int y,Item? toAddTo,
+        bool onlyCheckToolAttachments,ref Item? __result)
+    {
+        if(!onlyCheckToolAttachments&&
+            SmapiConsumptionHook.TryHandleShopSale(__instance,x,y,toAddTo,true,ref __result))return false;
         if(!IsManaged(toAddTo)&&!IsManaged(__instance.getItemAt(x,y)))return true;
         __result=toAddTo;return false;
     }
     private static bool EmergencyPrefix()
         =>!IsManaged(Game1.player?.CursorSlotItem)||TryReturnCursor(Game1.player);
     private static bool KeyPrefix(Keys key)
-        =>key!=Keys.Delete||!IsManaged(Game1.player?.CursorSlotItem);
+    {
+        if(key!=Keys.Delete||!IsManaged(Game1.player?.CursorSlotItem))return true;
+        TrashCursor(Game1.player);
+        return false;
+    }
+
+    // 原版垃圾桶回收金钱与音效只在遗传销毁成功后执行；源 Item 已从游标移除。
+    private static bool TrashCursor(Farmer player)
+    {
+        if(!Context.IsMainPlayer||player.CursorSlotItem is not Item item||
+            !IsManaged(item)||!item.canBeTrashed()||
+            consume?.Invoke(player,SmapiItemContainer.CursorIndex,item,item.Stack,"trash")!=true)return false;
+        try{Utility.trashItem(item);return true;}
+        catch{blockUncertainMove?.Invoke();return false;}
+    }
 
     private static bool LeftPrefix(InventoryPage __instance,int x,int y,bool playSound)
         =>Handle(__instance,x,y,playSound,false);
@@ -78,8 +108,17 @@ internal static class SmapiBatchHook
         var slot=valid?player.Items[index]:null;
         var cursor=player.CursorSlotItem;
         if(!IsManaged(slot)&&!IsManaged(cursor))return true;
-        // 游标持有遗传物品时，垃圾桶、菜单外丢弃及装备操作暂不属于已授权的库存批次路径。
-        if(!valid||!Context.IsMainPlayer)return false;
+        if(!Context.IsMainPlayer)return false;
+        if(!valid)
+        {
+            if(!right&&IsManaged(cursor)&&cursor!=null&&cursor.canBeTrashed())
+            {
+                if(page.trashCan.containsPoint(x,y))TrashCursor(player);
+                else if(!page.isWithinBounds(x,y)&&drop?.Invoke(player)==true&&playSound)
+                    Game1.playSound("throwDownITem");
+            }
+            return false;
+        }
         bool ok=false;
         if(right)
         {

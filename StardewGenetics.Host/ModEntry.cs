@@ -94,7 +94,9 @@ public sealed class ModEntry : Mod
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
-            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove);
+            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
+                InterceptManagedConsumption,InterceptManagedCursorDrop);
+            SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -783,6 +785,44 @@ public sealed class ModEntry : Mod
         {
             save.BlockTransactions();
             Monitor.Log($"Genetic batch transaction failed: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    private bool InterceptManagedConsumption(Farmer player,int index,Item item,int quantity,string reason)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var status=groundTransactions.ExecuteConsumption(player,index,item,quantity,reason,hostSecret);
+            if(status==JointCommitStatus.RecoveryRequired)save.BlockTransactions();
+            return status==JointCommitStatus.Committed;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic consumption failed: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    private bool InterceptManagedCursorDrop(Farmer player)
+    {
+        if(blocked||core==null||save==null||!save.CanBeginTransaction||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var status=SmapiGroundSlotMutation.TryDropCursor(player,snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
+            if(status==PlayerSlotWriteStatus.RecoveryRequired)save.BlockTransactions();
+            return status==PlayerSlotWriteStatus.Applied;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic cursor drop failed: {ex}",LogLevel.Error);
             return false;
         }
     }

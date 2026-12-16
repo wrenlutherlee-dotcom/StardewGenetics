@@ -110,6 +110,44 @@ internal sealed class HostJointTransactionExecutor
         return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true);
     }
 
+    /// <summary>兑现精确背包/游标消耗；销毁与普通消耗使用不同 Core 生命周期。</summary>
+    internal JointCommitStatus ExecuteConsumption(Farmer player,int index,Item expected,int quantity,
+        string reason,byte[] secret)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||secret==null||secret.Length<32||
+            !SmapiItemContainer.IsValidPlayerIndex(player,index)||
+            !ReferenceEquals(SmapiItemContainer.ReadPlayerSlot(player,index),expected)||
+            !SmapiGeneticItemFactory.SupportsBatchItem(expected)||quantity<=0||quantity>expected.Stack||
+            reason is not ("trash" or "sale" or "food" or "gift"))return JointCommitStatus.Rejected;
+        var current=session.Store.Read();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(current.SaveId,value,out var restored)?restored:null;
+        var state=Restore(current);
+        if(state==null)return JointCommitStatus.Rejected;
+        var scan=SmapiJointInventoryScanner.Scan(player,current.SaveId,0,core.Bindings,
+            state.Lifecycle.Find,out var observations);
+        if(scan.Snapshot==null)return JointCommitStatus.Rejected;
+        var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,SmapiItemContainer.Player(player).Id,
+            SmapiItemContainer.PlayerSlotId(index));
+        var source=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
+        if(source==null||source.Quantity!=expected.Stack)return JointCommitStatus.Rejected;
+        var time=new GeneticTime("stardew:"+current.SaveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var id=HostStableIdentity.Derive(secret,"consume",current.SaveId,
+            current.Revision.ToString(CultureInfo.InvariantCulture),source.MaterialId,address.SlotId,
+            quantity.ToString(CultureInfo.InvariantCulture),reason);
+        JointInventoryIntent? intent=reason=="trash"
+            ?quantity==source.Quantity?new MaterialDestructionPreparation(session.Store,Restore,core.Bindings)
+                .Prepare(core.EffectiveRuleFingerprint!,current.Revision,scan.Snapshot,address,
+                    "stardew",expected.QualifiedItemId,"player-trash",time):null
+            :new BatchJointPreparation(session.Store,Restore,core.Merge).PrepareConsumption(
+                id,core.EffectiveRuleFingerprint!,current.Revision,scan.Snapshot,address,quantity,reason,time);
+        if(intent==null)return JointCommitStatus.Rejected;
+        var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
+        if(guard==null)return JointCommitStatus.Rejected;
+        return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true);
+    }
+
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,
