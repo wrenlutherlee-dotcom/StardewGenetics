@@ -108,7 +108,7 @@ internal static class SmapiConsumptionHook
         var player=Game1.player;
         if(player?.ActiveObject is not Object item||!SmapiBatchHook.IsManaged(item))return true;
         __result=ReferenceEquals(___farm,Game1.getFarm())&&ReferenceEquals(player.currentLocation,___farm)&&
-            Vector2.Distance(player.Tile,new Vector2((int)__instance.tileX+0.5f,(int)__instance.tileY))<=2f&&
+            Vector2.Distance(player.Tile,new Vector2(__instance.tileX.Value+0.5f,__instance.tileY.Value))<=2f&&
             shippingMove?.Invoke(player,item,item.Stack,false)==true;
         return false;
     }
