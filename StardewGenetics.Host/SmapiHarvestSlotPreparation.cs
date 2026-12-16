@@ -36,10 +36,15 @@ internal sealed record SmapiHarvestSlotProof(
 
     internal IReadOnlyList<SmapiHarvestOutputSlot> OutputSlots { get; init; }
         = Array.Empty<SmapiHarvestOutputSlot>();
+    internal IReadOnlyList<SmapiOrdinaryHarvestOutputSlot> OrdinaryOutputs { get; init; }
+        = Array.Empty<SmapiOrdinaryHarvestOutputSlot>();
 }
 
 /// <summary>一个独立收获产物对应的背包槽与品质。</summary>
 internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality);
+
+/// <summary>仅 Host 使用的普通产物及其预留空槽，不进入遗传库存计划。</summary>
+internal sealed record SmapiOrdinaryHarvestOutputSlot(int Slot,Item Item,HostOrdinaryHarvestOutputEvidence Evidence);
 
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
 internal static class SmapiHarvestSlotPreparation
@@ -247,7 +252,57 @@ internal static class SmapiHarvestSlotPreparation
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
-            HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence);
+            HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence)&&
+            RevalidateOrdinaryOutputs(proof,bindings);
+    }
+
+    /// <summary>在所有遗传产物及子代槽确定后，为原版未绑定副产物保留独立空槽。</summary>
+    internal static SmapiHarvestSlotProof? ReserveOrdinaryOutputs(SmapiHarvestSlotProof proof,
+        SpeciesBindings bindings,IReadOnlyList<Item> items)
+    {
+        if(proof==null||bindings==null||items==null||proof.OrdinaryOutputs.Count!=0)return null;
+        var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
+        var outputs=new List<SmapiOrdinaryHarvestOutputSlot>();
+        foreach(var item in items)
+        {
+            if(item==null||bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Item)!=null||
+                outputs.Any(x=>ReferenceEquals(x.Item,item)))return null;
+            var reservation=SmapiWritablePlayerSlots.ReserveOrdinaryOutput(proof.Player,item,reserved);
+            if(reservation==null)return null;
+            int slot=reservation.Value.Slot;
+            reserved.Add(slot);
+            var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,
+                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
+                slot.ToString(CultureInfo.InvariantCulture));
+            outputs.Add(new(slot,item,new(address,item.QualifiedItemId,item.Stack,
+                SmapiItemFingerprint.Compute(item))));
+        }
+        return proof with {OrdinaryOutputs=Array.AsReadOnly(outputs.ToArray())};
+    }
+
+    internal static bool RevalidateOrdinaryOutputs(SmapiHarvestSlotProof proof,SpeciesBindings bindings)
+    {
+        if(proof.OrdinaryOutputs==null)return false;
+        var reserved=proof.AllOutputSlots.Select(x=>x.Slot).ToHashSet();
+        var instances=new HashSet<Item>(ReferenceEqualityComparer.Instance);
+        foreach(var output in proof.OrdinaryOutputs)
+        {
+            if(output==null||output.Item==null||output.Evidence==null||
+                !reserved.Add(output.Slot)||!instances.Add(output.Item)||
+                output.Slot<0||output.Slot>=proof.Player.Items.Count||
+                proof.Player.Items[output.Slot]!=null||
+                output.Evidence.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
+                    "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
+                    output.Slot.ToString(CultureInfo.InvariantCulture))||
+                output.Item.QualifiedItemId!=output.Evidence.QualifiedItemId||
+                output.Item.Stack!=output.Evidence.Quantity||
+                SmapiItemFingerprint.Compute(output.Item)!=output.Evidence.Fingerprint||
+                output.Item.modData.ContainsKey(SmapiMaterialBinding.Key)||
+                bindings.Find("stardew",output.Item.QualifiedItemId,MaterialRoles.Item)!=null||
+                SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,output.Slot,
+                    output.Item,requireUnbound:true)==null)return false;
+        }
+        return true;
     }
 
     /// <summary>为授粉子代预留独立空槽，不占用普通收获产物槽。</summary>
@@ -255,7 +310,8 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof==null||!Context.IsMainPlayer||!ReferenceEquals(proof.Player,Game1.player))
             return null;
-        var reserved=proof.OutputSlots.Select(x=>x.Slot).ToHashSet();
+        var reserved=proof.OutputSlots.Select(x=>x.Slot)
+            .Concat(proof.OrdinaryOutputs.Select(x=>x.Slot)).ToHashSet();
         for(int i=0;i<proof.Player.Items.Count;i++)
         {
             if(reserved.Contains(i)||proof.Player.Items[i]!=null)continue;

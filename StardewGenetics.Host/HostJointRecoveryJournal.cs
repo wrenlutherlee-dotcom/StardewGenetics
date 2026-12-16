@@ -212,6 +212,13 @@ internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeInt
 internal sealed record HostHarvestMutationEvidence(
     string TransactionId,string MarkerRaw,string LocationName,int TileX,int TileY,bool Regrows);
 
+/// <summary>普通收获产物的精确空槽前态及预期后态，不创建 Core 材料身份。</summary>
+internal sealed record HostOrdinaryHarvestOutputEvidence(InventoryAddress Address,
+    string QualifiedItemId,int Quantity,string Fingerprint);
+
+/// <summary>绑定同一次真实主存档保存标记与完整 Core 检查点。</summary>
+internal sealed record HostOrdinaryHarvestSaveConfirmation(string CheckpointFingerprint,string Confirmation);
+
 /// <summary>普通种植前的空地块状态及预期植株身份。</summary>
 internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
     string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,HostPlantingAfterState? After=null);
@@ -594,7 +601,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
         string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null,
-        HistoryCursor? ArchivedHistory=null)
+        HistoryCursor? ArchivedHistory=null,
+        IReadOnlyList<HostOrdinaryHarvestOutputEvidence>? OrdinaryHarvestOutputs=null,
+        HostOrdinaryHarvestSaveConfirmation? OrdinarySaveConfirmation=null)
     {
         // 只在当前加载视图中保存各前缀游标，用于原子截断；不写入主日志或历史帧。
         [System.Text.Json.Serialization.JsonIgnore]
@@ -652,6 +661,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(item.PlantingMutation!=null&&(item.HarvestMutation!=null||
                     !ValidPlantingEvidence(item.PlantingMutation,item.Intent)))
                     throw new InvalidDataException("Invalid planting mutation evidence.");
+                if(item.OrdinaryHarvestOutputs!=null&&
+                    !ValidOrdinaryHarvestOutputs(item.OrdinaryHarvestOutputs,item.Intent))
+                    throw new InvalidDataException("Invalid ordinary harvest output evidence.");
+                if(item.OrdinarySaveConfirmation is { } confirmation&&
+                    (!item.CoreCompleted||!IsHash(confirmation.CheckpointFingerprint)||
+                     !Guid.TryParseExact(confirmation.Confirmation,"N",out _)))
+                    throw new InvalidDataException("Invalid ordinary harvest save confirmation.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -756,7 +772,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 Inventory=intent.Inventory.Changes==null?intent.Inventory:
                     intent.Inventory with {Changes=Array.AsReadOnly(intent.Inventory.Changes.ToArray())}
             },
-            PlantingMutation=planting
+            PlantingMutation=planting,
+            OrdinaryHarvestOutputs=item.OrdinaryHarvestOutputs==null?null:
+                Array.AsReadOnly(item.OrdinaryHarvestOutputs.ToArray())
         };
     }
 
@@ -912,6 +930,81 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return document.RootElement.GetProperty("Cycle").GetInt64();
         }
         catch{return -1;}
+    }
+
+    private static bool ValidOrdinaryHarvestOutputs(
+        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs,JointInventoryIntent intent)
+    {
+        if(outputs.Count==0||intent?.Core==null||intent.Inventory?.Changes==null||
+            intent.Core.Id!=intent.Inventory.TransactionId||
+            intent.Inventory.AdapterId!="stardew.inventory"||
+            intent.Core.Events?.Count(e=>e!=null&&e.Type=="core.harvest")!=1)
+            return false;
+        var addresses=new HashSet<InventoryAddress>();
+        string? container=null;
+        foreach(var output in outputs)
+        {
+            if(output==null||output.Address==null||!IsCanonicalPlayerSlot(output.Address)||
+                !addresses.Add(output.Address)||string.IsNullOrWhiteSpace(output.QualifiedItemId)||
+                output.Quantity<=0||!IsHash(output.Fingerprint)||
+                intent.Inventory.Changes.Any(change=>change.Address==output.Address))return false;
+            container??=output.Address.ContainerId;
+            if(container!=output.Address.ContainerId)return false;
+        }
+        return true;
+    }
+
+    private static bool HasOrdinaryOutputs(Entry entry)
+        =>entry.OrdinaryHarvestOutputs!=null||HistoryOf(entry).Any(item=>item.OrdinaryHarvestOutputs!=null);
+
+    internal bool HasOrdinaryHarvestOutputs
+    {
+        get {var entry=Load();return entry!=null&&HasOrdinaryOutputs(entry);}
+    }
+
+    /// <summary>在任何普通产物写入前持久化其空槽及精确实体目标；仅限当前 Applying 收获。</summary>
+    internal bool RecordOrdinaryHarvestOutputs(string transactionId,
+        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs)
+    {
+        var entry=Load();
+        if(entry==null||outputs==null||entry.Intent.Core.Id!=transactionId||
+            entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
+            entry.OrdinaryHarvestOutputs!=null||entry.HarvestMutation!=null)return false;
+        var copy=Array.AsReadOnly(outputs.ToArray());
+        if(!ValidOrdinaryHarvestOutputs(copy,entry.Intent))return false;
+        Persist(entry with {OrdinaryHarvestOutputs=copy});
+        return true;
+    }
+
+    internal IReadOnlyList<HostOrdinaryHarvestOutputEvidence> ReadOrdinaryHarvestOutputs(string transactionId)
+    {
+        var entry=Load();
+        var outputs=entry==null?null:HistoryOf(entry).Append(entry)
+            .SingleOrDefault(item=>item.Intent.Core.Id==transactionId)?.OrdinaryHarvestOutputs;
+        return outputs==null?Array.Empty<HostOrdinaryHarvestOutputEvidence>():
+            Array.AsReadOnly(outputs.ToArray());
+    }
+
+    /// <summary>仅在正常 Saving 预检通过后暂存本次保存标记；不以普通物品长期停留原槽为条件。</summary>
+    internal bool TryStageOrdinarySaveConfirmation(string checkpoint,string confirmation)
+    {
+        var entry=Load();
+        if(entry==null||!HasOrdinaryOutputs(entry)||
+            !Guid.TryParseExact(confirmation,"N",out _)||
+            !MatchesCheckpoint(checkpoint,entry,HistoryOf(entry)))return false;
+        Persist(entry with {OrdinarySaveConfirmation=new(CheckpointFingerprint(checkpoint),confirmation)});
+        return true;
+    }
+
+    /// <summary>验证来自真实保存或加载主存档的标记；不以日志内的标记单独证明持久化。</summary>
+    internal bool MatchesOrdinarySaveConfirmation(string checkpoint,string? confirmation)
+    {
+        var entry=Load();
+        return entry!=null&&HasOrdinaryOutputs(entry)&&
+            entry.OrdinarySaveConfirmation is { } proof&&
+            proof.Confirmation==confirmation&&
+            proof.CheckpointFingerprint==CheckpointFingerprint(checkpoint)&&
+            MatchesCheckpoint(checkpoint,entry,HistoryOf(entry));
     }
 
     /// <summary>在写入游戏 Crop 标记或修改 Crop 前，先将完整前态快照持久化到联合恢复日志。</summary>
@@ -1567,7 +1660,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         retainedIntentCount=0;
         var entry=Load();
-        if(entry==null||!TryGetCheckpointBoundary(savedCheckpoint,out var boundary))
+        if(entry==null||HasOrdinaryOutputs(entry)||!TryGetCheckpointBoundary(savedCheckpoint,out var boundary))
             return false;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(boundary>=chain.Length||
@@ -1605,7 +1698,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         authorization=null;
         var entry=Load();
-        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted)||
+        if(entry==null||HasOrdinaryOutputs(entry)||!TryGetCheckpointBoundary(saved,entry,out int persisted)||
             persisted>=HistoryOf(entry).Length+1)return false;
         string fingerprint=CheckpointFingerprint(JournalIdentity(entry));
         var analysis=AnalyzeJointHistory(core,saved,snapshot,addressExists,collectCrops,validateMarkers);
@@ -1682,7 +1775,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         candidate=null;
         var entry=Load();
-        if(entry==null)return false;
+        if(entry==null||HasOrdinaryOutputs(entry))return false;
         string fingerprint=CheckpointFingerprint(JournalIdentity(entry));
         var history=ReadHistoryEvidence(entry);
         if(history.Count==0||!validateMarkers(history)||
@@ -1716,7 +1809,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool MatchesPartialRollbackIdentity(PartialRollbackCandidate candidate,string saved)
     {
         var entry=Load();
-        if(candidate==null||entry==null||candidate.SaveId!=saveId||
+        if(candidate==null||entry==null||HasOrdinaryOutputs(entry)||candidate.SaveId!=saveId||
             candidate.CheckpointFingerprint!=CheckpointFingerprint(saved)||
             candidate.JournalFingerprint!=CheckpointFingerprint(JournalIdentity(entry))||
             !TryGetCheckpointBoundary(saved,entry,out int boundary)||boundary!=candidate.Boundary)
@@ -2156,20 +2249,24 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryConfirmJointCommit(StardewGenetics.Core.Runtime.GeneticsCore core,
         string savedCheckpoint,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
-        Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null,bool clearJournal=true)
+        Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null,bool clearJournal=true,
+        Func<bool>? verifyOrdinaryOutputs=null)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
         // 不允许使用清理前的旧证据删除已被替换的日志。
         return TryConfirmJournalCore(savedCheckpoint,chain=>
         {
+            bool ordinary=chain.Any(item=>item.OrdinaryHarvestOutputs!=null);
+            if(ordinary&&(verifyOrdinaryOutputs==null||!verifyOrdinaryOutputs()))return false;
             var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
                 collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true,
                 committedPlayerContainerId:committedPlayerContainerId);
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
-                analysis.CommonBoundaries[0]==chain.Length;
-        },clearJournal);
+                analysis.CommonBoundaries[0]==chain.Length&&
+                (!ordinary||verifyOrdinaryOutputs!());
+        },clearJournal,allowOrdinaryOutputs:verifyOrdinaryOutputs!=null);
     }
 
     /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
@@ -2186,7 +2283,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<InventoryAddress,bool> addressExists)
     {
         var entry=Load();
-        if(entry==null||!MatchesBeforeCheckpoint(savedCheckpoint)||
+        if(entry==null||HasOrdinaryOutputs(entry)||!MatchesBeforeCheckpoint(savedCheckpoint)||
             InspectCurrentIntentInventory(inventory,addressExists)!=HostInventoryEvidence.Before)
             return false;
         var history=HistoryOf(entry);
@@ -2265,10 +2362,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         },clearJournal);
     }
 
-    private bool TryConfirmJournalCore(string savedCheckpoint,Func<Entry[],bool> verify,bool clearJournal)
+    private bool TryConfirmJournalCore(string savedCheckpoint,Func<Entry[],bool> verify,bool clearJournal,
+        bool allowOrdinaryOutputs=false)
     {
         var entry=Load();
-        if(entry==null||!MatchesCheckpoint(savedCheckpoint,entry,HistoryOf(entry)))return false;
+        if(entry==null||(!allowOrdinaryOutputs&&HasOrdinaryOutputs(entry))||
+            !MatchesCheckpoint(savedCheckpoint,entry,HistoryOf(entry)))return false;
         var serialized=JournalIdentity(entry);
         var chain=HistoryOf(entry).Append(entry).ToArray();
         // 生产最终确认仅需要事务数、回执和实体证据，不必把所有候选快照同时加载至内存。
@@ -2299,7 +2398,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryConfirmCheckpoint(string transactionId,Func<JointInventoryIntent,bool> verifyDurableCheckpoint)
     {
         var entry=Load();
-        if(entry==null||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
+        if(entry==null||HasOrdinaryOutputs(entry)||entry.Intent.Core.Id!=transactionId||!entry.CoreCompleted||
             entry.State!=InventoryApplyState.Applied||HistoryOf(entry).Length!=0||
             !TryUnpackIntent(entry.Intent,out var intent)||intent==null||!verifyDurableCheckpoint(intent))return false;
         var latest=Load();

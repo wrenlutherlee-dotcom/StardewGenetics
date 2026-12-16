@@ -593,6 +593,48 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void OrdinaryHarvestOutputEvidenceRequiresApplyingAndSurvivesReload()
+    {
+        var journal=Open();
+        var intent=HarvestIntent("tx","plant",3,regrows:false);
+        var genetic=new InventoryAddress("stardew.inventory","player:1","0");
+        intent=intent with {Inventory=new GeneticInventoryPlan("tx","stardew.inventory",0,
+            new[]{new InventorySlotChange(genetic,null,new GeneticInventorySlot(genetic,"fruit",1))})};
+        var ordinary=new HostOrdinaryHarvestOutputEvidence(
+            new InventoryAddress("stardew.inventory","player:1","1"),"(O)178",2,new string('A',64));
+        Assert.True(journal.TryBegin(intent));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
+        journal.MarkApplying("tx");
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("other",new[]{ordinary}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary,ordinary}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Address=genetic}}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Quantity=0}}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Fingerprint="invalid"}}));
+        Assert.True(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary}));
+        var loaded=Open();
+        Assert.True(loaded.HasOrdinaryHarvestOutputs);
+        Assert.Equal(ordinary,Assert.Single(loaded.ReadOrdinaryHarvestOutputs("tx")));
+        Assert.Empty(loaded.ReadOrdinaryHarvestOutputs("other"));
+        Assert.False(loaded.MatchesOrdinarySaveConfirmation("checkpoint",null));
+        loaded.MarkApplied("tx");
+        loaded.Complete("tx");
+        Assert.Equal(ordinary,Assert.Single(Open().ReadOrdinaryHarvestOutputs("tx")));
+    }
+
+    [Fact]
+    public void OrdinaryHarvestEvidenceRejectsNonHarvestIntent()
+    {
+        var journal=Open();
+        Assert.True(journal.TryBegin(Intent()));
+        journal.MarkApplying("tx");
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{
+            new HostOrdinaryHarvestOutputEvidence(new("stardew.inventory","player:1","0"),
+                "(O)178",1,new string('A',64))}));
+        Assert.False(journal.HasOrdinaryHarvestOutputs);
+    }
+
+    [Fact]
     public void HarvestCropMutationEvidenceIsDurableBeforePhysicalMarkerCleanup()
     {
         var journal=Open();

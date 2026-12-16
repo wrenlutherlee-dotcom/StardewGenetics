@@ -55,7 +55,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 return PlayerSlotWriteStatus.Rejected;
         }
 
-        var outputMutations=new List<HostExactEmptySlotWrite<Item>>(outputChanges.Length);
+        var outputMutations=new List<HostExactEmptySlotWrite<Item>>(outputChanges.Length+proof.OrdinaryOutputs.Count);
         foreach(var change in outputChanges)
         {
             var slot=proof.AllOutputSlots.SingleOrDefault(output=>output.Address==change.Address);
@@ -67,6 +67,23 @@ internal static class SmapiHarvestPhysicalMutationFactory
             if(prepared==null)return PlayerSlotWriteStatus.Rejected;
             outputMutations.Add(prepared);
         }
+        foreach(var ordinary in proof.OrdinaryOutputs)
+        {
+            var prepared=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,ordinary.Slot,
+                ordinary.Item,requireUnbound:true,canApply:()=>
+                    ReferenceEquals(Game1.currentLocation,proof.Location)&&
+                    ReferenceEquals(proof.Player.currentLocation,proof.Location)&&
+                    ReferenceEquals(proof.Dirt.crop,proof.Crop)&&
+                    proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)&&
+                    ReferenceEquals(feature,proof.Dirt));
+            if(prepared==null)return PlayerSlotWriteStatus.Rejected;
+            outputMutations.Add(prepared);
+        }
+        // 普通输出不属于 Core 计划，必须在触碰任何产物槽之前写入同一联合日志。
+        if(proof.OrdinaryOutputs.Count>0&&
+            !context.Journal.RecordOrdinaryHarvestOutputs(context.Plan.TransactionId,
+                proof.OrdinaryOutputs.Select(output=>output.Evidence).ToArray()))
+            return PlayerSlotWriteStatus.Rejected;
         return HostHarvestPhysicalMutationBatch.ApplyPrepared(outputMutations,
             ()=>cropAttempt.TryApply()==PlayerSlotWriteStatus.Applied,
             cropAttempt.TryRollback);

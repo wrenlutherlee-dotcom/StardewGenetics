@@ -149,7 +149,22 @@ public sealed class ModEntry : Mod
                             core.Bindings,scanFind,out _);
                         if(scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
-                            if(recovery==HostRecoveryStatus.CheckpointMatches)
+                            if(journal.HasOrdinaryHarvestOutputs)
+                            {
+                                // 普通物品不在遗传库存投影中，旧的仅遗传库存恢复入口不能用于混合收获。
+                                // 仅当本次真实主存档的保存标记与日志证据相符，才允许最终确认。
+                                if(recovery==HostRecoveryStatus.CheckpointMatches&&
+                                    !SmapiHarvestMarkerRecovery.HasMarkers()&&
+                                    Game1.player.modData.TryGetValue(SaveConfirmationKey,out var ordinaryConfirmation)&&
+                                    SmapiJointCropHistory.TryConfirmCommitted(saveId,saved,core,core.Bindings,
+                                        journal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),
+                                        verifyOrdinaryOutputs:()=>journal.MatchesOrdinarySaveConfirmation(saved,ordinaryConfirmation)))
+                                {
+                                    reconciled=true;
+                                    evidence=HostInventoryEvidence.After;
+                                }
+                            }
+                            else if(recovery==HostRecoveryStatus.CheckpointMatches)
                             {
                                 evidence=journal.InspectInventory(scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot));
                                 // Crop 标记属于游戏存档的一部分。当前加载时移除标记只改变内存；
@@ -801,6 +816,9 @@ public sealed class ModEntry : Mod
                         if(TryConfirmLiveJournal(checkpoint,clearJournal:false))
                         {
                             string confirmation=Guid.NewGuid().ToString("N");
+                            if(recoveryJournal.HasOrdinaryHarvestOutputs&&
+                                !recoveryJournal.TryStageOrdinarySaveConfirmation(checkpoint,confirmation))
+                                throw new InvalidOperationException("Ordinary harvest save confirmation staging failed.");
                             Game1.player.modData[SaveConfirmationKey]=confirmation;
                             if(Game1.player.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
                                 pendingJournalConfirmation=(checkpoint,confirmation);
@@ -840,7 +858,8 @@ public sealed class ModEntry : Mod
             using var stream=File.Open(Path.Combine(folder,saveId),FileMode.Open,FileAccess.Read,FileShare.Read);
             if(!HostCheckpointStorage.MatchesSavedCheckpoint(stream,EmbeddedCheckpointKey,pending.Value.Checkpoint,
                 SaveConfirmationKey,pending.Value.Confirmation)||
-                !TryConfirmLiveJournal(pending.Value.Checkpoint,clearJournal:true))
+                !TryConfirmLiveJournal(pending.Value.Checkpoint,clearJournal:true,
+                    confirmation:pending.Value.Confirmation))
             {
                 Monitor.Log("Genetics save confirmation incomplete; recovery journal retained.",LogLevel.Warn);
                 return;
@@ -853,7 +872,7 @@ public sealed class ModEntry : Mod
         }
     }
 
-    private bool TryConfirmLiveJournal(string checkpoint,bool clearJournal)
+    private bool TryConfirmLiveJournal(string checkpoint,bool clearJournal,string? confirmation=null)
     {
         if(core==null||recoveryJournal==null||Game1.player==null||
             !TransactionCheckpointCodec.TryDecode(checkpoint,out var decoded)||decoded==null||
@@ -863,7 +882,10 @@ public sealed class ModEntry : Mod
             state.Lifecycle.Find,out _);
         return scan.Snapshot!=null&&scan.Issues.Count==0&&
             SmapiJointCropHistory.TryConfirmCommitted(decoded.State.SaveId,checkpoint,core,core.Bindings,
-                recoveryJournal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal);
+                recoveryJournal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal,
+                // 保存前只读预检依赖本会话完整联合事务；清理时必须额外核对真实主存档标记。
+                verifyOrdinaryOutputs:()=>!clearJournal||
+                    recoveryJournal.MatchesOrdinarySaveConfirmation(checkpoint,confirmation));
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
