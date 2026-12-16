@@ -19,7 +19,6 @@ internal static class HostHarvestInventoryAdapterFactory
             context.SaveId!=proof.Evidence.SaveId||
             string.IsNullOrWhiteSpace(context.SaveId)||
             context.Guard==null||context.Journal==null||
-            !GeneticInventoryValidation.Valid(context.Baseline)||
             !GeneticInventoryValidation.TryProject(context.Baseline,context.Plan,out _)||
             context.Plan.AdapterId!=SmapiInventoryScanner.AdapterId||
             !context.Plan.TransactionId.StartsWith("core.harvest",StringComparison.Ordinal)||
