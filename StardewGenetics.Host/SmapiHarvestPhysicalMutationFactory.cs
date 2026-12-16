@@ -55,7 +55,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 return PlayerSlotWriteStatus.Rejected;
         }
 
-        var outputMutations=new List<HostSlotMutation>(outputChanges.Length);
+        var outputMutations=new List<HostExactEmptySlotWrite<Item>>(outputChanges.Length);
         foreach(var change in outputChanges)
         {
             var slot=proof.AllOutputSlots.SingleOrDefault(output=>output.Address==change.Address);
@@ -63,11 +63,12 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 slot.Quality!=(change.OutputQuality??0))return PlayerSlotWriteStatus.Rejected;
             var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
                 context.Bindings,context.Candidate,context.OutputItemId,context.Plan,change,slot.Slot);
-            outputMutations.Add(new(()=>outputAttempt.TryApply()==PlayerSlotWriteStatus.Applied,
-                outputAttempt.TryRollback));
+            var prepared=outputAttempt.Prepare();
+            if(prepared==null)return PlayerSlotWriteStatus.Rejected;
+            outputMutations.Add(prepared);
         }
-        return HostHarvestPhysicalMutationBatch.Apply(new HostHarvestPhysicalMutation(
+        return HostHarvestPhysicalMutationBatch.ApplyPrepared(outputMutations,
             ()=>cropAttempt.TryApply()==PlayerSlotWriteStatus.Applied,
-            cropAttempt.TryRollback,Array.AsReadOnly(outputMutations.ToArray())));
+            cropAttempt.TryRollback);
     }
 }

@@ -33,6 +33,10 @@ internal sealed class HostExactEmptySlotWrite<T> where T:class
 
     internal bool IsReady()=>!attempted&&available()&&canApply()&&read()==null&&matches(item);
 
+    /// <summary>复核已写入的实体；Crop 变更后仍可验证，不依赖原 Crop 存在。</summary>
+    internal bool IsApplied()=>applied&&!restored&&available()&&
+        ReferenceEquals(read(),item)&&matches(item);
+
     internal bool TryApply()
     {
         if(!IsReady())return false;

@@ -253,11 +253,10 @@ public sealed class HarvestPhysicalMutationBatchTests
             calls.Add(value==null?"ordinary.undo":"ordinary.write");
             if(value!=null&&!failCrop)throw new InvalidOperationException("setter failed after write");
         });
-        var mutation=new HostHarvestPhysicalMutation(
-            ()=>{calls.Add("crop.write");return false;},
-            ()=>{calls.Add("crop.undo");return true;},
-            new[]{first.Mutation,second.Mutation});
-        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,
+            HostHarvestPhysicalMutationBatch.ApplyPrepared(new[]{first,second},
+                ()=>{calls.Add("crop.write");return false;},
+                ()=>{calls.Add("crop.undo");return true;}));
         Assert.All(inventory,item=>Assert.Null(item));
         Assert.Equal(failCrop
             ?new[]{"genetic.write","ordinary.write","crop.write","crop.undo","ordinary.undo","genetic.undo"}
@@ -272,12 +271,65 @@ public sealed class HarvestPhysicalMutationBatchTests
         var ordinary=new TestOutput();
         var first=Reserve(inventory,0,genetic);
         var second=Reserve(inventory,1,ordinary);
-        var mutation=new HostHarvestPhysicalMutation(
-            ()=>ReferenceEquals(inventory[0],genetic)&&ReferenceEquals(inventory[1],ordinary),
-            ()=>true,new[]{first.Mutation,second.Mutation});
-        Assert.Equal(PlayerSlotWriteStatus.Applied,HostHarvestPhysicalMutationBatch.Apply(mutation));
+        Assert.Equal(PlayerSlotWriteStatus.Applied,
+            HostHarvestPhysicalMutationBatch.ApplyPrepared(new[]{first,second},
+                ()=>ReferenceEquals(inventory[0],genetic)&&ReferenceEquals(inventory[1],ordinary),
+                ()=>true));
         Assert.Same(genetic,inventory[0]);
         Assert.Same(ordinary,inventory[1]);
+    }
+
+    [Fact]
+    public void PreparedBatchRejectsOccupiedLaterSlotBeforeAnyWrite()
+    {
+        var inventory=new TestOutput?[2];
+        int writes=0;
+        var first=Reserve(inventory,0,new TestOutput(),value=>{writes++;inventory[0]=value;});
+        var second=Reserve(inventory,1,new TestOutput());
+        var unrelated=new TestOutput();
+        inventory[1]=unrelated;
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,
+            HostHarvestPhysicalMutationBatch.ApplyPrepared(new[]{first,second},
+                ()=>throw new InvalidOperationException("Crop must not change"),()=>false));
+        Assert.Equal(0,writes);
+        Assert.Null(inventory[0]);
+        Assert.Same(unrelated,inventory[1]);
+    }
+
+    [Fact]
+    public void PreparedBatchDetectsEarlierOutputChangedDuringLaterWrite()
+    {
+        var inventory=new TestOutput?[2];
+        var genetic=new TestOutput{Fingerprint="bound"};
+        var first=Reserve(inventory,0,genetic);
+        var second=Reserve(inventory,1,new TestOutput(),value=>
+        {
+            inventory[1]=value;
+            if(value!=null)genetic.Quantity++;
+        });
+        bool cropAttempted=false;
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,
+            HostHarvestPhysicalMutationBatch.ApplyPrepared(new[]{first,second},
+                ()=>{cropAttempted=true;return true;},()=>false));
+        Assert.False(cropAttempted);
+        Assert.Same(genetic,inventory[0]);
+        Assert.Null(inventory[1]);
+    }
+
+    [Fact]
+    public void PreparedBatchDetectsOutputChangedDuringCropMutation()
+    {
+        var inventory=new TestOutput?[2];
+        var item=new TestOutput();
+        var first=Reserve(inventory,0,item);
+        var second=Reserve(inventory,1,new TestOutput());
+        bool cropRestored=false;
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,
+            HostHarvestPhysicalMutationBatch.ApplyPrepared(new[]{first,second},
+                ()=>{item.Quantity++;return true;},()=>{cropRestored=true;return true;}));
+        Assert.True(cropRestored);
+        Assert.Same(item,inventory[0]);
+        Assert.Null(inventory[1]);
     }
 
     [Fact]

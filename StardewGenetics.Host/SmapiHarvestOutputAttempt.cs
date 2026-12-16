@@ -17,7 +17,6 @@ internal sealed class SmapiHarvestOutputAttempt
     private readonly GeneticInventoryPlan plan;
     private readonly InventorySlotChange outputChange;
     private readonly int outputSlot;
-    private HostExactEmptySlotWrite<Item>? slotWrite;
 
     internal SmapiHarvestOutputAttempt(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> candidate,
@@ -34,13 +33,13 @@ internal sealed class SmapiHarvestOutputAttempt
         this.outputSlot=outputSlot;
     }
 
-    /// <summary>创建、绑定并写入本次事务唯一的产物物品。</summary>
-    internal PlayerSlotWriteStatus TryApply()
+    /// <summary>创建并绑定尚未进入库存的产物；预留精确槽位，不修改真实背包。</summary>
+    internal HostExactEmptySlotWrite<Item>? Prepare()
     {
         var change=outputChange;
         var itemId=outputItemId(change)??string.Empty;
-        if(slotWrite!=null||!TryGetOutputChange(change,itemId)||
-            !CanWriteReservedSlot(requireEmpty:true))return PlayerSlotWriteStatus.Rejected;
+        if(!TryGetOutputChange(change,itemId)||
+            !CanWriteReservedSlot(requireEmpty:true))return null;
 
         try
         {
@@ -50,14 +49,14 @@ internal sealed class SmapiHarvestOutputAttempt
             var itemMapping=bindings.Find("stardew",itemId,MaterialRoles.Item);
             if(mapping==null||itemMapping==null||mapping.CarrierDefinitionId!=null||
                 itemMapping.CarrierDefinitionId!=null||mapping.SpeciesId!=itemMapping.SpeciesId)
-                return PlayerSlotWriteStatus.Rejected;
+                return null;
 
             var created=SmapiGeneticItemFactory.Create(itemId,saveId,output,
                 bindings,candidate,change.OutputFlowerColor,change.OutputQuality??(offspring?0:proof.OutputSlots.Single(slot=>slot.Slot==outputSlot).Quality));
             if(created==null||created.Stack!=output.Quantity||
                 created.QualifiedItemId!=itemId||
                 created.Stack>created.maximumStackSize())
-                return PlayerSlotWriteStatus.Rejected;
+                return null;
 
             var resolved=SmapiMaterialBinding.Resolve(created,saveId,candidate,
                 mapping.SpeciesId,GeneticMaterialKind.Individual);
@@ -65,24 +64,13 @@ internal sealed class SmapiHarvestOutputAttempt
                 resolved.Material?.State!="core.active"||
                 resolved.Material.Record.MaterialId!=output.MaterialId||
                 resolved.Material.Quantity!=output.Quantity)
-                return PlayerSlotWriteStatus.Rejected;
+                return null;
 
-            slotWrite=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot,
+            return SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot,
                 created,requireUnbound:false,canApply:()=>CanWriteReservedSlot(requireEmpty:true));
-            if(slotWrite==null)return PlayerSlotWriteStatus.Rejected;
-            if(slotWrite.TryApply())return PlayerSlotWriteStatus.Applied;
-            return TryRollback()?PlayerSlotWriteStatus.Rejected:PlayerSlotWriteStatus.RecoveryRequired;
         }
-        catch
-        {
-            return TryRollback()
-                ?PlayerSlotWriteStatus.Rejected
-                :PlayerSlotWriteStatus.RecoveryRequired;
-        }
+        catch{return null;}
     }
-
-    /// <summary>只移除本次写入且身份指纹仍未变化的同一物品。</summary>
-    internal bool TryRollback()=>slotWrite?.TryRollback()??true;
 
     private bool TryGetOutputChange(InventorySlotChange change,string itemId)
     {
