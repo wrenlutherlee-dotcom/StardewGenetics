@@ -15,14 +15,26 @@ public static class MaterialBindingCodec
         !string.IsNullOrWhiteSpace(value.SaveId)&&!string.IsNullOrWhiteSpace(value.MaterialId);
     public static string Encode(MaterialBinding value)=>Valid(value)?JsonSerializer.Serialize(value):
         throw new ArgumentException("Invalid material binding.");
+    /// <summary>只解析版本化身份引用，不代表权威材料已授权或有效。</summary>
+    public static bool TryDecode(string? raw,out MaterialBinding? binding)
+    {
+        binding=null;
+        if(string.IsNullOrWhiteSpace(raw))return false;
+        try
+        {
+            var decoded=JsonSerializer.Deserialize<MaterialBinding>(raw);
+            if(!Valid(decoded))return false;
+            binding=decoded;
+            return true;
+        }
+        catch(JsonException){return false;}
+    }
+
     public static MaterialBindingResult Resolve(string? raw,string saveId,int quantity,
         Func<string,TrackedMaterial?> find,string? speciesId=null,GeneticMaterialKind? kind=null)
     {
         if(raw==null)return new(MaterialBindingStatus.Unbound);
-        MaterialBinding? binding;
-        try{binding=JsonSerializer.Deserialize<MaterialBinding>(raw);}
-        catch(JsonException){return new(MaterialBindingStatus.Invalid);}
-        if(!Valid(binding))return new(MaterialBindingStatus.Invalid);
+        if(!TryDecode(raw,out var binding))return new(MaterialBindingStatus.Invalid);
         if(binding!.SaveId!=saveId)return new(MaterialBindingStatus.ForeignSave);
         var material=find(binding.MaterialId);
         if(material==null||material.Record.MaterialId!=binding.MaterialId)return new(MaterialBindingStatus.Missing);

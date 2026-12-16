@@ -20,12 +20,21 @@ internal sealed class SmapiItemContainer : IInventoryContainer
         {
             var slot=(index++).ToString(CultureInfo.InvariantCulture);
             if(item==null)continue;
-            var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-            var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
-            slots.Add(new(new(SmapiInventoryScanner.AdapterId,Id,slot),raw,item.Stack,SpeciesId:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,PhysicalFingerprint:SmapiItemFingerprint.Compute(item),RequireSpeciesMapping:bindings!=null,CarrierDefinitionId:mapping?.CarrierDefinitionId));
+            slots.Add(ObserveItem(new(SmapiInventoryScanner.AdapterId,Id,slot),item,bindings));
         }
         return slots.AsReadOnly();
     }
+    /// <summary>不同物理容器复用同一物品绑定、数量、物种映射及指纹观察。</summary>
+    internal static ObservedInventorySlot ObserveItem(InventoryAddress address,Item item,SpeciesBindings? bindings)
+    {
+        var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
+        var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
+        return new(address,raw,item.Stack,
+            SpeciesId:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,
+            PhysicalFingerprint:SmapiItemFingerprint.Compute(item),
+            RequireSpeciesMapping:bindings!=null,CarrierDefinitionId:mapping?.CarrierDefinitionId);
+    }
+
     internal static SmapiItemContainer Player(Farmer player,SpeciesBindings? bindings=null)=>new(
         "player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),()=>player.Items,bindings);
 }

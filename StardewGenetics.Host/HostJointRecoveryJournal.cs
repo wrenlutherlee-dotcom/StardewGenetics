@@ -2287,6 +2287,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<bool>? verifyOrdinaryOutputs=null)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
+        // 原版 Debris 不进入主存档。活体掉落观察不能替代持久化证明。
+        if(HostGroundSlotAddress.ContainsTransientSlots(snapshot))return false;
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
         // 不允许使用清理前的旧证据删除已被替换的日志。
         return TryConfirmJournalCore(savedCheckpoint,chain=>
@@ -2308,6 +2310,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<InventoryAddress,bool> addressExists)
     {
         ArgumentNullException.ThrowIfNull(addressExists);
+        if(HostGroundSlotAddress.ContainsTransientSlots(inventory))return false;
         return TryConfirmJournalCore(savedCheckpoint,_=>
             InspectInventory(inventory,addressExists)==HostInventoryEvidence.After,clearJournal:true);
     }

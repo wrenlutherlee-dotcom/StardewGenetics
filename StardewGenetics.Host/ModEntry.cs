@@ -660,6 +660,9 @@ public sealed class ModEntry : Mod
                 containerExists:true,hasPhysicalItem:hasItem,hasBinding:itemHasBinding,isObserved:observed);
         }
 
+        if(HostGroundSlotAddress.TryParse(address,out _,out _))
+            return SmapiGroundInventoryScanner.MatchesAddress(address,observed,Game1.player);
+
         if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY))
             return false;
         var location=Game1.locations.FirstOrDefault(candidate=>
@@ -934,6 +937,7 @@ public sealed class ModEntry : Mod
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
             state.Lifecycle.Find,out _);
         return scan.Snapshot!=null&&scan.Issues.Count==0&&
+            !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot)&&
             SmapiJointCropHistory.TryConfirmCommitted(decoded.State.SaveId,checkpoint,core,core.Bindings,
                 recoveryJournal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal,
                 // 保存前只读预检依赖本会话完整联合事务；清理时必须额外核对真实主存档标记。
