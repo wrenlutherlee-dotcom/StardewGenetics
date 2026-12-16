@@ -43,7 +43,7 @@ internal static class HostInventoryHistoryAnalyzer
             int[]? common=null,int[]? partial=null)
             =>new(kind,Array.AsReadOnly(common??Array.Empty<int>()),
                 Array.AsReadOnly(partial??Array.Empty<int>()));
-        if(intentCount<1||intentCount>128||evidence==null||evidence.Count==0||
+        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||evidence==null||evidence.Count==0||
             evidence.Any(x=>x==null||x.Address==null||x.MatchingBoundaries==null||
                 x.MatchingBoundaries.Any(b=>b<0||b>intentCount)||
                 x.MatchingBoundaries.Distinct().Count()!=x.MatchingBoundaries.Count)||
@@ -250,7 +250,7 @@ internal static class HostCropHistoryAnalyzer
         bool allowCommittedFinalEntries=false)
     {
         ArgumentNullException.ThrowIfNull(inspect);
-        if(history==null||history.Count<1||history.Count>128||
+        if(history==null||history.Count<1||history.Count>HostJointRecoveryJournal.MaxIntents||
             history.Any(x=>x==null||string.IsNullOrWhiteSpace(x.TransactionId))||
             history.Select(x=>x.TransactionId).Distinct(StringComparer.Ordinal).Count()!=history.Count)
             return null;
@@ -281,7 +281,7 @@ internal static class HostCropHistoryAnalyzer
     internal static IReadOnlyList<int>? MatchingBoundaries(
         IReadOnlyList<HostCropHistoryObservation>? observations,int intentCount)
     {
-        if(intentCount<1||intentCount>128||observations==null||observations.Count==0||
+        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||observations==null||observations.Count==0||
             observations.Any(x=>x==null||x.TransactionIndex<0||x.TransactionIndex>=intentCount)||
             observations.Select(x=>x.TransactionIndex).Distinct().Count()!=observations.Count)
             return null;
@@ -359,7 +359,7 @@ internal static class HostJointHistoryAnalyzer
     {
         bool Valid(IReadOnlyList<int>? values)=>values!=null&&values.Count>0&&
             values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
-        if(intentCount<1||intentCount>128||persistedBoundary<0||persistedBoundary>=intentCount||
+        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||persistedBoundary<0||persistedBoundary>=intentCount||
             !markersValidated||!Valid(validatedCoreBoundaries)||
             !validatedCoreBoundaries!.Contains(persistedBoundary)||
             inventory==null||
@@ -416,7 +416,7 @@ internal static class HostJointHistoryAnalyzer
             =>new(kind,Array.AsReadOnly(boundaries??Array.Empty<int>()));
         bool Valid(IReadOnlyList<int>? values)=>values!=null&&
             values.All(x=>x>=0&&x<=intentCount)&&values.Distinct().Count()==values.Count;
-        if(intentCount<1||intentCount>128||persistedBoundary<0||persistedBoundary>intentCount||
+        if(intentCount<1||intentCount>HostJointRecoveryJournal.MaxIntents||persistedBoundary<0||persistedBoundary>intentCount||
             expectedCropCount<(allowNoCropPlots?0:1)||expectedCropCount>intentCount||crops==null||
             crops.Count!=expectedCropCount||!Valid(validatedCoreBoundaries)||
             inventory==null||!Valid(inventory.CommonBoundaries)||
@@ -443,7 +443,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
         string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null);
-    private const int MaxIntents=128;
+    internal const int MaxIntents=1024;
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
     private readonly string path;
@@ -1739,7 +1739,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryConfirmJointCommit(StardewGenetics.Core.Runtime.GeneticsCore core,
         string savedCheckpoint,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
-        Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null)
+        Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null,bool clearJournal=true)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
         // TryConfirmJournal 在全部取证回调结束后重新核验同一日志和完整回执链，
@@ -1752,7 +1752,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
                 analysis.CommonBoundaries[0]==intents.Count;
-        });
+        },clearJournal);
     }
 
     /// <summary>仅在加载的游戏存档同时证明核心检查点和完整库存计划均已提交后清除日志。</summary>
@@ -1830,8 +1830,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             _=>HostRecoveryDecision.Quarantine
         };
 
-    /// <summary>仅在可信检查确认整个事务链及最终检查点均已持久化后清除日志。</summary>
-    internal bool TryConfirmJournal(string savedCheckpoint,Func<IReadOnlyList<JointInventoryIntent>,bool> verifyDurableJournal)
+    /// <summary>核验同一完整事务链；保存前只读预检，实际持久化确认后才允许清除。</summary>
+    internal bool TryConfirmJournal(string savedCheckpoint,Func<IReadOnlyList<JointInventoryIntent>,bool> verifyDurableJournal,
+        bool clearJournal=true)
     {
         ArgumentNullException.ThrowIfNull(verifyDurableJournal);
         var entry=Load();
@@ -1846,6 +1847,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var latest=Load();
         if(latest==null||!string.Equals(serialized,JsonSerializer.Serialize(latest),StringComparison.Ordinal)||
             !MatchesCheckpoint(savedCheckpoint,latest,HistoryOf(latest)))return false;
+        if(!clearJournal)return true;
         try{files.Delete(path);return true;}
         catch{faulted=true;throw;}
     }

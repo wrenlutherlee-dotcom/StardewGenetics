@@ -61,6 +61,8 @@ internal sealed class HostJointTransactionExecutor
             ()=>
             {
                 if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
+                // 正常容量限制不是事务执行中断；不启动新事务、不冻结正常存档。
+                if(journal.IntentCount>=HostJointRecoveryJournal.MaxIntents)return JointCommitStatus.Rejected;
                 var snapshot=session.Store.Read();
                 CoreSaveState? Restore(CoreSaveSnapshot value)=>
                     core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;

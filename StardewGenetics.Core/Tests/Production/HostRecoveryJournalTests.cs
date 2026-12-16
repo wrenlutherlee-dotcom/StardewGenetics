@@ -626,6 +626,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         // snapshot must not be deleted using proof gathered for the previous snapshot.
         var persistedJournal=File.ReadAllText(JournalPath);
         Assert.Contains("\"CoreCompleted\":true",persistedJournal);
+        Assert.True(Open().TryConfirmJournal(final,intents=>intents.Count==2,clearJournal:false));
+        Assert.Equal(persistedJournal,File.ReadAllText(JournalPath));
         Assert.False(Open().TryConfirmJournal(final,intents=>
         {
             // Simulate another valid writer replacing the durable journal while the
@@ -1345,6 +1347,29 @@ public sealed class HostRecoveryJournalTests : IDisposable
             2,0,new[]{0,1},inventory,crops,2,true).Kind);
         Assert.Equal(HostJointHistoryKind.Conflict,HostJointHistoryAnalyzer.Analyze(
             2,0,new[]{0,1},inventory,crops,1,true).Kind);
+    }
+
+    [Theory]
+    [InlineData(129)]
+    [InlineData(1024)]
+    public void AllHistoryAnalyzersShareTheExpandedBoundedJournalCapacity(int count)
+    {
+        Assert.True(count<=HostJointRecoveryJournal.MaxIntents);
+        var address=HostPlantSlotAddress.Create("Farm",4,7);
+        var inventory=HostInventoryHistoryAnalyzer.Analyze(
+            new[]{new HostInventoryHistoryEvidence(address,new[]{count})},count);
+        Assert.Equal(HostInventoryHistoryKind.UniqueBoundary,inventory.Kind);
+        var observations=new[]{new HostCropHistoryObservation(count-1,false,true)};
+        var boundaries=HostCropHistoryAnalyzer.MatchingBoundaries(observations,count);
+        Assert.Equal(new[]{count},boundaries!.ToArray());
+        var crops=new[]{new HostCropHistoryBoundaryEvidence("Farm",4,7,boundaries)};
+        var result=HostJointHistoryAnalyzer.Analyze(count,count,new[]{count},inventory,crops,1,true);
+        Assert.Equal(HostJointHistoryKind.UniqueBoundary,result.Kind);
+        Assert.Equal(new[]{count},result.CommonBoundaries.ToArray());
+        int overflow=HostJointRecoveryJournal.MaxIntents+1;
+        Assert.Equal(HostInventoryHistoryKind.Invalid,HostInventoryHistoryAnalyzer.Analyze(
+            new[]{new HostInventoryHistoryEvidence(address,new[]{overflow})},overflow).Kind);
+        Assert.Null(HostCropHistoryAnalyzer.MatchingBoundaries(observations,overflow));
     }
 
     [Fact]

@@ -18,6 +18,8 @@ namespace StardewGenetics.Host;
 public sealed class ModEntry : Mod
 {
     private const string EmbeddedCheckpointKey="StardewGenetics.Host/CheckpointV1";
+    private const string SaveConfirmationKey="StardewGenetics.Host/SaveConfirmationV1";
+    private (string Checkpoint,string Confirmation)? pendingJournalConfirmation;
     private GeneticsCore? core;
     private StartupApi? startup;
     private HostSaveSession? save;
@@ -729,6 +731,8 @@ public sealed class ModEntry : Mod
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         if(!Context.IsMainPlayer||saveLifecycle==null)return;
+        pendingJournalConfirmation=null;
+        bool allowConfirmation=save?.CanBeginTransaction==true;
         try
         {
             saveLifecycle.StageCheckpoint(checkpoint=>
@@ -741,19 +745,77 @@ public sealed class ModEntry : Mod
                 HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
                     value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
                     ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
+                // 保存前只读预检：仍保留日志。只有全部实体证据通过才暂存本次唯一标记。
+                if(allowConfirmation&&recoveryJournal?.Read()!=null)
+                {
+                    try
+                    {
+                        if(TryConfirmLiveJournal(checkpoint,clearJournal:false))
+                        {
+                            string confirmation=Guid.NewGuid().ToString("N");
+                            Game1.player.modData[SaveConfirmationKey]=confirmation;
+                            if(Game1.player.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
+                                pendingJournalConfirmation=(checkpoint,confirmation);
+                        }
+                    }
+                    catch(Exception ex)
+                    {
+                        Monitor.Log($"Genetics save confirmation precheck unavailable; recovery journal retained: {ex.Message}",LogLevel.Warn);
+                    }
+                }
             });
         }
         catch(Exception ex)
         {
+            pendingJournalConfirmation=null;
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
             throw;
         }
     }
 
-    /// <summary>游戏保存结束只退出内存保存阶段，不确认磁盘事务原子性。</summary>
+    /// <summary>配对保存结束后读取真实主存档，并重新核对实体证据，才可清理已提交日志。</summary>
     private void OnSaved(object? sender,SavedEventArgs e)
     {
-        if(Context.IsMainPlayer)saveLifecycle?.OnSaved();
+        if(!Context.IsMainPlayer)return;
+        saveLifecycle?.OnSaved();
+        var pending=pendingJournalConfirmation;
+        pendingJournalConfirmation=null;
+        if(pending==null||save?.CanBeginTransaction!=true||recoveryJournal==null)return;
+        try
+        {
+            // Saved 本身及内存 modData 均不视为持久化证明。实际文件须包括本次唯一标记，
+            // 排除前一次恰好含相同 Core 检查点的旧文件。
+            string? folder=Constants.CurrentSavePath;
+            string? saveId=Constants.SaveFolderName;
+            if(string.IsNullOrWhiteSpace(folder)||string.IsNullOrWhiteSpace(saveId)||
+                save.Capture()!=pending.Value.Checkpoint)return;
+            using var stream=File.Open(Path.Combine(folder,saveId),FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(!HostCheckpointStorage.MatchesSavedCheckpoint(stream,EmbeddedCheckpointKey,pending.Value.Checkpoint,
+                SaveConfirmationKey,pending.Value.Confirmation)||
+                !TryConfirmLiveJournal(pending.Value.Checkpoint,clearJournal:true))
+            {
+                Monitor.Log("Genetics save confirmation incomplete; recovery journal retained.",LogLevel.Warn);
+                return;
+            }
+            Monitor.Log("Committed genetics journal confirmed after saving.",LogLevel.Trace);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics save confirmation unavailable; recovery journal retained: {ex.Message}",LogLevel.Warn);
+        }
+    }
+
+    private bool TryConfirmLiveJournal(string checkpoint,bool clearJournal)
+    {
+        if(core==null||recoveryJournal==null||Game1.player==null||
+            !TransactionCheckpointCodec.TryDecode(checkpoint,out var decoded)||decoded==null||
+            decoded.State.SaveId!=Constants.SaveFolderName||
+            !core.TryRestoreSave(decoded.State.SaveId,decoded.State,out var state)||state==null)return false;
+        var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
+            state.Lifecycle.Find,out _);
+        return scan.Snapshot!=null&&scan.Issues.Count==0&&
+            SmapiJointCropHistory.TryConfirmCommitted(decoded.State.SaveId,checkpoint,core,core.Bindings,
+                recoveryJournal,scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal);
     }
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
@@ -768,6 +830,7 @@ public sealed class ModEntry : Mod
         save?.Dispose();
         save=null;
         saveLifecycle=null;
+        pendingJournalConfirmation=null;
         recoveryJournal=null;
         founderBootstrap=null;
         planting=null;
