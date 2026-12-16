@@ -287,6 +287,18 @@ public sealed class HarvestPhysicalMutationBatchTests
     }
 
     [Fact]
+    public void MixedGroundAndBackpackBatchRestoresAllOutputsWhenCropFails()
+    {
+        var slots=new TestOutput?[3];
+        var first=Reserve(slots,0,new TestOutput());
+        var extra=Reserve(slots,1,new TestOutput());
+        var ordinary=Reserve(slots,2,new TestOutput());
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostHarvestPhysicalMutationBatch.ApplyPrepared(
+            new[]{first,extra,ordinary},()=>false,()=>true));
+        Assert.All(slots,slot=>Assert.Null(slot));
+    }
+
+    [Fact]
     public void GroundAndBackpackPreparedOutputsShareHarvestCompensation()
     {
         var slots=new TestOutput?[2];

@@ -14,7 +14,7 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
-/// <summary>一次已验证的田间收获预检，绑定精确 Crop 与预留的空背包槽位。</summary>
+/// <summary>一次已验证的田间收获预检，绑定精确 Crop 与预留的背包或地面地址。</summary>
 internal sealed record SmapiHarvestSlotProof(
     HarvestSlotEvidence Evidence,
     Farmer Player,
@@ -41,13 +41,13 @@ internal sealed record SmapiHarvestSlotProof(
     internal string? OrdinarySideProductId { get; init; }
 }
 
-/// <summary>一个独立收获产物对应的背包槽与品质。</summary>
+/// <summary>一个独立收获产物对应的物理地址与品质。</summary>
 internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality)
 {
     internal bool IsGround=>Slot==-1;
 }
 
-/// <summary>仅 Host 使用的普通产物及其预留空槽，不进入遗传库存计划。</summary>
+/// <summary>仅 Host 使用的普通产物及其临时交付地址，不进入遗传库存计划。</summary>
 internal sealed record SmapiOrdinaryHarvestOutputSlot(int Slot,Item Item,HostOrdinaryHarvestOutputEvidence Evidence);
 
 /// <summary>只读验证普通田间 Grab 收获入口；不生成产物、不修改 Crop 或背包。</summary>
@@ -113,61 +113,44 @@ internal static class SmapiHarvestSlotPreparation
         bool scythe=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe;
         var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        SmapiHarvestOutputSlot[] outputProofs;
-        if(scythe)
+        // Grab 仅首件进入背包；镰刀全部落地。额外产物不依赖背包空槽。
+        int groundStart=scythe?0:1;
+        int groundCount=harvest.Quantity-groundStart;
+        var outputs=new List<SmapiHarvestOutputSlot>(harvest.Quantity);
+        if(!scythe)
         {
-            // 原版镰刀产物直接落地；以 Core 稳定材料身份预留地址，不依赖背包容量。
-            if(reservedOutputSlot!=null||reservedOutputSlots!=null)return null;
-            if(reservedGroundOutputs!=null)
+            if(reservedOutputSlot!=null&&reservedOutputSlots!=null)return null;
+            if(reservedOutputSlots!=null&&reservedOutputSlots.Count!=1)return null;
+            int slot=reservedOutputSlot??(reservedOutputSlots!=null?reservedOutputSlots[0]:
+                FindEmptyPlayerSlots(player,1).DefaultIfEmpty(-1).First());
+            if(slot<0||slot>=player.Items.Count||player.Items[slot]!=null)
             {
-                outputProofs=reservedGroundOutputs.ToArray();
-                if(outputProofs.Length!=harvest.Quantity||
-                    outputProofs.Where((slot,index)=>slot==null||!slot.IsGround||
-                        slot.Quality!=(index==0?harvest.Quality:0)||
-                        !HostGroundSlotAddress.TryParse(slot.Address,out var name,out _)||
-                        name!=location.NameOrUniqueName).Any())return null;
+                onInsufficientSlots?.Invoke();
+                return null;
             }
-            else
-            {
-                if(deriveOutputId==null)return null;
-                outputProofs=Enumerable.Range(0,harvest.Quantity).Select(index=>
-                    new SmapiHarvestOutputSlot(HostGroundSlotAddress.Create(location.NameOrUniqueName,
-                        deriveOutputId(materialId,cycle,harvest.Quantity,index)),
-                        -1,index==0?harvest.Quality:0)).ToArray();
-            }
+            outputs.Add(new(new(SmapiInventoryScanner.AdapterId,playerContainer,
+                slot.ToString(CultureInfo.InvariantCulture)),slot,harvest.Quality));
         }
-        else
+        else if(reservedOutputSlot!=null||reservedOutputSlots!=null)return null;
+
+        if(reservedGroundOutputs!=null)
         {
-            if(reservedGroundOutputs!=null)return null;
-            int[] outputSlots;
-            if(reservedOutputSlots!=null)
-            {
-                outputSlots=reservedOutputSlots.ToArray();
-                if(reservedOutputSlot!=null||outputSlots.Length!=harvest.Quantity||
-                    outputSlots.Distinct().Count()!=outputSlots.Length||
-                    outputSlots.Any(slot=>slot<0||slot>=player.Items.Count||player.Items[slot]!=null))
-                    return null;
-            }
-            else if(reservedOutputSlot!=null)
-            {
-                int slot=reservedOutputSlot.Value;
-                if(harvest.Quantity!=1||slot<0||slot>=player.Items.Count||player.Items[slot]!=null)
-                    return null;
-                outputSlots=new[]{slot};
-            }
-            else
-            {
-                outputSlots=FindEmptyPlayerSlots(player,harvest.Quantity);
-                if(outputSlots.Length!=harvest.Quantity)
-                {
-                    onInsufficientSlots?.Invoke();
-                    return null;
-                }
-            }
-            outputProofs=outputSlots.Select((slot,index)=>new SmapiHarvestOutputSlot(
-                new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
-                    slot.ToString(CultureInfo.InvariantCulture)),slot,index==0?harvest.Quality:0)).ToArray();
+            if(reservedGroundOutputs.Count!=groundCount||
+                reservedGroundOutputs.Where((slot,index)=>slot==null||!slot.IsGround||
+                    slot.Quality!=(index+groundStart==0?harvest.Quality:0)||
+                    !HostGroundSlotAddress.TryParse(slot.Address,out var name,out _)||
+                    name!=location.NameOrUniqueName).Any())return null;
+            outputs.AddRange(reservedGroundOutputs);
         }
+        else if(groundCount>0)
+        {
+            if(deriveOutputId==null)return null;
+            for(int index=groundStart;index<harvest.Quantity;index++)
+                outputs.Add(new(HostGroundSlotAddress.Create(location.NameOrUniqueName,
+                    deriveOutputId(materialId,cycle,harvest.Quantity,index)),
+                    -1,index==0?harvest.Quality:0));
+        }
+        var outputProofs=outputs.ToArray();
         if(outputProofs.Length==0||outputProofs.Select(slot=>slot.Address).Distinct().Count()!=outputProofs.Length)
             return null;
         int outputSlot=outputProofs[0].Slot;
@@ -199,7 +182,7 @@ internal static class SmapiHarvestSlotPreparation
         };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
 
-         return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
+        return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
             outputSlot,regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
             harvest.Quality,harvest.MaximumStackSize)
             {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId};
@@ -262,7 +245,7 @@ internal static class SmapiHarvestSlotPreparation
         return fingerprint==proof.Evidence.CropFingerprint;
     }
 
-    /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和空背包槽。</summary>
+    /// <summary>在实体写入前重新验证同一 Crop、周期、绑定和交付地址。</summary>
     internal static bool Revalidate(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
     {
@@ -277,26 +260,18 @@ internal static class SmapiHarvestSlotPreparation
 
         bool ground=proof.Evidence.UsesNonIndexedOutput;
         if(ground!=proof.Evidence.IsScytheRoute||
-            proof.AllOutputSlots.Any(slot=>slot.IsGround!=ground))return false;
+            proof.OutputSlots.Where((slot,index)=>slot.IsGround!=(ground||index>0)).Any())return false;
         if(proof.OffspringSlot is { } seed)
         {
-            if(seed.Quality!=0)return false;
-            if(ground)
-            {
-                var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
-                if(seed.Address!=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id)||
-                    !SmapiGroundInventoryScanner.MatchesAddress(seed.Address,false,proof.Player))return false;
-            }
-            else if(seed.Slot<0||seed.Slot>=proof.Player.Items.Count||proof.Player.Items[seed.Slot]!=null||
-                proof.OutputSlots.Any(x=>x.Slot==seed.Slot)||
-                seed.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                    "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                    seed.Slot.ToString(CultureInfo.InvariantCulture)))return false;
+            var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
+            if(seed.Quality!=0||!seed.IsGround||
+                seed.Address!=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id)||
+                !SmapiGroundInventoryScanner.MatchesAddress(seed.Address,false,proof.Player))return false;
         }
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
             saveId,bindings,find,isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
-            reservedOutputSlots:ground?null:proof.OutputSlots.Select(slot=>slot.Slot).ToArray(),
-            reservedGroundOutputs:ground?proof.OutputSlots:null);
+            reservedOutputSlots:ground?null:proof.OutputSlots.Where(slot=>!slot.IsGround).Select(slot=>slot.Slot).ToArray(),
+            reservedGroundOutputs:proof.OutputSlots.Where(slot=>slot.IsGround).ToArray());
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
@@ -305,7 +280,7 @@ internal static class SmapiHarvestSlotPreparation
             RevalidateOrdinaryOutputs(proof,bindings);
     }
 
-    /// <summary>在所有遗传产物及子代槽确定后，为原版未绑定副产物保留独立空槽。</summary>
+    /// <summary>为原版未绑定副产物保留独立地面实体。</summary>
     internal static SmapiHarvestSlotProof? ReserveOrdinaryOutputs(SmapiHarvestSlotProof proof,
         SpeciesBindings bindings,IReadOnlyList<Item> items)
     {
@@ -313,20 +288,16 @@ internal static class SmapiHarvestSlotPreparation
             items.Count!=(proof.OrdinarySideProductId==null?0:1)||
             items.Any(item=>item==null||item.QualifiedItemId!=proof.OrdinarySideProductId||
                 item.Stack!=1||item is not StardewValley.Object obj||obj.Quality!=0))return null;
-        var reserved=proof.AllOutputSlots.Where(x=>!x.IsGround).Select(x=>x.Slot).ToHashSet();
         var outputs=new List<SmapiOrdinaryHarvestOutputSlot>();
         foreach(var item in items)
         {
             if(item==null||bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Item)!=null||
-                outputs.Any(x=>ReferenceEquals(x.Item,item)))return null;
-            var reservation=SmapiWritablePlayerSlots.ReserveOrdinaryOutput(proof.Player,item,reserved);
-            if(reservation==null)return null;
-            int slot=reservation.Value.Slot;
-            reserved.Add(slot);
-            var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                slot.ToString(CultureInfo.InvariantCulture));
-            outputs.Add(new(slot,item,new(address,item.QualifiedItemId,item.Stack,
+                outputs.Any(x=>ReferenceEquals(x.Item,item))||
+                SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
+                    proof.Tile*64f+new Vector2(32f,32f),item,proof.Evidence.SaveId,()=>true)==null)return null;
+            var address=HostOrdinaryHarvestOutputEvidence.CreateGroundAddress(proof.Location.NameOrUniqueName,
+                proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,item.QualifiedItemId);
+            outputs.Add(new(-1,item,new(address,item.QualifiedItemId,item.Stack,
                 SmapiItemFingerprint.Compute(item))));
         }
         return proof with {OrdinaryOutputs=Array.AsReadOnly(outputs.ToArray())};
@@ -336,54 +307,37 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof.OrdinaryOutputs==null||
             proof.OrdinaryOutputs.Count!=(proof.OrdinarySideProductId==null?0:1))return false;
-        var reserved=proof.AllOutputSlots.Where(x=>!x.IsGround).Select(x=>x.Slot).ToHashSet();
         var instances=new HashSet<Item>(ReferenceEqualityComparer.Instance);
         foreach(var output in proof.OrdinaryOutputs)
         {
             if(output==null||output.Item==null||output.Evidence==null||
                 output.Evidence.QualifiedItemId!=proof.OrdinarySideProductId||
                 output.Evidence.Quantity!=1||output.Item is not StardewValley.Object obj||obj.Quality!=0||
-                !reserved.Add(output.Slot)||!instances.Add(output.Item)||
-                output.Slot<0||output.Slot>=proof.Player.Items.Count||
-                proof.Player.Items[output.Slot]!=null||
-                output.Evidence.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                    "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                    output.Slot.ToString(CultureInfo.InvariantCulture))||
+                !instances.Add(output.Item)||output.Slot!=-1||
+                output.Evidence.Address!=HostOrdinaryHarvestOutputEvidence.CreateGroundAddress(
+                    proof.Location.NameOrUniqueName,proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,
+                    output.Evidence.QualifiedItemId)||
                 output.Item.QualifiedItemId!=output.Evidence.QualifiedItemId||
                 output.Item.Stack!=output.Evidence.Quantity||
                 SmapiItemFingerprint.Compute(output.Item)!=output.Evidence.Fingerprint||
                 output.Item.modData.ContainsKey(SmapiMaterialBinding.Key)||
                 bindings.Find("stardew",output.Item.QualifiedItemId,MaterialRoles.Item)!=null||
-                SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,output.Slot,
-                    output.Item,requireUnbound:true)==null)return false;
+                SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
+                    proof.Tile*64f+new Vector2(32f,32f),output.Item,proof.Evidence.SaveId,()=>true)==null)return false;
         }
         return true;
     }
 
-    /// <summary>为授粉子代预留独立空槽，不占用普通收获产物槽。</summary>
+    /// <summary>授粉子代属于附加交付，预留独立地面材料地址，不占用首件手摘物品的背包槽。</summary>
     internal static SmapiHarvestOutputSlot? ReserveOffspringSlot(SmapiHarvestSlotProof proof)
     {
         if(proof==null||proof.OffspringSlot!=null||!Context.IsMainPlayer||
             !ReferenceEquals(proof.Player,Game1.player))return null;
-        if(proof.Evidence.UsesNonIndexedOutput)
-        {
-            var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
-            var address=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id);
-            return !proof.OutputSlots.Any(slot=>slot.Address==address)&&
-                SmapiGroundInventoryScanner.MatchesAddress(address,false,proof.Player)
-                ?new SmapiHarvestOutputSlot(address,-1,0):null;
-        }
-        var reserved=proof.OutputSlots.Select(x=>x.Slot)
-            .Concat(proof.OrdinaryOutputs.Select(x=>x.Slot)).ToHashSet();
-        for(int i=0;i<proof.Player.Items.Count;i++)
-        {
-            if(reserved.Contains(i)||proof.Player.Items[i]!=null)continue;
-            var address=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                "player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                i.ToString(CultureInfo.InvariantCulture));
-            return new SmapiHarvestOutputSlot(address,i,0);
-        }
-        return null;
+        var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
+        var address=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id);
+        return !proof.OutputSlots.Any(slot=>slot.Address==address)&&
+            SmapiGroundInventoryScanner.MatchesAddress(address,false,proof.Player)
+            ?new SmapiHarvestOutputSlot(address,-1,0):null;
     }
 
     private static bool IsSupportedRoute(Crop crop,Farmer player,bool forced)

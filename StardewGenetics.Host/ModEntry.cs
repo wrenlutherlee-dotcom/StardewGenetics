@@ -232,13 +232,27 @@ public sealed class ModEntry : Mod
                                     string? confirmation=recoveryPlayer.modData.TryGetValue(
                                         SaveConfirmationKey,out var savedMarker)?savedMarker:null;
                                     bool EmptyOrdinarySlot(InventoryAddress address)
-                                        =>Context.IsMainPlayer&&ReferenceEquals(Game1.player,recoveryPlayer)&&
-                                            address.AdapterId==SmapiInventoryScanner.AdapterId&&
-                                            address.ContainerId=="player:"+recoveryPlayer.UniqueMultiplayerID.ToString(
+                                    {
+                                        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,recoveryPlayer)||
+                                            address.AdapterId!=SmapiInventoryScanner.AdapterId)return false;
+                                        if(HostOrdinaryHarvestOutputEvidence.IsGroundAddress(address))
+                                        {
+                                            // 仅在加载旧检查点且已有完整联合边界证据的路径使用。
+                                            // 普通 Debris 不持久化；只有明确已加载且空的地图才证明
+                                            // 本次临时交付未保留。不猜测同类普通物品身份，不执行恢复写入。
+                                            var seen=new HashSet<GameLocation>(ReferenceEqualityComparer.Instance);
+                                            var maps=Game1.locations.Append(recoveryPlayer.currentLocation)
+                                                .Where(map=>map!=null&&seen.Add(map)&&
+                                                    address.ContainerId=="location:"+Uri.EscapeDataString(map.NameOrUniqueName))
+                                                .ToArray();
+                                            return maps.Length==1&&maps[0].debris.Count==0;
+                                        }
+                                        return address.ContainerId=="player:"+recoveryPlayer.UniqueMultiplayerID.ToString(
                                                 System.Globalization.CultureInfo.InvariantCulture)&&
                                             int.TryParse(address.SlotId,System.Globalization.NumberStyles.None,
                                                 System.Globalization.CultureInfo.InvariantCulture,out int slot)&&
                                             slot>=0&&slot<recoveryPlayer.Items.Count&&recoveryPlayer.Items[slot]==null;
+                                    }
                                     GeneticInventorySnapshot? freshView=scan.Snapshot;
                                     bool AddressExists(InventoryAddress address)
                                         =>freshView!=null&&IsCurrentInventoryAddress(address,freshView);

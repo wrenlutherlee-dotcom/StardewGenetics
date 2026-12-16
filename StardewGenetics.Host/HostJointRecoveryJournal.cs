@@ -214,7 +214,19 @@ internal sealed record HostHarvestMutationEvidence(
 
 /// <summary>普通收获产物的精确空槽前态及预期后态，不创建 Core 材料身份。</summary>
 internal sealed record HostOrdinaryHarvestOutputEvidence(InventoryAddress Address,
-    string QualifiedItemId,int Quantity,string Fingerprint);
+    string QualifiedItemId,int Quantity,string Fingerprint)
+{
+    // 仅事务交付证据，不是 Core 材料地址或持久化物品身份。
+    internal static InventoryAddress CreateGroundAddress(string location,string parentId,long cycle,string itemId)
+        =>new("stardew.inventory","location:"+Uri.EscapeDataString(location),
+            "ordinary-debris:"+Uri.EscapeDataString(parentId)+":"+
+            cycle.ToString(System.Globalization.CultureInfo.InvariantCulture)+":"+Uri.EscapeDataString(itemId));
+
+    internal static bool IsGroundAddress(InventoryAddress address)
+        =>address.AdapterId=="stardew.inventory"&&
+            address.ContainerId.StartsWith("location:",StringComparison.Ordinal)&&
+            address.SlotId.StartsWith("ordinary-debris:",StringComparison.Ordinal);
+}
 
 /// <summary>绑定同一次真实主存档保存标记与完整 Core 检查点。</summary>
 internal sealed record HostOrdinaryHarvestSaveConfirmation(string CheckpointFingerprint,string Confirmation);
@@ -683,7 +695,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     !ValidPlantingEvidence(item.PlantingMutation,item.Intent)))
                     throw new InvalidDataException("Invalid planting mutation evidence.");
                 if(item.OrdinaryHarvestOutputs!=null&&
-                    !ValidOrdinaryHarvestOutputs(item.OrdinaryHarvestOutputs,item.Intent))
+                    !ValidOrdinaryHarvestOutputs(item.OrdinaryHarvestOutputs,item.Intent,item.HarvestMutation))
                     throw new InvalidDataException("Invalid ordinary harvest output evidence.");
                 if(item.OrdinarySaveConfirmation is { } confirmation&&
                     (!item.CoreCompleted||!IsHash(confirmation.CheckpointFingerprint)||
@@ -954,7 +966,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     private static bool ValidOrdinaryHarvestOutputs(
-        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs,JointInventoryIntent intent)
+        IReadOnlyList<HostOrdinaryHarvestOutputEvidence> outputs,JointInventoryIntent intent,
+        HostHarvestMutationEvidence? cropEvidence)
     {
         if(outputs.Count==0||intent?.Core==null||intent.Inventory?.Changes==null||
             intent.Core.Id!=intent.Inventory.TransactionId||
@@ -965,10 +978,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string? container=null;
         foreach(var output in outputs)
         {
-            if(output==null||output.Address==null||!IsCanonicalPlayerSlot(output.Address)||
+            if(output==null||output.Address==null||
                 !addresses.Add(output.Address)||string.IsNullOrWhiteSpace(output.QualifiedItemId)||
                 output.Quantity<=0||!IsHash(output.Fingerprint)||
                 intent.Inventory.Changes.Any(change=>change.Address==output.Address))return false;
+            if(!IsCanonicalPlayerSlot(output.Address))
+            {
+                // 仅接受与已记录 Crop 及收获周期对应的原版普通副产物临时交付地址。
+                if(cropEvidence==null||cropEvidence.TransactionId!=intent.Core.Id||
+                    output.Quantity!=1||output.QualifiedItemId is not ("(O)178" or "(O)770")||
+                    output.Address!=HostOrdinaryHarvestOutputEvidence.CreateGroundAddress(
+                        cropEvidence.LocationName,ReadMarkerMaterialId(cropEvidence.MarkerRaw),
+                        ReadMarkerCycle(cropEvidence.MarkerRaw),output.QualifiedItemId))return false;
+            }
             container??=output.Address.ContainerId;
             if(container!=output.Address.ContainerId)return false;
         }
@@ -993,7 +1015,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
             entry.OrdinaryHarvestOutputs!=null||entry.HarvestMutation!=null)return false;
         var copy=Array.AsReadOnly(outputs.ToArray());
-        if(!ValidOrdinaryHarvestOutputs(copy,entry.Intent)||
+        if(!ValidOrdinaryHarvestOutputs(copy,entry.Intent,cropEvidence)||
             !IsValidHarvestMutationEvidence(cropEvidence,entry.Intent))return false;
         // 同一次原子日志替换保存普通产物与 Crop 前态，避免输出前态已有而 Crop 证明缺失。
         Persist(entry with {OrdinaryHarvestOutputs=copy,HarvestMutation=cropEvidence});

@@ -628,6 +628,35 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void OrdinaryGroundEvidenceMatchesHarvestIdentityAndKeepsNoGeneticSlot()
+    {
+        var journal=Open();
+        var intent=HarvestIntent("tx","plant",3,regrows:false);
+        var genetic=HostGroundSlotAddress.Create("Farm","fruit");
+        intent=intent with {Inventory=new GeneticInventoryPlan("tx","stardew.inventory",0,
+            new[]{new InventorySlotChange(genetic,null,new GeneticInventorySlot(genetic,"fruit",1))})};
+        var address=HostOrdinaryHarvestOutputEvidence.CreateGroundAddress("Farm","plant",3,"(O)178");
+        var ordinary=new HostOrdinaryHarvestOutputEvidence(address,"(O)178",1,new string('A',64));
+        var before=new HarvestCropStateSnapshot(1,false,0,0,Array.Empty<HarvestCropModDataEntry>());
+        var marker=new HarvestCropMutationMarker(1,"save","tx","plant",3,before,false,0,0,"prepared");
+        var cropEvidence=new HostHarvestMutationEvidence("tx",HarvestCropMutationMarkerCodec.Encode(marker),
+            "Farm",4,7,false);
+        Assert.True(HostOrdinaryHarvestOutputEvidence.IsGroundAddress(address));
+        Assert.False(HostGroundSlotAddress.TryParse(address,out _,out _));
+        Assert.True(journal.TryBegin(intent));
+        journal.MarkApplying("tx");
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Address=
+            HostOrdinaryHarvestOutputEvidence.CreateGroundAddress("Farm","plant",4,"(O)178")}},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Address=
+            HostOrdinaryHarvestOutputEvidence.CreateGroundAddress("Other","plant",3,"(O)178")}},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {Quantity=2}},cropEvidence));
+        Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary with {QualifiedItemId="(O)770"}},cropEvidence));
+        Assert.True(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary},cropEvidence));
+        Assert.Equal(ordinary,Assert.Single(Open().ReadOrdinaryHarvestOutputs("tx")));
+        Assert.Equal(genetic,Assert.Single(Open().Read()!.Inventory.Changes).Address);
+    }
+
+    [Fact]
     public void OrdinaryHarvestEvidenceRejectsNonHarvestIntent()
     {
         var journal=Open();

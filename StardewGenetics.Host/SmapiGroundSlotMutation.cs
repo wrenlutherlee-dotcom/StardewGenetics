@@ -41,18 +41,36 @@ internal static class SmapiGroundSlotMutation
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material?.State!="core.active")return null;
 
-        Debris? created=null;
-        int quantity=item.Stack;
-        string fingerprint=SmapiItemFingerprint.Compute(item);
         bool SameIdentity(Item other)
             =>ReferenceEquals(item,other)||
                 (other.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)&&
                  MaterialBindingCodec.TryDecode(value,out var identity)&&identity!=null&&
                  identity.SaveId==saveId&&identity.MaterialId==materialId);
+        return ReserveOutput(player,location,origin,item,saveId,SameIdentity,canApply);
+    }
+
+    /// <summary>普通副产物保持未绑定；只在本次物理批次内按 Item/Debris 引用精确补偿。</summary>
+    internal static HostExactEmptySlotWrite<Item>? ReserveOrdinaryOutput(Farmer player,
+        GameLocation location,Vector2 origin,Item item,string saveId,Func<bool> canApply)
+    {
+        if(player==null||location==null||item==null||canApply==null||
+            item.Stack<=0||item.Stack>item.maximumStackSize()||!item.canBeTrashed()||
+            item.QualifiedItemId=="(O)73"||item.modData.ContainsKey(SmapiMaterialBinding.Key))return null;
+        return ReserveOutput(player,location,origin,item,saveId,
+            other=>ReferenceEquals(item,other),canApply);
+    }
+
+    private static HostExactEmptySlotWrite<Item>? ReserveOutput(Farmer player,
+        GameLocation location,Vector2 origin,Item item,string saveId,Func<Item,bool> sameIdentity,
+        Func<bool> canApply)
+    {
+        Debris? created=null;
+        int quantity=item.Stack;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
         bool Available()
         {
             if(!IsCurrent(player,location)||Constants.SaveFolderName!=saveId||
-                player.Items.Any(other=>other!=null&&SameIdentity(other)))return false;
+                player.Items.Any(other=>other!=null&&sameIdentity(other)))return false;
             int ownCount=0;
             foreach(var map in Loaded(player))
                 foreach(var debris in map.debris)
@@ -62,7 +80,7 @@ internal static class SmapiGroundSlotMutation
                         if(!ReferenceEquals(map,location)||++ownCount>1||
                             !ReferenceEquals(debris.item,item))return false;
                     }
-                    else if(debris.item is Item existing&&SameIdentity(existing))return false;
+                    else if(debris.item is Item existing&&sameIdentity(existing))return false;
                 }
             return true;
         }

@@ -73,8 +73,9 @@ internal static class SmapiHarvestPhysicalMutationFactory
         }
         foreach(var ordinary in proof.OrdinaryOutputs)
         {
-            var prepared=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,ordinary.Slot,
-                ordinary.Item,requireUnbound:true,canApply:()=>
+            var prepared=SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
+                proof.Tile*64f+new Microsoft.Xna.Framework.Vector2(32f,32f),
+                ordinary.Item,context.SaveId,canApply:()=>
                     ReferenceEquals(Game1.currentLocation,proof.Location)&&
                     ReferenceEquals(proof.Player.currentLocation,proof.Location)&&
                     ReferenceEquals(proof.Dirt.crop,proof.Crop)&&

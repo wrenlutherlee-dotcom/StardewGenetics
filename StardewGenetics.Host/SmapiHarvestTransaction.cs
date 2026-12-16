@@ -105,24 +105,14 @@ internal sealed class SmapiHarvestTransaction
                 offspring.Offspring.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
                 return false;
             var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
-            if(seedSlot==null)
-            {
-                if(!proof.Evidence.UsesNonIndexedOutput)ShowInventoryFull();
-                return false;
-            }
+            if(seedSlot==null)return false;
             proof=proof with {OffspringSlot=seedSlot};
         }
 
         // 在准备任何 Core 候选之前确定主产物、授粉子代和普通副产物的全部容量。
         if(proof.OrdinarySideProductId is { } sideProductId)
         {
-            int reserved=proof.AllOutputSlots.Count(slot=>!slot.IsGround);
-            if(proof.Player.Items.Count(item=>item==null)<=reserved)
-            {
-                ShowInventoryFull();
-                return false;
-            }
-            var ordinary=ItemRegistry.Create(sideProductId,1,0);
+             var ordinary=ItemRegistry.Create(sideProductId,1,0);
             var mixedProof=SmapiHarvestSlotPreparation.ReserveOrdinaryOutputs(proof,core.Bindings,
                 new[]{ordinary});
             if(mixedProof==null)return false;
