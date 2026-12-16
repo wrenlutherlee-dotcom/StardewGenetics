@@ -65,7 +65,8 @@ internal sealed class SmapiMaturityTransaction
             if(!MaturityPreparation.TryGetReceiptRevision(session.Store,materialId,cycle-1,out var previousMaturity)||
                 previousMaturity>snapshot.Revision)return false;
             if(!HarvestPreparation.TryGetRegrowthReceiptRevision(session.Store,materialId,cycle-1,out previousHarvest))
-                return true; // 当前成熟周期尚未证明已收获，不推进。
+                return !HarvestPreparation.HasAnyReceipt(session.Store,materialId,cycle-1)&&
+                    !MaturityPreparation.HasReceipt(session.Store,materialId,cycle); // 无收获证据才允许保持当前周期。
             if(!crop.fullyGrown.Value||previousHarvest<=previousMaturity||previousHarvest>snapshot.Revision)return false;
         }
         else if(crop.fullyGrown.Value)return false;
@@ -73,9 +74,11 @@ internal sealed class SmapiMaturityTransaction
         if(MaturityPreparation.TryGetReceiptRevision(session.Store,materialId,cycle,out var existing))
         {
             if(existing<=previousHarvest||existing>snapshot.Revision||
-                HarvestPreparation.HasRegrowthReceipt(session.Store,materialId,cycle))return false;
+                HarvestPreparation.HasAnyReceipt(session.Store,materialId,cycle))return false;
             return WriteMarker(crop,snapshot.SaveId,materialId,cycle);
         }
+
+        if(HarvestPreparation.HasAnyReceipt(session.Store,materialId,cycle))return false;
 
         long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
         var time=new GeneticTime("stardew:"+snapshot.SaveId,tick);

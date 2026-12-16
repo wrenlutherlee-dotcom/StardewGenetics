@@ -187,6 +187,14 @@ public sealed class HarvestPreparation
         return deliversOffspring==(outcome.Status==ReproductionStatus.Formed);
     }
 
+    /// <summary>查询周期是否存在任一收获提交，包括无法解析的回执。</summary>
+    public static bool HasAnyReceipt(ICoreTransactionStore store,string materialId,long cycle)
+    {
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
+        var key=Hash(new {MaterialId=materialId,cycle});
+        return store.Find("core.harvest:"+key)!=null||store.Find("core.harvest.flower:"+key)!=null;
+    }
+
     /// <summary>确认指定周期存在唯一已提交的再生收获回执；不以实体状态替代提交证据。</summary>
     public static bool HasRegrowthReceipt(ICoreTransactionStore store,string materialId,long cycle)
         =>TryGetRegrowthReceiptRevision(store,materialId,cycle,out _);

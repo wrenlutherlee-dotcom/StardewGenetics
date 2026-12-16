@@ -45,6 +45,13 @@ public sealed class HarvestPreparationTests
         Assert.Equal(new[]{"a","a"},fruit.Record.Material.Genes["A"]);
         Assert.Equal(0L,store.Read().Revision);
         Assert.Null(service.Prepare("rules",0,inventory,a,b,"game","plant","fruit","fruit",0,3,2,regrows,new GeneticTime("game",2)));
+        Assert.False(HarvestPreparation.HasAnyReceipt(store,"plant",0));
+        Assert.Equal(TransactionStatus.Committed,new CoreTransactions(store,Restore).Commit(intent.Core).Status);
+        Assert.True(HarvestPreparation.HasAnyReceipt(store,"plant",0));
+        Assert.Equal(regrows,HarvestPreparation.TryGetRegrowthReceiptRevision(store,"plant",0,out var revision));
+        Assert.Equal(regrows?1L:0L,revision);
+        Assert.False(HarvestPreparation.HasAnyReceipt(store,"plant",1));
+        Assert.False(HarvestPreparation.HasRegrowthReceipt(store,"other",0));
     }
     [Theory]
     [InlineData(false)]
