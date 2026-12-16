@@ -183,6 +183,90 @@ public sealed class HarvestPhysicalMutationBatchTests
     }
 
     [Fact]
+    public void GroundPickupMovesExactEntityWithoutCopying()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        var inventory=new TestOutput?[1];
+        var target=Reserve(inventory,0,item);
+        Assert.Equal(PlayerSlotWriteStatus.Applied,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>actual.Quantity==3,target,
+            ()=>ground==null&&ReferenceEquals(inventory[0],item)));
+        Assert.Null(ground);
+        Assert.Same(item,inventory[0]);
+    }
+
+    [Fact]
+    public void GroundPickupFullSlotDoesNotDetachSource()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        var unrelated=new TestOutput();
+        var inventory=new TestOutput?[]{unrelated};
+        int writes=0;
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>ground,value=>{writes++;ground=value;},actual=>true,Reserve(inventory,0,item),()=>true));
+        Assert.Equal(0,writes);
+        Assert.Same(item,ground);
+        Assert.Same(unrelated,inventory[0]);
+    }
+
+    [Fact]
+    public void GroundPickupDestinationSetterFailureRestoresSource()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        var inventory=new TestOutput?[1];
+        var target=Reserve(inventory,0,item,value=>{
+            inventory[0]=value;
+            if(value!=null)throw new InvalidOperationException("write after mutation");
+        });
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>true,target,()=>true));
+        Assert.Same(item,ground);
+        Assert.Null(inventory[0]);
+    }
+
+    [Fact]
+    public void GroundPickupVerificationFailureRestoresBothSlots()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        var inventory=new TestOutput?[1];
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>true,Reserve(inventory,0,item),()=>false));
+        Assert.Same(item,ground);
+        Assert.Null(inventory[0]);
+    }
+
+    [Fact]
+    public void GroundPickupUncertainDestinationNeverDuplicatesSource()
+    {
+        var item=new TestOutput();
+        TestOutput? ground=item;
+        var inventory=new TestOutput?[1];
+        var target=Reserve(inventory,0,item,value=>{
+            if(value==null)throw new InvalidOperationException("rollback unavailable");
+            inventory[0]=value;
+        });
+        Assert.Equal(PlayerSlotWriteStatus.RecoveryRequired,HostExactSlotTransfer.Move(item,()=>true,
+            ()=>ground,value=>ground=value,actual=>true,target,()=>false));
+        Assert.Null(ground);
+        Assert.Same(item,inventory[0]);
+    }
+
+    [Fact]
+    public void GroundAndBackpackPreparedOutputsShareHarvestCompensation()
+    {
+        var slots=new TestOutput?[2];
+        var ground=Reserve(slots,0,new TestOutput());
+        var backpack=Reserve(slots,1,new TestOutput());
+        Assert.Equal(PlayerSlotWriteStatus.Rejected,HostHarvestPhysicalMutationBatch.ApplyPrepared(
+            new[]{ground,backpack},()=>false,()=>true));
+        Assert.All(slots,slot=>Assert.Null(slot));
+    }
+
+    [Fact]
     public void ExactOrdinaryOutputPreservesEntityAndQuantity()
     {
         var inventory=new TestOutput?[1];

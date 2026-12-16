@@ -73,6 +73,49 @@ internal sealed class HostExactEmptySlotWrite<T> where T:class
     internal HostSlotMutation Mutation=>new(TryApply,TryRollback);
 }
 
+/// <summary>同一材料实体的全量物理转移，不新建、消费或改写 Core 材料。</summary>
+internal static class HostExactSlotTransfer
+{
+    internal static PlayerSlotWriteStatus Move<T>(T item,Func<bool> available,
+        Func<T?> read,Action<T?> write,Func<T,bool> matches,
+        HostExactEmptySlotWrite<T> destination,Func<bool> verify) where T:class
+    {
+        if(item==null||destination==null)return PlayerSlotWriteStatus.Rejected;
+        bool SourceMatches()=>available()&&ReferenceEquals(read(),item)&&matches(item);
+        try
+        {
+            if(!SourceMatches()||!destination.IsReady())return PlayerSlotWriteStatus.Rejected;
+        }
+        catch{return PlayerSlotWriteStatus.Rejected;}
+        bool sourceAttempted=false;
+        bool destinationRestored=true;
+        return HostSlotMutationBatch.Apply(new[]{
+            new HostSlotMutation(
+                ()=>{
+                    if(!SourceMatches()||!destination.IsReady())return false;
+                    sourceAttempted=true;
+                    write(null);
+                    return available()&&read()==null;
+                },
+                ()=>{
+                    if(!sourceAttempted)return true;
+                    // 目标未证明已撤销时绝不重新插入来源，避免复制同一材料。
+                    if(!destinationRestored||!available()||!matches(item))return false;
+                    if(ReferenceEquals(read(),item))return true;
+                    if(read()!=null)return false;
+                    write(item);
+                    return SourceMatches();
+                }),
+            new HostSlotMutation(destination.TryApply,
+                ()=>destinationRestored=destination.TryRollback()),
+            new HostSlotMutation(
+                ()=>available()&&read()==null&&destination.IsApplied()&&verify()&&
+                    available()&&read()==null&&destination.IsApplied(),
+                ()=>true)
+        });
+    }
+}
+
 /// <summary>批量应用主机槽位变更；失败时按逆序补偿，无法证明完整恢复则要求隔离。</summary>
 internal static class HostSlotMutationBatch
 {

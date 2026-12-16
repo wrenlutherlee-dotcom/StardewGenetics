@@ -90,6 +90,7 @@ public sealed class ModEntry : Mod
             SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
+            SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup);
             Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
         }
         catch(Exception ex)
@@ -601,6 +602,32 @@ public sealed class ModEntry : Mod
         if(!founderBootstrapPending)return;
         founderBootstrapPending=false;
         TryRegisterFounders(Game1.player);
+    }
+
+    /// <summary>仅权威主机允许全量拾取已绑定掉落；普通掉落继续原版路径。</summary>
+    private bool InterceptManagedGroundPickup(Debris debris,Farmer player)
+    {
+        if(blocked||core==null||save==null||!save.CanBeginTransaction||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var status=SmapiGroundSlotMutation.TryPickup(debris,player,snapshot.SaveId,
+                core.Bindings,state.Lifecycle.Find);
+            if(status==PlayerSlotWriteStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log("Genetic ground pickup could not be compensated; host writes suspended.",LogLevel.Error);
+            }
+            return status==PlayerSlotWriteStatus.Applied;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic ground pickup failed: {ex}",LogLevel.Error);
+            return false;
+        }
     }
 
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
