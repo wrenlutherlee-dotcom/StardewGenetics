@@ -16,6 +16,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
 {
     private readonly GeneticInventorySnapshot baseline;
     private readonly GeneticInventoryPlan expected;
+    private readonly GeneticInventorySnapshot projected;
     private readonly string checkpoint;
     private readonly IHostPlantingJournal journal;
     private readonly Func<GeneticInventorySnapshot> readPhysical;
@@ -28,16 +29,19 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         Func<GeneticInventorySnapshot> readPhysical,
         Func<GeneticInventoryPlan,PlayerSlotWriteStatus> applyPhysical)
     {
-        this.baseline=baseline??throw new ArgumentNullException(nameof(baseline));
-        this.expected=expected??throw new ArgumentNullException(nameof(expected));
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(expected);
+        if(baseline.Slots==null||expected.Changes==null)
+            throw new ArgumentException("Invalid joint inventory plan.");
+        this.baseline=baseline with {Slots=Array.AsReadOnly(baseline.Slots.ToArray())};
+        this.expected=expected with {Changes=Array.AsReadOnly(expected.Changes.ToArray())};
         this.checkpoint=checkpoint??throw new ArgumentNullException(nameof(checkpoint));
         this.journal=journal??throw new ArgumentNullException(nameof(journal));
         this.readPhysical=readPhysical??throw new ArgumentNullException(nameof(readPhysical));
         this.applyPhysical=applyPhysical??throw new ArgumentNullException(nameof(applyPhysical));
-        if(!GeneticInventoryValidation.Valid(baseline)||
-            !GeneticInventoryValidation.TryProject(baseline,expected,out _)||
-            expected.AdapterId!=baseline.AdapterId)
+        if(!GeneticInventoryValidation.TryProject(this.baseline,this.expected,out var next)||next==null)
             throw new ArgumentException("Invalid joint inventory plan.");
+        projected=next;
     }
 
     public string Id=>baseline.AdapterId;
@@ -77,14 +81,12 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         try
         {
             var before=Read();
-            if(!before.Slots.ToHashSet().SetEquals(baseline.Slots)||
-                !GeneticInventoryValidation.TryProject(baseline,expected,out var projected)||
-                projected==null)
+            if(!before.Slots.ToHashSet().SetEquals(baseline.Slots))
                 return false;
 
             // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。
             journal.MarkApplying(plan.TransactionId);
-            var status=applyPhysical(plan);
+            var status=applyPhysical(expected);
             if(status!=PlayerSlotWriteStatus.Applied)
             {
                 faulted=true;
