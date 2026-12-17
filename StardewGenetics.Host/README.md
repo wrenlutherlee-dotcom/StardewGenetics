@@ -9,6 +9,6 @@ SMAPI 游戏适配与权威事务层，负责游戏实体、存档、恢复、�
 - 隔离验收时将产物放入隔离 Mods 目录：仅安装 Host 时只复制 `StardewGenetics.Host/`；Base 场景还需复制 `StardewGenetics.Base/` 并由玩家独立安装 StardewUI Continued 0.6.4-unofficial-mushymato.1（Nexus 43861）。
 - 独立构建：`dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false`。
 
-自动化与打包验收候选结果、真实游戏验收步骤及未验证门禁见 [测试验收](../Docs/TESTING.md) 与 [需求](../Docs/REQUIREMENTS.md)。
+B3 起 Host 提供权威种质资源库：记录保存于 Core 检查点 `ExtensionDataStore`（与 `core.stored` 材料联合校验），虚拟槽参与既有联合库存/事务/恢复日志/保存证据，`IGeneticsHostGeneBank`/`HostApiCapabilities.GeneBank` 暴露受限只读与存入/取出/记录合并/共享保护操作（确认令牌绑定实际意图与前态、幂等/修订校验、提交后联合复核）；不建立独立存储/恢复框架，不改变 Core 规则或 `RealRemoteWritesEnabled=false`。自动化与打包验收候选结果、真实游戏验收步骤及未验证门禁见 [测试验收](../Docs/TESTING.md) 与 [需求](../Docs/REQUIREMENTS.md)。
 
 [架构](../Docs/ARCHITECTURE.md) · [需求](../Docs/REQUIREMENTS.md) · [测试与构建](../Docs/TESTING.md) · [公共 API](../Docs/API.md)

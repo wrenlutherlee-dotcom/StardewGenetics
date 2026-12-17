@@ -142,8 +142,9 @@ internal static class CodexPresentation
 
         var individual=genetic.Kind==GeneticMaterialKind.Individual;
         var phenotype=individual
-            ?BuildPhenotypeRows(record,query,difficulty,text)
-            :new PhenotypePresentation(Array.Empty<PresentationRow>(),Array.Empty<string>());
+            ?BuildPhenotypePresentation(record,query,difficulty,text)
+            :new PhenotypePresentation(Array.Empty<PresentationRow>(),Array.Empty<string>(),
+                Array.Empty<VisiblePhenotypeRow>());
         var phenotypeSectionRows=!individual
             ?new[]{new PresentationRow(text.Text("material.field.traits"),text.Text("codex.state.not-applicable"))}
             :phenotype.Rows.Count==0
@@ -252,9 +253,15 @@ internal static class CodexPresentation
         return !genotypeMastered&&!access.HasFlag(GeneticInfoAccess.PhenotypeValues);
     }
 
-    private sealed record PhenotypePresentation(IReadOnlyList<PresentationRow> Rows,IReadOnlyList<string> TooltipParts);
+    internal sealed record VisiblePhenotypeRow(string EffectId,string Label,string Value);
+    internal sealed record PhenotypePresentation(IReadOnlyList<PresentationRow> Rows,IReadOnlyList<string> TooltipParts,
+        IReadOnlyList<VisiblePhenotypeRow> Details);
 
     private static PhenotypePresentation BuildPhenotypeRows(GeneticRecord record,IGeneticsQuery query,
+        ResearchDifficulty difficulty,GeneticsBrowserText text)=>BuildPhenotypePresentation(record,query,difficulty,text);
+
+    /// <summary>构建统一可见性过滤后的表型展示行；供材料详情与种质库共用同一规则。</summary>
+    internal static PhenotypePresentation BuildPhenotypePresentation(GeneticRecord record,IGeneticsQuery query,
         ResearchDifficulty difficulty,GeneticsBrowserText text)
     {
         var access=GeneticsVisibility.AccessFor(difficulty);
@@ -262,10 +269,11 @@ internal static class CodexPresentation
         try{effects=query.EvaluatePhenotype(record);}
         catch(Exception)
         {
-            return new(Array.Empty<PresentationRow>(),Array.Empty<string>());
+            return new(Array.Empty<PresentationRow>(),Array.Empty<string>(),Array.Empty<VisiblePhenotypeRow>());
         }
         var rows=new List<PresentationRow>();
         var tooltip=new List<string>();
+        var details=new List<VisiblePhenotypeRow>();
         foreach(var effect in effects
             .Where(effect=>!string.IsNullOrWhiteSpace(effect.EffectId))
             .OrderBy(effect=>effect.EffectId,StringComparer.Ordinal))
@@ -274,11 +282,12 @@ internal static class CodexPresentation
             if(string.IsNullOrWhiteSpace(label))continue;
             var value=FormatPhenotypeValue(effect,access,text);
             rows.Add(new(label,value));
+            details.Add(new(effect.EffectId,label,value));
             tooltip.Add(access.HasFlag(GeneticInfoAccess.PhenotypeValues)
                 ?string.Concat(label," ",value)
                 :string.Concat(label,"（",value,"）"));
         }
-        return new(rows,tooltip);
+        return new(rows,tooltip,details);
     }
 
     private static string FormatPhenotypeValue(PhenotypeEffect effect,GeneticInfoAccess access,GeneticsBrowserText text)
@@ -596,7 +605,7 @@ internal static class CodexPresentation
         };
     }
 
-    private static GenotypeKnowledgeEntry? FindMasteredGenotype(CodexSaveState? state,string? materialId,
+    internal static GenotypeKnowledgeEntry? FindMasteredGenotype(CodexSaveState? state,string? materialId,
         GeneticRecord record,GeneticsCatalog catalog)
     {
         if(state==null||string.IsNullOrWhiteSpace(materialId))return null;
@@ -618,13 +627,13 @@ internal static class CodexPresentation
             string.Equals(item.GenotypeKey,detection.GenotypeKey,StringComparison.Ordinal));
     }
 
-    private static string FormatGenotype(IReadOnlyList<GenotypeGeneEntry> genes,GeneticsBrowserText text)=>
+    internal static string FormatGenotype(IReadOnlyList<GenotypeGeneEntry> genes,GeneticsBrowserText text)=>
         string.Join(text.Text("tooltip.list-separator"),
             genes.OrderBy(gene=>gene.LocusId,StringComparer.Ordinal)
                 .Select(gene=>string.Concat(text.LocusName(gene.LocusId),text.Text("tooltip.pair-separator"),
                     string.Join(" / ",gene.Alleles))));
 
-    private static string FormatAlleleSymbols(IReadOnlyList<GenotypeGeneEntry> genes)=>
+    internal static string FormatAlleleSymbols(IReadOnlyList<GenotypeGeneEntry> genes)=>
         string.Join(" / ",genes.OrderBy(gene=>gene.LocusId,StringComparer.Ordinal)
             .SelectMany(gene=>gene.Alleles).Distinct(StringComparer.Ordinal));
 }

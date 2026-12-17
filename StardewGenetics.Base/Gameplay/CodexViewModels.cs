@@ -132,6 +132,7 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly GeneticsBrowserText text;
     private readonly Action? onSharedStateChanged;
     private readonly Action? onConfigChanged;
+    private readonly Action? openGeneBank;
     private readonly CodexCategoryOption[] categories;
     private readonly CodexLevelOption[] levels;
     private readonly CodexDifficultyOption[] difficulties;
@@ -144,7 +145,8 @@ internal sealed class CodexViewModel : ObservableObject
     private CodexEntryItem? selectedEntry;
 
     internal CodexViewModel(CodexSession session,GeneticsCatalog? catalog,IGeneticsQuery? query,BaseConfig config,
-        GeneticsBrowserText text,Action? onSharedStateChanged=null,Action? onConfigChanged=null)
+        GeneticsBrowserText text,Action? onSharedStateChanged=null,Action? onConfigChanged=null,
+        Action? openGeneBank=null)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.catalog=catalog;
@@ -153,6 +155,7 @@ internal sealed class CodexViewModel : ObservableObject
         this.text=text??throw new ArgumentNullException(nameof(text));
         this.onSharedStateChanged=onSharedStateChanged;
         this.onConfigChanged=onConfigChanged;
+        this.openGeneBank=openGeneBank;
         Title=text.Text("codex.title");
         Subtitle=text.Text("codex.subtitle");
         SearchPlaceholder=text.Text("codex.search.placeholder");
@@ -245,6 +248,8 @@ internal sealed class CodexViewModel : ObservableObject
     public string HintToggleLabel=>text.Text(config.ShowInspectHints
         ?"codex.setting.hint-on":"codex.setting.hint-off");
     public string KeyHelpText=>text.Format("codex.setting.keys",config.OpenCodexKey,config.InspectKey);
+    public bool CanOpenGeneBank=>openGeneBank!=null;
+    public string GeneBankEntryLabel=>text.Text("codex.action.open-bank");
     public IReadOnlyList<string> HelpLines=>new[]
     {
         HelpLine1,HelpLine2,HelpLine3,HelpLine4
@@ -325,6 +330,9 @@ internal sealed class CodexViewModel : ObservableObject
         onConfigChanged?.Invoke();
         OnPropertyChanged(nameof(HintToggleLabel));
     }
+
+    /// <summary>从图鉴入口打开官方种质资源库。</summary>
+    public void OpenGeneBank()=>openGeneBank?.Invoke();
 
     private void UpdateOptionSelections(ResearchDifficulty? current)
     {

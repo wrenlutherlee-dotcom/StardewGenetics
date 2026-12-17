@@ -6,7 +6,8 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 |---|---|
 | Bootstrap / Content | SMAPI 生命周期、配置和内容加载、物种/物品角色映射、Core 启动注册及会话创建；`HostEffectContracts` 在冻结前注册 Host 内置游戏效果契约/处理器，不内置官方默认遗传资源或平衡。 |
 | Persistence / Session | 存档身份、Core 检查点、联合事务日志、保存回调门禁、加载恢复及证据协调。 |
-| Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。B2 新增只读实体检查 `IGeneticsHostEntityInspection`/`HostMaterialEntityLookupLogic` 与 ModEntry 提交代次材料快照缓存（提交/保存切换失效，主玩家/主屏/可用存档/真实加载 Crop 才可查询，不授予写入或跨玩家读取），供 Base 玩家悬停/详情使用；普通物品返回无绑定状态。 |
+| Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。B2 新增只读实体检查 `IGeneticsHostEntityInspection`/`HostMaterialEntityLookupLogic` 与 ModEntry 提交代次材料快照缓存（提交/保存切换失效，主玩家/主屏/可用存档/真实加载 Crop 才可查询，不授予写入或跨玩家读取），供 Base 玩家悬停/详情使用；普通物品返回无绑定状态；B3 增加 `InspectionRevision` 只读代次供调用方悬停缓存失效。 |
+| Germplasm Bank | B3 权威种质资源库：`HostGeneBank`（状态/编解码/不变量/虚拟槽地址与观察/快照/请求指纹/确认令牌/事件载荷/规划器）、`HostGeneBankIntentValidation`、`HostGeneBankService`、`HostGeneBankRuntimeAdapter`；记录保存于 Core 检查点 `ExtensionDataStore` 与 `core.stored` 生命周期一一对应，虚拟槽 `stardew.inventory/gene-bank/<recordId>` 纳入联合扫描/事务/恢复日志/保存证据；支持整叠/部分存入取出、空槽/兼容堆叠合并、记录合并、共享保护、模板属性保留、确认令牌、幂等/修订校验与提交后联合复核；由 `IGeneticsHostGeneBank`/`HostApiCapabilities.GeneBank` 暴露受限只读与操作入口，不建立独立存储/恢复框架；损坏/漂移/未收敛沿用既有保存/恢复门禁。 |
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
 | Lifecycle Hooks | 原版种植（含花盆）、成熟/突变、自然授粉、收获（含祝尼魔）、花色、再生、作物移除、机器输入消耗/种子制造机克隆及容器销毁保护的事件和 Harmony 适配。 |
@@ -32,6 +33,10 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 - 种植事务在 Core `PlantingPreparation` 候选阶段复用 `DevelopmentRules.Evaluate` 拒绝非存活种子；本地与远端种植均传入现有 `core.Development`，可存活但不育材料仍可种植，拒绝不创建授权/候选且不扣种子，数量守恒与恢复路径不变。
 - 巨型作物临时安全门禁（B1-R2）：原版 `Crop.newDay` 调用 `Crop.TryGrowGiantCrop(bool, Random)` 时直接清空 `HoeDirt.crop` 并生成未绑定 GiantCrop，绕过 Host Crop 移除事务；Host `SmapiGiantCropHook` 在 `Crop.TryGrowGiantCrop` 前置检查 `TryGetGiantCrops` 候选尺寸与 `Crop.tilePosition` 候选矩形，范围内任一 HoeDirt Crop 带 `StardewGenetics.Host/material` 遗传绑定时设置 `__result=false` 并跳过原版巨型化，未受管理候选保持原版机制；`HostGiantCropGate` 承担纯逻辑判定。该门禁不删除/修改/重新登记遗传材料，不影响成熟、自然授粉、收获及再生，不开发完整巨型作物遗传系统或扩大事务架构；属于初版临时兼容策略，完整巨型作物遗传支持留待未来独立拓展。
 - 已知能力边界：巨型作物完整遗传支持尚未实现（B1-R2 初版临时安全门禁仅阻止受管理 Crop 巨型化）；种子制造机特殊产出 770/499 保持原版未绑定；外部来源识别未实现，需后续专项评估/实机验证。
+
+## 种质资源库（B3）
+
+B3 在不改变 Core 遗传规则、不重设计 Host 基础架构前提下复用联合库存事务、检查点与恢复日志：种质库记录保存于 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/gene-bank-v1`），与 `core.stored` 材料一一对应并严格校验；虚拟槽参与 `SmapiJointInventoryScanner` 联合视图、`HostGeneBankPlanner` 生成 Core 候选/计划、`HostGeneBankRuntimeAdapter` 复用 `HostJointInventoryAdapter`/`SmapiWritablePlayerSlots`/`HostSlotMutationBatch` 精确物理写入与补偿；`HostJointRecoveryJournal` 增加 `core.gene_bank.deposit`/`withdraw`/`merge` 规范计划白名单与 `core.gene_bank.protection` Core-only 回执识别，`ModEntry` 恢复/保存前/后扫描纳入种质库投影并拒绝损坏扩展。`HostGeneBankRequest` 只携带受限来源/目标/数量/预期修订与身份、保护与绑定实际意图的确认令牌；物理槽写入与扩展记录提交联合校验，失败/漂移/未收敛进入既有冻结/恢复门禁。共享保护为权威记录状态，客机无写入权限；`RealRemoteWritesEnabled=false` 保持。自动化覆盖纯逻辑/规划器/恢复/API 权限；真实游戏库存/UI/双机/存档/性能待 B10。
 
 ### 收获与移除
 

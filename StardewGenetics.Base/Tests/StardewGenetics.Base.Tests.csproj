@@ -14,16 +14,23 @@
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
     <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
+    <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
+    <Compile Include="../Gameplay/InspectTargetCache.cs" Link="Base/Gameplay/InspectTargetCache.cs" />
     <Compile Include="../Gameplay/CodexSaveState.cs" Link="Base/Gameplay/CodexSaveState.cs" />
     <Compile Include="../Gameplay/CodexDiscovery.cs" Link="Base/Gameplay/CodexDiscovery.cs" />
     <Compile Include="../Gameplay/CodexSession.cs" Link="Base/Gameplay/CodexSession.cs" />
     <Compile Include="../Gameplay/CodexPresentation.cs" Link="Base/Gameplay/CodexPresentation.cs" />
     <Compile Include="../Gameplay/CodexViewModels.cs" Link="Base/Gameplay/CodexViewModels.cs" />
+    <Compile Include="../Gameplay/GeneBankFavorites.cs" Link="Base/Gameplay/GeneBankFavorites.cs" />
+    <Compile Include="../Gameplay/GeneBankPresentation.cs" Link="Base/Gameplay/GeneBankPresentation.cs" />
+    <Compile Include="../Gameplay/GeneBankViewModels.cs" Link="Base/Gameplay/GeneBankViewModels.cs" />
+    <Compile Include="../Gameplay/GeneBankGuestSync.cs" Link="Base/Gameplay/GeneBankGuestSync.cs" />
     <Compile Include="../Ui/GeneticsBrowserAccess.cs" Link="Base/Ui/GeneticsBrowserAccess.cs" />
     <Compile Include="../Ui/GeneticsBrowserModels.cs" Link="Base/Ui/GeneticsBrowserModels.cs" />
     <Compile Include="../Ui/GeneticsBrowserText.cs" Link="Base/Ui/GeneticsBrowserText.cs" />
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
   </ItemGroup>

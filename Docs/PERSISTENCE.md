@@ -38,15 +38,23 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - 涉及遗传材料、库存、容器、设备状态与 Base 玩法状态共同变化的操作（例如种质资源库存取、育种/工程产生遗传材料、种子制造机克隆、加工消耗等），须在对应玩法阶段明确由 Host 权威事务承载受保护实体/材料变更与一致性/失败/恢复边界；不得以 Base 自有持久化绕过 Host 材料身份、库存一致性、持久化恢复或联机权限。种质资源库承载合法遗传材料，其材料存取与库存状态不得仅由 Base 作为第二权威副本维护。
 - 遗传图鉴及已发现知识、检测结果按设计全农场共享（通过正式知识记录或材料共享），科研经验/技能/职业/个人成就按玩家独立结算，经验按实际贡献发放，不向联机玩家重复发放、不因读档或重复操作重复结算。
 - 加工产品不继承遗传身份与完整基因型，不应错误纳入可繁殖遗传材料体系；其风味/表型信息与堆叠/价格/多人一致性在对应玩法阶段核查。
-- Base 独立工程已随 B0.1 建立，B0.2 增加官方最小遗传内容资产与最终资产兼容，B0.3 增加 StardewUI Continued 最小只读 UI 与本地化（均为自动化候选，真实游戏、Content Patcher 与 StardewUI Continued 加载待验证）；B2 已实现存档级图鉴知识与科研难度持久化及主机权威只读客机同步（见下节，自动化验收候选）；B0.3 诊断浏览器不保存 UI/选择状态、不修改存档或遗传材料；Core 的 `ExtensionDataStore` 仍为内存数据结构，Host 尚未提供独立扩展数据写入 API（见 EXTENSIONS.md）。既有 Core/Host 存档格式、检查点与恢复边界不变，`RealRemoteWritesEnabled=false` 保持。
+- Base 独立工程已随 B0.1 建立，B0.2 增加官方最小遗传内容资产与最终资产兼容，B0.3 增加 StardewUI Continued 最小只读 UI 与本地化（均为自动化候选，真实游戏、Content Patcher 与 StardewUI Continued 加载待验证）；B2 已实现存档级图鉴知识与科研难度持久化及主机权威只读客机同步（见下节，自动化验收候选）；B3 已实现 Host 权威种质库记录于 Core 检查点 `ExtensionDataStore` 的持久化/恢复证据/保存门禁与 Base 个人收藏持久化（见下节，自动化验收候选）；B0.3 诊断浏览器不保存 UI/选择状态、不修改存档或遗传材料；Core 的 `ExtensionDataStore` 仍为 Core 自身内存结构并由 Host 检查点序列化（Host 不新增独立扩展数据公共写入 API，见 EXTENSIONS.md）。既有 Core/Host 存档格式、检查点与恢复边界不被破坏，`RealRemoteWritesEnabled=false` 保持。
 
 ### B2 Base 图鉴与科研难度持久化（自动化验收候选）
 
 - **三类配置边界**：玩家偏好 `config.json`（快捷键、悬停提示/入口提示开关、开发诊断浏览器开关，默认关闭）仅本地保存，不含科研难度或共享知识；官方玩法数据继续使用 `assets/genetics.json` 及 Content Patcher 可扩展最终资产；存档玩法状态使用 SMAPI 存档数据保存 Base 图鉴状态。
-- **存档格式与写入所有权**：主机（`Context.IsMainPlayer`，含单人）通过 SMAPI `Helper.Data.ReadSaveData<string>("genetics-codex-v1")` / `WriteSaveData<string>` 读写 `CodexSaveState` 版本 1 的规范化 JSON（包含存档级 `Difficulty`、物种/已观察性状/已掌握等位基因/已掌握基因型/材料检测记录列表；列表顺序确定）。仅在主机状态实际变化后在下一次 tick 合并写入（难度切换、自动发现或显式检测知识），不每帧读取/写入；写入失败仅记录一般性告警并保持内存状态，下一次变化重试。客机不调用 `ReadSaveData`/`WriteSaveData`，不在本地持久化共享知识。
+- **存档格式与写入所有权**：主机（`Context.IsMainPlayer`，含单人）通过 SMAPI `Helper.Data.ReadSaveData<string>("genetics-codex-v1")` / `WriteSaveData<string>` 读写 `CodexSaveState` 版本 1 的规范化 JSON（包含存档级 `Difficulty`、物种/已观察性状/已掌握等位基因/已掌握基因型/材料检测记录列表；列表顺序确定）。仅在主机状态实际变化后在下一次 tick 合并写入（难度切换、自动发现或显式检测知识），不每帧读取/写入；B3-P 起写入失败保留待保存标记与日志抑制，按日更/SMAPI 保存事件及固定节拍（`SaveRetryGate`，300 tick）有界重试，成功后清除待保存状态，不每帧无限重试。客机不调用 `ReadSaveData`/`WriteSaveData`，不在本地持久化共享知识。
 - **校验与失败处理**：解码严格检查版本、枚举、字符串标识、数量/大小上限与重复键/非法结构；缺失数据创建默认版本 1 状态（默认科研难度 `Normal`）；损坏或未知版本数据拒绝解码并保留磁盘原文，当前存档以只读默认状态运行且禁用图鉴写入/难度切换（不静默重置或覆盖原文）。难度切换仅更新 `Difficulty` 与显示过滤，不删除已获知识、不重新生成遗传结果，也不影响 Core/Host 遗传数据或存档格式。
 - **状态隔离**：`SaveLoaded` 关闭旧会话并重新加载；`ReturnedToTitle` 清空会话、图鉴菜单、悬停缓存与客机同步状态；切换存档不串用知识与难度。Core 遗传材料/检查点仍由 Host 权威管理，Base 图鉴数据仅保存派生知识/显示状态，绝不作为 Core/Host 权威遗传状态的第二份权威来源。
 - **多人共享与权限**：农场共享图鉴与难度以主机权威状态为准；主机经 Base 侧 SMAPI 模组消息（Mod ID `StardewGenetics.Base`）发送版本化、会话标识绑定、递增修订的只读快照，并响应客机只读同步请求/新连接广播；客机 `CodexSession` 仅接受 Guest 角色且校验协议版本、会话匹配、严格递增修订及合法编码，拒绝非主机来源、错会话、旧修订与损坏快照，写入/伪造发现/难度切换均被拒绝。客机不写存档数据，不开放远端遗传生产写入，不建设通用同步框架；该 Base 同步协议不改变 Host 既有 A3 联机事务/权限契约。真实双机、重连、存档一致性与客机权限集中至 B10 实机验证。
+
+### B3 种质资源库持久化、恢复与收藏边界（自动化验收候选）
+
+- **权威存储归属**：遗传材料、数量、存储位置（记录地址）、原版物品模板（QualifiedItemId、品质、花色、非遗传 ModData）与共享保护状态由 Host 权威保存于 Core 检查点 `ExtensionDataStore` 的 `StardewGenetics.Host/gene-bank-v1`（版本 1、递增扩展修订）；每条记录与 Core 生命周期 `core.stored` 材料一一对应，读/规划/提交后校验记录唯一性、材料状态与数量、个体类型、显式 `item` 映射物种一致性与无孤立 `stored` 材料。不建立独立物理箱子或 Base JSON 遗传副本；虚拟槽地址 `stardew.inventory/gene-bank/<recordId>` 纳入联合库存扫描、Core 事务候选、Host 联合恢复日志、保存前/后确认与加载恢复证据。
+- **存档与检查点一致性**：每次存入/指定数量存入/取出/记录合并都在同一 Core 事务候选中同时更新生命周期与种质库扩展记录，生成的事件载荷与规范 `GeneticInventoryPlan` 绑定并进入既有 Core 回执/事务日志；`InventoryTransactionValidation` 验证物理/虚拟联合投影，`HostGeneBankRuntimeAdapter` 在 Applying 前完成物理前态/守卫/计划验证并通过 `HostSlotMutationBatch` 精确写入/逆序补偿，提交后再次复核 Core 修订、扩展记录编码与联合库存投影一致，否则调用 `save.BlockTransactions()` 并返回 `RecoveryRequired`。保护切换为 Core-only 事务（`core.gene_bank.protection`），不改变生命周期/库存，复用 `ExecuteCoreOnly` 门禁并登记 Core-only 后继检查点指纹；恢复日志白名单识别种质库存取/合并计划与保护回执，拒绝篡改/缺失/未知计划。恢复日志/检查点损坏、种质库载荷损坏、恢复证据缺失或未收敛均沿用既有 fail-closed 保存/恢复门禁，不新建种质库专用恢复系统；损坏扩展载荷保留原文、禁用种质库操作且不静默重置。
+- **批量提交边界**：批量存入/取出/合并由 Base 复用多个独立受限操作单元结算，每个操作由 Host 复核真实前态/修订并幂等；Base 准确报告已完成/未完成/跳过原因/背包空间不足/恢复停止/取消结果；事务不确定时停止后续批量并服从 Host 保存/恢复门禁，拒绝混合时已完成合法操作保留、未处理材料保持不变。确认令牌绑定实际记录/材料/数量/目标前态指纹/保护与混合标记/修订，不缓存确认要求且不授权后续无关合并。
+- **Base 个人收藏**：收藏是每位玩家独立的存档级偏好（不共享、不代表材料所有权或库存副本）。主机（含单人）通过 SMAPI 存档数据 `genetics-bank-favorites-v1` 保存按玩家 ID 隔离的版本 1 收藏状态（严格版本/重复/非法 ID/数量上限校验，损坏或未知版本保留原文、禁用写入）；客机使用本地文件 `bank-favorites/<存档ID SHA-256>/<玩家ID>.json` 隔离不同存档与玩家，临时文件替换写入。收藏写入失败保留待保存状态并按 `SaveRetryGate` 有界重试/日志抑制；收藏引用失效/已取出/合并后旧记录安全忽略且可清理，不影响共享库存或保护权威。Base 不保存遗传材料/数量/位置的权威副本。
+- **真实游戏与存档验收门禁**：自动化覆盖状态编解码/不变量、规划器、恢复日志/证据、保存门禁复用与收藏格式；真实游戏实体写入/补偿、StardewUI 渲染、存档落盘/读回、双机同步、分屏及长期性能集中至 B10 与玩家预览阶段验证。
 
 ## 维护
 

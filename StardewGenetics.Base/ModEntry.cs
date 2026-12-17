@@ -10,9 +10,11 @@ public sealed class ModEntry : Mod
 {
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostEntityInspection? entityInspection;
+    private IGeneticsHostGeneBank? geneBankApi;
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
     private CodexRuntime? codexRuntime;
+    private GeneBankRuntime? geneBankRuntime;
     private bool browserUiInitialized;
     private bool initializationFailed;
     private bool saveLevelReady;
@@ -36,7 +38,14 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Base config could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
         }
         codexRuntime=new CodexRuntime(helper,Monitor,config);
-        codexRuntime.StateChanged+=()=>browserUi?.RefreshActiveCodex();
+        geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
+        codexRuntime.StateChanged+=()=>
+        {
+            browserUi?.RefreshActiveCodex();
+            geneBankRuntime?.OnCodexStateChanged();
+        };
+        geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
+        codexRuntime.OpenGeneBankRequested=()=>TryOpenGeneBank(out _);
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
             codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
         helper.Events.Content.AssetRequested+=OnAssetRequested;
@@ -44,12 +53,14 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
         helper.Events.GameLoop.DayStarted+=OnDayStarted;
+        helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.UpdateTicked+=OnBaseUpdateTicked;
         helper.Events.Input.ButtonPressed+=OnButtonPressed;
         helper.Events.Player.InventoryChanged+=OnInventoryChanged;
         helper.Events.Multiplayer.ModMessageReceived+=OnModMessageReceived;
         helper.Events.Multiplayer.PeerConnected+=OnPeerConnected;
         helper.ConsoleCommands.Add("sg-codex",helper.Translation.Get("console.open-codex"),OnCodexCommand);
+        helper.ConsoleCommands.Add("sg-bank",helper.Translation.Get("console.open-bank"),OnGeneBankCommand);
         helper.ConsoleCommands.Add("sg-genetics-browser",helper.Translation.Get("console.open-browser"),OnGeneticsBrowserCommand);
     }
 
@@ -94,7 +105,14 @@ public sealed class ModEntry : Mod
                 return;
             }
             hostApi=api;
+            var bankApi=Helper.ModRegistry.GetApi<IGeneticsHostGeneBank>(BaseHostApiContract.HostModId);
+            if(bankApi==null)
+            {
+                FailInitialization("Base initialization failed: Host germplasm bank API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
+            geneBankApi=bankApi;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -179,6 +197,8 @@ public sealed class ModEntry : Mod
             }
             runtimeReady=true;
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
+            if(entityInspection!=null&&geneBankApi!=null)
+                geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
             Monitor.Log(requireStartupCallback
                 ?$"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint})."
                 :$"Base runtime foundation initialized ({reason})",LogLevel.Info);
@@ -198,6 +218,7 @@ public sealed class ModEntry : Mod
         }
         saveLevelReady=state==HostSaveSessionState.Available;
         codexRuntime?.OnHostSaveSessionChanged(state);
+        geneBankRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -212,6 +233,7 @@ public sealed class ModEntry : Mod
             return;
         }
         codexRuntime?.OnSaveLoaded();
+        geneBankRuntime?.OnSaveLoaded();
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -259,6 +281,8 @@ public sealed class ModEntry : Mod
         var api=hostApi;
         hostApi=null;
         entityInspection=null;
+        geneBankApi=null;
+        geneBankRuntime?.OnReturnedToTitle();
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -279,6 +303,11 @@ public sealed class ModEntry : Mod
     private void OnCodexCommand(string command,string[] args)
     {
         if(!TryOpenCodex(out var message))Monitor.Log($"Genetics codex unavailable: {message}",LogLevel.Warn);
+    }
+
+    private void OnGeneBankCommand(string command,string[] args)
+    {
+        if(!TryOpenGeneBank(out var message))Monitor.Log($"Germplasm bank unavailable: {message}",LogLevel.Warn);
     }
 
     private void OnGeneticsBrowserCommand(string command,string[] args)
@@ -318,21 +347,48 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         codexRuntime?.OnReturnedToTitle();
+        geneBankRuntime?.OnReturnedToTitle();
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
         saveLevelReady=false;
     }
 
-    private void OnDayStarted(object? sender,DayStartedEventArgs e)=>codexRuntime?.OnDayStarted();
+    private void OnDayStarted(object? sender,DayStartedEventArgs e)
+    {
+        codexRuntime?.OnDayStarted();
+        geneBankRuntime?.OnDayStarted();
+    }
 
-    private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)=>codexRuntime?.OnUpdateTicked();
+    private void OnSaving(object? sender,SavingEventArgs e)
+    {
+        codexRuntime?.OnSaving();
+        geneBankRuntime?.OnSaving();
+    }
 
-    private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)=>codexRuntime?.OnInventoryChanged(e);
+    private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)
+    {
+        codexRuntime?.OnUpdateTicked();
+        geneBankRuntime?.OnUpdateTicked();
+    }
 
-    private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)=>codexRuntime?.OnModMessageReceived(e);
+    private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
+    {
+        codexRuntime?.OnInventoryChanged(e);
+        geneBankRuntime?.OnInventoryChanged(e);
+    }
 
-    private void OnPeerConnected(object? sender,PeerConnectedEventArgs e)=>codexRuntime?.OnPeerConnected(e);
+    private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)
+    {
+        codexRuntime?.OnModMessageReceived(e);
+        geneBankRuntime?.OnModMessageReceived(e);
+    }
+
+    private void OnPeerConnected(object? sender,PeerConnectedEventArgs e)
+    {
+        codexRuntime?.OnPeerConnected(e);
+        geneBankRuntime?.OnPeerConnected(e);
+    }
 
     private void OnButtonPressed(object? sender,ButtonPressedEventArgs e)
     {
@@ -360,6 +416,19 @@ public sealed class ModEntry : Mod
             else if(!string.IsNullOrWhiteSpace(message))
             {
                 Monitor.Log($"Material detail unavailable: {message}",LogLevel.Trace);
+            }
+            return;
+        }
+        if(MatchKey(config.OpenGeneBankKey,BaseConfig.DefaultOpenGeneBankKey,e.Button))
+        {
+            if(TryOpenGeneBank(out var message))
+            {
+                Helper.Input.Suppress(e.Button);
+                Monitor.Log("Germplasm bank opened.",LogLevel.Trace);
+            }
+            else if(!string.IsNullOrWhiteSpace(message))
+            {
+                Monitor.Log($"Germplasm bank unavailable: {message}",LogLevel.Trace);
             }
         }
     }
@@ -415,6 +484,26 @@ public sealed class ModEntry : Mod
         var detail=codexRuntime.BuildMaterialDetail(target,out message);
         if(detail==null)return false;
         var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true);
+        message=opened.Message;
+        return opened.Success;
+    }
+
+    private bool TryOpenGeneBank(out string message)
+    {
+        message=string.Empty;
+        if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null||geneBankRuntime==null||
+            geneBankApi==null)
+        {
+            message="Base runtime or UI is not initialized.";
+            return false;
+        }
+        if(!Context.IsWorldReady)
+        {
+            message="Open the germplasm bank after a save has been loaded.";
+            return false;
+        }
+        var viewModel=geneBankRuntime.CreateViewModel();
+        var opened=browserUi.OpenGeneBank(viewModel,Context.IsWorldReady);
         message=opened.Message;
         return opened.Success;
     }

@@ -49,6 +49,12 @@
                         padding="8, 4"
                         text={HintToggleLabel}
                         click=|^ToggleInspectHints()| />
+                <button *if={CanOpenGeneBank}
+                        layout="stretch content"
+                        margin="0, 0, 0, 4"
+                        padding="8, 4"
+                        text={GeneBankEntryLabel}
+                        click=|^OpenGeneBank()| />
                 <label color="#5a3a1a"
                        scale="0.75"
                        layout="stretch content"

@@ -197,14 +197,14 @@ public sealed class B2LocalizationAndAssetsTests
         var script=File.ReadAllText(Path.Combine(B2TestSupport.RepoRoot(),"scripts","package-dev.ps1"));
         foreach(var relative in new[]
                 {
-                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml",
+                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml","assets/views/GeneBank.sml",
                     "assets/sprites/codex.png","assets/sprites/codex.json"
                 })
             Assert.Contains(relative,script,StringComparison.Ordinal);
         var project=File.ReadAllText(Path.Combine(baseDirectory,"StardewGenetics.Base.csproj"));
         foreach(var relative in new[]
                 {
-                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml",
+                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml","assets/views/GeneBank.sml",
                     "assets/sprites/codex.png","assets/sprites/codex.json"
                 })
             Assert.Contains(relative,project,StringComparison.Ordinal);

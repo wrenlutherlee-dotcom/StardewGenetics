@@ -7,13 +7,13 @@ using StardewGenetics.Core.Transactions;
 namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
-public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
+public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
         HostApiCapabilities.AuthorizedInventoryView|HostApiCapabilities.EventSubscription|
         HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
-        HostApiCapabilities.EntityInspection;
+        HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -24,8 +24,12 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<HostOperationRequest,HostOperationResult>? submitOperation;
     private readonly Func<string,IGeneticsResources?>? resourcesForOwner;
     private readonly Func<string,object?,HostMaterialEntityLookup>? inspectEntity;
+    private readonly Func<long>? inspectionRevision;
+    private readonly Func<string,HostGeneBankSnapshot>? geneBankSnapshot;
+    private readonly Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
     private readonly Dictionary<string,(string Key,HostOperationResult Result)> operationResults=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,(string Key,HostGeneBankOperationResult Result)> geneBankResults=new(StringComparer.Ordinal);
     private Action? authorizedInventoryViewChanged;
     private Action? registrationCompleted;
     private Action<HostSaveSessionState>? saveSessionChanged;
@@ -44,7 +48,10 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<HostMultiplayerRole>? role=null,
         Func<HostOperationRequest,HostOperationResult>? submitOperation=null,
         Func<string,IGeneticsResources?>? resourcesForOwner=null,
-        Func<string,object?,HostMaterialEntityLookup>? inspectEntity=null)
+        Func<string,object?,HostMaterialEntityLookup>? inspectEntity=null,
+        Func<long>? inspectionRevision=null,
+        Func<string,HostGeneBankSnapshot>? geneBankSnapshot=null,
+        Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation=null)
     {
         this.installed=installed;
         this.authorizedView=authorizedView;
@@ -56,6 +63,18 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         this.submitOperation=submitOperation;
         this.resourcesForOwner=resourcesForOwner;
         this.inspectEntity=inspectEntity;
+        this.inspectionRevision=inspectionRevision;
+        this.geneBankSnapshot=geneBankSnapshot;
+        this.geneBankOperation=geneBankOperation;
+    }
+    /// <summary>只读实体解析当前代次；读取失败时返回零以迫使调用方丢弃缓存。</summary>
+    public long InspectionRevision
+    {
+        get
+        {
+            try{return inspectionRevision?.Invoke()??0;}
+            catch{return 0;}
+        }
     }
     /// <summary>按已安装所有者权限只读检查实体；未授权、未初始化或无处理器时安全拒绝。</summary>
     public HostMaterialEntityLookup InspectEntity(string ownerId,object? entity)
@@ -81,6 +100,70 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     {
         if(closed||string.IsNullOrWhiteSpace(ownerId)||register==null||!installed(ownerId))return false;
         return callbacks.TryAdd(ownerId,register);
+    }
+    /// <summary>按已安装所有者权限读取当前存档权威种质库快照；客机、未初始化或无存档时安全拒绝。</summary>
+    public HostGeneBankSnapshot GetGeneBank(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostGeneBankReadStatus.Unauthorized,"host.owner.unauthorized");
+        if(!IsInitialized)return new(HostGeneBankReadStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new(HostGeneBankReadStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
+        if(geneBankSnapshot==null)
+            return new(HostGeneBankReadStatus.Unavailable,"host.bank.unsupported");
+        try{return geneBankSnapshot(ownerId)??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+        catch(InvalidOperationException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+        catch(ArgumentException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+    }
+    /// <summary>提交受验证的种质库操作；重复请求按请求标识与规范化内容幂等。</summary>
+    public HostGeneBankOperationResult SubmitGeneBankOperation(string ownerId,HostGeneBankRequest? request)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostOperationStatus.Unauthorized,"host.owner.unauthorized");
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(!IsInitialized)return new(HostOperationStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new(HostOperationStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(canWrite?.Invoke()!=true)
+            return new(HostOperationStatus.Unavailable,"host.write.unavailable");
+        string key=HostGeneBankRequestFingerprint.Compute(request);
+        if(geneBankResults.TryGetValue(request.RequestId,out var previous))
+        {
+            if(previous.Key!=key)
+                return new(HostOperationStatus.Rejected,"host.request.conflict");
+            return previous.Result.Status==HostOperationStatus.Completed
+                ?previous.Result with {Status=HostOperationStatus.Reused}
+                :previous.Result;
+        }
+        if(geneBankOperation==null)
+            return new(HostOperationStatus.Unsupported,"host.operation.unsupported");
+        HostGeneBankOperationResult result;
+        try
+        {
+            result=geneBankOperation(ownerId,request)??new(HostOperationStatus.Rejected,"host.operation.empty_result");
+        }
+        catch(Exception)
+        {
+            return new(HostOperationStatus.Rejected,"host.operation.failed");
+        }
+        if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused or
+            HostOperationStatus.Rejected or HostOperationStatus.RecoveryRequired)
+        {
+            if(geneBankResults.Count>=1024)geneBankResults.Clear();
+            geneBankResults[request.RequestId]=(key,result);
+        }
+        return result;
     }
     public IGeneticsQuery? GetQuery()=>query;
     public IGeneticsResources? GetResources(string ownerId)
@@ -181,6 +264,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     {
         CloseEvents();
         operationResults.Clear();
+        geneBankResults.Clear();
         if(string.IsNullOrWhiteSpace(saveId))return false;
         eventDispatcher=new GeneticEventDispatcher();
         eventSession=new EventSession(eventDispatcher,
@@ -195,6 +279,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         eventSession=null;
         eventDispatcher=null;
         operationResults.Clear();
+        geneBankResults.Clear();
     }
     internal bool PublishCommitted(TransactionResult? result)
     {

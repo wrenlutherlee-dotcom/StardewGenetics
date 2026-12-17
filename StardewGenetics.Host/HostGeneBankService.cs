@@ -1,0 +1,511 @@
+using System.Globalization;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.Objects;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
+
+namespace StardewGenetics.Host;
+
+/// <summary>
+/// 宿主种质资源库运行时服务：读取权威扩展记录、构建受限请求、经既有联合事务执行器提交，
+/// 并在提交后核对 Core、扩展记录与物理/虚拟联合库存一致；不创建独立遗传库存副本。
+/// </summary>
+internal sealed class HostGeneBankService
+{
+    private readonly GeneticsCore core;
+    private readonly HostSaveSession session;
+    private readonly HostJointRecoveryJournal journal;
+    private readonly HostJointTransactionExecutor executor;
+    private readonly byte[] secret;
+    private readonly Farmer player;
+    private readonly string saveId;
+    private readonly string playerContainer;
+    private readonly Dictionary<string,int> maximumStackCache=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,string> displayNameCache=new(StringComparer.Ordinal);
+    private bool blocked;
+
+    internal HostGeneBankService(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal,
+        HostJointTransactionExecutor executor,byte[] secret,Farmer player)
+    {
+        this.core=core??throw new ArgumentNullException(nameof(core));
+        this.session=session??throw new ArgumentNullException(nameof(session));
+        this.journal=journal??throw new ArgumentNullException(nameof(journal));
+        this.executor=executor??throw new ArgumentNullException(nameof(executor));
+        this.secret=secret??throw new ArgumentNullException(nameof(secret));
+        this.player=player??throw new ArgumentNullException(nameof(player));
+        saveId=session.Store.Read().SaveId;
+        playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+        if(secret.Length<32||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            string.IsNullOrWhiteSpace(saveId))blocked=true;
+    }
+
+    private CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>
+        core.TryRestoreSave(saveId,snapshot,out var state)?state:null;
+
+    private string ResolveDisplayName(HostGeneBankTemplate template)
+    {
+        if(displayNameCache.TryGetValue(template.QualifiedItemId,out var cached))return cached;
+        string name=template.QualifiedItemId;
+        try
+        {
+            var item=ItemRegistry.Create(template.QualifiedItemId,1,template.Quality);
+            if(!string.IsNullOrWhiteSpace(item?.DisplayName))name=item.DisplayName;
+        }
+        catch(Exception)
+        {
+        }
+        displayNameCache[template.QualifiedItemId]=name;
+        return name;
+    }
+
+    private int MaximumStack(HostGeneBankTemplate template)
+    {
+        string key=template.Fingerprint();
+        if(maximumStackCache.TryGetValue(key,out int cached))return cached;
+        int maximum=999;
+        try
+        {
+            var item=ItemRegistry.Create(template.QualifiedItemId,1,template.Quality);
+            if(item!=null&&item.maximumStackSize()>0)maximum=item.maximumStackSize();
+        }
+        catch(Exception)
+        {
+        }
+        maximumStackCache[key]=maximum;
+        return maximum;
+    }
+
+    private static HostGeneBankTemplate ExtractTemplate(Item item)
+    {
+        int quality=item is StardewValley.Object obj?obj.Quality:0;
+        HostGeneBankColor? color=item is ColoredObject colored?
+            new HostGeneBankColor(colored.color.Value.R,colored.color.Value.G,colored.color.Value.B):null;
+        var modData=item.modData.Pairs
+            .Where(pair=>pair.Key!=SmapiMaterialBinding.Key)
+            .Select(pair=>new KeyValuePair<string,string>(pair.Key,pair.Value));
+        return new HostGeneBankTemplate(item.QualifiedItemId,quality,color,modData);
+    }
+
+    /// <summary>读取当前存档权威种质库快照；损坏或非法记录拒绝并向调用方返回明确状态。</summary>
+    internal HostGeneBankSnapshot GetSnapshot()
+    {
+        if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
+            return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
+        if(!session.SessionUsable)
+            return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
+        try
+        {
+            var raw=session.Store.Read();
+            var state=Restore(raw);
+            if(state==null)return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable",raw.Revision,0);
+            if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out int revision,out var error)||bank==null)
+                return new(HostGeneBankReadStatus.Corrupt,error??"host.bank.payload_invalid",raw.Revision,0);
+            if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
+                return new(HostGeneBankReadStatus.Corrupt,error??"host.bank.invariant_failed",raw.Revision,revision);
+            return HostGeneBankSnapshotBuilder.Build(raw.Revision,bank,revision,saveId,state,core.Bindings,
+                ResolveDisplayName);
+        }
+        catch(Exception)
+        {
+            return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");
+        }
+    }
+
+    private static string Part(string? value)=>string.IsNullOrWhiteSpace(value)?"-":value;
+
+    private HostGeneBankIds CreateIds(HostGeneBankRequest request,long coreRevision,long bankRevision)
+    {
+        string seed=HostStableIdentity.Derive(secret,"gene-bank-transaction",saveId,
+            coreRevision.ToString(CultureInfo.InvariantCulture),bankRevision.ToString(CultureInfo.InvariantCulture),
+            request.RequestId,request.Action.ToString(),request.SourceSlot.ToString(CultureInfo.InvariantCulture),
+            Part(request.RecordId),Part(request.TargetRecordId),request.TargetSlot.ToString(CultureInfo.InvariantCulture),
+            request.Quantity.ToString(CultureInfo.InvariantCulture),
+            request.ExpectedQuantity.ToString(CultureInfo.InvariantCulture),Part(request.ExpectedMaterialId),
+            request.ProtectionValue.HasValue?request.ProtectionValue.Value?"1":"0":"-");
+        string prefix=request.Action==HostGeneBankAction.SetProtection
+            ?"core.gene_bank.protection:"
+            :"core.gene_bank."+request.Action.ToString().ToLowerInvariant()+":";
+        var events=new string[5];
+        for(int i=0;i<events.Length;i++)
+            events[i]=HostStableIdentity.Derive(secret,"gene-bank-event",seed,i.ToString(CultureInfo.InvariantCulture));
+        return new HostGeneBankIds(prefix+seed,HostStableIdentity.Derive(secret,"gene-bank-operation",seed),
+            events[0],events[1],events[2],events[3],events[4],
+            HostStableIdentity.Derive(secret,"gene-bank-material",seed),
+            HostStableIdentity.Derive(secret,"gene-bank-family",seed));
+    }
+
+    private InventoryAddress PlayerSlotAddress(int index)=>
+        new(HostGeneBank.AdapterId,playerContainer,index.ToString(CultureInfo.InvariantCulture));
+
+    private bool TryBuildSource(Item item,InventoryAddress address,int slot,CoreSaveState state,
+        out HostGeneBankSourceSlot? source)
+    {
+        source=null;
+        if(!SmapiGeneticItemFactory.SupportsBatchItem(item))return false;
+        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            string.IsNullOrWhiteSpace(raw))return false;
+        var template=ExtractTemplate(item);
+        if(!template.Valid())return false;
+        var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
+        if(mapping==null||mapping.CarrierDefinitionId!=null)return false;
+        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
+            GeneticMaterialKind.Individual);
+        if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
+            resolved.Material.State!="core.active"||
+            string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))
+            return false;
+        int maximum=item.maximumStackSize();
+        if(item.Stack<=0||item.Stack>maximum)return false;
+        source=new HostGeneBankSourceSlot(address,slot,resolved.Material.Record.MaterialId,item.Stack,
+            template,maximum,template.Fingerprint(),raw);
+        return true;
+    }
+
+    private HostGeneBankTargetSlot? BuildOccupiedTarget(int slot,Item item,CoreSaveState state,
+        IReadOnlyDictionary<InventoryAddress,ObservedInventorySlot> observations)
+    {
+        var address=PlayerSlotAddress(slot);
+        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||string.IsNullOrWhiteSpace(raw)||
+            !observations.TryGetValue(address,out var observed)||observed.Binding!=raw||
+            observed.Quantity!=item.Stack||string.IsNullOrWhiteSpace(observed.PhysicalFingerprint))
+            return null;
+        var template=ExtractTemplate(item);
+        if(!template.Valid()||!SmapiGeneticItemFactory.SupportsBatchItem(item))return null;
+        var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
+        if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
+        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
+            GeneticMaterialKind.Individual);
+        if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
+            resolved.Material.State!="core.active"||
+            string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))return null;
+        int maximum=item.maximumStackSize();
+        if(maximum<=0)return null;
+        return new HostGeneBankTargetSlot(address,slot,false,resolved.Material.Record.MaterialId,item.Stack,
+            template,maximum,observed.PhysicalFingerprint,raw);
+    }
+
+    private IReadOnlyList<HostGeneBankTargetSlot> BuildWithdrawTargets(CoreSaveState state,
+        IReadOnlyList<ObservedInventorySlot> observations)
+    {
+        var byAddress=observations.Where(slot=>slot.Address.AdapterId==HostGeneBank.AdapterId&&
+                slot.Address.ContainerId==playerContainer)
+            .GroupBy(slot=>slot.Address).ToDictionary(group=>group.Key,group=>group.First());
+        var targets=new List<HostGeneBankTargetSlot>(player.Items.Count);
+        for(int slot=0;slot<player.Items.Count;slot++)
+        {
+            var item=player.Items[slot];
+            if(item==null)
+            {
+                targets.Add(new HostGeneBankTargetSlot(PlayerSlotAddress(slot),slot,true,null,0,null,0,null,null));
+                continue;
+            }
+            var occupied=BuildOccupiedTarget(slot,item,state,byAddress);
+            if(occupied!=null)targets.Add(occupied);
+        }
+        return targets.AsReadOnly();
+    }
+
+    private bool TryVerifyPostCommit(HostGeneBankPlanOutcome outcome)
+    {
+        var raw=session.Store.Read();
+        if(raw.Revision!=outcome.AfterCoreRevision)return false;
+        var state=Restore(raw);
+        if(state==null||outcome.AfterBank==null)return false;
+        if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out int revision,out _)||bank==null||
+            revision!=outcome.AfterBankRevision||
+            HostGeneBankStateCodec.Encode(bank)!=HostGeneBankStateCodec.Encode(outcome.AfterBank)||
+            !HostGeneBankInvariant.Validate(bank,state,core.Bindings,out _))return false;
+        if(outcome.CoreOnly||outcome.Projected==null)return true;
+        var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected.Revision,core.Bindings,
+            state.Lifecycle.Find,out _,bankSlots);
+        return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(outcome.Projected.Slots);
+    }
+
+    /// <summary>通过正式受限请求提交种质库操作；重新校验真实库存、材料绑定、修订与确认范围。</summary>
+    internal HostGeneBankOperationResult Submit(HostGeneBankRequest? request)
+    {
+        if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId)||
+            !Enum.IsDefined(typeof(HostGeneBankAction),request.Action))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(!session.CanBeginTransaction)
+            return new(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
+        try
+        {
+            var raw=session.Store.Read();
+            var state=Restore(raw);
+            if(state==null)return new(HostOperationStatus.Unavailable,"host.bank.unavailable");
+            if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out int bankRevision,out var error)||
+                bank==null)
+                return new(HostOperationStatus.Unavailable,error??"host.bank.payload_invalid");
+            if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
+                return new(HostOperationStatus.Unavailable,error??"host.bank.invariant_failed");
+            var time=new GeneticTime("stardew:"+saveId,
+                checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+            var ids=CreateIds(request,raw.Revision,bankRevision);
+            var planner=new HostGeneBankPlanner(session.Store,Restore,core.Bindings,core.Merge,
+                core.EffectiveRuleFingerprint!,saveId,playerContainer,MaximumStack);
+            GeneticInventorySnapshot? baseline=null;
+            IReadOnlyList<ObservedInventorySlot>? observations=null;
+            HostGeneBankPlanOutcome outcome;
+            if(request.Action==HostGeneBankAction.SetProtection)
+            {
+                outcome=planner.PlanSetProtection(request,ids);
+            }
+            else
+            {
+                var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+                var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+                    out var observed,bankSlots);
+                if(scan.Snapshot==null)
+                    return new(HostOperationStatus.Unavailable,"host.bank.inventory_unavailable");
+                baseline=scan.Snapshot;
+                observations=observed;
+                switch(request.Action)
+                {
+                    case HostGeneBankAction.DepositInventory:
+                    {
+                        if(request.SourceSlot<0||request.SourceSlot>=player.Items.Count)
+                            outcome=HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+                        else
+                        {
+                            var item=player.Items[request.SourceSlot];
+                            var address=PlayerSlotAddress(request.SourceSlot);
+                            outcome=item!=null&&TryBuildSource(item,address,request.SourceSlot,state,out var source)&&
+                                source!=null
+                                ?planner.PlanDeposit(request,source,baseline,ids,time)
+                                :HostGeneBankPlanOutcome.Reject("host.bank.unsupported_item");
+                        }
+                        break;
+                    }
+                    case HostGeneBankAction.WithdrawToInventory:
+                    {
+                        var targets=BuildWithdrawTargets(state,observations);
+                        outcome=planner.PlanWithdraw(request,targets,baseline,ids,time);
+                        break;
+                    }
+                    case HostGeneBankAction.MergeRecords:
+                        outcome=planner.PlanMergeRecords(request,baseline,ids,time);
+                        break;
+                    default:
+                        outcome=HostGeneBankPlanOutcome.Reject("host.bank.invalid_request",
+                            HostOperationStatus.InvalidRequest);
+                        break;
+                }
+            }
+            switch(outcome.Status)
+            {
+                case HostGeneBankPlanStatus.ConfirmationRequired:
+                    return new(HostOperationStatus.ConfirmationRequired,outcome.ErrorCode,
+                        outcome.AffectedRecordIds,outcome.Confirmations,outcome.ConfirmationToken,outcome.TargetSlot);
+                case HostGeneBankPlanStatus.NoChange:
+                    return new(HostOperationStatus.Completed,null,outcome.AffectedRecordIds);
+                case HostGeneBankPlanStatus.Rejected:
+                    return new(outcome.OperationStatus,outcome.ErrorCode);
+            }
+            if(outcome.Core==null)return new(HostOperationStatus.Rejected,"host.bank.transaction_rejected");
+            if(outcome.CoreOnly&&outcome.CommitCoreOnly)
+            {
+                var coreStatus=executor.ExecuteCoreOnly(outcome.Core);
+                if(coreStatus==JointCommitStatus.Committed)
+                {
+                    if(!TryVerifyPostCommit(outcome))
+                    {
+                        session.BlockTransactions();
+                        return new(HostOperationStatus.RecoveryRequired,"host.bank.post_commit_mismatch");
+                    }
+                    return new(HostOperationStatus.Completed,null,outcome.AffectedRecordIds);
+                }
+                if(coreStatus==JointCommitStatus.RecoveryRequired)
+                {
+                    session.BlockTransactions();
+                    return new(HostOperationStatus.RecoveryRequired,"host.transaction.recovery_required");
+                }
+                return new(HostOperationStatus.Rejected,"host.bank.transaction_rejected");
+            }
+            if(outcome.Inventory==null||outcome.AfterBank==null||outcome.Projected==null||
+                baseline==null||observations==null)
+                return new(HostOperationStatus.Rejected,"host.bank.plan_invalid");
+            var bankSlotsBefore=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+            var guard=PhysicalInventoryGuard.ForPlan(baseline,outcome.Inventory,observations);
+            if(guard==null)return new(HostOperationStatus.Rejected,"host.bank.plan_invalid");
+            var afterBank=outcome.AfterBank;
+            var outputTemplate=outcome.OutputTemplate;
+            var status=executor.Execute(player,outcome.Core,baseline,outcome.Inventory,guard,_=>null,_=>true,
+                context=>new HostGeneBankRuntimeAdapter(context,bank,afterBank,bankSlotsBefore,outputTemplate));
+            if(status==JointCommitStatus.Committed)
+            {
+                if(!TryVerifyPostCommit(outcome))
+                {
+                    session.BlockTransactions();
+                    return new(HostOperationStatus.RecoveryRequired,"host.bank.post_commit_mismatch");
+                }
+                return new(HostOperationStatus.Completed,null,outcome.AffectedRecordIds,TargetSlot:outcome.TargetSlot);
+            }
+            if(status==JointCommitStatus.RecoveryRequired)
+            {
+                session.BlockTransactions();
+                return new(HostOperationStatus.RecoveryRequired,"host.transaction.recovery_required");
+            }
+            return new(HostOperationStatus.Rejected,"host.bank.transaction_rejected");
+        }
+        catch(Exception)
+        {
+            session.BlockTransactions();
+            return new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+        }
+    }
+}
+
+/// <summary>种质库联合库存适配器：物理写入仅作用于玩家背包槽，权威扩展记录随 Core 候选提交。</summary>
+internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryAdapter
+{
+    private readonly HostJointInventoryAdapter joint;
+
+    internal HostGeneBankRuntimeAdapter(HostJointInventoryContext context,HostGeneBankState beforeBank,
+        HostGeneBankState afterBank,IReadOnlyList<ObservedInventorySlot> beforeSlots,
+        HostGeneBankTemplate? outputTemplate)
+    {
+        if(context==null)throw new ArgumentNullException(nameof(context));
+        if(!GeneticInventoryValidation.TryProject(context.Baseline,context.Plan,out var projected)||projected==null)
+            throw new ArgumentException("Invalid gene bank joint inventory plan.");
+        var player=context.Player;
+        var saveId=context.SaveId;
+        var bindings=context.Bindings;
+        var baseline=context.Baseline;
+        var expected=context.Plan;
+        var guard=context.Guard;
+        var afterSlots=HostGeneBankObservation.Build(saveId,afterBank,bindings);
+        var container="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+        bool physicalApplied=false;
+        IReadOnlyList<PlayerSlotWrite>? writes=null;
+
+        GeneticInventorySnapshot ReadPhysical()
+        {
+            if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+                !ReferenceEquals(Game1.player,player))
+                throw new InvalidOperationException("Gene bank inventory session unavailable.");
+            var revision=physicalApplied?projected.Revision:baseline.Revision;
+            var find=physicalApplied?context.Candidate:context.Current;
+            var slots=physicalApplied?afterSlots:beforeSlots;
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,find,out _,slots);
+            return scan.Snapshot??throw new InvalidOperationException("Invalid gene bank physical inventory.");
+        }
+
+        bool VerifyAfter()
+        {
+            var revision=projected.Revision;
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,context.Candidate,out _,afterSlots);
+            return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
+        }
+
+        IReadOnlyList<PlayerSlotWrite>? PrepareWrites(GeneticInventoryPlan plan)
+        {
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,baseline.Revision,bindings,context.Current,
+                out var observations,beforeSlots);
+            if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=baseline.Slots.Count||
+                !scan.Snapshot.Slots.ToHashSet().SetEquals(baseline.Slots))return null;
+            var expectedGuard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
+            if(expectedGuard==null||guard.Revision!=expectedGuard.Revision||
+                !guard.Requirements.ToHashSet().SetEquals(expectedGuard.Requirements))return null;
+            var covered=observations.Select(slot=>slot.Address.ContainerId)
+                .Append(container).Append(HostGeneBank.BankContainerId)
+                .Concat(plan.Changes.Where(change=>change.Address!=null)
+                    .Select(change=>change.Address.ContainerId))
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if(!guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))return null;
+            var observationsByAddress=observations
+                .GroupBy(slot=>slot.Address).ToDictionary(group=>group.Key,group=>group.First());
+            var baselineByAddress=baseline.Slots.ToDictionary(slot=>slot.Address);
+            var list=new List<PlayerSlotWrite>();
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.Address==null)return null;
+                if(HostGeneBankAddress.IsCanonical(change.Address))continue;
+                if(change.Address.AdapterId!=HostGeneBank.AdapterId||change.Address.ContainerId!=container||
+                    !int.TryParse(change.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,
+                        out int index)||index<0||index>=player.Items.Count)
+                    return null;
+                if(!baselineByAddress.TryGetValue(change.Address,out var beforeSlot)||beforeSlot!=change.Before)
+                    return null;
+                var physical=SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player));
+                if(!physical.Available())return null;
+                var old=physical.Read();
+                observationsByAddress.TryGetValue(change.Address,out var observed);
+                if(change.Before==null)
+                {
+                    if(change.After==null||old!=null||observed!=null||outputTemplate==null)return null;
+                    var replacement=SmapiGeneticItemFactory.CreateFromTemplate(outputTemplate,saveId,change.After,
+                        bindings,context.Candidate);
+                    if(replacement==null)return null;
+                    list.Add(new PlayerSlotWrite(change.Address,null,null,0,replacement));
+                    continue;
+                }
+                if(old==null||observed==null||string.IsNullOrWhiteSpace(observed.Binding)||
+                    string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||
+                    observed.Quantity!=change.Before.Quantity||old.Stack!=change.Before.Quantity)return null;
+                if(change.After==null)
+                {
+                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,
+                        observed.Quantity,null));
+                    continue;
+                }
+                if(change.After.Quantity<=0||change.After.Quantity>old.maximumStackSize())return null;
+                if(string.Equals(change.After.MaterialId,change.Before.MaterialId,StringComparison.Ordinal))
+                {
+                    if(change.After.Quantity>=change.Before.Quantity)return null;
+                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,
+                        null,StateChange:new(change.After.Quantity,observed.Binding,observed.Binding,
+                            SmapiItemFingerprint.Compute(old,true))));
+                }
+                else
+                {
+                    if(change.After.Quantity<=change.Before.Quantity)return null;
+                    var mapping=bindings.Find("stardew",old.QualifiedItemId,HostGeneBank.ItemRole);
+                    if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
+                    var nextBinding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,
+                        change.After.MaterialId));
+                    if(MaterialBindingCodec.Resolve(nextBinding,saveId,change.After.Quantity,context.Candidate,
+                        mapping.SpeciesId,GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                        return null;
+                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,
+                        null,StateChange:new(change.After.Quantity,observed.Binding,nextBinding,
+                            SmapiItemFingerprint.Compute(old,true))));
+                }
+            }
+            return list.AsReadOnly();
+        }
+
+        PlayerSlotWriteStatus ApplyPhysical(GeneticInventoryPlan plan)
+        {
+            if(writes==null)return PlayerSlotWriteStatus.Rejected;
+            if(writes.Count==0)
+            {
+                if(!VerifyAfter())return PlayerSlotWriteStatus.Rejected;
+                physicalApplied=true;
+                return PlayerSlotWriteStatus.Applied;
+            }
+            var status=SmapiWritablePlayerSlots.Apply(player,writes,null,VerifyAfter);
+            if(status==PlayerSlotWriteStatus.Applied)physicalApplied=true;
+            return status;
+        }
+
+        joint=new HostJointInventoryAdapter(baseline,expected,context.Checkpoint,context.Journal,
+            ReadPhysical,ApplyPhysical,plan=>
+            {
+                writes=PrepareWrites(plan);
+                return writes!=null;
+            });
+    }
+
+    public string Id=>joint.Id;
+    public GeneticInventorySnapshot Read()=>joint.Read();
+    public InventoryApplyState GetApplyState(string transactionId)=>joint.GetApplyState(transactionId);
+    public bool TryApply(GeneticInventoryPlan plan)=>joint.TryApply(plan);
+}

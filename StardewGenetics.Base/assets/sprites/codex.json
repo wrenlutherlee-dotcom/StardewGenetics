@@ -12,6 +12,18 @@
     },
     "chromosome": {
       "SourceRect": "48,0,16,16"
+    },
+    "bank": {
+      "SourceRect": "64,0,16,16"
+    },
+    "favorite": {
+      "SourceRect": "80,0,16,16"
+    },
+    "protected": {
+      "SourceRect": "96,0,16,16"
+    },
+    "merge": {
+      "SourceRect": "112,0,16,16"
     }
   }
 }

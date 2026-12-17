@@ -227,6 +227,43 @@ internal sealed class HostJointTransactionExecutor
                 settlementPayload==null?null:_=>settlementPayload,sideEffect));
     }
 
+    /// <summary>提交不改变联合库存的权威 Core-only 事务（如共享保护状态），并维持日志后继指纹。</summary>
+    internal JointCommitStatus ExecuteCoreOnly(PreparedTransaction joined)
+    {
+        if(!Context.IsMainPlayer||joined==null)return JointCommitStatus.Rejected;
+        string checkpoint=string.Empty;
+        return gate.Execute(session.CanBeginTransaction,
+            ()=>journal.IntentCount>0,
+            ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
+            ()=>
+            {
+                if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
+                var snapshot=session.Store.Read();
+                CoreSaveState? Restore(CoreSaveSnapshot value)=>
+                    core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
+                if(joined.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||
+                    !CoreSaveCodec.TryDecode(joined.CandidateJson,out var next)||next==null||
+                    next.SaveId!=snapshot.SaveId||next.Revision!=snapshot.Revision+1||Restore(next)==null)
+                    return JointCommitStatus.Rejected;
+                var transactions=new CoreTransactions(session.Store,Restore);
+                var result=transactions.Commit(joined);
+                if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
+                    return JointCommitStatus.Rejected;
+                if(result.Status==TransactionStatus.Committed&&committedReceipt!=null&&result.Receipt!=null)
+                {
+                    try{committedReceipt(result.Receipt);}catch{}
+                }
+                if(journal.IntentCount>0&&!journal.TryRecordCoreOnlyAdvance(session.Capture()))
+                {
+                    session.BlockTransactions();
+                    return JointCommitStatus.RecoveryRequired;
+                }
+                return JointCommitStatus.Committed;
+            },
+            ()=>journal.IntentCount==0||journal.MatchesCheckpoint(session.Capture()),
+            session.BlockTransactions);
+    }
+
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,

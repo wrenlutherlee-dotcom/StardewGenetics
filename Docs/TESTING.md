@@ -155,15 +155,15 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置、B1-R1 自然授粉/种植门禁定向收敛及 B1-R2 巨型作物临时安全门禁自动化验收候选完成；B2 遗传信息/图鉴/可见性/配置自动化验收候选完成；B3–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置、B1-R1 自然授粉/种植门禁定向收敛及 B1-R2 巨型作物临时安全门禁自动化验收候选完成；B2 遗传信息/图鉴/可见性/配置与 B3 种质资源库自动化验收候选完成；B4–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
 
 B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
 2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 建立最终资产提供、`RegisterStartup` 参与及冻结后目录校验；B1 已将 `assets/genetics.json` 替换为 46 种原版常规作物正式官方资源库并通过 Base Tests 自动化校验全量规范/物种/效果存在；真实游戏/Content Patcher 时序与游戏效果仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
-4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选；B2 增加正式图鉴/详情视图、原创像素图标、设置/帮助与中英本地化自动化候选；真实游戏加载、渲染、输入、缩放/手柄/分屏与第三方资源展示待验证）；
+4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选；B2 增加正式图鉴/详情视图、原创像素图标、设置/帮助与中英本地化自动化候选；B3 增加正式种质资源库 `GeneBank.sml`、扩展像素图标、视图/筛选/比较/收藏/保护/批量交互与中英本地化自动化候选；真实游戏加载、渲染、输入、缩放/手柄/分屏与第三方资源展示待验证）；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究（B0.3 已完成 SpaceCore 1.28.4 能力调查/隔离编译期与对象构造验证、GMCM 1.16.0 必要性评估未接入；正式技能玩法与实机验证待后续）；
-6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证；B2 已实现图鉴/科研难度 SMAPI 存档数据持久化、损坏/未知版本安全拒绝与主机权威只读客机同步自动化候选，真实双机/保存持久化门禁保留。
+6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证；B2 已实现图鉴/科研难度 SMAPI 存档数据持久化、损坏/未知版本安全拒绝与主机权威只读客机同步自动化候选；B3 已实现 Host 权威种质库记录于 Core 检查点扩展、联合事务/恢复日志/保存门禁接入、Base 个人收藏按玩家/存档隔离与主机过滤只读客机共享自动化候选，真实双机/保存持久化门禁保留。
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
 8. 初版玩法（B1–B10）验证原则：B1–B9 以阶段自动化测试、构建、打包及自审为主，仅在存在明确阻塞性问题或自动化无法覆盖关键风险时提前执行专项实机验证；B0.5 剩余实机验收及各玩法实机验收集中至 B10 与综合发布准备阶段，并增加玩家预览测试及问题反馈阶段（第三方模组兼容、多人联机及分屏、长期存档及性能、玩法平衡与成长节奏、UI 易用性、实际异常及边界场景）。延期不等于验收通过，安全门禁不取消；玩家测试不替代必要的发布安全验证，未经授权不得开启真实远端生产写入。每项玩法按“确定玩家体验/需求核查 → 实现最小可玩闭环 → 自动化测试/构建/打包/自审 → 必要专项与 B10 集中实机验证 → 平衡调整”验收；UI 质量纳入每项具体玩法正式验收（原版像素风、统一设计语言、渐进式信息、成本/结果/风险提示、中英文完整本地化、分屏及不同分辨率适配、信息可见性不泄露）；种质库/育种/工程/检测/品鉴/委托/经济等涉及遗传材料的玩法须覆盖数量守恒、材料身份、家系/世代不可逆规则、背包不足、失败不扣料、存读档与恢复、Host 权威事务及多人权限；基因检测/图鉴须覆盖难度隐藏信息在 UI/搜索/筛选/预测中不泄露、克隆继承与有性后代不继承、知识农场共享及个人贡献经验不重复发放；加工须覆盖加工产品不继承遗传身份、堆叠/库存/价格/多人一致性；所有候选数值/概率/等级门槛/配方非最终平衡。测试标准与验证方式不替代既有真实游戏与双机门禁。
 
@@ -463,3 +463,33 @@ B10 与玩家预览阶段新增待验证清单（B2 范围，不因自动化通�
 7. 真实游戏悬停/详情与后续 B5 检测知识的衔接（B2 中基因型/等位基因保持未检测/未知，不将自动化知识继承测试描述为完整检测玩法已实现）。
 
 以上 B2 结果为纯逻辑/内存/静态、构建与打包自动化验证，不证明真实游戏 UI、Harmony、存档或多人联机已验收通过。
+
+### B3 种质资源库与 B2 定向修复自动化验收结果（2026-12-17，自动化验收候选）
+
+起始状态：实际 HEAD `1361ca5af029837de84cbc00c270ebac5c13583f`，分支 `feature/core-extraction-opencode`，工作区起始干净；未启动真实游戏、未修改游戏 Mods 目录或正式存档、未查询 GitHub Actions、未提交或推送、`RealRemoteWritesEnabled=false` 保持、未进入 B4。
+
+实现与测试覆盖（对照 B3 要求）：
+- **B3-P 前置修复**：`SaveRetryGate`/`CodexRuntime.OnSaving` 覆盖图鉴保存失败保留待保存状态、日志抑制、300 tick 有界重试与成功后清除；`HoverTracker` 改按游戏节拍过期并支持清除，`LiveInspectTarget` 校验最近悬停物品仍在可见容器/手持位置，`InspectCache`/`InspectItemSignature` 按物品签名、Host `InspectionRevision` 与共享状态版本失效，Host `InspectEntity` 缓存随提交/保存代次失效；`B3PRegressionTests` 5 项回归通过。
+- **Host 权威存储与规划（B3-A/B/C）**：`HostGeneBank.cs`（状态/编解码/不变量/联合地址与观察/快照/请求指纹/确认令牌/事件载荷/规划器）与 `HostGeneBankIntentValidation.cs`、`HostGeneBankService.cs`/`HostGeneBankRuntimeAdapter`；`B3GeneBankStateTests` 7 项覆盖编解码确定性/非法/重复/绑定键拒绝、扩展版本/保留损坏载荷、材料/状态/数量/孤立/映射不变量、地址/观察/快照构建、请求指纹/确认令牌、500 记录规模；`B3GeneBankPlannerTests` 18 项覆盖整叠/部分存入身份与模板保留、拒绝无效/过期/跨存档/不支持/数量/容量、整叠/部分空槽取出、兼容堆叠整叠/部分合并、家系混合确认令牌与篡改/过期、自动目标与无空间、保护记录手动确认/剩余保护、记录合并数量守恒/模板/保护、混合/保护合并、溢出/模板/遗传不相容、保护切换 Core-only/NoChange/过期/缺失、连续事务数量守恒；`B3GeneBankRecoveryTests` 7 项覆盖存入/取出/合并规范计划识别与篡改拒绝、提交确认与不匹配拒绝、统一 `TryConfirmJointCommit` 无作物地块确认、未应用回滚、保护 Core-only 回执与后续日志确认及篡改回执拒绝；既有 Host 联合事务故障注入/保存门禁/恢复回归全量通过。
+- **Host 公共 API 与权限**：`StartupApi` 实现 `IGeneticsHostGeneBank`、`HostApiCapabilities.GeneBank`、`HostOperationStatus.ConfirmationRequired` 与 `InspectionRevision` 默认实现；`B3GeneBankHostApiTests` 4 项覆盖能力/所有者/初始化/角色/存档/读/异常安全、操作权限门禁、请求 ID/内容幂等与冲突、确认结果不缓存与确认后复用、恢复结果缓存、修订默认/异常。
+- **Base 呈现、收藏与玩法（B3-D/E/F）**：`GeneBankFavorites.cs`、`GeneBankPresentation.cs`、`GeneBankGuestSync.cs`、`GeneBankViewModels.cs`、`GeneBankRuntime.cs`、`CodexRuntime`/`ModEntry`/`GeneticsBrowserUi`/`BaseConfig`/`BaseHostApiContract` 接入；Base 自动发现联动仅调用 B2 `ObserveMaterial`（不新增 B5 检测）；`B3GeneBankPresentationTests` 6 项覆盖普通/困难/硬核可见性、未检测基因型不进入分组/搜索/比较、四档权限一致、主机过滤共享快照与客机会话版本/会话/修订/重复/载荷校验、隐藏字段不进入共享序列化、收藏按玩家/存档隔离与失效引用清理；`B3GeneBankViewModelTests` 9 项覆盖收藏个人隔离/收藏视图存入自动收藏、一键存入部分成功与恢复停止、保护手动确认/取消/过期、按数量取出校验、批量低品质优先/跳过保护/满包停止、批量混合确认取消与确认继续的已完成/剩余一致、一键合并跳过保护与不相容/支持混合确认/取消保留进度、保护切换与客机只读/收藏、待确认阻塞、233 条记录分页/多筛选/搜索/分组/排序/比较/批量；`BaseHostApiContractTests` 增加 `GeneBank` 必需能力位。
+- **Base 正式 UI、配置与本地化（B3-G）**：`assets/views/GeneBank.sml`（背包区/分页列表/视图与筛选/搜索/详情/比较/数量/收藏/保护/批量/确认/只读与状态）、`Codex.sml` 图鉴入口、`assets/sprites/codex.png/.json` 扩展 `bank/favorite/protected/merge` 图标、完整英/中 `i18n` 种质库键与 `OpenGeneBankKey` 默认 F9/`sg-bank`；`B3GeneBankLocalizationAndAssetsTests` 3 项覆盖代码使用键与中英键完整对应/无空值、ViewModel 公共方法/属性与 SML 绑定、打包/工程/精灵/视图资源与快捷键不冲突；`BaseArchitectureTests`/`B05PackagingTests`/`B2LocalizationAndAssetsTests` 按新资源/能力更新并通过。
+
+本地实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj --no-restore` → 966/966 通过（0 失败、0 跳过；保留 3 个既有测试工程 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj --no-restore` → 94/94 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release --no-restore -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release --no-restore -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.sln -c Release --no-restore -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 构建成功 0 警告/0 错误，`Package layout validation passed.`；Base 包含 `assets/views/GeneBank.sml`、扩展 `codex.png/.json`、本地化与 `assets/genetics.json`，不复制 Host/Core/StardewUI 程序集。
+- `git diff --check` → 通过。
+
+B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通过而省略）：
+1. 真实游戏中种质库存入/取出/指定数量/批量/一键存入/一键合并/保护切换/收藏与边界（满包、最大堆叠、不同品质/花色/非遗传 ModData、家系混合确认与拒绝、受保护材料、损坏/过期修订、恢复门禁）以及真实背包/游标交互。
+2. 真实 StardewUI Continued 渲染 `GeneBank.sml`：页签/筛选/搜索输入/滚动/按钮/确认提示/详情与比较/背包区域布局、分辨率与 UI 缩放、手柄/键盘导航、分屏每屏控制器与资源加载；确认自定义 SML 事件绑定（`this`/根方法）与真实框架行为一致。
+3. 真实存档保存/读回/切换存档/ReturnedToTitle 下种质库与收藏隔离、Host 检查点扩展与恢复日志真实落盘、损坏/中断恢复；确认 SMAPI Saving/Saved 与 Base 收藏/图鉴重试时机一致。
+4. 真实多人（主机+客机）：主机共享种质库只读过滤同步 `bank.sync`/`bank.request`、客机个人收藏本地隔离、客机写入/保护请求明确拒绝只读、重连/分屏/客机权限与存档落盘；当前环境无真实双机，保持门禁，不得宣称联机验收通过。
+5. 自动发现联动（查看种质库记录图鉴知识）、大规模库存分页/筛选/展示缓存性能、公共 API 版本 0.2.0-alpha 与现有第三方兼容、B2 图鉴保存重试与悬停缓存修复在真实游戏中的行为。
+
+以上 B3 结果为纯逻辑/内存/静态、构建与打包自动化验证，不证明真实游戏库存事务、UI/Harmony、存档落盘或多人联机已验收通过；Core/Host/Base 冻结边界与 `RealRemoteWritesEnabled=false` 保持。

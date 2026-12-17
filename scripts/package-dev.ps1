@@ -55,6 +55,7 @@ $baseFiles = @(
     'assets/views/GeneticsBrowser.sml',
     'assets/views/Codex.sml',
     'assets/views/MaterialDetail.sml',
+    'assets/views/GeneBank.sml',
     'assets/sprites/codex.png',
     'assets/sprites/codex.json',
     'i18n/default.json',

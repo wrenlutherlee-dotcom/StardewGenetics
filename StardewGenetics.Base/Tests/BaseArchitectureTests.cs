@@ -86,7 +86,7 @@ public sealed class BaseArchitectureTests
         foreach(var relativeAsset in new[]
                 {
                     "manifest.json","assets/genetics.json","assets/views/GeneticsBrowser.sml",
-                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml",
+                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml","assets/views/GeneBank.sml",
                     "assets/sprites/codex.png","assets/sprites/codex.json",
                     "i18n/default.json","i18n/zh.json"
                 })
@@ -205,6 +205,7 @@ public sealed class BaseArchitectureTests
         Assert.Contains("getDescription",tooltipHook,StringComparison.Ordinal);
         Assert.Contains("drawHoverText",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("SubmitOperation",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("SubmitGeneBankOperation",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("TryPlant",tooltipHook,StringComparison.Ordinal);
         var codexView=ReadFile("StardewGenetics.Base","assets","views","Codex.sml");
         Assert.Contains("text={<>SearchText}",codexView,StringComparison.Ordinal);

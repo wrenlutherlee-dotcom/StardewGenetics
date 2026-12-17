@@ -8,7 +8,7 @@ namespace StardewGenetics.Host;
 /// <summary>物品身份解析与受保护的单物品写入；调用方负责主机事务及恢复。</summary>
 internal static class SmapiMaterialBinding
 {
-    internal const string Key="StardewGenetics.Host/material";
+    internal const string Key=HostGeneBank.MaterialBindingKey;
     internal static MaterialBindingResult Resolve(Item item,string saveId,
         Func<string,TrackedMaterial?> find,string? speciesId=null,GeneticMaterialKind? kind=null)
     {

@@ -16,6 +16,7 @@
     <None Update="assets/views/GeneticsBrowser.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/Codex.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/MaterialDetail.sml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/views/GeneBank.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/codex.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/codex.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="i18n/default.json" CopyToOutputDirectory="PreserveNewest" />

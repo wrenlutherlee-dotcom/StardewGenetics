@@ -41,6 +41,52 @@ internal static class SmapiGeneticItemFactory
             SmapiItemFingerprint.Compute(item,true)==stable?item:null;
     }
 
+    /// <summary>从权威种质库模板创建独立物品实例，保留品质、花色与非遗传 ModData 并绑定材料身份。</summary>
+    internal static Item? CreateFromTemplate(HostGeneBankTemplate template,string saveId,
+        GeneticInventorySlot output,SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+    {
+        if(!Context.IsMainPlayer||template==null||!template.Valid()||output==null||output.Quantity<=0||
+            string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(output.MaterialId)||
+            bindings==null||find==null)return null;
+        var mapping=bindings.Find("stardew",template.QualifiedItemId,HostGeneBank.ItemRole);
+        var material=find(output.MaterialId);
+        if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
+            material.State!="core.active"||material.Quantity!=output.Quantity||
+            material.Record.MaterialId!=output.MaterialId||
+            material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId)return null;
+        Item? item=null;
+        try{item=ItemRegistry.Create(template.QualifiedItemId,output.Quantity,template.Quality);}
+        catch(Exception){return null;}
+        if(item==null||item.QualifiedItemId!=template.QualifiedItemId||item.Stack!=output.Quantity||
+            item.Stack>item.maximumStackSize())return null;
+        if(item is StardewValley.Object obj&&obj.Quality!=template.Quality)return null;
+        if(template.Color!=null)
+        {
+            if(item is not StardewValley.Object coloredSource)return null;
+            var target=new Color(template.Color.Red,template.Color.Green,template.Color.Blue);
+            var colored=new ColoredObject(coloredSource.ItemId,output.Quantity,target)
+            {
+                Quality=template.Quality
+            };
+            if(colored.QualifiedItemId!=template.QualifiedItemId||colored.Stack!=output.Quantity||
+                colored.color.Value!=target)return null;
+            item=colored;
+        }
+        else if(item is ColoredObject)return null;
+        foreach(var pair in template.ModData)
+        {
+            if(pair.Key==SmapiMaterialBinding.Key)return null;
+            item.modData[pair.Key]=pair.Value;
+        }
+        if(item.modData.ContainsKey(SmapiMaterialBinding.Key)||
+            !SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
+                SmapiItemFingerprint.Compute(item),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+            return null;
+        return SmapiMaterialBinding.Resolve(item,saveId,find,mapping.SpeciesId,GeneticMaterialKind.Individual)
+            .Status==MaterialBindingStatus.Resolved?item:null;
+    }
+
     internal static Item? Create(string qualifiedItemId,string saveId,GeneticInventorySlot output,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,FlowerColor? color=null,
         int quality=0)

@@ -35,6 +35,8 @@ public interface IGeneticsHostEntityInspection
 {
     /// <summary>按已安装所有者权限只读检查真实物品或植株并解析对应遗传材料，不修改实体或核心状态。</summary>
     HostMaterialEntityLookup InspectEntity(string ownerId, object? entity);
+    /// <summary>只读实体解析代次；任何已提交材料/实体状态变化或存档切换后递增，用于使调用方缓存失效。</summary>
+    long InspectionRevision => 0;
 }
 
 /// <summary>客机授权背包视图中的只读材料投影；只含所属玩家材料身份、数量与指纹，不含基因组或完整核心状态。</summary>
@@ -57,7 +59,8 @@ public enum HostApiCapabilities
     SaveStatus=1<<5,
     HostOperations=1<<6,
     Resources=1<<7,
-    EntityInspection=1<<8
+    EntityInspection=1<<8,
+    GeneBank=1<<9
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>
@@ -73,7 +76,7 @@ public enum HostOperationKind { RegisterInventoryFounder, SplitInventoryMaterial
 public enum HostOperationStatus
 {
     Completed, Reused, Rejected, Unavailable, Uninitialized, Unauthorized, Unsupported,
-    InvalidRequest, RecoveryRequired
+    InvalidRequest, RecoveryRequired, ConfirmationRequired
 }
 
 /// <summary>Host 遗传操作请求；请求标识用于同存档内重复提交幂等。</summary>

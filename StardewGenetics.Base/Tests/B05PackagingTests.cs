@@ -92,7 +92,7 @@ public sealed class B05PackagingTests
                     "StardewGenetics.Host.dll","StardewGenetics.Core.dll","StardewGenetics.Host.deps.json",
                     "StardewGenetics.Base.dll","StardewGenetics.Base.deps.json",
                     "assets/genetics.json","assets/views/GeneticsBrowser.sml",
-                    "i18n/default.json","i18n/zh.json","StardewGenetics.Dev"
+                    "assets/views/GeneBank.sml","i18n/default.json","i18n/zh.json","StardewGenetics.Dev"
                 })
         {
             Assert.Contains(required,script,StringComparison.Ordinal);

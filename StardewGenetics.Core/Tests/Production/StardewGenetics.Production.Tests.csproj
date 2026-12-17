@@ -36,6 +36,9 @@
     <Compile Include="../../../StardewGenetics.Host/HostRemoteStorageService.cs" Link="Host/HostRemoteStorageService.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostStableIdentity.cs" Link="Host/HostStableIdentity.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
+    <Compile Include="../../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostGeneBank.cs" Link="Host/HostGeneBank.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostGeneBankIntentValidation.cs" Link="Host/HostGeneBankIntentValidation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostMaterialEntityLookupLogic.cs" Link="Host/HostMaterialEntityLookupLogic.cs" />
     <Compile Include="../../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />

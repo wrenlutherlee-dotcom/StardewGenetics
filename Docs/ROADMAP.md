@@ -2,7 +2,7 @@
 
 唯一需求状态来源：[REQUIREMENTS.md](REQUIREMENTS.md)。本文件只维护阶段、优先级及交付门禁；历史实现与验证记录以 Git 历史为准。
 
-当前阶段：B2 遗传信息、图鉴、可见性及配置（**自动化验收候选完成**；B3–B10 未开始）。B0.1–B0.3/R1 工程、运行基础、内容框架、StardewUI Continued 最小 UI/浏览器与本地化记录保留；B0.4 完成需求与路线收敛；B0.5 与 B0.5-R1 完成最小统一开发安装包与 Host API 暴露修复（`scripts/package-dev.ps1`，产物 `out/StardewGenetics.Dev/` 与 `out/StardewGenetics.Dev-0.1.0-alpha.zip`）；B1 已建立全部 46 种原版常规作物正式遗传资源、九大类性状、3 套结构规范、229 条游戏映射、始祖初始群体、成熟突变/稳定性门槛及初版遗传平衡配置，确认草莓（四倍体）与葡萄（三倍体）进阶作物并替换原验证样本；Host 增加内置生长速度/花色效果契约并在启动冻结前注册，现有成熟突变/稳定性、自然授粉、克隆、生长与花色路径按资源映射即可工作；B1-R1 为全部官方作物增加同物种异交授粉规则与 Host 多规则自然授粉选择，修复非存活种子种植门禁；B1-R2 按用户确认的初版临时兼容策略增加 Host 巨型作物形成门禁：候选矩形内存在受遗传管理的 Crop 时阻止巨型化，未受管理候选保持原版机制，不删除/修改/重新登记遗传材料，不影响成熟/自然授粉/收获/再生，完整巨型作物遗传支持留待未来独立拓展。B1-R2 自动化实测 Production Tests 927/927、Base Tests 48/48、解决方案 Release Rebuild 0 警告/0 错误、打包脚本通过；B2 已完成遗传信息悬停与材料详情、自动发现图鉴（物种/已观察性状/允许时倍性；等位基因与基因型保留至 B5 检测，克隆按实际遗传等价继承、有性后代不继承）、统一信息可见性与四档科研难度候选规则、本地偏好/官方 JSON/存档状态三类配置边界、StardewUI Continued 正式图鉴与详情界面、原创像素图标与中英本地化、B2 存档知识持久化与主机权威只读客机同步，以及 Host 最小只读实体遗传检查扩展（`IGeneticsHostEntityInspection`/`HostApiCapabilities.EntityInspection`）；B2 自动化实测 Production Tests 930/930、Base Tests 70/70、Core/Host/Base 独立 Release Rebuild 与解决方案 Release Rebuild 0 警告/0 错误、`scripts/package-dev.ps1` 打包布局校验与 `git diff --check` 通过；生产/感官/营养/加工/抗逆等其余效果仅完成定义与表型计算，真实游戏效果、真实 StardewUI/Harmony/分屏/存档/双机联机、B0.5 剩余实机验收及玩法平衡集中至 B10 与综合发布准备和玩家预览阶段验证。Core 保持开发冻结，Host 保持基础架构冻结，公共 API 保持软冻结候选 `0.2.0-alpha`；`RealRemoteWritesEnabled=false` 保持，综合实机验收、真实双机/保存持久化及其他未完成门禁保留。
+当前阶段：B3 种质资源库（**自动化验收候选完成**；B4–B10 未开始）。B0.1–B0.3/R1 工程、运行基础、内容框架、StardewUI Continued 最小 UI/浏览器与本地化记录保留；B0.4 完成需求与路线收敛；B0.5 与 B0.5-R1 完成最小统一开发安装包与 Host API 暴露修复（`scripts/package-dev.ps1`，产物 `out/StardewGenetics.Dev/` 与 `out/StardewGenetics.Dev-0.1.0-alpha.zip`）；B1 已建立全部 46 种原版常规作物正式遗传资源、九大类性状、3 套结构规范、229 条游戏映射、始祖初始群体、成熟突变/稳定性门槛及初版遗传平衡配置，确认草莓（四倍体）与葡萄（三倍体）进阶作物并替换原验证样本；Host 增加内置生长速度/花色效果契约并在启动冻结前注册，现有成熟突变/稳定性、自然授粉、克隆、生长与花色路径按资源映射即可工作；B1-R1 为全部官方作物增加同物种异交授粉规则与 Host 多规则自然授粉选择，修复非存活种子种植门禁；B1-R2 按用户确认的初版临时兼容策略增加 Host 巨型作物形成门禁：候选矩形内存在受遗传管理的 Crop 时阻止巨型化，未受管理候选保持原版机制，不删除/修改/重新登记遗传材料，不影响成熟/自然授粉/收获/再生，完整巨型作物遗传支持留待未来独立拓展。B1-R2 自动化实测 Production Tests 927/927、Base Tests 48/48、解决方案 Release Rebuild 0 警告/0 错误、打包脚本通过；B2 已完成遗传信息悬停与材料详情、自动发现图鉴（物种/已观察性状/允许时倍性；等位基因与基因型保留至 B5 检测，克隆按实际遗传等价继承、有性后代不继承）、统一信息可见性与四档科研难度候选规则、本地偏好/官方 JSON/存档状态三类配置边界、StardewUI Continued 正式图鉴与详情界面、原创像素图标与中英本地化、B2 存档知识持久化与主机权威只读客机同步，以及 Host 最小只读实体遗传检查扩展（`IGeneticsHostEntityInspection`/`HostApiCapabilities.EntityInspection`）；B2 自动化实测 Production Tests 930/930、Base Tests 70/70、Core/Host/Base 独立 Release Rebuild 与解决方案 Release Rebuild 0 警告/0 错误、`scripts/package-dev.ps1` 打包布局校验与 `git diff --check` 通过；B3 已完成 Host 权威种质库存储（Core 检查点 ExtensionDataStore + `core.stored` 联合校验）、虚拟槽联合库存/事务/恢复日志集成、受限 `IGeneticsHostGeneBank` 存入/取出/记录合并/共享保护操作与确认令牌、Base 正式种质库 UI/分页/筛选/搜索/分组/比较/收藏/保护/批量/一键存入/一键合并、收藏按玩家与存档隔离、客机只读过滤共享快照、本地化/像素图标与 F9/图鉴入口/`sg-bank`，并修复 B2 图鉴保存重试与悬停缓存/最近实体有效性；B3 自动化实测 Production Tests 966/966、Base Tests 94/94、Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误、`scripts/package-dev.ps1` 生成含 `GeneBank.sml`/精灵/本地化的统一开发包并校验布局、`git diff --check` 通过；生产/感官/营养/加工/抗逆等其余效果仅完成定义与表型计算，真实游戏效果、真实 StardewUI/Harmony/分屏/存档/双机联机、B0.5 剩余实机验收及玩法平衡集中至 B10 与综合发布准备和玩家预览阶段验证。Core 保持开发冻结，Host 保持基础架构冻结，公共 API 保持软冻结候选 `0.2.0-alpha`；`RealRemoteWritesEnabled=false` 保持，综合实机验收、真实双机/保存持久化及其他未完成门禁保留。
 
 ## A — Core 与 Host 收敛（已完成，开发冻结基线）
 
@@ -35,7 +35,7 @@ A1–A7 软件开发与自动化验收已结束，Core 进入开发冻结、Host
 
 ## B — Base 玩法开发
 
-**当前阶段：B2 遗传信息、图鉴、可见性及配置（自动化验收候选完成）；B3–B10 官方玩法未开始**
+**当前阶段：B3 种质资源库（自动化验收候选完成）；B4–B10 官方玩法未开始**
 
 B0 的目标已经收敛为：建立能够进入正式玩法开发的最小有效工程基础，并完成初版官方玩法需求与架构边界确认。B0.1–B0.3 及 B0.3-R1 的软件实现与自动化验收候选记录保留（详见 REQUIREMENTS.md、TESTING.md）；真实游戏及第三方框架集成验证门禁不变。B0.4 只完成文档收敛，不将玩法需求标记为已实现。原计划的“B0.4 独立通用持久化与多人玩法基础设施建设”已取消，持久化、多人同步、权限、配置和 UI 随具体玩法实现。B0.5 已完成最小统一开发安装包及自动化/打包验收候选，真实游戏集成验证仍待用户执行；不将自动化、构建或打包通过描述为实机验收通过。
 
@@ -83,11 +83,18 @@ B2 遗传信息、图鉴、可见性及配置自动化验收候选已完成（20
 5. 新增测试：`B2CodexDiscoveryTests`/`B2PersistenceAndSyncTests`/`B2PresentationAndViewModelTests`/`B2LocalizationAndAssetsTests`（Base Tests 新增 22 项，共 70/70）及 `B2MaterialEntityInspectionTests`（Production Tests 新增 3 项，共 930/930）；既有测试仅按新确认能力/架构边界更新（Base 允许 Harmony UI 钩子、Host 新增能力位），未删除测试、未跳过用例或弱化断言。
 6. 验证与门禁：Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误，`scripts/package-dev.ps1` 生成包含新视图/精灵资源的统一开发包并校验布局，`git diff --check` 通过；未启动真实游戏、未修改游戏 Mods/存档、未查询 GitHub Actions、未提交推送、未进入 B3。真实游戏悬停补丁、StardewUI Continued 渲染/输入/缩放/控制器/分屏、存档读回、双机同步与客机权限、第三方兼容及平衡集中至 B10 与玩家预览阶段验证。
 
+B3 种质资源库自动化验收候选已完成（2026-12-17，起始 HEAD `1361ca5af029837de84cbc00c270ebac5c13583f`，分支 `feature/core-extraction-opencode`，工作区起始干净）：
+1. B3-P 前置修复：`CodexRuntime` 共享图鉴保存失败保留待保存状态并按日更/保存与有界节拍重试（`SaveRetryGate`，抑制重复日志）；悬停缓存/最近悬停实体引用加入宿主提交代次（`IGeneticsHostEntityInspection.InspectionRevision`）、物品签名与存活校验，材料绑定/数量/提交/存取变化后失效。
+2. B3-A/B/C 权威存储与事务：Host 在 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/gene-bank-v1`）保存版本化权威记录与模板，与 `core.stored` 生命周期材料一一对应联合校验；虚拟槽 `stardew.inventory/gene-bank/<recordId>` 纳入联合库存/事务/恢复日志/保存恢复证据；`HostGeneBankPlanner`/`HostGeneBankService`/`HostGeneBankRuntimeAdapter` 支持整叠/部分/指定数量存入取出、空槽或兼容堆叠目标、记录合并、共享保护、原版模板属性保留、拆分/合并身份守恒、满包/最大堆叠/漂移/损坏/不支持材料拒绝及绑定意图与前态的确认令牌。
+3. B3-D/E/F 玩法：Base 复用 `GeneticsVisibility`/`CodexPresentation` 提供物种/可见表型/已掌握基因型分组、品质/倍性/家系/世代/可见性状筛选、可见基因型/等位基因搜索、多材料比较与全部/收藏/保护视图；查看种质库按 B2 记录可观察知识（不解锁 B5 检测）；个人收藏按玩家与存档隔离（主机 `genetics-bank-favorites-v1` 存档数据、客机本地存档哈希+玩家 ID 文件），收藏视图存入自动收藏；共享保护由 Host 权威校验，批量/一键合并跳过受保护材料；客机只读接收主机过滤后的 Base 只读快照并拒绝写入。
+4. B3-G 正式 UI/API：新增 `assets/views/GeneBank.sml`、原创像素图标扩展、完整英/中本地化、`OpenGeneBankKey`（默认 F9）、图鉴入口与 `sg-bank`；Host 新增兼容能力 `HostApiCapabilities.GeneBank`、`IGeneticsHostGeneBank`（`GetGeneBank`/`SubmitGeneBankOperation`）、`HostOperationStatus.ConfirmationRequired` 与只读检查修订；`IGeneticsHostApi` 原签名、公共 API `0.2.0-alpha`、`RealRemoteWritesEnabled=false` 保持。
+5. 测试与发布证据：Production Tests 966/966、Base Tests 94/94（0 失败/0 跳过）；Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误；`scripts/package-dev.ps1` 打包布局（含 `GeneBank.sml`/精灵/本地化）通过；`git diff --check` 通过。未启动真实游戏、未修改游戏 Mods/存档、未查询 GitHub Actions、未提交推送、未进入 B4；真实游戏/UI/存档/双机/性能与平衡验收保留至 B10 与玩家预览阶段。
+
 B0.5 及 B1–B10 路线（允许按实际依赖调整顺序，但不得随意扩大初版范围）：
 - **B0.5 最小打包、安装及现有集成验证（自动化与打包验收候选完成；真实游戏验证待用户执行）**：验收 B0.1–B0.4 的工程、依赖与真实验证门禁，确认可重复安装结构。
 - **B1 官方遗传资源、性状定义、始祖来源与遗传平衡配置（含 B1-R1 自然授粉/种植门禁及 B1-R2 巨型作物临时安全门禁定向收敛，自动化验收候选完成）**：全部原版常规作物基础遗传定义；九大类性状；复杂遗传/负面/多基因/倍性集中于草莓（四倍体）与葡萄（三倍体）；始祖初始群体、成熟突变、倍性/稳定性及官方默认平衡候选配置；自然授粉支持自交与同物种异交，非存活种子不得种植；B1-R2 临时阻止受遗传管理的作物形成巨型作物，未受管理候选保持原版行为，完整巨型作物遗传支持留待未来独立拓展。依赖：B0.4 需求收敛、现有 Core/Host 内容注册契约；产出供 B2–B9 使用。真实游戏效果与最终平衡待 B10 与玩家预览阶段验证。
 - **B2 遗传信息展示、图鉴、信息可见性及配置（自动化验收候选完成）**：遗传信息悬停/详情、图鉴自动发现、可见性与四档难度基础、三类配置边界、B2 知识持久化/主机权威只读同步、本地化与 StardewUI Continued 正式界面已完成自动化候选（详见上方 B2 记录与 REQUIREMENTS.md）；与 B5 技能/检测、B3–B4 联动，真实游戏/UI/第三人/多人验收保留至 B10。B3 前置条件（B1 内容与 B2 可见性基础已具备；种质库入口/共享/锁定细节与 Host 材料存取能力需 B3 阶段评估/最小扩展，当前无架构阻塞）。
-- **B3 种质资源库**：存入/取出、合格材料、分组/筛选/搜索、批量与一键存入、一键合并、比较/收藏、可见性过滤、Host 权威边界与容量/数量守恒；确认入口/共享/锁定细节。依赖 B1 与 Host 必要能力（如不足先专项评估/扩展）；与 B4/B6/B2 联动。
+- **B3 种质资源库（自动化验收候选完成）**：Host 权威存储/受限操作/恢复集成、Base 正式 UI 与可见性分类/筛选/搜索/分组/比较/批量/一键存入/一键合并/收藏/共享保护、客机只读过滤共享与个人收藏隔离已完成自动化候选（详见 REQUIREMENTS.md 与 TESTING.md）。入口为 F9/图鉴入口/`sg-bank`，无实体终端/设施门槛；无固定格数上限、Host 权威存储于 Core 检查点；为 B4 育种与 B6 工程准备种质材料管理能力但不提前实现工作台；真实游戏/UI/多人/性能与平衡验收保留至 B10 与玩家预览阶段。
 - **B4 传统育种与实验植株**：实验植株管理、人工自交/杂交/批量、兼容性检查、子代预测（含连锁/倍性/成活/目标组合与降级策略）、保留亲本与耗时/产出限制、种质库联动。依赖 B1、B2 可见性、Host 权威操作能力核查。
 - **B5 遗传检测、科研成长、技能及职业**：表型观察/基础位点/完整检测、自动发现与知识共享、SpaceCore 遗传学技能 1～10 级、两条五级路线与四个十级候选职业、经验来源与防刷取、四档科研难度、个人贡献结算；SpaceCore 于此阶段接入。依赖 B1/B2，需要 Host/Core 检测与知识数据边界评估。
 - **B6 配子工程、承载物及遗传工程**：配子提取/剪切/复制/删除/新增/完全分离/纯化/人工诱导/组合/倍性诱导等候选操作，承载物与（待确认的）原初配子/空万能配子概念，混合成本与风险，传统育种性价比优势；依赖 B1、B4、B5 权限，需逐项核查 Core 工程契约与 Host 权威公共操作能力。
@@ -98,11 +105,11 @@ B0.5 及 B1–B10 路线（允许按实际依赖调整顺序，但不得随意�
 
 阶段门禁与安全约束：
 - Core 开发冻结、Host 基础架构冻结、公共 API 软冻结保持；`RealRemoteWritesEnabled=false` 保持。
-- 保留 B0.1–B0.3-R1 自动化验收候选记录及所有真实游戏、真实 Content Patcher、StardewUI Continued、分屏、Harmony 回滚与双机联机验证门禁；B1-R2 自动化验收实测 Production Tests 927/927、Base Tests 48/48、解决方案 Release Rebuild 0 警告/0 错误、打包脚本通过；B2 自动化验收实测 Production Tests 930/930、Base Tests 70/70、解决方案 Release Rebuild 0 警告/0 错误、`scripts/package-dev.ps1` 打包布局校验通过（真实游戏/UI/多人验收仍待 B10）。
-- 育种工作台/基因工程工作台/种质资源库等涉及受保护实体与遗传材料的操作须先具备 Host 权威事务/公共操作接口；每阶段实施前按 [BASE_DESIGN.md](BASE_DESIGN.md) 与 [API.md](API.md) 核查现有能力，不足时专项评估最小扩展，不绕过 Host。
+- 保留 B0.1–B0.3-R1 自动化验收候选记录及所有真实游戏、真实 Content Patcher、StardewUI Continued、分屏、Harmony 回滚与双机联机验证门禁；B1-R2 自动化验收实测 Production Tests 927/927、Base Tests 48/48、解决方案 Release Rebuild 0 警告/0 错误、打包脚本通过；B2 自动化验收实测 Production Tests 930/930、Base Tests 70/70；B3 自动化验收实测 Production Tests 966/966、Base Tests 94/94、Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误、`scripts/package-dev.ps1` 打包布局校验通过（真实游戏/UI/多人验收仍待 B10）。
+- 育种工作台/基因工程工作台等涉及受保护实体与遗传材料的操作须先具备 Host 权威事务/公共操作接口；种质资源库已通过 Host `IGeneticsHostGeneBank`/联合库存恢复路径承载；每阶段实施前按 [BASE_DESIGN.md](BASE_DESIGN.md) 与 [API.md](API.md) 核查现有能力，不足时专项评估最小扩展，不绕过 Host。
 - 持久化、多人同步、权限、配置与 UI 随对应玩法实现；不提前建设通用框架、通用持久化或通用网络协议。
 - 具体玩法需求、顺序、概率、数值及平衡规则仍以用户确认与 BASE_DESIGN 为准；B1 初版官方资源及所有候选数值不是最终平衡。
-- B1/B1-R1/B1-R2 与 B2 完成后停止，不自动进入 B3；未经授权不执行提交或推送。
+- B1/B1-R1/B1-R2、B2 与 B3 完成后停止，不自动进入 B4；未经授权不执行提交或推送。
 
 已暂缓（不在初版范围）：跨物种遗传工程、复杂染色体结构工程、复杂多原料性状组合、自定义烹饪配方、独立酿造系统、复杂动态市场、复杂认证/市场声誉/育种竞赛/知识产权、独立通用任务引擎、通用玩法/持久化/联机框架、动态新物种及新作物解锁、未来物种扩展（果树、普通树木、高级菌类、采集物驯化、鱼类、动物、NPC 生育等）。
 

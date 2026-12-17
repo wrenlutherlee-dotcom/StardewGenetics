@@ -62,7 +62,8 @@ internal static class SmapiJointInventoryScanner
 
     internal static InventoryScanResult Scan(Farmer player,string saveId,long revision,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
-        out IReadOnlyList<ObservedInventorySlot> observations)
+        out IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<ObservedInventorySlot>? additionalSlots=null)
     {
         observations=Array.Empty<ObservedInventorySlot>();
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
@@ -87,6 +88,7 @@ internal static class SmapiJointInventoryScanner
         var ground=SmapiGroundInventoryScanner.ReadLoadedLocations(loaded,bindings,out var groundIssues);
         if(groundIssues.Count!=0)return new(null,groundIssues);
         observed.AddRange(ground);
+        if(additionalSlots!=null)observed.AddRange(additionalSlots);
         observations=Array.AsReadOnly(observed
             .OrderBy(slot=>slot.Address.ContainerId,StringComparer.Ordinal)
             .ThenBy(slot=>slot.Address.SlotId,StringComparer.Ordinal)

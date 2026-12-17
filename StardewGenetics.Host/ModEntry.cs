@@ -38,6 +38,7 @@ public sealed class ModEntry : Mod
     private SmapiMaturityTransaction? maturity;
     private SmapiHarvestTransaction? harvest;
     private HostJointTransactionExecutor? groundTransactions;
+    private HostGeneBankService? geneBank;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
@@ -83,7 +84,10 @@ public sealed class ModEntry : Mod
             },
             SubmitHostOperation,
             owner=>resourceSession?.ForOwner(owner),
-            InspectMaterialEntity);
+            InspectMaterialEntity,
+            inspectionRevision:()=>materialInspectionGeneration,
+            geneBankSnapshot:_=>geneBank?.GetSnapshot()??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable"),
+            geneBankOperation:(_,request)=>SubmitGeneBankOperation(request));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -295,7 +299,7 @@ public sealed class ModEntry : Mod
                     throw new InvalidDataException("Ground omissions lack their saved Core checkpoint.");
                 loadedOmissions=HostGroundSaveOmissions.Decode(omissionRaw,saved,rawState);
                 var loadedScan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                    core.Bindings,rawState.Lifecycle.Find,out _);
+                    core.Bindings,rawState.Lifecycle.Find,out _,RecoveryBankSlots(rawState,saveId));
                 if(loadedScan.Snapshot==null||loadedScan.Issues.Count!=0)
                     throw new InvalidDataException("Loaded ground omission inventory unavailable.");
                 CoreSaveState? RestoreOmissions(CoreSaveSnapshot snapshot)=>
@@ -359,7 +363,7 @@ public sealed class ModEntry : Mod
                             {
                                 if(!ReferenceEquals(player,Game1.player))return null;
                                 var result=SmapiJointInventoryScanner.Scan(player,saveId,0,
-                                    core.Bindings,state.Lifecycle.Find,out _);
+                                    core.Bindings,state.Lifecycle.Find,out _,RecoveryBankSlots(state,saveId));
                                 loadedView=result.Issues.Count==0?result.Snapshot:null;
                                 return loadedView;
                             }
@@ -377,7 +381,8 @@ public sealed class ModEntry : Mod
                             }
                         }
                         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                            core.Bindings,reconciled?state.Lifecycle.Find:scanFind,out _);
+                            core.Bindings,reconciled?state.Lifecycle.Find:scanFind,out _,
+                            RecoveryBankSlots(state,saveId));
                         if(!reconciled&&scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
                             if(loadedOmissions!=null&&recovery==HostRecoveryStatus.CheckpointMatches)
@@ -449,7 +454,7 @@ public sealed class ModEntry : Mod
                                     GeneticInventorySnapshot CaptureInventory()
                                     {
                                         var fresh=SmapiJointInventoryScanner.Scan(recoveryPlayer,saveId,0,
-                                            core.Bindings,scanFind,out _);
+                                            core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
                                         if(fresh.Snapshot==null||fresh.Issues.Count!=0)
                                             throw new InvalidOperationException("Mixed harvest recovery inventory unavailable.");
                                         freshView=fresh.Snapshot;
@@ -575,7 +580,7 @@ public sealed class ModEntry : Mod
                                         GeneticInventorySnapshot? CaptureInventoryForPartial()
                                         {
                                             var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                                                core.Bindings,scanFind,out _);
+                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
                                             if(fresh.Snapshot==null||fresh.Issues.Count!=0)return null;
                                             freshView=fresh.Snapshot;
                                             return fresh.Snapshot;
@@ -604,7 +609,7 @@ public sealed class ModEntry : Mod
                                         GeneticInventorySnapshot CaptureInventory()
                                         {
                                             var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                                                core.Bindings,scanFind,out _);
+                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
                                             if(fresh.Snapshot==null||fresh.Issues.Count!=0)
                                                 throw new InvalidOperationException("Joint recovery inventory scan failed.");
                                             return freshView=fresh.Snapshot;
@@ -743,6 +748,7 @@ public sealed class ModEntry : Mod
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal,
                 receipt=>PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
+            geneBank=new HostGeneBankService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
@@ -1737,6 +1743,12 @@ public sealed class ModEntry : Mod
         if(HostGroundSlotAddress.TryParse(address,out _,out _))
             return SmapiGroundInventoryScanner.MatchesAddress(address,observed,Game1.player);
 
+        if(HostGeneBankAddress.TryParse(address,out var bankRecordId))
+        {
+            var matches=snapshot.Slots.Where(slot=>slot.Address==address).ToArray();
+            return matches.Length==0||
+                (matches.Length==1&&string.Equals(matches[0].MaterialId,bankRecordId,StringComparison.Ordinal));
+        }
         if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY,out bool pot))
             return false;
         var location=HostPlantSite.FindUniqueLoaded(locationName);
@@ -2179,7 +2191,7 @@ public sealed class ModEntry : Mod
             decoded.State.SaveId!=Constants.SaveFolderName||
             !core.TryRestoreSave(decoded.State.SaveId,decoded.State,out var state)||state==null)return false;
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
-            state.Lifecycle.Find,out _);
+            state.Lifecycle.Find,out _,RecoveryBankSlots(state,decoded.State.SaveId));
         return scan.Snapshot!=null&&scan.Issues.Count==0&&
             (omissions!=null?omissions.MatchesInventory(scan.Snapshot,loaded:false):
                 !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot))&&
@@ -2216,6 +2228,7 @@ public sealed class ModEntry : Mod
         maturity=null;
         harvest=null;
         groundTransactions=null;
+        geneBank=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
         harvestBlocked=false;
@@ -2295,6 +2308,44 @@ public sealed class ModEntry : Mod
             return HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,core.Bindings,Find);
         }
         return new(HostMaterialLookupStatus.UnsupportedEntity);
+    }
+
+    /// <summary>将加载的 Core 检查点中的权威种质库记录投影为联合库存只读槽；损坏时拒绝恢复。</summary>
+    private IReadOnlyList<ObservedInventorySlot> RecoveryBankSlots(CoreSaveState state,string saveId)
+    {
+        if(core==null)throw new InvalidDataException("Gene bank recovery requires frozen core bindings.");
+        if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out _,out var error)||bank==null)
+            throw new InvalidDataException($"Gene bank recovery state unavailable: {error}");
+        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
+            throw new InvalidDataException($"Gene bank recovery invariant failed: {error}");
+        return HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+    }
+
+    /// <summary>通过 Host 正式受限种质库接口执行操作；事务不确定时冻结写入。</summary>
+    private HostGeneBankOperationResult SubmitGeneBankOperation(HostGeneBankRequest? request)
+    {
+        if(blocked||core==null||save==null||geneBank==null||!Context.IsWorldReady)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(!Context.IsMainPlayer)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(!save.CanBeginTransaction)
+            return new(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
+        try
+        {
+            var result=geneBank.Submit(request);
+            if(result.Status==HostOperationStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log($"Gene bank operation requires recovery: {result.ErrorCode}.",LogLevel.Error);
+            }
+            return result;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Gene bank operation failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+        }
     }
 
     /// <summary>通过 Host 正式操作入口执行已支持的遗传操作；失败返回稳定状态与错误代码。</summary>

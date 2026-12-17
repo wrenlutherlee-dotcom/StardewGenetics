@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.History;
 using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
@@ -23,33 +24,32 @@ internal sealed class CodexRuntime
     private readonly IMonitor monitor;
     private readonly BaseConfig config;
     private readonly CodexSession session=new();
-    private readonly Dictionary<object,TooltipCacheEntry> tooltipCache=new(ReferenceEqualityComparer.Instance);
+    private readonly InspectCache<Item> tooltipCache=new();
     private readonly List<Item> pendingItems=new();
+    private readonly SaveRetryGate saveRetry=new(300);
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostEntityInspection? inspection;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
     private bool saveLoaded;
     private bool awaitingHostSave;
-    private bool sharedDirty;
     private bool pendingUiRefresh;
     private bool guestRequestLogged;
-    private bool writeFailureLogged;
     private long cacheVersion;
     private long tickCounter;
     private long nextGuestSyncRequestTick;
     private int pendingDelayTicks;
-
-    private sealed record TooltipCacheEntry(int Stack,long Version,string? Suffix);
 
     internal CodexRuntime(IModHelper helper,IMonitor monitor,BaseConfig config)
     {
         this.helper=helper;
         this.monitor=monitor;
         this.config=config;
+        Hover=new HoverTracker(()=>tickCounter);
     }
 
-    internal HoverTracker Hover {get;}=new();
+    internal HoverTracker Hover {get;}
+    internal Action? OpenGeneBankRequested;
     internal event Action? StateChanged;
     internal CodexSession Session=>session;
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
@@ -67,10 +67,9 @@ internal sealed class CodexRuntime
         if(hostApi==null||inspection==null||catalog==null||query==null)return;
         saveLoaded=true;
         awaitingHostSave=false;
-        sharedDirty=false;
+        saveRetry.Abandon();
         pendingUiRefresh=false;
         guestRequestLogged=false;
-        writeFailureLogged=false;
         pendingDelayTicks=0;
         pendingItems.Clear();
         Hover.Clear();
@@ -88,6 +87,7 @@ internal sealed class CodexRuntime
     internal void OnHostSaveSessionChanged(HostSaveSessionState state)
     {
         if(!saveLoaded)return;
+        ClearCaches();
         if(state is HostSaveSessionState.Available or HostSaveSessionState.Saved)
         {
             if(awaitingHostSave)TryAttachHostSave();
@@ -99,24 +99,32 @@ internal sealed class CodexRuntime
         session.Close();
         saveLoaded=false;
         awaitingHostSave=false;
-        sharedDirty=false;
+        saveRetry.Abandon();
         pendingUiRefresh=false;
         pendingDelayTicks=0;
         pendingItems.Clear();
         Hover.Clear();
-        tooltipCache.Clear();
-        cacheVersion++;
+        ClearCaches();
     }
 
     internal void OnDayStarted()
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
         ObserveInventoryEncounter();
+        if(saveRetry.Dirty)saveRetry.ForceAttempt();
+    }
+
+    /// <summary>SMAPI 保存生命周期节点：对尚未落盘的共享状态尝试一次受节流重试。</summary>
+    internal void OnSaving()
+    {
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
+        if(saveRetry.Dirty)FlushSharedState(forceAttempt:true);
     }
 
     internal void OnInventoryChanged(InventoryChangedEventArgs e)
     {
         if(e==null||!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
+        Hover.Clear();
         ClearCaches();
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
         if(e.Added!=null)
@@ -140,7 +148,7 @@ internal sealed class CodexRuntime
                 pendingDelayTicks--;
                 if(pendingDelayTicks==0)ProcessPendingItems();
             }
-            if(sharedDirty)FlushSharedState();
+            if(saveRetry.Dirty&&saveRetry.ShouldAttempt(tickCounter))FlushSharedState();
         }
         if(saveLoaded&&awaitingHostSave&&session.Role==CodexSessionRole.None&&tickCounter%60==0)
             TryAttachHostSave();
@@ -200,6 +208,7 @@ internal sealed class CodexRuntime
         var result=session.ApplyGuestSnapshot(message);
         if(result==CodexMutationResult.Applied)
         {
+            Hover.Clear();
             ClearCaches();
             pendingUiRefresh=true;
             monitor.Log("Base codex shared state synchronized from host.",LogLevel.Trace);
@@ -219,7 +228,8 @@ internal sealed class CodexRuntime
             message="Open the genetics codex after a save has been loaded and initialized.";
             return null;
         }
-        var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig);
+        var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig,
+            ()=>OpenGeneBankRequested?.Invoke());
         message="Genetics codex view model created.";
         return viewModel;
     }
@@ -258,11 +268,36 @@ internal sealed class CodexRuntime
         return presentation.Detail;
     }
 
+    /// <summary>玩家查看种质库材料时按 B2 规则记录可观察知识；不新增 B5 基因检测或未掌握信息。</summary>
+    internal bool ObserveBankMaterial(TrackedMaterial? material)
+    {
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState||
+            material?.Record?.Material==null||catalog==null||query==null||!Context.IsWorldReady)
+            return false;
+        try
+        {
+            var observe=session.ObserveMaterial(material,ObserveMode.Observe,catalog,query);
+            if(observe==CodexMutationResult.Applied)
+            {
+                MarkSharedDirty();
+                return true;
+            }
+        }
+        catch(Exception)
+        {
+        }
+        return false;
+    }
+
     internal object? ResolveInspectTarget()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
-        var recent=Hover.Recent(800);
-        if(recent!=null)return recent;
+        var recent=Hover.Recent(60);
+        if(recent is Item recentItem)
+        {
+            if(IsLiveInspectedItem(recentItem))return recentItem;
+            Hover.Clear();
+        }
         var location=Game1.currentLocation;
         if(location!=null)
         {
@@ -276,12 +311,31 @@ internal sealed class CodexRuntime
         return Game1.player.CurrentItem;
     }
 
+    private static bool IsLiveInspectedItem(Item item)
+    {
+        var player=Game1.player;
+        if(player==null||!ReferenceEquals(Game1.player,player))return false;
+        var menu=Game1.activeClickableMenu;
+        IEnumerable<IEnumerable<Item?>?>? extra=null;
+        if(menu is StardewValley.Menus.ItemGrabMenu grab)
+            extra=new[]{grab.inventory?.actualInventory,grab.ItemsToGrabMenu?.actualInventory};
+        return LiveInspectTarget.IsLiveItem(item,player.Items,player.CursorSlotItem,player.CurrentItem,extra);
+    }
+
+    private static string TooltipSignature(Item item)
+    {
+        int quality=item is StardewValley.Object obj?obj.Quality:0;
+        uint? color=item is StardewValley.Objects.ColoredObject colored?colored.color.Value.PackedValue:null;
+        return InspectItemSignature.Compute(item.QualifiedItemId,item.Stack,quality,color,item.modData.Pairs);
+    }
+
     internal string? BuildTooltipSuffix(Item item)
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||
             inspection==null||!config.ShowGeneticTooltips||!Context.IsWorldReady)return null;
-        if(tooltipCache.TryGetValue(item,out var cached)&&cached.Version==cacheVersion&&cached.Stack==item.Stack)
-            return cached.Suffix;
+        string signature=TooltipSignature(item);
+        long hostRevision=inspection.InspectionRevision;
+        if(tooltipCache.TryGet(item,signature,hostRevision,cacheVersion,out var cached))return cached;
         string? suffix=null;
         try
         {
@@ -305,7 +359,7 @@ internal sealed class CodexRuntime
             monitor.Log($"Base genetic tooltip evaluation failed: {ex.GetType().Name}",LogLevel.Trace);
             suffix=null;
         }
-        tooltipCache[item]=new TooltipCacheEntry(item.Stack,cacheVersion,suffix);
+        tooltipCache.Set(item,signature,hostRevision,cacheVersion,suffix);
         return suffix;
     }
 
@@ -413,7 +467,7 @@ internal sealed class CodexRuntime
 
     private void MarkSharedDirty()
     {
-        sharedDirty=true;
+        saveRetry.MarkDirty(tickCounter);
         pendingUiRefresh=true;
         ClearCaches();
     }
@@ -424,28 +478,33 @@ internal sealed class CodexRuntime
         cacheVersion++;
     }
 
-    private void FlushSharedState()
+    private void FlushSharedState(bool forceAttempt=false)
     {
-        if(!sharedDirty||session.Role!=CodexSessionRole.Host||session.State==null)return;
-        sharedDirty=false;
-        if(session.IsWritable)
+        if(session.Role!=CodexSessionRole.Host||session.State==null)return;
+        if(!saveRetry.Dirty)return;
+        if(!session.IsWritable)
         {
-            try
-            {
-                var encoded=CodexSaveStateCodec.Encode(session.State);
-                helper.Data.WriteSaveData(SaveDataKey,encoded);
-                writeFailureLogged=false;
-            }
-            catch(Exception ex)
-            {
-                if(!writeFailureLogged)
-                {
-                    monitor.Log($"Base codex save data could not be written: {ex.GetType().Name}: {ex.Message}",LogLevel.Warn);
-                    writeFailureLogged=true;
-                }
-            }
+            saveRetry.Abandon();
+            if(Context.IsMultiplayer)SendHostSnapshot();
+            return;
         }
-        if(Context.IsMultiplayer&&session.Role==CodexSessionRole.Host)SendHostSnapshot();
+        if(forceAttempt)saveRetry.ForceAttempt();
+        if(!saveRetry.ShouldAttempt(tickCounter))return;
+        try
+        {
+            var encoded=CodexSaveStateCodec.Encode(session.State);
+            helper.Data.WriteSaveData(SaveDataKey,encoded);
+            if(saveRetry.MarkSuccess())
+                monitor.Log("Base codex save data retry succeeded; pending shared state persisted.",LogLevel.Info);
+        }
+        catch(Exception ex)
+        {
+            bool log=saveRetry.MarkFailure(tickCounter);
+            if(log)
+                monitor.Log($"Base codex save data could not be written; pending state retained for bounded retry: {ex.GetType().Name}: {ex.Message}",LogLevel.Warn);
+            return;
+        }
+        if(Context.IsMultiplayer)SendHostSnapshot();
     }
 
     private void PersistConfig()

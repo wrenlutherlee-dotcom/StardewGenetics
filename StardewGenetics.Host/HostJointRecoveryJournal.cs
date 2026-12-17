@@ -1147,6 +1147,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
+        if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
             intent.Inventory is not { } plan||
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
@@ -1270,14 +1271,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     // 规范批次计划允许已接入容器，历史实体补偿仍不授权任意跨容器重建。
     private static bool IsPersistentMovableSlot(InventoryAddress address,string player)
         =>(IsCanonicalPlayerSlot(address)&&address.ContainerId==player)||
-            HostInventoryAddressEvidence.IsPersistentStorage(address);
+            HostInventoryAddressEvidence.IsPersistentStorage(address)||
+            HostGeneBankAddress.IsCanonical(address);
 
     private static bool IsCanonicalBatchSlot(InventoryAddress address)
         =>IsCanonicalPlayerSlot(address,true)||
             HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _)||
             HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
             HostInventoryAddressEvidence.TryMachineSlot(address,out _,out _,out _)||
-            HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _);
+            HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _)||
+            HostGeneBankAddress.IsCanonical(address);
 
     private static bool IsTransientStock(InventoryAddress address)
         =>HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out _,out _)&&
@@ -1638,6 +1641,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private static bool IsCoreOnlyReceipt(TransactionReceipt receipt)
     {
         var events=receipt.Events;
+        if(HostGeneBankIntentValidation.IsProtectionReceipt(receipt,out _))return true;
         if(events.Count==1)
             return (receipt.Id.StartsWith("core.maturity:",StringComparison.Ordinal)&&events[0].Type=="core.maturity")||
                 (receipt.Id.StartsWith("core.pollination:",StringComparison.Ordinal)&&
@@ -1992,7 +1996,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             {
                 if(material!=null||slot!=null)return false;
             }
-            else if(material==null||material.State!="core.active"||material.Quantity!=pair.Value||
+            else if(material==null||material.Quantity!=pair.Value||
+                (HostGeneBankAddress.IsCanonical(slot?.Address)?
+                    material.State!="core.stored":material.State!="core.active")||
                 slot==null||slot.Quantity!=pair.Value||
                 !IsPersistentMovableSlot(slot.Address,player)||!addressExists(slot.Address))return false;
         }

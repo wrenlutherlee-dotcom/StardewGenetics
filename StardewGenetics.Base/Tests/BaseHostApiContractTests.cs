@@ -36,7 +36,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.SaveStatus,
         HostApiCapabilities.HostOperations,
         HostApiCapabilities.Resources,
-        HostApiCapabilities.EntityInspection
+        HostApiCapabilities.EntityInspection,
+        HostApiCapabilities.GeneBank
     };
 
     [Fact]

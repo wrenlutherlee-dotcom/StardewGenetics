@@ -5,6 +5,7 @@ internal sealed class BaseConfig
 {
     internal const string DefaultOpenCodexKey="F7";
     internal const string DefaultInspectKey="F8";
+    internal const string DefaultOpenGeneBankKey="F9";
 
     /// <summary>创建默认玩家偏好配置以支持 SMAPI 配置读写。</summary>
     public BaseConfig(){}
@@ -14,6 +15,9 @@ internal sealed class BaseConfig
 
     /// <summary>查看悬停物品或指针处植株遗传详情的主键名称。</summary>
     public string InspectKey {get;set;}=DefaultInspectKey;
+
+    /// <summary>打开官方种质资源库的主键名称；默认 F9，避免与图鉴 F7、检视 F8 冲突。</summary>
+    public string OpenGeneBankKey {get;set;}=DefaultOpenGeneBankKey;
 
     /// <summary>是否在遗传材料悬停提示中追加遗传信息摘要。</summary>
     public bool ShowGeneticTooltips {get;set;}=true;
@@ -31,5 +35,7 @@ internal sealed class BaseConfig
         else OpenCodexKey=OpenCodexKey.Trim();
         if(string.IsNullOrWhiteSpace(InspectKey))InspectKey=DefaultInspectKey;
         else InspectKey=InspectKey.Trim();
+        if(string.IsNullOrWhiteSpace(OpenGeneBankKey))OpenGeneBankKey=DefaultOpenGeneBankKey;
+        else OpenGeneBankKey=OpenGeneBankKey.Trim();
     }
 }

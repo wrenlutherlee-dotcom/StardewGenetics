@@ -4,32 +4,6 @@ using StardewValley.Menus;
 
 namespace StardewGenetics.Base;
 
-/// <summary>记录最近由原版悬停绘制逻辑指向的物品；用于详情快捷键入口，不修改游戏实体。</summary>
-internal sealed class HoverTracker
-{
-    internal Item? Item {get;private set;}
-    private long tick;
-
-    internal void Set(Item? item)
-    {
-        if(item==null)return;
-        Item=item;
-        tick=Environment.TickCount64;
-    }
-
-    internal void Clear()
-    {
-        Item=null;
-        tick=0;
-    }
-
-    internal Item? Recent(int maximumAgeMilliseconds=800)
-    {
-        if(Item==null)return null;
-        return Environment.TickCount64-tick<=maximumAgeMilliseconds?Item:null;
-    }
-}
-
 /// <summary>
 /// Base 侧 Harmony UI 补丁：仅在物品描述悬停文本追加过滤后的遗传摘要，并记录最近悬停物品；
 /// 不接管物品、库存、作物或遗传事务，与 Host 现有补丁职责分离。
