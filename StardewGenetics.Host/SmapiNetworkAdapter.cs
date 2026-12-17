@@ -39,7 +39,8 @@ internal sealed class SmapiNetworkAdapter
     }
 
     internal void Open(string runtimeRevision,Func<HostRemoteTransactionCoordinator>? hostCoordinatorFactory=null,
-        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? splitHandlerFactory=null)
+        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? splitHandlerFactory=null,
+        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? fieldHandlerFactory=null)
     {
         Close();
         if(Context.ScreenId!=0||Game1.player==null||Game1.MasterPlayer==null)return;
@@ -53,21 +54,25 @@ internal sealed class SmapiNetworkAdapter
             remoteInventory=new HostRemoteInventoryObservation(SmapiInventoryScanner.AdapterId);
             remoteCoordinator=hostCoordinatorFactory?.Invoke();
             var splitHandler=remoteCoordinator==null?null:splitHandlerFactory?.Invoke(remoteCoordinator);
-            host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport,splitHandler);
+            var fieldHandler=remoteCoordinator==null?null:fieldHandlerFactory?.Invoke(remoteCoordinator);
+            host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport,
+                splitHandler,fieldHandler);
         }
         else if(!Context.IsMainPlayer&&localId!=hostId)
         {
             var player=Game1.player;
             if(player==null)return;
             Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,RemoteExecutionOutcome?>? execute=null;
+            Func<HostFieldAuthorization,IReadOnlyList<RemoteSlotExpectation>,RemoteExecutionOutcome?>? fieldExecute=null;
             if(RealRemoteWritesEnabled)
             {
                 long guestId=localId;
                 execute=(authorization,_)=>SmapiRemoteSplitExecutor.Execute(authorization,guestId,player);
+                fieldExecute=(authorization,_)=>SmapiRemoteFieldExecutor.Execute(authorization,guestId,player);
             }
-            // 写入门禁关闭时 execute 为 null：任何授权只报告未执行，绝不修改真实库存。
+            // 写入门禁关闭时 execute/fieldExecute 为 null：任何授权只报告未执行，绝不修改真实库存。
             client=new HostNetworkClient(handshake,localId,true,
-                indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute);
+                indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute,fieldExecute);
         }
     }
 
@@ -81,6 +86,10 @@ internal sealed class SmapiNetworkAdapter
 
     /// <summary>是否存在未收敛（含已隔离）远端事务；保存开始时据此保留证据并冻结写入直到重载。</summary>
     internal bool HasUnresolvedRemoteTransaction=>remoteCoordinator?.HasUnresolvedTransaction==true;
+
+    /// <summary>客机仅在写入门禁开放且已完成可信握手后提交普通田间意图。</summary>
+    internal bool CanSubmitFieldRequest=>RealRemoteWritesEnabled&&client?.Ready==true&&!saving&&
+        IsActive&&!Context.IsMainPlayer;
 
     internal void SetSaving(bool value)
     {
@@ -128,7 +137,11 @@ internal sealed class SmapiNetworkAdapter
     {
         if(remoteCoordinator==null||RemoteExecutionEvidence.Decode(p.Payload) is not { } evidence)return null;
         long now=Environment.TickCount64;
-        var status=remoteCoordinator.ReportEvidence(sender,p.RequestId,evidence,now);
+        var status=evidence.Operation==HostRemoteTransactionOperations.Split
+            ?remoteCoordinator.ReportEvidence(sender,p.RequestId,evidence,now)
+            :HostRemoteFieldOperations.Allowed(evidence.Operation)
+                ?remoteCoordinator.ReportFieldEvidence(sender,p.RequestId,evidence,now)
+                :RemoteTransactionStatus.Rejected;
         if(status is RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)
             status=remoteCoordinator.Verify(evidence.TransactionId,now);
         var wire=status switch
@@ -146,6 +159,25 @@ internal sealed class SmapiNetworkAdapter
         else if(status==RemoteTransactionStatus.Quarantined)
             monitor.Log($"Genetics remote transaction quarantined: {evidence.TransactionId}; host writes suspended.",LogLevel.Error);
         return p.Reply("result",wire) with {Payload=""};
+    }
+
+    /// <summary>客机本地入口提交普通田间意图；真实写入门禁关闭或会话未就绪时拒绝且不修改游戏状态。</summary>
+    internal bool TrySubmitFieldRequest(RemoteFieldRequest? request)
+    {
+        if(!RealRemoteWritesEnabled||client==null||saving||!IsActive||Context.IsMainPlayer||
+            request==null||!request.Valid())return false;
+        try
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var packet=client.RequestField(requestId,request);
+            if(packet==null)return false;
+            Send(hostId,packet);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void OnConnected(object? sender,PeerConnectedEventArgs e)

@@ -14,7 +14,7 @@ internal enum RemoteTransactionStatus { Authorized, Executed, Committed, Rejecte
 /// 并复用既有事务去重、补偿隔离与观察边界。无法确认实际执行结果时不盲目重试或补偿，
 /// 进入待确认或隔离状态；不构成通用分布式事务系统。
 /// </summary>
-internal sealed class HostRemoteTransactionCoordinator
+internal sealed partial class HostRemoteTransactionCoordinator
 {
     internal const int MaxPending=64;
     /// <summary>已拒绝/已提交事务的裁剪墓碑上限；达到上限后拒绝新授权，不因裁剪恢复旧请求执行权。</summary>
@@ -96,7 +96,7 @@ internal sealed class HostRemoteTransactionCoordinator
         if(OpenCount()>=MaxPending)return null;
         if(tombstones.Count>=MaxRejectedTombstones)return null;
         var id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
-        if(core.Id!=id||plan.TransactionId!=id||ledger.ContainsKey(id)||
+        if(core.Id!=id||plan.TransactionId!=id||ledger.ContainsKey(id)||fieldLedger.ContainsKey(id)||
             tombstones.ContainsKey(id)||store.Find(id)!=null)return null;
         // 当前最小闭环仅允许规范拆分计划；整批移动等物理-only 操作留待真实回传证明后开放。
         if(BatchInventoryPlan.FindSplitSource(baseline,plan)==null)return null;
@@ -206,6 +206,8 @@ internal sealed class HostRemoteTransactionCoordinator
     /// <summary>保存边界是否存在未收敛（含已隔离）远端事务：无法取消原版保存时必须保持写入冻结。
     /// 已拒绝事务裁剪后由迟到证据升级的隔离状态同样视为未收敛。</summary>
     internal bool HasUnresolvedTransaction=>ledger.Values.Any(e=>e.Status is RemoteTransactionStatus.Authorized
+        or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
+        or RemoteTransactionStatus.Quarantined)||fieldLedger.Values.Any(e=>e.Status is RemoteTransactionStatus.Authorized
         or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
         or RemoteTransactionStatus.Quarantined)||tombstones.Values.Any(t=>t.Isolated);
 
@@ -335,6 +337,8 @@ internal sealed class HostRemoteTransactionCoordinator
     /// <summary>对指定事务执行 Host 独立观察验证；验证通过才提交 Core，不依赖客机自报成功。</summary>
     internal RemoteTransactionStatus Verify(string transactionId,long now)
     {
+        if(fieldLedger.TryGetValue(transactionId,out var fieldEntry))
+            return VerifyFieldEntry(fieldEntry,now);
         if(!ledger.TryGetValue(transactionId,out var entry))
         {
             if(tombstones.TryGetValue(transactionId,out var tombstone))
@@ -365,6 +369,19 @@ internal sealed class HostRemoteTransactionCoordinator
             var status=VerifyEntry(entry,now);
             if(Rank(status)>Rank(worst))worst=status;
         }
+        foreach(var entry in fieldLedger.Values)
+        {
+            if(entry.Authorization.Actor!=actor||entry.Status is RemoteTransactionStatus.Committed
+                or RemoteTransactionStatus.Rejected)continue;
+            any=true;
+            if(entry.Status==RemoteTransactionStatus.Quarantined)
+            {
+                worst=RemoteTransactionStatus.Quarantined;
+                continue;
+            }
+            var status=VerifyFieldEntry(entry,now);
+            if(Rank(status)>Rank(worst))worst=status;
+        }
         foreach(var tombstone in tombstones.Values)
         {
             if(tombstone.Actor!=actor||!tombstone.Isolated)continue;
@@ -375,7 +392,8 @@ internal sealed class HostRemoteTransactionCoordinator
     }
 
     /// <summary>是否存在待确认事务（供宿主按需触发复核，无待确认时零开销）。</summary>
-    internal bool HasPendingConfirmation=>ledger.Values.Any(e=>e.Status==RemoteTransactionStatus.PendingConfirmation);
+    internal bool HasPendingConfirmation=>ledger.Values.Any(e=>e.Status==RemoteTransactionStatus.PendingConfirmation)||
+        fieldLedger.Values.Any(e=>e.Status==RemoteTransactionStatus.PendingConfirmation);
 
     /// <summary>复核全部待确认事务：观察恢复即裁决（结果丢失可提交、未执行可拒绝），
     /// 绝不重复执行或盲目补偿；仅做只读观察，有界于会话内事务数量。
@@ -386,12 +404,20 @@ internal sealed class HostRemoteTransactionCoordinator
         nextReconcile=now+ReconcileIntervalMs;
         foreach(var entry in ledger.Values)
             if(entry.Status==RemoteTransactionStatus.PendingConfirmation)VerifyEntry(entry,now);
+        foreach(var entry in fieldLedger.Values)
+            if(entry.Status==RemoteTransactionStatus.PendingConfirmation)VerifyFieldEntry(entry,now);
     }
 
     /// <summary>授权租期到期且未收到证据：进入待确认，不盲目重新签发或重试。</summary>
     internal void Expire(long now)
     {
         foreach(var entry in ledger.Values)
+        {
+            if((entry.Status==RemoteTransactionStatus.Authorized||
+                entry.Status==RemoteTransactionStatus.Executed)&&now>entry.ExpiresAt)
+                entry.Status=RemoteTransactionStatus.PendingConfirmation;
+        }
+        foreach(var entry in fieldLedger.Values)
         {
             if((entry.Status==RemoteTransactionStatus.Authorized||
                 entry.Status==RemoteTransactionStatus.Executed)&&now>entry.ExpiresAt)
@@ -408,6 +434,12 @@ internal sealed class HostRemoteTransactionCoordinator
                 or RemoteTransactionStatus.Executed)
                 entry.Status=RemoteTransactionStatus.PendingConfirmation;
         }
+        foreach(var entry in fieldLedger.Values)
+        {
+            if(entry.Authorization.Actor==actor&&entry.Status is RemoteTransactionStatus.Authorized
+                or RemoteTransactionStatus.Executed)
+                entry.Status=RemoteTransactionStatus.PendingConfirmation;
+        }
     }
 
     /// <summary>保存/会话失效：未终态事务全部待确认且保留已收到证据，不再接受新签发或提交。</summary>
@@ -419,12 +451,22 @@ internal sealed class HostRemoteTransactionCoordinator
                 or RemoteTransactionStatus.Quarantined))
                 entry.Status=RemoteTransactionStatus.PendingConfirmation;
         }
+        foreach(var entry in fieldLedger.Values)
+        {
+            if(entry.Status is not (RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
+                or RemoteTransactionStatus.Quarantined))
+                entry.Status=RemoteTransactionStatus.PendingConfirmation;
+        }
     }
 
     internal RemoteTransactionStatus? StatusOf(string transactionId)
-        =>ledger.TryGetValue(transactionId,out var entry)?entry.Status:
-            tombstones.TryGetValue(transactionId,out var tombstone)&&tombstone.Isolated
-                ?RemoteTransactionStatus.Quarantined:null;
+    {
+        if(fieldLedger.TryGetValue(transactionId,out var fieldEntry))return fieldEntry.Status;
+        if(ledger.TryGetValue(transactionId,out var entry))return entry.Status;
+        if(tombstones.TryGetValue(transactionId,out var tombstone)&&tombstone.Isolated)
+            return RemoteTransactionStatus.Quarantined;
+        return null;
+    }
 
     private static int Rank(RemoteTransactionStatus status)=>status switch
     {
@@ -630,7 +672,9 @@ internal sealed class HostRemoteTransactionCoordinator
     /// <summary>未完成事务数量（Authorized/Executed/PendingConfirmation）；终态记录不占容量。</summary>
     private int OpenCount()
         =>ledger.Values.Count(e=>e.Status is RemoteTransactionStatus.Authorized
-            or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation);
+            or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)+
+            fieldLedger.Values.Count(e=>e.Status is RemoteTransactionStatus.Authorized
+                or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation);
 
     /// <summary>裁剪已提交/已拒绝的终态记录：两者转入有界墓碑并保留规范化请求摘要，
     /// 使裁剪后仍能拒绝不同内容重放且保持幂等；隔离记录保留用于拒绝重放。
@@ -645,6 +689,14 @@ internal sealed class HostRemoteTransactionCoordinator
             tombstones.Add(pair.Key,new Tombstone(pair.Value.Status,pair.Value.RequestHash,
                 pair.Value.Authorization.Actor));
             ledger.Remove(pair.Key);
+        }
+        foreach(var pair in fieldLedger.ToArray())
+        {
+            if(pair.Value.Status is not (RemoteTransactionStatus.Committed
+                or RemoteTransactionStatus.Rejected)||tombstones.Count>=MaxRejectedTombstones)continue;
+            tombstones.Add(pair.Key,new Tombstone(pair.Value.Status,pair.Value.RequestHash,
+                pair.Value.Authorization.Actor));
+            fieldLedger.Remove(pair.Key);
         }
     }
 

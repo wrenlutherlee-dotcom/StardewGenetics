@@ -4,6 +4,7 @@ using StardewModdingAPI;
 using HarmonyLib;
 using StardewValley;
 using StardewValley.TerrainFeatures;
+using StardewValley.Tools;
 using StardewModdingAPI.Events;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Persistence;
@@ -46,6 +47,12 @@ public sealed class ModEntry : Mod
     private bool pollinationBlocked;
     private SmapiNetworkAdapter? network;
     private string? networkRuntimeRevision;
+    private (int Slot,string Fingerprint)? pendingGuestFounder;
+    private int guestFounderWait;
+    private readonly HashSet<HoeDirt> pendingGrowth=new(ReferenceEqualityComparer.Instance);
+    private readonly List<(HoeDirt Dirt,Crop Crop)> pendingMaturity=new();
+    private bool lifecyclePending;
+    private long? lastLifecycleDay;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -57,6 +64,7 @@ public sealed class ModEntry : Mod
             ObserveRemoteInventory);
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
+        helper.Events.GameLoop.UpdateTicked+=OnDeferredLifecycleTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.DayStarted+=OnDayStarted;
         helper.Events.GameLoop.Saving+=OnSaving;
@@ -612,7 +620,7 @@ public sealed class ModEntry : Mod
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
             network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
-                CreateRemoteSplitHandler(saveId));
+                CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId));
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -630,8 +638,32 @@ public sealed class ModEntry : Mod
             core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null))
             return false;
 
-        // 农场工人端及 Host 会话不可用时 fail-closed，避免生成没有遗传身份的植株。
-        if(!Context.IsMainPlayer||player==null||!ReferenceEquals(player,Game1.player)||
+        if(!Context.IsMainPlayer)
+        {
+            // 客机只提交意图；门禁关闭、未就绪或未绑定种子一律阻止原版绕过，不本地生成 Crop。
+            if(player!=null&&ReferenceEquals(player,Game1.player)&&network!=null&&
+                location!=null&&HostPlantingInputPolicy.TryGetTileCoordinates(pixelX,pixelY,
+                    out int guestTileX,out int guestTileY)&&
+                seed.modData.TryGetValue(SmapiMaterialBinding.Key,out var seedBinding))
+            {
+                int slot=-1;
+                for(int i=0;i<player.Items.Count;i++)
+                    if(ReferenceEquals(player.Items[i],seed)){slot=i;break;}
+                if(slot>=0)
+                {
+                    var request=new RemoteFieldRequest(HostRemoteFieldOperations.Plant,slot,
+                        seedBinding,seed.Stack,SmapiItemFingerprint.Compute(seed),
+                        location.NameOrUniqueName,guestTileX,guestTileY,-1,"","");
+                    if(request.Valid())network.TrySubmitFieldRequest(request);
+                }
+            }
+            else if(player!=null&&ReferenceEquals(player,Game1.player))
+                TryRegisterRemoteFounders(player);
+            return true;
+        }
+
+        // Host 会话不可用时 fail-closed，避免生成没有遗传身份的植株。
+        if(player==null||!ReferenceEquals(player,Game1.player)||
             planting==null||plantingBlocked||save==null||!save.CanBeginTransaction)
             return true;
 
@@ -668,8 +700,28 @@ public sealed class ModEntry : Mod
             !crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return SmapiPlantRemovalDecision.NotManaged;
 
+        if(!Context.IsMainPlayer)
+        {
+            if(network!=null&&dirt.Location is GameLocation guestLocation&&
+                crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var guestBinding)&&
+                tool!=null&&tool.QualifiedItemId.Length>0)
+            {
+                int tileX=(int)dirt.Tile.X,tileY=(int)dirt.Tile.Y;
+                if(tileX>=0&&tileY>=0&&dirt.Tile==tile)
+                {
+                    string fingerprint=SmapiCropInventoryScanner.Fingerprint(
+                        guestLocation,tileX,tileY,crop.netSeedIndex.Value,crop);
+                    var request=new RemoteFieldRequest(HostRemoteFieldOperations.Remove,-1,guestBinding,1,
+                        fingerprint,guestLocation.NameOrUniqueName,tileX,tileY,-1,
+                        crop.dead.Value?"death":"destruction",tool.QualifiedItemId);
+                    if(request.Valid())network.TrySubmitFieldRequest(request);
+                }
+            }
+            return SmapiPlantRemovalDecision.Blocked;
+        }
+
         if(blocked||plantRemovalBlocked||core==null||save==null||
-            plantRemoval==null||!Context.IsMainPlayer||!save.CanBeginTransaction)
+            plantRemoval==null||!save.CanBeginTransaction)
             return SmapiPlantRemovalDecision.Blocked;
 
         try
@@ -698,8 +750,27 @@ public sealed class ModEntry : Mod
         StardewValley.Characters.JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
     {
         if(!crop.modData.ContainsKey(SmapiMaterialBinding.Key))return true;
+        if(!Context.IsMainPlayer)
+        {
+            // 客机只提交收获意图；始终阻止原版收获直接兑现，由 Host 验证后返回授权。
+            if(junimoHarvester==null&&network!=null&&Game1.player!=null&&
+                dirt.Location is GameLocation guestLocation&&dirt.crop==crop&&
+                xTile==(int)dirt.Tile.X&&yTile==(int)dirt.Tile.Y&&
+                crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var guestBinding))
+            {
+                bool scythe=Game1.player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe();
+                string mode=isForcedScytheHarvest?"scythe.forced":scythe?"scythe":"grab";
+                string toolId=Game1.player.CurrentTool?.QualifiedItemId??"";
+                string fingerprint=SmapiCropInventoryScanner.Fingerprint(
+                    guestLocation,xTile,yTile,crop.netSeedIndex.Value,crop);
+                var request=new RemoteFieldRequest(HostRemoteFieldOperations.Harvest,-1,guestBinding,1,
+                    fingerprint,guestLocation.NameOrUniqueName,xTile,yTile,-1,mode,toolId);
+                if(request.Valid())network.TrySubmitFieldRequest(request);
+            }
+            return false;
+        }
         if(blocked||harvestBlocked||core==null||save==null||harvest==null||
-            !Context.IsMainPlayer||!save.CanBeginTransaction)
+            !save.CanBeginTransaction)
             return false;
 
         try
@@ -741,8 +812,20 @@ public sealed class ModEntry : Mod
     /// <summary>原版明确请求自然移除时才允许材料终止；失败保留掉落引用并阻止外层删除。</summary>
     private bool InterceptManagedGroundRetirement(Debris debris,GameLocation location)
     {
+        if(!Context.IsMainPlayer)
+        {
+            if(network!=null&&location!=null&&debris?.item is Item guestItem&&
+                guestItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var guestBinding))
+            {
+                var request=new RemoteFieldRequest(HostRemoteFieldOperations.GroundDestroy,-1,
+                    guestBinding,guestItem.Stack,SmapiItemFingerprint.Compute(guestItem),
+                    location.NameOrUniqueName,-1,-1,-1,"","");
+                if(request.Valid())network.TrySubmitFieldRequest(request);
+            }
+            return false;
+        }
         if(blocked||core==null||save==null||groundTransactions==null||
-            !Context.IsMainPlayer||!save.CanBeginTransaction)return false;
+            !save.CanBeginTransaction)return false;
         try
         {
             var status=SmapiGroundSlotMutation.TryRetire(debris,location,Game1.player,
@@ -765,8 +848,22 @@ public sealed class ModEntry : Mod
     /// <summary>仅权威主机允许全量拾取已绑定掉落；普通掉落继续原版路径。</summary>
     private bool InterceptManagedGroundPickup(Debris debris,Farmer player)
     {
+        if(!Context.IsMainPlayer)
+        {
+            if(network!=null&&player!=null&&ReferenceEquals(player,Game1.player)&&
+                player.currentLocation is GameLocation guestLocation&&
+                debris?.item is Item guestItem&&
+                guestItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var guestBinding))
+            {
+                var request=new RemoteFieldRequest(HostRemoteFieldOperations.GroundPickup,-1,
+                    guestBinding,guestItem.Stack,SmapiItemFingerprint.Compute(guestItem),
+                    guestLocation.NameOrUniqueName,-1,-1,-1,"","");
+                if(request.Valid())network.TrySubmitFieldRequest(request);
+            }
+            return false;
+        }
         if(blocked||core==null||save==null||!save.CanBeginTransaction||
-            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+            !ReferenceEquals(player,Game1.player))return false;
         try
         {
             var snapshot=save.Store.Read();
@@ -853,6 +950,94 @@ public sealed class ModEntry : Mod
                 coordinator);
             return (sender,p)=>service.HandlePacket(sender,p,Environment.TickCount64);
         };
+    }
+
+    // 普通田间生命周期生产处理链：真实验证、候选准备、授权/执行/裁决复用同一协调器。
+    // 真实远端写入门禁关闭时拒绝一切新请求（仍允许只读历史查询），不签发授权或修改实体。
+    private Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>?
+        CreateRemoteFieldHandler(string saveId)
+    {
+        if(core==null||save==null)return null;
+        bool TryRestore(CoreSaveSnapshot value,out CoreSaveState? state)
+            =>core.TryRestoreSave(value.SaveId,value,out state);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>TryRestore(value,out var state)?state:null;
+        return coordinator=>
+        {
+            if(hostSecret==null||hostSecret.Length<32)
+                return (_,p)=>p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+            HostRemoteFieldService service;
+            try
+            {
+                var world=new SmapiRemoteFieldWorld(core,save,TryPrepareRemoteHarvestCycle);
+                service=new HostRemoteFieldService(core,save.Store,Restore,
+                    id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
+                    SmapiInventoryScanner.AdapterId,saveId,
+                    ()=>new StardewGenetics.Core.History.GeneticTime("stardew:"+saveId,
+                        checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay)),
+                    coordinator,world,hostSecret);
+            }
+            catch(Exception ex)
+            {
+                Monitor.Log($"Remote field lifecycle unavailable: {ex.Message}",LogLevel.Error);
+                return (_,p)=>p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+            }
+            return (sender,p)=>
+            {
+                if(!SmapiNetworkAdapter.RealRemoteWritesEnabled&&p.Kind!="query")
+                    return p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+                return service.HandlePacket(sender,p,Environment.TickCount64);
+            };
+        };
+    }
+
+    /// <summary>Host 为远端普通田间收获补登记成熟及自然授粉周期；不依赖主机本地玩家位置。</summary>
+    private bool TryPrepareRemoteHarvestCycle(HoeDirt dirt,Crop crop)
+    {
+        if(blocked||maturityBlocked||pollinationBlocked||core==null||save==null||maturity==null||
+            !Context.IsMainPlayer||!save.CanBeginTransaction||!SmapiMaturityHook.IsMature(crop)||
+            crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||crop.IsErrorCrop()||
+            dirt.Location is not GameLocation location||!ReferenceEquals(dirt.crop,crop)||
+            !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+            crop.tilePosition!=dirt.Tile||
+            !location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||!ReferenceEquals(feature,dirt)||
+            crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
+            dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
+        var snapshot=save.Store.Read();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
+        var state=Restore(snapshot);
+        if(state==null)return false;
+        var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
+            core.Bindings,state.Lifecycle.Find);
+        var material=resolved.Binding?.Material;
+        string? id=material?.Record.MaterialId;
+        if(resolved.Status!=PlantBindingStatus.Resolved||material==null||
+            material.State!="core.active"||material.Quantity!=1||string.IsNullOrWhiteSpace(id)||
+            material.Record.Material.Identity.SpeciesId!=
+                core.Bindings.Find("stardew",crop.netSeedIndex.Value,MaterialRoles.Plant)?.SpeciesId)
+            return false;
+        bool HasUnharvestedCycle(out long cycle)
+            =>SmapiMaturityCycleStateCodec.TryReadCurrent(
+                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var marker)?marker:null,
+                snapshot.SaveId,id,out cycle)&&
+                MaturityPreparation.TryGetReceiptRevision(save.Store,id,cycle,out _)&&
+                !HarvestPreparation.HasAnyReceipt(save.Store,id,cycle);
+        if(!HasUnharvestedCycle(out long currentCycle))
+        {
+            if(!maturity.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
+            ApplyFlowerColor(crop);
+            snapshot=save.Store.Read();
+            state=Restore(snapshot);
+            if(state==null)return false;
+        }
+        if(PollinationOffspringReceipt.TryRead(save.Store,id,currentCycle,out _)||
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,id,currentCycle))return true;
+        long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
+        var target=new SmapiDailyPollination.Target(id,currentCycle,
+            SmapiPollinationCandidates.Collect(location,dirt.Tile,snapshot.SaveId,
+                core.Bindings,state.Lifecycle.Find));
+        return EnsurePollinationCycle(target,now,Restore,out _);
     }
 
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)
@@ -1033,9 +1218,82 @@ public sealed class ModEntry : Mod
 
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
     {
-        if(!e.IsLocalPlayer||!Context.IsMainPlayer||
-            !ReferenceEquals(e.Player,Game1.player))return;
-        TryRegisterFounders(e.Player);
+        if(!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
+        if(Context.IsMainPlayer)TryRegisterFounders(e.Player);
+        else TryRegisterRemoteFounders(e.Player);
+    }
+
+    /// <summary>客机本地背包出现明确映射且未绑定的普通种子时，只提交一次始祖登记意图。</summary>
+    private void TryRegisterRemoteFounders(Farmer player)
+    {
+        if(core==null||network==null||Context.IsMainPlayer||player==null||
+            !ReferenceEquals(player,Game1.player)||!Context.IsWorldReady||
+            pendingGuestFounder!=null||!network.CanSubmitFieldRequest)return;
+        if(player.Items==null)return;
+        for(int index=0;index<player.Items.Count;index++)
+        {
+            if(player.Items[index] is not StardewValley.Object seed||seed.Category!=-74||
+                seed.modData.ContainsKey(SmapiMaterialBinding.Key))continue;
+            var itemMap=core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Item);
+            var seedMap=core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed);
+            string species=seedMap?.SpeciesId??string.Empty;
+            if(!HostFounderCandidateSelection.IsEligibleSeed(true,itemMap,seedMap,species)||
+                !core.Definitions.TryGetSpecies(species,out _))continue;
+            string fingerprint=SmapiItemFingerprint.Compute(seed);
+            var request=new RemoteFieldRequest(HostRemoteFieldOperations.FounderRegister,index,
+                "",seed.Stack,fingerprint,"",-1,-1,-1,"","");
+            if(!request.Valid())continue;
+            if(network.TrySubmitFieldRequest(request))
+            {
+                pendingGuestFounder=(index,fingerprint);
+                guestFounderWait=0;
+            }
+            return;
+        }
+    }
+
+    private void OnDeferredLifecycleTick(object? sender,UpdateTickedEventArgs e)
+    {
+        if(Context.ScreenId!=0||!Context.IsWorldReady)return;
+        if(!Context.IsMainPlayer)
+        {
+            if(pendingGuestFounder is { } pending&&Game1.player!=null)
+            {
+                var slot=Game1.player.Items!=null&&pending.Slot>=0&&pending.Slot<Game1.player.Items.Count
+                    ?Game1.player.Items[pending.Slot]:null;
+                guestFounderWait++;
+                if(slot==null||SmapiItemFingerprint.Compute(slot)!=pending.Fingerprint||
+                    slot.modData.ContainsKey(SmapiMaterialBinding.Key)||guestFounderWait>=600)
+                {
+                    pendingGuestFounder=null;
+                    guestFounderWait=0;
+                    TryRegisterRemoteFounders(Game1.player);
+                }
+            }
+            else if(Game1.player!=null)TryRegisterRemoteFounders(Game1.player);
+            return;
+        }
+        if(blocked||core==null||save==null)return;
+        if(!save.SessionUsable||!save.CanBeginTransaction)return;
+        if(lifecyclePending)
+        {
+            lifecyclePending=false;
+            RunDailyLifecycle();
+            if(!save.SessionUsable)return;
+        }
+        if(pendingGrowth.Count>0)
+        {
+            var dirt=pendingGrowth.ToArray();
+            pendingGrowth.Clear();
+            foreach(var value in dirt)ApplyGrowthNow(value);
+        }
+        if(pendingMaturity.Count>0)
+        {
+            var crops=pendingMaturity.ToArray();
+            pendingMaturity.Clear();
+            foreach(var pending in crops)
+                if(ReferenceEquals(pending.Dirt.crop,pending.Crop))ApplyMaturityNow(pending.Dirt,pending.Crop);
+        }
     }
 
     /// <summary>仅主机本地玩家库存变化后登记明确映射的种子；事务不确定时停止后续登记。</summary>
@@ -1117,6 +1375,18 @@ public sealed class ModEntry : Mod
 
     private void ApplyGrowth(HoeDirt dirt)
     {
+        if(blocked||growthBlocked||core==null||save==null)return;
+        if(!Context.IsMainPlayer)return;
+        if(!save.CanBeginTransaction)
+        {
+            if(save.SessionUsable)pendingGrowth.Add(dirt);
+            return;
+        }
+        ApplyGrowthNow(dirt);
+    }
+
+    private void ApplyGrowthNow(HoeDirt dirt)
+    {
         if(blocked||growthBlocked||core==null||save==null||!save.CanBeginTransaction)return;
         try{SmapiGrowthHook.Apply(dirt,core,save);}
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
@@ -1126,13 +1396,26 @@ public sealed class ModEntry : Mod
     private void ApplyMaturity(HoeDirt dirt,Crop crop)
     {
         if(!crop.modData.ContainsKey(SmapiMaterialBinding.Key))return;
-        if(blocked||maturityBlocked||core==null||save==null||
-            maturity==null||!Context.IsMainPlayer||!save.CanBeginTransaction)
+        if(blocked||maturityBlocked||core==null||save==null||maturity==null||!Context.IsMainPlayer)
         {
             maturityBlocked=true;
             return;
         }
+        if(!save.CanBeginTransaction)
+        {
+            if(save.SessionUsable&&!pendingMaturity.Any(item=>
+                ReferenceEquals(item.Dirt,dirt)&&ReferenceEquals(item.Crop,crop)))
+                pendingMaturity.Add((dirt,crop));
+            else if(!save.SessionUsable)maturityBlocked=true;
+            return;
+        }
+        ApplyMaturityNow(dirt,crop);
+    }
 
+    private void ApplyMaturityNow(HoeDirt dirt,Crop crop)
+    {
+        if(blocked||maturityBlocked||core==null||save==null||maturity==null||
+            !Context.IsMainPlayer||!save.CanBeginTransaction)return;
         try
         {
             if(!maturity.TryCommit(dirt,crop))
@@ -1253,7 +1536,22 @@ public sealed class ModEntry : Mod
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
         if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||
+            !Context.IsMainPlayer)return;
+        if(!save.CanBeginTransaction)
+        {
+            // 在途远端事务只暂时关闭本地业务门禁；记录待补处理，待事务收敛后同日补跑一次。
+            if(save.SessionUsable)lifecyclePending=true;
+            return;
+        }
+        RunDailyLifecycle();
+    }
+
+    private void RunDailyLifecycle()
+    {
+        if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||
             !Context.IsMainPlayer||!save.CanBeginTransaction)return;
+        long lifecycleDay=Game1.stats.DaysPlayed;
+        if(lastLifecycleDay==lifecycleDay)return;
         try
         {
             // 原版枯死实体仍占据耕地；只提交生物死亡，不执行库存移除。
@@ -1324,6 +1622,8 @@ public sealed class ModEntry : Mod
                 if(fertilized)committed++;
             }
             Monitor.Log($"Daily mature pollination targets: {targets.Count}; fertilized: {committed}.",LogLevel.Trace);
+            lastLifecycleDay=lifecycleDay;
+            lifecyclePending=false;
         }
         catch(Exception ex)
         {
@@ -1523,5 +1823,11 @@ public sealed class ModEntry : Mod
         plantingBlocked=false;
         harvestBlocked=false;
         founderBootstrapPending=false;
+        pendingGuestFounder=null;
+        guestFounderWait=0;
+        pendingGrowth.Clear();
+        pendingMaturity.Clear();
+        lifecyclePending=false;
+        lastLifecycleDay=null;
     }
 }

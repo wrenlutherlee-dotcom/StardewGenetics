@@ -33,6 +33,13 @@ internal static class SmapiCropInventoryScanner
         return observed.AsReadOnly();
     }
 
+    internal static string Fingerprint(GameLocation location,int x,int y,string seedId,Crop crop)
+        =>Fingerprint(location.NameOrUniqueName,x,y,seedId,
+            CropModData(crop));
+
+    internal static IReadOnlyList<string[]> CropModData(Crop crop)
+        =>crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}).ToArray();
+
     private static string Fingerprint(string location,int x,int y,string seedId,
         IEnumerable<string[]> modData)
     {

@@ -8,7 +8,7 @@
 
 ```powershell
 dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
-dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
 ```
 
 旧实现依赖问题应迁移或隔离，不以删除有效测试掩盖。独立构建不等于发布验收。纯文档更新不需要测试；混合 PR 的 GitHub 路径过滤仍可能触发 Core Tests，须区分触发行为与测试必要性。
@@ -44,7 +44,9 @@ A3.3-B-R2 新增 16 个 Fact/Theory 方法（17 个用例；`HostRemoteTransacti
 
 A3.3-B-R1 新增 13 个 Fact（`HostRemoteTransactionTests` 39 → 52，Production Tests 640 → 653 全部通过，0 失败、0 跳过），覆盖：规范拆分请求字段级 SHA-256 摘要与非规范编码拒绝；同一 RequestId 相同/不同数量、来源槽、目标槽、绑定、指纹与非所属玩家拒绝；断线重连清空连接级去重缓存后异载荷拒绝；已拒绝/已提交终态裁剪后保留摘要墓碑且不重发；Host 从真实来源生成稳定属性约束、品质/类型/非遗传 ModData 篡改拒绝、客机报告与 Host 独立观察不一致/属性不可读/指纹缺失或非法不提交；保存边界挂起保留证据并冻结会话直到重载且 `Saved` 不解除；租期内/外 Uncertain 均隔离且重复/乱序证据幂等、隔离后 Applied/NotExecuted 不覆盖也不提交；过期保留执行失败证据并可经观察确认拒绝。以上仍为纯逻辑/内存替身验证，不证明真实 SMAPI 双机、保存取消（不存在该接口）或保存持久化。
 
-下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
+A3.4 普通田间生命周期新增 `HostRemoteFieldTransactionTests` 36 项（Production Tests 713/713 通过、0 失败、0 跳过，保留原 677 项），将 `HostRemoteFieldProtocol`/`HostRemoteFieldWorld`/`HostRemoteFieldService`/`HostRemoteFieldExecution` 与 `HostRemoteTransactionCoordinator.Field` 等纯生产逻辑链接到独立 Production Tests，并以内存 Guest 库存/田间世界驱动模拟真实入口与证据链；不引入游戏依赖。覆盖：明确映射始祖登记一次、未知/非种子/已绑定拒绝、槽位替换；单粒身份转移与多粒拆出新植株、非空/失效地块/错误位置、同地块竞争、Host 实体失败不扣种、Guest 扣种后 Host 校验失败隔离、实体创建后 Core 提交失败隔离；Grab 首件背包交付、满包拒绝、普通/强制镰刀地面交付、多产量、再生周期唯一兑现、花色与多输出地面颜色、已形成授粉子代、普通未绑定副产物、同周期竞争、物理失败与补偿不可证明隔离；工具破坏与枯死移除区分、地面全量拾取保持身份且不造 Core 事务、满包/同掉落竞争、明确销毁要求真实观察且未知缺失不销毁；请求/授权/查询严格编解码与摘要/摘要篡改/非所属玩家拒绝、重复请求/冲突、过期/断线仅读复核、Uncertain 过期仍隔离、保存 Suspended 待确认与 Host 会话冻结、Core 修订漂移隔离、字段网络链授权→执行→提交→查询、断线重连证据重传不重执行、写入门禁关闭无执行器时仅报告未执行且无物理写入。上述仍为纯逻辑/内存替身，不证明真实 SMAPI 双机、远端 NetFields、Host 权威田间实体同步或真实存档持久化；`RealRemoteWritesEnabled=false` 保持关闭。A3.3-C 实机验收经用户确认暂缓，不阻塞其他可独立验证的软件开发，真实双机/保存持久化门禁保留。
+
+下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；同时核对 A3.4 的 Host 权威 Crop/地面实体与客机本地实体/掉落/库存同步时序、同时操作及读档一致性；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
 
 既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；已有验证限纯协议门禁、回执去重和缓存差量；新增 A3.1 测试与后续业务验收分别记录。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。
 

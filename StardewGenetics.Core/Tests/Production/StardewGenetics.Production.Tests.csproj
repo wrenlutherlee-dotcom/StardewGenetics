@@ -24,6 +24,12 @@
     <Compile Include="../../../StardewGenetics.Host/HostRemoteTransactionCoordinator.cs" Link="Host/HostRemoteTransactionCoordinator.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostRemoteSplitExecution.cs" Link="Host/HostRemoteSplitExecution.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostRemoteSplitService.cs" Link="Host/HostRemoteSplitService.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteTransactionCoordinator.Field.cs" Link="Host/HostRemoteTransactionCoordinator.Field.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteFieldProtocol.cs" Link="Host/HostRemoteFieldProtocol.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteFieldWorld.cs" Link="Host/HostRemoteFieldWorld.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteFieldExecution.cs" Link="Host/HostRemoteFieldExecution.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRemoteFieldService.cs" Link="Host/HostRemoteFieldService.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostStableIdentity.cs" Link="Host/HostStableIdentity.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveSession.cs" Link="Host/HostSaveSession.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveLifecycle.cs" Link="Host/HostSaveLifecycle.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />

@@ -113,10 +113,10 @@ internal static class SmapiPlantRemovalHook
         if(!destructiveTool&&!destructiveDamage&&!deadCropScythe)
             return true;
 
-        // 客户端尚无权威请求通道；不得让工具路径直接清除已绑定植株。
+        // 已绑定植株始终经过权威回调；客机回调只提交意图并阻止原版清除。
         if(!__instance.crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;
-        if(!Context.IsMainPlayer||callback==null)
+        if(callback==null)
         {
             __result=false;
             return false;
