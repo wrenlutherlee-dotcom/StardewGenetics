@@ -38,8 +38,12 @@ public sealed class GameteFusion
         var a = first.Material;
         var b = second.Material;
         if (a.Identity.Schema != b.Identity.Schema) return new(FusionStatus.IncompatibleSchema);
+        bool aEmpty = a.Genes.Count == 0, bEmpty = b.Genes.Count == 0;
+        if (aEmpty && bEmpty) return new(FusionStatus.EmptyOffspring);
         bool ua = permissions.Has(first, GametePermissions.IgnoreSpeciesRestriction);
         bool ub = permissions.Has(second, GametePermissions.IgnoreSpeciesRestriction);
+        // 普通零倍体需先纯化；解除来源限制后的空载体可直接参与互补。
+        if (aEmpty && !ua || bEmpty && !ub) return new(FusionStatus.InvalidGamete);
         string sa = a.Identity.SpeciesId, sb = b.Identity.SpeciesId;
         if (sa != sb && !ua && !ub && !(allowCrossSpecies?.Invoke(sa,sb) ?? false))
             return new(FusionStatus.IncompatibleSpecies);
@@ -51,13 +55,13 @@ public sealed class GameteFusion
             return new(FusionStatus.UnresolvedOffspring);
         if (!definitions.TryGetSchema(a.Identity.Schema, out var schema))
             return new(FusionStatus.IncompatibleSchema);
-        // 空载体的参与规则留给独立工程策略。
-        if (a.Genes.Count == 0 || b.Genes.Count == 0) return new(FusionStatus.InvalidGamete);
         policy??=new FusionPolicy();
+        int ChromosomeCopies(GeneticMaterial m, bool empty, int number)=>
+            empty ? 0 : m.Chromosomes.GetValueOrDefault(number,m.Ploidy);
         if(policy.MaxOffspringPloidy<1 ||
             policy.RequireEqualPloidy && a.Ploidy!=b.Ploidy ||
             policy.RequireEqualChromosomeCopies && schema!.Chromosomes.Any(c=>
-                a.Chromosomes.GetValueOrDefault(c.Number,a.Ploidy)!=b.Chromosomes.GetValueOrDefault(c.Number,b.Ploidy)))
+                ChromosomeCopies(a,aEmpty,c.Number)!=ChromosomeCopies(b,bEmpty,c.Number)))
             return new(FusionStatus.PolicyRejected);
         long ploidy = (long)a.Ploidy + b.Ploidy;
         if (ploidy <= 0) return new(FusionStatus.EmptyOffspring);
@@ -66,8 +70,8 @@ public sealed class GameteFusion
         var counts = new Dictionary<int,int>();
         foreach (var c in schema!.Chromosomes)
         {
-            long total = (long)a.Chromosomes.GetValueOrDefault(c.Number,a.Ploidy) +
-                b.Chromosomes.GetValueOrDefault(c.Number,b.Ploidy);
+            long total = (long)ChromosomeCopies(a,aEmpty,c.Number) +
+                ChromosomeCopies(b,bEmpty,c.Number);
             if (total > int.MaxValue) return new(FusionStatus.CapacityExceeded);
             counts.Add(c.Number,(int)total);
         }
@@ -77,8 +81,8 @@ public sealed class GameteFusion
         {
             var x = a.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
             var y = b.Genes.GetValueOrDefault(locus.Id) ?? Array.Empty<string>();
-            int ac=a.Chromosomes.GetValueOrDefault(locus.Chromosome,a.Ploidy);
-            int bc=b.Chromosomes.GetValueOrDefault(locus.Chromosome,b.Ploidy);
+            int ac=ChromosomeCopies(a,aEmpty,locus.Chromosome);
+            int bc=ChromosomeCopies(b,bEmpty,locus.Chromosome);
             if(!CopyPositions.TryGet(a,locus.Id,locus.Chromosome,out var xp) ||
                 !CopyPositions.TryGet(b,locus.Id,locus.Chromosome,out var yp))
                 return new(FusionStatus.IncompatibleCopies);

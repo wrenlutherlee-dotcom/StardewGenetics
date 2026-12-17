@@ -11,6 +11,6 @@
   </ItemGroup>
   <!-- Production excludes reference engine by default; regression builds explicitly opt in. -->
   <ItemGroup Condition="'$(IncludeLegacyReference)' == 'false'">
-    <Compile Remove="Core/Data/**/*.cs;Core/GeneticsService*.cs;Core/GeneEditingService*.cs;Core/GeneticsConfig.cs;Core/EffectiveSettings.cs;Reproduction/GeneticKernelAdapter.cs;Persistence/FamilyTree.cs;Persistence/GameteBinding.cs;Persistence/GenomeBinding.cs;Persistence/Pollination.cs;Localization/LineageText.cs" />
+    <Compile Remove="Core/Data/**/*.cs;Core/GeneticsService*.cs;Core/GeneEditingService*.cs;Core/GeneticsConfig.cs;Core/EffectiveSettings.cs;Reproduction/GeneticKernelAdapter.cs;Persistence/FamilyTree.cs;Persistence/GameteBinding.cs;Persistence/GenomeBinding.cs;Persistence/Pollination.cs;Persistence/LineageOperations.cs;Localization/LineageText.cs" />
   </ItemGroup>
 </Project>

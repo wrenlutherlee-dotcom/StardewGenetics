@@ -104,6 +104,36 @@ dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:Incl
 ```
 Production Tests 857/857 通过（0 失败、0 跳过）；Host Release Build 成功、14 警告/0 错误。真实双机、真实机器/花盆/祝尼魔/保存重载、原版特殊产出与第三方自动化仍待实机验收。
 
+## A5 遗传内核完善与领域规则收敛
+
+A5 在既有 857 项 Production Tests 基线上新增 24 项自动化回归（合计 881 项，未删除或弱化既有断言）：
+- 结构、模板与配子合法化：`A5GenomeValidationTests` 覆盖重复位点坐标拒绝、模板空白标识拒绝且不抛异常、配子零倍体/非零倍体与基因内容一致性、删除全部位点后的零倍体空配子规范化、字典插入顺序无关的稳定编码。
+- 有性与无性繁殖：`A5ReproductionTests`、`A5LineageAndCloneTests` 与 `ClonalProductionPreparationTests` 覆盖纯化空万能配子互补与普通/双空拒绝、确定性供体候选排序与重复候选拒绝、空分离产物零倍体、自交/不育亲本/显式跨物种解析器、克隆深拷贝及注解/家系不继承、诱导突变规则排序无关、亲本策略与未知/混合家系及恢复一致性、克隆非法时钟拒绝。
+- 突变与表达：`A5MutationAndPhenotypeTests`、`A5IntegrationRegressionTests` 覆盖稳定性门槛（全 S 跳过、Ss 比例、缺失兜底、稳定性位点保护开关、物种限定、纯概率查询不消耗随机状态）、成熟事务入口稳定性门槛及幂等、表达引用冻结前校验（缺失效应、离散/数值错配、重复贡献 ID）、多基因座条件/剂量/互作聚合与优先级稳定、物种限定互作。
+- 资源注册与内容：`A5ResourceRegistrationTests` 覆盖可选 `MutationGates` 内容注册并冻结、有效规则指纹生成、配方引用未知操作/输入类型错误/非法参数拒绝；`AssemblyBoundaryTests` 扩展确认生产程序集不含旧家系兼容标识工具。
+- 有限性能与正确性：`GeneticEquivalence` 移除重复 JSON 签名序列化并只比较存在位点的染色体，`DevelopmentRules`/`StructureAssessment` 复用已校验结构评估，`ChromosomeSegregation` 单次计算重组率互作，表达规则校验路径复用，`LifecycleService` 导出/查询复用内部不可变快照并在恢复时保留深拷贝；未引入全局缓存、无基准与实机性能声明。
+
+本地验证命令与结果：
+```powershell
+dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+```
+Production Tests 881/881 通过（0 失败、0 跳过）；Host Release Build 成功、14 个既有 nullable 警告/0 错误。以上为纯逻辑/构建验证，不证明真实游戏实机行为；未查询 GitHub Actions。`RealRemoteWritesEnabled=false` 保持，真实双机/机器/花盆/祝尼魔/保存重载与综合实机验收仍待完成。
+
+## A6 公共 API 与扩展契约测试
+
+A6 在既有 881 项 Production Tests 基线上新增 12 项自动化回归（合计 893 项，未删除或弱化既有断言）：
+- 查询与预测：`A6QueryContractsTests` 覆盖能力/版本/目录与只读拷贝隔离、结构/表达/表型查询、纯繁殖精确分布（自交、同物种杂交、不同合法倍性、无性克隆预览）、空配子既有 `NoGamete` 语义、复杂规则 `Unsupported`（重组/随机发育/触发式突变/自定义策略）、组合上限 `LimitExceeded`、显式随机模拟与生产随机隔离、亲本兼容性/传递要求/未知规则、独立稳定性门槛查询及查询不改变存档/日志/随机状态。
+- 扩展注册与边界：`A6ExtensionAndHostApiTests` 覆盖内容包 `LifecycleStates`/`LifecycleTransitions` 注册、阶段/资源 ID 错误报告、重复/缺失引用/跨命名空间/冻结后拒绝、扩展生命周期定义随存档恢复及缺失定义拒绝恢复、物种策略注册/上下文/默认核委托/重复与冻结拒绝/目录与指纹纳入、自定义生命周期与策略改变有效规则指纹、模拟扩展仅用正式 Registry/Query/Operations/Resources/Events 完成始祖数据、转换/诱导突变计算、生殖计算、拆分/消耗与事件订阅、拒绝未授权/关闭会话访问。
+- Host API：`StartupApi` 无 SMAPI 依赖源纳入 Production Tests，覆盖未初始化/无存档/无写入能力/客机角色拒绝、已初始化状态/能力/版本、启动回调按所有者注册、只读资源与映射、重复请求 ID 同内容复用/异内容冲突、事件订阅按安装所有者与投递授权过滤、仅成功提交事件投递、订阅者异常隔离、会话/注册生命周期通知及无处理器 `Unsupported`。
+- 依赖边界：`AssemblyBoundaryTests` 新增断言生产 Core 程序集不引用 Stardew Valley、SMAPI 或 Harmony 程序集。
+- 本地验证命令与结果：
+```powershell
+dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+```
+Production Tests 893/893 通过（0 失败、0 跳过）；Host Release Build 成功、14 个既有 nullable 警告/0 错误。以上为最小模拟调用方/纯逻辑与构建验证，不等同于真实第三方模组兼容、真实游戏实体/存档或双机实机验收；未查询 GitHub Actions，`RealRemoteWritesEnabled=false` 保持。
+
 ## 综合实机验收
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可冻结 Core/Host。

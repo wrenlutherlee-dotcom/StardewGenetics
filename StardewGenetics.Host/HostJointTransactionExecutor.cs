@@ -7,6 +7,7 @@ using StardewGenetics.Core.History;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Events;
 
 namespace StardewGenetics.Host;
 
@@ -24,9 +25,11 @@ internal sealed class HostJointTransactionExecutor
     private readonly HostSaveSession session;
     private readonly HostJointRecoveryJournal journal;
     private readonly HostTransactionExecutionGate gate=new();
+    private readonly Action<TransactionReceipt>? committedReceipt;
     private bool moving;
-    internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal)
-    {this.core=core;this.session=session;this.journal=journal;}
+    internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal,
+        Action<TransactionReceipt>? committedReceipt=null)
+    {this.core=core;this.session=session;this.journal=journal;this.committedReceipt=committedReceipt;}
 
 
     /// <summary>通过生产联合事务执行器提交一次已预检的普通作物种植。</summary>
@@ -262,6 +265,14 @@ internal sealed class HostJointTransactionExecutor
                 if(status==JointCommitStatus.Committed&&adapter is IHostPostCommitAction completion&&
                     !completion.TryComplete())
                     return JointCommitStatus.RecoveryRequired;
+                if(status==JointCommitStatus.Committed&&committedReceipt!=null)
+                {
+                    var receipt=session.Store.Find(prepared.Id);
+                    if(receipt!=null)
+                    {
+                        try{committedReceipt(receipt);}catch{}
+                    }
+                }
                 return status;
             },
             ()=>journal.MatchesCheckpoint(session.Capture()),

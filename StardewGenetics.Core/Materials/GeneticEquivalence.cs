@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Text;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 
@@ -24,22 +24,35 @@ public sealed class GeneticEquivalence
             int n=a.Chromosomes.GetValueOrDefault(c.Number,a.Ploidy);
             if(n!=b.Chromosomes.GetValueOrDefault(c.Number,b.Ploidy)) return false;
             var loci=schema.Loci.Where(l=>l.Chromosome==c.Number).OrderBy(l=>l.Id,StringComparer.Ordinal).ToArray();
-            var left=Signatures(a);var right=Signatures(b);
+            if(loci.Length==0) continue;
+            var left=Signatures(a,c.Number,n,loci);var right=Signatures(b,c.Number,n,loci);
             if(left==null || right==null || !left.SequenceEqual(right,StringComparer.Ordinal)) return false;
-
-            string[]? Signatures(GeneticMaterial m)
-            {
-                var slots=Enumerable.Range(0,n).Select(_=>new string?[loci.Length]).ToArray();
-                for(int j=0;j<loci.Length;j++)
-                {
-                    var l=loci[j];
-                    if(!CopyPositions.TryGet(m,l.Id,c.Number,out var indices)) return null;
-                    if(!m.Genes.TryGetValue(l.Id,out var values)) continue;
-                    for(int k=0;k<indices.Count;k++) slots[indices[k]][j]=values[k];
-                }
-                return slots.Select(v=>JsonSerializer.Serialize(v)).OrderBy(v=>v,StringComparer.Ordinal).ToArray();
-            }
         }
         return true;
+    }
+
+    private static string[]? Signatures(GeneticMaterial m,int chromosome,int n,LocusSpec[] loci)
+    {
+        var slots=Enumerable.Range(0,n).Select(_=>new string?[loci.Length]).ToArray();
+        for(int j=0;j<loci.Length;j++)
+        {
+            var l=loci[j];
+            if(!CopyPositions.TryGet(m,l.Id,chromosome,out var indices)) return null;
+            if(!m.Genes.TryGetValue(l.Id,out var values)) continue;
+            for(int k=0;k<indices.Count;k++) slots[indices[k]][j]=values[k];
+        }
+        return slots.Select(Signature).OrderBy(v=>v,StringComparer.Ordinal).ToArray();
+    }
+
+    private static string Signature(string?[] alleles)
+    {
+        var builder=new StringBuilder();
+        foreach(var allele in alleles)
+        {
+            if(allele==null){builder.Append("!;");continue;}
+            builder.Append(allele.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.Append(':').Append(allele).Append(';');
+        }
+        return builder.ToString();
     }
 }

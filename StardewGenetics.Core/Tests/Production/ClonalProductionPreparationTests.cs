@@ -148,6 +148,22 @@ public sealed class ClonalProductionPreparationTests
     }
 
     [Fact]
+    public void InvalidClockTimeIsRejectedWithoutPreparingTransaction()
+    {
+        var fixture=new Fixture();
+        Assert.Null(fixture.Preparation.Prepare("rules",0,fixture.Inventory(),fixture.Source,1,
+            fixture.Output,"clone",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",-1)));
+        Assert.Null(fixture.Preparation.Prepare("rules",0,fixture.Inventory(),fixture.Source,1,
+            fixture.Output,"clone",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("",1)));
+        Assert.Equal(0L,fixture.Store.Read().Revision);
+        Assert.NotNull(fixture.Preparation.Prepare("rules",0,fixture.Inventory(),fixture.Source,1,
+            fixture.Output,"clone",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1)));
+    }
+
+    [Fact]
     public void PreparedTransactionIsIdempotentAndConflictingReplayIsRejected()
     {
         var fixture=new Fixture();

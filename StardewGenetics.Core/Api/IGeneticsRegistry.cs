@@ -1,6 +1,7 @@
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Integration;
@@ -18,12 +19,19 @@ public interface IGeneticsRegistry
     RegistrationStatus RegisterReproduction(ReproductionDefinition rule);
     RegistrationStatus RegisterDevelopment(DevelopmentRule rule);
     RegistrationStatus RegisterMutation(MutationDefinition rule);
+    RegistrationStatus RegisterMutationGate(MutationStabilityRule rule);
     RegistrationStatus RegisterInteraction(GeneInteractionRule rule);
     RegistrationStatus RegisterTrait(TraitRule rule);
     RegistrationStatus RegisterDosage(DosageTraitRule rule);
     RegistrationStatus RegisterEffect(EffectDefinition effect);
     RegistrationStatus RegisterCarrier(CarrierDefinition definition);
     RegistrationStatus RegisterRecipe(OperationRecipe recipe);
+    /// <summary>注册物种特定的配子形成/克隆策略；需在规则冻结前完成。</summary>
+    RegistrationStatus RegisterSpeciesKernel(SpeciesKernelRegistration registration);
+    /// <summary>注册扩展生命周期状态；状态 ID 须位于调用者命名空间。</summary>
+    RegistrationStatus RegisterLifecycleState(LifecycleState state);
+    /// <summary>注册扩展生命周期转换；起始状态须位于调用者命名空间且为非终止状态。</summary>
+    RegistrationStatus RegisterLifecycleTransition(LifecycleTransition transition);
 }
 
 /// <summary>宿主控制注册阶段；关闭后所有已发出的注册能力同时失效。</summary>
@@ -60,14 +68,28 @@ public sealed class RegistrationSession
         public RegistrationStatus RegisterSchema(GenomeSchema schema)=>Add(schema?.Identity?.Id,()=>core.Definitions.RegisterSchema(schema).Count==0);
         public RegistrationStatus RegisterSpecies(SpeciesDefinition definition)=>Add(definition?.Id,()=>core.Definitions.RegisterSpecies(definition).Count==0);
         public RegistrationStatus RegisterBinding(SpeciesBinding binding)=>Add(binding?.CarrierDefinitionId??binding?.SpeciesId,()=>core.Bindings.Register(binding!));
-        public RegistrationStatus RegisterReproduction(ReproductionDefinition rule)=>Add(rule?.Id,()=>core.ReproductionRules.Register(rule).Count==0,rule?.SpeciesId,true);
-        public RegistrationStatus RegisterDevelopment(DevelopmentRule rule)=>Add(rule?.SpeciesId,()=>core.Development.Register(rule));
-        public RegistrationStatus RegisterMutation(MutationDefinition rule)=>Add(rule?.Id,()=>core.Mutations.Register(rule),rule?.Schema?.Id,true);
-        public RegistrationStatus RegisterInteraction(GeneInteractionRule rule)=>Add(rule?.Id,()=>core.Interactions.Register(rule),rule?.Schema?.Id,true);
-        public RegistrationStatus RegisterTrait(TraitRule rule)=>Add(rule?.Id,()=>core.Traits.Register(rule),rule?.Schema?.Id,true);
-        public RegistrationStatus RegisterDosage(DosageTraitRule rule)=>Add(rule?.Id,()=>core.Dosage.Register(rule),rule?.Schema?.Id,true);
-        public RegistrationStatus RegisterEffect(EffectDefinition effect)=>Add(effect?.Id,()=>core.Phenotypes.Register(effect));
-        public RegistrationStatus RegisterCarrier(CarrierDefinition definition)=>Add(definition?.Id,()=>core.Carriers.Register(definition));
-        public RegistrationStatus RegisterRecipe(OperationRecipe recipe)=>Add(recipe?.Id,()=>core.Recipes.Register(recipe));
+        public RegistrationStatus RegisterReproduction(ReproductionDefinition rule)=>Add(rule?.Id,()=>core.ReproductionRules.Register(rule!).Count==0,rule?.SpeciesId,true);
+        public RegistrationStatus RegisterDevelopment(DevelopmentRule rule)=>Add(rule?.SpeciesId,()=>core.Development.Register(rule!));
+        public RegistrationStatus RegisterMutation(MutationDefinition rule)=>Add(rule?.Id,()=>core.Mutations.Register(rule!),rule?.Schema?.Id,true);
+        public RegistrationStatus RegisterMutationGate(MutationStabilityRule rule)=>Add(rule?.Id,()=>core.Mutations.RegisterStability(rule!),rule?.Schema?.Id,true);
+        public RegistrationStatus RegisterInteraction(GeneInteractionRule rule)=>Add(rule?.Id,()=>core.Interactions.Register(rule!),rule?.Schema?.Id,true);
+        public RegistrationStatus RegisterTrait(TraitRule rule)=>Add(rule?.Id,()=>core.Traits.Register(rule!),rule?.Schema?.Id,true);
+        public RegistrationStatus RegisterDosage(DosageTraitRule rule)=>Add(rule?.Id,()=>core.Dosage.Register(rule!),rule?.Schema?.Id,true);
+        public RegistrationStatus RegisterEffect(EffectDefinition effect)=>Add(effect?.Id,()=>core.Phenotypes.Register(effect!));
+        public RegistrationStatus RegisterCarrier(CarrierDefinition definition)=>Add(definition?.Id,()=>core.Carriers.Register(definition!));
+        public RegistrationStatus RegisterRecipe(OperationRecipe recipe)=>Add(recipe?.Id,()=>core.Recipes.Register(recipe!));
+        public RegistrationStatus RegisterSpeciesKernel(SpeciesKernelRegistration registration)=>
+            Add(registration?.Id,()=>core.RegisterSpeciesKernel(registration),registration?.SpeciesId,true);
+        public RegistrationStatus RegisterLifecycleState(LifecycleState state)=>
+            Add(state?.Id,()=>core.LifecycleDefinitions.RegisterState(state));
+        public RegistrationStatus RegisterLifecycleTransition(LifecycleTransition transition)
+        {
+            if(session.IsClosed)return RegistrationStatus.Closed;
+            if(transition==null||string.IsNullOrWhiteSpace(transition.From)||
+                string.IsNullOrWhiteSpace(transition.To))return RegistrationStatus.InvalidOrDuplicate;
+            if(!Owns(transition.From)&&!Owns(transition.To))return RegistrationStatus.ForeignNamespace;
+            return core.LifecycleDefinitions.RegisterTransition(transition)
+                ?RegistrationStatus.Registered:RegistrationStatus.InvalidOrDuplicate;
+        }
     }
 }

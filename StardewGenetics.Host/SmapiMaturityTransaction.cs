@@ -19,12 +19,15 @@ internal sealed class SmapiMaturityTransaction
     private readonly HostSaveSession session;
     private readonly byte[] secret;
     private readonly CalculationRandom random;
+    private readonly Action<TransactionReceipt>? committedReceipt;
 
-    internal SmapiMaturityTransaction(GeneticsCore core,HostSaveSession session,byte[] secret)
+    internal SmapiMaturityTransaction(GeneticsCore core,HostSaveSession session,byte[] secret,
+        Action<TransactionReceipt>? committedReceipt=null)
     {
         this.core=core??throw new ArgumentNullException(nameof(core));
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
+        this.committedReceipt=committedReceipt;
         random=new CalculationRandom(this.secret);
     }
 
@@ -88,18 +91,25 @@ internal sealed class SmapiMaturityTransaction
             core.Mutations,random);
         var result=preparation.Prepare(materialId,cycle,core.EffectiveRuleFingerprint!,
             snapshot.Revision,Trigger,time,1.0,out var prepared);
+        TransactionResult? committedResult=null;
         bool committed=result.Status switch
         {
             TransactionStatus.Prepared when prepared!=null=>
-                new CoreTransactions(session.Store,
+                (committedResult=new CoreTransactions(session.Store,
                     value=>core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null)
-                    .Commit(prepared).Status==TransactionStatus.Committed,
+                    .Commit(prepared)).Status==TransactionStatus.Committed,
             TransactionStatus.Reused=>true,
             _=>false
         };
         if(!committed)return false;
 
-        return WriteMarker(crop,snapshot.SaveId,materialId,cycle);
+        bool marked=WriteMarker(crop,snapshot.SaveId,materialId,cycle);
+        if(marked&&committedResult?.Status==TransactionStatus.Committed&&
+            committedResult.Receipt!=null&&committedReceipt!=null)
+        {
+            try{committedReceipt(committedResult.Receipt);}catch{}
+        }
+        return marked;
     }
 
     private static bool WriteMarker(Crop crop,string saveId,string materialId,long cycle)

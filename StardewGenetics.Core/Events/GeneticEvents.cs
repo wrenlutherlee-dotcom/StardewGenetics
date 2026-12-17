@@ -38,4 +38,18 @@ public static class GeneticEventTypes
     public const string EngineeringCompleted="core.engineering.completed";
     public const string MutationApplied="core.mutation.applied";
     public const string LineageCreated="core.lineage.created";
+    public const string FounderRegistered="core.material.founder.registered";
+    public const string MaterialDestroyed="core.material.destroyed";
+    public const string BiologicalDeath="core.biological.death";
+    public const string Planting="core.planting";
+    public const string Harvest="core.harvest";
+    public const string PlantRemoval="core.plant.removal";
+    public const string Maturity="core.maturity";
+    public const string ClonalPropagated="core.propagation.clonal";
+    public const string PollinationCyclePrepared="core.pollination";
+    public const string PollinationFertilized="core.pollination.fertilized";
+    public const string PollinationMaternal="core.pollination.maternal";
+    public const string BatchSplit="core.batch.split";
+    public const string BatchMerge="core.batch.merge";
+    public const string BatchConsume="core.batch.consume";
 }

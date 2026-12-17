@@ -20,17 +20,22 @@ public sealed class StructureAssessment
             !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema) ||
             !definitions.TryGetSpecies(record.Material.Identity.SpeciesId,out var species))
             return new(false,false,false,Array.Empty<StructureIssue>());
+        return EvaluateValidated(record,schema!,species!);
+    }
+
+    internal StructureReport EvaluateValidated(GeneticRecord record,GenomeSchema schema,SpeciesDefinition species)
+    {
         var m=record.Material;
         var issues=new List<StructureIssue>();
         bool phaseKnown=true;
-        foreach(var chr in schema!.Chromosomes.OrderBy(c=>c.Number))
+        foreach(var chr in schema.Chromosomes.OrderBy(c=>c.Number))
         {
             int actual=m.Chromosomes.GetValueOrDefault(chr.Number,m.Ploidy);
             long delta=(long)actual-m.Ploidy;
             if(delta!=0) issues.Add(new(delta<0?"chromosome_loss":"chromosome_gain",chr.Number,null,Math.Abs(delta)));
             // 物种模板未启用的位点不是必需位点；实际存在的位点仍接受结构检查。
             foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chr.Number &&
-                (species!.InitialGenes.ContainsKey(l.Id)||m.Genes.ContainsKey(l.Id))))
+                (species.InitialGenes.ContainsKey(l.Id)||m.Genes.ContainsKey(l.Id))))
             {
                 int copies=m.Genes.TryGetValue(locus.Id,out var alleles)?alleles.Count:0;
                 long difference=(long)copies-actual;

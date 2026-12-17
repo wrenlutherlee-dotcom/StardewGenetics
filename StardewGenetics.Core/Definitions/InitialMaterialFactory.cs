@@ -104,8 +104,8 @@ public sealed class InitialMaterialFactory
             !definitions.TryGetSpecies(speciesId,out var species) ||
             !definitions.TryGetSchema(species!.Schema,out var schema))
             throw new ArgumentException("Unknown species or schema.",nameof(speciesId));
-        var counts=schema!.Chromosomes.ToDictionary(c=>c.Number,c=>species.InitialPloidy);
-        var genes=(template ?? species.InitialGenes).ToDictionary(p=>p.Key,
+        var counts=schema!.Chromosomes.OrderBy(c=>c.Number).ToDictionary(c=>c.Number,c=>species.InitialPloidy);
+        var genes=(template ?? species.InitialGenes).OrderBy(p=>p.Key,StringComparer.Ordinal).ToDictionary(p=>p.Key,
             p=>(IReadOnlyList<string>)Array.AsReadOnly(p.Value.ToArray()),StringComparer.Ordinal);
         var material=new GeneticMaterial(
             new GeneticIdentity(species.Id,species.Schema,DefinitionFingerprint.Compute(schema,species)),

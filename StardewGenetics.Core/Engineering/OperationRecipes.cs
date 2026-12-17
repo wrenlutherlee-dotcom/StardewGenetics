@@ -28,8 +28,12 @@ public sealed class OperationRecipes
             recipe.Inputs==null || recipe.Inputs.Count==0 || recipe.Resources==null || recipe.OutputCount<1 ||
             recipe.Inputs.Any(i=>i==null || !Enum.IsDefined(typeof(GeneticMaterialKind),i.Kind)) ||
             recipe.Resources.Any(r=>r==null || string.IsNullOrWhiteSpace(r.ResourceId) || r.Quantity<=0) ||
-            recipe.Resources.Select(r=>r.ResourceId).Distinct(StringComparer.Ordinal).Count()!=recipe.Resources.Count)
+            recipe.Resources.Select(r=>r.ResourceId).Distinct(StringComparer.Ordinal).Count()!=recipe.Resources.Count ||
+            recipe.Parameters!=null && recipe.Parameters.Any(p=>string.IsNullOrWhiteSpace(p.Key) || p.Value==null))
             return false;
+        var signature=operations.ExportSignatures().FirstOrDefault(s=>s.Id==recipe.OperationId);
+        if(signature==null || signature.InputCount!=recipe.Inputs.Count ||
+            recipe.Inputs.Any(i=>i.Kind!=signature.InputKind)) return false;
         return recipes.TryAdd(recipe.Id,recipe with {
             Inputs=Array.AsReadOnly(recipe.Inputs.ToArray()),
             Resources=Array.AsReadOnly(recipe.Resources.ToArray()),
@@ -50,6 +54,7 @@ public sealed class OperationRecipes
         var result=operations.Execute(new(recipe.OperationId,inputs,recipe.Parameters));
         if(!result.Success) return Reject(result.Error??"core.recipe.operation_failed");
         if(result.Products.Count!=recipe.OutputCount) return Reject("core.recipe.output_count");
+        if(result.Products.Any(p=>p==null)) return Reject("core.recipe.invalid_output");
         return new(true,result,
             Array.AsReadOnly(Enumerable.Range(0,inputs.Count).Where(i=>recipe.Inputs[i].Consume).ToArray()),
             Array.AsReadOnly(recipe.Resources.Where(r=>r.Consume).ToArray()));

@@ -1,4 +1,6 @@
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
 
@@ -9,16 +11,76 @@ public sealed record HostAuthorizedMaterial(int Index,string MaterialId,int Quan
 public sealed record HostAuthorizedInventoryView(long CoreRevision,long PhysicalRevision,long ViewRevision,
     IReadOnlyList<HostAuthorizedMaterial> Materials);
 
-/// <summary>开发阶段启动 API；只读授权视图不授予任何写入权限。</summary>
+/// <summary>Host 公共 API 能力位。</summary>
+[Flags]
+public enum HostApiCapabilities
+{
+    None=0,
+    Query=1<<0,
+    Definitions=1<<1,
+    StartupRegistration=1<<2,
+    AuthorizedInventoryView=1<<3,
+    EventSubscription=1<<4,
+    SaveStatus=1<<5,
+    HostOperations=1<<6,
+    Resources=1<<7
+}
+
+/// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>
+public enum HostMultiplayerRole { Unknown, SinglePlayer, Host, Guest }
+
+/// <summary>Host 存档会话对外可见的生命周期状态；用于状态查询与变化通知。</summary>
+public enum HostSaveSessionState { Unavailable, Available, Saving, Saved, Frozen }
+
+/// <summary>当前 Host 正式入口能够由宿主验证并执行的遗传操作类别。</summary>
+public enum HostOperationKind { RegisterInventoryFounder, SplitInventoryMaterial, MergeInventoryMaterial }
+
+/// <summary>Host 操作提交结果；不暴露内部事务簿、恢复日志或物理写入细节。</summary>
+public enum HostOperationStatus
+{
+    Completed, Reused, Rejected, Unavailable, Uninitialized, Unauthorized, Unsupported,
+    InvalidRequest, RecoveryRequired
+}
+
+/// <summary>Host 遗传操作请求；请求标识用于同存档内重复提交幂等。</summary>
+public sealed record HostOperationRequest(string RequestId,HostOperationKind Kind,
+    int SourceSlot,int TargetSlot=-1,int Quantity=1);
+
+/// <summary>Host 遗传操作结果及稳定失败代码。</summary>
+public sealed record HostOperationResult(HostOperationStatus Status,string? ErrorCode=null);
+
+/// <summary>Host API 版本、能力、初始化、存档会话与多人写入能力快照。</summary>
+public sealed record HostApiStatus(string ApiVersion,HostApiCapabilities Capabilities,
+    bool IsInitialized,bool IsSaveSessionAvailable,bool CanWrite,HostMultiplayerRole Role,
+    bool RemoteWritesEnabled);
+
+/// <summary>
+/// 开发阶段公共 Host API；提供正式遗传查询、映射、只读授权视图及受验证的宿主操作入口，
+/// 不暴露 Core 内部状态、Host 事务执行器、恢复日志或可写存储。
+/// </summary>
 public interface IGeneticsHostApi
 {
     string ApiVersion {get;}
+    /// <summary>查询当前 API 版本、能力及初始化/存档/多人写入状态。</summary>
+    HostApiStatus GetStatus();
     bool RegisterStartup(string ownerId,Action<IGeneticsRegistry> register);
     IGeneticsQuery? GetQuery();
+    /// <summary>取得当前存档已提交材料的只读资源查询入口；未初始化、无存档或未授权时返回 null。</summary>
+    IGeneticsResources? GetResources(string ownerId);
+    /// <summary>返回已注册的物种/物品角色映射只读快照；未初始化时返回 null。</summary>
+    IReadOnlyList<SpeciesBinding>? GetMappings();
+    /// <summary>为已安装且完成启动登记的扩展取得当前存档级事件订阅入口；不可用时返回 null。</summary>
+    IGeneticsEvents? GetEvents(string ownerId);
+    /// <summary>提交宿主当前支持的遗传操作；未初始化、无权限或不支持时返回明确状态。</summary>
+    HostOperationResult SubmitOperation(HostOperationRequest request);
     /// <summary>取得当前仍有效的客机只读授权视图；未初始化、过期或无效时返回 null。</summary>
     HostAuthorizedInventoryView? GetAuthorizedInventoryView();
     /// <summary>请求一次有界只读视图刷新；不触发任何遗传写入或事务授权。</summary>
     bool RequestAuthorizedInventoryViewRefresh();
     /// <summary>授权视图变化、清空或过期时触发的最小通知。</summary>
     event Action? AuthorizedInventoryViewChanged;
+    /// <summary>启动注册及规则冻结完成通知；订阅者异常不影响完成流程。</summary>
+    event Action? RegistrationCompleted;
+    /// <summary>存档会话状态变化通知；不保证跨进程或跨读档重放。</summary>
+    event Action<HostSaveSessionState>? SaveSessionChanged;
 }

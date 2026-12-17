@@ -4,6 +4,7 @@ using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Integration;
@@ -23,6 +24,12 @@ public sealed record GeneticContentPack
     public IReadOnlyList<DevelopmentRule> Development {get;init;}=Array.Empty<DevelopmentRule>();
     public IReadOnlyList<ReproductionDefinition> Reproduction {get;init;}=Array.Empty<ReproductionDefinition>();
     public IReadOnlyList<MutationDefinition> Mutations {get;init;}=Array.Empty<MutationDefinition>();
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MutationStabilityRule>? MutationGates {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<LifecycleState>? LifecycleStates {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<LifecycleTransition>? LifecycleTransitions {get;init;}
     public IReadOnlyList<GeneInteractionRule> Interactions {get;init;}=Array.Empty<GeneInteractionRule>();
     public IReadOnlyList<TraitRule> Traits {get;init;}=Array.Empty<TraitRule>();
     public IReadOnlyList<DosageTraitRule> Dosage {get;init;}=Array.Empty<DosageTraitRule>();
@@ -31,7 +38,10 @@ public sealed record GeneticContentPack
 }
 
 public sealed record ContentPackSource(string OwnerId,string Json);
-public sealed record ContentPackError(string OwnerId,string Stage,int Index,string Code);
+public sealed record ContentPackError(string OwnerId,string Stage,int Index,string Code)
+{
+    public string? ResourceId {get;init;}
+}
 public sealed record ContentLoadResult(GeneticsCore? Core,IReadOnlyList<ContentPackError> Errors)
 {
     public string? ContentRevision {get;init;}
@@ -65,7 +75,7 @@ public static class ContentPackLoader
                 errors.Add(new(source.OwnerId,"manifest",-1,"invalid_or_duplicate"));
         }
         if(errors.Count!=0)return Fail();
-        foreach(var pack in packs.Values)
+        foreach(var pack in packs.Values.OrderBy(p=>p.OwnerId,StringComparer.Ordinal))
             foreach(var dep in pack.Dependencies)
                 if(!packs.ContainsKey(dep)) errors.Add(new(pack.OwnerId,"dependencies",-1,"missing:"+dep));
         if(errors.Count!=0)return Fail();
@@ -87,6 +97,25 @@ public static class ContentPackLoader
             catch(ArgumentException){errors.Add(new(pack.OwnerId,"manifest",-1,"invalid_owner"));}
         }
         if(errors.Count!=0){session.Close();return Fail();}
+        static string? ResourceIdOf(object? value)=>value switch
+        {
+            GenomeSchema schema=>schema.Identity?.Id,
+            SpeciesDefinition species=>species.Id,
+            SpeciesBinding binding=>binding.ObjectId,
+            DevelopmentRule rule=>rule.SpeciesId,
+            ReproductionDefinition rule=>rule.Id,
+            MutationDefinition rule=>rule.Id,
+            MutationStabilityRule rule=>rule.Id,
+            LifecycleState state=>state.Id,
+            LifecycleTransition transition=>transition.From+"->"+transition.To,
+            GeneInteractionRule rule=>rule.Id,
+            TraitRule rule=>rule.Id,
+            DosageTraitRule rule=>rule.Id,
+            EffectDefinition effect=>effect.Id,
+            CarrierDefinition definition=>definition.Id,
+            OperationRecipe recipe=>recipe.Id,
+            _=>null
+        };
         void Stage<T>(string name,Func<GeneticContentPack,IReadOnlyList<T>> select,
             Func<IGeneticsRegistry,T,RegistrationStatus> register)
         {
@@ -95,13 +124,15 @@ public static class ContentPackLoader
                 var list=select(pack);
                 for(int i=0;i<list.Count;i++)
                 {
+                    var resourceId=ResourceIdOf(list[i]);
                     try
                     {
                         var status=register(registries[pack.OwnerId],list[i]);
-                        if(status!=RegistrationStatus.Registered) errors.Add(new(pack.OwnerId,name,i,status.ToString()));
+                        if(status!=RegistrationStatus.Registered)
+                            errors.Add(new(pack.OwnerId,name,i,status.ToString()){ResourceId=resourceId});
                     }
-                    catch(ArgumentException){errors.Add(new(pack.OwnerId,name,i,"invalid_definition"));}
-                    catch(InvalidOperationException){errors.Add(new(pack.OwnerId,name,i,"invalid_definition"));}
+                    catch(ArgumentException){errors.Add(new(pack.OwnerId,name,i,"invalid_definition"){ResourceId=resourceId});}
+                    catch(InvalidOperationException){errors.Add(new(pack.OwnerId,name,i,"invalid_definition"){ResourceId=resourceId});}
                 }
             }
         }
@@ -118,6 +149,12 @@ public static class ContentPackLoader
             Stage("Reproduction",p=>p.Reproduction,(r,v)=>r.RegisterReproduction(v));
             if(errors.Count!=0)return Fail();
             Stage("Mutations",p=>p.Mutations,(r,v)=>r.RegisterMutation(v));
+            if(errors.Count!=0)return Fail();
+            Stage("MutationGates",p=>p.MutationGates??Array.Empty<MutationStabilityRule>(),(r,v)=>r.RegisterMutationGate(v));
+            if(errors.Count!=0)return Fail();
+            Stage("LifecycleStates",p=>p.LifecycleStates??Array.Empty<LifecycleState>(),(r,v)=>r.RegisterLifecycleState(v));
+            if(errors.Count!=0)return Fail();
+            Stage("LifecycleTransitions",p=>p.LifecycleTransitions??Array.Empty<LifecycleTransition>(),(r,v)=>r.RegisterLifecycleTransition(v));
             if(errors.Count!=0)return Fail();
             Stage("Interactions",p=>p.Interactions,(r,v)=>r.RegisterInteraction(v));
             if(errors.Count!=0)return Fail();

@@ -22,6 +22,7 @@ public sealed class GeneticsCore
     public void FreezeRules()
     {
         if(RulesFrozen)return;
+        ValidateExpressionRules();
         var settings=EffectiveReproductionSettings.Capture(Definitions.ExportSpecies(),ReproductionRules.Export(),segregationOptions,birthMutationTrigger);
         var fingerprint=EffectiveRuleRevision.Compute(this,settings);
         Definitions.Freeze();
@@ -37,6 +38,7 @@ public sealed class GeneticsCore
         Dosage.Freeze();
         Phenotypes.Freeze();
         Bindings.Freeze();Effects.Freeze();
+        LifecycleDefinitions.Freeze();
         FrozenReproductionSettings=settings;
         EffectiveRuleFingerprint=fingerprint;
         RulesFrozen=true;
@@ -47,6 +49,9 @@ public sealed class GeneticsCore
     public TraitEffectHandlers EffectHandlers {get;}=new();
     public EffectExecution Effects {get;}
     public DefinitionRegistry Definitions {get;}=new();
+    /// <summary>核心级生命周期状态与转换定义注册表。</summary>
+    public LifecycleRegistry LifecycleDefinitions {get;}=new();
+    private readonly Dictionary<string,SpeciesKernelRegistration> speciesKernels=new(StringComparer.Ordinal);
     public MaterialValidation Validation {get;}
     public InitialMaterialFactory InitialMaterials {get;}
     public ReproductionRegistry ReproductionRules {get;}
@@ -95,15 +100,74 @@ public sealed class GeneticsCore
             throw new InvalidOperationException("Built-in segregation registration failed.");
         Recipes=new(Engineering);
         Equivalence=new(Definitions);Merge=new(Definitions);
+        Predictor=new(this);
         Query=new GeneticsQuery(this);
         Logger.Write(GeneticsLogLevel.Info,"Genetics core initialized (Alpha).");
     }
 
-    private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>
-        Definitions.TryGetSpecies(species,out _)
-            ?new ContractGeneticKernel(Definitions,Segregation,(FrozenReproductionSettings?.GetSegregation(species)??segregationOptions(species)),random):null;
+    private void ValidateExpressionRules()
+    {
+        var effects=Phenotypes.Export().ToDictionary(e=>e.Id,StringComparer.Ordinal);
+        var traitRules=Traits.Export().ToDictionary(r=>r.Id,StringComparer.Ordinal);
+        foreach(var rule in traitRules.Values)
+        {
+            if(!effects.TryGetValue(rule.EffectId,out var effect))
+                throw new InvalidOperationException($"Trait rule '{rule.Id}' references unregistered effect '{rule.EffectId}'.");
+            bool discrete=effect.Aggregation==EffectAggregation.DiscreteSet;
+            if(discrete && rule.DiscreteValue==null)
+                throw new InvalidOperationException($"Trait rule '{rule.Id}' requires a discrete value for effect '{rule.EffectId}'.");
+            if(!discrete && rule.NumericValue==null)
+                throw new InvalidOperationException($"Trait rule '{rule.Id}' requires a numeric value for effect '{rule.EffectId}'.");
+        }
+        foreach(var rule in Dosage.Export())
+        {
+            if(!effects.TryGetValue(rule.EffectId,out var effect))
+                throw new InvalidOperationException($"Dosage rule '{rule.Id}' references unregistered effect '{rule.EffectId}'.");
+            if(effect.Aggregation==EffectAggregation.DiscreteSet)
+                throw new InvalidOperationException($"Dosage rule '{rule.Id}' cannot target discrete effect '{rule.EffectId}'.");
+            if(traitRules.TryGetValue(rule.Id,out var duplicate) && duplicate.EffectId==rule.EffectId)
+                throw new InvalidOperationException($"Duplicate trait contribution ID '{rule.Id}' for effect '{rule.EffectId}'.");
+        }
+    }
 
-    private OffspringDevelopment Birth()=>new(Development,Mutations,rule=>RulesFrozen?FrozenReproductionSettings!.GetBirthTrigger(rule):birthMutationTrigger?.Invoke(rule));
+    internal bool RegisterSpeciesKernel(SpeciesKernelRegistration? registration)
+    {
+        if(RulesFrozen || registration==null || registration.Create==null ||
+            string.IsNullOrWhiteSpace(registration.Id) || string.IsNullOrWhiteSpace(registration.SpeciesId) ||
+            string.IsNullOrWhiteSpace(registration.Version) ||
+            !Definitions.TryGetSpecies(registration.SpeciesId,out _) ||
+            speciesKernels.ContainsKey(registration.SpeciesId) ||
+            speciesKernels.Values.Any(existing=>existing.Id==registration.Id))return false;
+        return speciesKernels.TryAdd(registration.SpeciesId,registration);
+    }
+
+    internal IReadOnlyList<SpeciesKernelDescriptor> ExportSpeciesKernels()=>Array.AsReadOnly(
+        speciesKernels.Values.OrderBy(k=>k.SpeciesId,StringComparer.Ordinal).ThenBy(k=>k.Id,StringComparer.Ordinal)
+            .Select(k=>new SpeciesKernelDescriptor(k.Id,k.SpeciesId,k.Version)).ToArray());
+
+    internal SegregationOptions SegregationOptionsFor(string species)=>
+        FrozenReproductionSettings?.GetSegregation(species)??segregationOptions(species);
+
+    internal string? BirthTriggerFor(string ruleId)=>
+        RulesFrozen?FrozenReproductionSettings!.GetBirthTrigger(ruleId):birthMutationTrigger?.Invoke(ruleId);
+
+    internal IGeneticKernel? ResolveKernel(string species,Random random)
+    {
+        if(!Definitions.TryGetSpecies(species,out var definition) ||
+            !Definitions.TryGetSchema(definition!.Schema,out var schema))return null;
+        var options=SegregationOptionsFor(species);
+        var defaultKernel=new ContractGeneticKernel(Definitions,Segregation,options,random);
+        if(!speciesKernels.TryGetValue(species,out var registration))return defaultKernel;
+        var context=new GeneticKernelContext(species,schema!,definition,options,defaultKernel);
+        return registration.Create(random,context);
+    }
+
+    private Func<string,IGeneticKernel?> KernelResolver(Random random)=>species=>ResolveKernel(species,random);
+
+    private OffspringDevelopment Birth()=>new(Development,Mutations,BirthTriggerFor);
+    internal ReproductionPipeline CreateReproductionPipeline(Random random)=>Pipeline(random);
+    internal OffspringDevelopment CreateDeterministicOffspringDevelopment()=>new(Development);
+    internal ReproductionPredictor Predictor {get;}
     private PollinationService CreatePollination(string saveId)
     {
         var random=randomFactory();
@@ -136,15 +200,19 @@ public sealed class GeneticsCore
     private JournaledOperations CreateOperations(string saveId)=>new(Engineering,randomFactory,
         calculationRandom==null?null:(id,fingerprint)=>calculationRandom.Create(saveId,"engineering",id,fingerprint));
 
+    private Action<LifecycleService>? LifecycleConfiguration(Action<LifecycleService>? configure)=>
+        configure==null&&!LifecycleDefinitions.HasCustom?null:
+        lifecycle=>{LifecycleDefinitions.Apply(lifecycle);configure?.Invoke(lifecycle);};
+
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
-        CoreSaveState.Create(Definitions,saveId,configureLifecycle,()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+        CoreSaveState.Create(Definitions,saveId,LifecycleConfiguration(configureLifecycle),()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,out CoreSaveState? state,
         Action<LifecycleService>? configureLifecycle=null)=>
-        CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,configureLifecycle,
+        CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,LifecycleConfiguration(configureLifecycle),
             ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
     public ProtectedLoadResult LoadSave(string saveId,string raw,Action<LifecycleService>? configureLifecycle=null)=>
-        ProtectedSaveLoader.Load(Definitions,saveId,raw,configureLifecycle,
+        ProtectedSaveLoader.Load(Definitions,saveId,raw,LifecycleConfiguration(configureLifecycle),
             ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 }

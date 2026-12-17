@@ -6,7 +6,7 @@ namespace StardewGenetics.Core.Definitions;
 public enum DefinitionError
 {
     InvalidIdentity, DuplicateIdentity, InvalidChromosome, InvalidLocus,
-    InvalidAllele, MissingSchema, InvalidTemplate, Frozen
+    DuplicateLocusAddress, InvalidAllele, MissingSchema, InvalidTemplate, Frozen
 }
 
 /// <summary>注册时复制定义；查询返回不可修改的集合。注册阶段由宿主串行执行。</summary>
@@ -37,6 +37,8 @@ public sealed class DefinitionRegistry
                 !chromosomes.TryGetValue(l.Chromosome, out var c) || l.Position < 0 || l.Position > c.Length) ||
             schema.Loci.Select(l => l.Id).Distinct(StringComparer.Ordinal).Count() != schema.Loci.Count)
             return new[] { DefinitionError.InvalidLocus };
+        if (schema.Loci.Select(l => (l.Chromosome, l.Position)).Distinct().Count() != schema.Loci.Count)
+            return new[] { DefinitionError.DuplicateLocusAddress };
         if (schema.Loci.Any(l => l.Alleles == null || l.Alleles.Count == 0 ||
             l.Alleles.Any(a => a == null || string.IsNullOrWhiteSpace(a.Id)) ||
             l.Alleles.Select(a => a.Id).Distinct(StringComparer.Ordinal).Count() != l.Alleles.Count))
@@ -63,7 +65,8 @@ public sealed class DefinitionRegistry
             return new[] { DefinitionError.InvalidTemplate };
         var loci = schema.Loci.ToDictionary(l => l.Id, StringComparer.Ordinal);
         foreach (var (id, copies) in definition.InitialGenes)
-            if (!loci.TryGetValue(id, out var locus) || copies == null || copies.Count != definition.InitialPloidy ||
+            if (string.IsNullOrWhiteSpace(id) || !loci.TryGetValue(id, out var locus) || copies == null ||
+                copies.Count != definition.InitialPloidy ||
                 copies.Any(a => !locus.Alleles.Any(x => x.Id == a)))
                 return new[] { DefinitionError.InvalidTemplate };
         if (definition.InitialPopulation == null || definition.InitialPopulation.Count > 10000)
@@ -72,10 +75,11 @@ public sealed class DefinitionRegistry
         {
             if (entry == null || entry.Weight <= 0 || entry.Genes == null ||
                 entry.Genes.Count != definition.InitialGenes.Count ||
-                entry.Genes.Keys.Any(id => !definition.InitialGenes.ContainsKey(id)))
+                entry.Genes.Keys.Any(id => string.IsNullOrWhiteSpace(id) ||
+                    !definition.InitialGenes.ContainsKey(id)))
                 return new[] { DefinitionError.InvalidTemplate };
             foreach (var (id, copies) in entry.Genes)
-                if (!loci.TryGetValue(id, out var locus) || copies == null ||
+                if (string.IsNullOrWhiteSpace(id) || !loci.TryGetValue(id, out var locus) || copies == null ||
                     copies.Count != definition.InitialPloidy ||
                     copies.Any(a => !locus.Alleles.Any(x => x.Id == a)))
                     return new[] { DefinitionError.InvalidTemplate };

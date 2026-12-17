@@ -1,17 +1,17 @@
 # Stardew Genetics 架构
 
 ## 职责与依赖
-Core 独立于游戏、SMAPI、Harmony、Host、Base。Runtime/GeneticsCore 组装权威契约服务。Host 依赖 Core，负责游戏生命周期、实体绑定、物理库存、存档、主机权威和游戏效果适配，不重复遗传算法。Base 通过公共契约实现工作台、科研、种质库、登记、界面、难度与平衡、委托。Extensions 通过受限注册和宿主契约扩展。0.8.x 冻结，旧引擎及 GeneticKernelAdapter 仅作参考或回归资产，不用于新生产集成。
+Core 独立于游戏、SMAPI、Harmony、Host、Base。Runtime/GeneticsCore 组装权威契约服务。Host 依赖 Core，负责游戏生命周期、实体绑定、物理库存、存档、主机权威和游戏效果适配，不重复遗传算法。Base 通过公共契约实现工作台、科研、种质库、登记、界面、难度与平衡、委托。Extensions 通过受限注册和宿主契约扩展。0.8.x 冻结，旧引擎、GeneticKernelAdapter 及旧家系兼容标识工具仅作参考或回归资产，生产构建排除，不用于新生产集成。
 
 ## Core 模块
-- Contracts、Definitions：身份、结构、染色体、位点及校验。
-- Reproduction：IGeneticKernel、ContractGeneticKernel、ChromosomeSegregation、ReproductionPipeline、PollinationService；生殖、融合、授粉与发育。克隆复制遗传内容，不直接继承出生标记。
-- Expression：突变、互作、剂量及性状聚合。
-- Engineering：工程原子操作、承载物、资源配方。
-- Lineage、History、Materials：亲本、世代、历史、批次身份及生命周期。
-- Persistence、Operations、Transactions：CoreSaveState、快照、计算日志、兑现、版本化提交。
-- Integration：库存计划、联合事务、恢复、宿主协议、客户端同步。
-- Api：受限查询、注册、操作、资源及事件。内容及本地化分离稳定标识与展示文字。
+- Contracts、Definitions：身份、结构、染色体、位点及校验；结构地址不得冲突，模板标识与等位基因成员校验；配子倍性须与遗传内容一致，零倍体空配子规范化。稳定键序快照用于序列化与指纹。
+- Reproduction：IGeneticKernel、ContractGeneticKernel、ChromosomeSegregation、ReproductionPipeline、PollinationService、ReproductionPredictor；生殖、融合、授粉、发育与纯查询预测/模拟。支持纯化空万能配子互补、稀疏融合与显式跨物种解析器、确定性候选排序与重复候选拒绝；克隆深复制遗传内容，不继承出生标记或注解；可注册每物种唯一 `SpeciesKernelRegistration`，通过 `GeneticKernelContext.Default` 复用默认算法。纯预测在受限可枚举规则下精确计算概率分布，其余明确返回 `Unsupported/LimitExceeded`。
+- Expression：触发式突变、互作、剂量及性状聚合；可配置按触发器的自然突变稳定性门槛（`MutationStabilityRule`，含缺失与稳定性位点保护开关），突变与互作支持可选物种限定；冻结前校验性状/剂量对已注册效应及离散/数值类型的交叉引用。
+- Engineering：工程原子操作、承载物、资源配方；配方注册校验已注册操作及输入数量/类型匹配。
+- Lineage、History、Materials：亲本、世代、历史、批次身份、生命周期及核心级 `LifecycleRegistry` 定义；恢复校验已知非有性后代与亲本家系一致；生命周期导出/查询复用内部不可变快照，恢复仍深拷贝反序列化集合；扩展生命周期状态/转换在存档创建/恢复时应用。
+- Persistence、Operations、Transactions：CoreSaveState、快照、计算日志、兑现、版本化提交；有效规则指纹在配置突变稳定性门槛、扩展生命周期定义或物种策略时纳入对应字段（未配置时保持既有指纹格式）。
+- Integration：库存计划、联合事务、恢复、宿主协议、客户端同步；克隆/成熟等遗传计算继续使用事务幂等与确定性随机，失败不产生部分提交；领域准备契约供可信 Host 使用。
+- Api：受限查询（含能力/目录、结构/表达、兼容性、显式随机模拟、纯概率预测、稳定性）、注册、操作、资源及事件。内容及本地化分离稳定标识与展示文字；注册内容错误附带所有者、阶段、索引、错误码及资源标识；公共集合为只读快照。
 
 ## 运行流程
 注册定义 → 冻结规则 → 创建或恢复存档 → 认证调用者 → 操作与材料授权 → 遗传计算及日志 → 准备兑现 → 验证真实库存 → 联合事务提交 → 发布事件。
@@ -19,13 +19,13 @@ Core 独立于游戏、SMAPI、Harmony、Host、Base。Runtime/GeneticsCore 组�
 仅可信宿主访问可变候选状态；串行写入、保存随机密钥和必要恢复证据。物理变更前核验实体与库存，失败逆序补偿，成功后复核投影并提交 Core。未知状态安全拒绝。保存恢复以最近有效存档为目标，不要求任意混合事务的无损前向恢复。Host 网络 RuntimeRevision 在规则冻结后纳入 `EffectiveRuleFingerprint` 规则组件（内容、Host/Core 代码、游戏版本信息保持）；未完成冻结或无有效指纹不得开放网络会话。Core 内容指纹与有效规则指纹共用规范化 JSON 递归写入，保持原排序、顺序、数值表示、哈希算法与前缀。花卉收获联合事务按权威收获事件、母株、周期、受精回执与候选材料校验主产物/合法子代角色与花色。Host 保存前置检查与检查点暂存共用统一失败冻结门禁。
 
 ## 游戏边界
-Host 映射物种和物品，区分已绑定材料与未绑定始祖候选。原位登记保留对象属性；Crop 与 Item 通过权威身份绑定。种植避免原版重复扣料。收获计划保留每个输出独立材料身份、数量、品质及花色；同一母株体细胞遗传不等于同一材料 ID。实体写入、Crop 生命周期变更和补偿由 Host 负责。自然授粉的环境采集属于 Host，遗传兼容性和固定结果属于 Core。A4 同一 Host 联合事务承载花盆 Crop、祝尼魔屋产物、机器输入消耗与原版种子制造机无性克隆（Core `ClonalProductionPreparation` 仅接受已注册 Clonal 规则）；普通加工产出保持未绑定，机器/花盆/祝尼魔屋输出槽与容器销毁路径复用持久地址及 fail-closed 门禁。游戏入口支持范围以源码和 REQUIREMENTS.md 为准，不沿用旧单产量限制。
+Host 映射物种和物品，区分已绑定材料与未绑定始祖候选。原位登记保留对象属性；Crop 与 Item 通过权威身份绑定。种植避免原版重复扣料。收获计划保留每个输出独立材料身份、数量、品质及花色；同一母株体细胞遗传不等于同一材料 ID。实体写入、Crop 生命周期变更和补偿由 Host 负责。自然授粉的环境采集属于 Host，遗传兼容性和固定结果属于 Core。A4 同一 Host 联合事务承载花盆 Crop、祝尼魔屋产物、机器输入消耗与原版种子制造机无性克隆（Core `ClonalProductionPreparation` 仅接受已注册 Clonal 规则）；普通加工产出保持未绑定，机器/花盆/祝尼魔屋输出槽与容器销毁路径复用持久地址及 fail-closed 门禁。游戏入口支持范围以源码和 REQUIREMENTS.md 为准，不沿用旧单产量限制。A5 仅按既有 Host 生产入口完成 Core 契约适配与回归，不新建事务/恢复/联机协议，不扩大容器与机器支持范围，`RealRemoteWritesEnabled=false` 保持。A6 公共 Host API 提供状态/能力、只读查询/资源/映射、当前存档事件订阅、只读授权视图及受限宿主操作（当前始祖登记与堆叠拆分/合并），不暴露内部事务执行器/恢复日志/可写存储；所有游戏实体修改仍经 Host 权威事务与保存门禁。事件仅在成功提交后通知，不持久化、不重放，远程写入门禁保持关闭；A7 前为候选公共契约。
 
 ## 扩展及维护
-优先复用 SMAPI、原版数据及 Content Patcher；声明式配置和有限扩展点优先，不建设通用脚本语言、UI 或机器计时框架。Core 不负责商店、天气、蜜蜂行为、NPC 喜好、科研成长。保留未知扩展数据与旧规则身份，禁止静默重置基因组。移除旧依赖前核查引用、共享本地化及有效回归测试。
+优先复用 SMAPI、原版数据及 Content Patcher；声明式配置和有限扩展点优先，不建设通用脚本语言、UI 或机器计时框架。Core 不负责商店、天气、蜜蜂行为、NPC 喜好、科研成长。保留未知扩展数据与旧规则身份，禁止静默重置基因组。移除旧依赖前核查引用、共享本地化及有效回归测试。A6 注册与策略边界：声明式内容覆盖结构/物种/规则/映射/稳定性门槛/生命周期定义；确实需要代码的物种特定配子或克隆行为仅经启动期 `SpeciesKernelRegistration` 注入并复用默认核；冻结后禁止修改规则。公共 API 版本（`0.2.0-alpha`）、存档格式版本与内容/结构/规则指纹分别管理，不提前承诺长期二进制兼容。
 
 ### 第三方依赖与分发（2026-12-17 确认规划）
-Core 不依赖游戏及第三方模组；Host 使用 SMAPI 及其提供的 Harmony，读取最终游戏资产而不强制依赖 Content Patcher。Base 计划使用 Content Patcher 内容包、StardewUI 界面及 SpaceCore 技能职业；GMCM 可选，Automate 与其他内容模组按需兼容。具体最低版本、API、分屏及联机适配待 B0/对应功能阶段核验，当前不引入依赖。UI 的布局、视图状态、业务命令与遗传/实体事务分离；Base 经公开 API 提交操作，不直接修改 Core 数据或物理库存。第三方类型不得进入 Core 契约。
+Core 不依赖游戏及第三方模组；Host 使用 SMAPI 及其提供的 Harmony，读取最终游戏资产而不强制依赖 Content Patcher。Base 计划使用 Content Patcher 内容包、StardewUI 界面及 SpaceCore 技能职业；GMCM 可选，Automate 与其他内容模组按需兼容。具体最低版本、API、分屏及联机适配待 B0/对应功能阶段核验，当前不引入依赖；A6 未选定或接入任何新 UI/技能职业框架，也未实现 Content Patcher 资产加载器。UI 的布局、视图状态、业务命令与遗传/实体事务分离；Base 经 Host 公开 API（Query/Resources/Mappings/Events 与受限 SubmitOperation）使用遗传系统，不直接修改 Core 数据、物理库存或绕过 Host 权威事务；Content Patcher 最终资产与遗传定义分别映射并在 B0 验证接入时序。第三方类型不得进入 Core 契约。
 
 开发分层、安装捆绑、扩展独立发布。首版计划在同一主安装包中分发 Core（随 Host 的程序集）、Host、Base 及必要的自研内容包；第三方模组由玩家独立安装，按实际接入声明必需或可选依赖。Host/Base 保持各自模组职责及显式依赖，不提前承诺具体打包目录；框架独立分发待 API 稳定及需求明确后评估。实际打包和程序集加载须在发布前验证。
 

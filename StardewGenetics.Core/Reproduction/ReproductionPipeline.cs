@@ -36,6 +36,12 @@ public sealed class ReproductionPipeline
     public ReproductionOutcome Execute(string ruleId, ReproductionParent first,
         ReproductionParent? second = null, bool transferConfirmed = false,
         Func<GeneticRecord,GeneticRecord,string?>? resolveOffspring = null)
+        =>ExecuteGenetic(ruleId,first,second,true,resolveOffspring);
+
+    /// <summary>纯查询模拟可跳过传递方式门槛，直接计算配子、融合与发育结果。</summary>
+    internal ReproductionOutcome ExecuteGenetic(string ruleId, ReproductionParent first,
+        ReproductionParent? second,bool requireTransferConfirmed,
+        Func<GeneticRecord,GeneticRecord,string?>? resolveOffspring = null)
     {
         var errors = eligibility.Check(ruleId,first,second);
         if (errors.Count != 0) return new(ReproductionStatus.Rejected,Errors:errors);
@@ -44,7 +50,7 @@ public sealed class ReproductionPipeline
         if (!clonal && (!development.Evaluate(first.Record).Fertile ||
             second != null && !development.Evaluate(second.Record).Fertile))
             return new(ReproductionStatus.ParentInfertile);
-        if (rule.Transfer == TransferMode.Pollination)
+        if (requireTransferConfirmed && rule.Transfer == TransferMode.Pollination)
             return new(ReproductionStatus.TransferRequired);
         var a = kernel(first.Record.Material.Identity.SpeciesId);
         var b = second == null ? null : kernel(second.Record.Material.Identity.SpeciesId);

@@ -25,7 +25,13 @@ public sealed class AlleleExpression
             !Enum.IsDefined(typeof(AlleleExpressionMode),mode) || !Enum.IsDefined(typeof(DosageBasis),basis) ||
             !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema))
             throw new ArgumentException("Invalid expression input.");
-        var locus=schema!.Loci.FirstOrDefault(l=>l.Id==locusId)
+        return EvaluateValidated(record,locusId,mode,basis,schema!);
+    }
+
+    internal LocusExpression EvaluateValidated(GeneticRecord record,string locusId,
+        AlleleExpressionMode mode,DosageBasis basis,GenomeSchema schema)
+    {
+        var locus=schema.Loci.FirstOrDefault(l=>l.Id==locusId)
             ?? throw new ArgumentException("Unknown locus.",nameof(locusId));
         var m=record.Material;
         int expected=m.Chromosomes.GetValueOrDefault(locus.Chromosome,m.Ploidy);

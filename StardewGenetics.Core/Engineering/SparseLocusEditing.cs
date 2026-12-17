@@ -54,7 +54,10 @@ public sealed class SparseLocusEditing
             if(slots.Count!=m.Chromosomes.GetValueOrDefault(chromosome,m.Ploidy))
                 positions[locus]=slots.Keys.ToArray();
         }
-        return source with { Material=m with { Genes=genes,CopyIndices=positions },
+        var material=genes.Count==0
+            ?m with { Ploidy=0,Chromosomes=new Dictionary<int,int>(),Genes=genes,CopyIndices=positions }
+            :m with { Genes=genes,CopyIndices=positions };
+        return source with { Material=material,
             Annotations=source.Annotations with {
                 Modifications=source.Annotations.Modifications.Append(new GeneticModification(operation)).ToArray()
             }};

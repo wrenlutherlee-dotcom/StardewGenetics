@@ -1,30 +1,58 @@
 # 公共 API（Alpha）
 
+当前公共 API 版本为 `0.2.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）。版本号只标识本轮候选契约，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，最终冻结留给 A7。
+
 IStardewGeneticsApi 包含五组能力：
-- Genetics：IGeneticsQuery 提供材料校验、发育评估、性状计算、遗传等价；集合复制为只读视图，不公开可变组合根。
-- Registry：IGeneticsRegistry 仅启动注册，所有者命名空间加点号前缀，core 保留。生殖及发育针对自有物种，突变、互作、性状针对自有结构；物种可引用共享结构，配方可引用已有操作。跨包修改须显式授权。
-- Operations：IGeneticsOperations 日志化工程及生殖计算，可选批次能力。计算写日志，不等于纯预览、交付、扣料或提交授权。请求 ID 按所有者隔离，相同指纹重试复用结果，不同指纹冲突。
-- Resources：IGeneticsResources 提供已登记材料快照、生命周期历史、家系节点、祖先及所有者扩展数据；祖先逐节点授权，任一拒绝则拒绝查询。引用标识符亦纳入权限策略。
-- Events：按准确事件类型过滤，投递时检查授权。
+- Genetics：IGeneticsQuery 提供材料校验、结构合法性、发育评估、位点表达、表型计算、遗传等价、能力/定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测与独立稳定性门槛查询；所有返回集合为只读快照，不暴露可变组合根。
+- Registry：IGeneticsRegistry 仅启动注册，所有者命名空间加点号前缀，core 保留。注册范围含结构、物种、映射、繁殖/发育、突变及稳定性门槛、互作、性状/剂量/效应、载体、配方，以及扩展生命周期状态/转换和物种特定遗传策略；重复、缺失引用、非法定义或冻结后注册均拒绝。物种策略须在冻结前注册。内容及本地化分离稳定标识与展示文字；注册内容错误附带所有者、阶段、索引、错误码及可用时的资源标识。
+- Operations：IGeneticsOperations 日志化工程及生殖计算，可选批次能力；计算写计算日志，不等于纯预览、交付、扣料、提交游戏实体或持久化授权。请求 ID 按所有者隔离，相同指纹重试复用结果，不同指纹冲突。
+- Resources：IGeneticsResources 提供已登记材料不可变快照、材料生命周期历史、遗传变化历史、生命周期状态/转换定义、家系节点、祖先及所有者扩展数据；祖先逐节点授权，任一拒绝则拒绝查询。引用标识符亦纳入权限策略。
+- Events：按准确事件类型过滤，投递时检查授权；仅投递已提交事务事件，订阅者异常不影响已提交事务。Core 领域事件与可靠游标投递仍为可复用能力；Host 公共事件通知为当前存档内存订阅，不持久化、不保证跨读档/重启重放；恢复过程中的历史重放不自动触发实时通知。
+
+## 查询与纯预测
+
+- `IGeneticsQuery.Capabilities` 返回 API 版本、能力位、规则冻结状态及有效规则指纹（仅冻结后可用）。
+- `GetCatalog()` 返回已注册结构、物种、映射、繁殖/发育、突变/稳定性门槛、互作、性状/剂量/效应、载体、操作签名、配方、权限、内置材料角色、物种策略描述符及生命周期定义快照。
+- `AssessStructure`、`EvaluateExpression` 复用不可变输入；`EvaluatePhenotype` 保持个体材料要求。
+- `CheckReproduction` 区分亲本兼容性、传递方式要求（`TransferRequired`）与不育阻断；不消耗随机状态。
+- `SimulateReproduction` 必须由调用方提供显式 `Random`，模拟已确认传递后的遗传结果；不读写计算日志、存档或正式材料身份，不改变亲本。
+- `PredictReproduction` 为纯概率预测：在单配子、无重组/非整倍体/丢失、无随机发育失败/触发式突变、无自定义物种策略且组合数不超上限时精确枚举配子组合（支持自交、同物种杂交、不同合法倍性、奇数倍确定性分离方向及无性克隆预览）；结果条目按遗传等价归并并给出概率，概率质量之和为 1。含未支持随机规则返回 `Unsupported` 及稳定限制代码，组合数超限返回 `LimitExceeded` 与总组合数，不返回截断或伪造的概率分布。空配子沿用既有 `NoGamete`/`EmptyOffspring` 失败语义，不新增状态码。`maxCombinations` 默认 `GeneticsApiVersion.DefaultMaxPredictionCombinations`（4096），上限 100000。
+- `EvaluateStability` 复用 `MutationService.TryEvaluateStabilityChance`，返回规则是否配置及稳定性门槛概率；不消耗随机状态或写日志。
+- 困难/硬核模式等信息展示限制由 Base 决定，不在 Core 查询层实现 UI 难度限制。
+
+## 领域操作与事务边界
+
+- 纯规则计算：`IGeneticsQuery`（含预测/模拟/稳定性/兼容性），不创建正式记录、不消耗生产随机、不写日志。
+- 日志化计算：`IGeneticsOperations.CalculateEngineering` / `CalculateReproduction`，写计算日志并受请求指纹、修订与授权约束；`ExecuteBatch` 仅在可信宿主提供批次能力时提交拆分/合并/消耗；不能代替游戏实体交付或扣料。
+- 领域操作准备：Core 公共准备服务与契约（`InitialMaterialFactory` 始祖构建、`PollinationService`/`PollinationPreparation`/`PollinationFertilizationPreparation`、`ReproductionPipeline`/`OffspringRegistration`、`MutationService`/工程操作、`LifecycleService`、`ClonalProductionPreparation`/`BatchJointPreparation`/`HarvestPreparation`/`MaterialDestructionPreparation` 等）在隔离候选中准备材料、批次、家系与库存计划，只供可信 Host 使用。
+- 正式领域状态提交与游戏实体事务：由 Host `HostJointTransactionExecutor` 及既有联合事务/恢复协议完成；Host 公共 `IGeneticsHostApi.SubmitOperation` 仅暴露宿主验证并执行的受限操作（当前：映射背包始祖登记、遗传材料堆叠拆分/合并），返回稳定状态及错误代码；不暴露内部事务执行器、恢复日志、可写存储或原始状态修改接口。Base 与第三方扩展不得直接修改 Core 状态或绕过 Host 事务。
+- 持久化及恢复：由 Host 检查点、联合日志和保存冻结门禁负责；扩展数据/规则变更与存档兼容边界见 PERSISTENCE.md、EXTENSIONS.md。
+- 多人联机权限：Host `GetStatus()` 返回初始化、存档会话、`Role`（Unknown/SinglePlayer/Host/Guest）、`CanWrite` 与 `RemoteWritesEnabled`（保持 `false`）；客机操作请求被拒绝为 `Unauthorized`，只读授权视图不授予写入。
 
 ## 会话
+
 可信 Host 创建 GeneticsCore，认证所有者并分配不重叠命名空间，发放 RegistrationSession，加载声明式内容和受支持处理器，关闭注册并冻结规则。注册会话不是安全沙箱。运行期 Registry 关闭。每存档创建 GeneticsApiSession 及独立事件分发器，认证后发放 ForOwner(owner)，串行调用；替换存档重建会话。关闭撤销存档级操作、资源及订阅，纯遗传查询仍可用。
 
+Host 通过 `IGeneticsHostApi` 提供 API 获取入口：`GetStatus`、`RegisterStartup`、`GetQuery`、`GetResources`、`GetMappings`、`GetEvents`、`SubmitOperation`，以及既有只读授权视图/刷新/变化通知和 `RegistrationCompleted`、`SaveSessionChanged` 生命周期通知。Host API 须在主线程/主屏/世界就绪条件下访问游戏实体；主玩家获得只读资源与事件入口，客机保持只读授权视图。事件通知仅在成功提交后发布，订阅者异常隔离，不代表持久化或跨重连保证。
+
 ## 权威提交
-Host 提供已提交计算服务、已提交资源读取器、材料授权、操作/资源/事件策略及可选批次能力。AuthoritativeMaterialAuthorization 比较完整登记记录并委托所有权判断。Host 核验真实资源、调用量及库存，使用可信事务计划。ScopedFulfillmentSession 仅可信宿主使用；不得公开任意解析器、事务回调、原始运行时或候选状态。运行时修订号包含代码组件版本及规则/内容指纹。
+
+Host 提供已提交计算服务、已提交资源读取器、材料授权、操作/资源/事件策略及可选批次能力。AuthoritativeMaterialAuthorization 比较完整登记记录并委托所有权判断。Host 核验真实资源、调用量及库存，使用可信事务计划。ScopedFulfillmentSession 仅可信宿主使用；不得公开任意解析器、事务回调、原始运行时或候选状态。运行时修订号包含代码组件版本及规则/内容指纹。有效规则指纹在配置稳定性门槛、扩展生命周期定义或物种策略时纳入对应声明/描述符，未配置时保持既有指纹格式。
 
 ```csharp
 var errors = api.Genetics.Validate(record);
 if (errors.Count == 0)
 {
     var effects = api.Genetics.EvaluatePhenotype(record);
+    var prediction = api.Genetics.PredictReproduction(ruleId, first, second);
+    var stability = api.Genetics.EvaluateStability(record, "mature");
     var result = api.Operations.CalculateEngineering(
         "request-001", new OperationRequest(BasicOperations.Copy, new[] { record }));
 }
 ```
 
-API 仍为 Alpha，不承诺稳定版本兼容。当前 `IGeneticsQuery` 仅提供 Validate、AssessDevelopment、EvaluatePhenotype、Equivalent；`IGeneticsResources` 提供材料历史与家系/祖先读取；`IGeneticsEvents` 提供订阅和投递时授权。当前没有独立的纯繁殖预测（不写计算日志、不消耗随机状态）及稳定性评价查询接口。旧版 `GeneticsService.Prediction` 被生产构建排除，不构成新 API 能力。预测、稳定性、版本协商、分页、引用脱敏、批次写入及结构化错误须按当前源码核验，不沿用原型状态。种质库和游戏库存不属于公共遗传资源查询本身。扩展见 EXTENSIONS.md，事件可靠性见 MULTIPLAYER.md，需求状态见 REQUIREMENTS.md。
+## 错误、兼容性与扩展边界
 
-## 扩展边界
+复用现有结果/错误枚举（RegistrationStatus、MaterialError、ContractError、ReproductionError、FusionStatus、ReproductionStatus、CalculationStatus、TransactionStatus、JointCommitStatus 及 HostOperationStatus），不按接口建立独立错误体系。非法输入返回既有错误或明确的 `Unsupported/LimitExceeded/Rejected/Unavailable/Unauthorized/Uninitialized`；空输入按方法契约抛参数异常或返回拒绝，不静默接受。API 版本、存档格式版本、内容/结构指纹与有效规则指纹分别管理；当前不承诺长期二进制兼容，不实现旧 0.8.x API 或存档兼容层。预测结果与随机模拟只表达当前规则快照，不缓存或跨规则变更复用。
 
-冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作。纯预测不得写日志或消耗随机状态；日志化计算不能代替预览。未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现；运行期定义注册仍冻结。
+冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作见 REQUIREMENTS.md。未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现；运行期定义注册仍冻结。Content Patcher 最终资产映射尚未接入，External UI/Skill 框架未选定/接入；Core 不依赖 SMAPI/Harmony/Content Patcher。

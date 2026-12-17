@@ -42,6 +42,8 @@ public sealed class ChromosomeSegregation
         var abnormal=new List<int>();
         var effect=interactions?.Evaluate(parent,"segregation","nondisjunction_chance",options.NondisjunctionChance);
         double chance=effect==null?options.NondisjunctionChance:effect.Blocked?0:Math.Clamp(effect.Value,0,1);
+        var rateEffect=interactions?.Evaluate(parent,"segregation","recombination_rate",options.RecombinationPer100);
+        double rate=rateEffect==null?options.RecombinationPer100:rateEffect.Blocked?0:Math.Max(0,rateEffect.Value);
         bool upper=options.Odd==OddSplit.UpperFirst || options.Odd==OddSplit.Random && random.Next(2)==1;
         foreach(var chromosome in schema!.Chromosomes.OrderBy(c=>c.Number))
         {
@@ -59,8 +61,6 @@ public sealed class ChromosomeSegregation
                 recombinant.Add(locus.Id,slots);
             }
             // 互惠交换：每对同源副本在相邻位点之间交换后续来源，保留每个位点的等位基因总量。
-            var rateEffect=interactions?.Evaluate(parent,"segregation","recombination_rate",options.RecombinationPer100);
-            double rate=rateEffect==null?options.RecombinationPer100:rateEffect.Blocked?0:Math.Max(0,rateEffect.Value);
             if(rate>0)
             {
                 for(int pair=0;pair+1<n;pair+=2)
@@ -114,10 +114,13 @@ public sealed class ChromosomeSegregation
         }
         GeneticRecord Product(int g)
         {
+            bool empty=genes[g].Count==0;
+            var productCounts=empty?new Dictionary<int,int>():counts[g];
             var record=new GeneticRecord(parent.DataVersion,new GeneticMaterial(m.Identity,GeneticMaterialKind.Gamete,
-                counts[g].Values.DefaultIfEmpty(0).Max(),new ReadOnlyDictionary<int,int>(counts[g]),
+                empty?0:counts[g].Values.DefaultIfEmpty(0).Max(),new ReadOnlyDictionary<int,int>(productCounts),
                 new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes[g])) {
-                CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(positions[g])
+                CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(empty?
+                    new Dictionary<string,IReadOnlyList<int>>():positions[g])
             },parent.Lineage);
             if(validation.Validate(record).Count!=0) throw new InvalidOperationException("Invalid segregation product.");
             return record;

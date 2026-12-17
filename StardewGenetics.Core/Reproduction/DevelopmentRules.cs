@@ -24,11 +24,13 @@ public sealed class DevelopmentRules
     public IReadOnlyList<DevelopmentRule> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.SpeciesId,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
+    private readonly StructureAssessment structure;
     private readonly Dictionary<string,DevelopmentRule> rules = new(StringComparer.Ordinal);
     public DevelopmentRules(DefinitionRegistry definitions)
     {
         this.definitions = definitions;
         validation = new MaterialValidation(definitions);
+        structure = new StructureAssessment(definitions);
     }
 
     public bool Register(DevelopmentRule rule)
@@ -73,8 +75,8 @@ public sealed class DevelopmentRules
         }
         if (missing > 0) Mark("chromosome_loss");
         if (extra > 0) Mark("chromosome_gain");
-        var structure=new StructureAssessment(definitions).Evaluate(record);
-        foreach(var type in structure.Issues.Select(i=>i.Type).Distinct(StringComparer.Ordinal))
+        var structureReport=structure.EvaluateValidated(record,schema!,species!);
+        foreach(var type in structureReport.Issues.Select(i=>i.Type).Distinct(StringComparer.Ordinal))
             if(type!="chromosome_loss" && type!="chromosome_gain") Mark(type);
         bool missingLocus = rule.RequiredLoci.Any(id => !m.Genes.ContainsKey(id));
         if (missingLocus) Mark("required_locus_missing");

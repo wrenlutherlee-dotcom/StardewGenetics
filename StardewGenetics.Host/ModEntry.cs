@@ -1,3 +1,4 @@
+using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
@@ -12,6 +13,7 @@ using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Content;
 using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Transactions;
 using System.Security.Cryptography;
 
@@ -28,6 +30,7 @@ public sealed class ModEntry : Mod
     private StartupApi? startup;
     private HostSaveSession? save;
     private HostSaveLifecycle? saveLifecycle;
+    private ResourceSession? resourceSession;
     private HostJointRecoveryJournal? recoveryJournal;
     private SmapiFounderBootstrap? founderBootstrap;
     private SmapiPlantingTransaction? planting;
@@ -60,7 +63,18 @@ public sealed class ModEntry : Mod
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id),
             ()=>network?.CurrentAuthorizedInventoryView(),
-            ()=>network?.RequestInventoryRefresh()==true);
+            ()=>network?.RequestInventoryRefresh()==true,
+            ()=>core!=null,
+            ()=>save?.SessionUsable==true&&Context.IsWorldReady&&Context.ScreenId==0,
+            ()=>Context.IsWorldReady&&Context.IsMainPlayer&&!blocked&&save?.CanBeginTransaction==true,
+            ()=>
+            {
+                if(!Context.IsWorldReady||Context.ScreenId!=0)return HostMultiplayerRole.Unknown;
+                if(!Context.IsMainPlayer)return HostMultiplayerRole.Guest;
+                return Context.IsMultiplayer?HostMultiplayerRole.Host:HostMultiplayerRole.SinglePlayer;
+            },
+            SubmitHostOperation,
+            owner=>resourceSession?.ForOwner(owner));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -104,8 +118,9 @@ public sealed class ModEntry : Mod
                 startup?.Abort();
                 return;
             }
-            startup!.Complete(loaded.Core);
-            core=loaded.Core;
+            var candidate=loaded.Core;
+            core=candidate;
+            startup!.Complete(candidate);
             if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before opening network sessions.");
             networkRuntimeRevision=RuntimeRevision.Compute(loaded.ContentRevision??throw new InvalidOperationException("Missing content revision."),
@@ -135,6 +150,7 @@ public sealed class ModEntry : Mod
         catch(Exception ex)
         {
             blocked=true;
+            core=null;
             startup?.Abort();
             Monitor.Log($"Genetics host initialization failed: {ex}",LogLevel.Error);
         }
@@ -147,6 +163,8 @@ public sealed class ModEntry : Mod
             !core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return;
         if(!Context.IsMainPlayer)
         {
+            startup?.CloseEvents();
+            startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
             network?.Open(runtimeRevision);
             return;
         }
@@ -618,13 +636,20 @@ public sealed class ModEntry : Mod
             if(awaitingRecoveryCheckpoint)
                 save.BlockForRecoveryCheckpoint();
             saveLifecycle=new HostSaveLifecycle(save);
+            var resourceReader=new CommittedResourceReader(save.Store,
+                snapshot=>core.TryRestoreSave(snapshot.SaveId,snapshot,out var restored)?restored:null);
+            resourceSession?.Close();
+            resourceSession=new ResourceSession(resourceReader.Read,
+                (owner,_,_)=>Helper.ModRegistry.IsLoaded(owner));
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
-            var transactionExecutor=new HostJointTransactionExecutor(core,save,journal);
+            var transactionExecutor=new HostJointTransactionExecutor(core,save,journal,
+                receipt=>startup?.PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
-            maturity=new SmapiMaturityTransaction(core,save,hostSecret);
+            maturity=new SmapiMaturityTransaction(core,save,hostSecret,
+                receipt=>startup?.PublishCommitted(receipt));
             harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret);
             plantingBlocked=false;
             plantRemovalBlocked=false;
@@ -634,10 +659,17 @@ public sealed class ModEntry : Mod
             network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
                 CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId),
                 CreateRemoteStorageHandler(saveId));
+            startup?.OpenEvents(saveId);
+            startup?.NotifySaveSessionChanged(awaitingRecoveryCheckpoint
+                ?HostSaveSessionState.Frozen:HostSaveSessionState.Available);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
         {
+            resourceSession?.Close();
+            resourceSession=null;
+            startup?.CloseEvents();
+            startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
     }
@@ -1742,6 +1774,7 @@ public sealed class ModEntry : Mod
                 store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
             if(result.Status==TransactionStatus.Prepared&&prepared!=null)result=transfer.Commit(prepared);
             if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)return false;
+            if(result.Status==TransactionStatus.Committed)startup?.PublishCommitted(result);
             if(PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,target.MaterialId,target.Cycle))return true;
             state=restore(store.Read());
             if(state?.Pollination==null||
@@ -1751,6 +1784,7 @@ public sealed class ModEntry : Mod
         if(fusion.Status==TransactionStatus.Prepared&&offspring!=null)fusion=fertilize.Commit(offspring);
         if(fusion.Status!=TransactionStatus.Committed&&fusion.Status!=TransactionStatus.Reused||
             !PollinationOffspringReceipt.TryRead(store,target.MaterialId,target.Cycle,out _))return false;
+        if(fusion.Status==TransactionStatus.Committed)startup?.PublishCommitted(fusion);
         fertilized=true;
         return true;
     }
@@ -1806,6 +1840,7 @@ public sealed class ModEntry : Mod
                     if(result.Status==TransactionStatus.Prepared&&preparedDeath!=null)result=death.Commit(preparedDeath);
                     if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
                         throw new InvalidOperationException($"Crop death transaction rejected: {result.Status}");
+                    if(result.Status==TransactionStatus.Committed)startup?.PublishCommitted(result);
                 }
             }
             // 首次成熟及再生成熟均复用成熟事务；周期推进必须有 Core 回执证据。
@@ -1864,6 +1899,7 @@ public sealed class ModEntry : Mod
             bool unresolvedRemote=false;
             if(Context.ScreenId==0&&Context.IsMainPlayer)
             {
+                startup?.NotifySaveSessionChanged(HostSaveSessionState.Saving);
                 // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
                 // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
                 network?.SetSaving(true);
@@ -1874,6 +1910,7 @@ public sealed class ModEntry : Mod
                     // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
                     Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
                     saveLifecycle?.FreezeForUnresolvedRemoteSave();
+                    startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
                 }
             }
             if(!Context.IsMainPlayer||saveLifecycle==null)return;
@@ -1935,6 +1972,7 @@ public sealed class ModEntry : Mod
         {
             pendingJournalConfirmation=null;
             saveLifecycle?.OnSaveFailed();
+            startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
             throw;
         }
@@ -1946,6 +1984,10 @@ public sealed class ModEntry : Mod
         if(Context.ScreenId==0&&Context.IsMainPlayer)network?.SetSaving(false);
         if(!Context.IsMainPlayer)return;
         saveLifecycle?.OnSaved();
+        if(Context.ScreenId==0&&Context.IsMainPlayer)
+            startup?.NotifySaveSessionChanged(save?.CanBeginTransaction==true
+                ?HostSaveSessionState.Available
+                :save?.SessionUsable==true?HostSaveSessionState.Saved:HostSaveSessionState.Frozen);
         var pending=pendingJournalConfirmation;
         pendingJournalConfirmation=null;
         if(pending==null||save?.CanBeginTransaction!=true||recoveryJournal==null)return;
@@ -2035,6 +2077,8 @@ public sealed class ModEntry : Mod
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiConsumptionHook.ClearBuybackStocks();
+        resourceSession?.Close();
+        resourceSession=null;
         save?.SetExternalGate(null);
         save?.Dispose();
         save=null;
@@ -2057,5 +2101,96 @@ public sealed class ModEntry : Mod
         pendingMaturity.Clear();
         lifecyclePending=false;
         lastLifecycleDay=null;
+        startup?.CloseEvents();
+        startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
+    }
+
+    /// <summary>通过 Host 正式操作入口执行已支持的遗传操作；失败返回稳定状态与错误代码。</summary>
+    private HostOperationResult SubmitHostOperation(HostOperationRequest request)
+    {
+        if(blocked||core==null||save==null||!Context.IsWorldReady)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(!Context.IsMainPlayer)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(!save.CanBeginTransaction)
+            return new(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        HostOperationResult result;
+        try
+        {
+            switch(request.Kind)
+            {
+                case HostOperationKind.RegisterInventoryFounder:
+                    if(request.TargetSlot!=-1||request.Quantity!=1||
+                        request.SourceSlot<0||request.SourceSlot>=Game1.player.Items.Count)
+                    {
+                        result=new(HostOperationStatus.InvalidRequest,"host.founder.invalid_request");
+                        break;
+                    }
+                    if(founderBootstrapBlocked||founderBootstrap==null)
+                    {
+                        result=new(HostOperationStatus.Unavailable,"host.founder.unavailable");
+                        break;
+                    }
+                    if(SmapiBatchHook.IsManaged(Game1.player.Items[request.SourceSlot]))
+                    {
+                        result=new(HostOperationStatus.Reused,"host.founder.already_bound");
+                        break;
+                    }
+                    var report=founderBootstrap.RegisterMappedPlayerItems(Game1.player,
+                        allowMappedHarvest:false,onlyIndex:request.SourceSlot);
+                    if(report.Issues.Count>0)
+                        result=new(HostOperationStatus.Rejected,report.Issues[0].Code);
+                    else if(report.LastStatus==JointCommitStatus.RecoveryRequired)
+                    {
+                        founderBootstrapBlocked=true;
+                        save.BlockTransactions();
+                        result=new(HostOperationStatus.RecoveryRequired,"host.transaction.recovery_required");
+                    }
+                    else if(report.Registered>0&&report.LastStatus==JointCommitStatus.Committed)
+                        result=new(HostOperationStatus.Completed);
+                    else
+                        result=new(HostOperationStatus.Rejected,"host.founder.not_eligible");
+                    break;
+                case HostOperationKind.SplitInventoryMaterial:
+                case HostOperationKind.MergeInventoryMaterial:
+                    if(groundTransactions==null||hostSecret==null)
+                    {
+                        result=new(HostOperationStatus.Unavailable,"host.inventory.unavailable");
+                        break;
+                    }
+                    if(request.Quantity<=0||request.SourceSlot<0||request.TargetSlot<0||
+                        request.SourceSlot==request.TargetSlot||
+                        request.SourceSlot>=Game1.player.Items.Count||
+                        request.TargetSlot>=Game1.player.Items.Count)
+                    {
+                        result=new(HostOperationStatus.InvalidRequest,"host.inventory.invalid_request");
+                        break;
+                    }
+                    var status=groundTransactions.ExecuteBatch(Game1.player,request.SourceSlot,
+                        request.TargetSlot,request.Quantity,
+                        request.Kind==HostOperationKind.SplitInventoryMaterial,
+                        MergePolicy.SameGenotype,hostSecret);
+                    if(status==JointCommitStatus.RecoveryRequired)save.BlockTransactions();
+                    result=status switch {
+                        JointCommitStatus.Committed=>new(HostOperationStatus.Completed),
+                        JointCommitStatus.RecoveryRequired=>new(HostOperationStatus.RecoveryRequired,
+                            "host.transaction.recovery_required"),
+                        _=>new(HostOperationStatus.Rejected,"host.batch.rejected")
+                    };
+                    break;
+                default:
+                    result=new(HostOperationStatus.Unsupported,"host.operation.unsupported");
+                    break;
+            }
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Host API operation failed; writes suspended for recovery: {ex}",LogLevel.Error);
+            result=new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+        }
+        return result;
     }
 }

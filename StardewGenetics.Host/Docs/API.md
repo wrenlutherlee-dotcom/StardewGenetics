@@ -1,18 +1,23 @@
 # Host API
 
-Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见仓库级 [API](../../Docs/API.md)。
+Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见仓库级 [API](../../Docs/API.md)。当前 Host API 版本为 `0.2.0-alpha`。
 
-- **启动与注册**：加载受信任内容定义和宿主映射，创建 Core 运行时并冻结注册。
-- **存档会话**：按存档身份创建、恢复和关闭独立 Core 会话，管理保存门禁及恢复证据。
+- **启动与注册**：加载受信任内容定义和宿主映射，创建 Core 运行时并冻结注册；`RegisterStartup` 仅接受已安装模组所有者的启动回调，按所有者确定性排序执行，完成时发布 `RegistrationCompleted`。
+- **状态与权限**：`GetStatus()` 返回 API 版本、能力位、初始化状态、当前存档会话可用性、`CanWrite`、多人角色（Unknown/SinglePlayer/Host/Guest）及 `RemoteWritesEnabled`（保持 `false`）。未初始化/无存档/客机/只读环境下不授予写入；所有游戏实体入口约束在主线程、主屏与世界就绪。
+- **查询与映射**：`GetQuery()` 提供 Core 只读查询（含能力/目录/预测/稳定性）；`GetResources(ownerId)` 为已安装所有者提供当前存档已提交材料的只读资源查询（材料、历史、家系、生命周期定义、扩展数据）；`GetMappings()` 返回已注册物种/物品角色映射快照。无存档或未授权返回 null。
+- **存档会话**：按存档身份创建、恢复和关闭独立 Core 会话，管理保存门禁及恢复证据；`SaveSessionChanged` 通知存档会话进入 Available/Saving/Saved/Frozen/Unavailable 状态，不保证跨重启重放。
+- **事件**：`GetEvents(ownerId)` 为已安装且已登记扩展返回当前存档事件订阅入口；仅投递成功提交事务的领域事件，订阅者异常不影响提交，不持久化、不提供跨读档重放，恢复/重放不自动触发实时通知。
 - **材料绑定**：维护游戏 Item、Crop 与 Core 材料身份之间的版本化引用；遗传权威数据保存在 Core。
-- **生命周期适配**：将原版种植、成熟、授粉、收获、再生、移除及库存变化转换为 Core 操作和宿主事务。
-- **实体与库存**：观察物理容器、验证槽位和材料指纹、执行实体变更及补偿。
-- **多人权威**：由主机验证玩家请求、材料所有权、实体状态及提交结果，再同步授权视图。
+- **生命周期适配**：将原版种植、成熟、授粉、收获、再生、移除及库存变化转换为 Core 操作和宿主事务；主玩家事务成功提交后发布对应领域事件。
+- **实体与库存**：观察物理容器、验证槽位和材料指纹、执行实体变更及补偿；内部事务执行器、恢复日志与可写存储不进入公共 API。
+- **正式操作入口**：`SubmitOperation` 仅支持宿主当前能够验证并执行的受限操作：映射背包槽始祖登记、遗传材料堆叠拆分/合并。同存档内重复请求 ID 与相同内容返回 Reused，不同内容返回冲突拒绝；操作受初始化、存档可用性、多人角色与写入能力门禁约束，返回稳定 `HostOperationStatus` 与错误代码。未来育种设备/工程设备需先由 Host 实现权威事务再扩展操作类别，不提供空实现。
+- **只读授权视图**：`GetAuthorizedInventoryView`（按 Core/Physical/View 修订返回所属玩家材料投影，未初始化/过期/无效返回 null）、`RequestAuthorizedInventoryViewRefresh` 与 `AuthorizedInventoryViewChanged`；这些入口不授予任何游戏写入或事务授权。
+- **多人权威**：由主机验证玩家请求、材料所有权、实体状态及提交结果，再同步授权视图；`RealRemoteWritesEnabled=false` 保持关闭，客机不获得写入授权。
 
-Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。当前 `IGeneticsHostApi` 提供启动注册、只读 Query，以及 A3.6 最小客机只读授权视图入口：`GetAuthorizedInventoryView`（按 Core/Physical/View 修订返回所属玩家材料投影，未初始化/过期/无效返回 null）、`RequestAuthorizedInventoryViewRefresh`（请求下一次有界只读刷新）与 `AuthorizedInventoryViewChanged`（视图变化/清空通知）；这些入口不授予任何游戏写入或事务授权，不提供运行期实体/效果/容器/机器写入或扩展数据写入 API。Host 启动及基础普通作物/自然授粉路径不依赖 Base；内容发现目前只读取自有 SMAPI 内容包的 `genetics.json`，尚未接入 Content Patcher 最终资产映射。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。
+Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。Host 启动及基础普通作物/自然授粉路径不依赖 Base；内容发现目前只读取自有 SMAPI 内容包的 `genetics.json`，尚未接入 Content Patcher 最终资产映射。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。
 
 接口签名与能力以当前源码为准。事务、保存恢复和联机约束见 [PERSISTENCE](../../Docs/PERSISTENCE.md) 与 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)。
 
 ## 扩展边界
 
-未来实体、效果、容器、机器及扩展存档接口复用权威事务，不开放任意实体写入。当前公开 IGeneticsHostApi 的启动注册、只读查询及只读授权视图/刷新通知不等于完整写入 API。扩展见 [EXTENSIONS](../../Docs/EXTENSIONS.md)。
+未来实体、效果、容器、机器及扩展存档接口复用权威事务，不开放任意实体写入。当前公开 IGeneticsHostApi 的启动注册、只读查询/资源/映射、只读授权视图、事件订阅及受限宿主操作不等于完整写入 API；扩展见 [EXTENSIONS](../../Docs/EXTENSIONS.md)。

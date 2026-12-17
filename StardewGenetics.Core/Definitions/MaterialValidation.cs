@@ -4,7 +4,7 @@ namespace StardewGenetics.Core.Definitions;
 
 public enum MaterialError
 {
-    InvalidContract, UnknownSpecies, UnknownSchema, SpeciesSchemaMismatch,
+    InvalidContract, InvalidPloidy, UnknownSpecies, UnknownSchema, SpeciesSchemaMismatch,
     UnknownChromosome, UnknownLocus, UnknownAllele, CopyCountMismatch, FingerprintMismatch
 }
 
@@ -27,6 +27,9 @@ public sealed class MaterialValidation
         if (species!.Schema != material.Identity.Schema)
             return new[] { MaterialError.SpeciesSchemaMismatch };
         var errors = new HashSet<MaterialError>();
+        if (material.Kind == GeneticMaterialKind.Gamete &&
+            (material.Ploidy == 0) != (material.Genes.Count == 0))
+            errors.Add(MaterialError.InvalidPloidy);
         var chromosomes = schema!.Chromosomes.Select(c => c.Number).ToHashSet();
         var loci = schema.Loci.ToDictionary(l => l.Id, StringComparer.Ordinal);
         if (material.Chromosomes.Keys.Any(c => !chromosomes.Contains(c)))
@@ -56,9 +59,9 @@ public sealed class MaterialValidation
                 !indices.SequenceEqual(indices.Distinct().OrderBy(i=>i)))
                 errors.Add(MaterialError.CopyCountMismatch);
         }
-        if (policy == RuleCompatibility.Strict &&
-            !string.Equals(material.Identity.RuleFingerprint, DefinitionFingerprint.Compute(schema, species), StringComparison.Ordinal)
-            || !Enum.IsDefined(typeof(RuleCompatibility), policy))
+        if (!Enum.IsDefined(typeof(RuleCompatibility), policy) ||
+            policy == RuleCompatibility.Strict &&
+            !string.Equals(material.Identity.RuleFingerprint, DefinitionFingerprint.Compute(schema, species), StringComparison.Ordinal))
             errors.Add(MaterialError.FingerprintMismatch);
         return Array.AsReadOnly(errors.OrderBy(e => e).ToArray());
     }

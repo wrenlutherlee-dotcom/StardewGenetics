@@ -10,8 +10,13 @@ public interface IGeneticsResources
     BatchOrigin? FindBatchOrigin(string materialId);
     TrackedMaterial? FindMaterial(string materialId);
     IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId);
+    IReadOnlyList<GeneticChangeEntry> GetGeneticHistory(string materialId);
     LineageNode? FindLineage(string nodeId);
     IReadOnlyList<LineageNode> GetAncestors(string nodeId);
+    /// <summary>返回当前存档可用的生命周期状态定义快照。</summary>
+    IReadOnlyList<LifecycleState> GetLifecycleStates();
+    /// <summary>返回当前存档可用的生命周期转换定义快照。</summary>
+    IReadOnlyList<LifecycleTransition> GetLifecycleTransitions();
     ExtensionData? ReadExtensionData(string key);
 }
 
@@ -63,13 +68,28 @@ public sealed class ResourceSession
         {
             Check("material",materialId);
             var material=session.read().Lifecycle.Find(materialId);
-            if(material?.Record.Lineage is { } lineage) Check("lineage",lineage.NodeId);
+            if(material?.Record.Lineage is { NodeId: { } nodeId }) Check("lineage",nodeId);
             return material;
         }
         public IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId)
         {
             Check("material",materialId);
             return session.read().Lifecycle.History(materialId);
+        }
+        public IReadOnlyList<GeneticChangeEntry> GetGeneticHistory(string materialId)
+        {
+            Check("material",materialId);
+            return session.read().Lifecycle.GeneticHistory(materialId);
+        }
+        public IReadOnlyList<LifecycleState> GetLifecycleStates()
+        {
+            if(session.IsClosed)throw new InvalidOperationException("Resource session closed.");
+            return session.read().Lifecycle.ExportStates();
+        }
+        public IReadOnlyList<LifecycleTransition> GetLifecycleTransitions()
+        {
+            if(session.IsClosed)throw new InvalidOperationException("Resource session closed.");
+            return session.read().Lifecycle.ExportTransitions();
         }
         public LineageNode? FindLineage(string nodeId)
         {

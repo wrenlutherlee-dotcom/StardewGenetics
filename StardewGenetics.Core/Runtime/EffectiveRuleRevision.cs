@@ -36,9 +36,22 @@ public static class EffectiveRuleRevision
             Carriers=core.Carriers.Export().Select(c=>c with {AllowedKinds=c.AllowedKinds.OrderBy(k=>k).ToArray()}).ToArray(),
             Recipes=core.Recipes.Export().Select(r=>r with {Resources=r.Resources.OrderBy(x=>x.ResourceId,StringComparer.Ordinal).ToArray()}).ToArray()
         };
+        var element=JsonSerializer.SerializeToElement(payload);
+        var node=default(System.Text.Json.Nodes.JsonObject);
+        System.Text.Json.Nodes.JsonObject Node()=>node??=System.Text.Json.Nodes.JsonNode.Parse(element.GetRawText())!.AsObject();
+        var stability=core.Mutations.ExportStabilityRules();
+        if(stability.Count>0)Node()["MutationGates"]=JsonSerializer.SerializeToNode(stability);
+        if(core.LifecycleDefinitions.HasCustom)
+        {
+            Node()["LifecycleStates"]=JsonSerializer.SerializeToNode(core.LifecycleDefinitions.ExportStates());
+            Node()["LifecycleTransitions"]=JsonSerializer.SerializeToNode(core.LifecycleDefinitions.ExportTransitions());
+        }
+        var kernels=core.ExportSpeciesKernels();
+        if(kernels.Count>0)Node()["SpeciesKernels"]=JsonSerializer.SerializeToNode(kernels);
+        if(node!=null)element=JsonSerializer.SerializeToElement(node);
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))
-            CanonicalJson.Write(writer,JsonSerializer.SerializeToElement(payload));
+            CanonicalJson.Write(writer,element);
         return "sg-effective-v2:"+Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
     }
     private static string[] Sorted(IEnumerable<string> values)=>values.OrderBy(x=>x,StringComparer.Ordinal).ToArray();

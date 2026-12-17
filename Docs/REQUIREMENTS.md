@@ -6,37 +6,41 @@
 
 当前分支为 `feature/core-extraction-opencode`。A3.7-R1（`5953e58`）与 A3.7-R2（`fd8bd9b`）的本地验证结果见 [测试说明](TESTING.md)。A4.1–A4.8 已按本轮任务完成源码、自动化测试与文档同步；本地 Production Tests 857/857 通过，Host Release Build 14 个既有 nullable 警告、0 错误。`RealRemoteWritesEnabled=false` 保持不变。真实双机、真实游戏实体/机器流程、网络同步与真实存档持久化验收延期，不阻塞可独立验证的软件工作。Core/Host 尚未冻结，本轮不进入 Base、A5 或未来物种开发。
 
+A5 遗传内核完善与领域规则收敛已按 A5.1–A5.12 完成源码、自动化测试与文档同步：补齐结构与模板校验、配子倍性/空载体规则、通用空配子互补、可配置突变稳定性门槛与物种限定、表达规则冻结前交叉引用校验、确定性排序与有限复制/查询性能收敛；生产构建继续排除旧引擎及旧家系兼容标识工具。本地 Production Tests 881/881 通过（0 失败、0 跳过），Host Release Build 14 个既有 nullable 警告、0 错误；`RealRemoteWritesEnabled=false` 保持。仍未进入 A6 公共 API 冻结或 Base；公开纯繁殖预测查询、真实综合实机验收及未来物种扩展能力保持开放门禁。
+
+A6 公共 API 与扩展契约完善已按 A6.1–A6.12 完成候选源码、自动化测试与文档同步：公共 API 升至 `0.2.0-alpha`，`IGeneticsQuery` 新增能力/定义目录、结构评估、位点表达、亲本兼容性、显式随机模拟、纯繁殖概率预测（受限规则精确枚举，其余明确 `Unsupported/LimitExceeded`）与独立稳定性查询；`IGeneticsResources` 新增遗传变化及生命周期定义查询；`IGeneticsRegistry` 新增扩展生命周期状态/转换与每物种唯一策略注册；内容包新增可选 `LifecycleStates`/`LifecycleTransitions`（未配置时既有内容/有效规则指纹不变）；`IGeneticsHostApi` 新增状态/能力/多人权限、只读资源/映射、当前存档事件订阅、受限宿主操作及重复提交幂等，并保持 `RealRemoteWritesEnabled=false`。本轮保留既有 881 项有效测试并新增 12 项自动化回归，本地 Production Tests 893/893 通过（0 失败、0 跳过），Host Release Build 14 个既有 nullable 警告、0 错误；未查询 GitHub Actions。A6 完成软件开发与自动化结束条件，不进入 A7/Base、不宣布 Core/Host 最终冻结；A4–A6 集中独立审查、A7 最终 API 冻结、真实双机/综合实机验收与未来物种玩法仍为开放门禁。
+
 ## Core
 
 | ID | 需求 | 状态 | 源码、测试证据及边界 |
 |---|---|---|---|
 | C01 | 独立核心 | 自动化已验证 | StardewGenetics.Core 独立项目；Production AssemblyBoundaryTests/RuntimeBoundaryTests。生产构建默认排除旧引擎。 |
-| C02 | 物种与规则 | 部分实现 | Definitions/DefinitionRegistry、ReproductionRegistry、DevelopmentRules；注册冻结测试覆盖，扩展规则覆盖仍需核验。 |
-| C03 | 染色体位点等位基因 | 自动化已验证 | Contracts、Definitions、Core/Data；ContractTests、ChromosomeSegregationTests、SparseLocusEditingTests。 |
-| C04 | 基因型倍性校验 | 自动化已验证 | MaterialValidation、StructureAssessment；MaterialValidationTests、StructureAssessmentTests。 |
-| C05 | 分离重组 | 自动化已验证 | ChromosomeSegregation、Recombination；ChromosomeSegregationTests、RecombinationTests。A3.7 复核 `ContractGeneticKernel.Extract` 实际委托支持 `RecombinationPer100` 的 `Split`，补齐 SingleGamete 非零重组率、默认零率随机消费与结果一致性、冻结参数及生产自然授粉调用链回归；默认配置仍为零，不新增或改变任何遗传概率，完整实机验收另计。 |
-| C06 | 配子及异常 | 自动化已验证 | GameteFusion、GametePermissions、DevelopmentRules；GameteFusionTests、SparseFusionTests。 |
-| C07 | 融合与子代 | 自动化已验证 | GameteFusion、OffspringDevelopment、ReproductionPipeline；融合与发育测试覆盖。 |
+| C02 | 物种与规则 | 部分实现 | Definitions/DefinitionRegistry、ReproductionRegistry、DevelopmentRules、LifecycleRegistry；注册冻结测试覆盖。A5 补齐结构与模板标识/重复位点地址校验、突变物种限定、可配置稳定性门槛及物种限定互作；A6 增加核心级扩展生命周期状态/转换注册、每物种唯一 `SpeciesKernelRegistration`（复用默认 `IGeneticKernel`）及目录查询，扩展规则仍受启动冻结与命名空间约束；未来物种完整内容/实机验证尚未闭合。 |
+| C03 | 染色体位点等位基因 | 自动化已验证 | Contracts、Definitions、Core/Data；ContractTests、ChromosomeSegregationTests、SparseLocusEditingTests。A5 新增重复位点坐标拒绝、常量空位点校正及稳定键序快照测试。 |
+| C04 | 基因型倍性校验 | 自动化已验证 | MaterialValidation、StructureAssessment；MaterialValidationTests、StructureAssessmentTests。A5 校验配子倍性与基因内容一致（零倍体空配子/非零倍体非空内容），零倍体空产物规范化，拒绝可构造非法状态并保留稀疏异常状态。 |
+| C05 | 分离重组 | 自动化已验证 | ChromosomeSegregation、Recombination；ChromosomeSegregationTests、RecombinationTests。A3.7 复核 `ContractGeneticKernel.Extract` 实际委托支持 `RecombinationPer100` 的 `Split`，补齐 SingleGamete 非零重组率、默认零率随机消费与结果一致性、冻结参数及生产自然授粉调用链回归；A5 将重组率互作查询移出染色体循环并保持随机消费不变；默认配置仍为零，不新增或改变任何遗传概率，完整实机验收另计。 |
+| C06 | 配子及异常 | 自动化已验证 | GameteFusion、GametePermissions、DevelopmentRules；GameteFusionTests、SparseFusionTests。A5 支持纯化后的空万能配子互补、拒绝普通空配子与双空组合、空分离产物零倍体化及确定性候选排序/重复候选拒绝回归。 |
+| C07 | 融合与子代 | 自动化已验证 | GameteFusion、OffspringDevelopment、ReproductionPipeline；融合与发育测试覆盖。A5 补齐空万能配子跨来源遗传目标选择、自交/不育亲本、显式跨物种解析器与稀疏融合规则测试。 |
 | C08 | 存活萌发 | 自动化已验证 | DevelopmentRules、StructureAssessment；OffspringDevelopmentTests、DevelopmentRulesTests。 |
-| C09 | 有性繁殖 | 部分实现 | ReproductionPipeline、JournaledReproduction；Core 测试覆盖计算流程，Host 全部原版入口尚未验收。 |
-| C10 | 无性克隆 | 自动化已验证 | ReproductionPipeline/OffspringDevelopment 的克隆路径；A4 新增 `ClonalProductionPreparation` 与 `GeneticsCore.CreateClonalOutcome` 仅接受已注册 Clonal 规则，覆盖输入消耗、独立克隆批次、家系/世代保留、输出占用拒绝、幂等与冲突；Host 种子制造机接入及实机验收另计。 |
-| C11 | 自交杂交授粉 | 部分实现 | PollinationService、PollinationPreparation、FertilizationPreparation；Core 事务测试存在，Host 田间候选采集及实机仍待验收。 |
-| C12 | 突变稳定性 | 自动化已验证 | MutationService、OffspringDevelopment；ExpressionTests、OffspringDevelopmentTests 覆盖核心判定。 |
-| C13 | 显性性状 | 自动化已验证 | AlleleExpression、TraitExpression、PhenotypeService；AlleleExpressionTests、PhenotypeServiceTests。 |
-| C14 | 基因互作 | 自动化已验证 | GeneInteractions、GeneticConditions、DosageTraits；GeneInteractionTests、ExpressionTests。 |
+| C09 | 有性繁殖 | 部分实现 | ReproductionPipeline、JournaledReproduction；Core 计算流程与 A5 自交/不育/跨物种解析器测试覆盖，Host 全部原版入口尚未验收。 |
+| C10 | 无性克隆 | 自动化已验证 | ReproductionPipeline/OffspringDevelopment 的克隆路径；A4 新增 `ClonalProductionPreparation` 与 `GeneticsCore.CreateClonalOutcome` 仅接受已注册 Clonal 规则，覆盖输入消耗、独立克隆批次、家系/世代保留、输出占用拒绝、幂等与冲突；A5 补充克隆深复制/不继承注解与非非法时钟拒绝回归；Host 种子制造机接入及实机验收另计。 |
+| C11 | 自交杂交授粉 | 部分实现 | PollinationService、PollinationPreparation、FertilizationPreparation；A5 候选按个体 ID 稳定排序并拒绝重复供体，Core 事务测试存在；Host 田间候选采集及实机仍待验收。 |
+| C12 | 突变稳定性 | 自动化已验证 | MutationService、OffspringDevelopment；A5 新增按结构与触发器配置的 `MutationStabilityRule` 门槛（全稳定跳过、隐性副本占比、缺失稳定性兜底、稳定性位点保护开关、物种限定、纯概率查询），ExpressionTests、OffspringDevelopmentTests、A5MutationAndPhenotypeTests、A5IntegrationRegressionTests 覆盖核心判定与成熟入口回归。 |
+| C13 | 显性性状 | 自动化已验证 | AlleleExpression、TraitExpression、PhenotypeService；AlleleExpressionTests、PhenotypeServiceTests。A5 补充多基因座条件/剂量聚合、优先级稳定选择与冻结前效应引用/离散数值匹配校验。 |
+| C14 | 基因互作 | 自动化已验证 | GeneInteractions、GeneticConditions、DosageTraits；GeneInteractionTests、ExpressionTests。A5 补充物种限定互作、纯表达式校验路径复用与不可变返回测试。 |
 | C15 | 原子工程操作 | 自动化已验证 | Engineering OperationRegistry、JournaledOperations、Chromosome/Locus Editing；工程与随机隔离测试覆盖。 |
 | C16 | 始祖初始群体 | 自动化已验证 | InitialMaterialFactory、FounderInventoryPlan；InitialMaterialFactoryTests、InitialPopulationTests、FlowerFounderSelectionTests。 |
-| C17 | 家系世代亲本 | 自动化已验证 | LineageService、OffspringRegistration；LineageServiceTests、OffspringRegistrationTests。 |
+| C17 | 家系世代亲本 | 自动化已验证 | LineageService、OffspringRegistration；LineageServiceTests、OffspringRegistrationTests。A5 补充亲本策略/未知与混合来源/克隆保持世代测试，并校验恢复时非有性已知家系与亲本家系一致。 |
 | C18 | 历史来源 | 自动化已验证 | LifecycleService、BatchOrigin、GeneticHistory；LifecyclePersistenceTests、GeneticHistoryTests。 |
-| C19 | 材料身份生命周期 | 自动化已验证 | GeneticMaterial、LifecycleService、MaterialBinding；LifecycleServiceTests、MaterialBindingTests。 |
+| C19 | 材料身份生命周期 | 自动化已验证 | GeneticMaterial、LifecycleService、MaterialBinding；LifecycleServiceTests、MaterialBindingTests。A5 导出/查询复用内部不可变快照以减少重复深复制，仍保持调用方只读隔离与恢复时深拷贝反序列化集合。 |
 | C20 | 拆分合并消耗 | 自动化已验证 | LifecycleService.Batches、MaterialMergeService；BatchJointPreparationTests、BatchLifecycleTests、BatchInventoryPlanTests 和 MaterialMergeTests 覆盖完整/部分合并、拆分、整批/部分消耗、数量投影及终态；第三批新增 Host 联合事务回归同属本地 569 项通过范围。 |
-| C21 | 序列化恢复 | 部分实现 | CoreSaveState、ProtectedSaveLoader、TransactionCheckpoint；快照及恢复测试存在，完整 Host/真实存档恢复仍未验收。 |
-| C22 | 确定性随机幂等 | 自动化已验证 | CalculationRandom、CalculationJournal、CommittedCalculations；CalculationRandomTests、CalculationJournalTests、CommittedCalculationsTests。 |
+| C21 | 序列化恢复 | 部分实现 | CoreSaveState、ProtectedSaveLoader、TransactionCheckpoint；快照及恢复测试存在，A5 补充稳定键序编码测试；完整 Host/真实存档恢复仍未验收。 |
+| C22 | 确定性随机幂等 | 自动化已验证 | CalculationRandom、CalculationJournal、CommittedCalculations；CalculationRandomTests、CalculationJournalTests、CommittedCalculationsTests。A5 补充供体候选排序、诱导突变规则排序与稳定性门槛纯查询不消耗随机状态回归。 |
 | C23 | 统一事务 | 部分实现 | CoreTransactions、JointInventoryTransaction；Core/Production 事务测试覆盖，Host 游戏实体全路径及崩溃边界仍待验收。 |
-| C24 | 公共API | 部分实现 | IStardewGeneticsApi 与 Query/Registry/Operations/Resources/Events 已存在；API 标记 Alpha，稳定性及完整授权面未定。 |
-| C25 | 内容注册 | 自动化已验证 | GeneticContentPack、DefinitionRegistry、ContentFingerprint；ContentPackLoaderTests、DefinitionRegistryTests。 |
-| C26 | 事件权限契约 | 部分实现 | GeneticEvents、ReliableEventDelivery、事件策略入口及测试存在；完整 Host 订阅者生命周期和副作用确认待核验。 |
-| C27 | 数据版本规则兼容 | 部分实现 | DefinitionFingerprint、RuleCompatibility、SchemaCompatibility；兼容性测试存在，正式迁移策略与历史版本覆盖未完成。 |
+| C24 | 公共API | 部分实现 | IStardewGeneticsApi 与 Query/Registry/Operations/Resources/Events 已存在；A6 新增 `GeneticsApiVersion.Current=0.2.0-alpha`、能力/目录、结构/表达、兼容性、显式随机模拟、纯预测/稳定性查询、资源扩展查询、生命周期/物种策略注册及只读快照测试；公共 API 仍为 Alpha 候选，A7 最终冻结与完整授权面/长期兼容未定。 |
+| C25 | 内容注册 | 自动化已验证 | GeneticContentPack、DefinitionRegistry、ContentFingerprint、LifecycleRegistry；ContentPackLoaderTests、DefinitionRegistryTests、A5ResourceRegistrationTests、A6ExtensionAndHostApiTests。A5 补充可选 MutationGates、结构调整、ResourceId 定位、配方校验与指纹纳入；A6 增加可选 LifecycleStates/LifecycleTransitions 阶段注册、缺失/重复/非法转换与所有者命名空间拒绝、确定性指纹（未配置时不变）及存档恢复定义依赖验证；Content Patcher 最终资产映射仍不在本轮范围。 |
+| C26 | 事件权限契约 | 部分实现 | GeneticEvents、ReliableEventDelivery、事件类型常量及测试存在；A6 Host `IGeneticsHostApi.GetEvents` 提供当前存档内存订阅（按安装所有者与投递时授权检查）、仅成功提交后发布、订阅者异常隔离、资源注册完成/会话状态生命周期通知及 StartupApi 回归；事件不持久化、不保证跨读档/重启重放，恢复/重放不自动通知，远端写入关闭下远程提交不产生生产成功通知；完整真实游戏/全路径生命周期仍待实机与后续核查。 |
+| C27 | 数据版本规则兼容 | 部分实现 | DefinitionFingerprint、RuleCompatibility、SchemaCompatibility；兼容性测试存在。A6 明确 API 版本（候选 `0.2.0-alpha`）、存档/检查点格式版本（v1）、内容/结构指纹与有效规则指纹的区分；扩展生命周期定义及物种策略仅在配置时纳入有效规则指纹，未配置时固定指纹回归保持；正式迁移策略与历史版本覆盖未完成。 |
 | C28 | 联机数据协议 | 部分实现 | 复用 GeneticHostProtocol 握手比较和 GeneticClientCache；A3.1/A3.2 Host 会话门禁及只读观察沿用。A3.3-A 接入 Host 受控授权、所属客机执行证据与 Host 独立验证（事务标识复用请求身份）；A3.3-B 补齐规范拆分请求意图、严格编解码、客机受控执行器、串行资源与保存门禁、重连结果查询、有界拒绝墓碑及不确定证据隔离；A3.3-B-R1 明确保存冻结、请求摘要绑定、Host 稳定属性验证与过期 Uncertain 隔离；A3.3-B-R2 修复网络就绪/本地业务门禁分离、冲突与迟到证据重传裁决、墓碑裁剪后隔离与跨进程单调时钟问题；最终定向修复以独立 `query` 封包语义将历史结果查询与事务申请分离，查询未命中不创建候选或授权。A3.4 扩展普通田间请求/授权/执行证据/查询封包及共享协调器字段账本，支持始祖登记、种植、收获、移除、地面拾取与明确销毁，保留请求摘要绑定、串行、墓碑、重连重传、隔离与只读查询。A3.4-R1 修复 `IssueField` 在 Host `ApplyHostField` 返回 `RecoveryRequired` 时未登记字段账本/隔离墓碑的问题，保留事务身份、摘要、行动者与驱动证据并参与查询/重复拒绝/保存未收敛检查。A3.5 在同一共享字段账本（`IRemoteManagedAuthorization`）和协调器上扩展 `storage.*`/`consume.*` 严格请求、授权、执行证据与查询语义，复用 A2 批次拆分/合并/消耗/销毁与 Host 权威观察；A3.5-R1 强化外层/内部操作一致性、容器槽位独立容量校验与协调器异常/补偿安全路径。A3.6/A3.6-R1 补充授权视图主动/重连/过期刷新与严格差量、跨业务 RequestId 唯一、结果 Operation 一致性、迟到状态防降级与 Rejected→Quarantined 隔离升级、重传限速保留、容量安全拒绝、视图通知原子性、同连接修订下限、观察超时/迟到响应隔离及主动推送租期/包长门禁。A3.7 分离历史查询超时/不可用与业务拒绝终态，独立只读查询不覆盖原请求 Operation/PayloadHash/去重记录，仅可信匹配结果确认执行报告；统一状态映射、查询归一、终态判定与授权摘要计算；Host 网络 RuntimeRevision 纳入冻结后的 EffectiveRuleFingerprint 规则组件，未冻结或无指纹不得开放网络会话；初始观察与主动刷新共用单在途管理且不覆盖请求身份。A3.7-R1 进一步使查询未命中/受控请求排队超时返回非终态 Unavailable、业务查询校验失败、摘要不符或跨操作冲突返回非终态 Conflict，查询只读不推进过期授权状态，三服务端到端回归通过。Production Tests 838/838 通过，Host Release Rebuild 25 警告/0 错误。真实远端库存/田间/容器/商店/出货/消耗写入仍关闭，双机实机与真实 NetFields/存档收敛仍缺。 |
 | C29 | 性能及数据增长 | 部分实现 | 本轮仅完成有限热点收敛：SmapiHarvestTransaction 复用首次收获预检已扫描快照，避免同一主线程准备阶段立即重复全量扫描（独立写前/适配器/补偿复核保留）；批量花色规划复用单次候选 Core 恢复（测试夹具验证每次批量 BindMany/ValidateMany 仅 1 次恢复）。未建立性能基准、长期存档增长或大规模材料压力测试，D3 容器地址索引经评估未实施高风险改动，不标记 C29 全面完成。 |
 | C30 | 仅授权测试存档重置 | 部分实现 | DataRecovery/ProtectedSaveLoader 提供恢复及授权重建边界；测试覆盖存在，真实测试档授权流程仍需 Host 验收。 |
@@ -55,7 +59,7 @@
 | H08 | 持久化 | 部分实现 | HostCheckpointStorage、HostSaveSession、CoreSaveState；文件/检查点测试存在，真实游戏存档边界未验收。 |
 | H09 | 必要恢复 | 部分实现 | SaveLoaded 已接入受限单事务及多事务补偿，内存补偿后保留日志并冻结新遗传事务，等待保存及重载。SaveLoaded 已接入多事务最终联合确认：完整 Core 回执、最终库存边界、全部历史 Crop 边界及无残留标记同时匹配才清理日志；回滚截断后的已提交前缀复用此入口，证明不足仍保留。确认回调后复核完整日志及 Core 检查点。新日志仅在首笔为收获时保留精确前态检查点，已提交前缀的历史实体可只读查询；旧日志缺少该前态时仍拒绝推断。最终日志确认允许已提交且事件、地址和单槽库存计划一致的纯背包始祖登记，不误要求 Crop 证明；已提交的工具破坏/死亡移除根据一致的 Core 事件、库存计划、终态材料和真实空地块完成最终确认；不因此授权重建已删除 Crop。其他无实体证明的操作仍拒绝确认。成熟/授粉/受精等已知 Core-only 回执允许跨联合事务修订间隔，保存或后续联合事务前登记精确后继检查点指纹，未知修订仍拒绝；历史收获使用实际前态。单笔和多笔最终确认共用地块检查，允许同一存活绑定植株的正常生长及再生倒计时，成熟周期须与最终 Core 回执一致；回滚仍要求原有精确快照。完整最终存档允许同一主机背包的材料换位和旧槽位复用，逐材料核对最终数量、终态和当前绑定，田间仍按精确地址核验；未证明的跨容器转移、拆分和堆叠不适用。正常 Saving/Saved 配对在清理前须通过前后实体检查及真实主存档的检查点、本次唯一标记读取验证；未证明或恢复冻结时继续保留日志。日志大载荷改为独立压缩的不可变内容寻址快照，主日志仅保存引用和事务状态，避免状态更新重写历史 Core 快照；需用时校验原文指纹并恢复原文，最终确认后回收，旧内联格式仍可读。完成历史超过轻量内联阈值后，历史元数据改为带指纹连续性的独立追加归档，主日志只保留已授权前缀游标和当前事务；中断追加不改变旧游标，截断先提交游标再处理未引用尾部。会话复用只读历史前缀的解析结果，仍逐次读取授权字节并验证摘要，追加仅解析新帧，身份比对不重序列化历史。移除固定 1024 笔事务配额；库存与地块历史边界采用紧凑区间及求交，保留精确、冲突及部分应用判定，仅日志格式无法表示下一归档前缀时在实体事务前拒绝，不冻结正常保存；长候选跨修订采用有界完整基准字节差分，仅在显著减少压缩体积时启用；原文指纹、长度和完整基准均须校验，既有内联及完整压缩格式仍可读。综合历史分析复用同一检查点及日志视图，地址观察回调后重新核验日志身份与已保存边界，后续候选逐笔顺序解码及恢复，不重复读取已验证前缀；中间候选失败不返回部分授权。单次日志读取、检查点解码、历史集合及修订索引已复用，消除重复回执排序；Core Tests #1883 通过，实际游戏大规模性能仍待验收。未覆盖实体补偿及综合实机验收仍待处理。 |
 | H10 | 统一联合事务 | 部分实现 | `HostJointTransactionExecutor`、`HostTransactionExecutionGate`、`HostSlotMutationBatch` 共用执行门禁与补偿基础；种植、植株移除及收获现在统一复用 `HostJointInventoryAdapter` 的库存应用状态机。`HostHarvestInventoryAdapter` 收敛为收获专用物理扫描/守卫与提交后 Crop 标记清理委托，不再复制 Applying/Applied 日志转换、计划比对、投影复核及故障隔离逻辑。 背包、容器堆叠/拆分及遗传消耗的 `SmapiJointPlayerInventory` 亦委托同一通用适配器，保留 Applying 前精确槽位预检及物理写入后候选投影确认。共享适配器补充预检及 Applying 前后顺序断言；精确槽位替换在执行/逆序补偿时核对原实体、数量及指纹，未知前后态拒绝覆盖，并补充状态漂移、结算载荷及失败补偿回归测试；第三批相关模拟物理库存、事务中断及补偿回归已通过本地 Production Tests，Host 构建通过。Core 提交后日志完成中断的恢复边界已有自动化验证；各业务 Factory 的实体证明、真实 Crop 变更及全路径崩溃边界仍待验收。 |
-| H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；A3.6 增加客机只读授权视图快照、只读刷新入口与变化通知（不授予写入）；公开给其他 Mod 的稳定契约与权限边界仍为 Alpha。 |
+| H11 | API | 部分实现 | IGeneticsHostApi、StartupApi 存在；A3.6 增加客机只读授权视图快照、只读刷新入口与变化通知（不授予写入）；A6 升至候选 `0.2.0-alpha`，新增状态/能力/多人权限（`Role`/`CanWrite`/`RemoteWritesEnabled=false`）、只读 Resources/Mappings、当前存档事件订阅、`RegistrationCompleted`/`SaveSessionChanged`、受限 `SubmitOperation`（始祖登记与堆叠拆分/合并，同存档请求幂等/冲突拒绝）及未初始化/无权限/无存档状态；不暴露内部事务执行器/恢复日志/可写存储；公共 Mod 契约仍为 Alpha，最终冻结与真实游戏生命周期/第三方适配待 A7/B0/实机验收。 |
 | H12 | 联机通信 | 部分实现 | SmapiNetworkAdapter 接入定向消息和 peer 生命周期；HostNetworkSession/Client 实现握手、来源验证、会话/连接代际、有界请求与只读探测回执。A3.3-A 新增 authorization/execution 封包、载荷哈希去重及 Committed/Pending/Quarantined 回执；A3.3-B 新增 inventory.split 意图封包、严格 RemoteSplitRequest 校验、执行不确定 Indeterminate 状态、连接内回复缓存与重连后结果查询、客机跨重连执行去重及 Host 拆分处理链 fail-closed 接线；A3.3-B-R1/R2 完成请求摘要绑定、通信与业务门禁分离、冲突/迟到证据协调与有界重传；A3.4/A3.5 扩展田间与存储封包、受控授权与查询只读语义；A3.6/A3.6-R1 增加授权视图严格差量/有界完整快照回退、刷新与通知、跨业务 RequestId、结果 Operation 校验、终态防降级、旧会话失效、重传限速、通知原子性、修订下限与主动推送门禁。A3.7 明确历史查询超时/不可用返回非业务终态，独立只读查询不覆盖原请求 Operation/PayloadHash/去重记录，仅可信且匹配原请求的结果确认执行证据；三服务状态映射/查询归一/终态与授权摘要计算收敛共用，拆分/字段/存储查询超时、错误摘要与跨操作回归通过。真实双机仍待验收，生产写入门禁保持关闭。 |
 | H13 | 主机权威同步 | 部分实现 | A3.2 只读观察与本玩家授权视图入口已接入；A3.3 系列完成 Host 候选/规范拆分授权、所属客机受控执行、Host 独立观察后提交、串行占用、保存冻结、隔离/墓碑、重连重传与历史查询语义隔离。A3.4/A3.5 在统一协调器/共享字段账本上扩展普通田间、容器/商店/出货/消耗路径与 Host-only 结算/回购退出，混合实体无法证明或补偿时进入隔离并参与保存未收敛冻结，生产容器/商店/出货/消耗适配保持阻塞拒绝。A3.6/A3.6-R1 完成授权视图差量/刷新/通知原子性与修订下限、跨业务身份、终态防降级/隔离升级、旧会话失效与保存窗口边界。A3.7 将历史查询无效/摘要不符/跨操作查询与业务拒绝终态分离（查询冲突以非终态返回，不污染原事务/客户端状态），协调器终态/查询归一/状态映射统一复用，查询超时不确认执行证据、不清除账本/隔离、不停止重连重传；真实双机/NetFields/保存持久化与生产写入仍待验收，门禁保持关闭。 |
 | H14 | 种子始祖 | 部分实现 | SmapiFounderBootstrap、HostFounderCandidateSelection；当前入口限明确映射的玩家库存种子。A3.4 增加客机映射普通种子始祖登记意图：Host 复核真实玩家槽位/映射/指纹并确定性生成身份与 Core 候选，所属客机仅在受控授权下写入绑定、不改变数量与稳定属性，Host 独立观察验证后提交；重复/替换/未映射拒绝已自动化验证，真实双机仍待验收。 |
@@ -150,11 +154,11 @@ A3.7 Core/Host 全局稳定性与代码收敛（已提交 `aafc61506d51e3c0f3b38
 
 ## 本轮扩展能力源码核查
 
-- C31：通用材料角色与物种定义基础已存在，但生殖内核仍按物种注入；当前生产 `ContractGeneticKernel.Extract` 经 `ChromosomeSegregation.Split` 已支持 `RecombinationPer100`，生产默认零率且参数冻结（A3.7 回归覆盖），但算法存在不等于完整概率设计、任意物种生命周期或实机验收完成。
-- C32：表型、发育、遗传等价、材料历史、家系和事件能力已有公共入口；纯繁殖预测及独立稳定性查询尚未进入新公共 Query。旧版预测实现被生产构建排除，不计入完成度。
+- C31：A6 已提供物种特定策略注册与默认核复用（`SpeciesKernelRegistration`/`GeneticKernelContext`）、扩展生命周期状态/转换注册、内容/目录/指纹覆盖及自动化验证；生殖内核仍统一经 `IGeneticKernel`，不建立平行引擎。生产 `ContractGeneticKernel.Extract` 经 `ChromosomeSegregation.Split` 支持 `RecombinationPer100`（生产默认零率且参数冻结），A5 补充物种限定突变/互作与可配置稳定性门槛、空万能配子互补及确定性规则校验；算法存在不等于完整概率设计、任意物种生命周期玩法或实机验收完成。
+- C32：A6 已在新公共 `IGeneticsQuery` 提供纯繁殖预测（精确分布/能力限制/组合上限）、显式随机模拟、独立稳定性查询、能力/目录、结构与表达、亲本兼容性；`IGeneticsResources` 增加遗传变化与生命周期定义查询；Core/Host 事件订阅契约与订阅者异常隔离已覆盖，Host 事件显式标注为不持久化、不重放、仅成功提交后通知。旧版预测实现被生产构建排除，不计入完成度。
 - H51：Host 的启动、普通作物生命周期和每日自然授粉调度不要求 Base；当前范围仍受显式映射、主机权威和普通 Crop 入口限制。
-- H52：Core 契约基础存在，但 Host 尚未提供完整的运行期实体/效果/容器/机器/扩展存档适配。接口存在不代表游戏侧闭环。
-- H53：当前内容发现仅读取 SMAPI 自有内容包的 `genetics.json`，没有 Content Patcher 最终资产映射接入。
+- H52：Core 契约基础存在，A6 Host 公共 API 增加状态/权限、只读资源/映射、事件、受限操作及只读视图；Host 尚未提供完整的运行期实体/效果/容器/机器/扩展存档写入适配。接口存在不代表游戏侧闭环。
+- H53：当前内容发现仅读取 SMAPI 自有内容包的 `genetics.json`，没有 Content Patcher 最终资产映射接入；A6 未实现完整加载器，时序契约留待 B0。
 
 ## 本轮代码收敛核验
 
@@ -180,11 +184,11 @@ A3.7 Core/Host 全局稳定性与代码收敛（已提交 `aafc61506d51e3c0f3b38
 以下为规划，不代表已实现；既有 C01–C30、H01–H50 保留。
 | ID | 需求 | 状态 |
 |---|---|---|
-| C31 | 物种无关的材料、发育、生殖角色及策略扩展 | 部分实现 | `GeneticRecord`/材料契约、`MaterialRoles`（含 seed/plant/harvest/gamete/spore/vegetative）、Species/Schema 注册及独立 `DevelopmentRule`/`ReproductionDefinition` 已提供通用基础；但生殖执行仍依赖按物种提供的 `IGeneticKernel`。`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，因此已存在并接入 `RecombinationPer100` 交换重组算法与冻结参数（生产默认零率）；A3.7 已修正“暂不执行交换重组”的过时注释并补齐 SingleGamete 非零重组、默认零率消费/结果一致性、冻结参数及生产自然授粉调用链回归。不新增或改变概率，跨物种生命周期策略、完整验收及非作物实体尚未闭合。 |
-| C32 | 纯预测、性状、稳定性、家系查询及已提交事件契约 | 部分实现 | `IGeneticsQuery` 提供校验、发育评估、表型计算和遗传等价；`IGeneticsResources` 提供材料历史及家系/祖先查询；`IGeneticsEvents` 提供按事件类型订阅并在投递时授权。当前公开 Query 未提供不消耗随机状态/不写计算日志的繁殖预测接口，也未提供独立稳定性评价查询；旧 `GeneticsService.Prediction` 属生产排除的参考引擎，不能作为新 API 已实现的证据。 |
-| H51 | 必要定义及映射加载后无 Base 的基础生命周期及自然授粉 | 部分实现 | `ModEntry` 通过 SMAPI 内容包加载和启动注册初始化 Core，不依赖 Base；主机存档加载后接入普通/花盆种植、机器消耗与制种、成熟/生长/花色、祝尼魔与普通收获、移除入口，`OnDayStarted` 调度 `SmapiDailyPollination`。当前仍限主机权威、明确映射及真实双机/实机验收条件，尚未覆盖所有物种与完整原版特殊入口，因此不标记已实现。 |
-| H52 | 实体、效果、容器、机器、授权操作及扩展存档契约 | 部分实现 | Core 已有材料角色、效果动作注册/验证、容器观察契约、所有者命名空间注册、授权操作/资源/事件及扩展数据存储；Host 当前公开 API 仅启动注册和只读 Query，容器/机器物理适配、扩展数据写入授权及其存档检查点集成未闭环。 |
-| H53 | Content Patcher 最终资产映射兼容路径 | 未实现 | 当前 `SmapiContentDiscovery.Read` 只枚举 Host 自有 SMAPI 内容包并读取 `genetics.json`；未发现读取 Content Patcher 应用补丁后的最终资产或对应物种/物品映射适配。不得将未来契约描述为已接入。 |
+| C31 | 物种无关的材料、发育、生殖角色及策略扩展 | 部分实现 | `GeneticRecord`/材料契约、`MaterialRoles`（含 item/seed/plant/harvest/gamete/spore/vegetative 及稳定角色集合）、Species/Schema 注册及独立 `DevelopmentRule`/`ReproductionDefinition` 已提供通用基础；A6 新增每物种唯一启动期 `SpeciesKernelRegistration`/`GeneticKernelContext`（可委托默认 `IGeneticKernel`）、核心级扩展生命周期状态/转换注册与内容包字段、目录/能力查询及物种策略描述符/有效规则指纹纳入；`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，因此已存在并接入 `RecombinationPer100` 交换重组算法与冻结参数（生产默认零率）；A3.7 已修正“暂不执行交换重组”的过时注释并补齐 SingleGamete 非零重组、默认零率消费/结果一致性、冻结参数及生产自然授粉调用链回归；A5 新增可配置稳定性门槛/物种限定及空配子互补规则，不改变既有概率与默认配置；A6 自动化回归验证物种策略注册/解析/预测限制与扩展生命周期恢复，跨物种生命周期玩法、完整验收及非作物实体尚未闭合。 |
+| C32 | 纯预测、性状、稳定性、家系查询及已提交事件契约 | 自动化已验证 | `IGeneticsQuery` 提供校验、结构评估、发育评估、位点表达、表型计算、遗传等价、能力/目录、亲本兼容性、显式随机模拟、纯繁殖概率预测及独立稳定性查询；A6 精确预测覆盖自交/同物种杂交/不同合法倍性/无性预览/空配子既有失败语义，复杂规则返回 `Unsupported`、超组合返回 `LimitExceeded`，不写日志、不消耗生产随机、不创建正式材料；`IGeneticsResources` 提供材料/遗传变化历史、生命周期定义及家系/祖先查询；`IGeneticsEvents` 与 Host 当前存档事件订阅按类型和授权投递，订阅者异常隔离且仅成功提交后通知；旧 `GeneticsService.Prediction` 仍属生产排除参考引擎，不计入完成度。Host 事件不持久化/不重放及真实游戏/实机验证边界见备注。 |
+| H51 | 必要定义及映射加载后无 Base 的基础生命周期及自然授粉 | 部分实现 | `ModEntry` 通过 SMAPI 内容包加载和启动注册初始化 Core，不依赖 Base；主机存档加载后接入普通/花盆种植、机器消耗与制种、成熟/生长/花色、祝尼魔与普通收获、移除入口，`OnDayStarted` 调度 `SmapiDailyPollination`；A6 Host 公共 API 状态/资源/映射/事件入口同样不依赖 Base。当前仍限主机权威、明确映射及真实双机/实机验收条件，尚未覆盖所有物种与完整原版特殊入口，因此不标记已实现。 |
+| H52 | 实体、效果、容器、机器、授权操作及扩展存档契约 | 部分实现 | Core 已有材料角色、效果动作注册/验证、容器观察契约、所有者命名空间注册、授权操作/资源/事件及扩展数据存储；A6 Host 公开 API 扩展状态/能力/多人权限、只读 Resources/Mappings、当前存档事件订阅、受限宿主操作与只读视图，资源查询基于已提交 Core 快照；容器/机器物理适配、扩展数据写入授权及其存档检查点集成仍未闭环，真实游戏生命周期与第三方模组兼容待 B0/实机验收。 |
+| H53 | Content Patcher 最终资产映射兼容路径 | 未实现 | 当前 `SmapiContentDiscovery.Read` 只枚举 Host 自有 SMAPI 内容包并读取 `genetics.json`；未发现读取 Content Patcher 应用补丁后的最终资产或对应物种/物品映射适配。不得将未来契约描述为已接入；A6 仅在文档明确时序/依赖边界，未实现加载器。 |
 | B01 | 默认物种、基因、性状、突变、互作及繁殖内容库 | 未实现 |
 | B02 | 种质库、精确及包含检索、家系筛选、批量操作及保护 | 未实现 |
 | B03 | 人工育种、实验植株、隔离、筛选、扩繁 | 未实现 |
@@ -213,4 +217,4 @@ A3.7 Core/Host 全局稳定性与代码收敛（已提交 `aafc61506d51e3c0f3b38
 | E10 | 高级市场、品鉴赛事及社会玩法 | 未实现 |
 | E11 | 鱼类遗传学、水产繁育及鱼塘生命周期适配 | 未实现 |
 | B17 | Base 第三方框架最小集成及分发验证（见 ARCHITECTURE.md、ROADMAP.md），不重复开发通用基础设施 | 未实现 |
-当前仅 C31/C32/H51–H53 为新增冻结前核查项，优先复用已有契约；不要求提前实现未来适配器。H37 基础蘑菇克隆仍属当前范围，H12/H13 联机仍为当前门禁。E11、B17 不属于当前 A 阶段实现范围。
+当前仅 C31/C32/H51–H53 为新增冻结前核查项，优先复用已有契约；A6 已补齐候选扩展契约与自动化验证，不要求提前实现未来适配器或 Base。H37 基础蘑菇克隆仍属当前范围，H12/H13 联机真实写入仍为当前门禁。E11、B17 不属于当前 A 阶段实现范围。

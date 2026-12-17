@@ -47,19 +47,19 @@ public sealed partial class PollinationService
         IEnumerable<PollenCandidate> candidates,long now,long expiresAt)
     {
         if (string.IsNullOrWhiteSpace(id) || pending.ContainsKey(id) || consumed.Contains(id) ||
-            now<0 || expiresAt<=now || !rules.TryGet(ruleId,out var rule) || rule!.Transfer!=TransferMode.Pollination)
+            candidates==null || now<0 || expiresAt<=now || !rules.TryGet(ruleId,out var rule) || rule!.Transfer!=TransferMode.Pollination)
             return new(PollinationStatus.Rejected);
-        var eligible=candidates.Where(c=>c!=null && double.IsFinite(c.Weight) && c.Weight>0 &&
+        var eligible=candidates.Where(c=>c!=null && c.Donor!=null && double.IsFinite(c.Weight) && c.Weight>0 &&
+            !string.IsNullOrWhiteSpace(c.Donor.IndividualId) &&
             eligibility.Check(ruleId,recipient,c.Donor).Count==0 &&
             development.Evaluate(recipient.Record).Fertile && development.Evaluate(c.Donor.Record).Fertile)
-            .ToArray();
+            .OrderBy(c=>c.Donor.IndividualId,StringComparer.Ordinal).ToArray();
         if (eligible.Length==0) return new(PollinationStatus.NoDonor);
+        if(eligible.Select(c=>c.Donor.IndividualId).Distinct(StringComparer.Ordinal).Count()!=eligible.Length)
+            return new(PollinationStatus.Rejected);
         var draw=random;
         if(requestRandom!=null)
         {
-            eligible=eligible.OrderBy(c=>c.Donor.IndividualId,StringComparer.Ordinal).ToArray();
-            if(eligible.Select(c=>c.Donor.IndividualId).Distinct(StringComparer.Ordinal).Count()!=eligible.Length)
-                return new(PollinationStatus.Rejected);
             var parameters=new Dictionary<string,string>{
                 ["now"]=now.ToString(CultureInfo.InvariantCulture),["expires"]=expiresAt.ToString(CultureInfo.InvariantCulture)
             };
@@ -106,15 +106,16 @@ public sealed partial class PollinationService
                 },new[]{t.RecipientId,t.DonorId});
             draw=requestRandom("pollination.fertilize",id,fingerprint);
         }
+        var activeRule=rule!;
         var k=requestRandom==null?kernel(t.RecipientSpecies):requestKernel!(draw,t.RecipientSpecies);
         if(k==null) return new(ReproductionStatus.KernelUnavailable);
         var egg=k.Extract(recipient.Record);
         pending.Remove(id); consumed.Add(id);
         if(egg.Material.Genes.Count==0) return new(ReproductionStatus.NoGamete);
         var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
-            (a,b)=>a==rule!.SpeciesId && rule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),rule.Fusion);
+            (a,b)=>a==activeRule.SpeciesId && activeRule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),activeRule.Fusion);
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
-        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},draw,rule!.ParentPloidy,
+        return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},draw,activeRule.ParentPloidy,
             recipient.Record.Material.Ploidy,t.DonorPloidy);
     }
 

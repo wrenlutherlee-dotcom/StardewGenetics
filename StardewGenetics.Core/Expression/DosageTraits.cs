@@ -14,10 +14,11 @@ public sealed class DosageTraits
     public void Freeze()=>IsFrozen=true;
     public IReadOnlyList<DosageTraitRule> Export()=>Array.AsReadOnly(rules.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
     private readonly DefinitionRegistry definitions;
+    private readonly MaterialValidation validation;
     private readonly AlleleExpression expression;
     private readonly Dictionary<string,DosageTraitRule> rules=new(StringComparer.Ordinal);
     public DosageTraits(DefinitionRegistry definitions)
-    { this.definitions=definitions; expression=new(definitions); }
+    { this.definitions=definitions; validation=new(definitions); expression=new(definitions); }
     public bool Register(DosageTraitRule rule)
     {
         if(IsFrozen)return false;
@@ -35,10 +36,18 @@ public sealed class DosageTraits
     }
     public IReadOnlyList<TraitEffect> Evaluate(GeneticRecord record)
     {
+        if(validation.Validate(record).Count!=0 || record.Material.Kind!=GeneticMaterialKind.Individual ||
+            !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema))
+            throw new ArgumentException("Invalid individual.",nameof(record));
+        return EvaluateValidated(record,schema!);
+    }
+
+    internal IReadOnlyList<TraitEffect> EvaluateValidated(GeneticRecord record,GenomeSchema schema)
+    {
         var result=new List<TraitEffect>();
         foreach(var rule in rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema && (r.SpeciesId==null || r.SpeciesId==record.Material.Identity.SpeciesId)).OrderBy(r=>r.Id,StringComparer.Ordinal))
         {
-            var locus=expression.Evaluate(record,rule.LocusId,rule.Mode,rule.Basis);
+            var locus=expression.EvaluateValidated(record,rule.LocusId,rule.Mode,rule.Basis,schema);
             var active=locus.Alleles.Where(a=>a.Expressed).ToArray();
             double value=rule.Baseline;
             if(rule.Mode==AlleleExpressionMode.Dominance)

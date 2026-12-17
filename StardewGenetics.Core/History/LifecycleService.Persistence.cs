@@ -18,9 +18,9 @@ public sealed partial class LifecycleService
 
     public LifecycleSnapshot Export()=>new(1,sequence,
         Array.AsReadOnly(materials.OrderBy(p=>p.Key,StringComparer.Ordinal)
-            .Select(p=>p.Value with {Record=OperationRegistry.Snapshot(p.Value.Record)}).ToArray()),
+            .Select(p=>p.Value).ToArray()),
         Array.AsReadOnly(eventIds.OrderBy(x=>x,StringComparer.Ordinal).ToArray()),
-        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.Select(CopyChange).ToArray())) {BatchOrigins=Array.AsReadOnly(batchOrigins.Values.OrderBy(x=>x.Sequence).ToArray())};
+        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.ToArray())) {BatchOrigins=Array.AsReadOnly(batchOrigins.Values.OrderBy(x=>x.Sequence).ToArray())};
 
     /// <summary>仅向空服务恢复；先完整验证并复制，再提交。自定义状态须提前注册。</summary>
     public bool Restore(LifecycleSnapshot snapshot)

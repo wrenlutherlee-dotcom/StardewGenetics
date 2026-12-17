@@ -8,7 +8,10 @@ public sealed record PhaseCondition(IReadOnlyList<PhaseAllele> Alleles);
 public enum InteractionAction { Multiply, Add, Block }
 public sealed record GeneInteractionRule(string Id,SchemaReference Schema,string StageId,string TargetId,
     IReadOnlyList<AlleleCondition> Conditions,IReadOnlyList<PhaseCondition> PhaseConditions,
-    InteractionAction Action,double Value=0,int Priority=0);
+    InteractionAction Action,double Value=0,int Priority=0)
+{
+    public string? SpeciesId {get;init;}
+}
 public sealed record InteractionResult(double Value,bool Blocked,IReadOnlyList<string> AppliedRules);
 
 /// <summary>在固定遗传快照上计算互作，不递归触发其他互作。</summary>
@@ -30,6 +33,8 @@ public sealed class GeneInteractions
             string.IsNullOrWhiteSpace(rule.TargetId) || !definitions.TryGetSchema(rule.Schema,out var schema) ||
             rule.Conditions==null || rule.PhaseConditions==null || !double.IsFinite(rule.Value) ||
             !Enum.IsDefined(typeof(InteractionAction),rule.Action) ||
+            (rule.SpeciesId!=null && (string.IsNullOrWhiteSpace(rule.SpeciesId) ||
+                !definitions.TryGetSpecies(rule.SpeciesId,out var species) || species!.Schema!=rule.Schema)) ||
             rule.Action==InteractionAction.Multiply && rule.Value<0) return false;
         bool Known(string locus,string allele)=>schema!.Loci.Any(l=>l.Id==locus && l.Alleles.Any(a=>a.Id==allele));
         if(rule.Conditions.Any(c=>c==null || c.Minimum<0 || c.Maximum<c.Minimum || !Known(c.LocusId,c.AlleleId)))
@@ -68,14 +73,21 @@ public sealed class GeneInteractions
         if(validation.Validate(record).Count!=0 || !double.IsFinite(initialValue) ||
             !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema))
             throw new ArgumentException("Invalid interaction input.");
+        return EvaluateValidated(record,schema!,stageId,targetId,initialValue);
+    }
+
+    internal InteractionResult EvaluateValidated(GeneticRecord record,GenomeSchema schema,
+        string stageId,string targetId,double initialValue)
+    {
         double value=initialValue;
         bool blocked=false;
         var applied=new List<string>();
         foreach(var rule in rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema &&
+            (r.SpeciesId==null || r.SpeciesId==record.Material.Identity.SpeciesId) &&
             r.StageId==stageId && r.TargetId==targetId).OrderBy(r=>r.Priority).ThenBy(r=>r.Id,StringComparer.Ordinal))
         {
             if(!GeneticConditions.Matches(record.Material,rule.Conditions) ||
-                !rule.PhaseConditions.All(p=>MatchesPhase(record.Material,schema!,p))) continue;
+                !rule.PhaseConditions.All(p=>MatchesPhase(record.Material,schema,p))) continue;
             applied.Add(rule.Id);
             switch(rule.Action)
             {

@@ -108,6 +108,21 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - 蘑菇/无性物种边界：仅具有纯 Clonal 规则且 item/harvest 映射一致的收获物（如基础蘑菇）进入背包时登记始祖；Core `ClonalProductionPreparation` 支持后续克隆。原版蘑菇洞/蘑菇原木无输入亲本，新产出不构造隐藏亲本或新培育玩法，进入背包时初始化/保留身份；真实内容映射与实机待验收。
 - 测试与门禁：Production Tests 857/857 通过，Host Release Build 成功（14 警告/0 错误）；`RealRemoteWritesEnabled=false` 保持，真实双机/实体/存档验收延后。设计状态唯一来源见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md)。
 
+## A5 Core 契约适配与生产回归（自动化通过，实机待验收）
+
+- A5 未扩大 Host 功能边界、事务/恢复实现、联机协议或原版容器/机器范围；`RealRemoteWritesEnabled=false` 保持。既有始祖登记、种植、成熟突变（含可选 `MutationStabilityRule` 门槛）、自然授粉、普通/再生收获、花盆、祝尼魔、种子制造机克隆、普通机器消耗、库存堆叠/拆分、存档恢复及多人协调入口均按 Core 旧契约重新回归。
+- Core 侧必要适配：`ClonalProductionPreparation` 拒绝非法时钟且不准备事务；稳定键序快照、生命周期不可变快照复用与表达/突变校验不改变 Host 事务身份、存档格式或业务授权条件。内容包新增可选 `MutationGates` 字段，未配置时既有内容/有效规则指纹不变。
+- 验证：Production Tests 881/881 通过（0 失败、0 跳过），Host Release Build 成功（14 个既有 nullable 警告、0 错误）；未查询 GitHub Actions。自动化与构建不代表真实双机、真实机器/花盆/祝尼魔/实体/存档或综合实机验收。
+
+## A6 公共 API 与扩展契约（候选，自动化通过，实机待验收）
+
+- Host 公共 API：`IGeneticsHostApi` 版本升至 `0.2.0-alpha`，新增 `GetStatus`（初始化/存档会话/多人角色/写入能力/`RemoteWritesEnabled=false`）、`GetResources`（当前已提交 Core 只读资源）、`GetMappings`、`GetEvents`、`SubmitOperation`、`RegistrationCompleted` 与 `SaveSessionChanged`；保留既有 `RegisterStartup`、`GetQuery` 与客机只读授权视图/刷新/通知。`StartupApi` 仅接受已安装模组所有者；未初始化/无存档/客机/无写入能力时返回明确状态，不暴露内部事务执行器、恢复日志或可写存储。
+- 宿主操作入口：`SubmitOperation` 当前仅支持映射背包槽始祖登记与遗传材料堆叠拆分/合并，复用既有 `SmapiFounderBootstrap` 与 `HostJointTransactionExecutor` 权威事务；同存档请求 ID 与内容相同时返回复用，不同内容冲突拒绝；失败/不确定状态按既有门禁冻结写入并返回 `RecoveryRequired`。未来育种台/工程设备需先实现宿主权威事务，不提供空实现。
+- 事件通知：`StartupApi` 维护当前存档事件会话，仅发布已成功提交事务的领域事件；本地种植/克隆/收获/移除/消耗/合并拆分/始祖登记/成熟/授粉/受精/死亡等已接入提交点发布事件，订阅者异常被隔离；资源注册完成与存档会话状态变化通过专用生命周期通知。事件为会话内非持久通知，不保证跨读档/重启重放，恢复过程不重放历史事件。`RealRemoteWritesEnabled=false` 下远端事务不产生生产成功通知。
+- 资源与映射：主玩家存档打开时创建基于已提交 Core 存储的只读 `ResourceSession` 与 `CommittedResourceReader`；关闭/切换存档撤销读取；客机不开放主机资源写入。`GetQuery().GetCatalog()` 同步提供 Core 定义/规则/映射快照。
+- Core/Host 边界：Core 增加公共查询/预测/稳定性、扩展生命周期定义与物种策略注册；Host 仅做适配、权限、事件投影与既有事务入口，不重新实现遗传计算或并行事务/恢复/联机协议。Content Patcher 最终资产映射仍未接入；A6 未新增运行时依赖或框架接入。
+- 验证：Production Tests 893/893 通过（0 失败、0 跳过），Host Release Build 14 个既有 nullable 警告、0 错误；`RealRemoteWritesEnabled=false` 保持。自动化与构建不替代真实双机、真实游戏实体/存档或综合实机验收；未进入 A7/Base，不声明 Core/Host 最终冻结。
+
 ## 支持范围与维护
 
 具体覆盖范围、未支持入口及验收状态以仓库级 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) 为唯一来源。本文件不维护第二份状态表。局部库存扫描不能被描述为全世界库存或全局唯一性证明。特殊容器、果树、采集物、强制镰刀、祝尼魔及第三方特殊收获路径须逐项核查。Core Tests 不证明真实 SMAPI 保存、进程终止恢复、多人实机行为或游戏内兼容性。

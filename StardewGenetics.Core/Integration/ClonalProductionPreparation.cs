@@ -50,6 +50,7 @@ public sealed class ClonalProductionPreparation
             string.IsNullOrWhiteSpace(outputObjectId)||string.IsNullOrWhiteSpace(outputRole)||
             string.IsNullOrWhiteSpace(outputMaterialId)||string.IsNullOrWhiteSpace(ruleId)||
             consumedQuantity<=0||outputQuantity<=0||time==null||
+            string.IsNullOrWhiteSpace(time.ClockId)||time.Tick<0||
             quality is not (0 or 1 or 2 or 4)||
             inventory.Slots.Any(slot=>slot.Address==output||slot.MaterialId==outputMaterialId))
             return null;

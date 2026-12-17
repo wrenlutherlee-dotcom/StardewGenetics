@@ -26,20 +26,35 @@ public sealed partial class LifecycleService
     private readonly HashSet<string> eventIds=new(StringComparer.Ordinal);
     private readonly List<MaterialHistoryEntry> history=new();
     private long sequence;
+    private static readonly IReadOnlyList<LifecycleState> coreStates=Array.AsReadOnly(new[]{
+        new LifecycleState("core.active",false),new LifecycleState("core.stored",false),
+        new LifecycleState("core.transferred",false),new LifecycleState("core.sold",false),
+        new LifecycleState("core.lost",false),new LifecycleState("core.unknown",false),
+        new LifecycleState("core.consumed",true),new LifecycleState("core.destroyed",true),
+        new LifecycleState("core.dead",true)
+    });
+    private static readonly IReadOnlyList<LifecycleTransition> coreTransitions=Array.AsReadOnly(
+        coreStates.Where(s=>!s.Terminal).SelectMany(from=>coreStates.Select(to=>new LifecycleTransition(from.Id,to.Id))).ToArray());
+    /// <summary>内置生命周期状态定义只读快照。</summary>
+    public static IReadOnlyList<LifecycleState> CoreStates=>coreStates;
+    /// <summary>内置生命周期转换定义只读快照。</summary>
+    public static IReadOnlyList<LifecycleTransition> CoreTransitions=>coreTransitions;
     public LifecycleService(DefinitionRegistry definitions)
     {
         validation=new(definitions);
-        foreach(var id in new[]{"active","stored","transferred","sold","lost","unknown"})
-            RegisterState(new("core."+id,false));
-        foreach(var id in new[]{"consumed","destroyed","dead"})
-            RegisterState(new("core."+id,true));
-        foreach(var from in states.Values.Where(s=>!s.Terminal))
-            foreach(var to in states.Values)
-                RegisterTransition(from.Id,to.Id);
+        foreach(var state in coreStates)RegisterState(state);
+        foreach(var transition in coreTransitions)RegisterTransition(transition.From,transition.To);
     }
     public bool RegisterState(LifecycleState state)=>state!=null && !string.IsNullOrWhiteSpace(state.Id) && states.TryAdd(state.Id,state);
     public bool RegisterTransition(string from,string to)=>states.TryGetValue(from,out var f) && !f.Terminal &&
         states.ContainsKey(to) && transitions.Add((from,to));
+    /// <summary>导出当前服务注册的生命周期状态只读快照。</summary>
+    public IReadOnlyList<LifecycleState> ExportStates()=>Array.AsReadOnly(
+        states.Values.OrderBy(s=>s.Id,StringComparer.Ordinal).ToArray());
+    /// <summary>导出当前服务注册的生命周期转换只读快照。</summary>
+    public IReadOnlyList<LifecycleTransition> ExportTransitions()=>Array.AsReadOnly(
+        transitions.OrderBy(t=>t.From,StringComparer.Ordinal).ThenBy(t=>t.To,StringComparer.Ordinal)
+            .Select(t=>new LifecycleTransition(t.From,t.To)).ToArray());
     private static bool ValidTime(GeneticTime time)=>time!=null && !string.IsNullOrWhiteSpace(time.ClockId) && time.Tick>=0;
     private bool ValidEvent(string id)=>!string.IsNullOrWhiteSpace(id) && !eventIds.Contains(id) && sequence<long.MaxValue;
 
@@ -87,8 +102,7 @@ public sealed partial class LifecycleService
         long order=++sequence;
         if(keep) history.Add(new(order,eventId,materialId,time,operation,previous,state,quantity,detail));
     }
-    public TrackedMaterial? Find(string materialId)=>materials.TryGetValue(materialId,out var m)?
-        m with {Record=OperationRegistry.Snapshot(m.Record)}:null;
+    public TrackedMaterial? Find(string materialId)=>materials.GetValueOrDefault(materialId);
     public IReadOnlyList<MaterialHistoryEntry> History(string materialId)=>
         Array.AsReadOnly(history.Where(e=>e.MaterialId==materialId).ToArray());
 }

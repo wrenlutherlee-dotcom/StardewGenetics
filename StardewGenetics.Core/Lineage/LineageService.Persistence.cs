@@ -45,6 +45,7 @@ public sealed partial class LineageService
                 if(parents.Any(p=>p.Status!=LineageStatus.Known)) return false;
                 long generation=(long)parents.Max(p=>p.Generation!.Value)+(n.Operation==LineageOperation.Sexual?1:0);
                 if(n.Generation!=generation) return false;
+                if(n.Operation!=LineageOperation.Sexual && parents[0].FamilyId!=n.FamilyId) return false;
             }
         }
         var queue=new Queue<string>(remaining.Where(p=>p.Value==0).Select(p=>p.Key));

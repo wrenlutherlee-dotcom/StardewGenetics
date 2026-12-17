@@ -41,10 +41,13 @@ public sealed class TraitExpression
     {
         if(validation.Validate(record).Count!=0 || record.Material.Kind!=GeneticMaterialKind.Individual)
             throw new ArgumentException("Invalid individual.",nameof(record));
-        return Array.AsReadOnly(rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema &&
+        return EvaluateAllValidated(record);
+    }
+
+    internal IReadOnlyList<TraitEffect> EvaluateAllValidated(GeneticRecord record)
+        =>Array.AsReadOnly(rules.Values.Where(r=>r.Schema==record.Material.Identity.Schema &&
             (r.SpeciesId==null || r.SpeciesId==record.Material.Identity.SpeciesId) &&
             GeneticConditions.Matches(record.Material,r.Conditions))
             .OrderBy(r=>r.EffectId,StringComparer.Ordinal).ThenByDescending(r=>r.Priority).ThenBy(r=>r.Id,StringComparer.Ordinal)
             .Select(r=>new TraitEffect(r.EffectId,r.Id,r.NumericValue,r.DiscreteValue,r.Priority)).ToArray());
-    }
 }

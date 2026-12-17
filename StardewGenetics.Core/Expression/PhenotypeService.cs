@@ -14,13 +14,14 @@ public sealed class PhenotypeService
     public bool IsFrozen {get;private set;}
     public void Freeze()=>IsFrozen=true;
     public IReadOnlyList<EffectDefinition> Export()=>Array.AsReadOnly(effects.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
+    private readonly DefinitionRegistry definitions;
     private readonly MaterialValidation validation;
     private readonly TraitExpression conditions;
     private readonly DosageTraits dosage;
     private readonly GeneInteractions interactions;
     private readonly Dictionary<string,EffectDefinition> effects=new(StringComparer.Ordinal);
     public PhenotypeService(DefinitionRegistry definitions,TraitExpression conditions,DosageTraits dosage,GeneInteractions interactions)
-    { validation=new(definitions); this.conditions=conditions; this.dosage=dosage; this.interactions=interactions; }
+    { this.definitions=definitions; validation=new(definitions); this.conditions=conditions; this.dosage=dosage; this.interactions=interactions; }
     public bool Register(EffectDefinition effect)
     {
         if(IsFrozen)return false;
@@ -34,10 +35,11 @@ public sealed class PhenotypeService
     }
     public IReadOnlyList<PhenotypeEffect> Evaluate(GeneticRecord record)
     {
-        if(validation.Validate(record).Count!=0 || record.Material.Kind!=GeneticMaterialKind.Individual)
+        if(validation.Validate(record).Count!=0 || record.Material.Kind!=GeneticMaterialKind.Individual ||
+            !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema))
             throw new ArgumentException("Invalid individual.",nameof(record));
         var result=new List<PhenotypeEffect>();
-        foreach(var group in conditions.EvaluateAll(record).Concat(dosage.Evaluate(record))
+        foreach(var group in conditions.EvaluateAllValidated(record).Concat(dosage.EvaluateValidated(record,schema!))
             .GroupBy(c=>c.EffectId,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal))
         {
             if(!effects.TryGetValue(group.Key,out var effect))
@@ -64,7 +66,7 @@ public sealed class PhenotypeService
                 _=>throw new InvalidOperationException("Unknown aggregation.")
             };
             if(!double.IsFinite(value)) throw new InvalidOperationException("Nonfinite aggregated effect.");
-            var adjusted=interactions.Evaluate(record,"phenotype",group.Key,value);
+            var adjusted=interactions.EvaluateValidated(record,schema!,"phenotype",group.Key,value);
             value=Math.Clamp(adjusted.Value,effect.Minimum??double.MinValue,effect.Maximum??double.MaxValue);
             result.Add(new(group.Key,adjusted.Blocked?null:value,Array.Empty<string>(),adjusted.Blocked,ids,adjusted.AppliedRules));
         }
