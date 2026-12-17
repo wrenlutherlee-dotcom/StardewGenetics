@@ -106,9 +106,13 @@ internal static class HostNetworkWire
                     p.Operation==HostRemoteTransactionOperations.Split&&
                     p.RequestId!=""&&p.Operation!=""&&
                     RemoteSplitRequest.Decode(p.Payload)!=null;
-                if(!(view||authorization||execution||split))return false;
+                bool query=p.Kind=="query"&&p.Status==""&&
+                    p.Operation==HostRemoteTransactionOperations.Split&&
+                    p.RequestId!=""&&p.Operation!=""&&
+                    RemoteSplitRequest.Decode(p.Payload)!=null;
+                if(!(view||authorization||execution||split||query))return false;
             }
-            if(!hasPayload&&(p.Status==NetworkStatus.Observed.ToString()||
+            if(!hasPayload&&(p.Kind=="query"||p.Status==NetworkStatus.Observed.ToString()||
                 p.Status==NetworkStatus.Authorized.ToString()||
                 p.Status==NetworkStatus.Executed.ToString()||
                 p.Status==NetworkStatus.NotExecuted.ToString()||
@@ -209,7 +213,9 @@ internal sealed class HostNetworkSession
         if(!GeneticHostProtocol.HandshakesMatch(handshake,p.Handshake))return Error(NetworkStatus.Rejected);
         bool splitRequest=p.Kind=="request"&&p.Status==""&&
             p.Operation==HostRemoteTransactionOperations.Split&&p.Payload!="";
-        if(p.Kind!="execution"&&!splitRequest&&(p.Status!=""||p.Payload!=""))
+        bool splitQuery=p.Kind=="query"&&p.Status==""&&
+            p.Operation==HostRemoteTransactionOperations.Split&&p.Payload!="";
+        if(p.Kind!="execution"&&!splitRequest&&!splitQuery&&(p.Status!=""||p.Payload!=""))
             return Error(NetworkStatus.InvalidRequest);
         if(!sessionReady)return Error(NetworkStatus.Unavailable);
         if(p.Kind=="hello")
@@ -245,11 +251,21 @@ internal sealed class HostNetworkSession
             if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
             return execute?.Invoke(sender,p)??Error(NetworkStatus.Unavailable);
         }
-        if(p.Kind!="request"||!HostNetworkWire.Token(p.RequestId))
+        bool isQuery=p.Kind=="query";
+        if((p.Kind!="request"&&!isQuery)||!HostNetworkWire.Token(p.RequestId))
             return Error(NetworkStatus.InvalidRequest);
         if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
         bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
         bool isObserve=p.Operation==HostNetworkWire.Observe;
+        if(isQuery)
+        {
+            // 历史事务结果查询与申请显式区分：不进入请求授权校验、不创建候选，也不受业务授权门禁限制。
+            if(!isSplit||p.Payload==""||RemoteSplitRequest.Decode(p.Payload)==null)
+                return Error(NetworkStatus.InvalidRequest);
+            if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
+            queue.Enqueue((sender,p,now,true));
+            return null;
+        }
         string? payloadHash=isSplit&&p.Payload!=""?PayloadHash(p.Payload):null;
         if(peer.Requests.TryGetValue(p.RequestId,out var prior))
         {
@@ -258,10 +274,10 @@ internal sealed class HostNetworkSession
             if(prior.Status==null&&prior.Reply==null)return null;
             if(isSplit)
             {
-                // 已完成拆分请求缓存不得掩盖协调器最新裁决；按当前连接重新查询/裁决，不重新签发授权。
+                // 已完成拆分请求重复发送按历史查询语义交由协调器返回最新状态，不重新准备候选或签发授权。
                 if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
                 prior.Status=null;prior.Reply=null;
-                queue.Enqueue((sender,p,now,true));
+                queue.Enqueue((sender,p with {Kind="query"},now,true));
                 return null;
             }
             return prior.Operation==HostNetworkWire.Observe
@@ -338,7 +354,7 @@ internal sealed class HostNetworkSession
                     response=p.Reply("result",NetworkStatus.Unavailable);
             }
             else response=p.Reply("result",status) with {Payload=""};
-            if(peer.Requests.TryGetValue(p.RequestId,out var record))
+            if((p.Kind=="request"||queryOnly)&&peer.Requests.TryGetValue(p.RequestId,out var record))
             {
                 record.Operation=p.Operation;
                 record.Status=status;
@@ -409,19 +425,20 @@ internal sealed class HostNetworkClient
         return BuildSplitRequest(requestId,request,payload);
     }
 
-    /// <summary>重连后按原请求身份查询既有结果；不改变请求内容也不授权新事务。</summary>
+    /// <summary>按原请求身份发起历史结果查询；使用独立查询封包语义，不申请新事务或授权。</summary>
     internal NetworkPacket? QuerySplit(string requestId)
     {
         if(!Ready||challenge==null||!splitRequests.TryGetValue(requestId,out var entry))return null;
         string? payload=entry.Request.Encode();
-        return payload==null?null:BuildSplitRequest(requestId,entry.Request,payload);
+        return payload==null?null:BuildSplitRequest(requestId,entry.Request,payload,query:true);
     }
 
     internal NetworkStatus? SplitResult(string requestId)
         =>splitRequests.TryGetValue(requestId,out var entry)?entry.Result:null;
 
-    private NetworkPacket BuildSplitRequest(string requestId,RemoteSplitRequest request,string payload)
-        =>new("request",handshake.ProtocolVersion,handshake.SaveId,handshake.RuntimeRevision,actor,
+    private NetworkPacket BuildSplitRequest(string requestId,RemoteSplitRequest request,string payload,
+        bool query=false)
+        =>new(query?"query":"request",handshake.ProtocolVersion,handshake.SaveId,handshake.RuntimeRevision,actor,
             challenge!.Nonce,challenge.Session,challenge.Connection,challenge.ExpiresAt,requestId,
             HostRemoteTransactionOperations.Split,"",payload);
 

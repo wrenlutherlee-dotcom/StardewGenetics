@@ -52,7 +52,8 @@ internal sealed class HostRemoteSplitService
         return "remote.split:"+Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
-    internal HostSplitRequestOutcome Handle(long actor,string requestId,RemoteSplitRequest? request,long now)
+    internal HostSplitRequestOutcome Handle(long actor,string requestId,RemoteSplitRequest? request,long now,
+        bool queryOnly=false)
     {
         if(actor<=0||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
             return new(RemoteTransactionStatus.Rejected);
@@ -61,6 +62,15 @@ internal sealed class HostRemoteSplitService
         var lookup=coordinator.Lookup(actor,requestId,requestHash,now);
         if(lookup.Status is { } existing)
         {
+            if(queryOnly)
+            {
+                // 历史查询只返回可与当前行动者/请求摘要安全关联的真实裁决状态；
+                // 不返回已有授权，不触发 Verify/Core 提交，也不推断请求仍可执行。
+                var status=existing is RemoteTransactionStatus.Authorized
+                    or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
+                    ?RemoteTransactionStatus.PendingConfirmation:existing;
+                return new(status);
+            }
             if(existing==RemoteTransactionStatus.Authorized&&lookup.Authorization!=null)
             {
                 if(!RemoteSplitPlanRules.TryParse(lookup.Authorization,out var existingPlan)||
@@ -76,6 +86,8 @@ internal sealed class HostRemoteSplitService
             }
             return new(existing);
         }
+        // 查询未命中：仅拒绝，不进入观察、Core 候选准备、材料身份派生或授权签发。
+        if(queryOnly)return new(RemoteTransactionStatus.Rejected);
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return new(RemoteTransactionStatus.Rejected);
         var raw=observeSlots(actor);
@@ -125,20 +137,21 @@ internal sealed class HostRemoteSplitService
             new(RemoteTransactionStatus.Authorized,authorization);
     }
 
-    /// <summary>传输回调：解析严格规范请求并返回授权封包或裁决结果；不修改本地库存。</summary>
+    /// <summary>传输回调：解析严格规范请求并返回授权封包或裁决结果；查询封包只做历史状态查询。</summary>
     internal NetworkPacket? HandlePacket(long actor,NetworkPacket? packet,long now)
     {
-        if(packet==null||packet.Kind!="request"||
+        if(packet==null||(packet.Kind!="request"&&packet.Kind!="query")||
             packet.Operation!=HostRemoteTransactionOperations.Split||packet.Status!=""||
             !HostNetworkWire.Token(packet.RequestId)||
             RemoteSplitRequest.Decode(packet.Payload) is not { } request)return null;
-        return ToPacket(packet,Handle(actor,packet.RequestId,request,now));
+        return ToPacket(packet,Handle(actor,packet.RequestId,request,now,queryOnly:packet.Kind=="query"));
     }
 
     internal static NetworkPacket? ToPacket(NetworkPacket? request,HostSplitRequestOutcome? outcome)
     {
         if(request==null||outcome==null)return null;
-        if(outcome.Status==RemoteTransactionStatus.Authorized&&outcome.Authorization!=null)
+        if(outcome.Status==RemoteTransactionStatus.Authorized&&outcome.Authorization!=null&&
+            request.Kind!="query")
         {
             string? payload=outcome.Authorization.Encode();
             if(payload==null)return request.Reply("result",NetworkStatus.Unavailable) with {Payload=""};

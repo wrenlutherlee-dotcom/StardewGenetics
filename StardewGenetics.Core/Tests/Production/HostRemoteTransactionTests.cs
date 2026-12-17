@@ -173,6 +173,104 @@ public sealed class HostRemoteTransactionTests
         return Receive(host,challenge with {Kind="confirm",Status=""},now:now);
     }
 
+    private sealed class SplitChain : IDisposable
+    {
+        internal Fixture F=null!;
+        internal HostSaveSession? Session;
+        internal HostSaveLifecycle? Lifecycle;
+        internal HostRemoteTransactionCoordinator Coordinator=null!;
+        internal HostRemoteSplitService Service=null!;
+        internal HostNetworkSession Host=null!;
+        internal HostNetworkClient Client=null!;
+        internal readonly List<NetworkPacket> Outbox=new();
+        internal int Observes;
+        public void Dispose()=>Session?.Dispose();
+    }
+
+    private static SplitChain OpenSplitChain(bool sessionBacked=false,
+        Func<Fixture,HostNetworkClient>? clientFactory=null,long now=Now)
+    {
+        var chain=new SplitChain{F=new Fixture()};
+        chain.F.Core.FreezeRules();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            chain.F.Core.TryRestoreSave(value.SaveId,value,out var state)?state:null;
+        TrackedMaterial? Find(string id)=>Restore(
+            chain.Session?.Store.Read()??chain.F.Store.Read())?.Lifecycle.Find(id);
+        if(sessionBacked)
+        {
+            var saved=TransactionCheckpointCodec.Encode(
+                new InMemoryCoreTransactionStore(chain.F.Save.Export(0)).Export());
+            chain.Session=HostSaveSession.Open(chain.F.Core,SaveId,saved);
+            chain.Coordinator=new HostRemoteTransactionCoordinator(chain.Session.Store,Restore,Adapter,SaveId,
+                _=>chain.F.HostSlots(),Find,
+                ()=>{chain.Session.BlockTransactions();chain.F.Quarantined++;},
+                canOperate:()=>chain.Session.SessionUsable);
+            chain.Session.SetExternalGate(()=>!chain.Coordinator.HasOpenTransaction);
+            chain.Lifecycle=new HostSaveLifecycle(chain.Session);
+        }
+        else
+            chain.Coordinator=new HostRemoteTransactionCoordinator(chain.F.Store,Restore,Adapter,SaveId,
+                _=>chain.F.HostSlots(),Find,()=>chain.F.Quarantined++,
+                canOperate:()=>chain.F.GateOpen);
+        var store=chain.Session?.Store??chain.F.Store;
+        var service=new HostRemoteSplitService(chain.F.Core,store,Restore,Find,
+            _=>{chain.Observes++;return chain.F.ReadSlots();},Adapter,SaveId,
+            ()=>new GeneticTime("game",2),chain.Coordinator);
+        chain.Service=service;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(chain.F,chain.Coordinator,sender,p,now),
+            split:(sender,p)=>service.HandlePacket(sender,p,now));
+        chain.Host=host;
+        var client=clientFactory?.Invoke(chain.F)??
+            new HostNetworkClient(Handshake,2,true,chain.F.ReadClientSlots,null);
+        chain.Client=client;
+        bool authorizeReady=chain.Session?.CanBeginTransaction??true;
+        var challenge=Receive(host,client.Tick(now)!,now:now,sessionReady:true,
+            authorizeReady:authorizeReady);
+        var ready=Receive(host,client.Receive(challenge,true,now)!,now:now,sessionReady:true,
+            authorizeReady:authorizeReady);
+        var probe=client.Receive(ready,true,now)!;
+        Assert.Null(Receive(host,probe,now:now,sessionReady:true,authorizeReady:authorizeReady));
+        host.Drain(now,true,authorizeReady,_=>true,(_,_)=>{});
+        return chain;
+    }
+
+    private static NetworkPacket SendSplitApplication(SplitChain chain,string requestId,
+        RemoteSplitRequest request,long now=Now,bool authorizeReady=true)
+    {
+        Assert.Null(Receive(chain.Host,chain.Client.RequestSplit(requestId,request)!,
+            now:now,sessionReady:true,authorizeReady:authorizeReady));
+        chain.Outbox.Clear();
+        chain.Host.Drain(now,true,authorizeReady,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var reply=Assert.Single(chain.Outbox);
+        chain.Outbox.Clear();
+        return reply;
+    }
+
+    private static NetworkPacket SendSplitQuery(SplitChain chain,string requestId,
+        long now=Now,bool authorizeReady=true)
+    {
+        var packet=chain.Client.QuerySplit(requestId)!;
+        Assert.Null(Receive(chain.Host,packet,now:now,sessionReady:true,authorizeReady:authorizeReady));
+        chain.Outbox.Clear();
+        chain.Host.Drain(now,true,authorizeReady,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var reply=Assert.Single(chain.Outbox);
+        chain.Outbox.Clear();
+        return reply;
+    }
+
+    private static void ReconnectSplitClient(SplitChain chain,long now)
+    {
+        chain.Host.Disconnect(2);
+        var hello=chain.Client.Tick(now)!;
+        var challenge=Receive(chain.Host,hello,now:now);
+        var confirm=chain.Client.Receive(challenge,true,now)!;
+        var ready=Receive(chain.Host,confirm,now:now);
+        var probe=chain.Client.Receive(ready,true,now)!;
+        Assert.Null(Receive(chain.Host,probe,now:now));
+        chain.Host.Drain(now,true,_=>true,(_,_)=>{});
+    }
+
     private static (Fixture F,HostRemoteTransactionCoordinator C,HostRemoteSplitService Service,
         HostInventoryAuthorization Auth,string RequestId) CreateTrimmedRejectedTransaction()
     {
@@ -2356,6 +2454,244 @@ public sealed class HostRemoteTransactionTests
         Assert.Null(lookup.Authorization);
         Assert.True(guestNow-expiredHost>HostNetworkSession.LeaseMs);
         Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void RejectedApplicationQueryAfterSlotFreeNeverCreatesAuthorization()
+    {
+        using var chain=OpenSplitChain();
+        chain.F.RemoteSlots[2]=new(2,null,1,Fp("occupied"));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var first=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("result",first.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),first.Status);
+        Assert.Equal(1,chain.Observes);
+        Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        // 首次申请被前置条件拒绝且未建立协调器记录；目标槽恢复空闲后历史查询不得创建候选或授权。
+        chain.F.RemoteSlots.Remove(2);
+        var queryPacket=chain.Client.QuerySplit(requestId)!;
+        Assert.Equal("query",queryPacket.Kind);
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(queryPacket),out var decoded,true));
+        Assert.Equal("query",decoded!.Kind);
+        var queried=SendSplitQuery(chain,requestId);
+        Assert.Equal("result",queried.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),queried.Status);
+        Assert.Equal(1,chain.Observes);
+        Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        Assert.Null(chain.F.Store.Find(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0,chain.F.Executed);
+    }
+
+    [Fact]
+    public void QueryForNeverArrivedRequestCreatesNoCandidate()
+    {
+        using var chain=OpenSplitChain();
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var unsent=chain.Client.RequestSplit(requestId,request)!;
+        Assert.Equal("request",unsent.Kind);
+        // 申请未抵达 Host，不产生任何协调器记录；历史查询未命中仅拒绝且不观察/准备候选。
+        var queried=SendSplitQuery(chain,requestId);
+        Assert.Equal("result",queried.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),queried.Status);
+        Assert.Equal(0,chain.Observes);
+        Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        Assert.Null(chain.F.Store.Find(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0,chain.F.Executed);
+    }
+
+    [Fact]
+    public void ReconnectQueriesReturnExistingStatesWithoutNewCandidates()
+    {
+        void VerifyCase(string expectedStatus,long expectedRevision,
+            Func<Fixture,HostNetworkClient>? clientFactory,
+            Action<SplitChain,string,NetworkPacket> settle)
+        {
+            using var chain=OpenSplitChain(clientFactory:clientFactory);
+            string requestId=Guid.NewGuid().ToString("N");
+            var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+            var auth=SendSplitApplication(chain,requestId,request);
+            Assert.Equal("authorization",auth.Kind);
+            Assert.Equal(NetworkStatus.Authorized.ToString(),auth.Status);
+            settle(chain,requestId,auth);
+            int observes=chain.Observes;
+            ReconnectSplitClient(chain,Now+40000);
+            // 连接级请求缓存已清空；合法查询仍返回当前真实状态且不创建新候选。
+            var queried=SendSplitQuery(chain,requestId,now:Now+40000,authorizeReady:true);
+            Assert.Equal("result",queried.Kind);
+            Assert.Equal(expectedStatus,queried.Status);
+            Assert.Equal(observes,chain.Observes);
+            Assert.Equal(expectedRevision,chain.F.Store.Read().Revision);
+            chain.Client.Receive(queried,true,Now+40000);
+            Assert.Equal(Enum.Parse<NetworkStatus>(expectedStatus),chain.Client.SplitResult(requestId));
+        }
+
+        VerifyCase(NetworkStatus.Pending.ToString(),0L,null,
+            (chain,_,_)=>chain.Coordinator.Expire(Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1));
+        VerifyCase(NetworkStatus.Committed.ToString(),1L,
+            f=>new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute),
+            (chain,_,auth)=>{
+                var report=chain.Client.Receive(auth,true,Now)!;
+                Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+                Assert.Equal(NetworkStatus.Committed.ToString(),Receive(chain.Host,report).Status);
+            });
+        VerifyCase(NetworkStatus.Rejected.ToString(),0L,null,
+            (chain,_,auth)=>{
+                var report=chain.Client.Receive(auth,true,Now)!;
+                Assert.Equal(NetworkStatus.NotExecuted.ToString(),report.Status);
+                Assert.Equal(NetworkStatus.Rejected.ToString(),Receive(chain.Host,report).Status);
+            });
+        VerifyCase(NetworkStatus.Quarantined.ToString(),0L,
+            f=>new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,
+                (_,_)=>RemoteExecutionOutcome.Indeterminate()),
+            (chain,_,auth)=>{
+                var report=chain.Client.Receive(auth,true,Now)!;
+                Assert.Equal(NetworkStatus.Indeterminate.ToString(),report.Status);
+                Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(chain.Host,report).Status);
+                Assert.Equal(1,chain.F.Quarantined);
+            });
+    }
+
+    [Fact]
+    public void InFlightTransactionOwnerQueryAllowedWhenBusinessGateClosed()
+    {
+        using var chain=OpenSplitChain(sessionBacked:true);
+        Assert.True(chain.Session!.CanBeginTransaction);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("authorization",auth.Kind);
+        Assert.True(chain.Coordinator.HasOpenTransaction);
+        Assert.False(chain.Session.CanBeginTransaction);
+        Assert.True(chain.Session.SessionUsable);
+        int observes=chain.Observes;
+        var queried=SendSplitQuery(chain,requestId,authorizeReady:chain.Session.CanBeginTransaction);
+        Assert.Equal("result",queried.Kind);
+        Assert.Equal(NetworkStatus.Pending.ToString(),queried.Status);
+        Assert.Equal(observes,chain.Observes);
+        Assert.False(chain.Session.CanBeginTransaction);
+        Assert.True(chain.Coordinator.HasOpenTransaction);
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.Session.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void FrozenAndIsolatedQueriesDoNotRestoreAuthorizationOrCommit()
+    {
+        using(var chain=OpenSplitChain(sessionBacked:true))
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+            var auth=SendSplitApplication(chain,requestId,request);
+            Assert.Equal("authorization",auth.Kind);
+            chain.Coordinator.Suspend();
+            chain.Lifecycle!.FreezeForUnresolvedRemoteSave();
+            chain.Lifecycle.OnSaved();
+            Assert.False(chain.Session!.SessionUsable);
+            Assert.False(chain.Session.CanBeginTransaction);
+            int observes=chain.Observes;
+            var queried=SendSplitQuery(chain,requestId,authorizeReady:false);
+            Assert.Equal("result",queried.Kind);
+            Assert.Equal(NetworkStatus.Pending.ToString(),queried.Status);
+            Assert.Equal(observes,chain.Observes);
+            Assert.False(chain.Session.SessionUsable);
+            Assert.False(chain.Session.CanBeginTransaction);
+            Assert.Equal(0L,chain.Session.Store.Read().Revision);
+            Assert.Null(chain.Session.Store.Find(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        }
+
+        using(var chain=OpenSplitChain(sessionBacked:true,
+            clientFactory:f=>new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,
+                (_,_)=>RemoteExecutionOutcome.Indeterminate())))
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+            var auth=SendSplitApplication(chain,requestId,request);
+            var report=chain.Client.Receive(auth,true,Now)!;
+            Assert.Equal(NetworkStatus.Indeterminate.ToString(),report.Status);
+            Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(chain.Host,report).Status);
+            Assert.False(chain.Session!.SessionUsable);
+            Assert.False(chain.Session.CanBeginTransaction);
+            Assert.Equal(1,chain.F.Quarantined);
+            int observes=chain.Observes;
+            var queried=SendSplitQuery(chain,requestId,authorizeReady:false);
+            Assert.Equal("result",queried.Kind);
+            Assert.Equal(NetworkStatus.Quarantined.ToString(),queried.Status);
+            Assert.Equal(observes,chain.Observes);
+            Assert.False(chain.Session.SessionUsable);
+            Assert.False(chain.Session.CanBeginTransaction);
+            Assert.Equal(0L,chain.Session.Store.Read().Revision);
+            Assert.Null(chain.Session.Store.Find(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        }
+    }
+
+    [Fact]
+    public void QuerySameRequestIdWithChangedContentHashIsRejected()
+    {
+        using var chain=OpenSplitChain();
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("authorization",auth.Kind);
+        int observes=chain.Observes;
+        var changed=new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0"));
+        var query=chain.Client.QuerySplit(requestId)! with {Payload=changed.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(query),out var decoded,true));
+        Assert.Null(Receive(chain.Host,decoded!,now:Now,sessionReady:true,authorizeReady:false));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,false,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var result=Assert.Single(chain.Outbox);
+        Assert.Equal("result",result.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),result.Status);
+        Assert.Equal(observes,chain.Observes);
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void NonOwnerUnknownAndForgedQueriesCannotReadOrAuthorize()
+    {
+        using var chain=OpenSplitChain();
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("authorization",auth.Kind);
+        int observes=chain.Observes;
+        var ready3=Connect(chain.Host,3,Now);
+        var foreign=ready3 with {Kind="query",Status="",RequestId=requestId,
+            Operation=HostRemoteTransactionOperations.Split,Payload=request.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(foreign),out var decodedForeign,true));
+        Assert.Null(Receive(chain.Host,decodedForeign!,sender:3,now:Now,sessionReady:true,authorizeReady:true));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var foreignReply=Assert.Single(chain.Outbox);
+        Assert.Equal("result",foreignReply.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),foreignReply.Status);
+        // 未知事务查询同样拒绝且不观察/建候选。
+        string unknownId=Guid.NewGuid().ToString("N");
+        var unknownQuery=ready3 with {Kind="query",Status="",RequestId=unknownId,
+            Operation=HostRemoteTransactionOperations.Split,Payload=request.Encode()!};
+        Assert.Null(Receive(chain.Host,unknownQuery,sender:3,now:Now,sessionReady:true,authorizeReady:true));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var unknownReply=Assert.Single(chain.Outbox);
+        Assert.Equal("result",unknownReply.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),unknownReply.Status);
+        // 伪造 Actor 的查询在会话层拒绝，不进入业务链。
+        Assert.Equal(NetworkStatus.Rejected.ToString(),
+            Receive(chain.Host,foreign with {Actor=2},sender:3,now:Now,sessionReady:true,
+                authorizeReady:true).Status);
+        Assert.Equal(observes,chain.Observes);
+        Assert.Equal(0,chain.F.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        Assert.Null(chain.F.Store.Find(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
     }
 
     private sealed class FakeItem
