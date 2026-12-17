@@ -56,6 +56,14 @@ A3.6 授权视图同步、生命周期与验收整理新增 17 项定向回归�
 
 A3.6-R1 最终定向修复新增 7 项回归（Production Tests 最终 778/778 通过、0 失败、0 跳过；保留原 771 项）：`HostRemoteInventoryObservationTests` 5 项覆盖 `ViewChanged` 订阅者在快照/差量通知内立即调用 `HasUsableView` 与读取视图仍有效（通知前缓存/视图/修订/有效期/刷新状态已提交）、差量失败与观察失败后缓存失效仍保留同连接最高已接受修订并拒绝旧快照/同修订重放、同连接严格更新完整快照恢复、真实连接代际变化才重置修订下限且旧连接包拒绝、在途观察超时失效旧视图/当前连接内冷却重试/迟到旧响应不污染缓存、在途观察期间新增刷新需求保留并在响应后继续刷新；`HostRemoteTransactionTests` 2 项覆盖过期租期主动推送不读取不发送以及保存挂起清理视图缓存/LastView 后重连重建完整快照。Host Release Rebuild 25 个既有警告/0 错误；`RealRemoteWritesEnabled=false`，仍为纯逻辑/内存替身验证，不证明真实双机/保存持久化。
 
+## A3.7 稳定性、代码收敛与测试补齐
+
+- 生产测试范围：`HarvestMultiOutputPreparationTests` 仅依赖生产 Core/Definitions/Transactions，已纳入 Production Tests（4 个有效用例）；保留原 778 基线后为 782，再新增 35 项本轮回归，最终 817/817 通过、0 失败、0 跳过。其余未纳入顶层测试（FamilyStack/FamilyTree/GenomeBinding/GeneticsService/RuleCompatibility/RuleConfiguration/SchemaCompatibility/GeneticKernelAdapter/ReproductionPipeline/Localization/TestConfig）经复核依赖 `IncludeLegacyReference=false` 排除的旧引擎类型、旧配置或 `GeneticKernelAdapter`，继续隔离，不启用旧引擎。
+- 新增覆盖：A1 花卉联合事务真实 `JointInventoryTransaction.Begin/Recover` 14 项（单花无子代、单花/多花合法子代、再生/非再生、缺失颜色、种子错误颜色、伪造子代身份/数量/品质、批量恢复拒绝篡改与单次收敛、重复提交）；A2 保存前置检查失败冻结 4 项（游标/未结算库存失败、幂等与恢复冻结、正常配对）；A3 联机查询 7 项（拆分/字段/存储查询超时保持 Authorized/Pending 与账本、不确认证据、重连重传仍有效、错误摘要 Conflict 不污染、跨操作查询不覆盖原请求记录、迟到合法结果收敛）；B1 运行时规则组件/握手 2 项；B2 初始观察与主动刷新竞争 3 项（Ready→主动刷新→Probe 返回、Probe 迟到/重复、丢失与连接切换）；C4 固定输入 Content/EffectiveRule 指纹一致性 2 项；E2 重组 3 项（SingleGamete 非零重组、零率随机消费/结果一致、冻结参数、生产自然授粉调用链）。
+- 染色体重组生产调用链核查：`GeneticsCore.KernelResolver` 在冻结后使用 `FrozenReproductionSettings.GetSegregation(species)`，`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，因此算法与生产参数接入均存在；默认 `SegregationOptions.RecombinationPer100=0`，本轮未改概率、默认配置、随机消费或确定性结果。已修正过时注释，明确算法存在、生产参数接入、默认零率与完整实机验收的区别。
+- 有限性能收敛与可复核指标：`SmapiHarvestTransaction` 首次 `Observe` 返回同一次主线程准备快照及观察列表，移除其后立即重复的 `SmapiJointInventoryScanner.Scan`（该准备阶段扫描次数 2→1；真实写入前 Revalidate、适配器独立读取/投影复核、补偿与恢复扫描保留）。`HarvestFlowerColorPlanning` 的批量 `BindMany`/`ValidateMany` 每次调用只恢复候选 Core 一次（测试夹具断言 3 输出批次均为 1 次恢复，原为每输出 1 次）。D3 容器地址索引经评估可能影响真实实体引用/钱包列表/动态回购与歧义拒绝且缺少游戏实机验证，本轮仅记录静态定位开销与建议，未实施高风险优化；无实机性能数据，不将本批优化标记为 C29 全面完成。
+- 验证命令与结果：`dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 817 通过/0 失败/0 跳过；`dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 成功、25 个既有 nullable 警告/0 错误。仍为纯逻辑/内存替身验证，不证明真实 SMAPI 双机、真实存档持久化或游戏实机行为；`RealRemoteWritesEnabled=false` 保持。
+
 ### A3.6 后未来真实双端联机验收清单（待双机环境，不新增文档）
 
 当前用户确认暂不具备 Host/Guest 双机环境，以下项目保留为后续真实联机验收门禁；不得以自动化、内存替身、`BlockedRemoteStorageWorld` 或 Host 构建通过替代：

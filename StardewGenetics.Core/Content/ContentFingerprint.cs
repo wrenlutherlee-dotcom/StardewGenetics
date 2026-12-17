@@ -13,23 +13,7 @@ public static class ContentFingerprint
         }).ToArray();
         var element=JsonSerializer.SerializeToElement(ordered);
         using var stream=new MemoryStream();
-        using(var writer=new Utf8JsonWriter(stream)) Write(writer,element);
+        using(var writer=new Utf8JsonWriter(stream)) CanonicalJson.Write(writer,element);
         return "sg-content-v1:"+Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
-    }
-    private static void Write(Utf8JsonWriter writer,JsonElement element)
-    {
-        switch(element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                writer.WriteStartObject();
-                foreach(var p in element.EnumerateObject().OrderBy(p=>p.Name,StringComparer.Ordinal))
-                {writer.WritePropertyName(p.Name);Write(writer,p.Value);}
-                writer.WriteEndObject();break;
-            case JsonValueKind.Array:
-                writer.WriteStartArray();
-                foreach(var item in element.EnumerateArray())Write(writer,item);
-                writer.WriteEndArray();break;
-            default:element.WriteTo(writer);break;
-        }
     }
 }

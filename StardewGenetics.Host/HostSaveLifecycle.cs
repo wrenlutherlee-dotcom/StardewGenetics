@@ -9,6 +9,23 @@ internal sealed class HostSaveLifecycle
     internal HostSaveLifecycle(HostSaveSession session)
         =>this.session=session??throw new ArgumentNullException(nameof(session));
 
+    /// <summary>执行保存前置检查并暂存检查点；任一前置检查或暂存异常均进入统一失败冻结。</summary>
+    internal string RunSave(Action precheck,Action<string> stage)
+    {
+        ArgumentNullException.ThrowIfNull(precheck);
+        ArgumentNullException.ThrowIfNull(stage);
+        try
+        {
+            precheck();
+            return StageCheckpoint(stage);
+        }
+        catch
+        {
+            OnSaveFailed();
+            throw;
+        }
+    }
+
     /// <summary>暂存检查点；任何暂存异常都会永久冻结当前会话。</summary>
     internal string StageCheckpoint(Action<string> stage)
     {

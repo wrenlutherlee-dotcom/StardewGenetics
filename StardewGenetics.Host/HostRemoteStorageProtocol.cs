@@ -36,10 +36,6 @@ internal static class HostRemoteStorageOperations
         =>operation==ShippingSettle||operation==BuybackRetire;
 
     internal static bool Managed(string? operation)=>Allowed(operation)||HostOnly(operation);
-
-    internal static bool ValidContainerKind(string? kind)
-        =>kind==Chest||kind==BigChest||kind==MiniShipping||kind==MainShipping||
-            kind==ShopBuyback||kind==ShopResale;
 }
 
 /// <summary>

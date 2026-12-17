@@ -89,6 +89,15 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - A3.6-R1 定向修复：视图 `ViewChanged` 通知前原子提交缓存、视图、最高接受修订、有效期与刷新状态；同一连接代际保留最高已接受修订下限，缓存失效后旧快照/同修订重放不能恢复有效缓存，仅严格更新完整快照可重建且仅真实会话/连接代际变化重置；在途只读观察复用 `QueueMs` 有界超时（3000ms）、当前连接内冷却重试、超时失效旧视图并忽略迟到旧响应、保留在途期间新增刷新需求；Host 主动推送前校验当前认证会话/连接/租期与 `MaxViewBytes` 长度限制且仅在可发送时更新 `LastView`；`SmapiNetworkAdapter` 只读视图查询/刷新入口核验客机身份、屏幕、世界/存档、保存状态与 Host peer 连接。
 - 验证：Production Tests 778/778 通过（A3.6 新增 17 项 + A3.6-R1 新增 7 项定向回归），Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机/分屏/无 Mod/真实同步与真实存档重载仍待实机验收，不宣称 H12/H13 闭环。
 
+## A3.7 稳定性与代码收敛（软件层完成，门禁关闭）
+
+- 花卉联合事务：`JointInventoryTransaction` 对 `core.harvest.flower:` 计划依据权威 harvest 事件、母株身份、成熟周期、`PollinationOffspringRegistration.MaterialId`、保存的受精回执及候选 Core 材料严格区分花朵主产物与合法子代种子；花朵输出必须由 `HarvestFlowerColorPlanning` 验证颜色，合法子代种子必须无花朵颜色、数量 1、品质 0、身份/物种与候选材料一致；未知新增产物、不完整事件、伪造子代、缺失颜色或错误种子颜色拒绝。`Begin`、`Recover` 与现有 Host 准备/恢复路径共用基础角色判定，不改变遗传表达或授粉概率。
+- 保存失败冻结：`HostSaveLifecycle.RunSave` 将保存前检查（游标归还、临时回购/出货库存）与 `StageCheckpoint` 统一到失败冻结路径；任一异常清除待确认状态、保留既有日志、不伪造暂存成功，Saved 不解除失败会话写入冻结，重复失败幂等，恢复检查点冻结保持。
+- 运行时与观察：启动冻结后 `RuntimeRevision` 增加 `rules` 组件承载 `EffectiveRuleFingerprint`，未冻结/无指纹不开放网络会话；`HostNetworkClient` 初始自动观察与主动刷新共用单在途观察入口，不覆盖在途请求身份并保留在途刷新需求。
+- 公共逻辑收敛：新增内部 `HostHarvestPlanPreparation` 统一本地/远端稳定收获产物 ID、单/多产物与花色规划；`ModEntry.TryPrepareHarvestCycleCore` 统一收获成熟周期/授粉回执/候选采集（保留本地位置与远端行动者/地点校验差异）；三个 Remote Service 共用状态映射、查询归一、终态与授权摘要/槽位派生；`HostRemoteStorageService` 抽取 `SettleShipping`/`ExpireBuyback` 共同观察、槽位筛选与材料校验；移除经核查无调用的内部方法（`SmapiInventoryScanner.ScanPlayer`、`SmapiContainerDiscovery.Discover`、`SmapiGrowthBaseline.Project`、`HostRemoteFieldOperations.UsesGuestInventory`、`HostRemoteStorageOperations.ValidContainerKind`、`RemoteStorageObservationRules.MatchesBoundSlot`、`HostNetworkSession.AuthorizeField`）。
+- 有限性能：`SmapiHarvestSlotPreparation.Observe` 输出本次快照/观察，`SmapiHarvestTransaction` 复用首次准备结果移除立即重复扫描（独立写前复核、适配器投影验证、补偿/恢复观察保留）；批量花色规划单次恢复候选 Core。D3 容器地址索引经评估未实施高风险改动；无实机性能数据，不声称 C29 全面完成。
+- 验证：Production Tests 817/817 通过、0 失败/0 跳过，Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机、真实存档与实机验收未完成。
+
 ## 支持范围与维护
 
 具体覆盖范围、未支持入口及验收状态以仓库级 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) 为唯一来源。本文件不维护第二份状态表。局部库存扫描不能被描述为全世界库存或全局唯一性证明。特殊容器、果树、采集物、强制镰刀、祝尼魔及第三方特殊收获路径须逐项核查。Core Tests 不证明真实 SMAPI 保存、进程终止恢复、多人实机行为或游戏内兼容性。

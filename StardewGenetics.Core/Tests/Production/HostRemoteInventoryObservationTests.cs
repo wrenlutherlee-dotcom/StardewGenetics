@@ -1013,4 +1013,118 @@ public sealed class HostRemoteInventoryObservationTests
         Assert.Equal("shipping",kind);
         Assert.Equal("2",owner);
     }
+
+    private static (NetworkPacket Ready,NetworkPacket Probe) ConnectObservationClient(
+        HostNetworkSession host,HostNetworkClient client,long now)
+    {
+        var challenge=Receive(host,client.Tick(now)!,now:now);
+        var confirm=client.Receive(challenge,true,now)!;
+        var ready=Receive(host,confirm,now:now);
+        var probe=client.Receive(ready,true,now)!;
+        Assert.Equal(HostNetworkWire.Probe,probe.Operation);
+        return (ready,probe);
+    }
+
+    [Fact]
+    public void ActiveRefreshBeforeProbeResultIsNotOverwrittenOrDropped()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        var (_,probe)=ConnectObservationClient(host,client,100);
+        Assert.Null(Receive(host,probe,now:100));
+        host.Drain(100,true,_=>true,(_,p)=>outbox.Add(p));
+        var probeResult=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Accepted.ToString(),probeResult.Status);
+        outbox.Clear();
+
+        // Probe 未返回前主动请求刷新并发出在途观察。
+        Assert.True(client.RequestViewRefresh());
+        var refresh=client.NextViewRefresh(100)!;
+        Assert.Equal(HostNetworkWire.ObserveFull,refresh.Operation);
+        string refreshRequestId=refresh.RequestId;
+        Assert.Null(Receive(host,refresh,now:100));
+        host.Drain(100,true,_=>true,(_,p)=>outbox.Add(p));
+        var refreshResult=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Observed.ToString(),refreshResult.Status);
+        // 在途观察期间再次产生刷新需求。
+        Assert.True(client.RequestViewRefresh());
+        // Probe 迟到不得覆盖在途请求身份或清除待处理刷新需求。
+        Assert.Null(client.Receive(probeResult,true,100));
+        Assert.False(client.HasUsableView(100));
+        Assert.Null(client.Receive(refreshResult,true,100));
+        Assert.NotNull(client.InventoryView);
+        Assert.NotNull(client.Cache);
+        Assert.Equal(refreshRequestId,refresh.RequestId);
+        // 重复迟到 Probe 结果被忽略，不重新开启初始观察。
+        Assert.Null(client.Receive(probeResult,true,100));
+        Assert.Null(client.NextViewRefresh(100));
+        var next=client.NextViewRefresh(1100)!;
+        Assert.Equal(HostNetworkWire.Observe,next.Operation);
+        Assert.NotEqual(refreshRequestId,next.RequestId);
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void ProbeResultAfterCompletedRefreshDoesNotCreateDuplicateObservation()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        var (_,probe)=ConnectObservationClient(host,client,100);
+        Assert.Null(Receive(host,probe,now:100));
+        host.Drain(100,true,_=>true,(_,p)=>outbox.Add(p));
+        var probeResult=Assert.Single(outbox);
+        outbox.Clear();
+        Assert.True(client.RequestViewRefresh());
+        var refresh=client.NextViewRefresh(100)!;
+        Assert.Null(Receive(host,refresh,now:100));
+        host.Drain(100,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Null(client.Receive(Assert.Single(outbox),true,100));
+        var view=client.InventoryView;
+        Assert.NotNull(view);
+        // Probe 结果在主动刷新完成后才到达：已有有效视图，不覆盖也不再发额外初始观察。
+        Assert.Null(client.Receive(probeResult,true,100));
+        Assert.Same(view,client.InventoryView);
+        Assert.Null(client.NextViewRefresh(1100));
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void LostProbeDoesNotBlockRefreshAndConnectionSwitchResetsInFlightObservation()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        var (_,probe)=ConnectObservationClient(host,client,100);
+        // Probe 请求丢失：主动刷新仍可在 Ready 会话内工作。
+        Assert.True(client.RequestViewRefresh());
+        var refresh=client.NextViewRefresh(100)!;
+        Assert.Null(Receive(host,refresh,now:100));
+        host.Drain(100,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Null(client.Receive(Assert.Single(outbox),true,100));
+        Assert.NotNull(client.InventoryView);
+        // 连接切换：清空在途观察并重新认证，新请求身份不受旧请求影响。
+        outbox.Clear();
+        host.Disconnect(2);
+        long reconnect=100+20000;
+        Assert.True(client.RequestViewRefresh());
+        client.Clear();
+        var (_,nextProbe)=ConnectObservationClient(host,client,reconnect);
+        Assert.Null(Receive(host,nextProbe,now:reconnect));
+        host.Drain(reconnect,true,_=>true,(_,p)=>outbox.Add(p));
+        var probeResult=Assert.Single(outbox);
+        outbox.Clear();
+        var initial=client.Receive(probeResult,true,reconnect)!;
+        Assert.Equal(HostNetworkWire.Observe,initial.Operation);
+        Assert.NotEqual(refresh.RequestId,initial.RequestId);
+        Assert.Null(Receive(host,initial,now:reconnect));
+        host.Drain(reconnect,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Null(client.Receive(Assert.Single(outbox),true,reconnect));
+        Assert.NotNull(client.InventoryView);
+        f.Unchanged();
+    }
 }

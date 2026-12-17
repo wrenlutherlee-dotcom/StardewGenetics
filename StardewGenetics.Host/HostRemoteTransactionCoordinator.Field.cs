@@ -206,8 +206,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
         if(actor!=entry.Authorization.Actor||evidence.Actor!=actor||
             requestId!=entry.Authorization.RequestId||
             evidence.Operation!=entry.Authorization.Operation)return RemoteTransactionStatus.Rejected;
-        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)
+        if(IsTerminal(entry.Status))
         {
             if(entry.Status==RemoteTransactionStatus.Rejected&&
                 (evidence.Applied||evidence.Uncertain)&&
@@ -288,8 +287,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
 
     private RemoteTransactionStatus VerifyFieldEntry(FieldEntry entry,long now)
     {
-        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)return entry.Status;
+        if(IsTerminal(entry.Status))return entry.Status;
         if(!Available())
         {
             entry.Status=RemoteTransactionStatus.PendingConfirmation;

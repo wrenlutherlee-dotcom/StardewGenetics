@@ -11,7 +11,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>Host 处理规范拆分意图后的裁决结果；授权身份、Core 候选与新输出身份均由 Host 生成。</summary>
 internal sealed record HostSplitRequestOutcome(RemoteTransactionStatus Status,
-    HostInventoryAuthorization? Authorization=null);
+    HostInventoryAuthorization? Authorization=null,NetworkStatus? WireStatus=null);
 
 /// <summary>
 /// Host 侧最小拆分请求处理链：校验客机意图与当前真实观察，生成 Core 候选与规范授权，
@@ -59,18 +59,20 @@ internal sealed class HostRemoteSplitService
             return new(RemoteTransactionStatus.Rejected);
         string? requestHash=request.ContentHash();
         if(requestHash==null)return new(RemoteTransactionStatus.Rejected);
+        if(queryOnly)
+        {
+            // 历史查询只返回可与当前行动者/请求摘要安全关联的真实裁决状态；
+            // 不返回已有授权，不触发 Verify/Core 提交，也不推断请求仍可执行。
+            var query=coordinator.QuerySplit(actor,requestId,requestHash,now);
+            if(query.Match==RemoteLookupMatch.Conflict)
+                return new(RemoteTransactionStatus.Rejected,null,NetworkStatus.Conflict);
+            if(query.Match==RemoteLookupMatch.Unknown)
+                return new(RemoteTransactionStatus.Rejected);
+            return new(query.Status??RemoteTransactionStatus.Rejected);
+        }
         var lookup=coordinator.Lookup(actor,requestId,requestHash,now);
         if(lookup.Status is { } existing)
         {
-            if(queryOnly)
-            {
-                // 历史查询只返回可与当前行动者/请求摘要安全关联的真实裁决状态；
-                // 不返回已有授权，不触发 Verify/Core 提交，也不推断请求仍可执行。
-                var status=existing is RemoteTransactionStatus.Authorized
-                    or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
-                    ?RemoteTransactionStatus.PendingConfirmation:existing;
-                return new(status);
-            }
             if(existing==RemoteTransactionStatus.Authorized&&lookup.Authorization!=null)
             {
                 if(!RemoteSplitPlanRules.TryParse(lookup.Authorization,out var existingPlan)||
@@ -86,8 +88,6 @@ internal sealed class HostRemoteSplitService
             }
             return new(existing);
         }
-        // 查询未命中：仅拒绝，不进入观察、Core 候选准备、材料身份派生或授权签发。
-        if(queryOnly)return new(RemoteTransactionStatus.Rejected);
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return new(RemoteTransactionStatus.Rejected);
         var raw=observeSlots(actor);
@@ -163,15 +163,8 @@ internal sealed class HostRemoteSplitService
                 Payload=payload
             };
         }
-        var status=outcome.Status switch
-        {
-            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
-            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
-            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
-            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
-            RemoteTransactionStatus.Authorized=>NetworkStatus.Pending,
-            _=>NetworkStatus.Unavailable
-        };
-        return request.Reply("result",status) with {Payload=""};
+        if(outcome.WireStatus is { } wireStatus)
+            return request.Reply("result",wireStatus) with {Payload=""};
+        return request.Reply("result",HostRemoteTransactionCoordinator.NetworkStatusOf(outcome.Status)) with {Payload=""};
     }
 }

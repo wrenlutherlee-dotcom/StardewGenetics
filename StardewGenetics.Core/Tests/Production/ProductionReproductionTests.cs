@@ -1,6 +1,11 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
 
 namespace StardewGenetics.Tests;
 
@@ -90,5 +95,58 @@ public sealed class ProductionKernelIndependenceTests
         var clone = kernel.CloneGeneticContent(parent);
         Assert.Equal(parent.Material.Genes["Color"].ToArray(), clone.Material.Genes["Color"].ToArray());
         Assert.NotSame(parent.Material.Genes, clone.Material.Genes);
+    }
+}
+
+public sealed class ProductionPollinationRecombinationTests
+{
+    [Fact]
+    public void FrozenCoreNaturalPollinationUsesConfiguredRecombinationRate()
+    {
+        bool recombinant=false;
+        for(int seed=0;seed<100&&!recombinant;seed++)
+        {
+            var core=new GeneticsCore(randomFactory:()=>new Random(seed),
+                segregationOptions:_=>new(SegregationMode.SingleGamete,RecombinationPer100:1));
+            var schema=new SchemaReference("Pack.Schema",1);
+            Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,
+                new[]{new ChromosomeSpec(1,100)},
+                new[]{new LocusSpec("L",1,0,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)}),
+                      new LocusSpec("M",1,100,new[]{new AlleleSpec("B",1),new AlleleSpec("b",0)})})));
+            Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("Pack.Plant",schema,2,
+                new Dictionary<string,IReadOnlyList<string>>{
+                    ["L"]=new[]{"A","a"},["M"]=new[]{"B","b"}})));
+            Assert.Empty(core.ReproductionRules.Register(new("Pack.Cross","Pack.Plant",
+                ReproductionMode.CrossFertilization,TransferMode.Pollination,Array.Empty<string>())));
+            Assert.True(core.Development.Register(new("Pack.Plant",2,4,2,4,new[]{"L","M"},
+                Array.Empty<string>(),Array.Empty<string>())));
+            core.FreezeRules();
+            Assert.Equal(1,core.FrozenReproductionSettings!.GetSegregation("Pack.Plant").RecombinationPer100);
+            var save=core.CreateSave("save");
+            var time=new GeneticTime("game",1);
+            var mother=save.Lineage.Found(core.InitialMaterials.Create("Pack.Plant"),"mother","mfam");
+            var donor=save.Lineage.Found(core.InitialMaterials.Create("Pack.Plant"),"donor","dfam");
+            save.Lifecycle.Track(mother,"mother",1,time,"mother-created");
+            save.Lifecycle.Track(donor,"donor",1,time,"donor-created");
+            var store=new InMemoryCoreTransactionStore(save.Export(0));
+            CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>
+                core.TryRestoreSave("save",snapshot,out var state)?state:null;
+            var transfer=new PollinationPreparation(store,Restore);
+            var candidates=new[]{new PollenCandidate(new ReproductionParent("donor",donor),1)};
+            Assert.Equal(TransactionStatus.Prepared,transfer.Prepare("mother",0,"Pack.Cross",
+                store.Read().Revision,candidates,10,20,out var preparedTransfer).Status);
+            Assert.Equal(TransactionStatus.Committed,transfer.Commit(preparedTransfer!).Status);
+            var fertilize=new PollinationFertilizationPreparation(store,Restore);
+            Assert.Equal(TransactionStatus.Prepared,fertilize.Prepare("mother",0,
+                store.Read().Revision,11,out var preparedFertilize).Status);
+            Assert.Equal(TransactionStatus.Committed,fertilize.Commit(preparedFertilize!).Status);
+            Assert.True(PollinationOffspringReceipt.TryRead(store,"mother",0,out var outcome));
+            var child=outcome!.Offspring!;
+            var left=child.Material.Genes["L"];
+            var right=child.Material.Genes["M"];
+            for(int copy=0;copy<left.Count&&copy<right.Count;copy++)
+                recombinant|=left[copy]+right[copy] is "Ab" or "aB";
+        }
+        Assert.True(recombinant);
     }
 }

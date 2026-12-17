@@ -14,7 +14,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>Host 处理普通田间意图后的裁决结果；授权、Core 候选及新材料身份均由 Host 生成。</summary>
 internal sealed record HostFieldRequestOutcome(RemoteTransactionStatus Status,
-    HostFieldAuthorization? Authorization=null);
+    HostFieldAuthorization? Authorization=null,NetworkStatus? WireStatus=null);
 
 /// <summary>
 /// Host 侧普通田间生命周期处理链：验证认证行动者意图与真实观察，复用 Core 候选准备逻辑，
@@ -92,16 +92,9 @@ internal sealed class HostRemoteFieldService
                 Payload=payload
             };
         }
-        var status=outcome.Status switch
-        {
-            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
-            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
-            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
-            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
-            RemoteTransactionStatus.Authorized=>NetworkStatus.Pending,
-            _=>NetworkStatus.Unavailable
-        };
-        return request.Reply("result",status) with {Payload=""};
+        if(outcome.WireStatus is { } wireStatus)
+            return request.Reply("result",wireStatus) with {Payload=""};
+        return request.Reply("result",HostRemoteTransactionCoordinator.NetworkStatusOf(outcome.Status)) with {Payload=""};
     }
 
     internal HostFieldRequestOutcome Handle(long actor,string requestId,RemoteFieldRequest? request,long now,
@@ -111,16 +104,18 @@ internal sealed class HostRemoteFieldService
             return new(RemoteTransactionStatus.Rejected);
         string? requestHash=request.ContentHash();
         if(requestHash==null)return new(RemoteTransactionStatus.Rejected);
+        if(queryOnly)
+        {
+            var query=coordinator.QueryManaged(actor,requestId,request.Operation,requestHash,now);
+            if(query.Match==RemoteLookupMatch.Conflict)
+                return new(RemoteTransactionStatus.Rejected,null,NetworkStatus.Conflict);
+            if(query.Match==RemoteLookupMatch.Unknown)
+                return new(RemoteTransactionStatus.Rejected);
+            return new(query.Status??RemoteTransactionStatus.Rejected);
+        }
         var lookup=coordinator.LookupField(actor,requestId,request.Operation,requestHash,now);
         if(lookup.Status is { } existing)
         {
-            if(queryOnly)
-            {
-                var status=existing is RemoteTransactionStatus.Authorized or RemoteTransactionStatus.Executed
-                    or RemoteTransactionStatus.PendingConfirmation
-                    ?RemoteTransactionStatus.PendingConfirmation:existing;
-                return new(status);
-            }
             if(existing==RemoteTransactionStatus.Authorized&&lookup.Authorization!=null)
             {
                 var authorization=lookup.Authorization;
@@ -133,7 +128,6 @@ internal sealed class HostRemoteFieldService
                 return new(coordinator.Verify(HostInventoryAuthorization.TransactionIdOf(actor,requestId),now));
             return new(existing);
         }
-        if(queryOnly)return new(RemoteTransactionStatus.Rejected);
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return new(RemoteTransactionStatus.Rejected);
         return request.Operation switch
@@ -414,15 +408,10 @@ internal sealed class HostRemoteFieldService
                 guestSlot.ToString(CultureInfo.InvariantCulture));
         }
         int count=crop.OutputQuantity;
-        string cycleText=cycle.ToString(CultureInfo.InvariantCulture);
-        string DeriveOutputId(int index)=>count==1
-            ?HostStableIdentity.Derive(secret,"harvest-material",saveId,materialId,cycleText)
-            :HostStableIdentity.Derive(secret,"harvest-material",saveId,materialId,cycleText,
-                index.ToString(CultureInfo.InvariantCulture));
         var outputs=new List<RemoteHarvestOutput>(count);
         for(int index=0;index<count;index++)
         {
-            string outputId=DeriveOutputId(index);
+            string outputId=HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,materialId,cycle,count,index);
             bool guest=!scytheRoute&&index==0;
             var address=guest?guestAddress!:
                 HostGroundSlotAddress.Create(request.Location,outputId);
@@ -466,47 +455,14 @@ internal sealed class HostRemoteFieldService
             return new(RemoteTransactionStatus.Rejected);
         var geneticTime=time();
         if(geneticTime==null)return new(RemoteTransactionStatus.Rejected);
-        var preparation=new HarvestPreparation(store,restore,core.Bindings);
         var outputRequests=outputs.Select(o=>new HarvestOutputRequest(o.Address,o.MaterialId,1,
             crop.MaximumStackSize,o.Quality)).ToArray();
-        var outputIds=outputs.Select(o=>o.MaterialId).ToArray();
-        HarvestFlowerColorPlanning? colors=null;
-        JointInventoryIntent? intent;
-        if(outputRequests.Length>1||offspringAddress!=null)
-        {
-            intent=preparation.PrepareMany(core.EffectiveRuleFingerprint!,current.Revision,baseline,
-                cropAddress,"stardew",crop.SeedPlantObjectId!,crop.HarvestObjectId!,outputRequests,
-                cycle,crop.Regrows,geneticTime,crop.IsFlower,offspringAddress,
-                offspringMaterialId==null?null:"(O)"+crop.SeedPlantObjectId);
-            if(intent!=null&&crop.IsFlower)
-            {
-                colors=new HarvestFlowerColorPlanning(
-                    new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),restore);
-                intent=outputIds.Length>1?colors.BindMany(intent,outputIds):colors.Bind(intent,outputIds[0]);
-            }
-        }
-        else if(crop.IsFlower)
-        {
-            colors=new HarvestFlowerColorPlanning(
-                new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),restore);
-            intent=preparation.PrepareFlower(colors,core.EffectiveRuleFingerprint!,current.Revision,baseline,
-                cropAddress,outputs[0].Address,"stardew",crop.SeedPlantObjectId!,crop.HarvestObjectId!,
-                outputs[0].MaterialId,cycle,outputRequests[0].Quantity,crop.MaximumStackSize,
-                crop.Regrows,geneticTime,outputRequests[0].Quality);
-        }
-        else
-        {
-            intent=preparation.Prepare(core.EffectiveRuleFingerprint!,current.Revision,baseline,
-                cropAddress,outputs[0].Address,"stardew",crop.SeedPlantObjectId!,crop.HarvestObjectId!,
-                outputs[0].MaterialId,cycle,outputRequests[0].Quantity,crop.MaximumStackSize,
-                crop.Regrows,geneticTime,requiresFlowerColor:false,quality:outputRequests[0].Quality);
-        }
-        if(intent==null)return new(RemoteTransactionStatus.Rejected);
-        if(colors!=null&&(outputIds.Length>1
-            ?!colors.ValidateMany(intent,outputIds):!colors.Validate(intent,outputIds[0])))
-            return new(RemoteTransactionStatus.Rejected);
-        if(!crop.IsFlower&&intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null))
-            return new(RemoteTransactionStatus.Rejected);
+        var preparedHarvest=HostHarvestPlanPreparation.Prepare(core,store,restore,
+            core.EffectiveRuleFingerprint!,current.Revision,baseline,cropAddress,"stardew",
+            crop.SeedPlantObjectId!,crop.HarvestObjectId!,outputRequests,cycle,crop.Regrows,geneticTime,
+            crop.IsFlower,offspringAddress,offspringMaterialId==null?null:"(O)"+crop.SeedPlantObjectId);
+        if(preparedHarvest==null)return new(RemoteTransactionStatus.Rejected);
+        var intent=preparedHarvest.Intent;
         var physicalGuard=PhysicalInventoryGuard.ForPlan(baseline,intent.Inventory,observations);
         var covered=new HashSet<string>(StringComparer.Ordinal){playerContainer,request.Location};
         covered.Add("location:"+Uri.EscapeDataString(request.Location));

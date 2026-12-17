@@ -60,7 +60,21 @@ internal static class SmapiHarvestSlotPreparation
         IReadOnlyList<int>? reservedOutputSlots=null,Action? onInsufficientSlots=null,
         Func<string,long,int,int,string>? deriveOutputId=null,
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs=null)
+        =>Observe(player,location,dirt,crop,saveId,bindings,find,junimoHarvester,isForcedScytheHarvest,
+            reservedOutputSlot,reservedOutputSlots,onInsufficientSlots,deriveOutputId,reservedGroundOutputs,
+            out _,out _);
+
+    internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
+        HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
+        Func<string,TrackedMaterial?> find,JunimoHarvester? junimoHarvester,
+        bool isForcedScytheHarvest,int? reservedOutputSlot,
+        IReadOnlyList<int>? reservedOutputSlots,Action? onInsufficientSlots,
+        Func<string,long,int,int,string>? deriveOutputId,
+        IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs,
+        out GeneticInventorySnapshot? snapshot,out IReadOnlyList<ObservedInventorySlot> observations)
     {
+        snapshot=null;
+        observations=Array.Empty<ObservedInventorySlot>();
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
             !ReferenceEquals(player.currentLocation,location)||
@@ -156,7 +170,9 @@ internal static class SmapiHarvestSlotPreparation
         int outputSlot=outputProofs[0].Slot;
         var outputAddresses=outputProofs.Select(slot=>slot.Address).ToArray();
         var outputAddress=outputAddresses[0];
-        var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
+        var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out var observed);
+        snapshot=inventory.Snapshot;
+        observations=observed;
         if(inventory.Snapshot==null||inventory.Issues.Count!=0||
             outputAddresses.Any(address=>inventory.Snapshot.Slots.Any(slot=>slot.Address==address)))
             return null;

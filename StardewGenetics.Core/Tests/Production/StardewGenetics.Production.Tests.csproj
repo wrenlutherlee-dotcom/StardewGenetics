@@ -44,6 +44,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostPlantingSlotGuard.cs" Link="Host/HostPlantingSlotGuard.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingMutationBatch.cs" Link="Host/HostPlantingMutationBatch.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostJointInventoryAdapter.cs" Link="Host/HostJointInventoryAdapter.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostHarvestPlanPreparation.cs" Link="Host/HostHarvestPlanPreparation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostFounderCandidateSelection.cs" Link="Host/HostFounderCandidateSelection.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingInputPolicy.cs" Link="Host/HostPlantingInputPolicy.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropInventoryObservation.cs" Link="Host/HostCropInventoryObservation.cs" />
@@ -64,7 +65,7 @@
     <Compile Include="../ContentFingerprintTests.cs;../ContentPackLoaderTests.cs;../ContractGeneticKernelTests.cs;../ContractTests.cs;../CopyPositionsTests.cs;../CoreSaveJournalTests.cs" />
     <Compile Include="../CoreSavePollinationTests.cs;../CoreSaveStateTests.cs;../DataRecoveryTests.cs;../DefinitionRegistryTests.cs;../DevelopmentRulesTests.cs;../DiscreteEffectProjectionTests.cs;../EffectActionRegistryTests.cs;../EffectExecutionTests.cs" />
     <Compile Include="../EffectiveReproductionSettingsTests.cs;../EffectiveRuleRevisionTests.cs;../EngineeringRandomIsolationTests.cs;../ExpressionTests.cs;../ExtensionDataStoreTests.cs;../FileCoreTransactionStoreTests.cs;../FlowerColorSelectionTests.cs;../FounderGameteLineageTests.cs;../FusionPolicyTests.cs;../GameteFusionTests.cs" />
-    <Compile Include="../PlantingPreparationTests.cs;../HarvestPreparationTests.cs;../PlantBindingTests.cs;../InventoryScanTests.cs;../InventoryRevisionTrackerTests.cs;../JointInventoryRecoveryTests.cs;../MultiplayerProtocolTests.cs;../PhysicalInventoryGuardTests.cs" />
+    <Compile Include="../PlantingPreparationTests.cs;../HarvestPreparationTests.cs;../HarvestMultiOutputPreparationTests.cs;../PlantBindingTests.cs;../InventoryScanTests.cs;../InventoryRevisionTrackerTests.cs;../JointInventoryRecoveryTests.cs;../MultiplayerProtocolTests.cs;../PhysicalInventoryGuardTests.cs" />
     <Compile Include="../GeneInteractionTests.cs;../GeneticAnnotationsTests.cs;../GeneticEventTests.cs;../GeneticHistoryTests.cs;../GeneticInventoryTests.cs;../GeneticsApiSessionTests.cs;../GeneticsCoreTests.cs;../GeneticsQueryTests.cs" />
     <Compile Include="../GrowthActionSelectionTests.cs;../GrowthBaselineStateTests.cs;../GrowthPhaseProjectionTests.cs;../InitialMaterialFactoryTests.cs;../InventoryContainersTests.cs;../LifecyclePersistenceTests.cs" />
     <Compile Include="../LifecycleServiceTests.cs;../LineagePersistenceTests.cs;../LineageServiceTests.cs;../LocusEditingTests.cs;../MaterialBindingTests.cs;../MaterialMergeTests.cs" />

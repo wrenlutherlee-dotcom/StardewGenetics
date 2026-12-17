@@ -4,6 +4,7 @@ using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
+using StardewGenetics.Core.Transactions;
 using Xunit;
 
 namespace StardewGenetics.Tests;

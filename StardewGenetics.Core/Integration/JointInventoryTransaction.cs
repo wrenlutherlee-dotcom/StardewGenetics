@@ -1,4 +1,7 @@
+using System.Text.Json;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Transactions;
 
 namespace StardewGenetics.Core.Integration;
@@ -29,17 +32,85 @@ public sealed class JointInventoryTransaction
     private readonly Func<JointInventoryIntent,bool>? validateEffects;
     private bool EffectsValid(JointInventoryIntent intent)
     {
+        if(intent?.Core==null||intent.Inventory==null||
+            intent.Core.Id!=intent.Inventory.TransactionId)return false;
         // A colored plan must never execute without an authoritative effect validator.
         if(intent.Core.Id.StartsWith("core.harvest.flower:",StringComparison.Ordinal))
-        {
-            var outputs=intent.Inventory.Changes.Where(c=>c.Before==null&&c.After!=null).ToArray();
-            if(validateEffects==null||outputs.Length==0||
-                outputs.Any(c=>c.OutputFlowerColor==null)||
-                intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null&&
-                    (c.Before!=null||c.After==null)))return false;
-        }
+            return FlowerHarvestEffectsValid(intent);
         if(validateEffects==null)return !intent.Inventory.Changes.Any(c=>c.OutputFlowerColor!=null);
         return validateEffects(intent);
+    }
+    private bool FlowerHarvestEffectsValid(JointInventoryIntent intent)
+    {
+        if(validateEffects==null||intent.Inventory.Changes==null||
+            intent.Inventory.Changes.Count==0||intent.Inventory.Changes.Any(change=>change==null))return false;
+        var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
+        if(events==null||events.Length!=1||string.IsNullOrWhiteSpace(events[0].SubjectId)||
+            string.IsNullOrWhiteSpace(events[0].Payload))return false;
+        string plantId=events[0].SubjectId;
+        long cycle;
+        try
+        {
+            using var document=JsonDocument.Parse(events[0].Payload);
+            var root=document.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object||
+                !root.TryGetProperty("cycle",out var cycleValue)||cycleValue.ValueKind!=JsonValueKind.Number||
+                !cycleValue.TryGetInt64(out cycle)||cycle<0||
+                !root.TryGetProperty("requiresFlowerColor",out var requiresColor)||
+                requiresColor.ValueKind!=JsonValueKind.True||
+                !root.TryGetProperty("plan",out var planValue))return false;
+            var payloadPlan=planValue.Deserialize<GeneticInventoryPlan>();
+            if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
+                payloadPlan.AdapterId!=intent.Inventory.AdapterId||
+                payloadPlan.ExpectedRevision!=intent.Inventory.ExpectedRevision||
+                payloadPlan.Changes==null||
+                payloadPlan.Changes.Any(change=>change==null||change.OutputFlowerColor!=null)||
+                !payloadPlan.Changes.Select(change=>change with {OutputFlowerColor=null})
+                    .SequenceEqual(intent.Inventory.Changes.Select(change=>change with {OutputFlowerColor=null})))
+                return false;
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+        catch(InvalidOperationException){return false;}
+
+        if(intent.Inventory.Changes.Any(change=>
+            change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)))return false;
+        var outputs=intent.Inventory.Changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
+        if(outputs.Length==0)return false;
+        string seedId=PollinationOffspringRegistration.MaterialId(plantId,cycle);
+        bool formed=PollinationOffspringReceipt.TryRead(core,plantId,cycle,out var outcome)&&
+            outcome?.Status==ReproductionStatus.Formed&&outcome.Offspring!=null;
+        if(formed)
+        {
+            if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null)return false;
+            var candidate=restore(next);
+            if(candidate==null)return false;
+            var seed=candidate.Lifecycle.Find(seedId);
+            var mother=candidate.Lifecycle.Find(plantId);
+            if(seed==null||seed.State!="core.active"||seed.Quantity!=1||
+                seed.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                seed.Record.Material.Identity!=outcome!.Offspring!.Material.Identity||
+                mother==null||mother.Record.Material.Identity!=seed.Record.Material.Identity||
+                !SameGenotype(seed.Record.Material,outcome.Offspring.Material))return false;
+            var offspring=outputs.Where(change=>change.After!.MaterialId==seedId).ToArray();
+            if(offspring.Length!=1||offspring[0].After!.Quantity!=1||offspring[0].OutputQuality!=0||
+                offspring[0].OutputFlowerColor!=null)return false;
+        }
+        else if(outputs.Any(change=>change.After!.MaterialId==seedId))return false;
+        if(outputs.Any(change=>change.After!.MaterialId!=seedId&&change.OutputFlowerColor==null)||
+            outputs.Count(change=>change.After!.MaterialId!=seedId)!=
+                outputs.Count(change=>change.OutputFlowerColor!=null))return false;
+        return validateEffects(intent);
+    }
+    private static bool SameGenotype(GeneticMaterial left,GeneticMaterial right)
+    {
+        if(left.Identity!=right.Identity||left.Kind!=right.Kind||left.Ploidy!=right.Ploidy||
+            left.Genes.Count!=right.Genes.Count||left.CopyIndices.Count!=right.CopyIndices.Count)return false;
+        foreach(var pair in left.Genes)
+            if(!right.Genes.TryGetValue(pair.Key,out var alleles)||!pair.Value.SequenceEqual(alleles))return false;
+        foreach(var pair in left.CopyIndices)
+            if(!right.CopyIndices.TryGetValue(pair.Key,out var positions)||!pair.Value.SequenceEqual(positions))return false;
+        return true;
     }
     public JointInventoryTransaction(ICoreTransactionStore core,IRecoverableGeneticInventoryAdapter inventory,
         IJointInventoryRecoveryStore journal,Func<CoreSaveSnapshot,CoreSaveState?> restore,

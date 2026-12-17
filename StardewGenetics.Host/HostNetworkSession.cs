@@ -183,7 +183,8 @@ internal sealed class HostNetworkSession
     private readonly Func<long,NetworkPacket,NetworkPacket?>? storage;
     private readonly string session=Guid.NewGuid().ToString("N");
     private readonly Dictionary<long,Peer> peers=new();
-    private readonly Queue<(long Sender,NetworkPacket Packet,long Received,bool QueryOnly)> queue=new();
+    // QueryOnly 表示历史查询路径；UpdateRequestRecord 区分内部重复请求去重记录与独立只读查询。
+    private readonly Queue<(long Sender,NetworkPacket Packet,long Received,bool QueryOnly,bool UpdateRequestRecord)> queue=new();
 
     private sealed class Peer
     {
@@ -348,7 +349,7 @@ internal sealed class HostNetworkSession
             // 历史事务结果查询与申请显式区分：不进入请求授权校验、不创建候选，也不受业务授权门禁限制。
             if(!validRequestPayload)return Error(NetworkStatus.InvalidRequest);
             if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
-            queue.Enqueue((sender,p,now,true));
+            queue.Enqueue((sender,p,now,true,false));
             return null;
         }
         string? payloadHash=(isSplit||isField||isStorage)&&p.Payload!=""?PayloadHash(p.Payload):null;
@@ -362,7 +363,7 @@ internal sealed class HostNetworkSession
                 // 已完成事务请求重复发送按历史查询语义交由处理链返回最新状态，不重新准备候选或签发授权。
                 if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
                 prior.Status=null;prior.Reply=null;
-                queue.Enqueue((sender,p with {Kind="query"},now,true));
+                queue.Enqueue((sender,p with {Kind="query"},now,true,true));
                 return null;
             }
             return prior.Operation==HostNetworkWire.Observe||prior.Operation==HostNetworkWire.ObserveFull
@@ -379,7 +380,7 @@ internal sealed class HostNetworkSession
         if((isSplit||isField||isStorage)&&!authorizeReady)return Error(NetworkStatus.Unavailable);
         if(queue.Count>=MaxQueue||peer.Requests.Count>=MaxRequests)return Error(NetworkStatus.Unavailable);
         peer.Requests.Add(p.RequestId,new RequestRecord{Operation=p.Operation,PayloadHash=payloadHash});
-        queue.Enqueue((sender,p,now,false));
+        queue.Enqueue((sender,p,now,false,true));
         return null;
     }
 
@@ -402,18 +403,6 @@ internal sealed class HostNetworkSession
             authorization.RequestId,authorization.Operation,NetworkStatus.Authorized.ToString(),payload);
     }
 
-    /// <summary>向已握手客机签发普通田间受控授权；授权范围、材料与物品规格由 Host 决定。</summary>
-    internal NetworkPacket? AuthorizeField(long target,HostFieldAuthorization authorization)
-    {
-        if(authorization==null||!peers.TryGetValue(target,out var peer)||!peer.Confirmed||
-            peer.Challenge is not { } c||authorization.Actor!=target)return null;
-        string? payload=authorization.Encode();
-        if(payload==null)return null;
-        return new NetworkPacket("authorization",handshake.ProtocolVersion,handshake.SaveId,
-            handshake.RuntimeRevision,target,c.Nonce,c.Session,c.Connection,c.ExpiresAt,
-            authorization.RequestId,authorization.Operation,NetworkStatus.Authorized.ToString(),payload);
-    }
-
     internal void Drain(long now,bool ready,Func<long,bool> connected,Action<long,NetworkPacket> reply)
         =>Drain(now,ready,ready,connected,reply);
 
@@ -423,11 +412,14 @@ internal sealed class HostNetworkSession
     {
         for(int i=0;i<8&&queue.Count>0;i++)
         {
-            var (sender,p,received,queryOnly)=queue.Dequeue();
+            var (sender,p,received,queryOnly,updateRequestRecord)=queue.Dequeue();
             if(!connected(sender)){Disconnect(sender);continue;}
             if(!peers.TryGetValue(sender,out var peer)||!Matches(peer,p,now)||!peer.Confirmed)continue;
-            var status=!sessionReady?NetworkStatus.Unavailable:now-received>=QueueMs?
-                NetworkStatus.Rejected:NetworkStatus.Accepted;
+            bool queryPacket=p.Kind=="query";
+            // 查询传输失败/超时不是业务拒绝终态；只读查询超时返回不可用，不污染原请求状态。
+            var status=!sessionReady?NetworkStatus.Unavailable:
+                now-received>=QueueMs?(queryPacket?NetworkStatus.Unavailable:NetworkStatus.Rejected):
+                NetworkStatus.Accepted;
             bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
             bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
             bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
@@ -479,9 +471,10 @@ internal sealed class HostNetworkSession
             else response=p.Reply("result",status) with {Payload=""};
             if((isSplit||isField||isStorage)&&!queryOnly&&IsTerminalStatus(response.Status)&&observe!=null)
                 peer.ViewDirty=true;
-            if((p.Kind=="request"||queryOnly)&&peer.Requests.TryGetValue(p.RequestId,out var record))
+            // 独立历史查询绝不覆盖原始请求的操作、摘要或去重记录；仅正常请求/内部重复请求回放更新答复。
+            if(updateRequestRecord&&(p.Kind=="request"||queryOnly)&&
+                peer.Requests.TryGetValue(p.RequestId,out var record))
             {
-                record.Operation=p.Operation;
                 record.Status=status;
                 record.Reply=response;
             }
@@ -489,6 +482,9 @@ internal sealed class HostNetworkSession
         }
         PushDirtyViews(now,sessionReady,connected,reply);
     }
+
+    internal static bool IsTerminal(NetworkStatus status)
+        =>status is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined;
 
     private static bool IsTerminalStatus(string? status)
         =>status==NetworkStatus.Committed.ToString()||status==NetworkStatus.Rejected.ToString()||
@@ -750,6 +746,13 @@ internal sealed class HostNetworkClient
         ExpireViewIfNeeded(now);
         if(!Ready||challenge==null||!refreshNeeded||observation!=null||now<nextRefreshAt)return null;
         bool full=Cache?.Read()==null||InventoryView==null||!HasUsableView(now);
+        return StartObservation(now,full,startCooldown:true);
+    }
+
+    /// <summary>统一的单在途观察入口：初始自动观察与主动刷新共享请求身份和超时管理。</summary>
+    private NetworkPacket? StartObservation(long now,bool full,bool startCooldown)
+    {
+        if(!Ready||challenge==null||observation!=null||now<nextRefreshAt)return null;
         var request=new NetworkPacket("request",handshake.ProtocolVersion,handshake.SaveId,
             handshake.RuntimeRevision,actor,challenge.Nonce,challenge.Session,challenge.Connection,
             challenge.ExpiresAt,Guid.NewGuid().ToString("N"),
@@ -757,7 +760,8 @@ internal sealed class HostNetworkClient
         observation=request;
         observationSentAt=now;
         refreshNeeded=false;
-        nextRefreshAt=now>long.MaxValue-ViewRefreshCooldownMs?long.MaxValue:now+ViewRefreshCooldownMs;
+        if(startCooldown)
+            nextRefreshAt=now>long.MaxValue-ViewRefreshCooldownMs?long.MaxValue:now+ViewRefreshCooldownMs;
         return request;
     }
 
@@ -1016,10 +1020,13 @@ internal sealed class HostNetworkClient
                 LastResult=status;probe=null;
                 if(observeInventory)
                 {
-                    refreshNeeded=false;
-                    observationSentAt=now;
-                    return observation=p with {Kind="request",Status="",Operation=HostNetworkWire.Observe,
-                        RequestId=Guid.NewGuid().ToString("N")};
+                    // 已有在途观察（含主动刷新）时不得覆盖其请求身份；在途期间的新刷新需求保持待处理。
+                    if(observation!=null)return null;
+                    if(Cache?.Read()!=null&&InventoryView!=null&&HasUsableView(now))return null;
+                    refreshNeeded=true;
+                    var initial=StartObservation(now,full:false,startCooldown:false);
+                    if(initial==null&&now<nextRefreshAt)refreshNeeded=true;
+                    return initial;
                 }
             }
             else RejectAttempt(status,now);
@@ -1059,7 +1066,7 @@ internal sealed class HostNetworkClient
             if(splitRequests.TryGetValue(authorization.RequestId,out var split))
             {
                 if(authorizedPlan==null||!RemoteSplitPlanRules.MatchesRequest(authorizedPlan,split.Request))return null;
-                if((split.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+                if(split.Result is { } priorSplitResult&&IsTerminal(priorSplitResult)&&
                     !executions.ContainsKey(authorization.TransactionId))return null;
                 splitRequests[authorization.RequestId]=split with
                     {Result=MergeRequestStatus(split.Result,NetworkStatus.Authorized)};
@@ -1083,7 +1090,7 @@ internal sealed class HostNetworkClient
             if(!fieldRequests.TryGetValue(fieldAuthorization.RequestId,out var stored)||
                 stored.Request.Operation!=fieldAuthorization.Operation||
                 stored.Request.ContentHash()!=fieldAuthorization.RequestHash)return null;
-            if((stored.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+            if(stored.Result is { } priorFieldResult&&IsTerminal(priorFieldResult)&&
                 !executions.ContainsKey(fieldAuthorization.TransactionId))return null;
             fieldRequests[fieldAuthorization.RequestId]=stored with
                 {Result=MergeRequestStatus(stored.Result,NetworkStatus.Authorized)};
@@ -1108,7 +1115,7 @@ internal sealed class HostNetworkClient
             if(!storageRequests.TryGetValue(storageAuthorization.RequestId,out var stored)||
                 stored.Request.Operation!=storageAuthorization.Operation||
                 stored.Request.ContentHash()!=storageAuthorization.RequestHash)return null;
-            if((stored.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+            if(stored.Result is { } priorStorageResult&&IsTerminal(priorStorageResult)&&
                 !executions.ContainsKey(storageAuthorization.TransactionId))return null;
             storageRequests[storageAuthorization.RequestId]=stored with
                 {Result=MergeRequestStatus(stored.Result,NetworkStatus.Authorized)};
@@ -1122,17 +1129,22 @@ internal sealed class HostNetworkClient
             if(storageReport!=null)executions.Add(storageAuthorization.TransactionId,(hash,storageReport,false));
             return storageReport;
         }
-        if(Ready&&(p.Operation==HostRemoteTransactionOperations.Split||
+        if(Ready&&p.Kind=="result"&&
+            (p.Operation==HostRemoteTransactionOperations.Split||
                 HostRemoteFieldOperations.Allowed(p.Operation)||
                 HostRemoteStorageOperations.Allowed(p.Operation))&&
-            (p.Kind is "result" or "error")&&TryStatus(p,out var splitStatus))
+            TryStatus(p,out var splitStatus)&&IsAuthoritativeRequestStatus(splitStatus))
         {
+            // 只有可信且匹配原请求身份/操作/摘要的业务结果才更新请求状态并确认执行证据；
+            // 查询超时、传输不可用、冲突或无效查询不得污染原事务终态。
+            bool matched=false;
             if(p.Operation==HostRemoteTransactionOperations.Split)
             {
                 if(splitRequests.TryGetValue(p.RequestId,out var splitRequest))
                 {
                     splitRequests[p.RequestId]=splitRequest with
                         {Result=MergeRequestStatus(splitRequest.Result,splitStatus)};
+                    matched=true;
                 }
             }
             else if(HostRemoteFieldOperations.Allowed(p.Operation))
@@ -1142,6 +1154,7 @@ internal sealed class HostNetworkClient
                 {
                     fieldRequests[p.RequestId]=fieldRequest with
                         {Result=MergeRequestStatus(fieldRequest.Result,splitStatus)};
+                    matched=true;
                 }
             }
             else if(storageRequests.TryGetValue(p.RequestId,out var storageRequest)&&
@@ -1149,14 +1162,20 @@ internal sealed class HostNetworkClient
             {
                 storageRequests[p.RequestId]=storageRequest with
                     {Result=MergeRequestStatus(storageRequest.Result,splitStatus)};
+                matched=true;
             }
-            if(p.Kind=="result")MarkExecutionConfirmed(p.RequestId,p.Operation,splitStatus);
-            if(p.Kind=="result"&&(splitStatus is NetworkStatus.Committed or NetworkStatus.Rejected or
-                NetworkStatus.Quarantined))refreshNeeded=true;
+            if(matched)MarkExecutionConfirmed(p.RequestId,p.Operation,splitStatus);
+            if(matched&&IsTerminal(splitStatus))refreshNeeded=true;
             return null;
         }
         return null;
     }
+
+    private static bool IsTerminal(NetworkStatus status)=>HostNetworkSession.IsTerminal(status);
+
+    private static bool IsAuthoritativeRequestStatus(NetworkStatus status)
+        =>status is NetworkStatus.Authorized or NetworkStatus.Pending or NetworkStatus.Committed
+            or NetworkStatus.Rejected or NetworkStatus.Quarantined;
 
     private static NetworkStatus MergeRequestStatus(NetworkStatus? current,NetworkStatus incoming)
     {
@@ -1197,12 +1216,12 @@ internal sealed class HostNetworkClient
 
     private void MarkExecutionConfirmed(string requestId,string operation,NetworkStatus status)
     {
-        if(status is not (NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined))
-            return;
+        if(!IsTerminal(status))return;
         foreach(var key in executions.Keys.ToArray())
         {
             var entry=executions[key];
-            if(entry.Report.RequestId==requestId&&entry.Report.Operation==operation&&!entry.Confirmed)
+            if(entry.Report.RequestId==requestId&&entry.Report.Operation==operation&&
+                MatchesRequestOperation(requestId,operation)&&!entry.Confirmed)
                 executions[key]=(entry.Hash,entry.Report,true);
         }
     }
@@ -1221,31 +1240,29 @@ internal sealed class HostNetworkClient
         };
 
     private static string AuthorizationHash(HostInventoryAuthorization authorization)
-    {
-        string? raw=authorization.Encode();
-        return raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-    }
+        =>HashAuthorization(authorization.Encode());
 
     private static string AuthorizationHash(HostFieldAuthorization authorization)
-    {
-        string? raw=authorization.Encode();
-        return raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-    }
+        =>HashAuthorization(authorization.Encode());
 
     private static string AuthorizationHash(HostStorageAuthorization authorization)
-    {
-        string? raw=authorization.Encode();
-        return raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-    }
+        =>HashAuthorization(authorization.Encode());
+
+    private static string HashAuthorization(string? raw)
+        =>raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+
+    private static IReadOnlyList<int> Indices(IReadOnlyList<RemoteSlotExpectation> before,
+        IReadOnlyList<RemoteSlotExpectation> after)
+        =>before.Concat(after).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
 
     private static IReadOnlyList<int> Indices(HostInventoryAuthorization authorization)
-        =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
+        =>Indices(authorization.Before,authorization.After);
 
     private static IReadOnlyList<int> Indices(HostFieldAuthorization authorization)
-        =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
+        =>Indices(authorization.Before,authorization.After);
 
     private static IReadOnlyList<int> Indices(IRemoteManagedAuthorization authorization)
-        =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
+        =>Indices(authorization.Before,authorization.After);
 
     private IReadOnlyList<RemoteSlotExpectation>? ObserveIndices(HostInventoryAuthorization authorization)
         =>ObserveIndices(Indices(authorization));
@@ -1272,23 +1289,22 @@ internal sealed class HostNetworkClient
         return list.OrderBy(s=>s.Index).ToArray();
     }
 
-    private static bool PreStateMatches(HostInventoryAuthorization authorization,
+    private static bool PreStateMatches(IReadOnlyList<RemoteSlotExpectation> before,
         IReadOnlyList<RemoteSlotExpectation> observed)
     {
         var byIndex=observed.ToDictionary(s=>s.Index);
-        foreach(var slot in authorization.Before)
+        foreach(var slot in before)
             if(!byIndex.TryGetValue(slot.Index,out var actual)||actual!=slot)return false;
         return true;
     }
 
+    private static bool PreStateMatches(HostInventoryAuthorization authorization,
+        IReadOnlyList<RemoteSlotExpectation> observed)
+        =>PreStateMatches(authorization.Before,observed);
+
     private static bool PreStateMatches(IRemoteManagedAuthorization authorization,
         IReadOnlyList<RemoteSlotExpectation> observed)
-    {
-        var byIndex=observed.ToDictionary(s=>s.Index);
-        foreach(var slot in authorization.Before)
-            if(!byIndex.TryGetValue(slot.Index,out var actual)||actual!=slot)return false;
-        return true;
-    }
+        =>PreStateMatches(authorization.Before,observed);
 
     /// <summary>验证授权、执行前核对实际库存状态并派发受控执行；相同事务不重复执行，失败如实报告。</summary>
     private NetworkPacket? BuildReport(NetworkPacket p,HostInventoryAuthorization authorization)

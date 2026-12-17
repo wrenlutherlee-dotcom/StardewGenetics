@@ -140,4 +140,61 @@ public sealed class HostSaveLifecycleTests
             Assert.False(session.CanBeginTransaction);
         }
     }
+
+    [Theory]
+    [InlineData("cursor")]
+    [InlineData("temporary-stock")]
+    public void PrecheckFailureFreezesSessionWithoutStagingCheckpoint(string failure)
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            bool staged=false;
+            var error=Assert.Throws<IOException>(()=>lifecycle.RunSave(
+                ()=>throw new IOException(failure),
+                _=>{staged=true;}));
+            Assert.Equal(failure,error.Message);
+            Assert.False(staged);
+            Assert.False(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+            Assert.Throws<InvalidOperationException>(()=>lifecycle.RunSave(()=>{ },_=>{ }));
+            Assert.False(session.CanBeginTransaction);
+        }
+    }
+
+    [Fact]
+    public void PrecheckFailureIsIdempotentAndPreservesRecoveryFreeze()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            session.BlockForRecoveryCheckpoint();
+            Assert.Throws<IOException>(()=>lifecycle.RunSave(
+                ()=>throw new IOException("cursor"),_=>{ }));
+            Assert.Throws<IOException>(()=>lifecycle.RunSave(
+                ()=>throw new IOException("stock"),_=>{ }));
+            lifecycle.OnSaveFailed();
+            lifecycle.OnSaved();
+            Assert.False(session.CanBeginTransaction);
+            Assert.Throws<InvalidOperationException>(()=>lifecycle.StageCheckpoint(_=>{ }));
+        }
+    }
+
+    [Fact]
+    public void SuccessfulRunSavePairsStageAndSavedCallbacks()
+    {
+        var (session,lifecycle)=Open();
+        using(session)
+        {
+            bool checkedPrecondition=false;
+            string? staged=null;
+            var checkpoint=lifecycle.RunSave(()=>checkedPrecondition=true,value=>staged=value);
+            Assert.True(checkedPrecondition);
+            Assert.Equal(checkpoint,staged);
+            Assert.False(session.CanBeginTransaction);
+            lifecycle.OnSaved();
+            Assert.True(session.CanBeginTransaction);
+        }
+    }
 }

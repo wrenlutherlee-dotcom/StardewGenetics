@@ -1,4 +1,3 @@
-using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Characters;
@@ -49,28 +48,21 @@ internal sealed class SmapiHarvestTransaction
             return false;
 
         string DeriveOutputId(string parent,long cycle,int count,int index)
-            =>count==1
-                ?HostStableIdentity.Derive(secret,"harvest-material",saveId,parent,
-                    cycle.ToString(CultureInfo.InvariantCulture))
-                :HostStableIdentity.Derive(secret,"harvest-material",saveId,parent,
-                    cycle.ToString(CultureInfo.InvariantCulture),index.ToString(CultureInfo.InvariantCulture));
+            =>HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,parent,cycle,count,index);
 
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
-            junimoHarvester,isForcedScytheHarvest,onInsufficientSlots:ShowInventoryFull,
-            deriveOutputId:DeriveOutputId);
-        if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity)return false;
+            junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
+            DeriveOutputId,null,out var observedSnapshot,out var observations);
+        if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity||
+            observedSnapshot==null)return false;
         // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。
 
-        var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-            core.Bindings,currentState.Lifecycle.Find,out var observations);
-        if(scan.Snapshot==null||scan.Issues.Count!=0)return false;
-
-        var plantSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>
+        var plantSlot=observedSnapshot.Slots.SingleOrDefault(slot=>
             slot.Address==proof.Evidence.PlantAddress);
         if(plantSlot==null||plantSlot.MaterialId!=proof.Evidence.MaterialId||
             plantSlot.Quantity!=1||
-            proof.OutputSlots.Any(output=>scan.Snapshot.Slots.Any(slot=>slot.Address==output.Address)))
+            proof.OutputSlots.Any(output=>observedSnapshot.Slots.Any(slot=>slot.Address==output.Address)))
             return false;
 
         long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
@@ -82,13 +74,9 @@ internal sealed class SmapiHarvestTransaction
             return new HarvestOutputRequest(slot.Address,materialId,1,
                 proof.MaximumStackSize,slot.Quality);
         }).ToArray();
-        var outputIds=outputRequests.Select(output=>output.MaterialId).ToArray();
 
         CoreSaveState? Restore(CoreSaveSnapshot value)
             =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
-        var preparation=new HarvestPreparation(session.Store,Restore,core.Bindings);
-        JointInventoryIntent? intent;
-        HarvestFlowerColorPlanning? colors=null;
 
         // 已存在授粉事务时，缺失或损坏的受精回执不得降级为普通收获。
         var pollinationId=PollinationCycleIdentity.Create(proof.Evidence.MaterialId,
@@ -121,52 +109,23 @@ internal sealed class SmapiHarvestTransaction
         if(!SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
             core.Bindings,currentState.Lifecycle.Find))return false;
 
-        if(outputRequests.Length>1||proof.OffspringSlot!=null)
-        {
-            intent=preparation.PrepareMany(core.EffectiveRuleFingerprint!,
-                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                "stardew",proof.Evidence.SeedObjectId,
-                proof.Evidence.HarvestObjectId,outputRequests,
-                proof.Evidence.MaturityCycle,proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
-                offspringObjectId:proof.OffspringSlot==null?null:"(O)"+proof.Evidence.SeedObjectId);
-            if(intent!=null&&proof.IsFlower)
-            {
-                colors=new HarvestFlowerColorPlanning(
-                    new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
-                intent=outputIds.Length>1?colors.BindMany(intent,outputIds):colors.Bind(intent,outputIds[0]);
-            }
-        }
-        else if(proof.IsFlower)
-        {
-            colors=new HarvestFlowerColorPlanning(
-                new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),Restore);
-            intent=preparation.PrepareFlower(colors,core.EffectiveRuleFingerprint!,
-                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.OutputSlots[0].Address,"stardew",
-                proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
-                outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
-                outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
-                proof.Regrows,time,proof.OutputQuality);
-        }
-        else
-        {
-            intent=preparation.Prepare(core.EffectiveRuleFingerprint!,
-                currentSnapshot.Revision,scan.Snapshot,proof.Evidence.PlantAddress,
-                proof.OutputSlots[0].Address,"stardew",
-                proof.Evidence.SeedObjectId,proof.Evidence.HarvestObjectId,
-                outputRequests[0].MaterialId,proof.Evidence.MaturityCycle,
-                outputRequests[0].Quantity,outputRequests[0].MaximumStackSize,
-                proof.Regrows,time,requiresFlowerColor:false,quality:proof.OutputQuality);
-        }
-
-        if(intent==null)return false;
+        var prepared=HostHarvestPlanPreparation.Prepare(core,session.Store,Restore,
+            core.EffectiveRuleFingerprint!,currentSnapshot.Revision,observedSnapshot,
+            proof.Evidence.PlantAddress,"stardew",proof.Evidence.SeedObjectId,
+            proof.Evidence.HarvestObjectId,outputRequests,proof.Evidence.MaturityCycle,
+            proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
+            proof.OffspringSlot==null?null:"(O)"+proof.Evidence.SeedObjectId);
+        if(prepared==null)return false;
+        var intent=prepared.Intent;
+        var colors=prepared.Colors;
+        var outputIds=prepared.OutputIds;
         var physicalGuard=PhysicalInventoryGuard.ForPlan(
-            scan.Snapshot,intent.Inventory,observations);
+            observedSnapshot,intent.Inventory,observations);
         if(physicalGuard==null)return false;
 
         JointCommitStatus status=transactions.ExecuteHarvest(Game1.player,
-            intent.Core,scan.Snapshot,intent.Inventory,physicalGuard,proof,
-            candidate=>colors==null|| (outputIds.Length>1
+            intent.Core,observedSnapshot,intent.Inventory,physicalGuard,proof,
+            candidate=>colors==null||(outputIds.Count>1
                 ?colors.ValidateMany(candidate,outputIds)
                 :colors.Validate(candidate,outputIds[0])));
 

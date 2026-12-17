@@ -107,9 +107,4 @@ internal static class RemoteStorageObservationRules
         string location,int tileX,int tileY)
         =>snapshot!=null&&snapshot.Valid&&snapshot.Location==location&&
             snapshot.TileX==tileX&&snapshot.TileY==tileY&&snapshot.CanReceiveGifts&&snapshot.Eligible;
-
-    internal static bool MatchesBoundSlot(RemoteFieldSlotObservation? actual,string binding,int quantity,
-        string fingerprint)
-        =>actual!=null&&!actual.IsEmpty&&actual.Binding==binding&&actual.Quantity==quantity&&
-            actual.Fingerprint==fingerprint;
 }

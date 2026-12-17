@@ -173,14 +173,7 @@ internal sealed class SmapiNetworkAdapter
                 :RemoteTransactionStatus.Rejected;
         if(status is RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)
             status=remoteCoordinator.Verify(evidence.TransactionId,now);
-        var wire=status switch
-        {
-            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
-            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
-            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
-            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
-            _=>NetworkStatus.Unavailable
-        };
+        var wire=HostRemoteTransactionCoordinator.NetworkStatusOf(status);
         if(status==RemoteTransactionStatus.Committed)
             monitor.Log($"Genetics remote transaction committed: {evidence.TransactionId}; host-verified.",LogLevel.Trace);
         else if(status==RemoteTransactionStatus.PendingConfirmation)

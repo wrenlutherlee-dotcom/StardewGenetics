@@ -12,7 +12,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>Host 处理 A3.5 容器/商店/出货/消耗意图后的裁决结果；材料身份、金额与候选均由 Host 生成。</summary>
 internal sealed record HostStorageRequestOutcome(RemoteTransactionStatus Status,
-    HostStorageAuthorization? Authorization=null);
+    HostStorageAuthorization? Authorization=null,NetworkStatus? WireStatus=null);
 
 /// <summary>
 /// Host 侧 A3.5 既有 A2 容器、商店/出货与消耗处理链：复用统一协调器字段账本、
@@ -82,16 +82,9 @@ internal sealed class HostRemoteStorageService
                 Payload=payload
             };
         }
-        var status=outcome.Status switch
-        {
-            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
-            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
-            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
-            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
-            RemoteTransactionStatus.Authorized=>NetworkStatus.Pending,
-            _=>NetworkStatus.Unavailable
-        };
-        return request.Reply("result",status) with {Payload=""};
+        if(outcome.WireStatus is { } wireStatus)
+            return request.Reply("result",wireStatus) with {Payload=""};
+        return request.Reply("result",HostRemoteTransactionCoordinator.NetworkStatusOf(outcome.Status)) with {Payload=""};
     }
 
     internal HostStorageRequestOutcome Handle(long actor,string requestId,RemoteStorageRequest? request,
@@ -101,16 +94,18 @@ internal sealed class HostRemoteStorageService
             return new(RemoteTransactionStatus.Rejected);
         string? requestHash=request.ContentHash();
         if(requestHash==null)return new(RemoteTransactionStatus.Rejected);
+        if(queryOnly)
+        {
+            var query=coordinator.QueryManaged(actor,requestId,request.Operation,requestHash,now);
+            if(query.Match==RemoteLookupMatch.Conflict)
+                return new(RemoteTransactionStatus.Rejected,null,NetworkStatus.Conflict);
+            if(query.Match==RemoteLookupMatch.Unknown)
+                return new(RemoteTransactionStatus.Rejected);
+            return new(query.Status??RemoteTransactionStatus.Rejected);
+        }
         var lookup=coordinator.LookupManaged(actor,requestId,request.Operation,requestHash,now);
         if(lookup.Status is { } existing)
         {
-            if(queryOnly)
-            {
-                var status=existing is RemoteTransactionStatus.Authorized or RemoteTransactionStatus.Executed
-                    or RemoteTransactionStatus.PendingConfirmation
-                    ?RemoteTransactionStatus.PendingConfirmation:existing;
-                return new(status);
-            }
             if(existing==RemoteTransactionStatus.Authorized&&lookup.Authorization is HostStorageAuthorization authorization)
             {
                 if(authorization.Actor!=actor||authorization.RequestId!=requestId||
@@ -122,7 +117,6 @@ internal sealed class HostRemoteStorageService
                 return new(coordinator.Verify(HostInventoryAuthorization.TransactionIdOf(actor,requestId),now));
             return new(existing);
         }
-        if(queryOnly)return new(RemoteTransactionStatus.Rejected);
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return new(RemoteTransactionStatus.Rejected);
         return request.Operation switch
@@ -772,37 +766,18 @@ internal sealed class HostRemoteStorageService
     {
         if(kind is not (HostRemoteStorageOperations.MainShipping or HostRemoteStorageOperations.MiniShipping)||
             actor<=0||!RemoteFieldRequest.ValidLocation(location))return false;
-        bool chest=kind==HostRemoteStorageOperations.MiniShipping;
         // 最多处理 MaxContainerSlots 个已绑定槽位；额外一次观察确认并证明循环终止（无残留材料）。
         for(int guard=0;guard<=HostRemoteStorageOperations.MaxContainerSlots;guard++)
         {
-            if(!TryObserveContainer(kind,actor,location,tileX,tileY,requireMutex:false,
-                requireOpen:false,out var container))return false;
-            RemoteFieldSlotObservation? source=null;
-            int slotIndex=-1;
-            for(int i=0;i<container.Slots!.Count;i++)
-            {
-                var candidate=container.Slots[i];
-                if(candidate is {IsEmpty:false,Binding:not null}){source=candidate;slotIndex=i;break;}
-            }
-            if(source==null)return true;
-            if(!TryDecodeBinding(source.Binding,out var materialId))return false;
-            var current=store.Read();
-            if(current.SaveId!=saveId||restore(current) is not { } state)return false;
-            var observations=new List<ObservedInventorySlot>();
-            foreach(var slot in container.Slots)
-            {
-                if(slot==null||slot.IsEmpty||slot.Binding==null)continue;
-                if(!TryDecodeBinding(slot.Binding,out _))return false;
-                observations.Add(new ObservedInventorySlot(ContainerAddress(container,slot.Index),
-                    slot.Binding,slot.Quantity,PhysicalFingerprint:slot.Fingerprint));
-            }
-            var scan=InventoryScan.Scan(adapterId,current.Revision,saveId,observations,find);
-            if(scan.Snapshot==null)return false;
-            var baseline=scan.Snapshot;
-            var covered=new HashSet<string>(StringComparer.Ordinal){ContainerId(container)};
-            var geneticTime=time();
-            if(geneticTime==null)return false;
+            if(!TryObserveTemporaryStorage(kind,actor,location,tileX,tileY,out var observed,out bool empty))
+                return false;
+            if(empty)return true;
+            if(observed==null)return false;
+            var container=observed.Container;var source=observed.Source;
+            int slotIndex=observed.SlotIndex;string materialId=observed.MaterialId;
+            var current=observed.Current;var state=observed.State;var baseline=observed.Baseline;
+            var observations=observed.Observations;var covered=observed.Covered;
+            var geneticTime=observed.GeneticTime;
             string seed=saveId+"|"+kind+"|"+location+"|"+tileX.ToString(CultureInfo.InvariantCulture)+
                 ","+tileY.ToString(CultureInfo.InvariantCulture)+"|"+slotIndex.ToString(CultureInfo.InvariantCulture)+
                 "|"+materialId+"|"+geneticTime.Tick.ToString(CultureInfo.InvariantCulture);
@@ -842,33 +817,15 @@ internal sealed class HostRemoteStorageService
         // 最多处理 MaxContainerSlots 个已绑定槽位；额外一次观察确认并证明循环终止（无残留材料）。
         for(int guard=0;guard<=HostRemoteStorageOperations.MaxContainerSlots;guard++)
         {
-            if(!TryObserveContainer(HostRemoteStorageOperations.ShopBuyback,actor,location,
-                tileX,tileY,requireMutex:false,requireOpen:false,out var container))return false;
-            RemoteFieldSlotObservation? source=null;
-            int slotIndex=-1;
-            for(int i=0;i<container.Slots!.Count;i++)
-            {
-                var candidate=container.Slots[i];
-                if(candidate is {IsEmpty:false,Binding:not null}){source=candidate;slotIndex=i;break;}
-            }
-            if(source==null)return true;
-            if(!TryDecodeBinding(source.Binding,out var materialId))return false;
-            var current=store.Read();
-            if(current.SaveId!=saveId||restore(current) is not { } state)return false;
-            var observations=new List<ObservedInventorySlot>();
-            foreach(var slot in container.Slots)
-            {
-                if(slot==null||slot.IsEmpty||slot.Binding==null)continue;
-                if(!TryDecodeBinding(slot.Binding,out _))return false;
-                observations.Add(new ObservedInventorySlot(ContainerAddress(container,slot.Index),
-                    slot.Binding,slot.Quantity,PhysicalFingerprint:slot.Fingerprint));
-            }
-            var scan=InventoryScan.Scan(adapterId,current.Revision,saveId,observations,find);
-            if(scan.Snapshot==null)return false;
-            var baseline=scan.Snapshot;
-            var covered=new HashSet<string>(StringComparer.Ordinal){ContainerId(container)};
-            var geneticTime=time();
-            if(geneticTime==null)return false;
+            if(!TryObserveTemporaryStorage(HostRemoteStorageOperations.ShopBuyback,actor,location,
+                tileX,tileY,out var observed,out bool empty))return false;
+            if(empty)return true;
+            if(observed==null)return false;
+            var container=observed.Container;var source=observed.Source;
+            int slotIndex=observed.SlotIndex;string materialId=observed.MaterialId;
+            var current=observed.Current;var state=observed.State;var baseline=observed.Baseline;
+            var observations=observed.Observations;var covered=observed.Covered;
+            var geneticTime=observed.GeneticTime;
             string requestId=Guid.NewGuid().ToString("N");
             string requestHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 "buyback-retire|"+saveId+"|"+slotIndex.ToString(CultureInfo.InvariantCulture)+
@@ -896,6 +853,47 @@ internal sealed class HostRemoteStorageService
                 RemoteTransactionStatus.Committed)return false;
         }
         return false;
+    }
+
+    private sealed record TemporaryStorageObservation(
+        RemoteStorageContainerSnapshot Container,RemoteFieldSlotObservation Source,int SlotIndex,
+        string MaterialId,CoreSaveSnapshot Current,CoreSaveState State,
+        GeneticInventorySnapshot Baseline,List<ObservedInventorySlot> Observations,
+        HashSet<string> Covered,GeneticTime GeneticTime);
+
+    private bool TryObserveTemporaryStorage(string kind,long actor,string location,int tileX,int tileY,
+        out TemporaryStorageObservation? observation,out bool empty)
+    {
+        observation=null;empty=false;
+        if(!TryObserveContainer(kind,actor,location,tileX,tileY,requireMutex:false,
+            requireOpen:false,out var container))return false;
+        RemoteFieldSlotObservation? source=null;
+        int slotIndex=-1;
+        for(int i=0;i<container.Slots!.Count;i++)
+        {
+            var candidate=container.Slots[i];
+            if(candidate is {IsEmpty:false,Binding:not null}){source=candidate;slotIndex=i;break;}
+        }
+        if(source==null){empty=true;return true;}
+        if(!TryDecodeBinding(source.Binding,out var materialId))return false;
+        var current=store.Read();
+        if(current.SaveId!=saveId||restore(current) is not { } state)return false;
+        var observations=new List<ObservedInventorySlot>();
+        foreach(var slot in container.Slots)
+        {
+            if(slot==null||slot.IsEmpty||slot.Binding==null)continue;
+            if(!TryDecodeBinding(slot.Binding,out _))return false;
+            observations.Add(new ObservedInventorySlot(ContainerAddress(container,slot.Index),
+                slot.Binding,slot.Quantity,PhysicalFingerprint:slot.Fingerprint));
+        }
+        var scan=InventoryScan.Scan(adapterId,current.Revision,saveId,observations,find);
+        if(scan.Snapshot==null)return false;
+        var covered=new HashSet<string>(StringComparer.Ordinal){ContainerId(container)};
+        var geneticTime=time();
+        if(geneticTime==null)return false;
+        observation=new(container,source,slotIndex,materialId,current,state,scan.Snapshot,
+            observations,covered,geneticTime);
+        return true;
     }
 
     private sealed record TransferPlan(PreparedTransaction? Core,string? SourceAfterBinding,

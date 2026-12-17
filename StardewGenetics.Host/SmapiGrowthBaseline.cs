@@ -14,6 +14,4 @@ internal static class SmapiGrowthBaseline
         var phases=crop.phaseDays.Take(original.Count).ToArray();
         return phases.Any(x=>x<0)?null:Array.AsReadOnly(phases);
     }
-    internal static IReadOnlyList<int>? Project(IReadOnlyList<int> baseline,double speedMultiplier)=>
-        GrowthPhaseProjection.Calculate(baseline,speedMultiplier);
 }

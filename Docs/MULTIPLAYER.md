@@ -75,6 +75,13 @@ A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调�
 - R1.4 推送与入口门禁：`HostNetworkSession.PushDirtyViews` 发送主动视图前验证当前认证 `Challenge` 的会话、连接代际、确认状态与 `now < ExpiresAt`，过期连接不读取观察回调也不发送；观察回包与主动推送均复用 `HostNetworkWire.MaxViewBytes` 外包长度限制，且仅在有效可发送后提交 `LastView`，避免差量基线漂移。`SmapiNetworkAdapter` 的只读视图查询与刷新入口核验客机身份、主屏幕、世界就绪、当前存档 ID、玩家/Master 身份、非保存状态及 Host peer 在线连接。
 - 验证：新增 7 项定向回归（视图通知原子性、缓存失效旧快照重放与观察失败重放、跨连接修订重置、观察超时重试与迟到响应、在途刷新需求保留、过期租期不推送、保存边界清理视图缓存并要求新快照），Production Tests 778/778 通过（0 失败、0 跳过），Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机、分屏、无 Mod 客机、真实同步与保存重载实机验收门禁保持保留。
 
+### A3.7 协议与运行时一致性（软件层完成，真实写入关闭）
+
+- 历史查询语义：查询队列/传输超时与不可用返回 `Unavailable`，不再伪装为业务 `Rejected`；查询无效、摘要不符或跨操作冲突以非终态 `Conflict` 返回，不污染原请求的 Operation、PayloadHash、去重记录或客户端事务状态；未知/非所属玩家仍拒绝且不创建候选/授权。正常重复请求转历史查询的幂等语义保留，独立只读查询不覆盖内部去重记录。客户端仅在可信且匹配原请求身份/操作/摘要的业务终态结果到达时更新请求状态并确认执行证据，不再因查询失败停止重连重传或清除协调器账本/隔离证据；既有 Committed/Quarantined 防降级与 Rejected→Quarantined 隔离升级保持。三个 Remote Service 的状态映射、查询归一、基础终态与授权编码摘要计算统一复用共享规则。
+- 运行时规则指纹：Host 在启动回调全部完成并冻结规则后，构建 `RuntimeRevision` 时显式纳入 `RuntimeComponent("rules","1",core.EffectiveRuleFingerprint)`；内容指纹、Host/Core 程序集标识与游戏/SMAPI 版本组件保持。规则未冻结或有效规则指纹缺失时拒绝计算/打开网络会话，握手比较仍要求运行时修订一致。
+- 观察生命周期：`HostNetworkClient` 将探测后的初始自动观察与主动刷新统一到同一单在途观察入口；已有在途观察（含主动刷新）时探测结果不得覆盖其请求身份，并保留在途期间新增刷新需求；超时、迟到/重复响应、冷却与连接切换沿用既有语义，视图修订下限与通知原子性不回退。
+- 验证状态：Production Tests 817/817 通过（含查询超时/待确认/执行未确认/重连重传、错误摘要、跨操作查询及三服务网络链回归）、Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false` 保持，真实双机与保存持久化验收门禁不变。
+
 ## A3 后续最小必要设计
 
 ### 传输与会话

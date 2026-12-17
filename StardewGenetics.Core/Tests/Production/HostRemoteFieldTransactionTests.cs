@@ -1761,4 +1761,78 @@ public sealed class HostRemoteFieldTransactionTests
         Assert.NotNull(client.QueryField(firstId));
         Assert.Null(client.QuerySplit(firstId));
     }
+
+    [Fact]
+    public void FieldQueryTimeoutDoesNotRejectOrConfirmEvidenceAndRetransmitStillWorks()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var (host,client)=ConnectFieldChain(f);
+        var request=f.PlantRequest(0,"seed",1);
+        string requestId=Fixture.NewId();
+        Assert.Null(Receive(host,client.RequestField(requestId,request)!));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        Assert.NotNull(authorization);
+        var report=client.Receive(authorization!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        var query=client.QueryField(requestId)!;
+        Assert.Null(Receive(host,query));
+        var outbox=new List<NetworkPacket>();
+        long timedOutAt=Now+HostNetworkSession.QueueMs;
+        host.Drain(timedOutAt,true,true,_=>true,(_,packet)=>outbox.Add(packet));
+        var timeout=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),timeout.Status);
+        client.Receive(timeout,true,timedOutAt);
+        Assert.Equal(NetworkStatus.Authorized,client.FieldResult(requestId));
+        Assert.Equal(RemoteTransactionStatus.Authorized,AuthStatus(f,authorization!));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 重连后仍可重传原执行报告并提交，不重复执行。
+        f.SyncGuestToHost();
+        host.Disconnect(Guest);
+        long reconnect=Now+40000;
+        var challenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var confirm=client.Receive(challenge,true,reconnect)!;
+        var ready=Receive(host,confirm,now:reconnect);
+        var probe=client.Receive(ready,true,reconnect)!;
+        Assert.Null(Receive(host,probe,now:reconnect));
+        host.Drain(reconnect,true,true,_=>true,(_,_)=>{});
+        var retransmit=client.NextRetransmission(reconnect)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),retransmit.Status);
+        var reply=Receive(host,retransmit,now:reconnect);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void FieldWrongDigestQueryReturnsConflictWithoutChangingTransactionState()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var (host,client)=ConnectFieldChain(f);
+        var request=f.PlantRequest(0,"seed",1);
+        string requestId=Fixture.NewId();
+        Assert.Null(Receive(host,client.RequestField(requestId,request)!));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        Assert.NotNull(authorization);
+        var changed=request with {Location="town",TileX=1,TileY=1};
+        var query=client.QueryField(requestId)! with {Payload=changed.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(query),out var decoded,true));
+        Assert.Null(Receive(host,decoded!,now:Now));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,true,_=>true,(_,packet)=>outbox.Add(packet));
+        var reply=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Conflict.ToString(),reply.Status);
+        Assert.Equal(RemoteTransactionStatus.Authorized,AuthStatus(f,authorization!));
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    private static RemoteTransactionStatus AuthStatus(Fixture f,NetworkPacket authorization)
+    {
+        var decoded=HostFieldAuthorization.Decode(authorization.Payload)!;
+        return f.Coordinator.StatusOf(decoded.TransactionId)??RemoteTransactionStatus.Rejected;
+    }
 }

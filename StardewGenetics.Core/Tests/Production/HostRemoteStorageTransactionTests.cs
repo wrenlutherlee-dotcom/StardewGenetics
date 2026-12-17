@@ -1799,4 +1799,76 @@ public sealed class HostRemoteStorageTransactionTests
         Assert.Equal(startWallet,g.World.SharedWallet);
         Assert.Equal(0L,g.Store.Read().Revision);
     }
+
+    [Fact]
+    public void StorageQueryTimeoutDoesNotRejectOrConfirmEvidenceAndRetransmitStillWorks()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"net",1));
+        f.SetBoth(0,Fixture.BoundItem("net",1));
+        var (host,client)=ConnectStorageChain(f);
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        Assert.Null(Receive(host,client.RequestStorage(requestId,request)!));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        Assert.NotNull(authorization);
+        var report=client.Receive(authorization!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        var query=client.QueryStorage(requestId)!;
+        Assert.Null(Receive(host,query));
+        var outbox=new List<NetworkPacket>();
+        long timedOutAt=Now+HostNetworkSession.QueueMs;
+        host.Drain(timedOutAt,true,true,_=>true,(_,packet)=>outbox.Add(packet));
+        var timeout=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),timeout.Status);
+        client.Receive(timeout,true,timedOutAt);
+        Assert.Equal(NetworkStatus.Authorized,client.StorageResult(requestId));
+        Assert.Equal(RemoteTransactionStatus.Authorized,AuthStatus(f,authorization!));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        f.SyncGuestToHost();
+        host.Disconnect(Guest);
+        long reconnect=Now+40000;
+        var challenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var confirm=client.Receive(challenge,true,reconnect)!;
+        var ready=Receive(host,confirm,now:reconnect);
+        var probe=client.Receive(ready,true,reconnect)!;
+        Assert.Null(Receive(host,probe,now:reconnect));
+        host.Drain(reconnect,true,true,_=>true,(_,_)=>{});
+        var retransmit=client.NextRetransmission(reconnect)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),retransmit.Status);
+        var reply=Receive(host,retransmit,now:reconnect);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(Binding("net"),f.GetContainerSlot(f.Chest,0)!.Binding);
+    }
+
+    [Fact]
+    public void StorageWrongDigestQueryReturnsConflictWithoutChangingTransactionState()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"net",1));
+        f.SetBoth(0,Fixture.BoundItem("net",1));
+        var (host,client)=ConnectStorageChain(f);
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        Assert.Null(Receive(host,client.RequestStorage(requestId,request)!));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        Assert.NotNull(authorization);
+        var changed=request with {Location="town",TileX=1,TileY=1};
+        var query=client.QueryStorage(requestId)! with {Payload=changed.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(query),out var decoded,true));
+        Assert.Null(Receive(host,decoded!,now:Now));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,true,_=>true,(_,packet)=>outbox.Add(packet));
+        var reply=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Conflict.ToString(),reply.Status);
+        Assert.Equal(RemoteTransactionStatus.Authorized,AuthStatus(f,authorization!));
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    private static RemoteTransactionStatus AuthStatus(Fixture f,NetworkPacket authorization)
+    {
+        var decoded=HostStorageAuthorization.Decode(authorization.Payload)!;
+        return f.Coordinator.StatusOf(decoded.TransactionId)??RemoteTransactionStatus.Rejected;
+    }
 }

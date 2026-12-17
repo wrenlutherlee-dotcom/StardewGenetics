@@ -4,7 +4,9 @@ using StardewGenetics.Core.Engineering;
 
 namespace StardewGenetics.Core.Reproduction;
 
-/// <summary>直接使用新契约的分离与克隆实现；暂不执行交换重组。</summary>
+/// <summary>直接使用新契约的分离与克隆实现；Extract 委托 ChromosomeSegregation.Split，
+/// 因此支持 SegregationOptions.RecombinationPer100 交换重组。生产自然生殖默认参数为零，
+/// 非零率仅在宿主显式配置或互作调整后生效；算法存在不等于已启用概率或完成实机验收。</summary>
 public sealed class ContractGeneticKernel : IGeneticKernel
 {
     private readonly MaterialValidation validation;

@@ -105,11 +105,14 @@ public sealed class ModEntry : Mod
             }
             startup!.Complete(loaded.Core);
             core=loaded.Core;
+            if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
+                throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before opening network sessions.");
             networkRuntimeRevision=RuntimeRevision.Compute(loaded.ContentRevision??throw new InvalidOperationException("Missing content revision."),
                 new[] {
                     new RuntimeComponent("host",ModManifest.Version.ToString(),typeof(ModEntry).Module.ModuleVersionId.ToString("N")),
                     new RuntimeComponent("core","1",typeof(GeneticsCore).Module.ModuleVersionId.ToString("N")),
-                    new RuntimeComponent("game",Game1.version,Constants.ApiVersion.ToString())
+                    new RuntimeComponent("game",Game1.version,Constants.ApiVersion.ToString()),
+                    new RuntimeComponent("rules","1",core.EffectiveRuleFingerprint!)
                 });
             var harmony=new Harmony(ModManifest.UniqueID);
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
@@ -135,7 +138,8 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
         var runtimeRevision=networkRuntimeRevision;
-        if(Context.ScreenId!=0||blocked||core==null||runtimeRevision==null)return;
+        if(Context.ScreenId!=0||blocked||core==null||runtimeRevision==null||
+            !core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return;
         if(!Context.IsMainPlayer)
         {
             network?.Open(runtimeRevision);
@@ -1036,40 +1040,49 @@ public sealed class ModEntry : Mod
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
-        var snapshot=save.Store.Read();
+        return TryPrepareHarvestCycleCore(dirt,crop,location,raw);
+    }
+
+    /// <summary>本地与远端收获共用的成熟周期、授粉回执与候选采集权威流程。</summary>
+    private bool TryPrepareHarvestCycleCore(HoeDirt dirt,Crop crop,GameLocation location,string raw)
+    {
+        var activeCore=core!;
+        var activeSave=save!;
+        var snapshot=activeSave.Store.Read();
         CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
+            activeCore.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
         var state=Restore(snapshot);
         if(state==null)return false;
         var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
-            core.Bindings,state.Lifecycle.Find);
+            activeCore.Bindings,state.Lifecycle.Find);
         var material=resolved.Binding?.Material;
         string? id=material?.Record.MaterialId;
         if(resolved.Status!=PlantBindingStatus.Resolved||material==null||
             material.State!="core.active"||material.Quantity!=1||string.IsNullOrWhiteSpace(id)||
             material.Record.Material.Identity.SpeciesId!=
-                core.Bindings.Find("stardew",crop.netSeedIndex.Value,MaterialRoles.Plant)?.SpeciesId)
+                activeCore.Bindings.Find("stardew",crop.netSeedIndex.Value,MaterialRoles.Plant)?.SpeciesId)
             return false;
         bool HasUnharvestedCycle(out long cycle)
             =>SmapiMaturityCycleStateCodec.TryReadCurrent(
                 crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var marker)?marker:null,
                 snapshot.SaveId,id,out cycle)&&
-                MaturityPreparation.TryGetReceiptRevision(save.Store,id,cycle,out _)&&
-                !HarvestPreparation.HasAnyReceipt(save.Store,id,cycle);
+                MaturityPreparation.TryGetReceiptRevision(activeSave.Store,id,cycle,out _)&&
+                !HarvestPreparation.HasAnyReceipt(activeSave.Store,id,cycle);
         if(!HasUnharvestedCycle(out long currentCycle))
         {
-            if(!maturity.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
+            if(!maturity!.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
             ApplyFlowerColor(crop);
-            snapshot=save.Store.Read();
+            snapshot=activeSave.Store.Read();
             state=Restore(snapshot);
             if(state==null)return false;
         }
-        if(PollinationOffspringReceipt.TryRead(save.Store,id,currentCycle,out _)||
-            PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,id,currentCycle))return true;
+        // 无需重复采集候选或重新计算已经终止的成熟周期。
+        if(PollinationOffspringReceipt.TryRead(activeSave.Store,id,currentCycle,out _)||
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(activeSave.Store,id,currentCycle))return true;
         long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
         var target=new SmapiDailyPollination.Target(id,currentCycle,
             SmapiPollinationCandidates.Collect(location,dirt.Tile,snapshot.SaveId,
-                core.Bindings,state.Lifecycle.Find));
+                activeCore.Bindings,state.Lifecycle.Find));
         return EnsurePollinationCycle(target,now,Restore,out _);
     }
 
@@ -1489,39 +1502,7 @@ public sealed class ModEntry : Mod
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
-
-        var snapshot=save.Store.Read();
-        CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
-        var state=Restore(snapshot);
-        if(state==null)return false;
-        var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
-            core.Bindings,state.Lifecycle.Find);
-        var material=resolved.Binding?.Material;
-        string? id=material?.Record.MaterialId;
-        if(resolved.Status!=PlantBindingStatus.Resolved||material==null||
-            material.State!="core.active"||material.Quantity!=1||string.IsNullOrWhiteSpace(id))return false;
-        bool HasUnharvestedCycle(out long cycle)
-            =>SmapiMaturityCycleStateCodec.TryReadCurrent(
-                crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var marker)?marker:null,
-                snapshot.SaveId,id,out cycle)&&
-                MaturityPreparation.TryGetReceiptRevision(save.Store,id,cycle,out _)&&
-                !HarvestPreparation.HasAnyReceipt(save.Store,id,cycle);
-        if(!HasUnharvestedCycle(out long currentCycle))
-        {
-            if(!maturity.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
-            ApplyFlowerColor(crop);
-            state=Restore(save.Store.Read());
-            if(state==null)return false;
-        }
-        // 无需重复采集候选或重新计算已经终止的成熟周期。
-        if(PollinationOffspringReceipt.TryRead(save.Store,id,currentCycle,out _)||
-            PollinationOffspringReceipt.IsTerminalWithoutTransfer(save.Store,id,currentCycle))return true;
-        long now=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
-        var target=new SmapiDailyPollination.Target(id,currentCycle,
-            SmapiPollinationCandidates.Collect(location,dirt.Tile,snapshot.SaveId,
-                core.Bindings,state.Lifecycle.Find));
-        return EnsurePollinationCycle(target,now,Restore,out _);
+        return TryPrepareHarvestCycleCore(dirt,crop,location,raw);
     }
 
     /// <summary>每日与直接收获共用同一周期授粉/受精入口，不重抽已提交结果。</summary>
@@ -1671,36 +1652,38 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
-        bool unresolvedRemote=false;
-        if(Context.ScreenId==0&&Context.IsMainPlayer)
-        {
-            // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
-            // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
-            network?.SetSaving(true);
-            unresolvedRemote=network?.HasUnresolvedRemoteTransaction==true;
-            if(unresolvedRemote)
-            {
-                // 在途/待确认/已隔离远端事务尚无持久化证明；不能取消保存时维持 fail-closed，
-                // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
-                Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
-                saveLifecycle?.FreezeForUnresolvedRemoteSave();
-            }
-        }
-        if(!Context.IsMainPlayer||saveLifecycle==null)return;
-        pendingJournalConfirmation=null;
-        if(unresolvedRemote)return;
-        bool allowConfirmation=save?.CanBeginTransaction==true;
         try
         {
-            // 游标不是可依赖的持久容器。正常菜单关闭前应归还物品；
-            // 强制保存时尽可能归入真实空槽，否则拒绝暂存不完整的 Core 检查点。
-            if(SmapiBatchHook.IsManaged(Game1.player.CursorSlotItem)&&
-                !SmapiBatchHook.TryReturnCursor(Game1.player))
-                throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
-            if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any()||
-                SmapiContainerDiscovery.MainShipping(Game1.player).Items.Any(SmapiBatchHook.IsManaged))
-                throw new InvalidOperationException("Unsettled temporary genetic stock cannot be saved.");
-            saveLifecycle.StageCheckpoint(checkpoint=>
+            bool unresolvedRemote=false;
+            if(Context.ScreenId==0&&Context.IsMainPlayer)
+            {
+                // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
+                // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
+                network?.SetSaving(true);
+                unresolvedRemote=network?.HasUnresolvedRemoteTransaction==true;
+                if(unresolvedRemote)
+                {
+                    // 在途/待确认/已隔离远端事务尚无持久化证明；不能取消保存时维持 fail-closed，
+                    // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
+                    Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
+                    saveLifecycle?.FreezeForUnresolvedRemoteSave();
+                }
+            }
+            if(!Context.IsMainPlayer||saveLifecycle==null)return;
+            pendingJournalConfirmation=null;
+            if(unresolvedRemote)return;
+            bool allowConfirmation=save?.CanBeginTransaction==true;
+            saveLifecycle.RunSave(()=>
+            {
+                // 游标不是可依赖的持久容器。正常菜单关闭前应归还物品；
+                // 强制保存时尽可能归入真实空槽，否则拒绝暂存不完整的 Core 检查点。
+                if(SmapiBatchHook.IsManaged(Game1.player.CursorSlotItem)&&
+                    !SmapiBatchHook.TryReturnCursor(Game1.player))
+                    throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
+                if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any()||
+                    SmapiContainerDiscovery.MainShipping(Game1.player).Items.Any(SmapiBatchHook.IsManaged))
+                    throw new InvalidOperationException("Unsettled temporary genetic stock cannot be saved.");
+            },checkpoint=>
             {
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
                 if(recoveryJournal!=null&&recoveryJournal.IntentCount>0&&
@@ -1744,6 +1727,7 @@ public sealed class ModEntry : Mod
         catch(Exception ex)
         {
             pendingJournalConfirmation=null;
+            saveLifecycle?.OnSaveFailed();
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
             throw;
         }

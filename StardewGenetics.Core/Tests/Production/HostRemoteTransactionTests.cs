@@ -2646,7 +2646,7 @@ public sealed class HostRemoteTransactionTests
         chain.Host.Drain(Now,true,false,_=>true,(_,p)=>chain.Outbox.Add(p));
         var result=Assert.Single(chain.Outbox);
         Assert.Equal("result",result.Kind);
-        Assert.Equal(NetworkStatus.Rejected.ToString(),result.Status);
+        Assert.Equal(NetworkStatus.Conflict.ToString(),result.Status);
         Assert.Equal(observes,chain.Observes);
         Assert.Equal(RemoteTransactionStatus.Authorized,
             chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
@@ -3146,5 +3146,113 @@ public sealed class HostRemoteTransactionTests
         }
         Assert.Equal(total,seen.Count);
         Assert.Equal(total,executed);
+    }
+
+    [Fact]
+    public void QueryTimeoutDoesNotRejectAuthorizedTransactionOrConfirmExecutionEvidence()
+    {
+        using var chain=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("authorization",auth.Kind);
+        var transactionId=HostInventoryAuthorization.Decode(auth.Payload)!.TransactionId;
+        var report=chain.Client.Receive(auth,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,chain.F.Executed);
+        var query=chain.Client.QuerySplit(requestId)!;
+        Assert.Null(Receive(chain.Host,query,now:Now));
+        chain.Outbox.Clear();
+        long timedOutAt=Now+HostNetworkSession.QueueMs;
+        chain.Host.Drain(timedOutAt,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var timeout=Assert.Single(chain.Outbox);
+        Assert.Equal("result",timeout.Kind);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),timeout.Status);
+        chain.Outbox.Clear();
+        chain.Client.Receive(timeout,true,timedOutAt);
+        Assert.Equal(NetworkStatus.Authorized,chain.Client.SplitResult(requestId));
+        Assert.Equal(RemoteTransactionStatus.Authorized,chain.Coordinator.StatusOf(transactionId));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        // 查询超时未确认执行证据；重新连接后仍重传原报告并最终提交。
+        ReconnectSplitClient(chain,Now+40000);
+        var retransmit=chain.Client.NextRetransmission(Now+40000)!;
+        Assert.Equal(report.Status,retransmit.Status);
+        Assert.Equal(report.RequestId,retransmit.RequestId);
+        var reply=Receive(chain.Host,retransmit,now:Now+40000);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,chain.F.Store.Read().Revision);
+        // 迟到合法结果仍可查询收敛。
+        var converged=SendSplitQuery(chain,requestId,now:Now+40000,authorizeReady:true);
+        Assert.Equal(NetworkStatus.Committed.ToString(),converged.Status);
+        chain.Client.Receive(converged,true,Now+40000);
+        Assert.Equal(NetworkStatus.Committed,chain.Client.SplitResult(requestId));
+    }
+
+    [Fact]
+    public void QueryTimeoutDoesNotRejectPendingTransactionOrClearLedger()
+    {
+        using var chain=OpenSplitChain();
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        var transactionId=HostInventoryAuthorization.Decode(auth.Payload)!.TransactionId;
+        chain.Coordinator.Expire(Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            chain.Coordinator.StatusOf(transactionId));
+        Assert.Null(Receive(chain.Host,chain.Client.QuerySplit(requestId)!,now:Now));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now+HostNetworkSession.QueueMs,true,true,_=>true,
+            (_,p)=>chain.Outbox.Add(p));
+        var timeout=Assert.Single(chain.Outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),timeout.Status);
+        chain.Client.Receive(timeout,true,Now+HostNetworkSession.QueueMs);
+        Assert.NotEqual(NetworkStatus.Rejected,chain.Client.SplitResult(requestId));
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            chain.Coordinator.StatusOf(transactionId));
+        Assert.True(chain.Coordinator.HasUnresolvedTransaction);
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ExternalQueryDoesNotOverwriteOriginalRequestOperationOrPolluteClientState()
+    {
+        using var chain=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=SendSplitApplication(chain,requestId,request);
+        Assert.Equal("authorization",auth.Kind);
+        var transactionId=HostInventoryAuthorization.Decode(auth.Payload)!.TransactionId;
+        var report=chain.Client.Receive(auth,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        // 同 RequestId 跨操作只读查询不得覆盖原请求操作或确认执行证据。
+        var fieldRequest=new RemoteFieldRequest(HostRemoteFieldOperations.FounderRegister,0,"",1,
+            Fp("field"),"",-1,-1,-1,"","");
+        Assert.True(fieldRequest.Valid());
+        var crossQuery=chain.Client.QuerySplit(requestId)! with
+        {
+            Operation=HostRemoteFieldOperations.FounderRegister,Payload=fieldRequest.Encode()!
+        };
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(crossQuery),out var decoded,true));
+        Assert.Null(Receive(chain.Host,decoded!,now:Now));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var crossReply=Assert.Single(chain.Outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),crossReply.Status);
+        chain.Outbox.Clear();
+        chain.Client.Receive(crossReply,true,Now);
+        Assert.Equal(NetworkStatus.Authorized,chain.Client.SplitResult(requestId));
+        // 原请求记录仍保持 Split 操作与摘要，重复 Split 请求仍按历史查询返回最新状态。
+        var duplicate=chain.Client.RequestSplit(requestId,request)!;
+        Assert.Equal(HostRemoteTransactionOperations.Split,duplicate.Operation);
+        Assert.Null(Receive(chain.Host,duplicate,now:Now));
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var duplicateReply=Assert.Single(chain.Outbox);
+        Assert.Equal("result",duplicateReply.Kind);
+        Assert.Equal(NetworkStatus.Pending.ToString(),duplicateReply.Status);
+        Assert.Equal(RemoteTransactionStatus.Authorized,chain.Coordinator.StatusOf(transactionId));
+        Assert.Equal(1,chain.F.Executed);
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
     }
 }

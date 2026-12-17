@@ -18,10 +18,6 @@ internal static class HostRemoteFieldOperations
     internal static bool Allowed(string? operation)
         =>operation==FounderRegister||operation==Plant||operation==Harvest||
             operation==Remove||operation==GroundPickup||operation==GroundDestroy;
-
-    internal static bool UsesGuestInventory(string? operation)
-        =>operation==FounderRegister||operation==Plant||operation==GroundPickup||
-            operation==Harvest;
 }
 
 /// <summary>

@@ -18,20 +18,6 @@ internal sealed record SmapiUnboundItemDiscovery(
 internal static class SmapiInventoryScanner
 {
     internal const string AdapterId="stardew.inventory";
-    internal static InventoryScanResult ScanPlayer(Farmer player,string saveId,long revision,
-        Func<string,TrackedMaterial?> find)
-    {
-        var observed=new List<ObservedInventorySlot>();
-        var container="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        for(int i=0;i<player.Items.Count;i++)
-        {
-            var item=player.Items[i];
-            if(item==null)continue;
-            var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-            observed.Add(new(new(AdapterId,container,i.ToString(CultureInfo.InvariantCulture)),raw,item.Stack));
-        }
-        return InventoryScan.Scan(AdapterId,revision,saveId,observed,find);
-    }
 
     /// <summary>
     /// 先验证背包内全部已绑定材料，再发现显式映射的未绑定物品。

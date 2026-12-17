@@ -9,6 +9,9 @@ namespace StardewGenetics.Host;
 /// <summary>远端库存协同事务状态；客机执行、Host 验证与最终提交分别记录，不互相替代。</summary>
 internal enum RemoteTransactionStatus { Authorized, Executed, Committed, Rejected, PendingConfirmation, Quarantined }
 
+/// <summary>只读历史查询的命中分类；冲突与未知不得伪装为业务拒绝终态。</summary>
+internal enum RemoteLookupMatch { Matched, Conflict, Unknown }
+
 /// <summary>
 /// Host 权威的远端库存事务裁决器：签发受控授权、接收客机执行证据、独立观察验证后才提交 Core，
 /// 并复用既有事务去重、补偿隔离与观察边界。无法确认实际执行结果时不盲目重试或补偿，
@@ -189,8 +192,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
             .Where(s=>s.Binding!=null).Select(s=>s.Binding!).ToHashSet(StringComparer.Ordinal);
         foreach(var entry in ledger.Values)
         {
-            if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-                or RemoteTransactionStatus.Quarantined)continue;
+            if(IsTerminal(entry.Status))continue;
             var open=entry.Authorization;
             if(open.Actor==actor&&open.Before.Concat(open.After).Any(s=>slots.Contains(s.Index)))
                 return true;
@@ -243,8 +245,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
         if(actor!=entry.Authorization.Actor||evidence.Actor!=actor||
             requestId!=entry.Authorization.RequestId||
             evidence.Operation!=entry.Authorization.Operation)return RemoteTransactionStatus.Rejected;
-        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)
+        if(IsTerminal(entry.Status))
         {
             // 迟到消息不得重开终态；但已拒绝事务出现可能已执行/不确定的新证据时必须隔离而非忽略。
             if(entry.Status==RemoteTransactionStatus.Rejected&&
@@ -334,6 +335,89 @@ internal sealed partial class HostRemoteTransactionCoordinator
         return store.Find(id)!=null?(RemoteTransactionStatus.Rejected,null):(null,null);
     }
 
+    /// <summary>只读历史查询拆分事务；只返回匹配行动者、请求身份与摘要的既有裁决，不签发授权。</summary>
+    internal (RemoteLookupMatch Match,RemoteTransactionStatus? Status) QuerySplit(long actor,string requestId,
+        string requestHash,long now)
+    {
+        if(actor<=0||!HostNetworkWire.Token(requestId)||!RemoteSlotExpectation.IsFingerprint(requestHash))
+            return (RemoteLookupMatch.Conflict,null);
+        var id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
+        if(ledger.TryGetValue(id,out var entry))
+        {
+            if(entry.Authorization.Actor!=actor||entry.Authorization.RequestId!=requestId||
+                entry.RequestHash!=requestHash)
+                return (RemoteLookupMatch.Conflict,null);
+            if(entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt)
+                entry.Status=RemoteTransactionStatus.PendingConfirmation;
+            return (RemoteLookupMatch.Matched,QueryStatus(entry.Status));
+        }
+        if(fieldLedger.ContainsKey(id))return (RemoteLookupMatch.Conflict,null);
+        if(tombstones.TryGetValue(id,out var tombstone))
+        {
+            if(tombstone.RequestHash!=requestHash)return (RemoteLookupMatch.Conflict,null);
+            if(tombstone.Isolated)return (RemoteLookupMatch.Matched,RemoteTransactionStatus.Quarantined);
+            return (RemoteLookupMatch.Matched,tombstone.Status==RemoteTransactionStatus.Committed
+                ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected);
+        }
+        // 存储存在回执但缺少请求摘要墓碑时不能证明内容一致，不作为可信终态返回。
+        if(store.Find(id)!=null)return (RemoteLookupMatch.Conflict,null);
+        return (RemoteLookupMatch.Unknown,null);
+    }
+
+    /// <summary>只读历史查询共享账本事务；跨操作、非所属与摘要不符均视为查询冲突。</summary>
+    internal (RemoteLookupMatch Match,RemoteTransactionStatus? Status) QueryManaged(long actor,
+        string requestId,string operation,string requestHash,long now)
+    {
+        if(actor<=0||!HostNetworkWire.Token(requestId)||
+            !HostRemoteFieldOperations.Allowed(operation)&&
+            !HostRemoteStorageOperations.Allowed(operation)&&
+            !HostRemoteStorageOperations.HostOnly(operation)||
+            !RemoteSlotExpectation.IsFingerprint(requestHash))
+            return (RemoteLookupMatch.Conflict,null);
+        var id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
+        if(fieldLedger.TryGetValue(id,out var entry))
+        {
+            if(entry.Authorization.Actor!=actor||entry.Authorization.RequestId!=requestId||
+                entry.Authorization.Operation!=operation||entry.RequestHash!=requestHash)
+                return (RemoteLookupMatch.Conflict,null);
+            if(entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt)
+                entry.Status=RemoteTransactionStatus.PendingConfirmation;
+            return (RemoteLookupMatch.Matched,QueryStatus(entry.Status));
+        }
+        if(ledger.ContainsKey(id))return (RemoteLookupMatch.Conflict,null);
+        if(tombstones.TryGetValue(id,out var tombstone))
+        {
+            if(tombstone.RequestHash!=requestHash)return (RemoteLookupMatch.Conflict,null);
+            if(tombstone.Isolated)return (RemoteLookupMatch.Matched,RemoteTransactionStatus.Quarantined);
+            return (RemoteLookupMatch.Matched,tombstone.Status==RemoteTransactionStatus.Committed
+                ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected);
+        }
+        return (RemoteLookupMatch.Unknown,null);
+    }
+
+    /// <summary>查询只表达待确认/已拒绝/已提交/隔离，不暴露仍可执行的授权。</summary>
+    internal static RemoteTransactionStatus QueryStatus(RemoteTransactionStatus status)
+        =>status is RemoteTransactionStatus.Authorized or RemoteTransactionStatus.Executed
+            or RemoteTransactionStatus.PendingConfirmation
+            ?RemoteTransactionStatus.PendingConfirmation:status;
+
+    /// <summary>统一业务终态判定；查询与执行报告确认共用。</summary>
+    internal static bool IsTerminal(RemoteTransactionStatus status)
+        =>status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
+            or RemoteTransactionStatus.Quarantined;
+
+    /// <summary>将内部事务裁决映射为现有网络状态，不引入新协议版本。</summary>
+    internal static NetworkStatus NetworkStatusOf(RemoteTransactionStatus status)
+        =>status switch
+        {
+            RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
+            RemoteTransactionStatus.Rejected=>NetworkStatus.Rejected,
+            RemoteTransactionStatus.PendingConfirmation=>NetworkStatus.Pending,
+            RemoteTransactionStatus.Quarantined=>NetworkStatus.Quarantined,
+            RemoteTransactionStatus.Authorized=>NetworkStatus.Pending,
+            _=>NetworkStatus.Unavailable
+        };
+
     /// <summary>对指定事务执行 Host 独立观察验证；验证通过才提交 Core，不依赖客机自报成功。</summary>
     internal RemoteTransactionStatus Verify(string transactionId,long now)
     {
@@ -345,9 +429,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
                 return tombstone.Isolated?RemoteTransactionStatus.Quarantined:tombstone.Status;
             return RemoteTransactionStatus.Rejected;
         }
-        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)
-            return entry.Status;
+        if(IsTerminal(entry.Status))return entry.Status;
         return VerifyEntry(entry,now);
     }
 
@@ -498,8 +580,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
     /// 任何固定超时都不构成安全拒绝；保持待确认并继续只读观察，直到明确证据或后态出现。</summary>
     private RemoteTransactionStatus VerifyEntry(Entry entry,long now)
     {
-        if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
-            or RemoteTransactionStatus.Quarantined)return entry.Status;
+        if(IsTerminal(entry.Status))return entry.Status;
         if(!Available())
         {
             entry.Status=RemoteTransactionStatus.PendingConfirmation;
