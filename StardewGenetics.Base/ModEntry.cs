@@ -9,13 +9,15 @@ namespace StardewGenetics.Base;
 public sealed class ModEntry : Mod
 {
     private IGeneticsHostApi? hostApi;
+    private GeneticsBrowserUi? browserUi;
+    private bool browserUiInitialized;
     private bool initializationFailed;
     private bool saveLevelReady;
     private bool startupRegistrationRequested;
     private bool startupCallbackInvoked;
     private bool runtimeReady;
 
-    /// <summary>注册生命周期事件与官方遗传内容资产提供回调，不在加载阶段修改游戏或遗传状态。</summary>
+    /// <summary>注册生命周期事件、开发命令与官方遗传内容资产提供回调，不在加载阶段修改游戏或遗传状态。</summary>
     public override void Entry(IModHelper helper)
     {
         Monitor.Log($"Stardew Genetics Base {ModManifest.Version} entry loaded.",LogLevel.Info);
@@ -23,6 +25,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
+        helper.ConsoleCommands.Add("sg-genetics-browser",helper.Translation.Get("console.open-browser"),OnGeneticsBrowserCommand);
     }
 
     private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
@@ -46,6 +49,12 @@ public sealed class ModEntry : Mod
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
     {
         if(hostApi!=null||initializationFailed)return;
+        if(!EnsureBrowserUiInitialized())
+        {
+            initializationFailed=true;
+            Monitor.Log("Base initialization failed: StardewUI Continued UI could not be initialized.",LogLevel.Error);
+            return;
+        }
         try
         {
             var api=Helper.ModRegistry.GetApi<IGeneticsHostApi>(BaseHostApiContract.HostModId);
@@ -220,8 +229,45 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private bool EnsureBrowserUiInitialized()
+    {
+        if(browserUiInitialized)return browserUi?.IsReady==true;
+        browserUiInitialized=true;
+        browserUi=new GeneticsBrowserUi(Monitor);
+        if(browserUi.Initialize(Helper))return true;
+        return false;
+    }
+
+    private void OnGeneticsBrowserCommand(string command,string[] args)
+    {
+        try
+        {
+            if(browserUi==null)
+            {
+                Monitor.Log("Genetics browser unavailable: Base UI initialization has not run.",LogLevel.Warn);
+                return;
+            }
+            var text=new GeneticsBrowserText(key=>Helper.Translation.Get(key));
+            var result=browserUi.Open(hostApi,initializationFailed,runtimeReady,text);
+            if(result.Success)
+            {
+                Monitor.Log(
+                    $"Genetics browser opened with {result.SpeciesCount} registered species (rulesFingerprint={result.RuleFingerprint}).",
+                    LogLevel.Info);
+                return;
+            }
+            var level=result.Status==GeneticsBrowserAvailability.MenuAlreadyOpen?LogLevel.Warn:LogLevel.Error;
+            Monitor.Log($"Genetics browser unavailable: {result.Message}",level);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics browser command failed: {ex}",LogLevel.Error);
+        }
+    }
+
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
+        browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
         saveLevelReady=false;

@@ -31,7 +31,7 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 
 ## A7 最终审计确认
 
-A7 复核遗传学基础（基因组/倍性/分离/融合/有性/无性/突变/表达/家系/生命周期/确定性/指纹）与物种策略/生命周期扩展，确认规则入口唯一、默认核复用与存档恢复边界一致，不新增遗传规则或未来物种玩法。Core Release Rebuild 0 警告/0 错误；Production Tests 896/896（含 A7 新增 3 项注册/预测/资源授权回归）。公共 API 保持 `0.2.0-alpha` 软冻结候选，Core 进入开发冻结、Host 进入基础架构冻结；正式冻结仍待用户综合实机验收确认。Base 架构及框架选型已确认；B0.1/B0.2 已建立 Base 独立工程、最小运行基础与官方最小遗传内容资产框架（自动化验收候选，真实游戏与 Content Patcher 加载待验证；见仓库级 ARCHITECTURE.md、ROADMAP.md），Core 生产源码在本轮任务中保持未修改。
+A7 复核遗传学基础（基因组/倍性/分离/融合/有性/无性/突变/表达/家系/生命周期/确定性/指纹）与物种策略/生命周期扩展，确认规则入口唯一、默认核复用与存档恢复边界一致，不新增遗传规则或未来物种玩法。Core Release Rebuild 0 警告/0 错误；Production Tests 896/896（含 A7 新增 3 项注册/预测/资源授权回归）。公共 API 保持 `0.2.0-alpha` 软冻结候选，Core 进入开发冻结、Host 进入基础架构冻结；正式冻结仍待用户综合实机验收确认。Base 架构及框架选型已确认；B0.1–B0.3 已建立 Base 独立工程、最小运行基础、官方最小遗传内容资产框架及 StardewUI Continued 最小只读 UI 浏览器（自动化验收候选，真实游戏、Content Patcher 与 StardewUI Continued 加载待验证；见仓库级 ARCHITECTURE.md、ROADMAP.md），Core 生产源码及公共 API 在本轮任务中保持未修改，Core 不依赖任何新增玩法框架。
 
 ## 当前公共查询能力边界
 

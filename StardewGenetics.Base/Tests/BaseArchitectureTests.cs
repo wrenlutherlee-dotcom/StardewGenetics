@@ -45,9 +45,20 @@ public sealed class BaseArchitectureTests
         Assert.False(string.IsNullOrWhiteSpace(rootElement.GetProperty("Description").GetString()));
         Assert.False(rootElement.TryGetProperty("UpdateKeys",out _));
 
-        var dependency=Assert.Single(rootElement.GetProperty("Dependencies").EnumerateArray().ToArray());
-        Assert.Equal("StardewGenetics.Host",dependency.GetProperty("UniqueID").GetString());
-        Assert.True(dependency.GetProperty("IsRequired").GetBoolean());
+        var dependencies=rootElement.GetProperty("Dependencies").EnumerateArray().ToArray();
+        Assert.Equal(2,dependencies.Length);
+        var host=Assert.Single(dependencies,dependency=>dependency.GetProperty("UniqueID").GetString()=="StardewGenetics.Host");
+        Assert.True(host.GetProperty("IsRequired").GetBoolean());
+        var stardewUi=Assert.Single(dependencies,dependency=>
+            dependency.GetProperty("UniqueID").GetString()=="focustense.StardewUI");
+        Assert.True(stardewUi.GetProperty("IsRequired").GetBoolean());
+        Assert.Equal("0.6.4-unofficial-mushymato.1",stardewUi.GetProperty("MinimumVersion").GetString());
+        Assert.DoesNotContain("StardewGenetics.Core",manifestText,StringComparison.Ordinal);
+        Assert.DoesNotContain("Pathoschild.ContentPatcher",manifestText,StringComparison.Ordinal);
+        Assert.DoesNotContain("spacechase0",manifestText,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SpaceCore",manifestText,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("GenericModConfigMenu",manifestText,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Automate",manifestText,StringComparison.OrdinalIgnoreCase);
 
         Assert.Equal("net6.0",Property(project,"TargetFramework"));
         Assert.Equal("enable",Property(project,"ImplicitUsings"));
@@ -64,36 +75,42 @@ public sealed class BaseArchitectureTests
         Assert.Equal(2,references.Length);
         var core=Assert.Single(references,reference=>
             reference.Attribute("Include")?.Value.Contains("StardewGenetics.Core/StardewGenetics.Core.csproj",StringComparison.Ordinal)==true);
-        var host=Assert.Single(references,reference=>
+        var hostReference=Assert.Single(references,reference=>
             reference.Attribute("Include")?.Value.Contains("StardewGenetics.Host/StardewGenetics.Host.csproj",StringComparison.Ordinal)==true);
         Assert.Equal("false",core.Attribute("Private")?.Value);
-        Assert.Equal("false",host.Attribute("Private")?.Value);
+        Assert.Equal("false",hostReference.Attribute("Private")?.Value);
         Assert.Contains("IncludeLegacyReference=false",core.Attribute("AdditionalProperties")?.Value,StringComparison.Ordinal);
+        Assert.Empty(project.Descendants("Reference").ToArray());
+        Assert.Empty(project.Descendants("HintPath").ToArray());
 
-        var manifestItem=Assert.Single(project.Descendants("None"),
-            item=>item.Attribute("Update")?.Value=="manifest.json");
-        Assert.Equal("PreserveNewest",manifestItem.Attribute("CopyToOutputDirectory")?.Value);
-        var assetItem=Assert.Single(project.Descendants("None"),
-            item=>item.Attribute("Update")?.Value=="assets/genetics.json");
-        Assert.Equal("PreserveNewest",assetItem.Attribute("CopyToOutputDirectory")?.Value);
-        Assert.True(File.Exists(Path.Combine(root,"StardewGenetics.Base","assets","genetics.json")));
-
-        foreach(var forbidden in new[]
+        foreach(var relativeAsset in new[]
                 {
-                    "Content Patcher","StardewUI","SpaceCore","GenericModConfigMenu","GMCM","Automate",
-                    "StardewGenetics.Core\""
+                    "manifest.json","assets/genetics.json","assets/views/GeneticsBrowser.sml",
+                    "i18n/default.json","i18n/zh.json"
                 })
         {
-            Assert.DoesNotContain(forbidden,manifestText,StringComparison.OrdinalIgnoreCase);
+            var item=Assert.Single(project.Descendants("None"),
+                existing=>existing.Attribute("Update")?.Value==relativeAsset);
+            Assert.Equal("PreserveNewest",item.Attribute("CopyToOutputDirectory")?.Value);
+            Assert.True(File.Exists(Path.Combine(new[]{root,"StardewGenetics.Base"}.Concat(relativeAsset.Split('/')).ToArray())));
         }
+
+        var baseProjectText=ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj");
         foreach(var forbidden in new[]
                 {
-                    "Content Patcher","StardewUI","SpaceCore","GenericModConfigMenu","GMCM","Automate","Harmony"
+                    "Content Patcher","StardewUI.dll","SpaceCore","GenericModConfigMenu","GMCM","Automate","Harmony"
                 })
         {
-            Assert.DoesNotContain(forbidden,ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj"),
-                StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(forbidden,baseProjectText,StringComparison.OrdinalIgnoreCase);
         }
+        var contract=ReadFile("StardewGenetics.Base","Ui","IViewEngine.cs");
+        Assert.Contains("interface IViewEngine",contract,StringComparison.Ordinal);
+        Assert.Contains("CreateMenuControllerFromAsset",contract,StringComparison.Ordinal);
+        Assert.Contains("RegisterViews",contract,StringComparison.Ordinal);
+        Assert.Contains("PreloadAssets",contract,StringComparison.Ordinal);
+        Assert.Contains("MIT License",contract,StringComparison.Ordinal);
+        Assert.Contains("StardewUI Continued",contract,StringComparison.Ordinal);
+        Assert.DoesNotContain("IViewEngine",baseProjectText,StringComparison.Ordinal);
     }
 
     [Fact]
@@ -138,6 +155,8 @@ public sealed class BaseArchitectureTests
         var baseDirectory=Path.Combine(RepoRoot(),"StardewGenetics.Base");
         var productionSources=Directory.GetFiles(baseDirectory,"*.cs",SearchOption.AllDirectories)
             .Where(path=>!path.Contains(Path.Combine("Tests",string.Empty),StringComparison.Ordinal))
+            .Where(path=>!path.Contains(Path.Combine("bin",string.Empty),StringComparison.Ordinal))
+            .Where(path=>!path.Contains(Path.Combine("obj",string.Empty),StringComparison.Ordinal))
             .ToArray();
         Assert.NotEmpty(productionSources);
         foreach(var source in productionSources)
@@ -150,6 +169,42 @@ public sealed class BaseArchitectureTests
             {
                 Assert.DoesNotContain(legacy,text,StringComparison.Ordinal);
             }
+            foreach(var unusedFramework in new[]
+                    {
+                        "SpaceCore","GenericModConfigMenu","spaceshase0","Automate","HarmonyLib","0Harmony",
+                        "Pathoschild.ContentPatcher","ContentPatcher"
+                    })
+            {
+                Assert.DoesNotContain(unusedFramework,text,StringComparison.OrdinalIgnoreCase);
+            }
         }
+
+        var uiSources=Directory.GetFiles(Path.Combine(baseDirectory,"Ui"),"*.cs",SearchOption.AllDirectories)
+            .Where(path=>!path.EndsWith("IViewEngine.cs",StringComparison.Ordinal))
+            .ToArray();
+        Assert.NotEmpty(uiSources);
+        foreach(var source in uiSources)
+        {
+            var text=File.ReadAllText(source);
+            foreach(var sample in new[]
+                    {
+                        "StardewGenetics.Base.species.crop.parsnip","StardewGenetics.Base.species.crop.potato",
+                        "sample_vigor","(O)472","(O)475","(O)24","(O)192"
+                    })
+            {
+                Assert.DoesNotContain(sample,text,StringComparison.Ordinal);
+            }
+            Assert.DoesNotContain("SubmitOperation",text,StringComparison.Ordinal);
+            Assert.DoesNotContain("IGeneticsOperations",text,StringComparison.Ordinal);
+            Assert.DoesNotContain("RegisterStartup",text,StringComparison.Ordinal);
+        }
+
+        var view=ReadFile("StardewGenetics.Base","assets","views","GeneticsBrowser.sml");
+        Assert.Contains("*repeat={Species}",view,StringComparison.Ordinal);
+        Assert.Contains("click=|^SelectSpecies(Id)|",view,StringComparison.Ordinal);
+        Assert.Contains("SelectedSections",view,StringComparison.Ordinal);
+        Assert.Contains("<scrollable",view,StringComparison.Ordinal);
+        Assert.Contains("*if={IsEmpty}",view,StringComparison.Ordinal);
+        Assert.Contains("%[",view,StringComparison.Ordinal);
     }
 }

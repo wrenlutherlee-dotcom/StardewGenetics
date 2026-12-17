@@ -439,9 +439,15 @@ public sealed class B02ContentFrameworkTests
         {
             Assert.DoesNotContain(framework,hostProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,hostManifest,StringComparison.OrdinalIgnoreCase);
+        }
+        foreach(var framework in new[]{"ContentPatcher","SpaceCore","GenericModConfigMenu","Automate","Harmony"})
+        {
             Assert.DoesNotContain(framework,baseProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,baseManifest,StringComparison.OrdinalIgnoreCase);
         }
+        Assert.DoesNotContain("StardewUI.dll",baseProject,StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"UniqueID\": \"focustense.StardewUI\"",baseManifest,StringComparison.Ordinal);
+        Assert.Contains("\"MinimumVersion\": \"0.6.4-unofficial-mushymato.1\"",baseManifest,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewGenetics.Base",hostProject,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewGenetics.Base",hostManifest,StringComparison.Ordinal);
         Assert.Contains("assets/genetics.json",baseProject,StringComparison.Ordinal);

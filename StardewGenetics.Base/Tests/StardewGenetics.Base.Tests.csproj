@@ -12,6 +12,9 @@
     <ProjectReference Include="../../StardewGenetics.Core/StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
+    <Compile Include="../Ui/GeneticsBrowserAccess.cs" Link="Base/Ui/GeneticsBrowserAccess.cs" />
+    <Compile Include="../Ui/GeneticsBrowserModels.cs" Link="Base/Ui/GeneticsBrowserModels.cs" />
+    <Compile Include="../Ui/GeneticsBrowserText.cs" Link="Base/Ui/GeneticsBrowserText.cs" />
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />

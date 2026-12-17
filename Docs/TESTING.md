@@ -155,14 +155,14 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2 自动化候选完成，其余待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3 自动化候选完成，其余待实施）
 
-B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架（自动化候选）；真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
-1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2 已完成自动化与静态验证，真实游戏加载待验证）；
+B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查（均为自动化候选）；B0.1–B0.3 真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
+1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
 2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 已提供 Base `assets/genetics.json` 最小官方样本、最终资产提供、`RegisterStartup` 参与及冻结后目录校验；完整默认内容库与真实游戏/Content Patcher 时序仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
-4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成；
-5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究；
+4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化自动化候选，真实游戏加载、渲染、输入与第三方资源展示待验证）；
+5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究（B0.3 已完成 SpaceCore 1.28.4 能力调查/隔离编译期与对象构造验证、GMCM 1.16.0 必要性评估未接入；正式技能玩法与实机验证待后续）；
 6. Base 独立玩法持久化边界、Base 与 Host 多人联机职责边界；
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
 
@@ -176,7 +176,7 @@ B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 
 - `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误；B0.1 输出仅 `StardewGenetics.Base.dll`、`StardewGenetics.Base.deps.json` 与 `manifest.json`（B0.2 起另含 `assets/genetics.json`），不含 Host/Core 程序集副本。
 - `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部构建成功，0 警告、0 错误。
 
-Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不反向依赖 Base、Base 不依赖旧遗传引擎；Base 不引用 Content Patcher/StardewUI Continued/SpaceCore/GMCM/Automate；使用真实 `StartupApi` 验证成功路径；API 缺失、版本不匹配、能力位缺失、状态读取异常与存档会话就绪判定失败路径。上述为纯逻辑/静态与构建验证，不等同于 SMAPI 真实加载、游戏实体或存档验证。
+Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不反向依赖 Base、Base 不依赖旧遗传引擎；使用真实 `StartupApi` 验证成功路径；API 缺失、版本不匹配、能力位缺失、状态读取异常与存档会话就绪判定失败路径（以上为 B0.1 历史基线；B0.3 起 Base 按授权声明 StardewUI Continued 依赖，SpaceCore/GMCM/Content Patcher/Automate 仍不引用）。上述为纯逻辑/静态与构建验证，不等同于 SMAPI 真实加载、游戏实体或存档验证。
 
 ### B0.1 真实游戏验证步骤（待用户执行）
 
@@ -249,6 +249,29 @@ Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
 }
 ```
 注意：Base 最小样本包含防风草/土豆的种子、植株与收获物映射，注册后 Host 会按现有正式机制在存档中自然启用对应始祖登记、种植、成熟/授粉与收获流程；实机验证必须使用隔离存档，不得在正式玩家存档中进行。等待真实 Content Patcher 与游戏验证的场景全部完成前，H53 与 B0.2 仅标记自动化已验证/候选，实机验收仍开放；本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。Automated tests, builds and static dependency checks are distinct from real game acceptance.
+
+### B0.3 自动化验收结果
+
+本地环境：.NET SDK 11.0.101、ModBuildConfig 4.4.0、已安装 Stardew Valley 1.6.15、SMAPI 4.5.2、Content Patcher 2.9.1（`Pathoschild.ContentPatcher`）、StardewUI Continued 0.6.4-unofficial-mushymato.1（`focustense.StardewUI`，Nexus 43861）、SpaceCore 1.28.4（`spacechase0.SpaceCore`）、GMCM 1.16.0（`spacechase0.GenericModConfigMenu`）。仅只读核查安装文件/程序集与公开文档；未启动真实游戏、未修改游戏 Mods 目录或正式存档、未查询 GitHub Actions。本轮实测：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 907/907 通过（0 失败、0 跳过；测试工程保留 3 个既有 warning）。更新 `B02ContentFrameworkTests.ProductionBoundariesKeepOfficialContentInBaseAndFrameworksOutOfCore` 以反映 Base 新增 StardewUI Continued 必需依赖（最低版本）并继续断言 Core/Host 无 UI/技能/配置框架依赖、Base 无 Content Patcher/SpaceCore/GMCM/Automate/Harmony 或第三方程序集引用。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 35/35 通过（0 失败、0 跳过）。新增 `GeneticsBrowserTests` 9 项覆盖：冻结官方目录转展示模型（物种/结构/倍性/基因型/染色体/位点/等位基因/绑定/性状/效应/繁殖/发育与指纹）、第三方物种展示与未本地化名称回退稳定标识、物种选择更新详情与 `PropertyChanged`、空目录空状态、缺省可选字段的最小资源、本地化解析与缺失/异常/键回声回退、英/中 i18n 键覆盖、打开门禁（Base/UI/世界/菜单占用/Host 未初始化/API 缺失/版本不兼容/Query 缺失/未冻结/查询异常及不要求存档会话）、架构边界与 UI 资源检查（manifest/manifest 依赖/契约文件 MIT 声明/无第三方程序集引用/无硬编码官方样本/无写操作调用）。
+- 实际使用安装的 SpaceCore 1.28.4 `SpaceCore.dll` 与 Stardew Valley/SMAPI/MonoGame 程序集，在仓库忽略的 `obj/spacecore-verify` 临时隔离工程完成编译期契约验证并运行最小对象构造：`Skills.Skill` 子类（`ExperienceCurve`、`Professions`、`ProfessionsForLevels`、`ProfessionPair`）、`Skills.Skill.Profession`、`Skills.RegisterSkill` 及 `Skills.GetSkillLevel`/`GetExperienceFor`/`AddExperience`/`Farmer` 扩展与 `SpaceShared.APIs.ISpaceCoreApi`/`SpaceCore.IApi` 经验/等级/职业接口引用均编译成功；运行仅构造临时对象并输出成功，未调用 `RegisterSkill`、未注册技能、未写入正式存档。隔离工程未提交，SpaceCore 未接入 Base 生产依赖。
+- GMCM 1.16.0 仅做 API/可选依赖/快捷键/重置保存/本地化评估；因 B0.3 无 Base 玩家配置需求，未接入、无依赖、无空配置菜单。
+- `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild`、Host Release Rebuild、Base Release Rebuild、`dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` 均成功、0 警告、0 错误；Base Release 输出包含 `manifest.json`、`StardewGenetics.Base.deps.json`、`StardewGenetics.Base.dll`、`assets/genetics.json`、`assets/views/GeneticsBrowser.sml`、`i18n/default.json` 与 `i18n/zh.json`，不含 Host/Core/StardewUI 程序集副本；`git diff --check` 通过。
+- 上述为纯逻辑/内存/静态/隔离编译与构建验证；展示模型和访问门禁测试不证明真实 StardewUI Continued 菜单渲染、输入、布局缩放、缺失依赖实机行为或真实多人/分屏 UI；Core/Host 生产源码与公共 API 本轮未修改，`RealRemoteWritesEnabled=false` 保持，ChatGPT 独立源码审查延期未执行。
+
+### B0.3 真实游戏验证步骤（待用户执行）
+
+在隔离测试安装/副本中执行，不修改正式 Mods 目录或正式存档。部署 Host 目录（`StardewGenetics.Host.dll`、`StardewGenetics.Core.dll`、`manifest.json`）与 Base Release 输出（含 `StardewGenetics.Base.dll`、deps、`manifest.json`、`assets/genetics.json`、`assets/views/GeneticsBrowser.sml`、`i18n/default.json`、`i18n/zh.json`；不复制 Host/Core/StardewUI DLL），并安装 StardewUI Continued 0.6.4-unofficial-mushymato.1（`focustense.StardewUI`，Nexus 43861 独立安装）。需同时保留并执行 B0.1/B0.2 真实游戏与 Content Patcher 验证步骤。B0.3 场景：
+1. **B0.1/B0.2 回归**：Host/Base 正常加载、Host API 获取、官方内容注册与冻结、Base 官方目录校验、无 Base 时 Host/Content Patcher 既有行为正常；B0.2 Content Patcher 最终资产映射与冻结时序仍需实际验证。
+2. **StardewUI Continued 正常路径**：确认 SMAPI 日志正确加载 `focustense.StardewUI` 0.6.4-unofficial-mushymato.1 且 Base 记录 `StardewUI Continued API acquired; view prefix 'Mods/StardewGenetics.Base/Views' registered`；进入隔离存档后执行控制台命令 `sg-genetics-browser`，确认浏览器菜单打开、物种列表来自冻结目录（至少包含官方防风草与土豆）、选择物种更新详情、详情展示结构/倍率/染色体/位点/等位基因/绑定/规则、列表与详情可滚动、Esc/关闭按钮/右键或手柄返回可关闭、英文与简体中文界面/物种名称正常、无未处理异常。
+3. **查询与状态拒绝**：在 Host 尚未完成冻结/菜单占用/标题或无存档状态下尝试打开，确认记录明确不可用日志且不显示空壳/错误界面；验证空资源目录时显示本地化空状态（可通过隔离最小内容配置验证，不修改正式存档）。
+4. **第三方资源**：在隔离环境安装合法第三方内容（Host 自有 `genetics.json` 内容包或最终资产条目），确认浏览器无需修改代码即可列出第三方物种；缺少本地化名称时显示正式物种标识而非伪造名称。
+5. **UI 依赖缺失/不兼容**：隔离移除或禁用 StardewUI Continued（或安装低于最低版本的兼容性测试环境），确认 SMAPI 按 Base manifest 必需依赖报告 `focustense.StardewUI` 缺失/版本不满足并跳过 Base，Host/Core 仍可独立运行；若绕过 manifest 运行导致 API 不可用，确认 Base 记录 UI 初始化失败并停止 Base 初始化，不继续报告成功。
+6. **生命周期**：重复打开/关闭、关闭后再次打开、返回标题再进入存档，确认无重复菜单/事件订阅、关闭后释放控制器、返回标题不保留失效菜单、重新进入后可再次打开且日志无重复 Entry/API 初始化异常。
+7. **多人/分屏边界**：有条件时验证主机与客机本地打开只读浏览器不影响对方与 Host 事务、不产生网络写入；分屏菜单状态与输入隔离保留待真实验证，不新增多人消息协议。
+8. **独立运行与 SpaceCore/GMCM**：仅安装 Host/Core（不安装 Base/StardewUI/SpaceCore/GMCM）确认 Host 原有能力不受影响；SpaceCore 仅按独立专项在隔离环境验证框架加载、API 获取与临时技能数据（不得修改正式存档）；B0.3 未接入 GMCM，无需验证配置菜单（仅可确认缺失 GMCM 不影响 Base）。
+9. 真实多人、分屏及综合实机验收未执行时保留待验证状态；不得将本自动化结果或 SpaceCore 隔离编译验证描述为真实游戏/联机验收。
 
 验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。
 

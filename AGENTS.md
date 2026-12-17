@@ -40,7 +40,7 @@
 - 需求状态区分待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。依据源码与实际验证，不以提交、测试或文档数量衡量进度。
 - 旧文档迁移、删除及结构调整须用户明确授权，默认只同步现有文档。保留有独立用途的玩家指南、发布记录和公开说明。
 - Core 与 Host 共用事务生命周期和一致性约束；恢复目标为最近有效存档，不追求恢复全部未保存进度或任意第三方非法修改。未知状态安全拒绝；不得重复建设业务专用恢复框架。
-- 优先核查并复用已有实现，删除经调用关系、兼容性及测试核实的冗余实现。Core 与 Host 完成必要自动化验证及用户综合实机验收后正式冻结；A7 后已进入 Base 阶段（当前为 B0.2 遗传资源与内容框架自动化验收候选完成，真实游戏与 Content Patcher 加载待验证），允许 Base 开发与基础设施实机验证并行，但不得将自动化通过、冻结候选或开发冻结描述为正式冻结、永久禁止必要修复/扩展或实机验收通过。
+- 优先核查并复用已有实现，删除经调用关系、兼容性及测试核实的冗余实现。Core 与 Host 完成必要自动化验证及用户综合实机验收后正式冻结；A7 后已进入 Base 阶段（当前为 B0.3 UI 与玩法框架集成自动化验收候选完成，StardewUI Continued 最小 UI/本地化/只读遗传资源浏览器已接入 Base，真实游戏、StardewUI Continued 与 B0.1/B0.2 Content Patcher 加载待验证），允许 Base 开发与基础设施实机验证并行，但不得将自动化通过、冻结候选或开发冻结描述为正式冻结、永久禁止必要修复/扩展或实机验收通过。
 - 全局文档位于与 .gitignore 同级的仓库根目录及 Docs/；各项目仅维护专属文档。当前纯文档整理期间不主动触发或查询 Actions。面向玩家的发布描述、更新日志及公开开发计划英文在前、中文在后。
 
 ### 文档增删与结构变更控制
@@ -77,7 +77,7 @@
 
 ## Core / Host 开发冻结与后续变更原则
 
-A7 软件开发与自动化验收已经结束，项目进入 Base 阶段（当前为 B0.2 遗传资源与内容框架自动化验收候选阶段，真实游戏与 Content Patcher 加载待验证）。
+A7 软件开发与自动化验收已经结束，项目进入 Base 阶段（当前为 B0.3 UI 与玩法框架集成自动化验收候选阶段，真实游戏、StardewUI Continued 与 Content Patcher 加载待验证）。
 
 ### Core
 
@@ -119,7 +119,7 @@ Host 不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI；可�
 
 ### Base
 
-Base 成为当前主要开发目标，定位为官方玩法层及独立 SMAPI 模组。已在仓库根目录建立 `StardewGenetics.Base/` 单一工程（B0.1/B0.2），当前具有独立项目文件、SMAPI manifest、ModEntry、Host 公共 API 接入/启动窗口参与、初始化及生命周期检查、官方最小遗传内容资产 `assets/genetics.json`、最终资产 `AssetRequested` 提供与冻结后目录校验、README 与独立测试；后续按实际玩法需求增加玩法模块、UI 资源、玩法配置及玩法持久化数据，不提前创建大量空目录、接口、服务、抽象基类或子项目。
+Base 成为当前主要开发目标，定位为官方玩法层及独立 SMAPI 模组。已在仓库根目录建立 `StardewGenetics.Base/` 单一工程（B0.1/B0.2/B0.3），当前具有独立项目文件、SMAPI manifest、ModEntry、Host 公共 API 接入/启动窗口参与、初始化及生命周期检查、官方最小遗传内容资产 `assets/genetics.json`、最终资产 `AssetRequested` 提供与冻结后目录校验、StardewUI Continued 官方接口契约与 manifest 必需依赖、最小只读遗传资源浏览器视图 `assets/views/GeneticsBrowser.sml`、英/中本地化 `i18n/default.json`/`i18n/zh.json`、`sg-genetics-browser` 开发命令、README 与独立测试；后续按实际玩法需求增加玩法模块、正式 UI 资源、玩法配置及玩法持久化数据，不提前创建大量空目录、接口、服务、抽象基类或子项目。
 
 优先通过正式公共 API、资源注册机制、物种策略及 Host 受限操作入口实现玩法；Base 可按实际玩法需求直接使用 SMAPI、Stardew Valley 游戏 API、Harmony、Content Patcher、StardewUI Continued 等已确认框架，自行负责玩法菜单/UI、NPC 对话及互动、品鉴、育种任务/委托、技能经验及职业、玩法经济及价格计算、自己负责的游戏事件及原版玩法扩展，无需将所有游戏交互转发给 Host。但涉及受保护游戏实体、遗传材料及联合状态修改的操作必须通过 Host 正式公共操作接口，不得绕过 Host 权威事务、材料身份、库存一致性、持久化恢复及多人联机权限，不得重复实现 Host 通用事务/恢复能力；使用 Harmony 须明确与 Host 现有游戏补丁的职责边界。
 
@@ -127,7 +127,7 @@ Base 可拥有独立玩法持久化数据（育种进度、品种登记玩法记
 
 默认遗传资源及玩法平衡归属 Base（默认作物遗传资源、默认基因及等位基因、默认性状及内容配置、默认物种及品种玩法内容、默认育种参数及概率、官方经济平衡、官方难度及成长曲线）；Core 保留通用遗传规则、合法性约束及资源校验，Host 保留实体映射及游戏适配。第三方模组不强制依赖 Base，可独立使用 Core/Host；不安装 Base 不自动获得官方默认内容。
 
-Base UI 框架已确认选用 StardewUI Continued（Nexus Mods ID 43861，使用层级 Base，实际集成待 B0 验证），区别于未经区分的原版 StardewUI；SpaceCore 计划用于技能职业，GMCM 可选，Automate 后续按需研究；未使用前不提前引入依赖，且不得成为 Core/Host 强制依赖。
+Base UI 框架已确认选用 StardewUI Continued（Nexus Mods ID 43861，使用层级 Base，实际版本 0.6.4-unofficial-mushymato.1，Mod ID `focustense.StardewUI`，与原版 StardewUI 共用 Mod ID 但版本与程序集来源不同，区别于未经区分的原版 StardewUI），B0.3 已在 Base 层通过官方 `IViewEngine` 接口契约与 `GetApi` 集成并建立最小只读遗传资源浏览器自动化验收候选（真实游戏验证待执行）；不引用或分发 StardewUI 程序集，不使其成为 Core/Host 依赖。SpaceCore 仅完成 1.28.4 能力调查与隔离编译期验证（技能注册需直接引用程序集与静态 `Skills.RegisterSkill`，经验/等级/职业 API 与持久化/联机边界已核查），未接入 Base 或成为依赖；GMCM 1.16.0 已完成必要性评估（当前无玩家配置需求，不接入、不建立空配置菜单）；Automate 后续按需研究；不得成为 Core/Host 强制依赖。
 
 不得直接依赖 Core 或 Host 内部实现来规避公共契约。
 
@@ -149,6 +149,6 @@ RealRemoteWritesEnabled 必须保持 false，直至满足专项实机验收与�
 
 允许 Base 开发与基础设施实机验证并行进行。
 
-Base 架构与第三方框架选型定稿不等于基础设施实机验收通过；B0.1 已建立 Base 独立工程与运行基础，B0.2 已建立遗传资源与内容框架、正式最终资产 `StardewGenetics.Host/GeneticsContent` 映射、Base 官方最小样本资产及启动注册/冻结参与（自动化验收候选：Production Tests 907/907、Base Tests 26/26、Core/Host/Base 与解决方案 Release Rebuild 0 警告/0 错误；真实游戏加载与真实 Content Patcher 集成待验证）；B0.3 StardewUI Continued、B0 其余阶段、完整官方默认内容库/最终玩法平衡及第三方玩法框架集成尚未实施。
+Base 架构与第三方框架选型定稿不等于基础设施实机验收通过；B0.1 已建立 Base 独立工程与运行基础，B0.2 已建立遗传资源与内容框架、正式最终资产 `StardewGenetics.Host/GeneticsContent` 映射、Base 官方最小样本资产及启动注册/冻结参与，B0.3 已建立 StardewUI Continued（0.6.4-unofficial-mushymato.1）Base 层 UI 框架接入、最小只读遗传资源浏览器、英/中本地化与只读冻结目录状态测试（自动化验收候选：Production Tests 907/907、Base Tests 35/35、Core/Host/Base 与解决方案 Release Rebuild 0 警告/0 错误；真实游戏加载、真实 StardewUI Continued/Content Patcher 集成及 UI 渲染/输入待验证）；SpaceCore 仅完成能力调查与隔离编译期验证，GMCM 已评估未接入，B0 其余阶段、完整官方默认内容库/最终玩法平衡、Base 持久化及正式玩法框架集成尚未实施。
 
 不得将自动化测试通过描述为真实游戏验收通过。
