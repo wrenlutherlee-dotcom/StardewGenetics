@@ -14,7 +14,7 @@ Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见
 - **只读授权视图**：`GetAuthorizedInventoryView`（按 Core/Physical/View 修订返回所属玩家材料投影，未初始化/过期/无效返回 null）、`RequestAuthorizedInventoryViewRefresh` 与 `AuthorizedInventoryViewChanged`；这些入口不授予任何游戏写入或事务授权。
 - **多人权威**：由主机验证玩家请求、材料所有权、实体状态及提交结果，再同步授权视图；`RealRemoteWritesEnabled=false` 保持关闭，客机不获得写入授权。
 
-Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。Host 启动及基础普通作物/自然授粉路径不依赖 Base；内容发现目前只读取自有 SMAPI 内容包的 `genetics.json`，尚未接入 Content Patcher 最终资产映射。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。A7 完成候选 API 集中审查：确认 `GetStatus`/`GetQuery`/`GetResources`/`GetMappings`/`GetEvents`/`SubmitOperation` 权限与只读边界，保存加载失败关闭会话引用、`RecoveryRequired` 优先于普通拒绝并阻断后续写入；Host Release Build 0 警告/0 错误，冻结候选基线待用户综合实机验收确认。
+Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。Host 不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI；官方默认遗传资源与玩法平衡归属 Base，Host 不反向依赖 Base，Base 为独立 SMAPI 模组并通过正式公共 API 使用 Core/Host。Base 可按自身玩法职责直接使用 SMAPI/游戏 API/Harmony 等已确认框架，但受保护游戏实体、遗传材料及联合状态修改必须经 Host 正式公共权威操作接口，不得绕过 Host 权威事务、材料身份、库存一致性、恢复及联机权限；Base 使用的 StardewUI Continued（Nexus Mods ID 43861）等玩法框架不成为 Core/Host 强制依赖，当前未接入。Host 启动及基础普通作物/自然授粉路径不依赖 Base；内容发现目前只读取自有 SMAPI 内容包的 `genetics.json`，尚未接入 Content Patcher 最终资产映射（H53 待 B0 验证）。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。A7 完成候选 API 集中审查：确认 `GetStatus`/`GetQuery`/`GetResources`/`GetMappings`/`GetEvents`/`SubmitOperation` 权限与只读边界，保存加载失败关闭会话引用、`RecoveryRequired` 优先于普通拒绝并阻断后续写入；Host Release Build 0 警告/0 错误，冻结候选基线待用户综合实机验收确认。
 
 接口签名与能力以当前源码为准。事务、保存恢复和联机约束见 [PERSISTENCE](../../Docs/PERSISTENCE.md) 与 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)。
 

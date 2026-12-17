@@ -2,7 +2,7 @@
 
 ## 自动化策略
 
-使用 xUnit，优先独立 Core 生产测试。原有有效回归测试不得因重构或 CI 失败而弱化。独立测试不引入 Base 类；纯 Base 登记测试留在对应层，混合测试保留 Core 家系、快照、收获断言。验证生产程序集不含旧引擎类型，覆盖显示元数据独立性、无性规则、规则兼容与指纹。
+使用 xUnit，优先独立 Core 生产测试。原有有效回归测试不得因重构或 CI 失败而弱化。Core/Host 测试不依赖 Base，也不为 Base 玩法建立强制依赖；未来 Base 工程维护自己的独立测试，Core/Host 公共 API/扩展调用方验证不引入 Base 类。验证生产程序集不含旧引擎类型，覆盖显示元数据独立性、无性规则、规则兼容与指纹。
 
 当前工作流命令：
 
@@ -146,10 +146,23 @@ dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tes
 dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild
 dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
 ```
-Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 成功、0 警告/0 错误；Host Release Build 成功、0 警告/0 错误。以上为纯逻辑/构建验证；未查询 GitHub Actions，不证明真实游戏实机、真实存档持久化或双机联机验收。Core/Host 建立冻结候选基线，正式冻结与 B0 进入仍需用户确认；`RealRemoteWritesEnabled=false` 保持。
+Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 成功、0 警告/0 错误；Host Release Build 成功、0 警告/0 错误。以上为纯逻辑/构建验证；未查询 GitHub Actions，不证明真实游戏实机、真实存档持久化或双机联机验收。Core/Host 建立冻结候选基线；正式冻结与综合实机验收仍需用户确认，Base 架构及框架选型已确认并进入 B0 准备阶段（尚未实施）；`RealRemoteWritesEnabled=false` 保持。
 
 ## 综合实机验收
 
-按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可冻结 Core/Host。
+按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
+
+## B0 前置与 Base 框架验证（尚未实施）
+
+Base 当前处于 B0 准备阶段，尚无 `StardewGenetics.Base/` 工程或已接入的第三方框架。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
+1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查；
+2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（当前 Core/Host 尚无官方默认内容包；旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
+3. Content Patcher 最终资产映射与加载顺序（当前 `SmapiContentDiscovery` 仅读取自有 SMAPI 内容包 `genetics.json`，H53 未实现）；
+4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成；
+5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究；
+6. Base 独立玩法持久化边界、Base 与 Host 多人联机职责边界；
+7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
+
+验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。既有 A7 自动化基线（Production Tests 896/896 等）保留；本轮纯文档同步未重新执行构建或测试。
 
 静态检查、已实现、已提交、构建通过、自动化通过、实机通过必须区分。需求状态只在 REQUIREMENTS.md 维护。

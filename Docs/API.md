@@ -25,7 +25,7 @@ IStardewGeneticsApi 包含五组能力：
 - 纯规则计算：`IGeneticsQuery`（含预测/模拟/稳定性/兼容性），不创建正式记录、不消耗生产随机、不写日志。
 - 日志化计算：`IGeneticsOperations.CalculateEngineering` / `CalculateReproduction`，写计算日志并受请求指纹、修订与授权约束；`ExecuteBatch` 仅在可信宿主提供批次能力时提交拆分/合并/消耗；不能代替游戏实体交付或扣料。
 - 领域操作准备：Core 公共准备服务与契约（`InitialMaterialFactory` 始祖构建、`PollinationService`/`PollinationPreparation`/`PollinationFertilizationPreparation`、`ReproductionPipeline`/`OffspringRegistration`、`MutationService`/工程操作、`LifecycleService`、`ClonalProductionPreparation`/`BatchJointPreparation`/`HarvestPreparation`/`MaterialDestructionPreparation` 等）在隔离候选中准备材料、批次、家系与库存计划，只供可信 Host 使用。
-- 正式领域状态提交与游戏实体事务：由 Host `HostJointTransactionExecutor` 及既有联合事务/恢复协议完成；Host 公共 `IGeneticsHostApi.SubmitOperation` 仅暴露宿主验证并执行的受限操作（当前：映射背包始祖登记、遗传材料堆叠拆分/合并），返回稳定状态及错误代码；不暴露内部事务执行器、恢复日志、可写存储或原始状态修改接口。Base 与第三方扩展不得直接修改 Core 状态或绕过 Host 事务。
+- 正式领域状态提交与游戏实体事务：由 Host `HostJointTransactionExecutor` 及既有联合事务/恢复协议完成；Host 公共 `IGeneticsHostApi.SubmitOperation` 仅暴露宿主验证并执行的受限操作（当前：映射背包始祖登记、遗传材料堆叠拆分/合并），返回稳定状态及错误代码；不暴露内部事务执行器、恢复日志、可写存储或原始状态修改接口。Base 与第三方扩展不得直接修改 Core 状态或绕过 Host 事务；Base 为独立 SMAPI 模组并通过正式公共 API 使用 Core/Host，第三方模组可不安装 Base 直接使用 Core/Host 公共能力。
 - 持久化及恢复：由 Host 检查点、联合日志和保存冻结门禁负责；扩展数据/规则变更与存档兼容边界见 PERSISTENCE.md、EXTENSIONS.md。
 - 多人联机权限：Host `GetStatus()` 返回初始化、存档会话、`Role`（Unknown/SinglePlayer/Host/Guest）、`CanWrite` 与 `RemoteWritesEnabled`（保持 `false`）；客机操作请求被拒绝为 `Unauthorized`，只读授权视图不授予写入。
 
@@ -33,7 +33,7 @@ IStardewGeneticsApi 包含五组能力：
 
 可信 Host 创建 GeneticsCore，认证所有者并分配不重叠命名空间，发放 RegistrationSession，加载声明式内容和受支持处理器，关闭注册并冻结规则。注册会话不是安全沙箱。运行期 Registry 关闭。每存档创建 GeneticsApiSession 及独立事件分发器，认证后发放 ForOwner(owner)，串行调用；替换存档重建会话。关闭撤销存档级操作、资源及订阅，纯遗传查询仍可用。
 
-Host 通过 `IGeneticsHostApi` 提供 API 获取入口：`GetStatus`、`RegisterStartup`、`GetQuery`、`GetResources`、`GetMappings`、`GetEvents`、`SubmitOperation`，以及既有只读授权视图/刷新/变化通知和 `RegistrationCompleted`、`SaveSessionChanged` 生命周期通知。Host API 须在主线程/主屏/世界就绪条件下访问游戏实体；主玩家获得只读资源与事件入口，客机保持只读授权视图。事件通知仅在成功提交后发布，订阅者异常隔离，不代表持久化或跨重连保证。
+Host 通过 `IGeneticsHostApi` 提供 API 获取入口：`GetStatus`、`RegisterStartup`、`GetQuery`、`GetResources`、`GetMappings`、`GetEvents`、`SubmitOperation`，以及既有只读授权视图/刷新/变化通知和 `RegistrationCompleted`、`SaveSessionChanged` 生命周期通知；这些入口供 Base 及第三方扩展使用，Host 不反向依赖 Base，第三方无需安装 Base 即可使用 Core/Host 公共能力。Host API 须在主线程/主屏/世界就绪条件下访问游戏实体；主玩家获得只读资源与事件入口，客机保持只读授权视图。事件通知仅在成功提交后发布，订阅者异常隔离，不代表持久化或跨重连保证。
 
 ## 权威提交
 
@@ -55,4 +55,4 @@ if (errors.Count == 0)
 
 复用现有结果/错误枚举（RegistrationStatus、MaterialError、ContractError、ReproductionError、FusionStatus、ReproductionStatus、CalculationStatus、TransactionStatus、JointCommitStatus 及 HostOperationStatus），不按接口建立独立错误体系。非法输入返回既有错误或明确的 `Unsupported/LimitExceeded/Rejected/Unavailable/Unauthorized/Uninitialized`；空输入按方法契约抛参数异常或返回拒绝，不静默接受。API 版本、存档格式版本、内容/结构指纹与有效规则指纹分别管理；当前不承诺长期二进制兼容，不实现旧 0.8.x API 或存档兼容层。预测结果与随机模拟只表达当前规则快照，不缓存或跨规则变更复用。
 
-冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作见 REQUIREMENTS.md。A7 完成候选公共契约集中审查：确认查询/预测无生产副作用、返回只读快照、注册/冻结/恢复时序、错误码语义与 Host 权限边界；建立冻结候选基线，不宣称正式冻结或长期二进制兼容。未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现；运行期定义注册仍冻结。Content Patcher 最终资产映射尚未接入，External UI/Skill 框架未选定/接入；Core 不依赖 SMAPI/Harmony/Content Patcher。
+冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作见 REQUIREMENTS.md。A7 完成候选公共契约集中审查：确认查询/预测无生产副作用、返回只读快照、注册/冻结/恢复时序、错误码语义与 Host 权限边界；建立冻结候选基线，不宣称正式冻结或长期二进制兼容。当前公共 API 保持软冻结候选 `0.2.0-alpha`；未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现，运行期定义注册仍冻结。Content Patcher 最终资产映射尚未接入；Base UI 框架已确认选用 StardewUI Continued（Nexus Mods ID 43861，使用层级 Base，实际集成待 B0 验证，区别于未经区分的原版 StardewUI），SpaceCore 计划用于 Base 技能职业，GMCM 可选、Automate 后续按需研究；当前未接入任何 UI/技能职业框架，且不构成 Core/Host 强制依赖。Core 不依赖 SMAPI/Harmony/Content Patcher/Base。

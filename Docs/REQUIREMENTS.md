@@ -2,7 +2,7 @@
 
 本清单记录各层唯一需求状态。状态依据当前 `feature/core-extraction-opencode` 源码树、测试项目纳入范围及实际验证结果核定。自动化已验证仅表示相应核心逻辑有测试覆盖且同一源码快照的 Core Tests 已通过，不代表游戏实机验收。部分实现表示存在代码入口/测试，但需求范围尚未完整闭合。
 
-状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。
+状态：待核查、未实现、部分实现、已实现、自动化已验证、实机已验收、已冻结。以下 A1–A7 阶段段落保留当时历史验证记录；当前阶段状态见下方“当前阶段”段落及需求表。
 
 当前分支为 `feature/core-extraction-opencode`。A3.7-R1（`5953e58`）与 A3.7-R2（`fd8bd9b`）的本地验证结果见 [测试说明](TESTING.md)。A4.1–A4.8 已按本轮任务完成源码、自动化测试与文档同步；本地 Production Tests 857/857 通过，Host Release Build 14 个既有 nullable 警告、0 错误。`RealRemoteWritesEnabled=false` 保持不变。真实双机、真实游戏实体/机器流程、网络同步与真实存档持久化验收延期，不阻塞可独立验证的软件工作。Core/Host 尚未冻结，本轮不进入 Base、A5 或未来物种开发。
 
@@ -10,7 +10,9 @@ A5 遗传内核完善与领域规则收敛已按 A5.1–A5.12 完成源码、自
 
 A6 公共 API 与扩展契约完善已按 A6.1–A6.12 完成候选源码、自动化测试与文档同步：公共 API 升至 `0.2.0-alpha`，`IGeneticsQuery` 新增能力/定义目录、结构评估、位点表达、亲本兼容性、显式随机模拟、纯繁殖概率预测（受限规则精确枚举，其余明确 `Unsupported/LimitExceeded`）与独立稳定性查询；`IGeneticsResources` 新增遗传变化及生命周期定义查询；`IGeneticsRegistry` 新增扩展生命周期状态/转换与每物种唯一策略注册；内容包新增可选 `LifecycleStates`/`LifecycleTransitions`（未配置时既有内容/有效规则指纹不变）；`IGeneticsHostApi` 新增状态/能力/多人权限、只读资源/映射、当前存档事件订阅、受限宿主操作及重复提交幂等，并保持 `RealRemoteWritesEnabled=false`。本轮保留既有 881 项有效测试并新增 12 项自动化回归，本地 Production Tests 893/893 通过（0 失败、0 跳过），Host Release Build 14 个既有 nullable 警告、0 错误；未查询 GitHub Actions。A6 完成软件开发与自动化结束条件，不进入 A7/Base、不宣布 Core/Host 最终冻结；A4–A6 集中独立审查、A7 最终 API 冻结、真实双机/综合实机验收与未来物种玩法仍为开放门禁。
 
-A7 Core/Host 最终收敛、验收与冻结准备已按 A7.1–A7.12 完成集中审查与最小修复：复核正式需求/架构/API/测试/扩展/持久化/联机文档与生产实现，确认 Core 遗传学基础、物种策略/生命周期扩展、公共 API 只读与无副作用边界、Host 权威事务与非功能门禁保持一致；修复未知规则纯繁殖预测限制码、缺失/空 Schema 注册错误语义、`GetGeneticHistory` 的供体与家系引用授权、Host 保存加载失败会话清理、恢复门禁阻断顺序、`OnSaving` 保存身份显式校验及有效初始化扫描重复恢复；Host 14 个既有 nullable 警告通过真实契约/空值校验修复为 0，未使用警告屏蔽或 null-forgiving。公共 API 保持候选 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint 格式保持 v1，`RealRemoteWritesEnabled=false` 保持，不新增依赖或文档结构。最终实测 Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误，Host Release Build 0 警告/0 错误；未查询 GitHub Actions。Core/Host 建立冻结候选基线，正式冻结、真实双机/综合实机验收与 B0/Base 进入仍待用户确认；Content Patcher 最终资产映射（H53）与未来物种玩法未实现。
+A7 Core/Host 最终收敛、验收与冻结准备已按 A7.1–A7.12 完成集中审查与最小修复：复核正式需求/架构/API/测试/扩展/持久化/联机文档与生产实现，确认 Core 遗传学基础、物种策略/生命周期扩展、公共 API 只读与无副作用边界、Host 权威事务与非功能门禁保持一致；修复未知规则纯繁殖预测限制码、缺失/空 Schema 注册错误语义、`GetGeneticHistory` 的供体与家系引用授权、Host 保存加载失败会话清理、恢复门禁阻断顺序、`OnSaving` 保存身份显式校验及有效初始化扫描重复恢复；Host 14 个既有 nullable 警告通过真实契约/空值校验修复为 0，未使用警告屏蔽或 null-forgiving。公共 API 保持候选 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint 格式保持 v1，`RealRemoteWritesEnabled=false` 保持，不新增依赖或文档结构。最终实测 Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误，Host Release Build 0 警告/0 错误；未查询 GitHub Actions。Core/Host 建立冻结候选基线；正式冻结与真实双机/综合实机验收仍待用户确认，Content Patcher 最终资产映射（H53）与未来物种玩法未实现。
+
+当前阶段为 Base 开发准备阶段 B0（2026-12-17）：用户已确认 Base 架构及第三方框架选型并完成现有文档同步；本轮仅文档定稿，未创建 `StardewGenetics.Base/` 工程或目录，未修改生产/测试源码、项目引用、解决方案或 CI，未引入依赖，未执行构建或测试。A1–A7 自动化基线保留；Core 进入开发冻结，Host 进入基础架构冻结，公共 API 保持软冻结候选 `0.2.0-alpha`；`RealRemoteWritesEnabled=false` 保持。Base 定位为官方玩法层及独立 SMAPI 模组（初期单一工程），可按实际玩法需求直接接入 SMAPI/游戏 API/Harmony/Content Patcher/StardewUI Continued 等已确认框架，但受保护游戏实体、遗传材料及联合状态修改必须通过 Host 正式公共操作接口，不得绕过 Host 权威事务、身份、库存一致性、恢复及联机权限；Base 可拥有独立玩法持久化数据但不得成为 Core/Host 第二权威来源；官方默认遗传资源与玩法平衡归属 Base；第三方模组可不安装 Base 直接使用 Core/Host；Base UI 框架选型为 StardewUI Continued（Nexus Mods ID 43861），实际集成待 B0 验证。当前仓库尚无 Base 工程、新架构官方默认内容包或任何第三方框架集成；真实双机/综合实机验收、正式冻结及 B01–B17 实现仍待后续阶段。以下 A1–A7 段落按阶段保留历史验证记录，当前状态以本段及需求表为准。
 
 ## Core
 
@@ -191,11 +193,11 @@ A3.7 Core/Host 全局稳定性与代码收敛（已提交 `aafc61506d51e3c0f3b38
 | H51 | 必要定义及映射加载后无 Base 的基础生命周期及自然授粉 | 部分实现 | `ModEntry` 通过 SMAPI 内容包加载和启动注册初始化 Core，不依赖 Base；主机存档加载后接入普通/花盆种植、机器消耗与制种、成熟/生长/花色、祝尼魔与普通收获、移除入口，`OnDayStarted` 调度 `SmapiDailyPollination`；A6 Host 公共 API 状态/资源/映射/事件入口同样不依赖 Base。当前仍限主机权威、明确映射及真实双机/实机验收条件，尚未覆盖所有物种与完整原版特殊入口，因此不标记已实现。 |
 | H52 | 实体、效果、容器、机器、授权操作及扩展存档契约 | 部分实现 | Core 已有材料角色、效果动作注册/验证、容器观察契约、所有者命名空间注册、授权操作/资源/事件及扩展数据存储；A6 Host 公开 API 扩展状态/能力/多人权限、只读 Resources/Mappings、当前存档事件订阅、受限宿主操作与只读视图，资源查询基于已提交 Core 快照；A7 完成公共 API 集中审查与冻结候选收敛，保持受限 `SubmitOperation` 仅覆盖始祖登记与堆叠拆分/合并、扩展事件/资源只读与 `RealRemoteWritesEnabled=false`；容器/机器物理适配、扩展数据写入授权及其存档检查点集成仍未闭环，未来育种/工程设备需先实现 Host 权威事务，真实游戏生命周期与第三方模组兼容待 B0/实机验收。 |
 | H53 | Content Patcher 最终资产映射兼容路径 | 未实现 | 当前 `SmapiContentDiscovery.Read` 只枚举 Host 自有 SMAPI 内容包并读取 `genetics.json`；未发现读取 Content Patcher 应用补丁后的最终资产或对应物种/物品映射适配。不得将未来契约描述为已接入；A6 仅在文档明确时序/依赖边界，未实现加载器。 |
-| B01 | 默认物种、基因、性状、突变、互作及繁殖内容库 | 未实现 |
+| B01 | Base 默认物种、基因、性状、突变、互作及繁殖内容库（官方默认遗传资源与玩法平衡归属 Base） | 未实现 |
 | B02 | 种质库、精确及包含检索、家系筛选、批量操作及保护 | 未实现 |
 | B03 | 人工育种、实验植株、隔离、筛选、扩繁 | 未实现 |
 | B04 | 基因工程台、预览、耗材及权限 | 未实现 |
-| B05 | 科研、发现、实验、职业、突破及解锁；计划复用 SpaceCore 技能/职业基础设施，Base 自行定义科研、奖励及权限规则 | 未实现 |
+| B05 | 科研、发现、实验、职业、突破及解锁；计划复用 SpaceCore 技能/职业基础设施（实际能力与集成待 B0/玩法阶段验证），Base 自行定义科研、奖励及权限规则 | 未实现 |
 | B06 | 图鉴、鉴定、家系展示及科研记录 | 未实现 |
 | B07 | 品系、品种登记、稳定性评价 | 未实现 |
 | B08 | 四档难度、信息及辅助配置 | 未实现 |
@@ -205,18 +207,21 @@ A3.7 Core/Host 全局稳定性与代码收敛（已提交 `aafc61506d51e3c0f3b38
 | B12 | 独立种子经济、估值及交易 | 未实现 |
 | B13 | 新基因型、新品种、预定义新作物解锁及野生种质 | 未实现 |
 | B14 | 遗传机器与玩法配方 | 未实现 |
-| B15 | 国际化、配置与 StardewUI 界面；GMCM 可选接入 | 未实现 |
-| B16 | 玩法存档、多人权限及玩法扩展 | 未实现 |
+| B15 | 国际化、配置与 StardewUI Continued（Nexus Mods ID 43861，Base 层 UI 框架，选型已确认、实际集成待 B0 验证）界面；GMCM 可选接入 | 未实现 |
+| B16 | Base 玩法持久化（可独立管理玩法数据，但不得成为 Core/Host 第二权威来源）、多人权限及玩法扩展 | 未实现 |
 | E01 | 基因、性状、物种内容扩容 | 待核查 |
 | E02 | 果树、普通树木及嫁接 | 未实现 |
 | E03 | 高级菌类及菌种培养 | 未实现 |
 | E04 | 采集物遗传及驯化 | 未实现 |
 | E05 | 高级机器及自动化 | 未实现 |
-| E06 | Content Patcher、StardewUI、SpaceCore、GMCM、Automate 及第三方内容兼容；实际版本与集成待验证 | 待核查 |
+| E06 | Content Patcher、StardewUI Continued（43861）、SpaceCore、GMCM、Automate 及第三方内容兼容；UI 框架已确认 StardewUI Continued，其余按计划研究，实际版本与集成待 B0/后续验证 | 待核查 |
 | E07 | 动物繁殖及品系 | 未实现 |
 | E08 | NPC 生育及子代遗传 | 未实现 |
 | E09 | 动态新物种、新作物及种子 | 未实现 |
 | E10 | 高级市场、品鉴赛事及社会玩法 | 未实现 |
 | E11 | 鱼类遗传学、水产繁育及鱼塘生命周期适配 | 未实现 |
-| B17 | Base 第三方框架最小集成及分发验证（见 ARCHITECTURE.md、ROADMAP.md），不重复开发通用基础设施 | 未实现 |
-当前仅 C31/C32/H51–H53 为新增冻结前核查项，优先复用已有契约；A6 已补齐候选扩展契约与自动化验证，A7 已完成集中审查、修复与 Core/Host 冻结候选基线，不要求提前实现未来适配器或 Base。H37 基础蘑菇克隆仍属当前范围，H12/H13 联机真实写入仍为当前门禁。A7 后 Base 开发须经用户确认正式冻结并完成 B0 前置条件；E11、B17 不属于当前 A 阶段实现范围。
+| B17 | Base 独立 SMAPI 模组工程、第三方框架最小集成及分发验证（见 ARCHITECTURE.md、ROADMAP.md），不重复开发通用基础设施 | 未实现 |
+
+Base 实现现状与差异（2026-12-17 源码核查）：仓库当前不存在 `StardewGenetics.Base/` 工程、manifest、ModEntry、Base 持久化或 Base 玩法模块；未接入 StardewUI Continued、SpaceCore、Content Patcher、GMCM 或 Automate，也没有对应运行时依赖或 manifest 依赖声明。Host 当前仅通过 `SmapiContentDiscovery` 读取自有 SMAPI 内容包的 `genetics.json`，未接入 Content Patcher 最终资产映射（H53）；仓库没有新架构官方默认内容包工程。旧 0.8.x `StardewGenetics/` 及 `StardewGenetics/genetics.json` 为冻结参考，`StardewGenetics.Core/Tests/genetics.json` 为旧测试夹具，均非官方默认资源。Core 现有内置仅限通用领域运行必需定义（材料角色、生命周期状态/转换、基础工程/编辑/分离操作注册及本地化资源），不含官方默认作物/基因/玩法平衡内容。Base 架构与框架选型确认不等于已集成、已实现实机验收或第三方兼容性验证通过；B0 后续验证范围见 ROADMAP.md 与 ARCHITECTURE.md。
+
+当前仅 C31/C32/H51–H53 为新增冻结前核查项，优先复用已有契约；A6 已补齐候选扩展契约与自动化验证，A7 已完成集中审查、修复与 Core/Host 冻结候选基线。H37 基础蘑菇克隆仍属当前范围，H12/H13 联机真实写入仍为当前门禁。用户已确认 Base 架构与框架选型并进入 B0 准备阶段；Core/Host 正式冻结、综合实机验收及真实双机/保存持久化仍待确认，`RealRemoteWritesEnabled=false` 保持。B01–B17、E11 及未来物种玩法均未实现；B0 框架集成、Base 独立工程及官方默认资源迁移尚未开始，不属于当前 A 阶段完成范围。
