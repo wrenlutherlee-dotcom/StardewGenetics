@@ -5,6 +5,7 @@
 ## 开发入口
 - [全局规范](AGENTS.md)
 - [架构](Docs/ARCHITECTURE.md) · [需求](Docs/REQUIREMENTS.md) · [路线图](Docs/ROADMAP.md)
+- [Base 工程](StardewGenetics.Base/README.md)
 - [公共 API](Docs/API.md) · [遗传规则](Docs/GENETICS.md) · [数据模型](Docs/DATA_MODEL.md)
 - [事务与恢复](Docs/PERSISTENCE.md) · [多人游戏](Docs/MULTIPLAYER.md) · [测试验收](Docs/TESTING.md)
 

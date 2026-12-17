@@ -127,7 +127,7 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 
 - 集中审查修复：`ModEntry.OnSaveLoaded` 失败路径统一 `CloseSave` 关闭存档会话/资源/事件并清理运行引用，客机加载同样清理旧主机引用；`TryRegisterFounders`/`SubmitHostOperation` 对 `RecoveryRequired` 优先阻断写入而非按普通校验拒绝；`OnSaving` 显式校验保存身份后暂存检查点；`SmapiFounderBootstrap` 初始扫描复用同一已提交状态恢复，避免逐槽重复恢复。`GetEvents` 统一按已安装所有者提供，文档与实现一致。
 - nullable 警告处理：通过 `NotNullWhen` 契约标注（`CoreSaveState.TryRestore`、`GeneticsCore.TryRestoreSave`、`HarvestCropMutationMarkerCodec.TryDecode`、`HostJointRecoveryJournal.TryCollectJointHistory`）、可空适配器工厂委托签名、局部空值校验修复 14 个既有警告；未使用 null-forgiving、全局屏蔽或修改编译配置。最终 Host Release Build 0 警告/0 错误。
-- 边界保持：Core/Host 公共 API 版本保持 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint v1 不变，不新增依赖/文档结构；`RealRemoteWritesEnabled=false` 保持，联机协议/协调器/权限门禁未修改；Content Patcher 最终资产映射、未来物种玩法及 Base 工程/玩法未实现。Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误；建立 Core/Host 冻结候选基线。当前 Core 进入开发冻结、Host 进入基础架构冻结、公共 API 软冻结，Base 架构及框架选型已确认并进入 B0 准备阶段；正式冻结与真实双机/综合实机验收仍待用户确认，B0 框架集成尚未实施。
+- 边界保持：Core/Host 公共 API 版本保持 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint v1 不变，不新增依赖/文档结构；`RealRemoteWritesEnabled=false` 保持，联机协议/协调器/权限门禁未修改；Content Patcher 最终资产映射、未来物种玩法及 Base 玩法未实现（Base 独立工程随后在 B0.1 建立）。Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误；建立 Core/Host 冻结候选基线。当前 Core 进入开发冻结、Host 进入基础架构冻结、公共 API 软冻结，Base 架构及框架选型已确认；B0.1 已建立 Base 独立工程与最小运行基础（自动化验收候选，真实游戏加载待验证），Base 玩法与第三方框架集成尚未实施；正式冻结与真实双机/综合实机验收仍待用户确认。
 
 ## 支持范围与维护
 

@@ -1,0 +1,12 @@
+{
+  "Name": "Stardew Genetics Base (Development)",
+  "Author": "StardewGenetics",
+  "Version": "0.1.0-alpha",
+  "Description": "Development-only gameplay layer foundation for Stardew Genetics.",
+  "UniqueID": "StardewGenetics.Base",
+  "EntryDll": "StardewGenetics.Base.dll",
+  "MinimumApiVersion": "4.0.0",
+  "Dependencies": [
+    { "UniqueID": "StardewGenetics.Host", "IsRequired": true }
+  ]
+}

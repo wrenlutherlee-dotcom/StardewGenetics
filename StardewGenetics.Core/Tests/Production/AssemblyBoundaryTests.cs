@@ -21,5 +21,7 @@ public sealed class AssemblyBoundaryTests
         Assert.DoesNotContain(references,name=>name.StartsWith("StardewModdingAPI",StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(references,name=>name.Equals("0Harmony",StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(references,name=>name.StartsWith("HarmonyLib",StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(references,name=>name.Equals("StardewGenetics.Host",StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(references,name=>name.Equals("StardewGenetics.Base",StringComparison.OrdinalIgnoreCase));
     }
 }

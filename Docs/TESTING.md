@@ -2,13 +2,16 @@
 
 ## 自动化策略
 
-使用 xUnit，优先独立 Core 生产测试。原有有效回归测试不得因重构或 CI 失败而弱化。Core/Host 测试不依赖 Base，也不为 Base 玩法建立强制依赖；未来 Base 工程维护自己的独立测试，Core/Host 公共 API/扩展调用方验证不引入 Base 类。验证生产程序集不含旧引擎类型，覆盖显示元数据独立性、无性规则、规则兼容与指纹。
+使用 xUnit，优先独立 Core 生产测试。原有有效回归测试不得因重构或 CI 失败而弱化。Core/Host 测试不依赖 Base，也不为 Base 玩法建立强制依赖；Base 工程维护自己的独立测试（`StardewGenetics.Base/Tests`，以纯逻辑/文件静态校验覆盖 Base 运行基础，不引入旧引擎与游戏模拟框架），Core/Host 公共 API/扩展调用方验证不引入 Base 类。验证生产程序集不含旧引擎类型，覆盖显示元数据独立性、无性规则、规则兼容与指纹。
 
 当前工作流命令：
 
 ```powershell
 dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
 dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
 ```
 
 旧实现依赖问题应迁移或隔离，不以删除有效测试掩盖。独立构建不等于发布验收。纯文档更新不需要测试；混合 PR 的 GitHub 路径过滤仍可能触发 Core Tests，须区分触发行为与测试必要性。
@@ -152,17 +155,40 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（尚未实施）
+## B0 前置与 Base 框架验证（B0.1 自动化候选完成，其余待实施）
 
-Base 当前处于 B0 准备阶段，尚无 `StardewGenetics.Base/` 工程或已接入的第三方框架。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
-1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查；
-2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（当前 Core/Host 尚无官方默认内容包；旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
+B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
+1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1 已完成自动化与静态验证，真实游戏加载待验证）；
+2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（当前 Core/Host 尚无官方默认内容包，Base 未实现默认内容；旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（当前 `SmapiContentDiscovery` 仅读取自有 SMAPI 内容包 `genetics.json`，H53 未实现）；
 4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究；
 6. Base 独立玩法持久化边界、Base 与 Host 多人联机职责边界；
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
 
-验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。既有 A7 自动化基线（Production Tests 896/896 等）保留；本轮纯文档同步未重新执行构建或测试。
+### B0.1 自动化验收结果
+
+本地环境：.NET SDK 11.0.101、ModBuildConfig 4.4.0、已安装 SMAPI 4.5.2（本地存在 Stardew Valley 目录，但本轮未启动真实游戏、未修改游戏安装或存档、未查询 GitHub Actions）。实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 896/896 通过（0 失败、0 跳过；测试工程编译保留 3 个既有 warning）。
+- `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 21/21 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误；输出仅 `StardewGenetics.Base.dll`、`StardewGenetics.Base.deps.json` 与 `manifest.json`，不含 Host/Core 程序集副本。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部构建成功，0 警告、0 错误。
+
+Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不反向依赖 Base、Base 不依赖旧遗传引擎；Base 不引用 Content Patcher/StardewUI Continued/SpaceCore/GMCM/Automate；使用真实 `StartupApi` 验证成功路径；API 缺失、版本不匹配、能力位缺失、状态读取异常与存档会话就绪判定失败路径。上述为纯逻辑/静态与构建验证，不等同于 SMAPI 真实加载、游戏实体或存档验证。
+
+### B0.1 真实游戏验证步骤（待用户执行）
+
+以下场景需在隔离测试安装环境中执行，覆盖四个最小安装组合；不得开启远端写入或重置现有存档：
+
+1. **仅安装 Host/Core（不安装 Base）**：保留现有 Host 模组目录（`StardewGenetics.Host.dll`、`StardewGenetics.Core.dll` 与 `manifest.json`），不放置 `StardewGenetics.Base/`；启动游戏并进入存档。核对 SMAPI 日志中 Base 不存在、Host 初始化日志正常、现有遗传框架行为及存档不受本轮影响。
+2. **安装 Host 与 Base**：Host 目录保持上述内容；新建 `StardewGenetics.Base/` 目录，从 Base Release 输出放入 `StardewGenetics.Base.dll` 与 `manifest.json`（不复制 Host/Core 程序集）。启动游戏，核对 SMAPI 正确识别 `StardewGenetics.Base`、manifest 无错误；日志应包含 Base entry loaded、Host API acquired（version 0.2.0-alpha、能力位完整）、Host registration completed 后 Base runtime foundation initialized，以及进入存档后的 Host save session changed Available 与 Base save-level foundation ready；进入存档后不出现非预期玩法、库存/Crop/遗传材料状态修改。
+3. **Base 依赖缺失**：在隔离安装中仅保留 Base 目录并移除/禁用 Host 目录（或 Host 加载失败）。核对 SMAPI 按 manifest 必需依赖报告 `StardewGenetics.Host` 缺失/加载失败并跳过 Base，不出现未处理异常，不将 Base 初始化描述为成功。
+4. **退出及重新进入存档**：在场景 2 中返回标题界面，再重新进入存档。核对返回标题时 Base 释放存档级标记、重新进入后再次获得存档级就绪日志；无重复 Entry 加载、无重复 API 获取/事件订阅或异常；不影响 Host 保存与恢复。
+
+本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。Automated tests, builds and static dependency checks are distinct from real game acceptance.
+
+验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。
 
 静态检查、已实现、已提交、构建通过、自动化通过、实机通过必须区分。需求状态只在 REQUIREMENTS.md 维护。
