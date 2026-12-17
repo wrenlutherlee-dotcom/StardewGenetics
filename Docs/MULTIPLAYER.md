@@ -124,6 +124,7 @@ A4 新增入口全部保持主机权威且不新增平行事务/恢复框架：�
 - Host `IGeneticsHostApi.GetStatus()` 暴露初始化、当前存档会话可用性、`CanWrite`、`Role`（Unknown/SinglePlayer/Host/Guest）与 `RemoteWritesEnabled=false`，供 Base/扩展判断当前多人联机权限；客机提交操作返回 `Unauthorized`，未初始化/无存档/无写入能力分别返回 `Uninitialized`/`Unavailable`，不通过公开 API 授予远端写入或绕过 Host 权威。
 - `SubmitOperation` 仅支持主玩家在当前存档可用且拥有写入能力时执行宿主验证过的受限操作（始祖登记与遗传堆叠拆分/合并），复用既有 `HostJointTransactionExecutor`/联合日志/保存冻结与恢复边界；同一存档请求 ID 重复提交相同内容返回复用、不同内容冲突拒绝，不暴露内部事务执行器、恢复日志或可写存储。权限/作用域/请求身份校验不替代既有网络协议；真实远端写入仍由 `RealRemoteWritesEnabled=false` 关闭。
 - 公共事件与资源查询限制在主玩家已提交 Core 状态与已安装所有者；客机只保留既有只读授权视图/刷新/通知语义。事件通知只在成功提交后发布、订阅者异常隔离、不持久化、不跨读档重放，不作为网络同步或持久化恢复依据；`SaveSessionChanged`/`RegistrationCompleted` 为进程内状态通知，不改变保存/重连门禁。真实双机、分屏、真实 NetFields/保存重放门禁继续保留。
+- A7 集中审查确认联机协议、协调器、请求摘要/幂等/隔离/保存门禁和权限边界保持不变；Host API 资源/事件按已安装所有者提供，客机无主机资源/事件入口且 `SubmitOperation` 返回 `Unauthorized`；`RealRemoteWritesEnabled=false` 继续保持，生产远端拆分/字段/存储写入仍拒绝，真实双机与保存持久化验收延期并如实记录，不因自动化通过开放远端写入。
 
 ## 客户端视图
 

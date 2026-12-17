@@ -68,8 +68,12 @@ public sealed class ResourceSession
         {
             Check("material",materialId);
             var material=session.read().Lifecycle.Find(materialId);
-            if(material?.Record.Lineage is { NodeId: { } nodeId }) Check("lineage",nodeId);
+            CheckRecordReferences(material?.Record);
             return material;
+        }
+        private void CheckRecordReferences(StardewGenetics.Core.Contracts.GeneticRecord? record)
+        {
+            if(record?.Lineage is { NodeId: { } nodeId }) Check("lineage",nodeId);
         }
         public IReadOnlyList<MaterialHistoryEntry> GetHistory(string materialId)
         {
@@ -79,7 +83,14 @@ public sealed class ResourceSession
         public IReadOnlyList<GeneticChangeEntry> GetGeneticHistory(string materialId)
         {
             Check("material",materialId);
-            return session.read().Lifecycle.GeneticHistory(materialId);
+            var changes=session.read().Lifecycle.GeneticHistory(materialId);
+            foreach(var change in changes)
+            {
+                foreach(var donor in change.DonorMaterialIds) Check("material",donor);
+                CheckRecordReferences(change.Before);
+                CheckRecordReferences(change.After);
+            }
+            return changes;
         }
         public IReadOnlyList<LifecycleState> GetLifecycleStates()
         {

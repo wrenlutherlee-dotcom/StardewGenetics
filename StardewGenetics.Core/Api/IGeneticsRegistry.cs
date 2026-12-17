@@ -30,7 +30,7 @@ public interface IGeneticsRegistry
     RegistrationStatus RegisterSpeciesKernel(SpeciesKernelRegistration registration);
     /// <summary>注册扩展生命周期状态；状态 ID 须位于调用者命名空间。</summary>
     RegistrationStatus RegisterLifecycleState(LifecycleState state);
-    /// <summary>注册扩展生命周期转换；起始状态须位于调用者命名空间且为非终止状态。</summary>
+    /// <summary>注册扩展生命周期转换；转换至少一端须位于调用者命名空间，且起始状态须为非终止状态。</summary>
     RegistrationStatus RegisterLifecycleTransition(LifecycleTransition transition);
 }
 
@@ -62,7 +62,13 @@ public sealed class RegistrationSession
         private RegistrationStatus Add(string? id,Func<bool> register,string? target=null,bool requireTarget=false)
         {
             if(session.IsClosed) return RegistrationStatus.Closed;
-            if(!Owns(id) || requireTarget&&!Owns(target)) return RegistrationStatus.ForeignNamespace;
+            if(string.IsNullOrWhiteSpace(id)) return RegistrationStatus.InvalidOrDuplicate;
+            if(!Owns(id)) return RegistrationStatus.ForeignNamespace;
+            if(requireTarget)
+            {
+                if(string.IsNullOrWhiteSpace(target)) return RegistrationStatus.InvalidOrDuplicate;
+                if(!Owns(target)) return RegistrationStatus.ForeignNamespace;
+            }
             return register()?RegistrationStatus.Registered:RegistrationStatus.InvalidOrDuplicate;
         }
         public RegistrationStatus RegisterSchema(GenomeSchema schema)=>Add(schema?.Identity?.Id,()=>core.Definitions.RegisterSchema(schema).Count==0);

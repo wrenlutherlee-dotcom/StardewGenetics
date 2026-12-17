@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
@@ -52,7 +53,7 @@ public sealed class CoreSaveState
     }
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
-        out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
+        [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
         Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
     {
         state=null;

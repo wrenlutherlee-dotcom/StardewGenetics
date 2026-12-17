@@ -120,6 +120,7 @@ internal static class SmapiBatchHook
         if(item==null)return false;
         int quantity=right?(shift?item.Stack/2+item.Stack%2:1):item.Stack;
         var source=withdraw?menu.ItemsToGrabMenu:menu.inventory;
+        if(source==null)return false;
         int index=source.getInventoryPositionOfClick(x,y);
         if(chestMove?.Invoke(player,menu,index,withdraw,quantity,shift&&!right)==true&&playSound)
             Game1.playSound("stoneStep");
@@ -127,11 +128,16 @@ internal static class SmapiBatchHook
     }
 
     private static bool EmergencyPrefix()
-        =>!IsManaged(Game1.player?.CursorSlotItem)||TryReturnCursor(Game1.player);
+    {
+        var player=Game1.player;
+        return player==null||!IsManaged(player.CursorSlotItem)||TryReturnCursor(player);
+    }
     private static bool KeyPrefix(Keys key)
     {
-        if(key!=Keys.Delete||!IsManaged(Game1.player?.CursorSlotItem))return true;
-        TrashCursor(Game1.player);
+        if(key!=Keys.Delete)return true;
+        var player=Game1.player;
+        if(player==null||!IsManaged(player.CursorSlotItem))return true;
+        TrashCursor(player);
         return false;
     }
 

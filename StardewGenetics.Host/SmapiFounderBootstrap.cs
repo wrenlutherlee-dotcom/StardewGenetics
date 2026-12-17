@@ -62,9 +62,13 @@ internal sealed class SmapiFounderBootstrap
             !session.CanBeginTransaction||!core.RulesFrozen)
             return new(0,JointCommitStatus.Rejected,Array.Empty<InventoryScanIssue>());
 
-        var saveId=session.Store.Read().SaveId;
+        var initialSnapshot=session.Store.Read();
+        var saveId=initialSnapshot.SaveId;
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+        var initialState=Restore(initialSnapshot);
         var initial=SmapiInventoryScanner.DiscoverUnboundPlayer(player,saveId,0,
-            core.Bindings,id=>FindCurrent(id),id=>core.Definitions.TryGetSpecies(id,out _),core.Carriers);
+            core.Bindings,id=>initialState?.Lifecycle.Find(id),id=>core.Definitions.TryGetSpecies(id,out _),core.Carriers);
         if(initial.Issues.Count!=0)return new(0,null,initial.Issues);
 
         // 普通种子沿用原始祖入口；仅具有纯无性克隆规则且映射一致的收获物
@@ -101,8 +105,6 @@ internal sealed class SmapiFounderBootstrap
         {
             if(!session.CanBeginTransaction)break;
             var currentSnapshot=session.Store.Read();
-            CoreSaveState? Restore(CoreSaveSnapshot value)=>
-                core.TryRestoreSave(saveId,value,out var restored)?restored:null;
             var currentState=Restore(currentSnapshot);
             if(currentState==null)return new(registered,JointCommitStatus.RecoveryRequired,
                 new[]{new InventoryScanIssue(initialCandidate.Address,"save-state-unavailable")});
@@ -202,12 +204,5 @@ internal sealed class SmapiFounderBootstrap
             inventoryRevision=checked(inventoryRevision+1);
         }
         return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
-    }
-
-    private TrackedMaterial? FindCurrent(string id)
-    {
-        var snapshot=session.Store.Read();
-        return core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)
-            ?state!.Lifecycle.Find(id):null;
     }
 }

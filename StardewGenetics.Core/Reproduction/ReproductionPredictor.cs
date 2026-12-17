@@ -69,6 +69,8 @@ internal sealed class ReproductionPredictor
         var compatibility=CheckCompatibility(ruleId,first,second);
         if(!compatibility.Compatible)
         {
+            if(compatibility.Errors.Contains(ReproductionError.UnknownRule))
+                return Unsupported("core.prediction.unknown_rule",cap);
             string limitation=compatibility.BlockingStatus==ReproductionStatus.ParentInfertile
                 ?"core.prediction.parent_infertile":"core.prediction.incompatible_parents";
             return new(ReproductionPredictionCapability.Unsupported,limitation,

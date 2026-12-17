@@ -6,7 +6,7 @@ Core 提供定义注册、校验和扩展数据契约；Host 负责 SMAPI 内容
 ## 内容包
 SMAPI manifest 使用独立 UniqueID，ContentPackFor.UniqueID 指向 StardewGenetics.Host，同目录放置 genetics.json。OwnerId 必须与 manifest UniqueID 一致，宿主独立提供可信身份。FormatVersion 为 1，Version 为数字 System.Version 字符串，Dependencies 为遗传包所有者 ID 而非任意 SMAPI 模组。
 
-可选数组：Schemas、Species、Effects、Development、Reproduction、Mutations、MutationGates（可选自然突变稳定性门槛，未填写时不序列化并保持既有内容/有效规则指纹）、LifecycleStates/LifecycleTransitions（可选，未填写时不序列化并保持既有内容/有效规则指纹）、Interactions、Traits、Dosage、Carriers、Recipes。JSON 属性名不区分大小写，枚举支持名称。依赖拓扑排序，按定义类别跨包注册（Schemas→Species→Effects→Development→Reproduction→Mutations→MutationGates→LifecycleStates→LifecycleTransitions→Interactions→Traits→Dosage→Carriers→Bindings→Recipes）。错误包含所有者、类别、索引、错误码及可用时的资源 ID。缺文件或无效包阻止启动；失败不返回部分注册候选运行时。重复标识、缺失引用、非法模板/地址、冻结后修改及跨包未声明引用均拒绝，且按所有者与类别确定性排序报告。
+可选数组：Schemas、Species、Effects、Development、Reproduction、Mutations、MutationGates（可选自然突变稳定性门槛，未填写时不序列化并保持既有内容/有效规则指纹）、LifecycleStates/LifecycleTransitions（可选，未填写时不序列化并保持既有内容/有效规则指纹）、Interactions、Traits、Dosage、Carriers、Recipes。JSON 属性名不区分大小写，枚举支持名称。依赖拓扑排序，按定义类别跨包注册（Schemas→Species→Effects→Development→Reproduction→Mutations→MutationGates→LifecycleStates→LifecycleTransitions→Interactions→Traits→Dosage→Carriers→Bindings→Recipes）。错误包含所有者、类别、索引、错误码及可用时的资源 ID。缺文件或无效包阻止启动；失败不返回部分注册候选运行时。重复标识、缺失引用、非法模板/地址、冻结后修改及未授权跨命名空间引用均拒绝（生命周期转换至少一端须属调用者），且按所有者与类别确定性排序报告。
 
 ```json
 {"FormatVersion":1,"OwnerId":"Author.Plants","Version":"1.0.0","Dependencies":[]}
@@ -21,7 +21,7 @@ SMAPI manifest 使用独立 UniqueID，ContentPackFor.UniqueID 指向 StardewGen
 - 注册完成及冻结阶段：`FreezeRules` 冻结全部注册器并计算有效规则指纹；冻结后所有注册（含生命周期定义与物种策略）失败，运行期不提供修改已冻结规则或热重载能力。定义/规则变更必须通过启动内容版本变更并处理存档兼容，不在运行中替换。
 - 扩展生命周期定义：`RegisterLifecycleState`/`RegisterLifecycleTransition` 注册所有者命名空间内的新状态及转换（转换至少一端须属调用者），核心级定义应用到该 Core 创建/恢复的每个存档；未注册扩展定义的旧存档在新 Core 中拒绝恢复，恢复时保留原文。未知状态/转换或终止状态出发的转换被拒绝。
 - 物种策略：确实需要自定义代码的物种可在启动期通过 `RegisterSpeciesKernel` 注册每物种唯一策略（ID 与物种均须所有者命名空间）。策略工厂接收 `GeneticKernelContext`（物种、结构、分离参数及默认 `IGeneticKernel`），可复用默认分离/克隆算法；数据驱动的结构、倍性、发育、繁殖、突变、稳定性门槛、互作/表达与生命周期定义优先用声明规则表达。每个物种仅一个策略，重复/非法/冻结后注册拒绝；策略 ID/版本进入有效规则指纹与目录描述符，代码版本由宿主运行时修订另行标识。
-- 资源变更与存档兼容：缺定义、无效数据、错误存档 ID 或缺少已配置扩展生命周期定义时保留原存档并拒绝恢复；不按物种选择性恢复或静默重置。兼容指纹策略不替代语义等价校验。未配置新门槛/生命周期/策略时既有内容与有效规则指纹格式保持不变。
+- 资源变更与存档兼容：缺定义、无效数据、错误存档 ID 或缺少已配置扩展生命周期定义时保留原存档并拒绝恢复；不按物种选择性恢复或静默重置。兼容指纹策略不替代语义等价校验。未配置新门槛/生命周期/策略时既有内容与有效规则指纹格式保持不变。A7 复核确认缺失/空 Schema 等无效声明注册按 `InvalidOrDuplicate` 拒绝而非抛出异常，扩展生命周期定义、物种策略及存档恢复边界保持既有契约；Core/Host 冻结候选基线与 B0 入口以后续用户确认为准。
 
 ## 扩展存档
 不透明字符串按所有者 ID 和键隔离，独立格式版本及乐观修订号。Core 的 ExtensionDataStore 负责键隔离、版本号与 expectedRevision 冲突检查及快照导出/恢复；它本身是内存数据结构，不负责调用者认证、载荷大小限制或磁盘原子写入。解释和迁移由扩展负责；不默认提供自动迁移回调。

@@ -123,6 +123,12 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - Core/Host 边界：Core 增加公共查询/预测/稳定性、扩展生命周期定义与物种策略注册；Host 仅做适配、权限、事件投影与既有事务入口，不重新实现遗传计算或并行事务/恢复/联机协议。Content Patcher 最终资产映射仍未接入；A6 未新增运行时依赖或框架接入。
 - 验证：Production Tests 893/893 通过（0 失败、0 跳过），Host Release Build 14 个既有 nullable 警告、0 错误；`RealRemoteWritesEnabled=false` 保持。自动化与构建不替代真实双机、真实游戏实体/存档或综合实机验收；未进入 A7/Base，不声明 Core/Host 最终冻结。
 
+## A7 Core/Host 最终收敛与冻结候选（自动化通过，实机待验收）
+
+- 集中审查修复：`ModEntry.OnSaveLoaded` 失败路径统一 `CloseSave` 关闭存档会话/资源/事件并清理运行引用，客机加载同样清理旧主机引用；`TryRegisterFounders`/`SubmitHostOperation` 对 `RecoveryRequired` 优先阻断写入而非按普通校验拒绝；`OnSaving` 显式校验保存身份后暂存检查点；`SmapiFounderBootstrap` 初始扫描复用同一已提交状态恢复，避免逐槽重复恢复。`GetEvents` 统一按已安装所有者提供，文档与实现一致。
+- nullable 警告处理：通过 `NotNullWhen` 契约标注（`CoreSaveState.TryRestore`、`GeneticsCore.TryRestoreSave`、`HarvestCropMutationMarkerCodec.TryDecode`、`HostJointRecoveryJournal.TryCollectJointHistory`）、可空适配器工厂委托签名、局部空值校验修复 14 个既有警告；未使用 null-forgiving、全局屏蔽或修改编译配置。最终 Host Release Build 0 警告/0 错误。
+- 边界保持：Core/Host 公共 API 版本保持 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint v1 不变，不新增依赖/文档结构；`RealRemoteWritesEnabled=false` 保持，联机协议/协调器/权限门禁未修改；Content Patcher 最终资产映射、未来物种玩法及 Base 未实现。Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误；建立 Core/Host 冻结候选基线，正式冻结、真实双机/综合实机验收与 B0 进入待用户确认。
+
 ## 支持范围与维护
 
 具体覆盖范围、未支持入口及验收状态以仓库级 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) 为唯一来源。本文件不维护第二份状态表。局部库存扫描不能被描述为全世界库存或全局唯一性证明。特殊容器、果树、采集物、强制镰刀、祝尼魔及第三方特殊收获路径须逐项核查。Core Tests 不证明真实 SMAPI 保存、进程终止恢复、多人实机行为或游戏内兼容性。

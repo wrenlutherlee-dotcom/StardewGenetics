@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Diagnostics;
@@ -207,7 +208,7 @@ public sealed class GeneticsCore
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.Create(Definitions,saveId,LifecycleConfiguration(configureLifecycle),()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
 
-    public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,out CoreSaveState? state,
+    public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,[NotNullWhen(true)] out CoreSaveState? state,
         Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,LifecycleConfiguration(configureLifecycle),
             ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));

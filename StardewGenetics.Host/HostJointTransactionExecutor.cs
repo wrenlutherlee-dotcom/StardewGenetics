@@ -230,7 +230,7 @@ internal sealed class HostJointTransactionExecutor
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
         Func<InventorySlotChange,string?> outputItemId,Func<JointInventoryIntent,bool> validateEffects,
-        Func<HostJointInventoryContext,IRecoverableGeneticInventoryAdapter>? inventoryAdapterFactory=null)
+        Func<HostJointInventoryContext,IRecoverableGeneticInventoryAdapter?>? inventoryAdapterFactory=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;

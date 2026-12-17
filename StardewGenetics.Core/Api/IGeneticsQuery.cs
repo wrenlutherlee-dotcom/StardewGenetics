@@ -125,7 +125,6 @@ internal sealed class GeneticsQuery : IGeneticsQuery
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(random);
-        if(second!=null)ArgumentNullException.ThrowIfNull(second);
         if(string.IsNullOrWhiteSpace(ruleId))throw new ArgumentException("Rule ID required.",nameof(ruleId));
         return core.CreateReproductionPipeline(random).ExecuteGenetic(ruleId,first,second,false,resolveOffspring);
     }

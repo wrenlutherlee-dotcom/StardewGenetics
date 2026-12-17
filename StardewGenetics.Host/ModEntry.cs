@@ -163,8 +163,12 @@ public sealed class ModEntry : Mod
             !core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return;
         if(!Context.IsMainPlayer)
         {
-            startup?.CloseEvents();
-            startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
+            CloseSave();
+            growthBlocked=false;
+            pollinationBlocked=false;
+            maturityBlocked=false;
+            colorBlocked=false;
+            harvestBlocked=false;
             network?.Open(runtimeRevision);
             return;
         }
@@ -666,10 +670,7 @@ public sealed class ModEntry : Mod
         }
         catch(Exception ex)
         {
-            resourceSession?.Close();
-            resourceSession=null;
-            startup?.CloseEvents();
-            startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
+            CloseSave();
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
     }
@@ -1591,6 +1592,13 @@ public sealed class ModEntry : Mod
         try
         {
             var report=founderBootstrap.RegisterMappedPlayerItems(player);
+            if(report.LastStatus==JointCommitStatus.RecoveryRequired)
+            {
+                founderBootstrapBlocked=true;
+                save.BlockTransactions();
+                Monitor.Log("Founder registration paused: transaction recovery is required.",LogLevel.Error);
+                return;
+            }
             if(report.Issues.Count>0)
             {
                 founderBootstrapBlocked=true;
@@ -1599,11 +1607,6 @@ public sealed class ModEntry : Mod
             }
             if(report.Registered>0)
                 Monitor.Log($"Registered {report.Registered} mapped seed stack(s) as genetic founders.",LogLevel.Info);
-            if(report.LastStatus==JointCommitStatus.RecoveryRequired)
-            {
-                founderBootstrapBlocked=true;
-                Monitor.Log("Founder registration paused: transaction recovery is required.",LogLevel.Error);
-            }
         }
         catch(Exception ex)
         {
@@ -1942,7 +1945,10 @@ public sealed class ModEntry : Mod
                 if((Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var writtenOmissions)
                     ?writtenOmissions:null)!=omissionRaw)
                     throw new InvalidOperationException("Ground omission staging failed.");
-                HostCheckpointStorage.Stage(Constants.SaveFolderName,checkpoint,
+                string? saveFolder=Constants.SaveFolderName;
+                if(string.IsNullOrWhiteSpace(saveFolder))
+                    throw new InvalidOperationException("Missing save identity for checkpoint staging.");
+                HostCheckpointStorage.Stage(saveFolder,checkpoint,
                     value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
                     ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
                 // 保存前只读预检：仍保留日志。只有全部实体证据通过才暂存本次唯一标记。
@@ -2140,14 +2146,14 @@ public sealed class ModEntry : Mod
                     }
                     var report=founderBootstrap.RegisterMappedPlayerItems(Game1.player,
                         allowMappedHarvest:false,onlyIndex:request.SourceSlot);
-                    if(report.Issues.Count>0)
-                        result=new(HostOperationStatus.Rejected,report.Issues[0].Code);
-                    else if(report.LastStatus==JointCommitStatus.RecoveryRequired)
+                    if(report.LastStatus==JointCommitStatus.RecoveryRequired)
                     {
                         founderBootstrapBlocked=true;
                         save.BlockTransactions();
                         result=new(HostOperationStatus.RecoveryRequired,"host.transaction.recovery_required");
                     }
+                    else if(report.Issues.Count>0)
+                        result=new(HostOperationStatus.Rejected,report.Issues[0].Code);
                     else if(report.Registered>0&&report.LastStatus==JointCommitStatus.Committed)
                         result=new(HostOperationStatus.Completed);
                     else

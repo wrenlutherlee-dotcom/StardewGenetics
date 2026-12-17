@@ -69,7 +69,7 @@ public interface IGeneticsHostApi
     IGeneticsResources? GetResources(string ownerId);
     /// <summary>返回已注册的物种/物品角色映射只读快照；未初始化时返回 null。</summary>
     IReadOnlyList<SpeciesBinding>? GetMappings();
-    /// <summary>为已安装且完成启动登记的扩展取得当前存档级事件订阅入口；不可用时返回 null。</summary>
+    /// <summary>为已安装的所有者取得当前存档级事件订阅入口；不可用时返回 null。</summary>
     IGeneticsEvents? GetEvents(string ownerId);
     /// <summary>提交宿主当前支持的遗传操作；未初始化、无权限或不支持时返回明确状态。</summary>
     HostOperationResult SubmitOperation(HostOperationRequest request);

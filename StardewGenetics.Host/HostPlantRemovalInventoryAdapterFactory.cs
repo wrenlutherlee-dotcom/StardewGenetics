@@ -27,10 +27,9 @@ internal static class HostPlantRemovalInventoryAdapterFactory
                 (int)proof.Tile.X,(int)proof.Tile.Y)
             :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
                 (int)proof.Tile.X,(int)proof.Tile.Y);
-        if(context.Plan.Changes[0].Address!=cropAddress||
-            context.Plan.Changes[0].Before==null||context.Plan.Changes[0].After!=null||
-            context.Plan.Changes[0].Before.MaterialId!=proof.MaterialId||
-            context.Plan.Changes[0].Before.Quantity!=1)
+        var change=context.Plan.Changes[0];
+        if(change.Address!=cropAddress||change.Before==null||change.After!=null||
+            change.Before.MaterialId!=proof.MaterialId||change.Before.Quantity!=1)
             return null;
 
         string playerContainer="player:"+context.Player.UniqueMultiplayerID.ToString(

@@ -1,12 +1,12 @@
 # 公共 API（Alpha）
 
-当前公共 API 版本为 `0.2.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）。版本号只标识本轮候选契约，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，最终冻结留给 A7。
+当前公共 API 版本为 `0.2.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）。版本号只标识本轮候选契约，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，A7 完成集中审查与最终收敛，保持 `0.2.0-alpha` 并建立 Core/Host 冻结候选基线；正式冻结与长期兼容承诺须经用户综合实机验收确认。
 
 IStardewGeneticsApi 包含五组能力：
 - Genetics：IGeneticsQuery 提供材料校验、结构合法性、发育评估、位点表达、表型计算、遗传等价、能力/定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测与独立稳定性门槛查询；所有返回集合为只读快照，不暴露可变组合根。
-- Registry：IGeneticsRegistry 仅启动注册，所有者命名空间加点号前缀，core 保留。注册范围含结构、物种、映射、繁殖/发育、突变及稳定性门槛、互作、性状/剂量/效应、载体、配方，以及扩展生命周期状态/转换和物种特定遗传策略；重复、缺失引用、非法定义或冻结后注册均拒绝。物种策略须在冻结前注册。内容及本地化分离稳定标识与展示文字；注册内容错误附带所有者、阶段、索引、错误码及可用时的资源标识。
+- Registry：IGeneticsRegistry 仅启动注册，所有者命名空间加点号前缀，core 保留。注册范围含结构、物种、映射、繁殖/发育、突变及稳定性门槛、互作、性状/剂量/效应、载体、配方，以及扩展生命周期状态/转换和物种特定遗传策略；重复、缺失引用、非法定义或冻结后注册均拒绝。缺失标识/目标等无效定义统一返回 `InvalidOrDuplicate` 而非抛出空引用异常；跨所有者命名空间返回 `ForeignNamespace`。物种策略须在冻结前注册。内容及本地化分离稳定标识与展示文字；注册内容错误附带所有者、阶段、索引、错误码及可用时的资源标识。
 - Operations：IGeneticsOperations 日志化工程及生殖计算，可选批次能力；计算写计算日志，不等于纯预览、交付、扣料、提交游戏实体或持久化授权。请求 ID 按所有者隔离，相同指纹重试复用结果，不同指纹冲突。
-- Resources：IGeneticsResources 提供已登记材料不可变快照、材料生命周期历史、遗传变化历史、生命周期状态/转换定义、家系节点、祖先及所有者扩展数据；祖先逐节点授权，任一拒绝则拒绝查询。引用标识符亦纳入权限策略。
+- Resources：IGeneticsResources 提供已登记材料不可变快照、材料生命周期历史、遗传变化历史、生命周期状态/转换定义、家系节点、祖先及所有者扩展数据；祖先逐节点授权，任一拒绝则拒绝查询。引用标识符亦纳入权限策略；A7 补齐遗传变化历史的供体材料与前后记录家系引用授权检查。
 - Events：按准确事件类型过滤，投递时检查授权；仅投递已提交事务事件，订阅者异常不影响已提交事务。Core 领域事件与可靠游标投递仍为可复用能力；Host 公共事件通知为当前存档内存订阅，不持久化、不保证跨读档/重启重放；恢复过程中的历史重放不自动触发实时通知。
 
 ## 查询与纯预测
@@ -16,7 +16,7 @@ IStardewGeneticsApi 包含五组能力：
 - `AssessStructure`、`EvaluateExpression` 复用不可变输入；`EvaluatePhenotype` 保持个体材料要求。
 - `CheckReproduction` 区分亲本兼容性、传递方式要求（`TransferRequired`）与不育阻断；不消耗随机状态。
 - `SimulateReproduction` 必须由调用方提供显式 `Random`，模拟已确认传递后的遗传结果；不读写计算日志、存档或正式材料身份，不改变亲本。
-- `PredictReproduction` 为纯概率预测：在单配子、无重组/非整倍体/丢失、无随机发育失败/触发式突变、无自定义物种策略且组合数不超上限时精确枚举配子组合（支持自交、同物种杂交、不同合法倍性、奇数倍确定性分离方向及无性克隆预览）；结果条目按遗传等价归并并给出概率，概率质量之和为 1。含未支持随机规则返回 `Unsupported` 及稳定限制代码，组合数超限返回 `LimitExceeded` 与总组合数，不返回截断或伪造的概率分布。空配子沿用既有 `NoGamete`/`EmptyOffspring` 失败语义，不新增状态码。`maxCombinations` 默认 `GeneticsApiVersion.DefaultMaxPredictionCombinations`（4096），上限 100000。
+- `PredictReproduction` 为纯概率预测：在单配子、无重组/非整倍体/丢失、无随机发育失败/触发式突变、无自定义物种策略且组合数不超上限时精确枚举配子组合（支持自交、同物种杂交、不同合法倍性、奇数倍确定性分离方向及无性克隆预览）；结果条目按遗传等价归并并给出概率，概率质量之和为 1。含未支持随机规则返回 `Unsupported` 及稳定限制代码，未知规则返回 `Unsupported` 与 `core.prediction.unknown_rule`；组合数超限返回 `LimitExceeded` 与总组合数，不返回截断或伪造的概率分布。空配子沿用既有 `NoGamete`/`EmptyOffspring` 失败语义，不新增状态码。`maxCombinations` 默认 `GeneticsApiVersion.DefaultMaxPredictionCombinations`（4096），上限 100000。
 - `EvaluateStability` 复用 `MutationService.TryEvaluateStabilityChance`，返回规则是否配置及稳定性门槛概率；不消耗随机状态或写日志。
 - 困难/硬核模式等信息展示限制由 Base 决定，不在 Core 查询层实现 UI 难度限制。
 
@@ -55,4 +55,4 @@ if (errors.Count == 0)
 
 复用现有结果/错误枚举（RegistrationStatus、MaterialError、ContractError、ReproductionError、FusionStatus、ReproductionStatus、CalculationStatus、TransactionStatus、JointCommitStatus 及 HostOperationStatus），不按接口建立独立错误体系。非法输入返回既有错误或明确的 `Unsupported/LimitExceeded/Rejected/Unavailable/Unauthorized/Uninitialized`；空输入按方法契约抛参数异常或返回拒绝，不静默接受。API 版本、存档格式版本、内容/结构指纹与有效规则指纹分别管理；当前不承诺长期二进制兼容，不实现旧 0.8.x API 或存档兼容层。预测结果与随机模拟只表达当前规则快照，不缓存或跨规则变更复用。
 
-冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作见 REQUIREMENTS.md。未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现；运行期定义注册仍冻结。Content Patcher 最终资产映射尚未接入，External UI/Skill 框架未选定/接入；Core 不依赖 SMAPI/Harmony/Content Patcher。
+冻结前核查 C31/C32/H51–H53：物种、繁殖、材料、纯预测、性状、家系、事件及宿主授权操作见 REQUIREMENTS.md。A7 完成候选公共契约集中审查：确认查询/预测无生产副作用、返回只读快照、注册/冻结/恢复时序、错误码语义与 Host 权限边界；建立冻结候选基线，不宣称正式冻结或长期二进制兼容。未来机器、物种及 Base 玩法 API 按真实需求设计，不宣称已实现；运行期定义注册仍冻结。Content Patcher 最终资产映射尚未接入，External UI/Skill 框架未选定/接入；Core 不依赖 SMAPI/Harmony/Content Patcher。

@@ -29,9 +29,13 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 
 权威规则、数据、持久化、扩展及多人协议分别见仓库级 [GENETICS](../../Docs/GENETICS.md)、[DATA_MODEL](../../Docs/DATA_MODEL.md)、[PERSISTENCE](../../Docs/PERSISTENCE.md)、[EXTENSIONS](../../Docs/EXTENSIONS.md)、[MULTIPLAYER](../../Docs/MULTIPLAYER.md)。需求状态只维护在 [REQUIREMENTS](../../Docs/REQUIREMENTS.md)。
 
+## A7 最终审计确认
+
+A7 复核遗传学基础（基因组/倍性/分离/融合/有性/无性/突变/表达/家系/生命周期/确定性/指纹）与物种策略/生命周期扩展，确认规则入口唯一、默认核复用与存档恢复边界一致，不新增遗传规则或未来物种玩法。Core Release Rebuild 0 警告/0 错误；Production Tests 896/896（含 A7 新增 3 项注册/预测/资源授权回归）。公共 API 保持 `0.2.0-alpha` 候选，Core/Host 建立冻结候选基线，正式冻结待用户综合实机验收确认。
+
 ## 当前公共查询能力边界
 
-A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传等价，新增结构评估、位点表达、能力与定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测及独立稳定性门槛查询。材料历史、遗传变化、生命周期定义及家系/祖先查询位于 `IGeneticsResources`，事件订阅位于 `IGeneticsEvents`。`PredictReproduction` 仅在低成本可精确枚举条件下返回精确概率分布，对重组/非整倍体/丢失/随机发育失败/触发式突变/自定义策略返回 `Unsupported`，对超组合上限返回 `LimitExceeded`；不会无限枚举，也不将一次随机模拟表述为完整概率分布。预测与稳定性查询不消耗生产随机、不写计算日志、不创建正式材料、不改变父本或存档。不得引用生产排除的旧 `GeneticsService.Prediction` 作为新 Core 能力。物种无关的材料角色已包含 item/seed/plant/harvest/gamete/spore/vegetative，物种可数据驱动配置结构、倍性/发育、突变/表达规则及生命周期定义；需要自定义代码的物种策略通过启动注册的 `SpeciesKernelRegistration` 提供 `IGeneticKernel` 并复用 `GeneticKernelContext.Default`，不建立平行遗传引擎。`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，已支持 `RecombinationPer100`（生产自然生殖默认零率，冻结参数生效，A3.7 回归覆盖），算法存在与完整扩展/实机验收仍需区分。内容指纹与有效规则指纹共用内部规范化 JSON 递归写入，仅在实际配置稳定性门槛、扩展生命周期定义或物种策略时纳入新字段以保持既有指纹兼容；联机联合事务按权威事件/母株/周期/规范事务身份与事件负载指纹/受精回执/候选材料区分花朵主产物与子代种子，所有花朵输出仍由表型规划器验证颜色；候选子代与权威回执材料按身份、类别、倍性、染色体副本数、等位基因及 CopyIndices 精确一致（内部共享结构与精确比较，LifecycleService 原行为不变），母株与子代仅比较物种/结构兼容，不要求兼容规则指纹完全相同。
+A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传等价，新增结构评估、位点表达、能力与定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测及独立稳定性门槛查询。A7 集中复核确认上述查询/预测/模拟无生产副作用且返回只读快照；修复未知规则预测限制码为 `core.prediction.unknown_rule`、无效/空注册引用统一返回 `InvalidOrDuplicate`、遗传变化历史引用授权检查。材料历史、遗传变化、生命周期定义及家系/祖先查询位于 `IGeneticsResources`，事件订阅位于 `IGeneticsEvents`。`PredictReproduction` 仅在低成本可精确枚举条件下返回精确概率分布，对重组/非整倍体/丢失/随机发育失败/触发式突变/自定义策略返回 `Unsupported`，对超组合上限返回 `LimitExceeded`；不会无限枚举，也不将一次随机模拟表述为完整概率分布。预测与稳定性查询不消耗生产随机、不写计算日志、不创建正式材料、不改变父本或存档。不得引用生产排除的旧 `GeneticsService.Prediction` 作为新 Core 能力。物种无关的材料角色已包含 item/seed/plant/harvest/gamete/spore/vegetative，物种可数据驱动配置结构、倍性/发育、突变/表达规则及生命周期定义；需要自定义代码的物种策略通过启动注册的 `SpeciesKernelRegistration` 提供 `IGeneticKernel` 并复用 `GeneticKernelContext.Default`，不建立平行遗传引擎。`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，已支持 `RecombinationPer100`（生产自然生殖默认零率，冻结参数生效，A3.7 回归覆盖），算法存在与完整扩展/实机验收仍需区分。内容指纹与有效规则指纹共用内部规范化 JSON 递归写入，仅在实际配置稳定性门槛、扩展生命周期定义或物种策略时纳入新字段以保持既有指纹兼容；联机联合事务按权威事件/母株/周期/规范事务身份与事件负载指纹/受精回执/候选材料区分花朵主产物与子代种子，所有花朵输出仍由表型规划器验证颜色；候选子代与权威回执材料按身份、类别、倍性、染色体副本数、等位基因及 CopyIndices 精确一致（内部共享结构与精确比较，LifecycleService 原行为不变），母株与子代仅比较物种/结构兼容，不要求兼容规则指纹完全相同。
 
 ## 扩展边界
 

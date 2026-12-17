@@ -75,7 +75,7 @@ internal static class HarvestCropMutationMarkerCodec
     }
 
     internal static bool TryDecode(string? raw,string saveId,string transactionId,
-        string materialId,long cycle,out HarvestCropMutationMarker? marker)
+        string materialId,long cycle,[System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HarvestCropMutationMarker? marker)
     {
         marker=null;
         if(string.IsNullOrWhiteSpace(raw)||string.IsNullOrWhiteSpace(saveId)||

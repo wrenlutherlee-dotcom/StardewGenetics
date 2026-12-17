@@ -2442,14 +2442,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
-        out HostInventoryHistoryAnalysis? inventory)
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HostInventoryHistoryAnalysis? inventory)
         =>TryCollectJointHistory(core,saved,snapshot,addressExists,Load(),
             out persistedBoundary,out coreBoundaries,out inventory);
 
     private bool TryCollectJointHistory(StardewGenetics.Core.Runtime.GeneticsCore core,
         string saved,GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,Entry? entry,
         out int persistedBoundary,out IReadOnlyList<int> coreBoundaries,
-        out HostInventoryHistoryAnalysis? inventory)
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HostInventoryHistoryAnalysis? inventory)
     {
         persistedBoundary=0;
         coreBoundaries=Array.Empty<int>();

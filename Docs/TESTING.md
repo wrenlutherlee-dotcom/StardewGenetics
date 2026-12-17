@@ -134,6 +134,20 @@ dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:Incl
 ```
 Production Tests 893/893 通过（0 失败、0 跳过）；Host Release Build 成功、14 个既有 nullable 警告/0 错误。以上为最小模拟调用方/纯逻辑与构建验证，不等同于真实第三方模组兼容、真实游戏实体/存档或双机实机验收；未查询 GitHub Actions，`RealRemoteWritesEnabled=false` 保持。
 
+## A7 Core/Host 最终收敛与冻结候选验收
+
+A7 在既有 893 项 Production Tests 基线上保留全部有效回归并新增 3 项自动化回归（合计 896 项，未删除或弱化既有断言）：
+- `A7RegistrationAndPredictionAuditTests` 覆盖缺失 Schema 的突变/稳定性门槛/互作/性状/剂量/发育注册返回 `InvalidOrDuplicate` 而不抛空引用异常、未知规则纯繁殖预测返回 `Unsupported` 与 `core.prediction.unknown_rule`、遗传变化历史对供体材料及前后记录家系引用的授权拒绝。
+- 审查确认纯查询/预测/模拟不写计算日志、不消耗生产随机、不创建正式材料、不改变存档；资源查询返回只读快照并逐引用授权；注册、冻结、有效规则指纹与恢复边界一致；Host 失败加载统一关闭会话并清理运行引用，恢复所需状态阻断后续写入，`RealRemoteWritesEnabled=false` 保持。
+- Host nullable 警告处理：14 个既有警告均为可证明的空引用契约/控制流问题，通过 `NotNullWhen` 契约标注、可空适配器工厂委托、局部空值校验与保存身份显式校验修复；未使用 null-forgiving 运算符、全局警告屏蔽或修改编译配置，Host Release Build 降至 0 警告/0 错误。
+- 最终本地验证命令与结果：
+```powershell
+dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild
+dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+```
+Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 成功、0 警告/0 错误；Host Release Build 成功、0 警告/0 错误。以上为纯逻辑/构建验证；未查询 GitHub Actions，不证明真实游戏实机、真实存档持久化或双机联机验收。Core/Host 建立冻结候选基线，正式冻结与 B0 进入仍需用户确认；`RealRemoteWritesEnabled=false` 保持。
+
 ## 综合实机验收
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可冻结 Core/Host。

@@ -19,8 +19,16 @@ public sealed class DefinitionRegistry
 
     public IReadOnlyList<GenomeSchema> ExportSchemas()=>Array.AsReadOnly(schemas.Values.OrderBy(x=>x.Identity.Id,StringComparer.Ordinal).ThenBy(x=>x.Identity.Version).ToArray());
     public IReadOnlyList<SpeciesDefinition> ExportSpecies()=>Array.AsReadOnly(species.Values.OrderBy(x=>x.Id,StringComparer.Ordinal).ToArray());
-    public bool TryGetSchema(SchemaReference id, out GenomeSchema? schema) => schemas.TryGetValue(id, out schema);
-    public bool TryGetSpecies(string id, out SpeciesDefinition? definition) => species.TryGetValue(id, out definition);
+    public bool TryGetSchema(SchemaReference id, out GenomeSchema? schema)
+    {
+        if (id is null) { schema = null; return false; }
+        return schemas.TryGetValue(id, out schema);
+    }
+    public bool TryGetSpecies(string id, out SpeciesDefinition? definition)
+    {
+        if (id is null) { definition = null; return false; }
+        return species.TryGetValue(id, out definition);
+    }
 
     public IReadOnlyList<DefinitionError> RegisterSchema(GenomeSchema? schema)
     {
