@@ -155,16 +155,17 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3 及 B0.3-R1 定向收敛自动化候选完成，其余待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3 及 B0.3-R1 自动化候选完成；B0.4 仅文档收敛完成；B0.5 与 B1–B10 待实施）
 
-B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.1–B0.3 真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
+B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.1–B0.3-R1 自动化结果保留，真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改源码、测试或配置，未运行生产测试/构建，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
 2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 已提供 Base `assets/genetics.json` 最小官方样本、最终资产提供、`RegisterStartup` 参与及冻结后目录校验；完整默认内容库与真实游戏/Content Patcher 时序仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
 4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选，真实游戏加载、渲染、输入、分屏与第三方资源展示待验证）；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究（B0.3 已完成 SpaceCore 1.28.4 能力调查/隔离编译期与对象构造验证、GMCM 1.16.0 必要性评估未接入；正式技能玩法与实机验证待后续）；
-6. Base 独立玩法持久化边界、Base 与 Host 多人联机职责边界；
+6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证，真实双机/保存持久化门禁保留。
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
+8. 初版玩法（B1–B10）验证原则：每项玩法按“需求核查 → 实现最小可玩闭环 → 自动化测试 → 真实游戏验证 → 平衡调整”验收；UI 质量纳入每项具体玩法正式验收（原版像素风、统一设计语言、渐进式信息、成本/结果/风险提示、中英文完整本地化、分屏及不同分辨率适配、信息可见性不泄露）；实机验证贯穿各阶段，不得全部推迟到 B10；种质库/育种/工程/检测/品鉴/委托/经济等涉及遗传材料的玩法须覆盖数量守恒、材料身份、家系/世代不可逆规则、背包不足、失败不扣料、存读档与恢复、Host 权威事务及多人权限；基因检测/图鉴须覆盖难度隐藏信息在 UI/搜索/筛选/预测中不泄露、克隆继承与有性后代不继承、知识农场共享及个人贡献经验不重复发放；加工须覆盖加工产品不继承遗传身份、堆叠/库存/价格/多人一致性；所有候选数值/概率/等级门槛/配方非最终平衡。测试标准与验证方式（单元自动化为准，游戏依赖/联机风险阶段执行完整构建与实机验证）不替代既有真实游戏与双机门禁。
 
 ### B0.1 自动化验收结果
 
@@ -285,3 +286,13 @@ Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
 验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。
 
 静态检查、已实现、已提交、构建通过、自动化通过、实机通过必须区分。需求状态只在 REQUIREMENTS.md 维护。
+
+### B0.4 文档收敛自审记录（仅文档，2026-12-17）
+
+- 起始状态核查：实际 HEAD `e60e1218aa941627c0036631ef5f2c73be5fd72a`，分支 `feature/core-extraction-opencode`，任务开始时 `git status --short` 无输出（工作区干净）；已读取根目录 AGENTS.md。
+- 历史设计调查范围：`Docs/Other/Player/WIKI.md`、`SETTINGS.md`、`CROPS.md`、`Docs/Other/CHANGELOG.md`、`Docs/Other/Nexus/ROADMAP.md`、`Docs/Other/Nexus/0.8.2.txt`、旧版 `Docs/BASE_DESIGN.md` 迁移文本、`Docs/GENETICS.md` 概念记录，以及冻结源码 `StardewGenetics/` 与 `StardewGenetics.Core/` 相关实现（Core 遗传/配子/工程、育种工作台与菜单、种子制造机、自然授粉、家系/收藏/委托、研究进度/难度配置、种质资源库及其转移日志、设备/承载物/商店/堆叠/产品效果等）。
+- 变更范围核查：仅修改 `AGENTS.md`、`Docs/API.md`、`Docs/ARCHITECTURE.md`、`Docs/BASE_DESIGN.md`、`Docs/EXTENSIONS.md`、`Docs/MULTIPLAYER.md`、`Docs/Other/INTRODUCTION.md`、`Docs/PERSISTENCE.md`、`Docs/REQUIREMENTS.md`、`Docs/ROADMAP.md`、`Docs/TESTING.md`、`StardewGenetics.Base/README.md`、`StardewGenetics.Host/Docs/MODULES.md` 共 13 个现有文档；未修改任何生产源码、测试源码、构建配置或实际玩法配置，未新增文档或调整文档目录结构，未修改 0.8.x 冻结源码/玩家指南/Changelog/Nexus 资料。
+- 自审检查项：已核查需求完整性（BASE_DESIGN 覆盖总体原则、官方遗传资源、繁殖/家系/堆叠、种质资源库、传统育种、图鉴/检测、科研技能职业、遗传工程、品鉴、NPC 偏好/委托、经济/加工、品种登记、成长平衡、入口/设备/引导、UI、配置/兼容、暂缓与待确认）；文档架构定位一致（Base=官方基础拓展包（Official Base Expansion），与其他玩法拓展包同级，是 Core/Host 使用者而非通用玩法框架；取消 B0.4 独立通用持久化/多人基础设施计划）；开发阶段与依赖明确（B0.5 最小打包安装与既有集成验证，B1–B10 玩法阶段及依赖）；已确认需求与候选数值区分（所有数值/概率/等级门槛/配方/内容清单标注非最终平衡）；当前实现与未来计划状态区分（B0.1–B0.3-R1 自动化候选记录保留，玩法全部未实现，本轮文档收敛不表示玩法实现）；遗传身份/事务/多人/持久化边界一致（受保护实体与遗传材料经 Host 权威操作，Base 持久化不得成为第二权威来源，知识农场共享与个人经验按贡献结算，RealRemoteWritesEnabled=false 保持）；保留真实游戏、真实 Content Patcher、StardewUI Continued 渲染/输入/分屏、Harmony 回滚与双机联机验证门禁及 B0.3 后续验证步骤。
+- 本轮未运行生产测试或构建（仅文档任务，按用户要求不重复运行）；既有自动化基线保留为 Production Tests 916/916、Base Tests 36/36、Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误（均来自 B0.3-R1，不代表真实游戏验收）。
+- `git diff --check`：通过（仅 Git 提示部分文件 LF 将在下次 Git 处理时替换为 CRLF，无空白/冲突标记错误）。最终变更范围核查：`git status --short`/`git diff --name-only` 仅上述 13 个文档文件，无源码、测试或配置修改。
+- 未执行 commit、push、reset、restore、clean；未查询 GitHub Actions；未合并 master 或发布版本。

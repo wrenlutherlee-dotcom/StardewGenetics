@@ -51,6 +51,19 @@ if (errors.Count == 0)
 }
 ```
 
+## B0.4 玩法能力差距核查（评估项，不构成新 API 承诺）
+
+B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共 API 与 Core/Host 自有能力做了只读核查。以下为**待后续阶段专项评估的能力缺口**，本轮不修改公共 API、不虚构接口、不提前扩展 Core/Host：
+
+- **Host 受限操作覆盖不足**：`IGeneticsHostApi.SubmitOperation` 当前仅公开 `RegisterInventoryFounder`、`SplitInventoryMaterial`、`MergeInventoryMaterial` 三类 `HostOperationKind`。初版玩法还涉及受保护遗传材料与联合状态变更，包括但不限于：种质资源库存入/取出与批量转移、传统育种工作台人工自交/杂交/批量选育产生种子或子代、遗传工程配子提取/编辑/组合/配子培育、控制台/设备保留实验植株、与 Base 玩法记录联动的材料消耗/生成以及加工/制作相关材料结算。它们必须在对应阶段（B3/B4/B6/B7 等）按 Host 权威事务模型专项评估后以兼容方式扩展公共操作或将已有正式入口纳入 Base 可用范围，不能由 Base 直接修改受保护实体、Core 状态或绕过 Host。
+- **材料身份与事件可见性**：Base 需要将物品实例/槽位与 Host/Core 正式材料 ID、家系/世代及提交结果关联（用于种质库、检测知识、家系、品种登记和委托验收）。当前公共 API 提供 `GetResources(ownerId)` 按材料 ID 查询、`GetEvents` 已提交事件及只读授权视图，但未提供通用的运行时物品↔材料映射/列举入口；需在具体玩法阶段评估是否通过新受限查询/事件/操作结果返回稳定的必要标识，且仍遵守信息可见性与所有者授权。
+- **种质资源库与新设备/存储**：Host 当前权威库存/持久地址覆盖玩家背包、容器、机器输出、花盆及祝尼魔箱等既有入口；种质资源库若作为新存储设施，其材料持久化、恢复、槽位/记录地址、共享范围、多人权限与主机权威事务需专项设计与评估，Base 不得用自有 JSON 数据库作为遗传材料第二权威来源；设备本身可复用 Host 既有事务/恢复边界，不新建业务专用恢复框架。
+- **子代预测**：`IGeneticsQuery.PredictReproduction` 仅在受限规则下做精确枚举（无随机发育失败/触发式突变、无自定义物种策略、无重组/异常倍性/丢失等条件；默认组合上限 4096，上限 100000），不支持时返回 `Unsupported`/`LimitExceeded` 而非近似分布。初版要求的连锁/染色体分析、倍性预测、成活/育性预测、目标性状组合概率与降级展示需在 B2/B4 评估如何基于现有查询组合、由 Base 组织受控预览、还是在 Core 冻结前提下按真实玩法需要专项扩展核心能力；不得在 Base 侧复制另一套遗传算法。
+- **遗传工程与承载物**：Core 已具备工程操作注册、染色体/等位基因编辑、片段分离、诱导、复制、来源限制转换、承载物服务（`CarrierService`/`GeneticCarrier`，承载定义含 `MaxPloidy`/允许材料类型）及操作配方契约；公共 `IGeneticsOperations.CalculateEngineering`/`CalculateReproduction`/`ExecuteBatch` 为日志化计算/批次契约，不等于实际材料扣料或游戏实体交付。旧版“基因承载物耗材、空万能配子、原初配子”等概念与当前 Core 承载物/工程契约并非一一对应，须在 B6 前逐项对齐语义并评估 Host 权威执行入口，不简化为直接编辑完整作物基因型。
+- **检测/图鉴/知识持久化**：Core/Host 提供只读资源/家系/遗传变化查询与事件；Base 可保存自身玩法知识、检测记录、品种登记、偏好发现等数据，但材料检测结果与遗传身份需绑定正式材料 ID/规范化遗传结构（`Equivalent` 等）并处理克隆继承与有性后代不继承、农场共享与个人贡献结算；当前 Host 未提供通用 Base 持久化/扩展数据写入 API，按具体玩法阶段评估最小机制（优先复用 SMAPI 存档/数据机制，不建设通用框架）。
+- **加工与游戏效果**：Base 可直接使用原版游戏 API/Harmony 负责自身玩法效果（品鉴、加工价值、NPC 偏好、经济等），但涉及遗传材料消耗、加工设备输入输出、种子制造机/存储实体等受保护路径须与 Host 现有补丁明确职责边界并通过 Host 权威入口，避免重复接管或绕过事务/保存门禁；加工产品不继承遗传身份，不纳入可繁殖遗传材料体系。
+- **技能与第三方 UI/内容框架**：SpaceCore 于 B5 接入科研技能/职业，StardewUI Continued 正式界面与 Content Patcher 扩展按各玩法阶段实施；它们不进入 Core/Host 公共 API。现有 `GeneticsContentAsset` 最终资产契约可供 Base 与第三方内容使用。
+
 ## 错误、兼容性与扩展边界
 
 复用现有结果/错误枚举（RegistrationStatus、MaterialError、ContractError、ReproductionError、FusionStatus、ReproductionStatus、CalculationStatus、TransactionStatus、JointCommitStatus 及 HostOperationStatus），不按接口建立独立错误体系。非法输入返回既有错误或明确的 `Unsupported/LimitExceeded/Rejected/Unavailable/Unauthorized/Uninitialized`；空输入按方法契约抛参数异常或返回拒绝，不静默接受。API 版本、存档格式版本、内容/结构指纹与有效规则指纹分别管理；当前不承诺长期二进制兼容，不实现旧 0.8.x API 或存档兼容层。预测结果与随机模拟只表达当前规则快照，不缓存或跨规则变更复用。
