@@ -1696,4 +1696,69 @@ public sealed class HostRemoteFieldTransactionTests
                 HostRemoteFieldOperations.Harvest,request.ContentHash()!,Now).Status);
         }
     }
+
+    [Fact]
+    public void FieldClientResultOperationMismatchAndLateStatusesKeepTerminalState()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var (host,client)=ConnectFieldChain(f);
+        var request=f.PlantRequest(0,"seed",1);
+        string requestId=Fixture.NewId();
+        Assert.Null(Receive(host,client.RequestField(requestId,request)!));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        var report=client.Receive(authorization!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        f.SyncGuestToHost();
+        var reply=Receive(host,report);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        client.Receive(reply,true,Now);
+        Assert.Equal(NetworkStatus.Committed,client.FieldResult(requestId));
+        foreach(var stale in new[]{
+            reply with {Status=NetworkStatus.Pending.ToString()},
+            reply with {Status=NetworkStatus.Rejected.ToString()},
+            reply with {Status=NetworkStatus.Quarantined.ToString()},
+            reply with {Operation=HostRemoteFieldOperations.Harvest,
+                Status=NetworkStatus.Rejected.ToString()}})
+        {
+            client.Receive(stale,true,Now);
+            Assert.Equal(NetworkStatus.Committed,client.FieldResult(requestId));
+        }
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Null(f.GuestStore.Slots[0]);
+    }
+
+    [Fact]
+    public void FieldClientRequestCacheIsBoundedAndRejectsCrossOperationRequestIdReuse()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var (_,client)=ConnectFieldChain(f);
+        var request=new RemoteFieldRequest(HostRemoteFieldOperations.FounderRegister,0,"",1,
+            new string('A',64),"",-1,-1,-1,"","");
+        Assert.True(request.Valid());
+        string firstId="";
+        for(int i=0;i<HostNetworkSession.MaxRequests;i++)
+        {
+            string id=Fixture.NewId();
+            if(i==0)firstId=id;
+            Assert.NotNull(client.RequestField(id,request));
+        }
+        // 容量耗尽安全拒绝且不淘汰既有请求证据（仍可按原请求查询）。
+        Assert.Null(client.RequestField(Fixture.NewId(),request));
+        Assert.NotNull(client.QueryField(firstId));
+        // 同一 RequestId 不被其他业务操作复用，也不覆盖原操作记录。
+        var split=new RemoteSplitRequest(0,2,1,Binding("seed"),2,new string('B',64));
+        Assert.True(split.Valid());
+        Assert.Null(client.RequestSplit(firstId,split));
+        var storage=new RemoteStorageRequest(HostRemoteStorageOperations.ConsumeFood,0,
+            Binding("seed"),1,new string('A',64),-1,"",0,"","farm",-1,-1,"",-1,"",0,"",1,"");
+        Assert.True(storage.Valid());
+        Assert.Null(client.RequestStorage(firstId,storage));
+        Assert.NotNull(client.QueryField(firstId));
+        Assert.Null(client.QuerySplit(firstId));
+    }
 }

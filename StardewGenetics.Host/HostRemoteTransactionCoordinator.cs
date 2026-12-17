@@ -398,14 +398,24 @@ internal sealed partial class HostRemoteTransactionCoordinator
     /// <summary>复核全部待确认事务：观察恢复即裁决（结果丢失可提交、未执行可拒绝），
     /// 绝不重复执行或盲目补偿；仅做只读观察，有界于会话内事务数量。
     /// 按 ReconcileIntervalMs 节流，避免每个游戏 Tick 重复扫描库存与计算物理指纹。</summary>
-    internal void ReconcilePending(long now)
+    internal bool ReconcilePending(long now)
     {
-        if(now<nextReconcile)return;
+        if(now<nextReconcile)return false;
         nextReconcile=now+ReconcileIntervalMs;
+        bool changed=false;
         foreach(var entry in ledger.Values)
-            if(entry.Status==RemoteTransactionStatus.PendingConfirmation)VerifyEntry(entry,now);
+            if(entry.Status==RemoteTransactionStatus.PendingConfirmation)
+            {
+                VerifyEntry(entry,now);
+                if(entry.Status!=RemoteTransactionStatus.PendingConfirmation)changed=true;
+            }
         foreach(var entry in fieldLedger.Values)
-            if(entry.Status==RemoteTransactionStatus.PendingConfirmation)VerifyFieldEntry(entry,now);
+            if(entry.Status==RemoteTransactionStatus.PendingConfirmation)
+            {
+                VerifyFieldEntry(entry,now);
+                if(entry.Status!=RemoteTransactionStatus.PendingConfirmation)changed=true;
+            }
+        return changed;
     }
 
     /// <summary>授权租期到期且未收到证据：进入待确认，不盲目重新签发或重试。</summary>

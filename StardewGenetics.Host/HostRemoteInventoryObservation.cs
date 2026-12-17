@@ -18,11 +18,15 @@ internal sealed record RemoteInventoryView(long CoreRevision,long PhysicalRevisi
     internal const int MaxSlots=48;
     internal const int MaxPayloadBytes=14000;
 
+    internal static bool ValidMaterial(RemoteMaterialView? material)
+        =>material!=null&&material.Index>=0&&material.Index<MaxSlots&&
+            !string.IsNullOrWhiteSpace(material.MaterialId)&&material.MaterialId.Length<=128&&
+            material.Quantity>0&&material.Fingerprint!=null&&material.Fingerprint.Length==64&&
+            material.Fingerprint.All(Uri.IsHexDigit);
+
     internal bool Valid()=>CoreRevision>=0&&PhysicalRevision>0&&ViewRevision>0&&
         Materials!=null&&Materials.Count<=MaxSlots&&
-        Materials.All(m=>m!=null&&m.Index>=0&&m.Index<MaxSlots&&
-            !string.IsNullOrWhiteSpace(m.MaterialId)&&m.MaterialId.Length<=128&&m.Quantity>0&&
-            m.Fingerprint!=null&&m.Fingerprint.Length==64&&m.Fingerprint.All(Uri.IsHexDigit))&&
+        Materials.All(ValidMaterial)&&
         Materials.Select(m=>m.Index).Distinct().Count()==Materials.Count&&
         Materials.Select(m=>m.MaterialId).Distinct(StringComparer.Ordinal).Count()==Materials.Count;
 
@@ -50,12 +54,92 @@ internal sealed record RemoteInventoryView(long CoreRevision,long PhysicalRevisi
             new SyncResource(m.Index.ToString(CultureInfo.InvariantCulture),JsonSerializer.Serialize(m))).ToArray()));
 }
 
+/// <summary>同一授权范围内完整视图的严格差量；附带独立的 Core/物理/视图修订与作用域/行动者绑定。</summary>
+internal sealed record RemoteInventoryDelta(string ScopeId,long Actor,long CoreRevision,long PhysicalRevision,
+    long BaseViewRevision,long ViewRevision,IReadOnlyList<RemoteMaterialView> Upserts,IReadOnlyList<int> Removed)
+{
+    internal bool Valid()
+    {
+        if(string.IsNullOrWhiteSpace(ScopeId)||ScopeId.Length>128||Actor<=0||CoreRevision<0||
+            PhysicalRevision<=0||BaseViewRevision<=0||ViewRevision<=BaseViewRevision||
+            Upserts==null||Upserts.Count>RemoteInventoryView.MaxSlots||
+            Removed==null||Removed.Count>RemoteInventoryView.MaxSlots)return false;
+        var upsertIndices=new HashSet<int>();
+        var removedIndices=new HashSet<int>();
+        var materialIds=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var material in Upserts)
+            if(!RemoteInventoryView.ValidMaterial(material)||!upsertIndices.Add(material!.Index)||
+                !materialIds.Add(material.MaterialId))return false;
+        foreach(int index in Removed)
+            if(index<0||index>=RemoteInventoryView.MaxSlots||!removedIndices.Add(index)||
+                upsertIndices.Contains(index))return false;
+        return true;
+    }
+
+    internal string? Encode()
+    {
+        if(!Valid())return null;
+        string raw=JsonSerializer.Serialize(this);
+        return System.Text.Encoding.UTF8.GetByteCount(raw)<=RemoteInventoryView.MaxPayloadBytes?raw:null;
+    }
+
+    internal static RemoteInventoryDelta? Decode(string raw)
+    {
+        if(string.IsNullOrEmpty(raw)||System.Text.Encoding.UTF8.GetByteCount(raw)>RemoteInventoryView.MaxPayloadBytes)
+            return null;
+        try
+        {
+            var delta=JsonSerializer.Deserialize<RemoteInventoryDelta>(raw);
+            return delta!=null&&delta.Valid()&&delta.Encode()==raw?delta:null;
+        }
+        catch(JsonException){return null;}
+        catch(NotSupportedException){return null;}
+    }
+
+    /// <summary>在严格基础视图修订与单调修订约束下应用差量；任何错误不返回部分结果。</summary>
+    internal RemoteInventoryView? ApplyTo(RemoteInventoryView current)
+    {
+        if(!Valid()||current==null||!current.Valid()||BaseViewRevision!=current.ViewRevision||
+            ViewRevision<=current.ViewRevision||CoreRevision<current.CoreRevision||
+            PhysicalRevision<current.PhysicalRevision)return null;
+        var map=current.Materials.ToDictionary(m=>m.Index);
+        foreach(int index in Removed)
+            if(!map.Remove(index))return null;
+        foreach(var material in Upserts)
+            map[material.Index]=material;
+        var result=new RemoteInventoryView(CoreRevision,PhysicalRevision,ViewRevision,
+            Array.AsReadOnly(map.Values.OrderBy(m=>m.Index).ToArray()));
+        return result.Valid()?result:null;
+    }
+
+    /// <summary>从同一行动者/作用域的连续完整视图生成差量；无法形成合法差量时返回 null。</summary>
+    internal static bool TryDifference(RemoteInventoryView before,RemoteInventoryView after,
+        string scope,long actor,out RemoteInventoryDelta? delta)
+    {
+        delta=null;
+        if(!before.Valid()||!after.Valid()||string.IsNullOrWhiteSpace(scope)||scope.Length>128||
+            actor<=0||after.CoreRevision<before.CoreRevision||
+            after.PhysicalRevision<before.PhysicalRevision||after.ViewRevision<=before.ViewRevision)return false;
+        var old=before.Materials.ToDictionary(m=>m.Index);
+        var next=after.Materials.ToDictionary(m=>m.Index);
+        var upserts=next.Values.Where(m=>!old.TryGetValue(m.Index,out var prior)||prior!=m)
+            .OrderBy(m=>m.Index).ToArray();
+        var removed=old.Keys.Where(index=>!next.ContainsKey(index)).OrderBy(index=>index).ToArray();
+        var candidate=new RemoteInventoryDelta(scope,actor,after.CoreRevision,after.PhysicalRevision,
+            before.ViewRevision,after.ViewRevision,Array.AsReadOnly(upserts),Array.AsReadOnly(removed));
+        if(!candidate.Valid()||candidate.Encode()==null)return false;
+        delta=candidate;
+        return true;
+    }
+}
+
 /// <summary>每个 Host 存档会话的只读背包观察。复用 Core 扫描和独立玩家观察修订；
 /// 不证明全局唯一性、远端 NetFields 写权限或存档恢复，不提供任何写入入口。</summary>
 internal sealed class HostRemoteInventoryObservation
 {
     private readonly string adapterId;
     private readonly Dictionary<long,PlayerState> states=new();
+    private string? observedSaveId;
     private const int MaxPlayers=33;
 
     private sealed class PlayerState : IInventoryContainer
@@ -113,6 +197,8 @@ internal sealed class HostRemoteInventoryObservation
         RemoteInventoryView? Reject(){InvalidateAll();return null;}
         if(frames==null||frames.Count is <1 or >MaxPlayers||coreRevision<0||
             string.IsNullOrWhiteSpace(saveId))return Reject();
+        // 存档会话变化时旧观察版本不得迁移；新会话重新建立视图修订。
+        if(observedSaveId!=saveId){states.Clear();observedSaveId=saveId;}
         var actors=new HashSet<long>();
         var farmers=new HashSet<object>(ReferenceEqualityComparer.Instance);
         var inventories=new HashSet<object>(ReferenceEqualityComparer.Instance);

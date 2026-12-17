@@ -7,10 +7,20 @@ namespace StardewGenetics.Host;
 internal sealed class StartupApi : IGeneticsHostApi
 {
     private readonly Func<string,bool> installed;
+    private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
+    private readonly Func<bool>? requestViewRefresh;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
+    private Action? authorizedInventoryViewChanged;
     private bool closed;
     private IGeneticsQuery? query;
-    internal StartupApi(Func<string,bool> installed)=>this.installed=installed;
+    internal StartupApi(Func<string,bool> installed,
+        Func<HostAuthorizedInventoryView?>? authorizedView=null,
+        Func<bool>? requestViewRefresh=null)
+    {
+        this.installed=installed;
+        this.authorizedView=authorizedView;
+        this.requestViewRefresh=requestViewRefresh;
+    }
     public string ApiVersion=>"0.1.0-alpha";
     public bool RegisterStartup(string ownerId,Action<IGeneticsRegistry> register)
     {
@@ -18,6 +28,21 @@ internal sealed class StartupApi : IGeneticsHostApi
         return callbacks.TryAdd(ownerId,register);
     }
     public IGeneticsQuery? GetQuery()=>query;
+    public HostAuthorizedInventoryView? GetAuthorizedInventoryView()=>authorizedView?.Invoke();
+    public bool RequestAuthorizedInventoryViewRefresh()=>requestViewRefresh?.Invoke()==true;
+    public event Action? AuthorizedInventoryViewChanged
+    {
+        add=>authorizedInventoryViewChanged+=value;
+        remove=>authorizedInventoryViewChanged-=value;
+    }
+    internal void NotifyAuthorizedInventoryViewChanged()
+    {
+        if(authorizedInventoryViewChanged is null)return;
+        foreach(var handler in authorizedInventoryViewChanged.GetInvocationList().Cast<Action>())
+        {
+            try{handler();}catch{}
+        }
+    }
     internal void Complete(GeneticsCore candidate)
     {
         if(closed)throw new InvalidOperationException("Startup already closed.");

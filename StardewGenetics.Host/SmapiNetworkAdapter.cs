@@ -24,6 +24,9 @@ internal sealed class SmapiNetworkAdapter
     private long clientWindow;
     private int clientCount;
 
+    /// <summary>只读授权视图发生变化（含清空/过期）时的最小通知；供未来 Base 订阅。</summary>
+    internal event Action? AuthorizedViewChanged;
+
     /// <summary>真实远端库存写入门禁；双机实机与保存一致性未验收前保持关闭。</summary>
     internal static readonly bool RealRemoteWritesEnabled=false;
 
@@ -78,6 +81,9 @@ internal sealed class SmapiNetworkAdapter
             client=new HostNetworkClient(handshake,localId,true,
                 indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute,fieldExecute,
                 storageExecute);
+            client.ViewChanged+=_=>{
+                try{AuthorizedViewChanged?.Invoke();}catch{}
+            };
         }
     }
 
@@ -92,9 +98,23 @@ internal sealed class SmapiNetworkAdapter
     /// <summary>是否存在未收敛（含已隔离）远端事务；保存开始时据此保留证据并冻结写入直到重载。</summary>
     internal bool HasUnresolvedRemoteTransaction=>remoteCoordinator?.HasUnresolvedTransaction==true;
 
-    /// <summary>客机仅在写入门禁开放且已完成可信握手后提交普通田间意图。</summary>
-    internal bool CanSubmitFieldRequest=>RealRemoteWritesEnabled&&client?.Ready==true&&!saving&&
-        IsActive&&!Context.IsMainPlayer;
+    /// <summary>客机当前可用的只读授权视图；缓存未初始化、过期或无效时返回 null，不授予写权限。</summary>
+    internal HostAuthorizedInventoryView? CurrentAuthorizedInventoryView()
+    {
+        if(Context.IsMainPlayer||client==null||!client.HasUsableView(Environment.TickCount64)||
+            client.InventoryView is not { } view)return null;
+        return new(view.CoreRevision,view.PhysicalRevision,view.ViewRevision,
+            Array.AsReadOnly(view.Materials.Select(m=>new HostAuthorizedMaterial(
+                m.Index,m.MaterialId,m.Quantity,m.Fingerprint)).ToArray()));
+    }
+
+    /// <summary>请求下一次有界只读视图刷新；实际发送受连接就绪、在途请求和速率窗口约束。</summary>
+    internal bool RequestInventoryRefresh()
+        =>!Context.IsMainPlayer&&client?.RequestViewRefresh()==true;
+
+    /// <summary>客机仅在写入门禁开放、可信握手完成且授权视图有效时提交普通田间意图。</summary>
+    internal bool CanSubmitFieldRequest=>RealRemoteWritesEnabled&&client?.Ready==true&&
+        client.HasUsableView(Environment.TickCount64)&&!saving&&IsActive&&!Context.IsMainPlayer;
 
     internal void SetSaving(bool value)
     {
@@ -167,11 +187,11 @@ internal sealed class SmapiNetworkAdapter
         return p.Reply("result",wire) with {Payload=""};
     }
 
-    /// <summary>客机本地入口提交普通田间意图；真实写入门禁关闭或会话未就绪时拒绝且不修改游戏状态。</summary>
+    /// <summary>客机本地入口提交普通田间意图；真实写入门禁关闭、会话未就绪或视图无效时拒绝且不修改游戏状态。</summary>
     internal bool TrySubmitFieldRequest(RemoteFieldRequest? request)
     {
         if(!RealRemoteWritesEnabled||client==null||saving||!IsActive||Context.IsMainPlayer||
-            request==null||!request.Valid())return false;
+            !client.HasUsableView(Environment.TickCount64)||request==null||!request.Valid())return false;
         try
         {
             string requestId=Guid.NewGuid().ToString("N");
@@ -263,17 +283,23 @@ internal sealed class SmapiNetworkAdapter
                 if(!saving)
                 {
                     remoteCoordinator?.Expire(now);
-                    if(remoteCoordinator?.HasPendingConfirmation==true)remoteCoordinator.ReconcilePending(now);
+                    if(remoteCoordinator?.HasPendingConfirmation==true&&
+                        remoteCoordinator.ReconcilePending(now))host?.MarkAllViewsDirty();
                 }
                 host?.Drain(now,SessionReady,BusinessReady,ObservedRemote,(target,packet)=>{
                     Send(target,packet);
-                    if(packet.Status==NetworkStatus.Accepted.ToString())
+                    if(packet.Status==NetworkStatus.Accepted.ToString()&&packet.Operation==HostNetworkWire.Probe)
                         monitor.Log($"Genetics A3.1 probe accepted from {target}: {packet.RequestId}; no business transaction.",LogLevel.Trace);
                 });
             }
-            else if(Peer(hostId) is {IsHost:true}&&!saving)
+            else if(Peer(hostId) is {IsHost:true}&&!saving&&client!=null)
             {
-                if(client?.Tick(now) is { } hello)Send(hostId,hello);
+                if(client.Tick(now) is { } hello)Send(hostId,hello);
+                else
+                {
+                    if(client.NextViewRefresh(now) is { } refresh)Send(hostId,refresh);
+                    while(!saving&&client.NextRetransmission(now) is { } pending)Send(hostId,pending);
+                }
             }
             else client?.Clear();
         }

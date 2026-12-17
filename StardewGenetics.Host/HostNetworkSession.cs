@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -27,6 +28,7 @@ internal static class HostNetworkWire
     internal const string MessageType="Genetics.Protocol.A3.1";
     internal const string Probe="protocol.probe";
     internal const string Observe="inventory.observe";
+    internal const string ObserveFull="inventory.observe.full";
     internal const int MaxBytes=2048;
     internal const int MaxViewBytes=MaxBytes+RemoteInventoryView.MaxPayloadBytes*2;
     private static readonly HashSet<string> Fields=new(StringComparer.Ordinal) {
@@ -77,9 +79,15 @@ internal static class HostNetworkWire
                 p.RequestId!=""&&!Token(p.RequestId))return false;
             if(hasPayload)
             {
-                bool view=p.Kind=="result"&&p.Operation==Observe&&
+                bool viewSnapshot=(p.Kind is "result" or "view")&&
+                    (p.Operation==Observe||p.Operation==ObserveFull)&&
                     p.Status==NetworkStatus.Observed.ToString()&&
+                    (p.Kind!="view"||p.RequestId=="")&&
                     RemoteInventoryView.Decode(p.Payload)!=null;
+                bool viewDelta=(p.Kind is "result" or "view")&&p.Operation==Observe&&
+                    p.Status==NetworkStatus.Observed.ToString()&&
+                    (p.Kind!="view"||p.RequestId=="")&&
+                    RemoteInventoryDelta.Decode(p.Payload)!=null;
                 bool authorization=p.Kind=="authorization"&&
                     p.Status==NetworkStatus.Authorized.ToString()&&
                     (HostRemoteTransactionOperations.Allowed(p.Operation)
@@ -134,9 +142,10 @@ internal static class HostNetworkWire
                         FieldPayloadMatches(p.Operation,p.Payload)||
                      HostRemoteStorageOperations.Allowed(p.Operation)&&
                         StoragePayloadMatches(p.Operation,p.Payload));
-                if(!(view||authorization||execution||split||fieldRequest||storageRequest||query))return false;
+                if(!(viewSnapshot||viewDelta||authorization||execution||split||fieldRequest||
+                    storageRequest||query))return false;
             }
-            if(!hasPayload&&(p.Kind=="query"||p.Status==NetworkStatus.Observed.ToString()||
+            if(!hasPayload&&(p.Kind=="query"||p.Kind=="view"||p.Status==NetworkStatus.Observed.ToString()||
                 p.Status==NetworkStatus.Authorized.ToString()||
                 p.Status==NetworkStatus.Executed.ToString()||
                 p.Status==NetworkStatus.NotExecuted.ToString()||
@@ -184,6 +193,9 @@ internal sealed class HostNetworkSession
         internal bool Confirmed;
         // 仅协议请求去重，不替代 Core 回执或实际事务幂等；拆分请求额外绑定载荷哈希与完整回执。
         internal Dictionary<string,RequestRecord> Requests=new(StringComparer.Ordinal);
+        // 当前连接已发送的最近授权视图；新连接/新挑战清空以确保重连后发送完整快照。
+        internal RemoteInventoryView? LastView;
+        internal bool ViewDirty;
     }
 
     private sealed class RequestRecord
@@ -208,6 +220,7 @@ internal sealed class HostNetworkSession
         foreach(var peer in peers.Values)
         {
             peer.Challenge=null;peer.Confirmed=false;peer.Requests.Clear();
+            peer.LastView=null;peer.ViewDirty=false;
         }
     }
     internal void Disconnect(long id)
@@ -219,6 +232,18 @@ internal sealed class HostNetworkSession
             var pending=queue.Dequeue();
             if(pending.Sender!=id)queue.Enqueue(pending);
         }
+    }
+
+    /// <summary>标记指定客机授权视图需要主动刷新；只发送最新快照或严格差量，不授予写权限。</summary>
+    internal void MarkViewDirty(long actor)
+    {
+        if(peers.TryGetValue(actor,out var peer))peer.ViewDirty=true;
+    }
+
+    /// <summary>待确认事务裁决变化可能改变物理状态；有界标记所有已连接客机刷新只读视图。</summary>
+    internal void MarkAllViewsDirty()
+    {
+        foreach(var peer in peers.Values)peer.ViewDirty=true;
     }
 
     // 必须先通过实际传输层的 peer 身份检查；不由包中的 Actor 创建身份。
@@ -265,6 +290,7 @@ internal sealed class HostNetworkSession
                 return now<old.ExpiresAt?old:Error(NetworkStatus.SessionMismatch);
             peer.Confirmed=false;
             peer.Requests.Clear();
+            peer.LastView=null;peer.ViewDirty=false;
             peer.Challenge=p with {Kind="challenge",Session=session,Connection=Guid.NewGuid().ToString("N"),
                 ExpiresAt=now+LeaseMs,Status=NetworkStatus.Accepted.ToString()};
             return peer.Challenge;
@@ -289,7 +315,11 @@ internal sealed class HostNetworkSession
                     p.Status==NetworkStatus.Indeterminate.ToString()))
                 return Error(NetworkStatus.InvalidRequest);
             if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
-            return execute?.Invoke(sender,p)??Error(NetworkStatus.Unavailable);
+            var response=execute?.Invoke(sender,p)??Error(NetworkStatus.Unavailable);
+            if(response.RequestId!=p.RequestId||response.Operation!=p.Operation||response.Status=="")
+                response=p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+            if(observe!=null&&IsTerminalStatus(response.Status))peer.ViewDirty=true;
+            return response;
         }
         bool isQuery=p.Kind=="query";
         if((p.Kind!="request"&&!isQuery)||!HostNetworkWire.Token(p.RequestId))
@@ -298,7 +328,7 @@ internal sealed class HostNetworkSession
         bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
         bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
         bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
-        bool isObserve=p.Operation==HostNetworkWire.Observe;
+        bool isObserve=p.Operation==HostNetworkWire.Observe||p.Operation==HostNetworkWire.ObserveFull;
         bool validRequestPayload;
         if(isSplit)
             validRequestPayload=p.Payload!=""&&RemoteSplitRequest.Decode(p.Payload)!=null;
@@ -335,7 +365,7 @@ internal sealed class HostNetworkSession
                 queue.Enqueue((sender,p with {Kind="query"},now,true));
                 return null;
             }
-            return prior.Operation==HostNetworkWire.Observe
+            return prior.Operation==HostNetworkWire.Observe||prior.Operation==HostNetworkWire.ObserveFull
                 ?Error(NetworkStatus.Unavailable):
                 prior.Status.HasValue?p.Reply("result",prior.Status.Value):Error(NetworkStatus.Unavailable);
         }
@@ -401,15 +431,20 @@ internal sealed class HostNetworkSession
             bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
             bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
             bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
+            bool isObserve=p.Operation==HostNetworkWire.Observe||p.Operation==HostNetworkWire.ObserveFull;
             if(status==NetworkStatus.Accepted&&(isSplit||isField||isStorage)&&
                 !queryOnly&&!authorizeReady)status=NetworkStatus.Unavailable;
             string payload="";
             NetworkPacket response;
-            if(status==NetworkStatus.Accepted&&p.Operation==HostNetworkWire.Observe)
+            if(status==NetworkStatus.Accepted&&isObserve)
             {
                 // 已通过当前会话/peer/租期/保存门禁，仅读取主机观察，不派发任何事务。
-                try{payload=observe?.Invoke(sender)?.Encode()??"";}
-                catch(Exception){payload="";}
+                RemoteInventoryView? view=null;
+                try{view=observe?.Invoke(sender);}
+                catch(Exception){view=null;}
+                if(view!=null&&view.Valid())
+                    payload=EncodeViewPayload(peer,sender,view,
+                        allowDelta:p.Operation==HostNetworkWire.Observe)??"";
                 status=payload==""?NetworkStatus.Unavailable:NetworkStatus.Observed;
                 if(payload!=""&&Encoding.UTF8.GetByteCount(HostNetworkWire.Encode(
                     p.Reply("result",status) with {Payload=payload}))>HostNetworkWire.MaxViewBytes)
@@ -441,6 +476,8 @@ internal sealed class HostNetworkSession
                     response=p.Reply("result",NetworkStatus.Unavailable);
             }
             else response=p.Reply("result",status) with {Payload=""};
+            if((isSplit||isField||isStorage)&&!queryOnly&&IsTerminalStatus(response.Status)&&observe!=null)
+                peer.ViewDirty=true;
             if((p.Kind=="request"||queryOnly)&&peer.Requests.TryGetValue(p.RequestId,out var record))
             {
                 record.Operation=p.Operation;
@@ -448,6 +485,53 @@ internal sealed class HostNetworkSession
                 record.Reply=response;
             }
             reply(sender,response);
+        }
+        PushDirtyViews(now,sessionReady,connected,reply);
+    }
+
+    private static bool IsTerminalStatus(string? status)
+        =>status==NetworkStatus.Committed.ToString()||status==NetworkStatus.Rejected.ToString()||
+            status==NetworkStatus.Quarantined.ToString();
+
+    /// <summary>同一连接上复用完整视图缓存差量；基础修订缺失或无法形成合法差量时退回完整快照。</summary>
+    private string? EncodeViewPayload(Peer peer,long actor,RemoteInventoryView view,bool allowDelta)
+    {
+        if(peer.Challenge is not { } challenge||!view.Valid())return null;
+        string scope=session+":"+challenge.Connection;
+        if(allowDelta&&peer.LastView is { } before&&
+            RemoteInventoryDelta.TryDifference(before,view,scope,actor,out var delta)&&
+            delta?.Encode() is { } deltaPayload)
+        {
+            peer.LastView=view;
+            return deltaPayload;
+        }
+        string? snapshot=view.Encode();
+        if(snapshot==null)return null;
+        peer.LastView=view;
+        return snapshot;
+    }
+
+    /// <summary>事务终态后向已认证客机主动发送最新授权视图；过期或在途已有旧视图时由客户端触发完整刷新。</summary>
+    private void PushDirtyViews(long now,bool sessionReady,Func<long,bool> connected,
+        Action<long,NetworkPacket> reply)
+    {
+        if(!sessionReady||observe==null)return;
+        foreach(var pair in peers.ToArray())
+        {
+            long actor=pair.Key;
+            var peer=pair.Value;
+            if(!peer.ViewDirty||!peer.Confirmed||peer.Challenge is not { } challenge)continue;
+            if(!connected(actor)){Disconnect(actor);continue;}
+            peer.ViewDirty=false;
+            RemoteInventoryView? view=null;
+            try{view=observe(actor);}
+            catch(Exception){view=null;}
+            if(view==null||!view.Valid())continue;
+            string? payload=EncodeViewPayload(peer,actor,view,allowDelta:true);
+            if(payload==null)continue;
+            reply(actor,new NetworkPacket("view",handshake.ProtocolVersion,handshake.SaveId,
+                handshake.RuntimeRevision,actor,challenge.Nonce,challenge.Session,challenge.Connection,
+                challenge.ExpiresAt,"",HostNetworkWire.Observe,NetworkStatus.Observed.ToString(),payload));
         }
     }
 }
@@ -478,9 +562,17 @@ internal sealed class HostNetworkClient
     // A3.5 容器/商店/出货/消耗意图与结果查询记录；同一 Host 会话内保留。
     private readonly Dictionary<string,(string Hash,RemoteStorageRequest Request,NetworkStatus? Result)>
         storageRequests=new(StringComparer.Ordinal);
+    // 同一客机会话内不同业务操作不得复用 RequestId，避免事务身份与执行证据冲突。
+    private readonly Dictionary<string,string> requestOperations=new(StringComparer.Ordinal);
     // 重新认证后待回传的未确认执行证据；每条复用既有有界 executions，不重新执行或签发授权。
     private readonly Queue<string> pendingRetransmissions=new();
+    private const long ViewRefreshCooldownMs=1000;
+    // 为正常握手/请求预留速率额度，避免重传证据因超过 Host 每 peer 限速被持续丢弃。
+    private const int MaxRetransmissionsPerSecond=HostNetworkSession.MaxPerSecond/2;
     private bool executionFaulted;
+    private bool refreshNeeded;
+    private long nextRefreshAt,viewExpiresAt,retransmitWindow;
+    private int retransmitCount;
     private NetworkPacket? hello,challenge,probe,observation;
     private long nextHello;
     private long localExpiresAt;
@@ -490,6 +582,7 @@ internal sealed class HostNetworkClient
     // 连接代际失效时丢弃观察视图；该视图不授权任何库存写入。
     internal GeneticClientCache? Cache {get;private set;}
     internal RemoteInventoryView? InventoryView {get;private set;}
+    internal event Action<RemoteInventoryView?>? ViewChanged;
     internal HostNetworkClient(GeneticHandshake handshake,long actor,bool observeInventory=false,
         Func<IReadOnlyList<int>,IReadOnlyList<RemoteSlotExpectation>?>? observeSlots=null,
         Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,
@@ -506,31 +599,48 @@ internal sealed class HostNetworkClient
 
     internal void Clear()
     {
-        Ready=false;LastResult=null;hello=challenge=probe=observation=null;nextHello=0;InventoryView=null;
+        Ready=false;LastResult=null;hello=challenge=probe=observation=null;nextHello=0;
         localExpiresAt=0;pendingRetransmissions.Clear();
+        refreshNeeded=false;nextRefreshAt=0;viewExpiresAt=0;
+        retransmitWindow=0;retransmitCount=0;
         Cache?.Clear();Cache=null;
-        // executions/splitRequests/executionFaulted 保留在同一 Host 存档会话内，避免重连后重复执行。
+        SetInventoryView(null);
+        // executions/splitRequests/requestOperations/executionFaulted 保留在同一 Host 存档会话内，
+        // 避免重连后重复执行或删除仍需查询/裁决的事务证据。
     }
+
+    private bool OperationConflict(string requestId,string operation)
+        =>requestOperations.TryGetValue(requestId,out var existing)&&existing!=operation;
+
+    private void RememberRequest(string requestId,string operation)
+        =>requestOperations[requestId]=operation;
+
+    private bool MatchesRequestOperation(string requestId,string operation)
+        =>requestOperations.TryGetValue(requestId,out var existing)&&existing==operation;
 
     /// <summary>客机发起一次规范拆分意图请求；只传意图与预期前态，不传材料身份或候选结果。</summary>
     internal NetworkPacket? RequestSplit(string requestId,RemoteSplitRequest? request)
     {
-        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
+        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid()||
+            OperationConflict(requestId,HostRemoteTransactionOperations.Split))
             return null;
         string? payload=request.Encode();
         if(payload==null)return null;
         string hash=HostNetworkSession.PayloadHash(payload);
         if(splitRequests.TryGetValue(requestId,out var prior))
-            return prior.Hash==hash?BuildSplitRequest(requestId,request,payload):null;
+            return prior.Hash==hash&&prior.Request.ContentHash()==request.ContentHash()
+                ?BuildSplitRequest(requestId,request,payload):null;
         if(splitRequests.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
         splitRequests.Add(requestId,(hash,request,null));
+        RememberRequest(requestId,HostRemoteTransactionOperations.Split);
         return BuildSplitRequest(requestId,request,payload);
     }
 
     /// <summary>按原请求身份发起历史结果查询；使用独立查询封包语义，不申请新事务或授权。</summary>
     internal NetworkPacket? QuerySplit(string requestId)
     {
-        if(!Ready||challenge==null||!splitRequests.TryGetValue(requestId,out var entry))return null;
+        if(!Ready||challenge==null||!MatchesRequestOperation(requestId,HostRemoteTransactionOperations.Split)||
+            !splitRequests.TryGetValue(requestId,out var entry))return null;
         string? payload=entry.Request.Encode();
         return payload==null?null:BuildSplitRequest(requestId,entry.Request,payload,query:true);
     }
@@ -541,7 +651,8 @@ internal sealed class HostNetworkClient
     /// <summary>客机发起一次普通田间操作意图；只传意图与预期前态，不传材料身份或候选结果。</summary>
     internal NetworkPacket? RequestField(string requestId,RemoteFieldRequest? request)
     {
-        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
+        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid()||
+            OperationConflict(requestId,request.Operation))
             return null;
         string? payload=request.Encode();
         if(payload==null)return null;
@@ -551,13 +662,15 @@ internal sealed class HostNetworkClient
                 ?BuildFieldRequest(requestId,request,payload):null;
         if(fieldRequests.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
         fieldRequests.Add(requestId,(hash,request,null));
+        RememberRequest(requestId,request.Operation);
         return BuildFieldRequest(requestId,request,payload);
     }
 
     /// <summary>按原请求身份发起普通田间历史结果查询；不申请新事务或授权。</summary>
     internal NetworkPacket? QueryField(string requestId)
     {
-        if(!Ready||challenge==null||!fieldRequests.TryGetValue(requestId,out var entry))return null;
+        if(!Ready||challenge==null||!fieldRequests.TryGetValue(requestId,out var entry)||
+            !MatchesRequestOperation(requestId,entry.Request.Operation))return null;
         string? payload=entry.Request.Encode();
         return payload==null?null:BuildFieldRequest(requestId,entry.Request,payload,query:true);
     }
@@ -568,7 +681,8 @@ internal sealed class HostNetworkClient
     /// <summary>客机发起一次容器/商店/出货/消耗意图；只传意图与预期前态，不传材料身份或金额结果。</summary>
     internal NetworkPacket? RequestStorage(string requestId,RemoteStorageRequest? request)
     {
-        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
+        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid()||
+            OperationConflict(requestId,request.Operation))
             return null;
         string? payload=request.Encode();
         if(payload==null)return null;
@@ -578,19 +692,164 @@ internal sealed class HostNetworkClient
                 ?BuildStorageRequest(requestId,request,payload):null;
         if(storageRequests.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
         storageRequests.Add(requestId,(hash,request,null));
+        RememberRequest(requestId,request.Operation);
         return BuildStorageRequest(requestId,request,payload);
     }
 
     /// <summary>按原请求身份查询 A3.5 历史裁决；不申请新事务或授权。</summary>
     internal NetworkPacket? QueryStorage(string requestId)
     {
-        if(!Ready||challenge==null||!storageRequests.TryGetValue(requestId,out var entry))return null;
+        if(!Ready||challenge==null||!storageRequests.TryGetValue(requestId,out var entry)||
+            !MatchesRequestOperation(requestId,entry.Request.Operation))return null;
         string? payload=entry.Request.Encode();
         return payload==null?null:BuildStorageRequest(requestId,entry.Request,payload,query:true);
     }
 
     internal NetworkStatus? StorageResult(string requestId)
         =>storageRequests.TryGetValue(requestId,out var entry)?entry.Result:null;
+
+    /// <summary>只读视图在本地连接窗口内且仍处于有效期内才可作为受管理业务依据。</summary>
+    internal bool HasUsableView(long now)
+    {
+        ExpireViewIfNeeded(now);
+        return Ready&&challenge!=null&&Cache?.Read()!=null&&InventoryView!=null&&
+            now<localExpiresAt&&viewExpiresAt>0&&now<viewExpiresAt;
+    }
+
+    /// <summary>请求一次有界只读视图刷新；实际封包由 NextViewRefresh 在速率窗口内发送。</summary>
+    internal bool RequestViewRefresh()
+    {
+        if(!Ready||challenge==null)return false;
+        refreshNeeded=true;
+        return true;
+    }
+
+    /// <summary>返回下一次完整快照或差量刷新请求；同一时刻至多一个在途观察，缓存无效时强制完整快照。</summary>
+    internal NetworkPacket? NextViewRefresh(long now)
+    {
+        if(!Ready||challenge==null)return null;
+        ExpireViewIfNeeded(now);
+        if(!Ready||challenge==null||!refreshNeeded||observation!=null||now<nextRefreshAt)return null;
+        bool full=Cache?.Read()==null||InventoryView==null||!HasUsableView(now);
+        var request=new NetworkPacket("request",handshake.ProtocolVersion,handshake.SaveId,
+            handshake.RuntimeRevision,actor,challenge.Nonce,challenge.Session,challenge.Connection,
+            challenge.ExpiresAt,Guid.NewGuid().ToString("N"),
+            full?HostNetworkWire.ObserveFull:HostNetworkWire.Observe,"","");
+        observation=request;
+        refreshNeeded=false;
+        nextRefreshAt=now>long.MaxValue-ViewRefreshCooldownMs?long.MaxValue:now+ViewRefreshCooldownMs;
+        return request;
+    }
+
+    private void ExpireViewIfNeeded(long now)
+    {
+        if(!Ready||challenge==null)return;
+        if(now>=localExpiresAt){Clear();return;}
+        if(InventoryView!=null&&(viewExpiresAt<=0||now>=viewExpiresAt))
+        {
+            InvalidateView();
+            refreshNeeded=true;
+        }
+    }
+
+    private void InvalidateView()
+    {
+        Cache?.Clear();
+        Cache=null;
+        SetInventoryView(null);
+    }
+
+    private void SetInventoryView(RemoteInventoryView? view)
+    {
+        if(ReferenceEquals(InventoryView,view))return;
+        InventoryView=view;
+        try{ViewChanged?.Invoke(view);}catch{}
+    }
+
+    private bool ApplyViewSnapshot(RemoteInventoryView view,long now)
+    {
+        if(challenge==null||!view.Valid())return false;
+        if(InventoryView is { } current)
+        {
+            if(view.ViewRevision<current.ViewRevision||view.CoreRevision<current.CoreRevision||
+                view.PhysicalRevision<current.PhysicalRevision)return false;
+            if(view.ViewRevision==current.ViewRevision&&
+                (view.CoreRevision!=current.CoreRevision||view.PhysicalRevision!=current.PhysicalRevision||
+                    !view.Materials.SequenceEqual(current.Materials)))return false;
+        }
+        string scope=challenge.Session+":"+challenge.Connection;
+        Cache??=new GeneticClientCache(handshake,scope);
+        var expected=view.ToCache(handshake,scope);
+        if(!Cache.Replace(expected))return false;
+        var cached=Cache.Read();
+        if(cached==null||cached.Revision!=view.ViewRevision||
+            !SameResources(cached.Resources,expected.Resources))return false;
+        SetInventoryView(view);
+        TouchView(now);
+        refreshNeeded=false;
+        return true;
+    }
+
+    private bool ApplyViewDelta(RemoteInventoryDelta delta,long now)
+    {
+        if(Cache==null||challenge==null||InventoryView==null)return false;
+        string scope=challenge.Session+":"+challenge.Connection;
+        if(delta.ScopeId!=scope||delta.Actor!=actor)return false;
+        var next=delta.ApplyTo(InventoryView);
+        if(next==null)return false;
+        var upserts=delta.Upserts.Select(m=>new SyncResource(
+            m.Index.ToString(CultureInfo.InvariantCulture),JsonSerializer.Serialize(m))).ToArray();
+        var removed=delta.Removed.Select(index=>index.ToString(CultureInfo.InvariantCulture)).ToArray();
+        var syncDelta=new GeneticSyncDelta(handshake,scope,delta.BaseViewRevision,delta.ViewRevision,
+            Array.AsReadOnly(upserts),Array.AsReadOnly(removed));
+        if(!Cache.Apply(syncDelta))return false;
+        var cached=Cache.Read();
+        var expected=next.ToCache(handshake,scope);
+        if(cached==null||cached.Revision!=next.ViewRevision||
+            !SameResources(cached.Resources,expected.Resources))return false;
+        SetInventoryView(next);
+        TouchView(now);
+        refreshNeeded=false;
+        return true;
+    }
+
+    private void TouchView(long now)
+    {
+        viewExpiresAt=now>long.MaxValue-HostNetworkSession.LeaseMs?long.MaxValue:now+HostNetworkSession.LeaseMs;
+    }
+
+    private bool ApplyViewPayload(NetworkPacket p,long now)
+    {
+        if(RemoteInventoryView.Decode(p.Payload) is { } view)
+        {
+            if(ApplyViewSnapshot(view,now))return true;
+            // 旧快照被拒绝且不覆盖当前有效视图；仅在当前缓存本身不可用时要求刷新。
+            if(InventoryView==null||Cache?.Read()==null)refreshNeeded=true;
+            return false;
+        }
+        if(RemoteInventoryDelta.Decode(p.Payload) is { } delta)
+        {
+            if(ApplyViewDelta(delta,now))return true;
+            InvalidateView();
+            refreshNeeded=true;
+            return false;
+        }
+        InvalidateView();
+        refreshNeeded=true;
+        return false;
+    }
+
+    private static bool SameResources(IReadOnlyList<SyncResource> left,IReadOnlyList<SyncResource> right)
+    {
+        if(left==null||right==null||left.Count!=right.Count)return false;
+        var map=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach(var resource in left)
+            if(resource==null||!map.TryAdd(resource.Id,resource.Payload))return false;
+        foreach(var resource in right)
+            if(resource==null||!map.TryGetValue(resource.Id,out var payload)||payload!=resource.Payload)
+                return false;
+        return true;
+    }
 
     private NetworkPacket BuildStorageRequest(string requestId,RemoteStorageRequest request,string payload,
         bool query=false)
@@ -634,8 +893,11 @@ internal sealed class HostNetworkClient
                 splitRequests.Clear();
                 fieldRequests.Clear();
                 storageRequests.Clear();
+                requestOperations.Clear();
                 pendingRetransmissions.Clear();
                 executionFaulted=false;
+                refreshNeeded=false;nextRefreshAt=0;retransmitWindow=0;retransmitCount=0;
+                InvalidateView();
             }
             hostSession=p.Session;
             challenge=p;
@@ -664,12 +926,21 @@ internal sealed class HostNetworkClient
             RejectAttempt(error,now);
             return null;
         }
+        if(Ready&&p.Kind=="error"&&TryStatus(p,out var sessionError)&&
+            sessionError==NetworkStatus.SessionMismatch)
+        {
+            // 旧连接/旧主机存档会话的消息不得继续使用旧缓存或执行权，必须重新认证。
+            RejectAttempt(sessionError,now);
+            return null;
+        }
         if(p.Kind=="ready"&&!Ready&&HostNetworkWire.NoRequest(p)&&
             HostNetworkWire.IsReply(p,NetworkStatus.Accepted))
         {
             Ready=true;
             Cache=new GeneticClientCache(handshake,p.Session+":"+p.Connection);
             nextHello=now+20000;
+            refreshNeeded=false;nextRefreshAt=0;viewExpiresAt=0;
+            retransmitWindow=0;retransmitCount=0;
             pendingRetransmissions.Clear();
             foreach(var id in executions.Where(pair=>!pair.Value.Confirmed)
                 .Select(pair=>pair.Key).OrderBy(id=>id,StringComparer.Ordinal))
@@ -683,21 +954,30 @@ internal sealed class HostNetworkClient
             if(status==NetworkStatus.Accepted&&p.Payload=="")
             {
                 LastResult=status;probe=null;
-                if(observeInventory)return observation=p with {Kind="request",Status="",Operation=HostNetworkWire.Observe,
-                    RequestId=Guid.NewGuid().ToString("N")};
+                if(observeInventory)
+                {
+                    refreshNeeded=false;
+                    return observation=p with {Kind="request",Status="",Operation=HostNetworkWire.Observe,
+                        RequestId=Guid.NewGuid().ToString("N")};
+                }
             }
             else RejectAttempt(status,now);
         }
-        if(Ready&&observation!=null&&p.RequestId==observation.RequestId&&p.Operation==HostNetworkWire.Observe&&
+        if(Ready&&observation!=null&&p.RequestId==observation.RequestId&&p.Operation==observation.Operation&&
             (p.Kind is "result" or "error"))
         {
             observation=null;
-            Cache?.Clear();InventoryView=null;
-            if(p.Kind=="result"&&p.Status==NetworkStatus.Observed.ToString()&&
-                RemoteInventoryView.Decode(p.Payload) is { } view&&
-                Cache?.Replace(view.ToCache(handshake,p.Session+":"+p.Connection))==true)
-                InventoryView=view;
+            if(p.Kind=="result"&&p.Status==NetworkStatus.Observed.ToString()&&p.Payload!="")
+                ApplyViewPayload(p,now);
+            else
+            {
+                InvalidateView();
+                refreshNeeded=true;
+            }
         }
+        if(Ready&&p.Kind=="view"&&p.Operation==HostNetworkWire.Observe&&
+            p.Status==NetworkStatus.Observed.ToString()&&p.RequestId=="")
+            ApplyViewPayload(p,now);
         if(Ready&&p.Kind=="authorization"&&HostNetworkWire.IsReply(p,NetworkStatus.Authorized)&&
             HostNetworkWire.Token(p.RequestId)&&HostRemoteTransactionOperations.Allowed(p.Operation)&&
             HostInventoryAuthorization.Decode(p.Payload) is { } authorization)
@@ -706,9 +986,15 @@ internal sealed class HostNetworkClient
             if(authorization.Actor!=actor||authorization.RequestId!=p.RequestId||
                 authorization.Operation!=p.Operation||
                 authorization.TransactionId!=HostInventoryAuthorization.TransactionIdOf(actor,authorization.RequestId)||
-                !RemoteSplitPlanRules.TryParse(authorization,out _))return null;
+                !RemoteSplitPlanRules.TryParse(authorization,out var authorizedPlan))return null;
             if(splitRequests.TryGetValue(authorization.RequestId,out var split))
-                splitRequests[authorization.RequestId]=split with {Result=NetworkStatus.Authorized};
+            {
+                if(authorizedPlan==null||!RemoteSplitPlanRules.MatchesRequest(authorizedPlan,split.Request))return null;
+                if((split.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+                    !executions.ContainsKey(authorization.TransactionId))return null;
+                splitRequests[authorization.RequestId]=split with
+                    {Result=MergeRequestStatus(split.Result,NetworkStatus.Authorized)};
+            }
             string hash=AuthorizationHash(authorization);
             if(executions.TryGetValue(authorization.TransactionId,out var prior))
                 return prior.Hash==hash?RebindTransport(p,prior.Report):RefusedReport(p,authorization);
@@ -728,7 +1014,10 @@ internal sealed class HostNetworkClient
             if(!fieldRequests.TryGetValue(fieldAuthorization.RequestId,out var stored)||
                 stored.Request.Operation!=fieldAuthorization.Operation||
                 stored.Request.ContentHash()!=fieldAuthorization.RequestHash)return null;
-            fieldRequests[fieldAuthorization.RequestId]=stored with {Result=NetworkStatus.Authorized};
+            if((stored.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+                !executions.ContainsKey(fieldAuthorization.TransactionId))return null;
+            fieldRequests[fieldAuthorization.RequestId]=stored with
+                {Result=MergeRequestStatus(stored.Result,NetworkStatus.Authorized)};
             string hash=AuthorizationHash(fieldAuthorization);
             if(executions.TryGetValue(fieldAuthorization.TransactionId,out var priorField))
                 return priorField.Hash==hash?RebindTransport(p,priorField.Report):
@@ -750,7 +1039,10 @@ internal sealed class HostNetworkClient
             if(!storageRequests.TryGetValue(storageAuthorization.RequestId,out var stored)||
                 stored.Request.Operation!=storageAuthorization.Operation||
                 stored.Request.ContentHash()!=storageAuthorization.RequestHash)return null;
-            storageRequests[storageAuthorization.RequestId]=stored with {Result=NetworkStatus.Authorized};
+            if((stored.Result is NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined)&&
+                !executions.ContainsKey(storageAuthorization.TransactionId))return null;
+            storageRequests[storageAuthorization.RequestId]=stored with
+                {Result=MergeRequestStatus(stored.Result,NetworkStatus.Authorized)};
             string hash=AuthorizationHash(storageAuthorization);
             if(executions.TryGetValue(storageAuthorization.TransactionId,out var priorStorage))
                 return priorStorage.Hash==hash?RebindTransport(p,priorStorage.Report):
@@ -769,20 +1061,45 @@ internal sealed class HostNetworkClient
             if(p.Operation==HostRemoteTransactionOperations.Split)
             {
                 if(splitRequests.TryGetValue(p.RequestId,out var splitRequest))
-                    splitRequests[p.RequestId]=splitRequest with {Result=splitStatus};
+                {
+                    splitRequests[p.RequestId]=splitRequest with
+                        {Result=MergeRequestStatus(splitRequest.Result,splitStatus)};
+                }
             }
-            else if(fieldRequests.TryGetValue(p.RequestId,out var fieldRequest))
-                fieldRequests[p.RequestId]=fieldRequest with {Result=splitStatus};
-            else if(storageRequests.TryGetValue(p.RequestId,out var storageRequest))
-                storageRequests[p.RequestId]=storageRequest with {Result=splitStatus};
-            if(p.Kind=="result")MarkExecutionConfirmed(p.RequestId,splitStatus);
+            else if(HostRemoteFieldOperations.Allowed(p.Operation))
+            {
+                if(fieldRequests.TryGetValue(p.RequestId,out var fieldRequest)&&
+                    fieldRequest.Request.Operation==p.Operation)
+                {
+                    fieldRequests[p.RequestId]=fieldRequest with
+                        {Result=MergeRequestStatus(fieldRequest.Result,splitStatus)};
+                }
+            }
+            else if(storageRequests.TryGetValue(p.RequestId,out var storageRequest)&&
+                storageRequest.Request.Operation==p.Operation)
+            {
+                storageRequests[p.RequestId]=storageRequest with
+                    {Result=MergeRequestStatus(storageRequest.Result,splitStatus)};
+            }
+            if(p.Kind=="result")MarkExecutionConfirmed(p.RequestId,p.Operation,splitStatus);
+            if(p.Kind=="result"&&(splitStatus is NetworkStatus.Committed or NetworkStatus.Rejected or
+                NetworkStatus.Quarantined))refreshNeeded=true;
             return null;
         }
         return null;
     }
 
-    /// <summary>重新认证后取出一条未确认执行证据并按当前连接代际重新绑定传输字段；
-    /// 仅重传既有报告，不重新执行、不重新生成候选或授权。</summary>
+    private static NetworkStatus MergeRequestStatus(NetworkStatus? current,NetworkStatus incoming)
+    {
+        if(current is not { } existing)return incoming;
+        if(existing is NetworkStatus.Committed or NetworkStatus.Quarantined)return existing;
+        if(existing is NetworkStatus.Rejected)
+            return incoming==NetworkStatus.Quarantined?NetworkStatus.Quarantined:existing;
+        return incoming;
+    }
+
+    /// <summary>重新认证后按速率窗口取出一批未确认执行证据并按当前连接代际重新绑定传输字段；
+    /// 仅重传既有报告，不重新执行、不重新生成候选或授权；剩余证据保留在有界队列中等待下一窗口。</summary>
     internal NetworkPacket? NextRetransmission(long now)
     {
         if(!Ready||challenge==null)return null;
@@ -791,23 +1108,32 @@ internal sealed class HostNetworkClient
             Clear();
             return null;
         }
+        if(now-retransmitWindow>=1000||now<retransmitWindow)
+        {
+            retransmitWindow=now;
+            retransmitCount=0;
+        }
+        if(retransmitCount>=MaxRetransmissionsPerSecond)return null;
         while(pendingRetransmissions.Count>0)
         {
             string id=pendingRetransmissions.Dequeue();
             if(executions.TryGetValue(id,out var entry)&&!entry.Confirmed)
+            {
+                retransmitCount++;
                 return RebindTransport(challenge,entry.Report);
+            }
         }
         return null;
     }
 
-    private void MarkExecutionConfirmed(string requestId,NetworkStatus status)
+    private void MarkExecutionConfirmed(string requestId,string operation,NetworkStatus status)
     {
         if(status is not (NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined))
             return;
         foreach(var key in executions.Keys.ToArray())
         {
             var entry=executions[key];
-            if(entry.Report.RequestId==requestId&&!entry.Confirmed)
+            if(entry.Report.RequestId==requestId&&entry.Report.Operation==operation&&!entry.Confirmed)
                 executions[key]=(entry.Hash,entry.Report,true);
         }
     }

@@ -57,11 +57,14 @@ public sealed class ModEntry : Mod
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
     {
-        startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
+        startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id),
+            ()=>network?.CurrentAuthorizedInventoryView(),
+            ()=>network?.RequestInventoryRefresh()==true);
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
             ObserveRemoteInventory);
+        network.AuthorizedViewChanged+=()=>startup?.NotifyAuthorizedInventoryViewChanged();
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.UpdateTicked+=OnDeferredLifecycleTick;
@@ -1250,7 +1253,11 @@ public sealed class ModEntry : Mod
     {
         if(!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
         if(Context.IsMainPlayer)TryRegisterFounders(e.Player);
-        else TryRegisterRemoteFounders(e.Player);
+        else
+        {
+            TryRegisterRemoteFounders(e.Player);
+            network?.RequestInventoryRefresh();
+        }
     }
 
     /// <summary>客机本地背包出现明确映射且未绑定的普通种子时，只提交一次始祖登记意图。</summary>

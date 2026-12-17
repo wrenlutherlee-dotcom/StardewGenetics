@@ -1730,6 +1730,41 @@ public sealed class HostRemoteStorageTransactionTests
     }
 
     [Fact]
+    public void StorageClientResultOperationMismatchAndLateStatusesKeepTerminalState()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"net",1));
+        f.SetBoth(0,Fixture.BoundItem("net",1));
+        var (host,client)=ConnectStorageChain(f);
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        var application=client.RequestStorage(requestId,request)!;
+        Assert.Null(Receive(host,application));
+        NetworkPacket? authorization=null;
+        host.Drain(Now,true,true,_=>true,(_,packet)=>authorization=packet);
+        Assert.NotNull(authorization);
+        var report=client.Receive(authorization!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        f.SyncGuestToHost();
+        var reply=Receive(host,report);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        client.Receive(reply,true,Now);
+        Assert.Equal(NetworkStatus.Committed,client.StorageResult(requestId));
+        foreach(var stale in new[]{
+            reply with {Status=NetworkStatus.Pending.ToString()},
+            reply with {Status=NetworkStatus.Rejected.ToString()},
+            reply with {Status=NetworkStatus.Quarantined.ToString()},
+            reply with {Operation=HostRemoteFieldOperations.Plant,
+                Status=NetworkStatus.Rejected.ToString()}})
+        {
+            client.Receive(stale,true,Now);
+            Assert.Equal(NetworkStatus.Committed,client.StorageResult(requestId));
+        }
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.GuestStore.Slots[0]);
+        Assert.Equal(Binding("net"),f.GetContainerSlot(f.Chest,0)!.Binding);
+    }
+
+    [Fact]
     public void HostMutationMidwayExceptionQuarantinesWithoutFalseRejected()
     {
         var f=new Fixture((core,save)=>Fixture.Track(core,save,"mat",2));

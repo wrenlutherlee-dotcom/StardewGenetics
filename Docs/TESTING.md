@@ -52,6 +52,19 @@ A3.5 容器/商店/出货/消耗软件实现新增 `HostRemoteStorageTransaction
 
 A3.5-R1 定向修复新增 10 项回归（Production Tests 最终 754/754 通过、0 失败、0 跳过；`HostRemoteFieldTransactionTests` 39 项、`HostRemoteStorageTransactionTests` 38 项）：R1.1 覆盖字段与存储服务直接处理外层 Operation 与 payload 内部 Operation 不一致的 request/query 均返回 Rejected 且不产生 Core 修订、物理/经济变更、账本条目或未收敛事务，以及网络会话层不一致封包返回 InvalidRequest 且不入队/不观察；R1.2 直接断言玩家 `Valid()`/`ValidPlayer()` 保持 48 槽上限、容器 `ValidContainer(capacity)` 按 70/128/129 与高索引 60 槽边界校验，覆盖 70 槽容器高索引空槽整批转移/部分拆分/显式合并与越界槽/超大容量拒绝，并验证 128 槽满容量下 Host-only 出货结算与临时回购退出循环全部处理并正确终止（生产逻辑循环上限修复）；R1.3 重写测试 `FakeDriver` 独立保存前态字段与引用快照并逐项验证补偿，覆盖已占用容器槽合并后客机 NotExecuted 恢复原引用/绑定/数量/指纹/稳定属性、部分容器取出后 NotExecuted 恢复容器数量/身份、部分商品购买 NotExecuted 恢复库存与钱包、补偿失败（FailRollback）进入 Quarantined 而非 Rejected、Host 变更中途异常进入既有字段账本隔离（含部分购买扣款前异常）且不虚报拒绝。以上仍为纯逻辑/内存替身验证；真实 SMAPI 双机、原版互斥锁/菜单/钱包/副作用、远端游标与保存持久化仍待实机验收，`RealRemoteWritesEnabled=false` 保持关闭。
 
+A3.6 授权视图同步、生命周期与验收整理新增 17 项定向回归（Production Tests 最终 771/771 通过、0 失败、0 跳过；保留原 754 项）：`HostRemoteInventoryObservationTests` 9 项覆盖纯物理移槽不推进 Core 修订但推进物理/视图修订并生成增改删差量、客户端主动刷新差量、乱序/错误基础修订清空缓存并有界完整快照恢复、旧快照/错误存档/会话拒绝、观察失败不授权、视图过期与只读通知/刷新入口、旧会话 `SessionMismatch` 清缓存重认证、最大 48 槽/14000 字节视图容量与差量严格编解码、离线/未观察玩家不视为空及主出货箱持有者/迷你箱地址边界；`HostRemoteTransactionTests` 5 项覆盖客机/Host 跨业务 RequestId 复用拒绝、Split 结果 Operation 不匹配与迟到状态不覆盖终态（Rejected→Quarantined 允许）、终态事务触发只读视图推送、保存挂起清理排队业务请求不签发授权、14 条未确认证据按速率窗口重传不丢失；字段 2 项与存储 1 项覆盖结果 Operation/迟到状态终态保护及字段请求缓存容量耗尽安全拒绝且保留可查询证据。Host Release Rebuild 25 个既有警告/0 错误；`RealRemoteWritesEnabled=false`，上述仍为纯逻辑/内存替身验证，不证明真实双机/保存持久化。
+
+### A3.6 后未来真实双端联机验收清单（待双机环境，不新增文档）
+
+当前用户确认暂不具备 Host/Guest 双机环境，以下项目保留为后续真实联机验收门禁；不得以自动化、内存替身、`BlockedRemoteStorageWorld` 或 Host 构建通过替代：
+
+1. **真实库存与同步权威**：对照真实 `Farmer.Items`/`NetFields`/广播与 `GameLocation`/Crop/Debris 版本，确认主机对远端背包观察、客机受控自身槽位写入及原版 delta 回传稳定收敛、不被迟到旧状态覆盖；记录双端 Core/物理/视图修订、快照/差量/主动推送/重连刷新时序与失败回退到完整快照后的真实状态。
+2. **双机竞争与消息异常**：主/客机及多客机同时操作同材料/同槽/共享箱/同 Crop/同掉落，验证串行、占用、补偿、隔离；注入丢失、重复、乱序、延迟、超过每 peer 速率、跨业务 RequestId 复用、结果 Operation 不一致、旧连接/旧 Host 会话/旧存档消息，核对终态不降级、Rejected→Quarantined 升级、重传证据不丢失、查询不建候选不授权。
+3. **业务路径**：按阶段在双机实机演练规范拆分、始祖登记/种植、Grab/普通/强制镰刀收获、多产量/花色/再生/授粉子代/普通副产物、移除/地面全量拾取/明确销毁/补偿顺序、普通/大箱子整批/拆分/显式合并、主/迷你出货共享与独立钱包、商店临时回购/次日转售余额与副作用、食用/普通 NPC 赠礼/丢弃/明确销毁及夜间结算/回购退出；验证数量/身份守恒、无重复副作用、真实容器 mutex/访问权、远端游标、客机菜单/钱包/副作用权威与保存前后实体证据。
+4. **保存与重载**：Saving 挂起后排队旧业务请求不执行、在途证据保留、未收敛/隔离事务冻结 Host 会话且 Saved 不解除；真实主存档读回检查点、标记、Core/物理/视图一致性及 Ground omissions；正常保存后重连重新授权视图、旧缓存不迁移；重新登录后核对重放/查询/隔离与最近有效存档边界。分别记录 SMAPI/游戏版本、双方 DLL/配置/日志、请求/事务 ID、前后修订与库存数量。
+5. **兼容与拒绝**：无 Mod 客机、版本/内容/运行时/存档不匹配、未握手、分屏及必要屏幕隔离、客机断线/切图/菜单关闭/租期过期/主机重载/返回标题；确认受管理入口 fail-closed、普通原版行为不受影响、不将仅读观察或局部库存扫描宣称为全局唯一性证明。
+6. **门禁与冻结**：仅在真实写入/保存证据齐备并按阶段门禁授权后才可打开相应 `RealRemoteWritesEnabled` 路径；在此之前保持关闭、`BlockedRemoteStorageWorld` 及 `RealRemoteWritesEnabled=false`，不宣称 H12/H13 闭环或 Core/Host 达到最终冻结条件。
+
 下一次双机可用时先对照真实 Farmer.Items / NetFields 版本，确认两端背包视图、主机是否实际广播该远端 Farmer root、服务器收到后达客机 delta 的处理、保存重载及断线；同时核对 A3.4 的 Host 权威 Crop/地面实体与客机本地实体/掉落/库存同步时序、同时操作及读档一致性；未证明完整权威回传不允许真实写入。即使只读观察通过也不能认作业务验收。
 
 既有 `MultiplayerProtocolTests` 和 `ClientSynchronizationTests` 已纳入 Production Tests；已有验证限纯协议门禁、回执去重和缓存差量；新增 A3.1 测试与后续业务验收分别记录。保留这些回归，并复用 AuthoritativeMaterialAuthorizationTests、CoreTransactionTests、JointInventoryRecoveryTests、InventoryRevisionTrackerTests、HostSaveSession/HostSaveLifecycle 和 HostTransactionFaultInjection 等现有测试。下列为新增测试/验收要求，不代表已通过。

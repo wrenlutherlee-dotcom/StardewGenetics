@@ -2880,4 +2880,222 @@ public sealed class HostRemoteTransactionTests
         Assert.True(outcome.Uncertain);
         Assert.Null(outcome.Result);
     }
+
+    [Fact]
+    public void ClientAndHostRejectCrossOperationRequestIdReuse()
+    {
+        using var chain=OpenSplitChain();
+        string requestId=Guid.NewGuid().ToString("N");
+        var splitRequest=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var authorization=SendSplitApplication(chain,requestId,splitRequest);
+        Assert.Equal("authorization",authorization.Kind);
+        var fieldRequest=new RemoteFieldRequest(HostRemoteFieldOperations.FounderRegister,0,"",1,
+            Fp("field"),"",-1,-1,-1,"","");
+        var storageRequest=new RemoteStorageRequest(HostRemoteStorageOperations.ConsumeFood,0,
+            Binding("a"),10,Fp("a-0"),-1,"",0,"","farm",-1,-1,"",-1,"",0,"",1,"");
+        Assert.True(fieldRequest.Valid());
+        Assert.True(storageRequest.Valid());
+        // 客机禁止不同业务操作复用同一 RequestId；同操作变更内容同样拒绝。
+        Assert.Null(chain.Client.RequestField(requestId,fieldRequest));
+        Assert.Null(chain.Client.RequestStorage(requestId,storageRequest));
+        Assert.Null(chain.Client.RequestSplit(requestId,
+            new RemoteSplitRequest(0,2,2,Binding("a"),10,Fp("a-0"))));
+        Assert.Null(chain.Client.QueryField(requestId));
+        Assert.Null(chain.Client.QueryStorage(requestId));
+        Assert.NotNull(chain.Client.QuerySplit(requestId));
+        // Host 同一事务身份已属于拆分操作：字段/存储查询与申请均拒绝，不产生新候选或授权。
+        Assert.Equal(RemoteTransactionStatus.Rejected,chain.Coordinator.LookupManaged(2,requestId,
+            HostRemoteFieldOperations.FounderRegister,fieldRequest.ContentHash()!,Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Rejected,chain.Coordinator.LookupManaged(2,requestId,
+            HostRemoteStorageOperations.ConsumeFood,storageRequest.ContentHash()!,Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            chain.Coordinator.Lookup(2,requestId,splitRequest.ContentHash()!,Now).Status);
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        Assert.Equal(0,chain.F.Executed);
+    }
+
+    [Fact]
+    public void ResultOperationMismatchAndLateStatusesDoNotOverwriteConfirmedTerminalStates()
+    {
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        using(var rejected=OpenSplitChain())
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var authorization=SendSplitApplication(rejected,requestId,request);
+            var report=rejected.Client.Receive(authorization,true,Now)!;
+            Assert.Equal(NetworkStatus.NotExecuted.ToString(),report.Status);
+            var reply=Receive(rejected.Host,report);
+            Assert.Equal(NetworkStatus.Rejected.ToString(),reply.Status);
+            rejected.Client.Receive(reply,true,Now);
+            Assert.Equal(NetworkStatus.Rejected,rejected.Client.SplitResult(requestId));
+            // 迟到 Pending、异操作结果与已确认 Rejected 不覆盖原终态。
+            var stalePending=reply with {Status=NetworkStatus.Pending.ToString()};
+            rejected.Client.Receive(stalePending,true,Now);
+            rejected.Client.Receive(reply with {Status=NetworkStatus.Authorized.ToString()},true,Now);
+            rejected.Client.Receive(reply with
+            {
+                Operation=HostRemoteFieldOperations.FounderRegister,
+                Status=NetworkStatus.Committed.ToString()
+            },true,Now);
+            Assert.Equal(NetworkStatus.Rejected,rejected.Client.SplitResult(requestId));
+            // 合法的隔离升级仍可作用于已拒绝终态。
+            var quarantine=reply with {Status=NetworkStatus.Quarantined.ToString()};
+            rejected.Client.Receive(quarantine,true,Now);
+            Assert.Equal(NetworkStatus.Quarantined,rejected.Client.SplitResult(requestId));
+            rejected.Client.Receive(stalePending,true,Now);
+            Assert.Equal(NetworkStatus.Quarantined,rejected.Client.SplitResult(requestId));
+        }
+        using(var committed=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute)))
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var authorization=SendSplitApplication(committed,requestId,request);
+            var report=committed.Client.Receive(authorization,true,Now)!;
+            Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+            var reply=Receive(committed.Host,report);
+            Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+            committed.Client.Receive(reply,true,Now);
+            Assert.Equal(NetworkStatus.Committed,committed.Client.SplitResult(requestId));
+            foreach(var stale in new[]{
+                reply with {Status=NetworkStatus.Pending.ToString()},
+                reply with {Status=NetworkStatus.Rejected.ToString()},
+                reply with {Status=NetworkStatus.Quarantined.ToString()},
+                reply with {Operation=HostRemoteFieldOperations.FounderRegister,
+                    Status=NetworkStatus.Rejected.ToString()}})
+            {
+                committed.Client.Receive(stale,true,Now);
+                Assert.Equal(NetworkStatus.Committed,committed.Client.SplitResult(requestId));
+            }
+            // 迟到重复授权不重新执行，只复用既有确认报告。
+            var duplicateReplay=committed.Client.Receive(authorization,true,Now);
+            Assert.NotNull(duplicateReplay);
+            Assert.Equal(NetworkStatus.Executed.ToString(),duplicateReplay!.Status);
+            Assert.Equal(1,committed.F.Executed);
+            Assert.Equal(1L,committed.F.Store.Read().Revision);
+        }
+    }
+
+    [Fact]
+    public void TerminalTransactionResultMarksViewDirtyAndPushesReadOnlyView()
+    {
+        var view=new RemoteInventoryView(0,1,1,Array.Empty<RemoteMaterialView>());
+        int observes=0;
+        var host=new HostNetworkSession(Handshake,
+            observe:actor=>{observes++;return view;},
+            split:(sender,p)=>p.Reply("result",NetworkStatus.Rejected) with {Payload=""});
+        var ready=Connect(host,2);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=ready with
+        {
+            Kind="request",Status="",RequestId=requestId,
+            Operation=HostRemoteTransactionOperations.Split,
+            Payload=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")).Encode()!
+        };
+        Assert.Null(Receive(host,request));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(2,outbox.Count);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),outbox[0].Status);
+        var push=Assert.Single(outbox,p=>p.Kind=="view");
+        Assert.Equal("",push.RequestId);
+        Assert.Equal(NetworkStatus.Observed.ToString(),push.Status);
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(push),out var decoded,true));
+        Assert.NotNull(RemoteInventoryView.Decode(decoded!.Payload));
+        Assert.Equal(1,observes);
+    }
+
+    [Fact]
+    public void SavingSuspensionClearsQueuedBusinessRequestWithoutAuthorization()
+    {
+        int splitCalls=0;
+        var host=new HostNetworkSession(Handshake,
+            split:(sender,p)=>{splitCalls++;return p.Reply("result",NetworkStatus.Rejected) with {Payload=""};});
+        var ready=Connect(host,2);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=ready with
+        {
+            Kind="request",Status="",RequestId=requestId,
+            Operation=HostRemoteTransactionOperations.Split,
+            Payload=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")).Encode()!
+        };
+        Assert.Null(Receive(host,request));
+        Assert.Equal(1,host.QueueCount);
+        host.Suspend();
+        Assert.Equal(0,host.QueueCount);
+        var replies=new List<NetworkPacket>();
+        host.Drain(Now,true,_=>true,(_,p)=>replies.Add(p));
+        Assert.Empty(replies);
+        Assert.Equal(0,splitCalls);
+        var late=Receive(host,request);
+        Assert.Equal(NetworkStatus.SessionMismatch.ToString(),late.Status);
+        Assert.Equal(0,splitCalls);
+    }
+
+    [Fact]
+    public void RetransmissionRespectsRateLimitAndRetainsUnconfirmedEvidence()
+    {
+        const int total=14;
+        const int perWindow=HostNetworkSession.MaxPerSecond/2;
+        var f=new Fixture();
+        int executed=0;
+        var host=new HostNetworkSession(Handshake);
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,
+            (authorization,_)=>{
+                executed++;
+                var result=authorization.After.Select(slot=>slot.Quantity>0&&slot.Fingerprint==null
+                    ?slot with {Fingerprint=Fp("new-"+slot.Index.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture))}:slot).ToArray();
+                return RemoteExecutionOutcome.Executed(result);
+            });
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        for(int i=0;i<total;i++)
+        {
+            string requestId=Guid.NewGuid().ToString("N");
+            var before=Array.AsReadOnly(new[]{
+                new RemoteSlotExpectation(0,Binding("a"),10,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,null,0,null)
+            });
+            var after=Array.AsReadOnly(new[]{
+                new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("out-"+i.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)),1,null,Fp("a-0"))
+            });
+            var authorization=new HostInventoryAuthorization(
+                HostInventoryAuthorization.TransactionIdOf(2,requestId),requestId,
+                HostRemoteTransactionOperations.Split,2,before,after);
+            Assert.True(authorization.Valid());
+            var authPacket=host.Authorize(2,authorization)!;
+            var report=client.Receive(authPacket,true,Now)!;
+            Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        }
+        Assert.Equal(total,executed);
+        // 重连后自动准备重传全部未确认证据；超过传输限额的部分保留在队列中等待下一窗口。
+        host.Disconnect(2);
+        long reconnect=Now+20000;
+        var nextChallenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var nextReady=Receive(host,client.Receive(nextChallenge,true,reconnect)!,now:reconnect);
+        var probe=client.Receive(nextReady,true,reconnect)!;
+        Assert.Equal(HostNetworkWire.Probe,probe.Operation);
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        long now=reconnect;
+        while(seen.Count<total)
+        {
+            int sent=0;
+            while(client.NextRetransmission(now) is { } report)
+            {
+                Assert.Equal(nextReady.Session,report.Session);
+                Assert.Equal(nextReady.Connection,report.Connection);
+                Assert.True(seen.Add(report.RequestId));
+                sent++;
+                Assert.True(sent<=perWindow);
+            }
+            Assert.Null(client.NextRetransmission(now));
+            if(seen.Count<total)Assert.Equal(perWindow,sent);
+            now+=1000;
+        }
+        Assert.Equal(total,seen.Count);
+        Assert.Equal(total,executed);
+    }
 }
