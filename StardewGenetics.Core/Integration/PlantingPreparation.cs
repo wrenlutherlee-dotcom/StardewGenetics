@@ -2,6 +2,7 @@ using StardewGenetics.Core.Events;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Transactions;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -14,8 +15,15 @@ public sealed class PlantingPreparation
     private readonly ICoreTransactionStore store;
     private readonly Func<CoreSaveSnapshot,CoreSaveState?> restore;
     private readonly SpeciesBindings bindings;
-    public PlantingPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,SpeciesBindings bindings)
-    {this.store=store;this.restore=restore;this.bindings=bindings;}
+    private readonly DevelopmentRules development;
+    public PlantingPreparation(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,
+        SpeciesBindings bindings,DevelopmentRules development)
+    {
+        this.store=store??throw new ArgumentNullException(nameof(store));
+        this.restore=restore??throw new ArgumentNullException(nameof(restore));
+        this.bindings=bindings??throw new ArgumentNullException(nameof(bindings));
+        this.development=development??throw new ArgumentNullException(nameof(development));
+    }
     public JointInventoryIntent? Prepare(string id,string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress seed,InventoryAddress plant,
         string seedObjectId,string plantObjectId,string adapterId,string plantId,GeneticTime time)
@@ -44,6 +52,7 @@ public sealed class PlantingPreparation
             var material=state.Lifecycle.Find(slot.MaterialId);
             if(material==null||material.State!="core.active"||material.Record.Material.Kind!=GeneticMaterialKind.Individual||
                 material.Record.Material.Identity.SpeciesId!=seedMapping.SpeciesId||
+                !development.Evaluate(material.Record).Viable||
                 !GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle))return false;
             if(slot.Quantity>1&&state.Lifecycle.SplitBatch(slot.MaterialId,plantId,1,time,id+":split",id+":created")==null)return false;
             return state.Lifecycle.ChangeState(plantId,"core.active",time,id+":planted","core.planting",plant.ContainerId+":"+plant.SlotId);

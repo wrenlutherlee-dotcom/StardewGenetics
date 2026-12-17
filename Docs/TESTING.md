@@ -155,7 +155,7 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置自动化验收候选完成；B2–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置、B1-R1 自然授粉/种植门禁定向收敛自动化验收候选完成；B2–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
 
 B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
@@ -369,12 +369,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 
 定向调查与实现：
 - 只读解析本地 Stardew Valley 1.6.15 的 `Content/Data/Crops.xnb`、`Objects.xnb`、`GiantCrops.xnb`：共 50 条 Crops 记录，排除四季野生种子 495–498 与混合种子 770 后 46 种常规作物；覆盖普通单次/再生/花卉/多产量/镰刀/特殊副产物/巨型作物关联/咖啡豆同种子收获物/葡萄野生与栽培共享物品身份/稻田与棚架作物等差异，所有种子、植株与收获物 ID 以实际游戏数据为准。
-- 官方资产 `StardewGenetics.Base/assets/genetics.json` 替换为正式资源库：46 物种、3 套结构规范、16 个 Base 效果、53 条性状规则、11 条剂量规则、88 条突变规则、3 条成熟稳定性门槛、13 条互作规则、46 条发育规则、92 条繁殖规则与 229 条唯一游戏映射；版本 `1.1.0`；全部初始基因型、初始群体、位点/等位基因引用及加权分布经 Core 注册/冻结校验。
+- 官方资产 `StardewGenetics.Base/assets/genetics.json` 替换为正式资源库：46 物种、3 套结构规范、16 个 Base 效果、53 条性状规则、11 条剂量规则、88 条突变规则、3 条成熟稳定性门槛、13 条互作规则、46 条发育规则、92 条繁殖规则（B1-R1 增加 46 条同物种异交/授粉规则后当前为 138 条）与 229 条唯一游戏映射；版本 `1.1.0`；全部初始基因型、初始群体、位点/等位基因引用及加权分布经 Core 注册/冻结校验。
 - 进阶作物确定为草莓（四倍体、4 染色体、13 位点、剂量/相位互作/稀有高糖等位基因 `Sx` 与产量-价值取舍）和葡萄（三倍体、3 染色体、12 位点、剂量/相位互作/稀有麝香等位基因 `Mu`、产量-甜度稀释、冷抗与三倍体自交 2～4 倍性后代）；仅此两种使用非二倍体与进阶结构规范。
 - Host 新增 `HostEffectContracts`（`StardewGenetics.Host.effect.growth_speed` 与 `flower_color` 的效果定义、执行契约与纯意图处理器），由 `StartupApi.Complete` 在回调与冻结前注册；Host 现有 `SmapiGrowthHook`/`SmapiFlowerColorHook`/收获花色规划因此可对官方性状兑现，并避免花卉映射进入收获门禁后被阻断。未修改 Core 遗传规则、公共 API 版本/签名、存档格式或依赖。
 - 九大类性状与用途已定义；当前实际兑现：成熟突变/稳定性门槛（Core + Host 成熟事务）、自然授粉/克隆（Core + Host 现有入口）、生长初速与花色（Host 现有钩子 + 新效果契约）；其他生产/感官/营养/加工/抗逆/外观光泽仅定义与表型计算，待 B4–B9 对应玩法兑现。
 - 始祖默认回退与加权初始群体已配置；Host 仅支持库存映射种子/指定无性收获物与机器输入始祖登记，无法可靠区分商店/掉落/锄地/宝箱/奖励来源，未伪造来源分布或来源识别。稀有等位基因仅由合法成熟突变方向获得且不在初始群体。
-- 未解决/保留门禁：巨型作物（花椰菜/甜瓜/南瓜/霜瓜/齐瓜）形成时原版直接清除 Crop 且巨型作物产物未绑定遗传身份；种子制造机特殊产出（混合种子/远古种子）保持原版未绑定；非存活/异常子代播种门禁缺失；来源识别与高级效果兑现为后续能力缺口；所有数值为初版候选，真实游戏效果与平衡集中至 B10 与玩家预览阶段验证。
+- 未解决/保留门禁：巨型作物（花椰菜/甜瓜/南瓜/霜瓜/齐瓜）形成时原版直接清除 Crop 且巨型作物产物未绑定遗传身份；种子制造机特殊产出（混合种子/远古种子）保持原版未绑定；非存活/异常子代播种门禁缺失（B1-R1 已修复）；来源识别与高级效果兑现为后续能力缺口；所有数值为初版候选，真实游戏效果与平衡集中至 B10 与玩家预览阶段验证。
 - 本地化与测试：Base `i18n/default.json`/`zh.json` 补齐 46 种官方物种名称；浏览器测试覆盖官方全量物种、草莓/葡萄进阶详情与郁金香花色性状；“最小样本”仅保留为隔离测试数据（`B02ContentFrameworkTests.SamplePackJson`），未删除原有有效框架覆盖。
 
 本地实测命令与结果：
@@ -385,3 +385,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 - `git diff --check` → 通过。
 
 测试覆盖补充：`B1OfficialContentTests` 9 项及浏览器扩展覆盖 46 种作物覆盖/229 条映射唯一性、合法基因型/位点/等位基因/染色体/倍性/发育/繁殖/复杂度约束、九大类性状表达与数值边界、Host 效果契约计划、进阶剂量/相位/取舍/稀有等位基因、始祖权重/回退/确定性/身份不重抽、突变范围与稳定性门槛、有性繁殖与克隆、内容修订/冻结/有效规则指纹、冻结后拒绝修改、官方与第三方共存及官方资源不泄漏到空运行时；`GeneticsBrowserTests` 增加进阶物种/花色详情渲染测试。以上为纯逻辑/内存/静态/构建与打包验证，不证明真实游戏效果、真实 Content Patcher/StardewUI 加载、实体兼容、存档或联机行为。按用户确认的集中验收策略，B1–B9 以阶段自动化测试、构建、打包及自审为主，仅在明确阻塞性问题或自动化无法覆盖关键风险时提前专项实机验证；B0.5 剩余实机验收及 B1 游戏效果实机验收集中至 B10 与综合发布准备，并增加玩家预览测试及反馈阶段（第三方兼容、联机及分屏、长期存档及性能、平衡与节奏、UI 易用性、异常边界）。延期不等于验收通过，玩家测试不替代必要发布安全验证。
+
+### B1-R1 自然授粉与遗传生命周期定向收敛自动化验收结果（2026-12-17，自动化验收候选）
+
+起始状态：实际 HEAD `8d719dd78bd603e5e96647dbe60a9bfe7fa8501d`，分支 `feature/core-extraction-opencode`，任务开始时工作区干净；未启动真实游戏、未修改游戏 Mods/目录或存档、未查询 GitHub Actions、`RealRemoteWritesEnabled=false` 保持。
+
+定向修复与调查：
+- 自然授粉：核查 `ReproductionMode`（SelfFertilization/CrossFertilization/Clonal）、`ReproductionEligibility`、`PollinationService.Transfer` 及 `ModEntry.EnsurePollinationCycle`。既有契约可同时注册自交与异交规则，但 Host 要求唯一授粉规则且在自交模式强制 recipient 为供体。保留 46 种作物既有自交/授粉与克隆规则，为每个物种增加一条 `CompatibleSpecies=[]` 的同物种异交/授粉规则（不开放跨物种）；新增纯逻辑 `NaturalPollinationRuleSelector`，按各规则合法候选权重在自交/异交规则间选择，保留自身候选、九宫格候选及候选权重；`ModEntry.EnsurePollinationCycle` 使用每周期确定性宿主随机源选择规则后仍走同一 `PollinationPreparation`/`PollinationFertilizationPreparation` 与 Core 传粉凭证、受精凭证、周期幂等及恢复路径。当前新 Host 无蜂房权重/天气概率实现，未新增或移除相关规则；Core 传粉/受精算法与恢复系统未重建。
+- 非存活子代种植门禁：核查 `PlantingPreparation`、`SmapiPlantingSlotPreparation`、`SmapiPlantingTransaction`、`HostRemoteFieldService` 及授粉子代交接路径；确认合法但 `DevelopmentRules.Evaluate(...).Viable=false` 的种子原先可进入种植候选事务。`PlantingPreparation` 新增必需 `DevelopmentRules` 依赖并在候选事务中拒绝非存活材料，Host 本地/远端种植传入现有 `core.Development`；只检查存活，不检查育性，可存活但不育材料仍可种植；拒绝发生在事务准备阶段，不创建候选/不扣种子，既有数量守恒、恢复及遗传/发育规则不变。
+- 巨型作物调查（暂停待用户决定）：通过本地游戏程序集 IL 核查，`Crop.newDay` 调用 `Crop.TryGrowGiantCrop`；成功时直接对 3×3 `HoeDirt.crop` 调用 `set_crop(null)` 并在 `resourceClumps` 添加未绑定 `GiantCrop`，未触发 Host 的 `destroyCrop`/工具移除钩子或任何 Core 事务。已映射的花椰菜/甜瓜/南瓜/霜瓜/齐瓜形成巨型作物后会遗留 Core `core.active` 孤立植物材料、巨型产物保持原版未绑定；`InventoryScan` 对未出现在观察视图中的活跃材料不报错（`MatchesLifecycle` 允许额外材料），因此不会立即产生库存投影拒绝，但存在长期生命周期/资源一致性缺口。安全修复若阻止已映射作物巨型化会改变原版玩法；若将 3×3 移除与巨型产物登记纳入权威事务则需新增多实体事务/恢复能力，属于较大扩展；本阶段未实施更改，暂停并待用户决定方案。
+
+新增/回归测试：
+- `StardewGenetics.Core/Tests/Production/B1R1NaturalPollinationTests.cs` 3 项：仅自身候选选择自交并验证传粉/受精凭证、恢复、重复传粉 Reused、重复受精拒绝与子代登记幂等；自身与不同基因型相邻亲本同时存在时按权重可实际选择异交规则、供体花粉进入子代且凭证可恢复；不兼容异种亲本不可参与、仅不兼容候选提交无供粉终止凭证且自身仍可自交。`PollinationPreparation`/`PollinationFertilizationPreparation` 仍由 Core 原有事务与凭证保护。
+- `PlantingPreparationTests` 扩展：新增非存活种子（1/3 粒堆叠）拒绝、事务存储零修订/不扣种子/不创建凭证；可存活但不育三倍体种子仍可种植且堆叠拆分数目守恒、候选记录可恢复；原有 1/5 粒种植继承测试保留。
+- `HostRemoteFieldTransactionTests` 增加非存活种子远端种植拒绝测试：在授权前拒绝、客机种子未扣、Host 地块未创建 Crop、Core 修订不变；Base 官方资源测试更新为每物种 3 条繁殖规则并校验同物种异交配置。
+
+本地实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 924/924 通过（0 失败、0 跳过；保留 3 个既有测试工程 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 48/48 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部成功、0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 构建成功、0 警告、0 错误，`Package layout validation passed.`。
+- `git diff --check` → 通过。
+
+以上为纯逻辑/内存/静态、构建与打包验证，不证明真实游戏自然授粉九宫格/蜂房/天气行为、巨型作物实机表现、非存活种子实体种植 UI/提示、真实游戏效果或 B0.5 第三方集成；相关真实游戏与平衡验收仍集中至 B10 与综合发布准备及玩家预览阶段。巨型作物安全修复与后续方案待用户决定；未开启远端写入、未进入 B2。

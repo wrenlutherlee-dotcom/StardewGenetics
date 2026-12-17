@@ -509,7 +509,7 @@ public sealed class HostRemoteFieldTransactionTests
         internal string? GuestToolId="";
         internal bool GuestScythe,GuestDestructive;
 
-        internal Fixture(Action<GeneticsCore,CoreSaveState>? setup=null)
+        internal Fixture(Action<GeneticsCore,CoreSaveState>? setup=null,DevelopmentRule? development=null)
         {
             Core=new GeneticsCore();
             var schema=new SchemaReference("pack.schema",1);
@@ -525,7 +525,7 @@ public sealed class HostRemoteFieldTransactionTests
             Assert.True(Core.Bindings.Register(new("stardew","(O)400",MaterialRoles.Item,"pack.plant")));
             Assert.Empty(Core.ReproductionRules.Register(new("pack.cross","pack.plant",
                 ReproductionMode.CrossFertilization,TransferMode.Pollination,Array.Empty<string>())));
-            Assert.True(Core.Development.Register(new("pack.plant",2,4,2,4,new[]{"Color"},
+            Assert.True(Core.Development.Register(development??new("pack.plant",2,4,2,4,new[]{"Color"},
                 Array.Empty<string>(),Array.Empty<string>())));
             Assert.True(Core.Phenotypes.Register(new("pack.color",EffectAggregation.DiscreteSet)));
             Assert.True(Core.Traits.Register(new TraitRule("pack.red",schema,"pack.color",
@@ -831,6 +831,23 @@ public sealed class HostRemoteFieldTransactionTests
         Assert.Equal(1,f.Find("seed")!.Quantity);
         Assert.Equal("core.active",f.Find("seed")!.State);
         Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void PlantRejectsNonViableSeedBeforeAuthorizationOrGuestConsumption()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1),
+            new DevelopmentRule("pack.plant",3,3,3,3,new[]{"Color"},
+                Array.Empty<string>(),Array.Empty<string>()));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var outcome=f.Handle(Fixture.NewId(),f.PlantRequest(0,"seed",1));
+        Assert.Equal(RemoteTransactionStatus.Rejected,outcome.Status);
+        Assert.Null(outcome.Authorization);
+        Assert.Equal(1,f.GuestStore.Slots[0]!.Quantity);
+        Assert.False(f.World.Sites[("farm",3,4)].HasCrop);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal("core.active",f.Find("seed")!.State);
     }
 
     [Fact]

@@ -281,7 +281,7 @@ internal sealed class HostRemoteFieldService
                 HostInventoryAuthorization.TransactionIdOf(actor,requestId),resolved.Material!.Record.MaterialId!);
         var geneticTime=time();
         if(geneticTime==null)return new(RemoteTransactionStatus.Rejected);
-        var prepared=new PlantingPreparation(store,restore,core.Bindings).Prepare(
+        var prepared=new PlantingPreparation(store,restore,core.Bindings,core.Development).Prepare(
             HostInventoryAuthorization.TransactionIdOf(actor,requestId),core.EffectiveRuleFingerprint!,
             current.Revision,baseline,seedAddress,plantAddress,slot.QualifiedItemId!,slot.ItemId!,
             "stardew",plantMaterialId,geneticTime);

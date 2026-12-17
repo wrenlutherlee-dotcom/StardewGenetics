@@ -101,7 +101,7 @@ internal sealed class SmapiPlantingTransaction
             ?seedSlot.MaterialId
             :HostStableIdentity.Derive(secret,"planting-material",transactionId,seedSlot.MaterialId);
 
-        var preparation=new PlantingPreparation(session.Store,Restore,core.Bindings);
+        var preparation=new PlantingPreparation(session.Store,Restore,core.Bindings,core.Development);
         var prepared=preparation.Prepare(transactionId,core.EffectiveRuleFingerprint!,
             currentSnapshot.Revision,scan.Snapshot,seedAddress,plantAddress,
             seed.QualifiedItemId,seed.ItemId,"stardew",plantMaterialId,time);

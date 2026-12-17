@@ -160,6 +160,9 @@ public sealed class B1OfficialContentTests
         Assert.Equal(3,catalog.MutationStabilityRules.Count);
         Assert.All(catalog.MutationStabilityRules,gate=>Assert.Equal(MaturityTrigger,gate.TriggerId));
         Assert.All(catalog.Mutations,rule=>Assert.Equal(MaturityTrigger,rule.TriggerId));
+        Assert.Equal(138,catalog.ReproductionRules.Count);
+        Assert.All(catalog.ReproductionRules.Where(rule=>rule.Mode==ReproductionMode.CrossFertilization),
+            rule=>Assert.Empty(rule.CompatibleSpecies));
 
         var schemaById=catalog.Schemas.ToDictionary(schema=>schema.Identity.Id);
         foreach(var definition in catalog.Species)
@@ -199,16 +202,21 @@ public sealed class B1OfficialContentTests
 
             var reproduction=catalog.ReproductionRules
                 .Where(rule=>rule.SpeciesId==definition.Id).ToArray();
-            Assert.Equal(2,reproduction.Length);
+            Assert.Equal(3,reproduction.Length);
             var selfing=Assert.Single(reproduction,
                 rule=>rule.Mode==ReproductionMode.SelfFertilization);
+            var crossing=Assert.Single(reproduction,
+                rule=>rule.Mode==ReproductionMode.CrossFertilization);
             var clone=Assert.Single(reproduction,rule=>rule.Mode==ReproductionMode.Clonal);
             Assert.Equal(TransferMode.Pollination,selfing.Transfer);
+            Assert.Equal(TransferMode.Pollination,crossing.Transfer);
             Assert.Equal(TransferMode.Direct,clone.Transfer);
             Assert.Empty(selfing.CompatibleSpecies);
+            Assert.Empty(crossing.CompatibleSpecies);
             Assert.Empty(clone.CompatibleSpecies);
             Assert.Null(clone.Fusion);
             Assert.Equal(isStrawberry||isGrape,selfing.ParentPloidy!=null);
+            Assert.Equal(selfing.ParentPloidy,crossing.ParentPloidy);
             var dev=catalog.DevelopmentRules.Single(rule=>rule.SpeciesId==definition.Id);
             Assert.Equal(isStrawberry?3:isGrape?2:2,dev.MinViablePloidy);
             Assert.Equal(isStrawberry?5:isGrape?4:2,dev.MaxViablePloidy);

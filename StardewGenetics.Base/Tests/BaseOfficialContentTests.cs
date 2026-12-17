@@ -83,6 +83,14 @@ public sealed class BaseOfficialContentTests
         Assert.Equal(ReproductionMode.SelfFertilization,compatibility.Mode);
         Assert.Equal(TransferMode.Pollination,compatibility.Transfer);
         Assert.True(compatibility.TransferRequired);
+        var cross=core.Query.CheckReproduction(
+            BaseOfficialContent.OwnerId+".reproduction.crop.parsnip.cross",
+            new ReproductionParent("parsnip-1",parsnip),
+            new ReproductionParent("parsnip-2",parsnip));
+        Assert.True(cross.Compatible);
+        Assert.Equal(ReproductionMode.CrossFertilization,cross.Mode);
+        Assert.Equal(TransferMode.Pollination,cross.Transfer);
+        Assert.True(cross.TransferRequired);
 
         var clone=core.Query.CheckReproduction(
             BaseOfficialContent.OwnerId+".reproduction.crop.parsnip.clone",

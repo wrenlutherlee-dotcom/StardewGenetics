@@ -8146,6 +8146,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.parsnip.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.parsnip.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.parsnip",
       "Mode": "Clonal",
@@ -8156,6 +8163,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.green_bean",
       "SpeciesId": "StardewGenetics.Base.species.crop.green_bean",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.green_bean.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.green_bean",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8174,6 +8188,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.cauliflower.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.cauliflower.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower",
       "Mode": "Clonal",
@@ -8184,6 +8205,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.potato",
       "SpeciesId": "StardewGenetics.Base.species.crop.potato",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.potato.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8202,6 +8230,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.garlic.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.garlic",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.garlic.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.garlic",
       "Mode": "Clonal",
@@ -8212,6 +8247,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.rice",
       "SpeciesId": "StardewGenetics.Base.species.crop.rice",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.rice.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rice",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8230,6 +8272,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.taro.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.taro",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.taro.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.taro",
       "Mode": "Clonal",
@@ -8244,6 +8293,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.kale.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.kale.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.kale",
       "Mode": "Clonal",
@@ -8254,6 +8310,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.rhubarb",
       "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.rhubarb.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8277,6 +8340,18 @@
       }
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.strawberry.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": [],
+      "ParentPloidy": {
+        "Below": 1,
+        "Above": 1,
+        "Reference": "Both"
+      }
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.strawberry.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.strawberry",
       "Mode": "Clonal",
@@ -8287,6 +8362,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.melon",
       "SpeciesId": "StardewGenetics.Base.species.crop.melon",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.melon.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.melon",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8305,6 +8387,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.tomato.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.tomato.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.tomato",
       "Mode": "Clonal",
@@ -8315,6 +8404,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.blueberry",
       "SpeciesId": "StardewGenetics.Base.species.crop.blueberry",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.blueberry.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8333,6 +8429,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.hot_pepper.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.hot_pepper.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper",
       "Mode": "Clonal",
@@ -8343,6 +8446,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.wheat",
       "SpeciesId": "StardewGenetics.Base.species.crop.wheat",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.wheat.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8361,6 +8471,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.radish.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.radish",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.radish.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.radish",
       "Mode": "Clonal",
@@ -8371,6 +8488,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.red_cabbage",
       "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.red_cabbage.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8389,6 +8513,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.starfruit.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.starfruit",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.starfruit.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.starfruit",
       "Mode": "Clonal",
@@ -8399,6 +8530,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.pineapple",
       "SpeciesId": "StardewGenetics.Base.species.crop.pineapple",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.pineapple.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pineapple",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8417,6 +8555,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.coffee_bean.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.coffee_bean.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean",
       "Mode": "Clonal",
@@ -8427,6 +8572,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.cactus_fruit",
       "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.cactus_fruit.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8445,6 +8597,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.corn.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.corn",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.corn.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.corn",
       "Mode": "Clonal",
@@ -8455,6 +8614,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.hops",
       "SpeciesId": "StardewGenetics.Base.species.crop.hops",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.hops.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hops",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8478,6 +8644,18 @@
       }
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.grape.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": [],
+      "ParentPloidy": {
+        "Below": 1,
+        "Above": 1,
+        "Reference": "Both"
+      }
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.grape.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.grape",
       "Mode": "Clonal",
@@ -8488,6 +8666,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.amaranth",
       "SpeciesId": "StardewGenetics.Base.species.crop.amaranth",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.amaranth.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.amaranth",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8506,6 +8691,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.eggplant.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.eggplant",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.eggplant.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.eggplant",
       "Mode": "Clonal",
@@ -8516,6 +8708,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.artichoke",
       "SpeciesId": "StardewGenetics.Base.species.crop.artichoke",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.artichoke.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.artichoke",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8534,6 +8733,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.pumpkin.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.pumpkin.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin",
       "Mode": "Clonal",
@@ -8544,6 +8750,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.bok_choy",
       "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.bok_choy.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8562,6 +8775,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.yam.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.yam",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.yam.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.yam",
       "Mode": "Clonal",
@@ -8572,6 +8792,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.cranberry",
       "SpeciesId": "StardewGenetics.Base.species.crop.cranberry",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.cranberry.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cranberry",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8590,6 +8817,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.beet.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.beet",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.beet.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.beet",
       "Mode": "Clonal",
@@ -8600,6 +8834,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.ancient_fruit",
       "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.ancient_fruit.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8618,6 +8859,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.tulip.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.tulip.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.tulip",
       "Mode": "Clonal",
@@ -8628,6 +8876,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.blue_jazz",
       "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.blue_jazz.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8646,6 +8901,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.poppy.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.poppy",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.poppy.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.poppy",
       "Mode": "Clonal",
@@ -8656,6 +8918,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.summer_spangle",
       "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.summer_spangle.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8674,6 +8943,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.sunflower.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sunflower",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.sunflower.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.sunflower",
       "Mode": "Clonal",
@@ -8684,6 +8960,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.fairy_rose",
       "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.fairy_rose.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8702,6 +8985,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.sweet_gem_berry.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.sweet_gem_berry.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry",
       "Mode": "Clonal",
@@ -8712,6 +9002,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.fiber",
       "SpeciesId": "StardewGenetics.Base.species.crop.fiber",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.fiber.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fiber",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8730,6 +9027,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.qi_fruit.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.qi_fruit.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit",
       "Mode": "Clonal",
@@ -8740,6 +9044,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.carrot",
       "SpeciesId": "StardewGenetics.Base.species.crop.carrot",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.carrot.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },
@@ -8758,6 +9069,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.summer_squash.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.summer_squash.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash",
       "Mode": "Clonal",
@@ -8772,6 +9090,13 @@
       "CompatibleSpecies": []
     },
     {
+      "Id": "StardewGenetics.Base.reproduction.crop.broccoli.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.broccoli",
+      "Mode": "CrossFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
       "Id": "StardewGenetics.Base.reproduction.crop.broccoli.clone",
       "SpeciesId": "StardewGenetics.Base.species.crop.broccoli",
       "Mode": "Clonal",
@@ -8782,6 +9107,13 @@
       "Id": "StardewGenetics.Base.reproduction.crop.powdermelon",
       "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon",
       "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.powdermelon.cross",
+      "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon",
+      "Mode": "CrossFertilization",
       "Transfer": "Pollination",
       "CompatibleSpecies": []
     },

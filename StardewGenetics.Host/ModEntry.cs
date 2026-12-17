@@ -1854,12 +1854,17 @@ public sealed class ModEntry : Mod
             if(store.Find(id+":fertilize")!=null)return false;
             var plant=state.Lifecycle.Find(target.MaterialId);
             if(plant==null)return false;
-            var rules=core.ReproductionRules.ForSpecies(plant.Record.Material.Identity.SpeciesId)
-                .Where(x=>x.Transfer==TransferMode.Pollination&&x.Mode!=ReproductionMode.Clonal).ToArray();
-            // 无规则或存在多条未确认优先级的规则时，沿用现有不结籽策略。
-            if(rules.Length!=1)return true;
+            var rules=NaturalPollinationRuleSelector.PollinationRules(core.ReproductionRules,
+                plant.Record.Material.Identity.SpeciesId);
+            if(rules.Count==0)return true;
+            var selected=NaturalPollinationRuleSelector.Select(core.ReproductionRules,core.Validation,
+                record=>core.Development.Evaluate(record).Viable,
+                record=>core.Development.Evaluate(record).Fertile,
+                new ReproductionParent(target.MaterialId,plant.Record),target.Candidates,
+                NaturalPollinationRuleRandom(state,target,rules));
+            if(selected==null)return true;
             var transfer=new PollinationPreparation(store,restore);
-            var result=transfer.Prepare(target.MaterialId,target.Cycle,rules[0].Id,
+            var result=transfer.Prepare(target.MaterialId,target.Cycle,selected.RuleId,
                 store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
             if(result.Status==TransactionStatus.Prepared&&prepared!=null)result=transfer.Commit(prepared);
             if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)return false;
@@ -1876,6 +1881,26 @@ public sealed class ModEntry : Mod
         if(fusion.Status==TransactionStatus.Committed)startup?.PublishCommitted(fusion);
         fertilized=true;
         return true;
+    }
+
+    /// <summary>为自然授粉规则选择派生确定性的每周期随机源，保留保存内重试一致性。</summary>
+    private Random NaturalPollinationRuleRandom(CoreSaveState state,SmapiDailyPollination.Target target,
+        IReadOnlyList<ReproductionDefinition> rules)
+    {
+        if(hostSecret==null||hostSecret.Length<32)return new Random();
+        var candidates=(target.Candidates??Array.Empty<PollenCandidate>())
+            .Where(candidate=>candidate?.Donor!=null)
+            .OrderBy(candidate=>candidate.Donor.IndividualId,StringComparer.Ordinal)
+            .Select(candidate=>candidate.Donor.IndividualId+":"+
+                candidate.Weight.ToString("R",System.Globalization.CultureInfo.InvariantCulture));
+        var candidateSignature=string.Join("|",candidates);
+        if(candidateSignature.Length==0)candidateSignature="none";
+        var ruleSignature=string.Join("|",rules.Select(rule=>rule.Id));
+        var cycle=target.Cycle.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var fingerprint=HostStableIdentity.Fingerprint("natural-pollination.rule.v1",
+            state.SaveId,target.MaterialId,cycle,ruleSignature,candidateSignature);
+        return new CalculationRandom(hostSecret).Create(state.SaveId,"natural-pollination-rule",
+            target.MaterialId+":"+cycle,fingerprint);
     }
 
     /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>
