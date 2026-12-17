@@ -1152,6 +1152,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
         if(evt.Type is "core.batch.consume" or "core.material.destroyed")
             return IsPlayerConsumption(intent,evt,plan);
+        if(evt.Type=="core.propagation.clonal")
+            return IsClonalProduction(intent,evt,plan);
         if(evt.Type is not ("core.batch.split" or "core.batch.merge")||plan.Changes is not {Count:2})
             return false;
         var source=plan.Changes[0];var target=plan.Changes[1];
@@ -1212,18 +1214,54 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 return IsCanonicalPlayerSlot(change.Address,true)&&reason=="player-trash"&&change.After==null&&
                     data.GetProperty("adapterId").GetString()=="stardew"&&
                     !string.IsNullOrWhiteSpace(data.GetProperty("objectId").GetString());
-            if(reason is not ("sale" or "food" or "gift" or "shipping" or "buyback-expired"))return false;
+            if(reason is not ("sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing"))return false;
             if(reason=="shipping"&&!HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _,true)&&
                 !(HostInventoryAddressEvidence.TryStockSlot(change.Address,out var kind,out _,out _)&&kind=="shipping"))
                 return false;
             if(reason=="buyback-expired"&&!(HostInventoryAddressEvidence.TryStockSlot(change.Address,
                 out var stockKind,out _,out _)&&stockKind=="shop-buyback"))return false;
-            if(reason is ("sale" or "food" or "gift")&&!IsCanonicalPlayerSlot(change.Address,true))return false;
+            if(reason is ("sale" or "food" or "gift" or "processing")&&
+                !IsCanonicalPlayerSlot(change.Address,true))return false;
             int quantity=data.GetProperty("quantity").GetInt32();
             if(reason is ("shipping" or "buyback-expired")&&quantity!=before.Quantity)return false;
             var baseline=new GeneticInventorySnapshot(plan.AdapterId,plan.ExpectedRevision,new[]{before});
             var expected=BatchInventoryPlan.Consume(plan.TransactionId,baseline,change.Address,quantity);
             return expected!=null&&expected.Changes.SequenceEqual(plan.Changes);
+        }
+        catch{return false;}
+    }
+
+    private static bool IsClonalProduction(JointInventoryIntent intent,GeneticEventDraft evt,
+        GeneticInventoryPlan plan)
+    {
+        if(plan.Changes is not {Count:2}||string.IsNullOrWhiteSpace(evt.SubjectId))return false;
+        var source=plan.Changes[0];var output=plan.Changes[1];
+        if(source?.Before is not { } before||source.Address==null||output==null||output.Before!=null||
+            output.After is not { } after||output.Address==null||
+            before.Address!=source.Address||before.MaterialId==after.MaterialId||
+            after.Address!=output.Address||after.MaterialId!=evt.SubjectId||
+            !IsCanonicalBatchSlot(source.Address)||!IsCanonicalBatchSlot(output.Address))
+            return false;
+        if(source.After!=null&&
+            (source.After.Address!=source.Address||source.After.MaterialId!=before.MaterialId||
+             source.After.Quantity<=0||source.After.Quantity>=before.Quantity))return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(evt.Payload);
+            var data=payload.RootElement;
+            var recorded=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("plan").GetRawText());
+            int consumed=data.GetProperty("consumedQuantity").GetInt32();
+            int produced=data.GetProperty("outputQuantity").GetInt32();
+            int quality=data.GetProperty("quality").GetInt32();
+            return recorded!=null&&recorded.TransactionId==plan.TransactionId&&
+                recorded.AdapterId==plan.AdapterId&&recorded.ExpectedRevision==plan.ExpectedRevision&&
+                recorded.Changes.SequenceEqual(plan.Changes)&&
+                consumed==before.Quantity-(source.After?.Quantity??0)&&consumed>0&&
+                produced==after.Quantity&&produced>0&&quality is 0 or 1 or 2 or 4&&
+                output.OutputQuality==quality&&source.OutputQuality==null&&
+                source.OutputFlowerColor==null&&output.OutputFlowerColor==null&&
+                !string.IsNullOrWhiteSpace(data.GetProperty("ruleId").GetString())&&
+                !string.IsNullOrWhiteSpace(data.GetProperty("adapterId").GetString());
         }
         catch{return false;}
     }
@@ -1238,6 +1276,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         =>IsCanonicalPlayerSlot(address,true)||
             HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _)||
             HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
+            HostInventoryAddressEvidence.TryMachineSlot(address,out _,out _,out _)||
             HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _);
 
     private static bool IsTransientStock(InventoryAddress address)
@@ -2274,6 +2313,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     // 这不是跨存档重建或未提交事务回滚授权。
                     inventoryTouched=true;
                 }
+                else if(change.Before==null&&change.After is { } hutOutput&&
+                    item.CoreCompleted&&item.State==InventoryApplyState.Applied&&
+                    item.HarvestMutation is { } hutHarvest&&
+                    IsValidHarvestMutationEvidence(hutHarvest,item.Intent)&&
+                    HostInventoryAddressEvidence.TryStockSlot(change.Address,out var hutKind,out _,out _)&&
+                    hutKind=="junimo-hut"&&hutOutput.Quantity>0)
+                {
+                    // 祝尼魔屋输出箱是持久库存，最终材料对账仍逐项核对实际槽位。
+                    inventoryTouched=true;
+                }
                 else if(groundRemoval!=null&&change.Address==groundRemoval.Address)
                 {
                     // 仅完整已提交的原版销毁回执可以证明临时地面槽已结束。
@@ -2333,7 +2382,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             }
             if(actual==null||actual.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
                 material.State is not ("core.active" or "core.stored")||!addressExists(actual.Address))return false;
-            if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _))
+            if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _)||
+                HostInventoryAddressEvidence.TryStockSlot(expected.Address,out var expectedKind,out _,out _)&&
+                    expectedKind=="junimo-hut")
             {
                 if(actual.Address!=expected.Address)return false;
             }

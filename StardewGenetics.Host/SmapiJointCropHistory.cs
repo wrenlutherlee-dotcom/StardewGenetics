@@ -139,11 +139,10 @@ internal static class SmapiJointCropHistory
     {
         actual=null;
         cycle=null;
-        if(!HostPlantSlotAddress.TryParse(address,out var name,out int x,out int y))return false;
-        var locations=Game1.locations.Append(Game1.currentLocation)
-            .Where(location=>location!=null&&location.NameOrUniqueName==name).Distinct().ToArray();
-        if(locations.Length!=1||!locations[0].terrainFeatures.TryGetValue(new Vector2(x,y),out var feature)||
-            feature is not HoeDirt dirt||dirt.crop is not Crop crop||crop.dead.Value||
+        if(!HostPlantSlotAddress.TryParse(address,out var name,out int x,out int y,out bool pot))return false;
+        var location=HostPlantSite.FindUniqueLoaded(name);
+        if(location==null||!HostPlantSite.TryGetDirt(location,x,y,pot,out var dirt)||dirt==null||
+            dirt.crop is not Crop crop||crop.dead.Value||
             dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||crop.netSeedIndex.Value!=plantObjectId||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
@@ -186,13 +185,12 @@ internal static class SmapiJointCropHistory
         HostPlantRemovalHistoryEvidence proof,SpeciesBindings bindings,CoreSaveState committed)
     {
         if(!Context.IsMainPlayer||
-            !HostPlantSlotAddress.TryParse(proof.CropAddress,out var name,out int x,out int y))
+            !HostPlantSlotAddress.TryParse(proof.CropAddress,out var name,out int x,out int y,out bool pot))
             return null;
         if(!proof.MatchesTerminalMaterial(bindings,committed.Lifecycle.Find))return null;
-        var locations=Game1.locations.Append(Game1.currentLocation)
-            .Where(location=>location!=null&&location.NameOrUniqueName==name).Distinct().ToArray();
-        if(locations.Length!=1||!locations[0].terrainFeatures.TryGetValue(new Vector2(x,y),out var feature)||
-            feature is not HoeDirt dirt||dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
+        var location=HostPlantSite.FindUniqueLoaded(name);
+        if(location==null||!HostPlantSite.TryGetDirt(location,x,y,pot,out var dirt)||dirt==null||
+            dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey))
             return null;
         // 若之后同一地块又有种植事务，由最新实体证明确认最终边界；不反推本次移除前态。
         return new(index,false,dirt.crop==null);

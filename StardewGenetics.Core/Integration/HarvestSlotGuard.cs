@@ -39,6 +39,9 @@ public sealed record HarvestSlotEvidence(
     /// <summary>同一次收获中除首件外的其他预留空槽。</summary>
     public IReadOnlyList<InventoryAddress> AdditionalOutputAddresses { get; init; }
         = Array.Empty<InventoryAddress>();
+
+    /// <summary>由 Host 权威记录的祝尼魔自动收获；产物写入祝尼魔屋输出箱。</summary>
+    public bool IsJunimoHarvest {get;init;}
 }
 
 /// <summary>验证并比较一次收获预检的全部身份与实体证据。</summary>
@@ -66,7 +69,11 @@ public static class HarvestSlotGuard
             evidence.IsMainPlayer&&evidence.IsLoadedLocation&&
             evidence.IsCurrentLocation&&evidence.IsHoeDirt&&
             evidence.IsExactCrop&&evidence.IsMature&&evidence.IsLiving&&
-            (evidence.IsGrabRoute!=evidence.IsScytheRoute)&&evidence.HasNoJunimoHarvester&&
+            (evidence.IsGrabRoute!=evidence.IsScytheRoute)&&
+            (evidence.IsJunimoHarvest
+                ?!evidence.HasNoJunimoHarvester&&evidence.IsNotForcedScytheHarvest&&
+                    !evidence.IsAuthorizedForcedScytheRoute
+                :evidence.HasNoJunimoHarvester)&&
             (evidence.IsNotForcedScytheHarvest
                 ?!evidence.IsAuthorizedForcedScytheRoute
                 :evidence.IsScytheRoute&&evidence.IsAuthorizedForcedScytheRoute)&&
@@ -90,6 +97,7 @@ public static class HarvestSlotGuard
             expected.OutputSlot==actual.OutputSlot&&
             expected.UsesNonIndexedOutput==actual.UsesNonIndexedOutput&&
             expected.IsGrabRoute==actual.IsGrabRoute&&expected.IsScytheRoute==actual.IsScytheRoute&&
+            expected.IsJunimoHarvest==actual.IsJunimoHarvest&&
             expected.IsNotForcedScytheHarvest==actual.IsNotForcedScytheHarvest&&
             expected.IsAuthorizedForcedScytheRoute==actual.IsAuthorizedForcedScytheRoute;
 }

@@ -48,8 +48,8 @@ internal sealed class SmapiPlantRemovalTransaction
         try
         {
             GameLocation location=Game1.currentLocation;
-            if(!location.terrainFeatures.TryGetValue(tile,out var feature)||
-                !ReferenceEquals(feature,dirt)||!ReferenceEquals(dirt.crop,crop))
+            bool pot=HostPlantSite.IsPotDirt(location,tile,dirt);
+            if(!HostPlantSite.Matches(location,tile,dirt,pot)||!ReferenceEquals(dirt.crop,crop))
                 return SmapiPlantRemovalDecision.Blocked;
 
             var currentSnapshot=session.Store.Read();
@@ -82,8 +82,9 @@ internal sealed class SmapiPlantRemovalTransaction
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 return SmapiPlantRemovalDecision.Blocked;
 
-            var address=HostPlantSlotAddress.Create(location.NameOrUniqueName,
-                (int)tile.X,(int)tile.Y);
+            var address=pot
+                ?HostPlantSlotAddress.CreatePot(location.NameOrUniqueName,(int)tile.X,(int)tile.Y)
+                :HostPlantSlotAddress.Create(location.NameOrUniqueName,(int)tile.X,(int)tile.Y);
             var source=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
             if(source==null||source.MaterialId!=materialId||source.Quantity!=1)
                 return SmapiPlantRemovalDecision.Blocked;

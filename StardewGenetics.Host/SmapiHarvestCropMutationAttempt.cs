@@ -158,9 +158,9 @@ internal sealed class SmapiHarvestCropMutationAttempt
     internal bool TryComplete()
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            !ReferenceEquals(Game1.currentLocation,proof.Location)||
-            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt))return false;
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||ReferenceEquals(Game1.currentLocation,proof.Location))||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot))return false;
 
         if(!proof.Regrows)
         {
@@ -195,9 +195,9 @@ internal sealed class SmapiHarvestCropMutationAttempt
         // 不需要伪造 Crop 恢复动作。联合库存适配器仍会验证完整前态。
         if(before==null)return !applied&&markerRaw==null&&removalMarkerRaw==null;
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            !ReferenceEquals(Game1.currentLocation,proof.Location)||
-            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt)||
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||ReferenceEquals(Game1.currentLocation,proof.Location))||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot)||
             (proof.Dirt.crop!=null&&!ReferenceEquals(proof.Dirt.crop,proof.Crop))||
             !HarvestCropMutationMarkerCodec.IsValid(before))
             return false;

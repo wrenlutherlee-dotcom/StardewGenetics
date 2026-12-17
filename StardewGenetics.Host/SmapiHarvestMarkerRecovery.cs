@@ -41,9 +41,9 @@ internal static class SmapiHarvestMarkerRecovery
                     item!=null&&item.Type=="core.harvest")?.SubjectId??string.Empty,
                 ReadHarvestCycle(intent),out var removalMarker)||removalMarker==null)
                 return false;
-            if(!locatedRemoval.Location.terrainFeatures.TryGetValue(
-                locatedRemoval.Tile,out var removalFeature)||
-                !ReferenceEquals(removalFeature,locatedRemoval.Dirt)||
+            if(!HostPlantSite.Matches(locatedRemoval.Location,locatedRemoval.Tile,
+                locatedRemoval.Dirt,HostPlantSite.IsPotDirt(locatedRemoval.Location,locatedRemoval.Tile,
+                    locatedRemoval.Dirt))||
                 !locatedRemoval.Dirt.modData.TryGetValue(
                     HarvestCropMutationMarkerCodec.RemovalKey,out var currentRemovalRaw)||
                 currentRemovalRaw!=locatedRemoval.Raw)return false;
@@ -113,8 +113,9 @@ internal static class SmapiHarvestMarkerRecovery
 
         var crop=located.Crop;
         var dirt=located.Dirt;
-        if(!located.Location.terrainFeatures.TryGetValue(located.Tile,out var initialFeature)||
-            !ReferenceEquals(initialFeature,dirt)||!ReferenceEquals(dirt.crop,crop)||
+        bool pot=HostPlantSite.IsPotDirt(located.Location,located.Tile,dirt);
+        if(!HostPlantSite.Matches(located.Location,located.Tile,dirt,pot)||
+            !ReferenceEquals(dirt.crop,crop)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bindingRaw))
             return false;
 
@@ -155,8 +156,7 @@ internal static class SmapiHarvestMarkerRecovery
             }
 
             if(!ReferenceEquals(dirt.crop,crop)||
-                !located.Location.terrainFeatures.TryGetValue(located.Tile,out var feature)||
-                !ReferenceEquals(feature,dirt))return false;
+                !HostPlantSite.Matches(located.Location,located.Tile,dirt,pot))return false;
 
             crop.modData.Remove(HarvestCropMutationMarkerCodec.Key);
             var restored=HarvestCropMutationMarkerCodec.Capture(
@@ -327,7 +327,7 @@ internal static class SmapiHarvestMarkerRecovery
             HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _));
         if(sourceChange==null||sourceChange.Before!.MaterialId!=marker.MaterialId||
             !HostPlantSlotAddress.TryParse(sourceChange.Address,out var locationName,
-                out int tileX,out int tileY)||
+                out int tileX,out int tileY,out _)||
             locationName!=evidence.LocationName||tileX!=evidence.TileX||tileY!=evidence.TileY||
             location!.NameOrUniqueName!=locationName||(int)tile.X!=tileX||(int)tile.Y!=tileY)
         {
@@ -506,8 +506,8 @@ internal static class SmapiHarvestMarkerRecovery
         bool IdentityMatches(bool requirePhysicalMarker)
         {
             if(!ReferenceEquals(dirt.crop,crop)||
-                !location.terrainFeatures.TryGetValue(tile,out var feature)||
-                !ReferenceEquals(feature,dirt)||
+                !HostPlantSite.Matches(location,tile,dirt,
+                    HostPlantSite.IsPotDirt(location,tile,dirt))||
                 (requirePhysicalMarker&&!HasOnlyExpectedPhysicalMarker(proof,marker)))return false;
             var raw=ReadBinding();
             if(raw==null)return false;
@@ -650,16 +650,30 @@ internal static class SmapiHarvestMarkerRecovery
         location=null;
         tile=new Vector2(evidence.TileX,evidence.TileY);
         dirt=null;
-        var locations=Game1.locations.Where(item=>item!=null).ToList();
-        var current=Game1.player?.currentLocation;
-        if(current!=null&&!locations.Any(item=>ReferenceEquals(item,current)))
-            locations.Add(current);
-        var matches=locations.Where(item=>item.NameOrUniqueName==evidence.LocationName).ToArray();
-        if(matches.Length!=1||
-            !matches[0].terrainFeatures.TryGetValue(tile,out var feature)||
-            feature is not HoeDirt found)return false;
-        location=matches[0];
-        dirt=found;
+        var found=HostPlantSite.FindUniqueLoaded(evidence.LocationName);
+        if(found==null)return false;
+        var candidates=new List<HoeDirt>();
+        if(HostPlantSite.TryGetDirt(found,evidence.TileX,evidence.TileY,false,out var field)&&
+            field!=null)candidates.Add(field);
+        if(HostPlantSite.TryGetDirt(found,evidence.TileX,evidence.TileY,true,out var potDirt)&&
+            potDirt!=null)candidates.Add(potDirt);
+        if(candidates.Count==0)return false;
+        HoeDirt? chosen=null;
+        if(candidates.Count==1)chosen=candidates[0];
+        else
+        {
+            var marked=candidates.Where(candidate=>
+                candidate.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
+                candidate.crop?.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)==true).ToArray();
+            if(marked.Length==1)chosen=marked[0];
+            else
+            {
+                var crops=candidates.Where(candidate=>candidate.crop!=null).ToArray();
+                if(crops.Length==1)chosen=crops[0];
+            }
+        }
+        if(chosen==null)return false;
+        location=found;dirt=chosen;
         return true;
     }
 
@@ -698,38 +712,38 @@ internal static class SmapiHarvestMarkerRecovery
         catch{return -1;}
     }
 
+    private static IEnumerable<(GameLocation Location,Vector2 Tile,HoeDirt Dirt)> AllDirt()
+    {
+        foreach(var location in HostPlantSite.LoadedLocations())
+        {
+            foreach(var pair in location.terrainFeatures.Pairs)
+                if(pair.Value is HoeDirt field)
+                    yield return (location,pair.Key,field);
+            foreach(var pair in location.Objects.Pairs)
+                if(pair.Value is StardewValley.Objects.IndoorPot pot&&
+                    pot.hoeDirt?.Value is HoeDirt potDirt)
+                    yield return (location,pair.Key,potDirt);
+        }
+    }
+
     private static IReadOnlyList<LocatedRemovalMarker> FindRemovalMarkers()
     {
-        var locations=Game1.locations.Where(location=>location!=null).ToList();
-        var current=Game1.player?.currentLocation;
-        if(current!=null&&!locations.Any(location=>ReferenceEquals(location,current)))
-            locations.Add(current);
         var result=new List<LocatedRemovalMarker>();
-        foreach(var location in locations)
-        foreach(var pair in location.terrainFeatures.Pairs)
-        {
-            if(pair.Value is HoeDirt dirt&&
-                dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,out var raw))
-                result.Add(new(location,pair.Key,dirt,raw));
-        }
+        foreach(var (location,tile,dirt) in AllDirt())
+            if(dirt.modData.TryGetValue(HarvestCropMutationMarkerCodec.RemovalKey,out var raw))
+                result.Add(new(location,tile,dirt,raw));
         return result.AsReadOnly();
     }
 
     private static IReadOnlyList<LocatedMarker> FindMarkers()
     {
-        var locations=Game1.locations.Where(location=>location!=null).ToList();
-        var current=Game1.player?.currentLocation;
-        if(current!=null&&!locations.Any(location=>ReferenceEquals(location,current)))
-            locations.Add(current);
-
         var result=new List<LocatedMarker>();
-        foreach(var location in locations)
-        foreach(var pair in location.terrainFeatures.Pairs)
+        foreach(var (location,tile,dirt) in AllDirt())
         {
-            if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||
+            if(dirt.crop is not Crop crop||
                 !crop.modData.TryGetValue(HarvestCropMutationMarkerCodec.Key,out var raw))
                 continue;
-            result.Add(new(location,pair.Key,dirt,crop,raw));
+            result.Add(new(location,tile,dirt,crop,raw));
         }
         return result.AsReadOnly();
     }

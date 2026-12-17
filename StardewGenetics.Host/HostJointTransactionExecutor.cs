@@ -51,6 +51,21 @@ internal sealed class HostJointTransactionExecutor
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));
     }
 
+    /// <summary>
+    /// 以统一联合库存状态机执行无性克隆生产：消耗玩家来源槽并把克隆产物写入空机器输出槽。
+    /// </summary>
+    internal JointCommitStatus ExecuteClonalProduction(Farmer player,PreparedTransaction prepared,
+        GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
+        Func<InventoryAddress,SmapiPhysicalItemSlot?> resolveSlot,
+        Func<InventorySlotChange,string?> outputItemId)
+    {
+        if(resolveSlot==null||outputItemId==null)return JointCommitStatus.Rejected;
+        return Execute(player,prepared,baseline,plan,guard,outputItemId,_=>true,
+            context=>new SmapiJointPlayerInventory(context.Player,context.SaveId,context.Bindings,
+                context.Journal,context.Baseline,context.Plan,context.Guard,context.Current,
+                context.Candidate,context.OutputItemId,context.Checkpoint,false,resolveSlot));
+    }
+
     /// <summary>主机背包及游标复用统一容器批次执行入口。</summary>
     internal JointCommitStatus ExecuteBatch(Farmer player,int sourceIndex,int targetIndex,int quantity,
         bool split,MergePolicy policy,byte[] secret)
@@ -159,7 +174,7 @@ internal sealed class HostJointTransactionExecutor
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !SmapiItemContainer.IsValidPlayerIndex(player,index)||
-            reason is not ("trash" or "sale" or "food" or "gift"))return JointCommitStatus.Rejected;
+            reason is not ("trash" or "sale" or "food" or "gift" or "processing"))return JointCommitStatus.Rejected;
         return ExecuteConsumptionAt(player,SmapiPhysicalItemSlot.Player(player,index),expected,quantity,reason,secret);
     }
 
@@ -171,7 +186,7 @@ internal sealed class HostJointTransactionExecutor
             !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||!physical.Available()||
             !ReferenceEquals(physical.Read(),expected)||
             !SmapiGeneticItemFactory.SupportsBatchItem(expected)||quantity<=0||quantity>expected.Stack||
-            reason is not ("trash" or "sale" or "food" or "gift" or "shipping" or "buyback-expired")||
+            reason is not ("trash" or "sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing")||
             reason is ("shipping" or "buyback-expired")&&quantity!=expected.Stack||
             (reason=="shipping")!=(settlementPayload!=null))return JointCommitStatus.Rejected;
         var current=session.Store.Read();

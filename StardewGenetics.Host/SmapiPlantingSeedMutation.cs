@@ -86,7 +86,6 @@ internal static class SmapiPlantingSeedMutation
             ReferenceEquals(Game1.player,proof.Player)&&
             ReferenceEquals(proof.Player.currentLocation,proof.Location)&&
             ReferenceEquals(Game1.currentLocation,proof.Location)&&
-            proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)&&
-            ReferenceEquals(feature,proof.Dirt)&&
-            feature is HoeDirt dirt&&ReferenceEquals(dirt.crop,expectedCrop);
+            HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot)&&
+            ReferenceEquals(proof.Dirt.crop,expectedCrop);
 }

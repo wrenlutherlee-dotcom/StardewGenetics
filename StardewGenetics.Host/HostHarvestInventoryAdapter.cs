@@ -28,8 +28,10 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
         GeneticInventorySnapshot ReadPhysical()
         {
             if(!Context.IsMainPlayer||!ReferenceEquals(context.Player,Game1.player)||
-                !ReferenceEquals(context.Player.currentLocation,proof.Location)||
-                !ReferenceEquals(Game1.currentLocation,proof.Location))
+                !HostPlantSite.IsLoaded(proof.Location)||
+                !(proof.IsJunimoRoute||
+                    ReferenceEquals(context.Player.currentLocation,proof.Location)&&
+                    ReferenceEquals(Game1.currentLocation,proof.Location)))
                 throw new InvalidOperationException("Harvest inventory session unavailable.");
 
             var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
@@ -44,10 +46,14 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             {
                 string playerContainer="player:"+context.Player.UniqueMultiplayerID.ToString(
                     System.Globalization.CultureInfo.InvariantCulture);
-                var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-                    (int)proof.Tile.X,(int)proof.Tile.Y);
+                var cropAddress=proof.IsPot
+                    ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                        (int)proof.Tile.X,(int)proof.Tile.Y)
+                    :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                        (int)proof.Tile.X,(int)proof.Tile.Y);
                 var covered=observations.Select(slot=>slot.Address.ContainerId)
                     .Append(playerContainer).Append(cropAddress.ContainerId)
+                    .Concat(proof.AllOutputSlots.Select(slot=>slot.Address.ContainerId))
                     .Distinct(StringComparer.Ordinal).ToArray();
                 if(!context.Guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))
                     throw new InvalidOperationException("Harvest physical inventory guard no longer matches.");

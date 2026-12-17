@@ -21,13 +21,12 @@ internal static class SmapiDailyPollination
         var targets=new List<Target>();
         var seen=new HashSet<string>(StringComparer.Ordinal);
         var duplicates=new HashSet<string>(StringComparer.Ordinal);
-        foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
+        foreach(var location in HostPlantSite.LoadedLocations())
         {
-            if(location==null)continue;
-            foreach(var pair in location.terrainFeatures.Pairs)
+            foreach(var plant in HostPlantSite.Enumerate(location))
             {
-                if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||
-                    crop.tilePosition!=pair.Key||!SmapiMaturityHook.IsMature(crop)||
+                var crop=plant.Crop;
+                if(crop.tilePosition!=plant.Tile||!SmapiMaturityHook.IsMature(crop)||
                     !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
                     !crop.modData.TryGetValue(SmapiMaturityCycleStateCodec.Key,out var cycleRaw))
                     continue;
@@ -39,7 +38,7 @@ internal static class SmapiDailyPollination
                     !SmapiMaturityCycleStateCodec.TryReadCurrent(cycleRaw,saveId,id,out var cycle))
                     continue;
                 if(!seen.Add(id)){duplicates.Add(id);continue;}
-                targets.Add(new Target(id,cycle,SmapiPollinationCandidates.Collect(location,pair.Key,saveId,bindings,find)));
+                targets.Add(new Target(id,cycle,SmapiPollinationCandidates.Collect(location,plant.Tile,saveId,bindings,find)));
             }
         }
         return Array.AsReadOnly(targets.Where(x=>!duplicates.Contains(x.MaterialId))

@@ -49,8 +49,7 @@ internal sealed class SmapiCropRemovalAttempt
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
             !ReferenceEquals(Game1.currentLocation,proof.Location)||
-            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt)||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot)||
             (proof.Dirt.crop!=null&&!ReferenceEquals(proof.Dirt.crop,proof.Crop)))
             return false;
         try
@@ -78,8 +77,11 @@ internal static class SmapiCropRemovalPhysicalMutation
             !proof.IsCurrent()||plan.AdapterId!=SmapiInventoryScanner.AdapterId||
             plan.Changes==null||plan.Changes.Count!=1)return PlayerSlotWriteStatus.Rejected;
 
-        var address=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-            (int)proof.Tile.X,(int)proof.Tile.Y);
+        var address=proof.IsPot
+            ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y)
+            :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
         var change=plan.Changes[0];
         if(change.Address!=address||change.Before==null||change.After!=null||
             change.Before.MaterialId!=proof.MaterialId||change.Before.Quantity!=1)

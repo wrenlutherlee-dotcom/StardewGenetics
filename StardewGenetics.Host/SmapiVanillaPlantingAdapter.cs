@@ -43,8 +43,7 @@ internal sealed class SmapiVanillaPlantingAttempt
         if (!Context.IsMainPlayer ||
             !ReferenceEquals(Game1.player,proof.Player) ||
             !ReferenceEquals(proof.Player.currentLocation,proof.Location) ||
-            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature) ||
-            !ReferenceEquals(feature,proof.Dirt) ||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot) ||
             !ReferenceEquals(proof.Dirt.crop,createdCrop) ||
             !int.TryParse(proof.SeedAddress.SlotId,NumberStyles.None,
                 CultureInfo.InvariantCulture,out int index) ||

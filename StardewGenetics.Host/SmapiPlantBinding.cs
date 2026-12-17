@@ -13,8 +13,13 @@ internal static class SmapiPlantBinding
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,out Crop? crop)
     {
         crop=null;
-        if(!location.terrainFeatures.TryGetValue(tile,out var feature)||feature is not HoeDirt dirt||
-            dirt.crop is not Crop current)return new(PlantBindingStatus.MissingEntity);
+        if(!HostPlantSite.TryGetDirt(location,(int)tile.X,(int)tile.Y,false,out var dirt)||
+            dirt?.crop is not Crop current)
+        {
+            if(!HostPlantSite.TryGetDirt(location,(int)tile.X,(int)tile.Y,true,out dirt)||
+                dirt?.crop is not Crop potCrop)return new(PlantBindingStatus.MissingEntity);
+            current=potCrop;
+        }
         crop=current;
         var raw=current.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
         // 植株角色使用种子 ID 区分同一收获物对应的不同作物。

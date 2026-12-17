@@ -57,4 +57,26 @@ public sealed class HostFounderCandidateSelectionTests
         Assert.False(HostFounderCandidateSelection.IsEligibleSeed(
             true,carrier,Seed(),"Test.Crop"));
     }
+
+    private static SpeciesBinding Harvest(string species="Test.Mushroom")
+        =>new("stardew","(O)404",MaterialRoles.Harvest,species);
+
+    private static SpeciesBinding MushroomItem(string species="Test.Mushroom")
+        =>new("stardew","(O)404",MaterialRoles.Item,species);
+
+    [Fact]
+    public void AcceptsOnlyMappedClonalHarvestProduces()
+    {
+        Assert.True(HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+            true,MushroomItem(),Harvest(),"Test.Mushroom",hasClonalOnlyRule:true));
+        Assert.False(HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+            true,MushroomItem(),Harvest(),"Test.Mushroom",hasClonalOnlyRule:false));
+        Assert.False(HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+            true,MushroomItem(),null,"Test.Mushroom",hasClonalOnlyRule:true));
+        Assert.False(HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+            true,MushroomItem(),Harvest("Other.Mushroom"),"Test.Mushroom",hasClonalOnlyRule:true));
+        Assert.False(HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+            true,MushroomItem() with {CarrierDefinitionId="carrier.item"},
+            Harvest(),"Test.Mushroom",hasClonalOnlyRule:true));
+    }
 }

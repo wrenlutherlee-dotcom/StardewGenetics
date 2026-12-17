@@ -26,8 +26,11 @@ internal static class SmapiPlantingPhysicalMutationFactory
         var seedBefore=new GeneticInventorySlot(proof.SeedAddress,sourceMaterialId,
             proof.Evidence.SeedQuantity);
         var seedChange=plan.Changes.SingleOrDefault(change=>change.Address==proof.SeedAddress);
-        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-            (int)proof.Tile.X,(int)proof.Tile.Y);
+        var cropAddress=proof.IsPot
+            ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y)
+            :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
         var cropChange=plan.Changes.SingleOrDefault(change=>change.Address==cropAddress);
         if(seedChange==null||cropChange==null||seedChange.Before!=seedBefore||
             seedChange.After!=(proof.Evidence.SeedQuantity==1?null:

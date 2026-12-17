@@ -20,15 +20,19 @@ internal static class SmapiGroundSlotMutation
             .Where(location=>location!=null&&seen.Add(location));
     }
 
-    private static bool IsCurrent(Farmer player,GameLocation location)
+    private static bool IsCurrent(Farmer player,GameLocation location,bool requireCurrentLocation=true)
         =>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
-            ReferenceEquals(location,player.currentLocation)&&ReferenceEquals(location,Game1.currentLocation)&&
+            (requireCurrentLocation
+                ?ReferenceEquals(location,player.currentLocation)&&ReferenceEquals(location,Game1.currentLocation)
+                :HostPlantSite.IsLoaded(location))&&
+            Loaded(player).Count(candidate=>ReferenceEquals(candidate,location))==1&&
             Loaded(player).Count(candidate=>candidate.NameOrUniqueName==location.NameOrUniqueName)==1;
 
     /// <summary>创建 Item 型 Debris 的空槽写入，复用收获批次；补偿只删除本次创建的精确 Debris。</summary>
     internal static HostExactEmptySlotWrite<Item>? ReserveCreatedOutput(Farmer player,
         GameLocation location,Vector2 origin,InventoryAddress address,Item item,
-        string saveId,Func<string,TrackedMaterial?> find,Func<bool> canApply)
+        string saveId,Func<string,TrackedMaterial?> find,Func<bool> canApply,
+        bool requireCurrentLocation=true)
     {
         if(player==null||location==null||item==null||find==null||canApply==null||
             !HostGroundSlotAddress.TryParse(address,out var name,out var materialId)||
@@ -46,30 +50,31 @@ internal static class SmapiGroundSlotMutation
                 (other.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)&&
                  MaterialBindingCodec.TryDecode(value,out var identity)&&identity!=null&&
                  identity.SaveId==saveId&&identity.MaterialId==materialId);
-        return ReserveOutput(player,location,origin,item,saveId,SameIdentity,canApply);
+        return ReserveOutput(player,location,origin,item,saveId,SameIdentity,canApply,requireCurrentLocation);
     }
 
     /// <summary>普通副产物保持未绑定；只在本次物理批次内按 Item/Debris 引用精确补偿。</summary>
     internal static HostExactEmptySlotWrite<Item>? ReserveOrdinaryOutput(Farmer player,
-        GameLocation location,Vector2 origin,Item item,string saveId,Func<bool> canApply)
+        GameLocation location,Vector2 origin,Item item,string saveId,Func<bool> canApply,
+        bool requireCurrentLocation=true)
     {
         if(player==null||location==null||item==null||canApply==null||
             item.Stack<=0||item.Stack>item.maximumStackSize()||!item.canBeTrashed()||
             item.QualifiedItemId=="(O)73"||item.modData.ContainsKey(SmapiMaterialBinding.Key))return null;
         return ReserveOutput(player,location,origin,item,saveId,
-            other=>ReferenceEquals(item,other),canApply);
+            other=>ReferenceEquals(item,other),canApply,requireCurrentLocation);
     }
 
     private static HostExactEmptySlotWrite<Item>? ReserveOutput(Farmer player,
         GameLocation location,Vector2 origin,Item item,string saveId,Func<Item,bool> sameIdentity,
-        Func<bool> canApply)
+        Func<bool> canApply,bool requireCurrentLocation)
     {
         Debris? created=null;
         int quantity=item.Stack;
         string fingerprint=SmapiItemFingerprint.Compute(item);
         bool Available()
         {
-            if(!IsCurrent(player,location)||Constants.SaveFolderName!=saveId||
+            if(!IsCurrent(player,location,requireCurrentLocation)||Constants.SaveFolderName!=saveId||
                 player.Items.Any(other=>other!=null&&sameIdentity(other)))return false;
             int ownCount=0;
             foreach(var map in Loaded(player))

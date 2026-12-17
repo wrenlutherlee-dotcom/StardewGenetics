@@ -142,6 +142,22 @@ public sealed class HarvestSlotGuardTests
     }
 
     [Fact]
+    public void JunimoHarvestRequiresExplicitAuthorityAndUnforcedRoute()
+    {
+        var grab=Valid();
+        Assert.False(HarvestSlotGuard.IsValid(grab with {HasNoJunimoHarvester=false}));
+        var junimo=grab with {HasNoJunimoHarvester=false,IsJunimoHarvest=true};
+        Assert.True(HarvestSlotGuard.IsValid(junimo));
+        Assert.True(HarvestSlotGuard.Matches(junimo,junimo));
+        Assert.False(HarvestSlotGuard.IsValid(junimo with {IsNotForcedScytheHarvest=false}));
+        Assert.False(HarvestSlotGuard.IsValid(junimo with
+            {IsNotForcedScytheHarvest=false,IsAuthorizedForcedScytheRoute=true}));
+        var scythe=junimo with {IsGrabRoute=false,IsScytheRoute=true};
+        Assert.True(HarvestSlotGuard.IsValid(scythe));
+        Assert.False(HarvestSlotGuard.Matches(junimo,scythe));
+    }
+
+    [Fact]
     public void IsValid_RejectsAliasedPlantAndOutputAddresses()
     {
         var evidence=Valid();

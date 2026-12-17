@@ -76,11 +76,13 @@ internal static class SmapiHarvestPhysicalMutationFactory
             var prepared=SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
                 proof.Tile*64f+new Microsoft.Xna.Framework.Vector2(32f,32f),
                 ordinary.Item,context.SaveId,canApply:()=>
-                    ReferenceEquals(Game1.currentLocation,proof.Location)&&
-                    ReferenceEquals(proof.Player.currentLocation,proof.Location)&&
+                    HostPlantSite.IsLoaded(proof.Location)&&
+                    (proof.IsJunimoRoute||
+                        ReferenceEquals(Game1.currentLocation,proof.Location)&&
+                        ReferenceEquals(proof.Player.currentLocation,proof.Location))&&
                     ReferenceEquals(proof.Dirt.crop,proof.Crop)&&
-                    proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)&&
-                    ReferenceEquals(feature,proof.Dirt));
+                    HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot),
+                requireCurrentLocation:!proof.IsJunimoRoute);
             if(prepared==null)return PlayerSlotWriteStatus.Rejected;
             outputMutations.Add(prepared);
         }

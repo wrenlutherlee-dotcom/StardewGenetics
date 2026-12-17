@@ -39,6 +39,10 @@ internal sealed record SmapiHarvestSlotProof(
     internal IReadOnlyList<SmapiOrdinaryHarvestOutputSlot> OrdinaryOutputs { get; init; }
         = Array.Empty<SmapiOrdinaryHarvestOutputSlot>();
     internal string? OrdinarySideProductId { get; init; }
+    internal bool IsPot {get;init;}
+    internal JunimoHarvester? Junimo {get;init;}
+    internal string? JunimoHutOwner {get;init;}
+    internal bool IsJunimoRoute=>Junimo!=null;
 }
 
 /// <summary>一个独立收获产物对应的物理地址与品质。</summary>
@@ -71,22 +75,29 @@ internal static class SmapiHarvestSlotPreparation
         IReadOnlyList<int>? reservedOutputSlots,Action? onInsufficientSlots,
         Func<string,long,int,int,string>? deriveOutputId,
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs,
-        out GeneticInventorySnapshot? snapshot,out IReadOnlyList<ObservedInventorySlot> observations)
+        out GeneticInventorySnapshot? snapshot,out IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<SmapiHarvestOutputSlot>? reservedHutOutputs=null)
     {
         snapshot=null;
         observations=Array.Empty<ObservedInventorySlot>();
+        bool junimo=junimoHarvester!=null;
+        bool pot=dirt!=null&&HostPlantSite.IsPotDirt(location,dirt.Tile,dirt);
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
-            !IsLoaded(location)||!ReferenceEquals(location,Game1.currentLocation)||
-            !ReferenceEquals(player.currentLocation,location)||
-            !ReferenceEquals(dirt.Location,location)||!ReferenceEquals(dirt.crop,crop)||
+            !HostPlantSite.IsLoaded(location)||
+            !(junimo
+                ?HostPlantSite.Matches(location,dirt?.Tile??default,dirt,pot)
+                :HostPlantSite.Matches(location,dirt?.Tile??default,dirt,pot)&&
+                    ReferenceEquals(location,Game1.currentLocation)&&
+                    ReferenceEquals(player.currentLocation,location))||
+            (!pot&&!ReferenceEquals(dirt!.Location,location))||!ReferenceEquals(dirt!.crop,crop)||
             !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
-            crop.tilePosition!=dirt.Tile||junimoHarvester!=null||
+            crop.tilePosition!=dirt.Tile||
             crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
             crop.IsErrorCrop()||crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             crop.phaseDays.Count==0||
             crop.currentPhase.Value<crop.phaseDays.Count-1||
             (crop.fullyGrown.Value&&crop.dayOfCurrentPhase.Value>0)||
-            !IsSupportedRoute(crop,player,isForcedScytheHarvest))
+            !IsSupportedRoute(crop,player,isForcedScytheHarvest,junimo))
             return null;
 
         string seedId=crop.netSeedIndex.Value;
@@ -118,20 +129,51 @@ internal static class SmapiHarvestSlotPreparation
             return null;
 
         int tileX=(int)dirt.Tile.X,tileY=(int)dirt.Tile.Y;
-        if(tileX<0||tileY<0||!location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||
-            !ReferenceEquals(feature,dirt))return null;
+        if(tileX<0||tileY<0||!HostPlantSite.Matches(location,dirt.Tile,dirt,pot))return null;
 
         if(!SmapiVanillaHarvestCalculator.TryCalculate(crop,dirt,player,out var harvest,isForcedScytheHarvest)||
             harvest==null||harvest.Quantity<=0)return null;
 
         bool scythe=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe;
-        var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
+        bool groundRoute=scythe&&!junimo;
+        var plantAddress=pot
+            ?HostPlantSlotAddress.CreatePot(location.NameOrUniqueName,tileX,tileY)
+            :HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
-        // Grab 仅首件进入背包；镰刀全部落地。额外产物不依赖背包空槽。
-        int groundStart=scythe?0:1;
-        int groundCount=harvest.Quantity-groundStart;
+        string? junimoHutOwner=null;
+        // Grab 仅首件进入背包；镰刀全部落地。祝尼魔产物写入祝尼魔屋输出箱。
+        int groundStart=groundRoute?0:1;
+        int groundCount=groundRoute?harvest.Quantity:0;
         var outputs=new List<SmapiHarvestOutputSlot>(harvest.Quantity);
-        if(!scythe)
+        if(junimo)
+        {
+            junimoHutOwner=junimoHarvester!.home is { } home&&home.id.Value!=Guid.Empty
+                ?home.id.Value.ToString("N"):null;
+            if(junimoHutOwner==null||isForcedScytheHarvest||reservedOutputSlot!=null||
+                reservedOutputSlots!=null)return null;
+            if(reservedHutOutputs!=null)
+            {
+                if(reservedHutOutputs.Count!=harvest.Quantity||
+                    reservedHutOutputs.Where(slot=>slot==null||slot.IsGround||
+                        slot.Quality!=harvest.Quality||
+                        !HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out _)||
+                        kind!="junimo-hut"||owner!=junimoHutOwner).Any())return null;
+                outputs.AddRange(reservedHutOutputs);
+            }
+            else
+            {
+                var slots=SmapiContainerDiscovery.JunimoHutEmptySlots(junimoHutOwner,harvest.Quantity);
+                if(slots==null||slots.Count!=harvest.Quantity)
+                {
+                    onInsufficientSlots?.Invoke();
+                    return null;
+                }
+                for(int index=0;index<harvest.Quantity;index++)
+                    outputs.Add(new(HostInventoryAddressEvidence.StockSlot("junimo-hut",
+                        junimoHutOwner,slots[index]),slots[index],harvest.Quality));
+            }
+        }
+        else if(!scythe)
         {
             if(reservedOutputSlot!=null&&reservedOutputSlots!=null)return null;
             if(reservedOutputSlots!=null&&reservedOutputSlots.Count!=1)return null;
@@ -147,7 +189,7 @@ internal static class SmapiHarvestSlotPreparation
         }
         else if(reservedOutputSlot!=null||reservedOutputSlots!=null)return null;
 
-        if(reservedGroundOutputs!=null)
+        if(groundRoute&&reservedGroundOutputs!=null)
         {
             if(reservedGroundOutputs.Count!=groundCount||
                 reservedGroundOutputs.Where((slot,index)=>slot==null||!slot.IsGround||
@@ -187,21 +229,25 @@ internal static class SmapiHarvestSlotPreparation
             seedId,harvestObjectId,binding,fingerprint,cycle,outputSlot,
             IsMainPlayer:true,IsLoadedLocation:true,IsCurrentLocation:true,
             IsHoeDirt:true,IsExactCrop:true,IsMature:true,IsLiving:true,
-            IsGrabRoute:!isForcedScytheHarvest&&crop.GetHarvestMethod()==HarvestMethod.Grab,HasNoJunimoHarvester:true,
+            IsGrabRoute:!isForcedScytheHarvest&&crop.GetHarvestMethod()==HarvestMethod.Grab,
+            HasNoJunimoHarvester:!junimo,
             IsNotForcedScytheHarvest:!isForcedScytheHarvest,HasValidPlantMapping:true,
             HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
         {
             IsScytheRoute=scythe,
-            UsesNonIndexedOutput=scythe,
+            UsesNonIndexedOutput=scythe&&!junimo,
             IsAuthorizedForcedScytheRoute=isForcedScytheHarvest,
-            AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()
+            IsJunimoHarvest=junimo,
+            AdditionalOutputAddresses=junimo?outputAddresses.Skip(1).ToArray():
+                groundRoute?outputAddresses.Skip(1).ToArray():Array.Empty<InventoryAddress>()
         };
         if(!HarvestSlotGuard.IsValid(evidence))return null;
 
         return new SmapiHarvestSlotProof(evidence,player,location,dirt.Tile,dirt,crop,
             outputSlot,regrowDays,regrows,crop.programColored.Value,harvest.Quantity,
             harvest.Quality,harvest.MaximumStackSize)
-            {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId};
+            {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId,
+             IsPot=pot,Junimo=junimoHarvester,JunimoHutOwner=junimoHutOwner};
     }
 
     /// <summary>在产物已写入后仅重新验证 Crop 本身，不要求预留背包槽仍为空。</summary>
@@ -211,23 +257,25 @@ internal static class SmapiHarvestSlotPreparation
         if(proof==null||bindings==null||find==null||
             proof.Evidence.SaveId!=saveId||!Context.IsMainPlayer||
             !ReferenceEquals(proof.Player,Game1.player)||
-            !ReferenceEquals(proof.Location,Game1.currentLocation)||
-            !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
-            !ReferenceEquals(proof.Dirt.Location,proof.Location)||
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||
+                ReferenceEquals(proof.Location,Game1.currentLocation)&&
+                ReferenceEquals(proof.Player.currentLocation,proof.Location))||
+            (!proof.IsPot&&!ReferenceEquals(proof.Dirt.Location,proof.Location))||
             !ReferenceEquals(proof.Dirt.crop,proof.Crop)||
             !ReferenceEquals(proof.Crop.Dirt,proof.Dirt)||
             !ReferenceEquals(proof.Crop.currentLocation,proof.Location)||
             proof.Crop.tilePosition!=proof.Dirt.Tile||
-            proof.Dirt.Tile!=proof.Tile||!IsLoaded(proof.Location)||
-            !proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt)||
+            proof.Dirt.Tile!=proof.Tile||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot)||
             proof.Crop.dead.Value||proof.Crop.forageCrop.Value||
             proof.Crop.isWildSeedCrop()||proof.Crop.IsErrorCrop()||
             proof.Crop.phaseDays.Count==0||
             proof.Crop.currentPhase.Value<proof.Crop.phaseDays.Count-1||
             (proof.Crop.fullyGrown.Value&&proof.Crop.dayOfCurrentPhase.Value>0)||
             !HarvestSlotGuard.IsValid(proof.Evidence)||
-            !IsSupportedRoute(proof.Crop,proof.Player,proof.Evidence.IsAuthorizedForcedScytheRoute)||
+            !IsSupportedRoute(proof.Crop,proof.Player,proof.Evidence.IsAuthorizedForcedScytheRoute,
+                proof.IsJunimoRoute)||
             proof.Evidence.IsScytheRoute!=(proof.Evidence.IsAuthorizedForcedScytheRoute||
                 proof.Crop.GetHarvestMethod()==HarvestMethod.Scythe)||
             proof.Crop.netSeedIndex.Value!=proof.Evidence.SeedObjectId||
@@ -267,31 +315,56 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof==null||proof.Evidence.SaveId!=saveId||
             !ReferenceEquals(proof.Player,Game1.player)||
-            !ReferenceEquals(proof.Location,Game1.currentLocation)||
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||ReferenceEquals(proof.Location,Game1.currentLocation))||
             !ReferenceEquals(proof.Dirt.crop,proof.Crop)||
+            !HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot)||
             proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
             proof.OutputSlots.Count==0||proof.OutputSlots[0].Slot!=proof.OutputSlot||
             proof.AllOutputSlots.Select(slot=>slot.Address).Distinct().Count()!=proof.AllOutputSlots.Count())
             return false;
 
         bool ground=proof.Evidence.UsesNonIndexedOutput;
-        if(ground!=proof.Evidence.IsScytheRoute||
+        if(proof.IsJunimoRoute)
+        {
+            if(ground||proof.OutputSlots.Any(slot=>slot.IsGround))return false;
+            foreach(var slot in proof.OutputSlots)
+                if(!HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out int slotIndex)||
+                    kind!="junimo-hut"||owner!=proof.JunimoHutOwner||
+                    !SmapiContainerDiscovery.JunimoHutSlotEmpty(owner,slotIndex))return false;
+        }
+        else if(ground!=proof.Evidence.IsScytheRoute||
             proof.OutputSlots.Where((slot,index)=>slot.IsGround!=(ground||index>0)).Any())return false;
         if(proof.OffspringSlot is { } seed)
         {
             var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
-            if(seed.Quality!=0||!seed.IsGround||
+            if(proof.IsJunimoRoute)
+            {
+                if(seed.Quality!=0||seed.IsGround||
+                    !HostInventoryAddressEvidence.TryStockSlot(seed.Address,out var kind,out var owner,out int seedSlot)||
+                    kind!="junimo-hut"||owner!=proof.JunimoHutOwner||
+                    !SmapiContainerDiscovery.JunimoHutSlotEmpty(owner,seedSlot)||
+                    proof.OutputSlots.Any(slot=>slot.Address==seed.Address))return false;
+            }
+            else if(seed.Quality!=0||!seed.IsGround||
                 seed.Address!=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id)||
                 !SmapiGroundInventoryScanner.MatchesAddress(seed.Address,false,proof.Player))return false;
         }
         var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
-            saveId,bindings,find,isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
-            reservedOutputSlots:ground?null:proof.OutputSlots.Where(slot=>!slot.IsGround).Select(slot=>slot.Slot).ToArray(),
-            reservedGroundOutputs:proof.OutputSlots.Where(slot=>slot.IsGround).ToArray());
+            saveId,bindings,find,junimoHarvester:proof.Junimo,
+            isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
+            reservedOutputSlot:null,
+            reservedOutputSlots:ground||proof.IsJunimoRoute?null:
+                proof.OutputSlots.Where(slot=>!slot.IsGround).Select(slot=>slot.Slot).ToArray(),
+            onInsufficientSlots:null,deriveOutputId:null,
+            reservedGroundOutputs:ground?proof.OutputSlots.Where(slot=>slot.IsGround).ToArray():null,
+            out _,out _,
+            reservedHutOutputs:proof.IsJunimoRoute?proof.OutputSlots:null);
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
             actual.OrdinarySideProductId==proof.OrdinarySideProductId&&
+            actual.IsPot==proof.IsPot&&
             HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence)&&
             RevalidateOrdinaryOutputs(proof,bindings);
     }
@@ -310,7 +383,8 @@ internal static class SmapiHarvestSlotPreparation
             if(item==null||bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Item)!=null||
                 outputs.Any(x=>ReferenceEquals(x.Item,item))||
                 SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
-                    proof.Tile*64f+new Vector2(32f,32f),item,proof.Evidence.SaveId,()=>true)==null)return null;
+                    proof.Tile*64f+new Vector2(32f,32f),item,proof.Evidence.SaveId,()=>true,
+                    requireCurrentLocation:!proof.IsJunimoRoute)==null)return null;
             var address=HostOrdinaryHarvestOutputEvidence.CreateGroundAddress(proof.Location.NameOrUniqueName,
                 proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,item.QualifiedItemId);
             outputs.Add(new(-1,item,new(address,item.QualifiedItemId,item.Stack,
@@ -339,7 +413,8 @@ internal static class SmapiHarvestSlotPreparation
                 output.Item.modData.ContainsKey(SmapiMaterialBinding.Key)||
                 bindings.Find("stardew",output.Item.QualifiedItemId,MaterialRoles.Item)!=null||
                 SmapiGroundSlotMutation.ReserveOrdinaryOutput(proof.Player,proof.Location,
-                    proof.Tile*64f+new Vector2(32f,32f),output.Item,proof.Evidence.SaveId,()=>true)==null)return false;
+                    proof.Tile*64f+new Vector2(32f,32f),output.Item,proof.Evidence.SaveId,()=>true,
+                    requireCurrentLocation:!proof.IsJunimoRoute)==null)return false;
         }
         return true;
     }
@@ -349,18 +424,35 @@ internal static class SmapiHarvestSlotPreparation
     {
         if(proof==null||proof.OffspringSlot!=null||!Context.IsMainPlayer||
             !ReferenceEquals(proof.Player,Game1.player))return null;
+        if(proof.IsJunimoRoute)
+        {
+            if(proof.JunimoHutOwner==null)return null;
+            var used=proof.AllOutputSlots.Select(slot=>slot.Address).ToHashSet();
+            var target=SmapiContainerDiscovery.FindJunimoHutTarget(proof.JunimoHutOwner);
+            if(target==null||!target.Available())return null;
+            for(int index=0;index<target.Capacity;index++)
+            {
+                if(index<target.Items.Count&&target.Items[index]!=null)continue;
+                var address=HostInventoryAddressEvidence.StockSlot("junimo-hut",
+                    proof.JunimoHutOwner,index);
+                if(used.Contains(address))continue;
+                return new SmapiHarvestOutputSlot(address,index,0);
+            }
+            return null;
+        }
         var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
-        var address=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id);
-        return !proof.OutputSlots.Any(slot=>slot.Address==address)&&
-            SmapiGroundInventoryScanner.MatchesAddress(address,false,proof.Player)
-            ?new SmapiHarvestOutputSlot(address,-1,0):null;
+        var groundAddress=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id);
+        return !proof.OutputSlots.Any(slot=>slot.Address==groundAddress)&&
+            SmapiGroundInventoryScanner.MatchesAddress(groundAddress,false,proof.Player)
+            ?new SmapiHarvestOutputSlot(groundAddress,-1,0):null;
     }
 
-    internal static bool IsSupportedRoute(Crop crop,Farmer player,bool forced)
+    internal static bool IsSupportedRoute(Crop crop,Farmer player,bool forced,bool junimo=false)
     {
         bool scythe=player.CurrentTool is MeleeWeapon weapon&&weapon.isScythe();
         var method=crop.GetHarvestMethod();
         if(method!=HarvestMethod.Grab&&method!=HarvestMethod.Scythe)return false;
+        if(junimo)return !forced;
         return forced?scythe:method==HarvestMethod.Grab?!scythe:scythe;
     }
 
@@ -403,7 +495,4 @@ internal static class SmapiHarvestSlotPreparation
         return Convert.ToHexString(SHA256.HashData(payload));
     }
 
-    private static bool IsLoaded(GameLocation location)
-        =>location!=null&&(Game1.locations.Any(current=>ReferenceEquals(current,location))||
-            ReferenceEquals(Game1.player?.currentLocation,location));
 }

@@ -22,8 +22,11 @@ internal static class HostPlantingInventoryAdapterFactory
             context.Guard==null||context.Journal==null)
             return null;
 
-        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-            (int)proof.Tile.X,(int)proof.Tile.Y);
+        var cropAddress=proof.IsPot
+            ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y)
+            :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
         if(context.Plan.AdapterId!=SmapiInventoryScanner.AdapterId||
             context.Plan.Changes.Count!=2||
             !context.Plan.Changes.Any(change=>change.Address==proof.SeedAddress)||

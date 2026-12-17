@@ -36,12 +36,41 @@ internal static class HostInventoryAddressEvidence
         catch{return false;}
     }
 
-    /// <summary>商店实际库存、临时回购托管或主出货箱的规范地址。</summary>
+    /// <summary>原版机器 heldObject 输出槽的规范地址。</summary>
+    internal static InventoryAddress MachineSlot(string location,int x,int y)
+    {
+        if(string.IsNullOrWhiteSpace(location)||x<0||y<0)
+            throw new ArgumentException("Invalid machine slot.");
+        return new("stardew.inventory","machine:"+Uri.EscapeDataString(location)+":"+
+            x.ToString(CultureInfo.InvariantCulture)+","+y.ToString(CultureInfo.InvariantCulture),"held");
+    }
+
+    internal static bool TryMachineSlot(InventoryAddress? address,out string location,out int x,out int y)
+    {
+        location=string.Empty;x=y=0;
+        if(address==null||address.AdapterId!="stardew.inventory"||
+            address.SlotId!="held"||address.ContainerId==null||
+            !address.ContainerId.StartsWith("machine:",StringComparison.Ordinal))return false;
+        var parts=address.ContainerId.Split(':');
+        if(parts.Length!=3)return false;
+        var tile=parts[2].Split(',');
+        if(tile.Length!=2||!int.TryParse(tile[0],NumberStyles.None,CultureInfo.InvariantCulture,out x)||
+            !int.TryParse(tile[1],NumberStyles.None,CultureInfo.InvariantCulture,out y))return false;
+        try
+        {
+            location=Uri.UnescapeDataString(parts[1]);
+            return MachineSlot(location,x,y)==address;
+        }
+        catch{return false;}
+    }
+
+    /// <summary>商店实际库存、临时回购托管、主出货箱或祝尼魔屋输出箱的规范地址。</summary>
     internal static InventoryAddress StockSlot(string kind,string owner,int slot)
     {
-        if(kind is not ("shop-today" or "shop-tomorrow" or "shop-buyback" or "shipping")||
+        if(kind is not ("shop-today" or "shop-tomorrow" or "shop-buyback" or "shipping" or "junimo-hut")||
             string.IsNullOrWhiteSpace(owner)||slot<0||
-            (kind=="shop-buyback"&&(!Guid.TryParseExact(owner,"N",out var id)||id.ToString("N")!=owner))||
+            ((kind=="shop-buyback"||kind=="junimo-hut")&&
+                (!Guid.TryParseExact(owner,"N",out var id)||id.ToString("N")!=owner))||
             (kind=="shipping"&&(!long.TryParse(owner,NumberStyles.Integer,CultureInfo.InvariantCulture,out var player)||
                 player.ToString(CultureInfo.InvariantCulture)!=owner)))
             throw new ArgumentException("Invalid stock slot.");
@@ -67,7 +96,8 @@ internal static class HostInventoryAddressEvidence
 
     internal static bool IsPersistentStorage(InventoryAddress address)
         =>TryChestSlot(address,out _,out _,out _,out _)||TryChestSlot(address,out _,out _,out _,out _,true)||
-            TryStockSlot(address,out var kind,out _,out _)&&kind is ("shop-today" or "shop-tomorrow");
+            TryMachineSlot(address,out _,out _,out _)||
+            TryStockSlot(address,out var kind,out _,out _)&&kind is ("shop-today" or "shop-tomorrow" or "junimo-hut");
 
     /// <summary>
     /// 空槽必须没有实体绑定且未出现在扫描结果中；非空槽必须具有遗传绑定并出现在扫描结果中。

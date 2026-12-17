@@ -22,8 +22,11 @@ internal static class HostPlantRemovalInventoryAdapterFactory
             context.Plan.Changes.Count!=1)
             return null;
 
-        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-            (int)proof.Tile.X,(int)proof.Tile.Y);
+        var cropAddress=proof.IsPot
+            ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y)
+            :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
         if(context.Plan.Changes[0].Address!=cropAddress||
             context.Plan.Changes[0].Before==null||context.Plan.Changes[0].After!=null||
             context.Plan.Changes[0].Before.MaterialId!=proof.MaterialId||

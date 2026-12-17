@@ -114,6 +114,23 @@ public sealed class GeneticsCore
     }
     private ReproductionPipeline Pipeline(Random random)=>new(Definitions,ReproductionRules,Development,Permissions,
         KernelResolver(random),random,Birth());
+
+    /// <summary>
+    /// 仅按已注册的 Clonal 规则执行无性克隆计算；使用存档确定性随机源记录计算日志。
+    /// 不提交材料或库存状态，调用方须在隔离候选中登记结果。
+    /// </summary>
+    public ReproductionOutcome CreateClonalOutcome(string saveId,string requestId,string fingerprint,
+        string ruleId,string individualId,GeneticRecord parent)
+    {
+        if(string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(requestId)||
+            string.IsNullOrWhiteSpace(fingerprint)||string.IsNullOrWhiteSpace(ruleId)||
+            string.IsNullOrWhiteSpace(individualId)||parent==null||
+            !ReproductionRules.TryGet(ruleId,out var rule)||
+            rule?.Mode!=ReproductionMode.Clonal)
+            return new(ReproductionStatus.Rejected);
+        var random=calculationRandom?.Create(saveId,"reproduction",requestId,fingerprint)??randomFactory();
+        return Pipeline(random).Execute(ruleId,new ReproductionParent(individualId,parent));
+    }
     private JournaledReproduction CreateReproduction(string saveId)=>new(Pipeline(randomFactory()),
         calculationRandom==null?null:(id,fingerprint)=>Pipeline(calculationRandom.Create(saveId,"reproduction",id,fingerprint)));
     private JournaledOperations CreateOperations(string saveId)=>new(Engineering,randomFactory,

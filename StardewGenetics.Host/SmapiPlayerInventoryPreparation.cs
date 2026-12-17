@@ -46,10 +46,9 @@ internal static class SmapiPlayerInventoryPreparation
         {
             if(Resolve(change.Address) is not { } physical||!physical.Available())return null;
             var old=physical.Read();
-            // 已存在的映射物品登记为始祖时只写入 ModData，保留原 Item 实例及全部游戏属性。
+            // 已存在的映射物品原位绑定（始祖或机器产物）只写入 ModData，保留原 Item 实例及全部游戏属性。
             if(change.Before==null&&change.After!=null&&old!=null)
             {
-                if(resolveSlot!=null)return null;
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
                 var material=candidate(change.After.MaterialId);
@@ -59,7 +58,14 @@ internal static class SmapiPlayerInventoryPreparation
                     material.State!="core.active"||material.Quantity!=change.After.Quantity||
                     material.Record.MaterialId!=change.After.MaterialId||
                     material.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
-                    material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId)
+                    material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
+                    (resolveSlot!=null&&outputItemId(change) is { } expectedId&&
+                        expectedId.Length>0&&old.QualifiedItemId!=expectedId)||
+                    (change.OutputQuality is int expectedQuality&&
+                        (old is StardewValley.Object qualityObject?qualityObject.Quality:0)!=expectedQuality)||
+                    change.OutputFlowerColor!=null||
+                    (resolveSlot!=null&&(old.Stack!=observed.Quantity||
+                        SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint)))
                     return null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
                     saveId,change.After.MaterialId,mapping.SpeciesId,

@@ -71,8 +71,12 @@ internal sealed class SmapiHarvestOutputAttempt
                 var origin=proof.Tile*64f+new Microsoft.Xna.Framework.Vector2(32f,32f);
                 return SmapiGroundSlotMutation.ReserveCreatedOutput(proof.Player,proof.Location,
                     origin,outputSlot.Address,created,saveId,candidate,
-                    ()=>CanWriteReservedSlot(requireEmpty:true));
+                    ()=>CanWriteReservedSlot(requireEmpty:true),requireCurrentLocation:!proof.IsJunimoRoute);
             }
+            if(HostInventoryAddressEvidence.TryStockSlot(outputSlot.Address,out var kind,out var owner,out int hutSlot)&&
+                kind=="junimo-hut")
+                return SmapiContainerDiscovery.ReserveJunimoHutOutput(owner,hutSlot,created,
+                    ()=>CanWriteReservedSlot(requireEmpty:true));
             return SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,outputSlot.Slot,
                 created,requireUnbound:false,canApply:()=>CanWriteReservedSlot(requireEmpty:true));
         }
@@ -111,12 +115,14 @@ internal sealed class SmapiHarvestOutputAttempt
     private bool CanWriteReservedSlot(bool requireEmpty)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,proof.Player)||
-            !ReferenceEquals(Game1.currentLocation,proof.Location)||
-            !ReferenceEquals(proof.Player.currentLocation,proof.Location)||
-            (!outputSlot.IsGround&&(outputSlot.Slot<0||proof.Player.Items.Count<=outputSlot.Slot)))return false;
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||
+                ReferenceEquals(Game1.currentLocation,proof.Location)&&
+                ReferenceEquals(proof.Player.currentLocation,proof.Location))||
+            (!outputSlot.IsGround&&!proof.IsJunimoRoute&&
+                (outputSlot.Slot<0||proof.Player.Items.Count<=outputSlot.Slot)))return false;
 
-        if(!proof.Location.terrainFeatures.TryGetValue(proof.Tile,out var feature)||
-            !ReferenceEquals(feature,proof.Dirt))return false;
+        if(!HostPlantSite.Matches(proof.Location,proof.Tile,proof.Dirt,proof.IsPot))return false;
 
         // Outputs are written before the Crop lifecycle mutation so an interrupted
         // partial output set leaves the original Crop available for recovery.
@@ -124,6 +130,10 @@ internal sealed class SmapiHarvestOutputAttempt
         if(!requireEmpty)return true;
         if(outputSlot.IsGround)
             return SmapiGroundInventoryScanner.MatchesAddress(outputSlot.Address,false,proof.Player);
+        if(proof.IsJunimoRoute)
+            return HostInventoryAddressEvidence.TryStockSlot(outputSlot.Address,out var kind,out var owner,out int index)&&
+                kind=="junimo-hut"&&owner==proof.JunimoHutOwner&&
+                SmapiContainerDiscovery.JunimoHutSlotEmpty(owner,index);
         return proof.Player.Items[outputSlot.Slot]==null;
     }
 }

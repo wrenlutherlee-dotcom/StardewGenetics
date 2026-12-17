@@ -8,6 +8,7 @@ using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
 
@@ -20,7 +21,8 @@ internal sealed record FounderBootstrapReport(
 
 /// <summary>
 /// 将背包内具有一致 item/seed 映射的未绑定种子登记为始祖，并通过现有联合事务写入物品身份。
-/// 仅由主玩家存档加载后的初始化及背包变化事件调用；其他来源物品不会因 item 映射而自动成为种子始祖。
+/// 仅具有纯无性克隆规则且映射一致的收获物（如基础蘑菇）可登记；机器输入时允许为明确映射的
+/// 未绑定收获物建立始祖身份，再进入同一加工消耗/克隆流程。
 /// </summary>
 internal sealed class SmapiFounderBootstrap
 {
@@ -40,8 +42,21 @@ internal sealed class SmapiFounderBootstrap
         random=new CalculationRandom(this.secret);
     }
 
+    /// <summary>为机器输入中已映射但未绑定的收获物建立始祖身份；成功后返回真实绑定。</summary>
+    internal bool TryRegisterMappedHarvestInput(Farmer player,int index,Item expected)
+    {
+        if(player==null||expected==null||index<0||index>=player.Items.Count||
+            !ReferenceEquals(player.Items[index],expected)||SmapiBatchHook.IsManaged(expected)||
+            !session.CanBeginTransaction)return false;
+        var report=RegisterMappedPlayerItems(player,allowMappedHarvest:true,onlyIndex:index);
+        return report.Issues.Count==0&&report.Registered==1&&
+            report.LastStatus==JointCommitStatus.Committed&&
+            player.Items[index]==expected&&SmapiBatchHook.IsManaged(expected);
+    }
+
     /// <summary>处理一次主机玩家背包快照；任一事务不确定时立即停止后续登记。</summary>
-    internal FounderBootstrapReport RegisterMappedPlayerItems(Farmer player)
+    internal FounderBootstrapReport RegisterMappedPlayerItems(Farmer player,
+        bool allowMappedHarvest=false,int? onlyIndex=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !session.CanBeginTransaction||!core.RulesFrozen)
@@ -52,15 +67,32 @@ internal sealed class SmapiFounderBootstrap
             core.Bindings,id=>FindCurrent(id),id=>core.Definitions.TryGetSpecies(id,out _),core.Carriers);
         if(initial.Issues.Count!=0)return new(0,null,initial.Issues);
 
-        // Founder registration is seed-only. Harvested produce and other item-role
-        // materials must not silently become new founders merely because they share a species mapping.
+        // 普通种子沿用原始祖入口；仅具有纯无性克隆规则且映射一致的收获物
+        // （如基础蘑菇）可在进入宿主库存时登记为始祖，有性作物产物不走此入口。
         var seedCandidates=initial.Candidates.Where(candidate=>
-            candidate.Item is StardewValley.Object seed&&seed.Category==-74&&
-            HostFounderCandidateSelection.IsEligibleSeed(
-                isSeed:true,
-                core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Item),
-                core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Seed),
-                candidate.SpeciesId)).ToArray();
+        {
+            if(candidate.Item is not StardewValley.Object item||item.bigCraftable.Value)
+                return false;
+            if(onlyIndex!=null)
+            {
+                if(!int.TryParse(candidate.Address.SlotId,
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,out int candidateIndex)||
+                    candidateIndex!=onlyIndex)return false;
+            }
+            var itemMap=core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Item);
+            if(item.Category==-74)
+                return HostFounderCandidateSelection.IsEligibleSeed(
+                    isSeed:true,itemMap,
+                    core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Seed),
+                    candidate.SpeciesId);
+            var harvestMap=core.Bindings.Find("stardew",candidate.QualifiedItemId,MaterialRoles.Harvest);
+            var rules=core.ReproductionRules.ForSpecies(candidate.SpeciesId);
+            bool clonalOnly=rules.Count>0&&rules.All(rule=>rule.Mode==ReproductionMode.Clonal);
+            return HostFounderCandidateSelection.IsEligibleAsexualHarvest(
+                isHarvestItem:true,itemMap,harvestMap,candidate.SpeciesId,
+                clonalOnly||allowMappedHarvest);
+        }).ToArray();
 
         int registered=0;
         JointCommitStatus? lastStatus=null;

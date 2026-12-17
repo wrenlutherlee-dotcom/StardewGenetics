@@ -161,19 +161,33 @@ internal static class SmapiHarvestForwardRecovery
         }
 
         var verifiedSlots=new HashSet<int>();
+        var verifiedAddresses=new HashSet<InventoryAddress>();
         foreach(var change in outputChanges)
         {
-            if(change.Address.ContainerId!="player:"+player.UniqueMultiplayerID.ToString(
-                System.Globalization.CultureInfo.InvariantCulture)||
-                !int.TryParse(change.Address.SlotId,System.Globalization.NumberStyles.None,
+            if(change.After==null||change.OutputQuality is not (0 or 1 or 2 or 4)||
+                !verifiedAddresses.Add(change.Address)||!addressExists(change.Address,snapshot))
+                return false;
+            Item? actual=null;
+            if(change.Address.ContainerId=="player:"+player.UniqueMultiplayerID.ToString(
+                System.Globalization.CultureInfo.InvariantCulture))
+            {
+                if(!int.TryParse(change.Address.SlotId,System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture,out int slot)||
-                slot<0||slot>=player.Items.Count||!verifiedSlots.Add(slot)||
-                change.After==null||change.OutputQuality is not (0 or 1 or 2 or 4)||
-                !addressExists(change.Address,snapshot))return false;
+                    slot<0||slot>=player.Items.Count||!verifiedSlots.Add(slot))return false;
+                actual=player.Items[slot];
+            }
+            else if(HostInventoryAddressEvidence.TryStockSlot(change.Address,out var stockKind,
+                out var stockOwner,out int stockSlot)&&stockKind=="junimo-hut")
+            {
+                var target=SmapiContainerDiscovery.FindJunimoHutTarget(stockOwner);
+                if(target==null||!target.Available()||stockSlot<0||stockSlot>=target.Items.Count)
+                    return false;
+                actual=target.Items[stockSlot];
+            }
+            else return false;
 
             var expected=change.After;
             var observed=snapshot.Slots.SingleOrDefault(item=>item.Address==change.Address);
-            var actual=player.Items[slot];
             var materialCandidateId=expected.MaterialId;
             bool offspring=materialCandidateId==seedId;
             string itemId=offspring?"(O)"+plantObjectId:harvestObjectId;

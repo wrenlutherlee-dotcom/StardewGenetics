@@ -25,4 +25,24 @@ internal static class HostFounderCandidateSelection
 
         return true;
     }
+
+    /// <summary>
+    /// 仅允许具有一致 item/harvest 映射且物种只注册无性克隆规则的普通收获物
+    /// （如基础蘑菇）在进入宿主库存时登记为始祖；有性作物产物仍由植株收获事务登记。
+    /// </summary>
+    internal static bool IsEligibleAsexualHarvest(bool isHarvestItem,SpeciesBinding? itemMapping,
+        SpeciesBinding? harvestMapping,string candidateSpeciesId,bool hasClonalOnlyRule)
+    {
+        if(!isHarvestItem||!hasClonalOnlyRule||itemMapping==null||harvestMapping==null||
+            string.IsNullOrWhiteSpace(candidateSpeciesId)||
+            itemMapping.AdapterId!="stardew"||harvestMapping.AdapterId!="stardew"||
+            itemMapping.Role!=MaterialRoles.Item||harvestMapping.Role!=MaterialRoles.Harvest||
+            itemMapping.ObjectId!=harvestMapping.ObjectId||
+            itemMapping.CarrierDefinitionId!=null||harvestMapping.CarrierDefinitionId!=null||
+            string.IsNullOrWhiteSpace(itemMapping.SpeciesId)||
+            itemMapping.SpeciesId!=harvestMapping.SpeciesId||
+            itemMapping.SpeciesId!=candidateSpeciesId)
+            return false;
+        return true;
+    }
 }

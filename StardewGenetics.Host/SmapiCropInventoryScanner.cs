@@ -18,16 +18,15 @@ internal static class SmapiCropInventoryScanner
         foreach(var location in locations)
         {
             if(location==null)continue;
-            foreach(var entry in location.terrainFeatures.Pairs)
+            foreach(var plant in HostPlantSite.Enumerate(location))
             {
-                if(entry.Value is not HoeDirt dirt||dirt.crop is not Crop crop)continue;
-                var seedId=crop.netSeedIndex.Value.ToString(
+                var seedId=plant.Crop.netSeedIndex.Value.ToString(
                     System.Globalization.CultureInfo.InvariantCulture);
-                var raw=crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-                var fingerprint=Fingerprint(location.NameOrUniqueName,(int)entry.Key.X,(int)entry.Key.Y,
-                    seedId,crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}));
+                var raw=plant.Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
+                var fingerprint=Fingerprint(location.NameOrUniqueName,(int)plant.Tile.X,
+                    (int)plant.Tile.Y,seedId,plant.Crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}));
                 observed.Add(HostCropInventoryObservation.Create(location.NameOrUniqueName,
-                    (int)entry.Key.X,(int)entry.Key.Y,seedId,raw,fingerprint,bindings));
+                    (int)plant.Tile.X,(int)plant.Tile.Y,seedId,raw,fingerprint,bindings,plant.IsPot));
             }
         }
         return observed.AsReadOnly();

@@ -7,14 +7,17 @@ namespace StardewGenetics.Host;
 internal static class HostCropInventoryObservation
 {
     internal static ObservedInventorySlot Create(string locationUniqueName,int tileX,int tileY,
-        string seedObjectId,string? binding,string physicalFingerprint,SpeciesBindings bindings)
+        string seedObjectId,string? binding,string physicalFingerprint,SpeciesBindings bindings,
+        bool pot=false)
     {
         if(string.IsNullOrWhiteSpace(locationUniqueName)||tileX<0||tileY<0||
             string.IsNullOrWhiteSpace(seedObjectId)||string.IsNullOrWhiteSpace(physicalFingerprint)||
             bindings==null)
             throw new ArgumentException("Invalid crop observation evidence.");
 
-        var address=HostPlantSlotAddress.Create(locationUniqueName,tileX,tileY);
+        var address=pot
+            ?HostPlantSlotAddress.CreatePot(locationUniqueName,tileX,tileY)
+            :HostPlantSlotAddress.Create(locationUniqueName,tileX,tileY);
         if(!HostPlantSlotAddress.TryParse(address,out _,out _,out _))
             throw new ArgumentException("Invalid crop slot address.");
         var mapping=bindings.Find("stardew",seedObjectId,MaterialRoles.Plant);

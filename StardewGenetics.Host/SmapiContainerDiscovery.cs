@@ -2,6 +2,7 @@ using StardewValley;
 using StardewValley.Objects;
 using StardewValley.Menus;
 using StardewValley.Locations;
+using StardewValley.Buildings;
 using StardewGenetics.Core.Transactions;
 using StardewModdingAPI;
 using StardewGenetics.Core.History;
@@ -72,6 +73,98 @@ internal static class SmapiContainerDiscovery
                 ReferenceEquals(Game1.getFarm(),farm)&&ReferenceEquals(farm.getShippingBin(player),list));
     }
 
+    internal sealed record JunimoHutTarget(GameLocation Location,JunimoHut Hut,
+        Chest Chest,IList<Item> Items,int Capacity,Func<bool> Available);
+
+    private static string? JunimoOwner(JunimoHut hut)
+    {
+        if(hut==null||hut.id.Value==Guid.Empty)return null;
+        return hut.id.Value.ToString("N");
+    }
+
+    internal static JunimoHutTarget? FindJunimoHutTarget(string owner)
+    {
+        if(!Context.IsMainPlayer||string.IsNullOrWhiteSpace(owner))return null;
+        var seen=new HashSet<JunimoHut>(ReferenceEqualityComparer.Instance);
+        var results=new List<JunimoHutTarget>();
+        foreach(var location in PersistentLocations())
+            foreach(var building in location.buildings)
+            {
+                if(building is not JunimoHut hut||JunimoOwner(hut)!=owner||!seen.Add(hut))continue;
+                var chest=hut.GetOutputChest();
+                if(chest==null)continue;
+                var items=chest.Items;
+                int capacity=Math.Max(1,chest.GetActualCapacity());
+                var ownerHut=hut;var ownerLocation=location;var ownerChest=chest;var ownerItems=items;
+                results.Add(new(location,hut,chest,items,capacity,()=>
+                    Context.IsMainPlayer&&PersistentLocations().Any(map=>ReferenceEquals(map,ownerLocation))&&
+                    ownerLocation.buildings.Any(candidate=>ReferenceEquals(candidate,ownerHut))&&
+                    ReferenceEquals(ownerHut.GetOutputChest(),ownerChest)&&
+                    ReferenceEquals(ownerChest.Items,ownerItems)));
+            }
+        return results.Count==1?results[0]:null;
+    }
+
+    internal static bool JunimoHutSlotEmpty(string owner,int slot)
+    {
+        var target=FindJunimoHutTarget(owner);
+        return target!=null&&target.Available()&&slot>=0&&slot<target.Capacity&&
+            (slot>=target.Items.Count||target.Items[slot]==null);
+    }
+
+    internal static IReadOnlyList<int>? JunimoHutEmptySlots(string owner,int count)
+    {
+        if(count<=0)return Array.Empty<int>();
+        var target=FindJunimoHutTarget(owner);
+        if(target==null||!target.Available())return null;
+        var result=new List<int>(count);
+        int limit=Math.Min(target.Items.Count,target.Capacity);
+        for(int i=0;i<limit&&result.Count<count;i++)
+            if(target.Items[i]==null)result.Add(i);
+        for(int i=target.Items.Count;i<target.Capacity&&result.Count<count;i++)
+            result.Add(i);
+        return result.Count==count?result.AsReadOnly():null;
+    }
+
+    internal static HostExactEmptySlotWrite<Item>? ReserveJunimoHutOutput(string owner,int slot,Item item,
+        Func<bool>? canApply=null)
+    {
+        var target=FindJunimoHutTarget(owner);
+        if(target==null||item==null||slot<0||slot>=target.Capacity||
+            slot<target.Items.Count&&target.Items[slot]!=null||
+            item.Stack<=0||item.Stack>item.maximumStackSize())return null;
+        bool append=slot>=target.Items.Count;
+        int expectedCount=slot;
+        bool appendAttempted=false;
+        bool Available()=>target.Available()&&
+            (append
+                ?(appendAttempted?target.Items.Count==expectedCount+1:target.Items.Count<=expectedCount)
+                :target.Items.Count>slot);
+        Item? Read()=>slot<target.Items.Count?target.Items[slot]:null;
+        void Write(Item? value)
+        {
+            if(!target.Available())throw new InvalidOperationException("Junimo hut output slot unavailable.");
+            if(append)
+            {
+                if(value!=null&&target.Items.Count==expectedCount)
+                {
+                    appendAttempted=true;
+                    target.Items.Add(value);
+                }
+                else if(value==null&&target.Items.Count==expectedCount+1)target.Items.RemoveAt(slot);
+                else if(value!=null&&target.Items.Count==expectedCount+1)target.Items[slot]=value;
+                else throw new InvalidOperationException("Invalid Junimo hut append.");
+                return;
+            }
+            target.Items[slot]=value!;
+        }
+        var reservation=new HostExactEmptySlotWrite<Item>(item,Available,Read,Write,
+            actual=>ReferenceEquals(actual,item)&&actual.Stack==item.Stack&&
+                SmapiItemFingerprint.Compute(actual)==SmapiItemFingerprint.Compute(item),
+            ()=>canApply==null||canApply());
+        return reservation.IsReady()?reservation:null;
+    }
+
     private static IEnumerable<Stock> Stocks(Farmer player)
     {
         foreach(var shop in PersistentLocations().OfType<ShopLocation>())
@@ -81,6 +174,16 @@ internal static class SmapiContainerDiscovery
         }
         yield return MainShipping(player);
         foreach(var buyback in SmapiConsumptionHook.BuybackStocks())yield return buyback;
+        foreach(var location in PersistentLocations())
+            foreach(var building in location.buildings)
+                if(building is JunimoHut hut&&JunimoOwner(hut) is { } owner)
+                {
+                    var chest=hut.GetOutputChest();
+                    if(chest!=null)
+                        yield return new("junimo-hut",owner,chest.Items,()=>
+                            Context.IsMainPlayer&&ReferenceEquals(
+                                FindJunimoHutTarget(owner)?.Chest,chest));
+                }
     }
 
     /// <summary>观察受支持的原版物料库存，不将商店展示/回购代理当作第二份实体。</summary>

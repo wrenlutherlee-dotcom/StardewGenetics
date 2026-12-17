@@ -36,9 +36,10 @@ internal sealed class SmapiMaturityTransaction
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
             return false;
 
-        var location=dirt.Location;
+        var location=HostPlantSite.FindLocation(dirt);
         if(location==null)return false;
-        if(FindTile(location,dirt)==null)return false;
+        bool pot=HostPlantSite.IsPotDirt(location,dirt.Tile,dirt);
+        if(!HostPlantSite.Matches(location,dirt.Tile,dirt,pot))return false;
         var snapshot=session.Store.Read();
         if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
             return false;
@@ -113,11 +114,4 @@ internal sealed class SmapiMaturityTransaction
         return true;
     }
 
-    private static Vector2? FindTile(GameLocation location,HoeDirt dirt)
-    {
-        foreach(var tile in location.terrainFeatures.Keys)
-            if(location.terrainFeatures.TryGetValue(tile,out var feature)&&
-                ReferenceEquals(feature,dirt))return tile;
-        return null;
-    }
 }

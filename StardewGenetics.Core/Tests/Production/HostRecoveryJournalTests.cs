@@ -54,6 +54,73 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(intent with {Inventory=foreign}));
     }
 
+    [Fact]
+    public void ProcessingConsumptionIsCanonicalBatchHistoryOnlyForExactQuantity()
+    {
+        var address=new InventoryAddress("stardew.inventory","player:42","0");
+        var before=new GeneticInventorySnapshot(address.AdapterId,0,
+            new[]{new GeneticInventorySlot(address,"old",5)});
+        var plan=BatchInventoryPlan.Consume("tx",before,address,1)!;
+        var payload=System.Text.Json.JsonSerializer.Serialize(new {plan,quantity=1,reason="processing"});
+        var intent=new JointInventoryIntent(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+            Events=new[]{new GeneticEventDraft("core.batch.consume","old",payload)}},plan);
+        Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(new JointInventoryIntent(
+            new PreparedTransaction("tx","fingerprint",0,"candidate"){
+                Events=new[]{new GeneticEventDraft("core.batch.consume","old",
+                    System.Text.Json.JsonSerializer.Serialize(new {plan,quantity=2,reason="processing"}))}},
+            plan)));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(new JointInventoryIntent(
+            new PreparedTransaction("tx","fingerprint",0,"candidate"){
+                Events=new[]{new GeneticEventDraft("core.batch.consume","old",
+                    System.Text.Json.JsonSerializer.Serialize(new {plan,quantity=1,reason="processing"},
+                        new System.Text.Json.JsonSerializerOptions()))}},
+            plan with {Changes=new[]{new InventorySlotChange(
+                HostInventoryAddressEvidence.MachineSlot("Farm",1,2),
+                new GeneticInventorySlot(HostInventoryAddressEvidence.MachineSlot("Farm",1,2),"old",1),null)}})));
+    }
+
+    [Fact]
+    public void ClonalProductionHistoryRequiresCanonicalMachineOutputAndPayload()
+    {
+        var source=new InventoryAddress("stardew.inventory","player:42","0");
+        var output=HostInventoryAddressEvidence.MachineSlot("Farm",2,3);
+        var baseline=new GeneticInventorySnapshot(source.AdapterId,0,
+            new[]{new GeneticInventorySlot(source,"parent",5)});
+        var plan=new GeneticInventoryPlan("tx",source.AdapterId,0,new[]{
+            new InventorySlotChange(source,baseline.Slots[0],
+                baseline.Slots[0] with {Quantity=4}),
+            new InventorySlotChange(output,null,new GeneticInventorySlot(output,"clone",3))
+                {OutputQuality=0}
+        });
+        string Payload(GeneticInventoryPlan recorded,int consumed,int produced,int quality)=>
+            System.Text.Json.JsonSerializer.Serialize(new {
+                rulesRevision="rules",plan=recorded,adapterId="stardew",
+                inputObjectId="(O)400",inputRole=MaterialRoles.Harvest,
+                outputObjectId="(O)472",outputRole=MaterialRoles.Seed,
+                ruleId="pack.clone",time=new GeneticTime("game",1),consumedQuantity=consumed,
+                outputQuantity=produced,quality});
+        JointInventoryIntent Intent(GeneticInventoryPlan actual,GeneticInventoryPlan recorded,
+            string subject,int consumed,int produced,int quality)=>
+            new(new PreparedTransaction("tx","fingerprint",0,"candidate"){
+                Events=new[]{new GeneticEventDraft("core.propagation.clonal",subject,
+                    Payload(recorded,consumed,produced,quality))}},actual);
+        Assert.True(HostJointRecoveryJournal.IsBatchInventoryOnly(
+            Intent(plan,plan,"clone",1,3,0)));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(
+            Intent(plan,plan,"clone",2,3,0)));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(
+            Intent(plan,plan,"other",1,3,0)));
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(
+            Intent(plan,plan,"clone",1,3,1)));
+        var nonCanonical=new InventoryAddress("stardew.inventory","mystery","0");
+        var badPlan=plan with {Changes=new[]{
+            plan.Changes[0],
+            new InventorySlotChange(nonCanonical,null,new GeneticInventorySlot(nonCanonical,"clone",3))}};
+        Assert.False(HostJointRecoveryJournal.IsBatchInventoryOnly(
+            Intent(badPlan,badPlan,"clone",1,3,0)));
+    }
+
     [Theory]
     [InlineData("shipping","shipping",5,true)]
     [InlineData("shipping","mini",5,true)]

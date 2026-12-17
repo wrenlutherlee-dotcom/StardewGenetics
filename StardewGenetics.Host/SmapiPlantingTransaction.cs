@@ -38,7 +38,7 @@ internal sealed class SmapiPlantingTransaction
     /// 调用方必须拦截原版 placementAction 的后续执行及其独立扣种子行为。
     /// </summary>
     internal JointCommitStatus TryPlant(StardewValley.Object seed,GameLocation location,
-        int pixelX,int pixelY,Farmer player)
+        int pixelX,int pixelY,Farmer player,bool pot=false)
     {
         if(!IsManagedSeed(seed)||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player)||!ReferenceEquals(location,Game1.currentLocation)||
@@ -69,7 +69,7 @@ internal sealed class SmapiPlantingTransaction
         if(!HostPlantingInputPolicy.TryGetTileCoordinates(pixelX,pixelY,out int tileX,out int tileY))
             return JointCommitStatus.Rejected;
         var proof=SmapiPlantingSlotPreparation.Observe(player,location,tileX,tileY,
-            seedAddress,saveId,core.Bindings,currentState.Lifecycle.Find);
+            seedAddress,saveId,core.Bindings,currentState.Lifecycle.Find,pot);
         if(proof==null)return JointCommitStatus.Rejected;
 
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,
@@ -87,7 +87,9 @@ internal sealed class SmapiPlantingTransaction
             tracked.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
             return JointCommitStatus.Rejected;
 
-        var plantAddress=HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
+        var plantAddress=pot
+            ?HostPlantSlotAddress.CreatePot(location.NameOrUniqueName,tileX,tileY)
+            :HostPlantSlotAddress.Create(location.NameOrUniqueName,tileX,tileY);
         long day=Game1.stats.DaysPlayed;
         long tick=checked(day*10000L+Game1.timeOfDay);
         var time=new GeneticTime("stardew:"+saveId,tick);

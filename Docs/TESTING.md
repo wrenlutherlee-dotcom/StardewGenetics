@@ -63,7 +63,7 @@ A3.6-R1 最终定向修复新增 7 项回归（Production Tests 最终 778/778 �
 - 染色体重组生产调用链核查：`GeneticsCore.KernelResolver` 在冻结后使用 `FrozenReproductionSettings.GetSegregation(species)`，`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，因此算法与生产参数接入均存在；默认 `SegregationOptions.RecombinationPer100=0`，本轮未改概率、默认配置、随机消费或确定性结果。已修正过时注释，明确算法存在、生产参数接入、默认零率与完整实机验收的区别。
 - 有限性能收敛与可复核指标：`SmapiHarvestTransaction` 首次 `Observe` 返回同一次主线程准备快照及观察列表，移除其后立即重复的 `SmapiJointInventoryScanner.Scan`（该准备阶段扫描次数 2→1；真实写入前 Revalidate、适配器独立读取/投影复核、补偿与恢复扫描保留）。`HarvestFlowerColorPlanning` 的批量 `BindMany`/`ValidateMany` 每次调用只恢复候选 Core 一次（测试夹具断言 3 输出批次均为 1 次恢复，原为每输出 1 次）。D3 容器地址索引经评估可能影响真实实体引用/钱包列表/动态回购与歧义拒绝且缺少游戏实机验证，本轮仅记录静态定位开销与建议，未实施高风险优化；无实机性能数据，不将本批优化标记为 C29 全面完成。
 - A3.7-R1 本地验证命令与结果：`dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 838 通过/0 失败/0 跳过；`dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 成功、25 个既有 nullable 警告/0 错误。仍为纯逻辑/内存替身验证，不证明真实 SMAPI 双机、真实存档持久化或游戏实机行为；`RealRemoteWritesEnabled=false` 保持。
-- A3.7-R2 新增 7 项待验证用例。4 项使用 `HostHarvestPlanPreparation` 和主机地址进入 `Begin`，覆盖单花、多花、再生与非再生，以及带子代时写入失败后 `Recover` 仅应用一次。另 3 项验证空白物种映射标识、负载库存标识不匹配、替换已预检映射并重算指纹均不能写入。部分收获恢复用例另补充错误映射拒绝断言。按上方命令重跑 Production Tests 和 Host Release Rebuild，测试使用内存库存，实际花卉采收仍需游戏验收。
+- A3.7-R2 新增 7 项用例（4 项 `HostHarvestPlanPreparation` 单花/多花/再生/非再生联合提交与中断恢复一次应用，3 项物种映射标识/库存标识不匹配与替换映射指纹拒绝），已纳入当前 Production Tests 基线（845/845）；A4 后基线为 857/857。测试使用内存库存，实际花卉采收仍需游戏验收。
 
 ### A3.6 后未来真实双端联机验收清单（待双机环境，不新增文档）
 
@@ -90,6 +90,19 @@ A3.6-R1 最终定向修复新增 7 项回归（Production Tests 最终 778/778 �
 | 专项双机/必要分屏实机 | 安装匹配版本，记录主/客机日志、存档、请求/事务 ID、前后 Core/物理数量；先验证主机对远端实物库存读取/写入及原版回传不会覆盖权威结果；按阶段演练背包、田间、箱子、商店/回购、独立/共享钱包出货、消耗、竞争与断连；重发、漏回执、过期请求、异常重连、权限变化、Saving/Saved 及重载，核对两端视图、真实库存、持久证据及无重复副作用。另测无 Mod/版本不兼容及降级拒绝，不能将连得上等同安全。 |
 
 每一新增业务先证明必要的实际物理写入、原版拦截、权限、重放及保存依据，再启用；运行环境不具备时标记实机待验收，不降级绕过或伪造成功。A3 不新增跨存档网络日志/未保存进度恢复；既有 A2 验收和其他冻结门禁继续有效。
+
+## A4 剩余原版生命周期与生产入口测试
+
+A4 新增/补齐的自动化覆盖（不替代真实 SMAPI/游戏实体验收）：
+- Core 无性克隆准备：`ClonalProductionPreparationTests` 覆盖输入消耗与独立克隆批次、家系/世代保留、整批消耗、缺失/非克隆规则拒绝、错误物种映射/数量/同地址拒绝、输出占用/既有材料身份冲突拒绝、重放幂等与冲突；`ClonalRuleGuardTests` 验证 Core 仅接受已注册 Clonal 规则。
+- 宿主纯逻辑/契约：`HostAddressExtensionTests` 验证 `pot-crop` 与普通地块地址互斥及机器/祝尼魔屋输出持久槽地址；`HarvestSlotGuardTests` 增加显式 Junimo 自动收获路由；`HostFounderCandidateSelectionTests` 增加仅纯无性物种映射收获物始祖候选；`HostRecoveryJournalTests` 增加 `reason=processing` 消耗与 `core.propagation.clonal` 规范计划历史校验。
+- Host 生产接线：花盆投料复用种植联合事务与地址/恢复；种子制造机通过 `SmapiMachineHook` 与 `ExecuteClonalProduction` 在机器输出槽原位绑定克隆产物；普通机器输入统一消耗事务；祝尼魔产物写入祝尼魔屋输出箱并进入库存/恢复/最终确认；容器与受管理机器/花盆销毁 fail-closed；来宾请求保持阻塞且 `RealRemoteWritesEnabled=false`。
+- 本地验证命令结果：
+```powershell
+dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false
+dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+```
+Production Tests 857/857 通过（0 失败、0 跳过）；Host Release Build 成功、14 警告/0 错误。真实双机、真实机器/花盆/祝尼魔/保存重载、原版特殊产出与第三方自动化仍待实机验收。
 
 ## 综合实机验收
 

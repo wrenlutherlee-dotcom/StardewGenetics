@@ -9,7 +9,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 | Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。 |
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
-| Lifecycle Hooks | 原版种植、成熟/突变、自然授粉、收获、花色、再生及作物移除的事件和 Harmony 适配。 |
+| Lifecycle Hooks | 原版种植（含花盆）、成熟/突变、自然授粉、收获（含祝尼魔）、花色、再生、作物移除、机器输入消耗/种子制造机克隆及容器销毁保护的事件和 Harmony 适配。 |
 | Multiplayer | SmapiNetworkAdapter 负责真实 SMAPI 来源/定向传输及生命周期；HostNetworkSession/HostNetworkClient 负责 A3.1 有界握手、租期及只读探测。A3.2 复用会话接入只读远端背包观察及最小授权视图；A3.3-A/B 在只读边界上承载受控授权（authorization/execution 封包、载荷哈希去重、Committed/Pending/Quarantined 裁决回执、Indeterminate 不确定证据）及规范拆分请求 `inventory.split`：HostRemoteTransactionCoordinator 全局串行签发规范拆分授权、占用槽位/材料、证据裁决并经同一 Core 事务存储独立观察验证后提交；HostRemoteTransactionAuthorization 严格编解码授权、执行证据与拆分意图；HostRemoteSplitService 在 Host 侧从意图生成候选与 Host 输出身份；HostRemoteSplitExecution 提供纯逻辑受控执行与逆序补偿，SmapiRemoteSplitExecutor 适配所属客机真实 Farmer.Items；SmapiRemoteSlotObservation 提供主/客机只读槽位读取。A3.4 在同一协调器/网络会话上扩展普通田间操作白名单 `field.founder.register`/`field.plant`/`field.harvest`/`field.remove`/`ground.pickup`/`ground.destroy`：`HostRemoteFieldProtocol` 严格编解码请求/授权，`HostRemoteFieldService` 复核真实观察与 Core 候选，`HostRemoteFieldWorld` 抽象 Host 田间观察与可补偿变更，`HostRemoteFieldExecution`/`SmapiRemoteFieldExecutor` 受控操作所属客机自身库存，`SmapiRemoteFieldWorld` 适配真实 Host 农夫/地图/作物/地面掉落。A3.4-R1 修复授权前 RecoveryRequired 未入账并复用既有账本隔离。A3.5 通过 `IRemoteManagedAuthorization` 让容器/商店/出货/消耗授权复用同一 `fieldLedger`：`HostRemoteStorageProtocol`/`HostRemoteStorageWorld`/`HostRemoteStorageService`/`HostRemoteStorageExecution` 覆盖背包↔普通/大箱子、主/迷你出货与共享/独立钱包、临时回购/次日转售库存、食用/普通赠礼/丢弃/明确销毁与 Host-only 结算/回购退出；生产使用 `BlockedRemoteStorageWorld` 保持拒绝。A3.6 在现有协议/缓存上增加严格 `RemoteInventoryDelta` 授权视图差量、有界完整快照回退、主动/重连/过期刷新与只读通知；修复跨业务 RequestId 复用、结果 Operation 一致性、终态防降级/隔离升级、旧会话缓存失效与重传限速保留，并复核容量、跨玩家观察与保存边界。生产 `RealRemoteWritesEnabled=false`：Host 拆分、字段及存储/消耗新请求返回 Unavailable、客机执行委托保持 null；保存边界不伪称取消原版保存，存在未收敛远端事务时挂起并冻结 Host 会话直到重载，真实远端写入门禁不开放。设计及范围见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)，实现状态仅见 REQUIREMENTS.md。 |
 
 ## 启动与内容发现边界
@@ -98,6 +98,15 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - 有限性能：`SmapiHarvestSlotPreparation.Observe` 输出本次快照/观察，`SmapiHarvestTransaction` 复用首次准备结果移除立即重复扫描（独立写前复核、适配器投影验证、补偿/恢复观察保留）；批量花色规划单次恢复候选 Core。D3 容器地址索引经评估未实施高风险改动；无实机性能数据，不声称 C29 全面完成。
 - A3.7-R1 定向修复：查询未命中（未知/非所属）与受控业务请求排队超时（含重连重复申请）返回非业务终态 `Unavailable`，业务层查询校验失败、摘要不符或跨操作冲突返回非终态 `Conflict`，入队前的无效载荷处理见 [联机协议](../../Docs/MULTIPLAYER.md)；仅匹配原请求身份/操作/摘要的真实业务裁决形成终态并确认执行证据，查询不推进过期授权状态。花卉联合事务补齐完整遗传结构（含 `Chromosomes` 副本数）、规范事务 ID、事件负载指纹、母株/周期/移除或保留状态、完整授粉回执/子代交付与兼容母株规则指纹校验；候选子代与受精回执仍精确比较身份与完整结构。Host 前向/部分恢复补齐规范身份与负载指纹校验，复用 Core 现有派生/比较方法，不改变事务 ID、存档格式或遗传规则。
 - 收获事件的 `adapterId` 用于物种映射（`stardew`），`plan.AdapterId` 用于库存地址（`stardew.inventory`）。`HostHarvestIntentPlan.ValidateEffects` 核对本地主机预检时的花卉负载指纹并复算花色。前向和部分恢复从日志分别核对映射标识和库存计划，不能用库存标识替代物种映射标识。A3.7-R2 的验证范围见 [测试说明](../../Docs/TESTING.md)。
+
+## A4 生命周期与生产入口（自动化与构建通过，实机待验收）
+
+- 容器/销毁：`SmapiContainerHook` 阻止包含受管理物品的箱子销毁/内容倾倒、含受管理作物花盆及含受管理输出的机器爆炸/移除吞料；普通空容器与搬运保持原版。共享箱、冰箱、第三方/自动化容器仍未支持，客机写入保持关闭。
+- 种子制造机与机器输入：`SmapiMachineHook` 拦截 `Object.performObjectDropInAction`/`PlaceInMachine`/`ConsumeInventoryItem`，全部受管理输入消耗经 `HostJointTransactionExecutor` 联合事务（`reason=processing`）；普通机器输出保持未绑定。原版 `(BC)25` 种子制造机正常同物种种子产物使用 `ClonalProductionPreparation` 与 `ExecuteClonalProduction` 消耗输入、在机器 `heldObject` 输出槽原位绑定克隆产物并保留原版时间与 1–4 产量；混合种子/远古水果等特殊产出按原版保留未绑定；未绑定但映射的收获物先经始祖登记再进入同一流程。`machine:<location>:x,y/held` 作为持久槽位参与观察、补偿、前向恢复与最终确认。
+- 花盆：`HostPlantSite` 统一解析普通地块与 `IndoorPot.hoeDirt`；`IndoorPot.performObjectDropInAction` 接入普通种植事务，`pot-crop:x,y` 与地块地址独立，扫描/生长/成熟/花色/授粉候选/收获/移除/标记恢复/最终确认复用普通 Crop 逻辑。花盆销毁/爆炸保护；客机花盆请求当前阻塞。
+- 祝尼魔：`Crop.harvest` 祝尼魔路径由 Host 权威预检（`HarvestSlotGuard.IsJunimoHarvest`），全部遗传产物预留并写入祝尼魔屋输出箱 `stock:junimo-hut:<guid>`，普通副产物沿用地面路径；满箱阻止收获不吞料；再生/非再生状态、标记恢复、最终确认与前向恢复接入，真实祝尼魔同步待验收。
+- 蘑菇/无性物种边界：仅具有纯 Clonal 规则且 item/harvest 映射一致的收获物（如基础蘑菇）进入背包时登记始祖；Core `ClonalProductionPreparation` 支持后续克隆。原版蘑菇洞/蘑菇原木无输入亲本，新产出不构造隐藏亲本或新培育玩法，进入背包时初始化/保留身份；真实内容映射与实机待验收。
+- 测试与门禁：Production Tests 857/857 通过，Host Release Build 成功（14 警告/0 错误）；`RealRemoteWritesEnabled=false` 保持，真实双机/实体/存档验收延后。设计状态唯一来源见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md)。
 
 ## 支持范围与维护
 

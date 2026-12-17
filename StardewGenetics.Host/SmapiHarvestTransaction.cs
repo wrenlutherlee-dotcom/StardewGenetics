@@ -34,11 +34,14 @@ internal sealed class SmapiHarvestTransaction
     {
         if(crop==null||dirt==null||!crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return false;
-        if(!Context.IsMainPlayer||Game1.player==null||Game1.currentLocation==null||
+        if(!Context.IsMainPlayer||Game1.player==null||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint)||
-            junimoHarvester!=null||
             xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y)
+            return false;
+        var location=dirt.Location??HostPlantSite.FindLocation(dirt);
+        if(location==null||(junimoHarvester==null&&
+            (Game1.currentLocation==null||!ReferenceEquals(location,Game1.currentLocation))))
             return false;
 
         var currentSnapshot=session.Store.Read();
@@ -50,7 +53,7 @@ internal sealed class SmapiHarvestTransaction
         string DeriveOutputId(string parent,long cycle,int count,int index)
             =>HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,parent,cycle,count,index);
 
-        var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,Game1.currentLocation,
+        var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
             DeriveOutputId,null,out var observedSnapshot,out var observations);
@@ -127,7 +130,7 @@ internal sealed class SmapiHarvestTransaction
 
         if(status==JointCommitStatus.Committed)
         {
-            ApplyVanillaHarvestFeedback(proof);
+            if(proof.Junimo==null)ApplyVanillaHarvestFeedback(proof);
             // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
             // performs its normal destroyCrop call against an already-empty slot.
             return !proof.Regrows;

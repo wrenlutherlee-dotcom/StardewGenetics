@@ -28,12 +28,11 @@ internal static class SmapiPlantingEntityRecovery
     {
         if(!Context.IsMainPlayer||proof==null||bindings==null||find==null||
             string.IsNullOrWhiteSpace(saveId)||
-            !HostPlantSlotAddress.TryParse(proof.CropAddress,out var name,out int x,out int y))
+            !HostPlantSlotAddress.TryParse(proof.CropAddress,out var name,out int x,out int y,out bool pot))
             return HostPlantingEntityState.Unknown;
-        var locations=Game1.locations.Append(Game1.currentLocation)
-            .Where(location=>location!=null&&location.NameOrUniqueName==name).Distinct().ToArray();
-        if(locations.Length!=1||!locations[0].terrainFeatures.TryGetValue(new Vector2(x,y),out var feature)||
-            feature is not HoeDirt dirt)return HostPlantingEntityState.Unknown;
+        var location=HostPlantSite.FindUniqueLoaded(name);
+        if(location==null||!HostPlantSite.TryGetDirt(location,x,y,pot,out var dirt)||dirt==null)
+            return HostPlantingEntityState.Unknown;
         var crop=dirt.crop;
         string? raw=crop!=null&&crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
         string? expected=null;

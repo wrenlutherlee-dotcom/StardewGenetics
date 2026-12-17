@@ -22,6 +22,7 @@ internal sealed class SmapiPlantRemovalProof
     internal string EventId {get;}
     internal PlantRemovalReason Reason {get;}
     internal bool ShowAnimation {get;}
+    internal bool IsPot {get;}
 
     internal SmapiPlantRemovalProof(Farmer player,GameLocation location,Vector2 tile,
         HoeDirt dirt,Crop crop,string saveId,string materialId,string speciesId,
@@ -32,6 +33,7 @@ internal sealed class SmapiPlantRemovalProof
         SaveId=saveId;MaterialId=materialId;SpeciesId=speciesId;
         SeedObjectId=seedObjectId;Binding=binding;EventId=eventId;
         Reason=reason;ShowAnimation=showAnimation;
+        IsPot=HostPlantSite.IsPotDirt(location,tile,dirt);
     }
 
     /// <summary>实体写入前再次验证同一主机玩家、地图、土壤、作物和绑定字符串。</summary>
@@ -41,8 +43,7 @@ internal sealed class SmapiPlantRemovalProof
             !ReferenceEquals(Game1.currentLocation,Location)||
             !ReferenceEquals(Player.currentLocation,Location)||
             string.IsNullOrWhiteSpace(SaveId)||string.IsNullOrWhiteSpace(MaterialId)||
-            !Location.terrainFeatures.TryGetValue(Tile,out var feature)||
-            !ReferenceEquals(feature,Dirt)||!ReferenceEquals(Dirt.crop,Crop)||
+            !HostPlantSite.Matches(Location,Tile,Dirt,IsPot)||!ReferenceEquals(Dirt.crop,Crop)||
             Crop.netSeedIndex.Value!=SeedObjectId||
             (Reason==PlantRemovalReason.Death&&!Crop.dead.Value)||
             !Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||

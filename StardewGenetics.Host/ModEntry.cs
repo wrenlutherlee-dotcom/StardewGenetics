@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewModdingAPI;
 using HarmonyLib;
@@ -117,8 +118,12 @@ public sealed class ModEntry : Mod
             var harmony=new Harmony(ModManifest.UniqueID);
             SmapiGrowthHook.Install(harmony,ApplyGrowth);
             SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
-            SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting);
+            SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting);
             SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
+            SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
+                message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
+                ()=>{save?.BlockTransactions();});
+            SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
             SmapiMaturityHook.Install(harmony,ApplyMaturity);
             SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
             SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
@@ -700,6 +705,204 @@ public sealed class ModEntry : Mod
         return true;
     }
 
+    /// <summary>接管花盆投料：受管理种子仅经同一遗传种植联合事务处理。</summary>
+    private bool InterceptManagedPotPlanting(StardewValley.Objects.IndoorPot pot,Item dropInItem,
+        bool probe,Farmer? who,bool returnFalseIfItemConsumed,out bool result)
+    {
+        result=false;
+        if(core==null||dropInItem is not StardewValley.Object seed||
+            !HostPlantingInputPolicy.ShouldIntercept(seed.Category==-74,
+                core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null))
+            return false;
+        if(!Context.IsMainPlayer)
+        {
+            Monitor.Log("Managed flower pot planting is host-authoritative; guest input blocked.",
+                LogLevel.Warn);
+            return true;
+        }
+        if(probe)
+        {
+            result=true;
+            return true;
+        }
+        if(who==null||!ReferenceEquals(who,Game1.player)||pot?.Location is not GameLocation location||
+            planting==null||plantingBlocked||save==null||!save.CanBeginTransaction||
+            !ReferenceEquals(location,Game1.currentLocation))
+            return true;
+        try
+        {
+            int pixelX=checked((int)(pot.TileLocation.X*64f));
+            int pixelY=checked((int)(pot.TileLocation.Y*64f));
+            var status=planting.TryPlant(seed,location,pixelX,pixelY,who,pot:true);
+            if(status==JointCommitStatus.Committed)
+            {
+                // 事务已精确扣减种子，阻止原版调用者再次扣料。
+                who.ignoreItemConsumptionThisFrame=true;
+                result=true;
+                Monitor.Log($"Genetic flower pot planting committed at {location.NameOrUniqueName} "+
+                    $"({(int)pot.TileLocation.X},{(int)pot.TileLocation.Y}).",LogLevel.Trace);
+            }
+            else
+            {
+                if(status==JointCommitStatus.RecoveryRequired)
+                {
+                    plantingBlocked=true;
+                    save.BlockTransactions();
+                }
+                Monitor.Log($"Managed flower pot planting was blocked: {status}.",LogLevel.Warn);
+            }
+        }
+        catch(Exception ex)
+        {
+            plantingBlocked=true;
+            save.BlockTransactions();
+            Monitor.Log($"Managed flower pot planting failed; Host writes suspended: {ex}",LogLevel.Error);
+        }
+        return true;
+    }
+
+    private bool IsMappedHarvestInput(Item? item)
+        =>item!=null&&core!=null&&
+            core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Harvest)!=null;
+
+    /// <summary>
+    /// 机器输入消耗统一走宿主联合事务；种子制造机正常种子产物按已注册克隆规则绑定。
+    /// 未绑定但明确映射的收获物先建立始祖身份，再进入同一加工消耗/克隆事务。
+    /// </summary>
+    private bool InterceptManagedMachineConsumption(StardewValley.Object machine,Farmer player,
+        Item input,int index,int amount)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||
+            !ReferenceEquals(player,Game1.player)||machine==null||input==null||
+            index<0||index>=player.Items.Count||
+            !ReferenceEquals(player.Items[index],input)||amount<=0||amount>input.Stack||
+            machine.Location is not GameLocation location||!HostPlantSite.IsLoaded(location)||
+            machine.TileLocation.X<0||machine.TileLocation.Y<0||
+            machine.TileLocation.X!=(int)machine.TileLocation.X||
+            machine.TileLocation.Y!=(int)machine.TileLocation.Y)
+            return false;
+        try
+        {
+            var tile=machine.TileLocation;
+            if(!location.Objects.TryGetValue(tile,out var current)||!ReferenceEquals(current,machine))
+                return false;
+            if(!SmapiBatchHook.IsManaged(input))
+            {
+                if(!IsMappedHarvestInput(input)||founderBootstrap==null||
+                    !founderBootstrap.TryRegisterMappedHarvestInput(player,index,input)||
+                    !SmapiBatchHook.IsManaged(input))
+                    return false;
+            }
+            var snapshot=save.Store.Read();
+            string saveId=snapshot.SaveId;
+            CoreSaveState? Restore(CoreSaveSnapshot value)=>
+                core.TryRestoreSave(saveId,value,out var state)?state:null;
+            var state=Restore(snapshot);
+            if(state==null)return false;
+            var physical=SmapiPhysicalItemSlot.Player(player,index,
+                ()=>Context.IsMainPlayer&&ReferenceEquals(Game1.player,player)&&
+                    index<player.Items.Count&&ReferenceEquals(player.Items[index],input));
+            if(!physical.Available()||
+                !physical.Read()!.modData.TryGetValue(SmapiMaterialBinding.Key,out _))
+                return false;
+            bool seedMaker=machine.QualifiedItemId=="(BC)25";
+            if(!seedMaker)
+                return ExecuteProcessingConsumption(physical,input,amount,"processing",snapshot.SaveId)!=
+                    JointCommitStatus.Rejected;
+            var output=machine.heldObject?.Value as Item;
+            if(output==null||output.Stack<=0)return false;
+            bool special=output.QualifiedItemId is "(O)770" or "(O)499";
+            if(special)
+                return ExecuteProcessingConsumption(physical,input,amount,"processing",snapshot.SaveId)!=
+                    JointCommitStatus.Rejected;
+            return ExecuteSeedMakerClonalProduction(machine,location,snapshot,Restore,state,
+                physical,input,amount,output);
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Managed machine production failed; Host writes suspended: {ex}",LogLevel.Error);
+            return false;
+        }
+    }
+
+    private JointCommitStatus ExecuteProcessingConsumption(SmapiPhysicalItemSlot physical,Item input,
+        int amount,string reason,string saveId)
+    {
+        var status=groundTransactions!.ExecuteConsumptionAt(Game1.player,physical,input,amount,reason,
+            hostSecret!);
+        if(status==JointCommitStatus.RecoveryRequired)save!.BlockTransactions();
+        return status;
+    }
+
+    private bool ExecuteSeedMakerClonalProduction(StardewValley.Object machine,GameLocation location,
+        CoreSaveSnapshot snapshot,Func<CoreSaveSnapshot,CoreSaveState?> restore,CoreSaveState state,
+        SmapiPhysicalItemSlot sourcePhysical,Item input,int amount,Item output)
+    {
+        if(core==null||save==null||groundTransactions==null||hostSecret==null||
+            !ReferenceEquals(location,Game1.currentLocation))
+            return false;
+        string saveId=snapshot.SaveId;
+        var inputMapping=core.Bindings.Find("stardew",input.QualifiedItemId,MaterialRoles.Harvest);
+        var outputSeed=core.Bindings.Find("stardew",output.QualifiedItemId,MaterialRoles.Seed);
+        var outputItem=core.Bindings.Find("stardew",output.QualifiedItemId,MaterialRoles.Item);
+        if(inputMapping==null||outputSeed==null||outputItem==null||
+            inputMapping.CarrierDefinitionId!=null||outputSeed.CarrierDefinitionId!=null||
+            outputItem.CarrierDefinitionId!=null||
+            inputMapping.SpeciesId!=outputSeed.SpeciesId||outputSeed.SpeciesId!=outputItem.SpeciesId)
+            return false;
+        var sourceMaterial=SmapiMaterialBinding.Resolve(input,saveId,state.Lifecycle.Find,
+            inputMapping.SpeciesId,GeneticMaterialKind.Individual);
+        if(sourceMaterial.Status!=MaterialBindingStatus.Resolved||
+            sourceMaterial.Material?.State!="core.active"||
+            sourceMaterial.Material.Record.Material.Identity.SpeciesId!=inputMapping.SpeciesId)
+            return false;
+        var rules=core.ReproductionRules.ForSpecies(inputMapping.SpeciesId)
+            .Where(rule=>rule.Mode==ReproductionMode.Clonal).ToArray();
+        if(rules.Length!=1)return false;
+
+        int tileX=(int)machine.TileLocation.X,tileY=(int)machine.TileLocation.Y;
+        var machineAddress=HostInventoryAddressEvidence.MachineSlot(location.NameOrUniqueName,tileX,tileY);
+        var sourceAddress=sourcePhysical.Address;
+        var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,core.Bindings,
+            state.Lifecycle.Find,out var observations);
+        if(scan.Snapshot==null||scan.Issues.Count!=0)return false;
+        string outputMaterialId=HostStableIdentity.Derive(hostSecret!,"machine-clonal-material",
+            saveId,snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            sourceMaterial.Material.Record.MaterialId!,machineAddress.ContainerId,
+            machineAddress.SlotId,output.QualifiedItemId,output.Stack.ToString(
+                System.Globalization.CultureInfo.InvariantCulture),
+            amount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var time=new GeneticTime("stardew:"+saveId,
+            checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var preparation=new ClonalProductionPreparation(save.Store,restore,core.Bindings,
+            (rule,localSaveId,id,fingerprint,individual,parent)=>
+                core.CreateClonalOutcome(localSaveId,id,fingerprint,rule,individual,parent));
+        var prepared=preparation.Prepare(core.EffectiveRuleFingerprint!,snapshot.Revision,
+            scan.Snapshot,sourceAddress,amount,machineAddress,outputMaterialId,output.Stack,
+            "stardew",input.QualifiedItemId,MaterialRoles.Harvest,output.QualifiedItemId,
+            MaterialRoles.Seed,rules[0].Id,time,quality:output.Quality);
+        if(prepared==null)return false;
+        var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
+        if(guard==null)return false;
+        SmapiPhysicalItemSlot? Resolve(InventoryAddress address)
+        {
+            if(address==sourceAddress)return sourcePhysical;
+            if(address==machineAddress)
+                return SmapiMachineInventoryScanner.OutputSlot(machine,
+                    ()=>ReferenceEquals(location,Game1.currentLocation)&&
+                        location.Objects.TryGetValue(machine.TileLocation,out var current)&&
+                        ReferenceEquals(current,machine));
+            return null;
+        }
+        var status=groundTransactions.ExecuteClonalProduction(Game1.player,prepared.Core,
+            scan.Snapshot,prepared.Inventory,guard,Resolve,
+            change=>change.Address==machineAddress?output.QualifiedItemId:null);
+        if(status==JointCommitStatus.RecoveryRequired)save.BlockTransactions();
+        return status==JointCommitStatus.Committed;
+    }
+
     /// <summary>对可确认的工具破坏执行植株生命周期与田间实体联合移除。</summary>
     private SmapiPlantRemovalDecision InterceptManagedCropRemoval(HoeDirt dirt,
         StardewValley.Tool? tool,int damage,Microsoft.Xna.Framework.Vector2 tile)
@@ -785,10 +988,11 @@ public sealed class ModEntry : Mod
         {
             // 催熟/同日直接收获可能未经过 DayStarted；不得把尚未处理的成熟周期
             // 当作无授粉结果。先核验真实收获入口，再复用同一成熟与授粉事务。
-            if(junimoHarvester!=null||Game1.player==null||
-                !SmapiHarvestSlotPreparation.IsSupportedRoute(crop,Game1.player,isForcedScytheHarvest)||
+            bool junimo=junimoHarvester!=null;
+            if(Game1.player==null||
+                !SmapiHarvestSlotPreparation.IsSupportedRoute(crop,Game1.player,isForcedScytheHarvest,junimo)||
                 xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y||
-                !TryPrepareHarvestCycle(dirt,crop))return false;
+                !TryPrepareHarvestCycle(dirt,crop,junimo))return false;
             bool vanillaResult=harvest.TryHarvest(crop,dirt,xTile,yTile,
                 junimoHarvester,isForcedScytheHarvest);
             if(!save.CanBeginTransaction)
@@ -1036,7 +1240,7 @@ public sealed class ModEntry : Mod
             dirt.Location is not GameLocation location||!ReferenceEquals(dirt.crop,crop)||
             !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
             crop.tilePosition!=dirt.Tile||
-            !location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||!ReferenceEquals(feature,dirt)||
+            !HostPlantSite.Matches(location,dirt.Tile,dirt,HostPlantSite.IsPotDirt(location,dirt.Tile,dirt))||
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
@@ -1398,18 +1602,16 @@ public sealed class ModEntry : Mod
             HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _))
             return SmapiContainerDiscovery.MatchesAddress(Game1.player,address,observed);
 
+        if(HostInventoryAddressEvidence.TryMachineSlot(address,out _,out _,out _))
+            return SmapiMachineInventoryScanner.MatchesAddress(address,observed,Game1.player);
+
         if(HostGroundSlotAddress.TryParse(address,out _,out _))
             return SmapiGroundInventoryScanner.MatchesAddress(address,observed,Game1.player);
 
-        if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY))
+        if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY,out bool pot))
             return false;
-        var location=Game1.locations.FirstOrDefault(candidate=>
-            candidate!=null&&candidate.NameOrUniqueName==locationName);
-        if(location==null&&Game1.player.currentLocation?.NameOrUniqueName==locationName)
-            location=Game1.player.currentLocation;
-        if(location==null||!location.terrainFeatures.TryGetValue(
-            new Microsoft.Xna.Framework.Vector2(tileX,tileY),out var feature)||
-            feature is not HoeDirt dirt)
+        var location=HostPlantSite.FindUniqueLoaded(locationName);
+        if(location==null||!HostPlantSite.TryGetDirt(location,tileX,tileY,pot,out var dirt)||dirt==null)
             return false;
         var crop=dirt.crop;
         bool hasCrop=crop!=null;
@@ -1489,16 +1691,19 @@ public sealed class ModEntry : Mod
     }
 
     /// <summary>为真实成熟收获补判当前周期，已提交周期只读复用，失败不放行收获。</summary>
-    private bool TryPrepareHarvestCycle(HoeDirt dirt,Crop crop)
+    private bool TryPrepareHarvestCycle(HoeDirt dirt,Crop crop,bool allowBackground=false)
     {
+        var location=HostPlantSite.FindLocation(dirt);
         if(blocked||maturityBlocked||pollinationBlocked||core==null||save==null||maturity==null||
             !save.CanBeginTransaction||!SmapiMaturityHook.IsMature(crop)||
             crop.forageCrop.Value||crop.isWildSeedCrop()||crop.IsErrorCrop()||
-            dirt.Location is not GameLocation location||!ReferenceEquals(location,Game1.currentLocation)||
-            !ReferenceEquals(Game1.player.currentLocation,location)||
+            location==null||!HostPlantSite.IsLoaded(location)||
+            (!allowBackground&&
+                (!ReferenceEquals(location,Game1.currentLocation)||
+                 !ReferenceEquals(Game1.player.currentLocation,location)))||
             !ReferenceEquals(dirt.crop,crop)||!ReferenceEquals(crop.Dirt,dirt)||
             !ReferenceEquals(crop.currentLocation,location)||crop.tilePosition!=dirt.Tile||
-            !location.terrainFeatures.TryGetValue(dirt.Tile,out var feature)||!ReferenceEquals(feature,dirt)||
+            !HostPlantSite.Matches(location,dirt.Tile,dirt,HostPlantSite.IsPotDirt(location,dirt.Tile,dirt))||
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             dirt.modData.ContainsKey(HarvestCropMutationMarkerCodec.RemovalKey)||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
@@ -1580,15 +1785,16 @@ public sealed class ModEntry : Mod
             var death=new BiologicalDeathPreparation(save.Store,RestoreDeath);
             var deathTime=new StardewGenetics.Core.History.GeneticTime("stardew:"+deathSnapshot.SaveId,
                 checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
-            foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
+            foreach(var location in HostPlantSite.LoadedLocations())
             {
-                if(location==null)continue;
-                foreach(var pair in location.terrainFeatures.Pairs)
+                foreach(var plant in HostPlantSite.Enumerate(location))
                 {
                     if(!save.CanBeginTransaction)return;
-                    if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||!crop.dead.Value||
-                        !ReferenceEquals(dirt.Location,location)||crop.tilePosition!=pair.Key||
+                    var dirt=plant.Dirt;var crop=plant.Crop;
+                    if(!crop.dead.Value||
+                        !ReferenceEquals(dirt.Location,location)||crop.tilePosition!=plant.Tile||
                         !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+                        !HostPlantSite.Matches(location,plant.Tile,dirt,plant.IsPot)||
                         crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
                         !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))continue;
                     var binding=PlantBinding.Resolve(raw,deathSnapshot.SaveId,"stardew",crop.netSeedIndex.Value,
@@ -1606,12 +1812,13 @@ public sealed class ModEntry : Mod
             foreach(var location in Game1.locations.Append(Game1.currentLocation).Distinct())
             {
                 if(location==null)continue;
-                foreach(var pair in location.terrainFeatures.Pairs)
+                foreach(var plant in HostPlantSite.Enumerate(location))
                 {
                     if(maturityBlocked||!save.CanBeginTransaction)return;
-                    if(pair.Value is not HoeDirt dirt||dirt.crop is not Crop crop||
-                        !ReferenceEquals(dirt.Location,location)||crop.tilePosition!=pair.Key||
+                    var dirt=plant.Dirt;var crop=plant.Crop;
+                    if(!ReferenceEquals(dirt.Location,location)||crop.tilePosition!=plant.Tile||
                         !ReferenceEquals(crop.Dirt,dirt)||!ReferenceEquals(crop.currentLocation,location)||
+                        !HostPlantSite.Matches(location,plant.Tile,dirt,plant.IsPot)||
                         !SmapiMaturityHook.IsMature(crop)||
                         !crop.modData.ContainsKey(SmapiMaterialBinding.Key)||
                         (crop.fullyGrown.Value!=crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key))||

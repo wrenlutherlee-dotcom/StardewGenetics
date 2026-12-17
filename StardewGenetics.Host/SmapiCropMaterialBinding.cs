@@ -29,8 +29,10 @@ internal sealed class SmapiCropBindingAttempt
     internal bool TryRollback()
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(Game1.currentLocation,location)||
-            !location.terrainFeatures.TryGetValue(tile,out var feature)||
-            feature is not HoeDirt dirt||!ReferenceEquals(dirt.crop,crop)||
+            !HostPlantSite.IsLoaded(location)||crop==null||crop.Dirt==null||
+            !HostPlantSite.Matches(location,tile,crop.Dirt,
+                HostPlantSite.IsPotDirt(location,tile,crop.Dirt))||
+            !ReferenceEquals(crop.Dirt.crop,crop)||
             crop.netSeedIndex.Value!=seedId)return false;
         var current=SmapiCropMaterialBinding.ReadModData(crop);
         if(!HostCropBindingGuard.MatchesNewBinding(originalModData,current,
@@ -61,8 +63,9 @@ internal static class SmapiCropMaterialBinding
         attempt=null;
         if(!Context.IsMainPlayer||location==null||crop==null||expectedModData==null||
             !ReferenceEquals(Game1.currentLocation,location)||
-            !location.terrainFeatures.TryGetValue(tile,out var feature)||
-            feature is not HoeDirt dirt||!ReferenceEquals(dirt.crop,crop)||
+            !HostPlantSite.IsLoaded(location)||crop.Dirt==null||
+            !HostPlantSite.Matches(location,tile,crop.Dirt,HostPlantSite.IsPotDirt(location,tile,crop.Dirt))||
+            !ReferenceEquals(crop.Dirt.crop,crop)||
             crop.netSeedIndex.Value!=expectedSeedId)return SmapiCropBindingStatus.Rejected;
         var mapping=bindings.Find("stardew",expectedSeedId,MaterialRoles.Plant);
         if(mapping==null||mapping.CarrierDefinitionId!=null||mapping.SpeciesId!=speciesId||
@@ -76,7 +79,7 @@ internal static class SmapiCropMaterialBinding
             crop.modData[SmapiMaterialBinding.Key]=encoded;
             var expectedAfter=HostCropBindingGuard.AddBinding(
                 expectedModData,SmapiMaterialBinding.Key,encoded);
-            if(!ReferenceEquals(dirt.crop,crop)||
+            if(!ReferenceEquals(crop.Dirt?.crop,crop)||
                 !HostCropBindingGuard.MatchesOriginal(expectedAfter,ReadModData(crop)))
             {
                 if(HostCropBindingGuard.MatchesNewBinding(expectedModData,ReadModData(crop),

@@ -14,8 +14,10 @@ internal static class HostHarvestInventoryAdapterFactory
         if(context==null||proof==null||!Context.IsMainPlayer||
             !ReferenceEquals(context.Player,Game1.player)||
             !ReferenceEquals(context.Player,proof.Player)||
-            !ReferenceEquals(context.Player.currentLocation,proof.Location)||
-            !ReferenceEquals(Game1.currentLocation,proof.Location)||
+            !HostPlantSite.IsLoaded(proof.Location)||
+            !(proof.IsJunimoRoute||
+                ReferenceEquals(context.Player.currentLocation,proof.Location)&&
+                ReferenceEquals(Game1.currentLocation,proof.Location))||
             context.SaveId!=proof.Evidence.SaveId||
             string.IsNullOrWhiteSpace(context.SaveId)||
             context.Guard==null||context.Journal==null||
@@ -26,8 +28,11 @@ internal static class HostHarvestInventoryAdapterFactory
                 context.Bindings,context.Current))
             return null;
 
-        var cropAddress=HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
-            (int)proof.Tile.X,(int)proof.Tile.Y);
+        var cropAddress=proof.IsPot
+            ?HostPlantSlotAddress.CreatePot(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y)
+            :HostPlantSlotAddress.Create(proof.Location.NameOrUniqueName,
+                (int)proof.Tile.X,(int)proof.Tile.Y);
         if(proof.Evidence.PlantAddress!=cropAddress||
             proof.OutputSlots==null||proof.OutputSlots.Count!=proof.OutputQuantity||
             proof.OutputSlots.Count==0||

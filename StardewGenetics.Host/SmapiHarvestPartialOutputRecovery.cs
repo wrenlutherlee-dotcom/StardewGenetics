@@ -45,15 +45,10 @@ internal static class SmapiHarvestPartialOutputRecovery
 
         var sourceSlot=snapshot.Slots.Single(slot=>slot.MaterialId==plan.SourceMaterialId);
         if(!HostPlantSlotAddress.TryParse(sourceSlot.Address,out var locationName,
-            out int tileX,out int tileY))return false;
-        var location=Game1.locations.FirstOrDefault(candidateLocation=>
-            candidateLocation!=null&&candidateLocation.NameOrUniqueName==locationName);
-        if(location==null&&player.currentLocation?.NameOrUniqueName==locationName)
-            location=player.currentLocation;
-        var tile=new Microsoft.Xna.Framework.Vector2(tileX,tileY);
-        if(location==null||!location.terrainFeatures.TryGetValue(tile,out var feature)||
-            feature is not StardewValley.TerrainFeatures.HoeDirt dirt||
-            dirt.crop is not StardewValley.Crop crop||
+            out int tileX,out int tileY,out bool pot))return false;
+        var location=HostPlantSite.FindUniqueLoaded(locationName);
+        if(location==null||!HostPlantSite.TryGetDirt(location,tileX,tileY,pot,out var dirt)||
+            dirt?.crop is not StardewValley.Crop crop||
             crop.netSeedIndex.Value!=seedIndex||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var plantBindingRaw))
             return false;
