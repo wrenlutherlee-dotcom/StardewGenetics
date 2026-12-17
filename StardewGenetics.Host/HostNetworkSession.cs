@@ -93,10 +93,17 @@ internal static class HostNetworkWire
                             fieldAuthorization.Actor==p.Actor&&fieldAuthorization.RequestId==p.RequestId&&
                             fieldAuthorization.Operation==p.Operation&&
                             fieldAuthorization.TransactionId==
+                                HostInventoryAuthorization.TransactionIdOf(p.Actor,p.RequestId)||
+                         HostRemoteStorageOperations.Allowed(p.Operation)&&
+                            HostStorageAuthorization.Decode(p.Payload) is { } storageAuthorization&&
+                            storageAuthorization.Actor==p.Actor&&storageAuthorization.RequestId==p.RequestId&&
+                            storageAuthorization.Operation==p.Operation&&
+                            storageAuthorization.TransactionId==
                                 HostInventoryAuthorization.TransactionIdOf(p.Actor,p.RequestId));
                 bool execution=p.Kind=="execution"&&
                     (p.Operation==HostRemoteTransactionOperations.Split||
-                        HostRemoteFieldOperations.Allowed(p.Operation))&&
+                        HostRemoteFieldOperations.Allowed(p.Operation)||
+                        HostRemoteStorageOperations.Allowed(p.Operation))&&
                     (p.Status==NetworkStatus.Executed.ToString()||
                         p.Status==NetworkStatus.NotExecuted.ToString()||
                         p.Status==NetworkStatus.Indeterminate.ToString())&&
@@ -116,13 +123,18 @@ internal static class HostNetworkWire
                 bool fieldRequest=p.Kind=="request"&&p.Status==""&&
                     HostRemoteFieldOperations.Allowed(p.Operation)&&
                     p.RequestId!=""&&RemoteFieldRequest.Decode(p.Payload)!=null;
+                bool storageRequest=p.Kind=="request"&&p.Status==""&&
+                    HostRemoteStorageOperations.Allowed(p.Operation)&&
+                    p.RequestId!=""&&RemoteStorageRequest.Decode(p.Payload)!=null;
                 bool query=p.Kind=="query"&&p.Status==""&&
                     p.RequestId!=""&&p.Operation!=""&&
                     (p.Operation==HostRemoteTransactionOperations.Split&&
                         RemoteSplitRequest.Decode(p.Payload)!=null||
                      HostRemoteFieldOperations.Allowed(p.Operation)&&
-                        RemoteFieldRequest.Decode(p.Payload)!=null);
-                if(!(view||authorization||execution||split||fieldRequest||query))return false;
+                        RemoteFieldRequest.Decode(p.Payload)!=null||
+                     HostRemoteStorageOperations.Allowed(p.Operation)&&
+                        RemoteStorageRequest.Decode(p.Payload)!=null);
+                if(!(view||authorization||execution||split||fieldRequest||storageRequest||query))return false;
             }
             if(!hasPayload&&(p.Kind=="query"||p.Status==NetworkStatus.Observed.ToString()||
                 p.Status==NetworkStatus.Authorized.ToString()||
@@ -153,6 +165,7 @@ internal sealed class HostNetworkSession
     private readonly Func<long,NetworkPacket,NetworkPacket?>? execute;
     private readonly Func<long,NetworkPacket,NetworkPacket?>? split;
     private readonly Func<long,NetworkPacket,NetworkPacket?>? field;
+    private readonly Func<long,NetworkPacket,NetworkPacket?>? storage;
     private readonly string session=Guid.NewGuid().ToString("N");
     private readonly Dictionary<long,Peer> peers=new();
     private readonly Queue<(long Sender,NetworkPacket Packet,long Received,bool QueryOnly)> queue=new();
@@ -178,8 +191,9 @@ internal sealed class HostNetworkSession
     internal HostNetworkSession(GeneticHandshake handshake,Func<long,RemoteInventoryView?>? observe=null,
         Func<long,NetworkPacket,NetworkPacket?>? execute=null,
         Func<long,NetworkPacket,NetworkPacket?>? split=null,
-        Func<long,NetworkPacket,NetworkPacket?>? field=null)
-    {this.handshake=handshake;this.observe=observe;this.execute=execute;this.split=split;this.field=field;}
+        Func<long,NetworkPacket,NetworkPacket?>? field=null,
+        Func<long,NetworkPacket,NetworkPacket?>? storage=null)
+    {this.handshake=handshake;this.observe=observe;this.execute=execute;this.split=split;this.field=field;this.storage=storage;}
     internal int QueueCount=>queue.Count;
     // 保存开始后即使没有游戏 tick，也不允许等待请求跨越保存边界。
     internal void Suspend()
@@ -227,10 +241,12 @@ internal sealed class HostNetworkSession
         if(!GeneticHostProtocol.HandshakesMatch(handshake,p.Handshake))return Error(NetworkStatus.Rejected);
         bool splitRequest=p.Kind=="request"&&p.Status==""&&
             (p.Operation==HostRemoteTransactionOperations.Split||
-                HostRemoteFieldOperations.Allowed(p.Operation))&&p.Payload!="";
+                HostRemoteFieldOperations.Allowed(p.Operation)||
+                HostRemoteStorageOperations.Allowed(p.Operation))&&p.Payload!="";
         bool splitQuery=p.Kind=="query"&&p.Status==""&&
             (p.Operation==HostRemoteTransactionOperations.Split||
-                HostRemoteFieldOperations.Allowed(p.Operation))&&p.Payload!="";
+                HostRemoteFieldOperations.Allowed(p.Operation)||
+                HostRemoteStorageOperations.Allowed(p.Operation))&&p.Payload!="";
         if(p.Kind!="execution"&&!splitRequest&&!splitQuery&&(p.Status!=""||p.Payload!=""))
             return Error(NetworkStatus.InvalidRequest);
         if(!sessionReady)return Error(NetworkStatus.Unavailable);
@@ -260,7 +276,8 @@ internal sealed class HostNetworkSession
             // 相同证据保持幂等，冲突/迟到 Uncertain 不由传输层静默丢弃。
             if(!HostNetworkWire.Token(p.RequestId)||
                 (p.Operation!=HostRemoteTransactionOperations.Split&&
-                    !HostRemoteFieldOperations.Allowed(p.Operation))||p.Payload==""||
+                    !HostRemoteFieldOperations.Allowed(p.Operation)&&
+                    !HostRemoteStorageOperations.Allowed(p.Operation))||p.Payload==""||
                 !(p.Status==NetworkStatus.Executed.ToString()||
                     p.Status==NetworkStatus.NotExecuted.ToString()||
                     p.Status==NetworkStatus.Indeterminate.ToString()))
@@ -274,10 +291,12 @@ internal sealed class HostNetworkSession
         if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
         bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
         bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
+        bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
         bool isObserve=p.Operation==HostNetworkWire.Observe;
         bool validRequestPayload=isSplit
             ?p.Payload!=""&&RemoteSplitRequest.Decode(p.Payload)!=null
-            :isField&&p.Payload!=""&&RemoteFieldRequest.Decode(p.Payload)!=null;
+            :isField?p.Payload!=""&&RemoteFieldRequest.Decode(p.Payload)!=null
+            :isStorage&&p.Payload!=""&&RemoteStorageRequest.Decode(p.Payload)!=null;
         if(isQuery)
         {
             // 历史事务结果查询与申请显式区分：不进入请求授权校验、不创建候选，也不受业务授权门禁限制。
@@ -286,13 +305,13 @@ internal sealed class HostNetworkSession
             queue.Enqueue((sender,p,now,true));
             return null;
         }
-        string? payloadHash=(isSplit||isField)&&p.Payload!=""?PayloadHash(p.Payload):null;
+        string? payloadHash=(isSplit||isField||isStorage)&&p.Payload!=""?PayloadHash(p.Payload):null;
         if(peer.Requests.TryGetValue(p.RequestId,out var prior))
         {
             if(p.Operation!=prior.Operation)return Error(NetworkStatus.Conflict);
-            if((isSplit||isField)&&prior.PayloadHash!=payloadHash)return Error(NetworkStatus.Conflict);
+            if((isSplit||isField||isStorage)&&prior.PayloadHash!=payloadHash)return Error(NetworkStatus.Conflict);
             if(prior.Status==null&&prior.Reply==null)return null;
-            if(isSplit||isField)
+            if(isSplit||isField||isStorage)
             {
                 // 已完成事务请求重复发送按历史查询语义交由处理链返回最新状态，不重新准备候选或签发授权。
                 if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
@@ -305,13 +324,13 @@ internal sealed class HostNetworkSession
                 prior.Status.HasValue?p.Reply("result",prior.Status.Value):Error(NetworkStatus.Unavailable);
         }
         if(p.Operation!=HostNetworkWire.Probe&&!(isObserve&&observe!=null)&&
-            !(isSplit&&split!=null)&&!(isField&&field!=null))
+            !(isSplit&&split!=null)&&!(isField&&field!=null)&&!(isStorage&&storage!=null))
             return Error(NetworkStatus.InvalidRequest);
-        if((isSplit||isField)&&!validRequestPayload)
+        if((isSplit||isField||isStorage)&&!validRequestPayload)
             return Error(NetworkStatus.InvalidRequest);
-        if(!isSplit&&!isField&&p.Payload!="")return Error(NetworkStatus.InvalidRequest);
+        if(!isSplit&&!isField&&!isStorage&&p.Payload!="")return Error(NetworkStatus.InvalidRequest);
         // 新远端授权/请求必须通过业务授权门禁；仅证据回传与状态查询不依赖本地事务发起权限。
-        if((isSplit||isField)&&!authorizeReady)return Error(NetworkStatus.Unavailable);
+        if((isSplit||isField||isStorage)&&!authorizeReady)return Error(NetworkStatus.Unavailable);
         if(queue.Count>=MaxQueue||peer.Requests.Count>=MaxRequests)return Error(NetworkStatus.Unavailable);
         peer.Requests.Add(p.RequestId,new RequestRecord{Operation=p.Operation,PayloadHash=payloadHash});
         queue.Enqueue((sender,p,now,false));
@@ -365,7 +384,8 @@ internal sealed class HostNetworkSession
                 NetworkStatus.Rejected:NetworkStatus.Accepted;
             bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
             bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
-            if(status==NetworkStatus.Accepted&&(isSplit||isField)&&
+            bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
+            if(status==NetworkStatus.Accepted&&(isSplit||isField||isStorage)&&
                 !queryOnly&&!authorizeReady)status=NetworkStatus.Unavailable;
             string payload="";
             NetworkPacket response;
@@ -396,6 +416,14 @@ internal sealed class HostNetworkSession
                 if(response.RequestId!=p.RequestId||response.Operation!=p.Operation||response.Status=="")
                     response=p.Reply("result",NetworkStatus.Unavailable);
             }
+            else if(status==NetworkStatus.Accepted&&isStorage)
+            {
+                // 容器/商店/出货/消耗意图由 Host 处理链验证、生成候选/授权或直接执行，不修改发送者身份。
+                try{response=storage?.Invoke(sender,p)??p.Reply("result",NetworkStatus.Unavailable);}
+                catch(Exception){response=p.Reply("result",NetworkStatus.Unavailable);}
+                if(response.RequestId!=p.RequestId||response.Operation!=p.Operation||response.Status=="")
+                    response=p.Reply("result",NetworkStatus.Unavailable);
+            }
             else response=p.Reply("result",status) with {Payload=""};
             if((p.Kind=="request"||queryOnly)&&peer.Requests.TryGetValue(p.RequestId,out var record))
             {
@@ -420,6 +448,8 @@ internal sealed class HostNetworkClient
         RemoteExecutionOutcome?>? execute;
     private readonly Func<HostFieldAuthorization,IReadOnlyList<RemoteSlotExpectation>,
         RemoteExecutionOutcome?>? fieldExecute;
+    private readonly Func<HostStorageAuthorization,IReadOnlyList<RemoteSlotExpectation>,
+        RemoteExecutionOutcome?>? storageExecute;
     // 相同授权内容只执行一次并复用报告；连接代际变化不恢复已执行事务的执行权，容量有界。
     private readonly Dictionary<string,(string Hash,NetworkPacket Report,bool Confirmed)> executions=
         new(StringComparer.Ordinal);
@@ -429,6 +459,9 @@ internal sealed class HostNetworkClient
     // 普通田间意图与结果查询记录；与拆分事务分开保存，同样只查询既有结果。
     private readonly Dictionary<string,(string Hash,RemoteFieldRequest Request,NetworkStatus? Result)>
         fieldRequests=new(StringComparer.Ordinal);
+    // A3.5 容器/商店/出货/消耗意图与结果查询记录；同一 Host 会话内保留。
+    private readonly Dictionary<string,(string Hash,RemoteStorageRequest Request,NetworkStatus? Result)>
+        storageRequests=new(StringComparer.Ordinal);
     // 重新认证后待回传的未确认执行证据；每条复用既有有界 executions，不重新执行或签发授权。
     private readonly Queue<string> pendingRetransmissions=new();
     private bool executionFaulted;
@@ -446,10 +479,13 @@ internal sealed class HostNetworkClient
         Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,
             RemoteExecutionOutcome?>? execute=null,
         Func<HostFieldAuthorization,IReadOnlyList<RemoteSlotExpectation>,
-            RemoteExecutionOutcome?>? fieldExecute=null)
+            RemoteExecutionOutcome?>? fieldExecute=null,
+        Func<HostStorageAuthorization,IReadOnlyList<RemoteSlotExpectation>,
+            RemoteExecutionOutcome?>? storageExecute=null)
     {
         this.handshake=handshake;this.actor=actor;this.observeInventory=observeInventory;
         this.observeSlots=observeSlots;this.execute=execute;this.fieldExecute=fieldExecute;
+        this.storageExecute=storageExecute;
     }
 
     internal void Clear()
@@ -513,6 +549,39 @@ internal sealed class HostNetworkClient
     internal NetworkStatus? FieldResult(string requestId)
         =>fieldRequests.TryGetValue(requestId,out var entry)?entry.Result:null;
 
+    /// <summary>客机发起一次容器/商店/出货/消耗意图；只传意图与预期前态，不传材料身份或金额结果。</summary>
+    internal NetworkPacket? RequestStorage(string requestId,RemoteStorageRequest? request)
+    {
+        if(!Ready||challenge==null||!HostNetworkWire.Token(requestId)||request==null||!request.Valid())
+            return null;
+        string? payload=request.Encode();
+        if(payload==null)return null;
+        string hash=HostNetworkSession.PayloadHash(payload);
+        if(storageRequests.TryGetValue(requestId,out var prior))
+            return prior.Hash==hash&&prior.Request.Operation==request.Operation
+                ?BuildStorageRequest(requestId,request,payload):null;
+        if(storageRequests.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
+        storageRequests.Add(requestId,(hash,request,null));
+        return BuildStorageRequest(requestId,request,payload);
+    }
+
+    /// <summary>按原请求身份查询 A3.5 历史裁决；不申请新事务或授权。</summary>
+    internal NetworkPacket? QueryStorage(string requestId)
+    {
+        if(!Ready||challenge==null||!storageRequests.TryGetValue(requestId,out var entry))return null;
+        string? payload=entry.Request.Encode();
+        return payload==null?null:BuildStorageRequest(requestId,entry.Request,payload,query:true);
+    }
+
+    internal NetworkStatus? StorageResult(string requestId)
+        =>storageRequests.TryGetValue(requestId,out var entry)?entry.Result:null;
+
+    private NetworkPacket BuildStorageRequest(string requestId,RemoteStorageRequest request,string payload,
+        bool query=false)
+        =>new(query?"query":"request",handshake.ProtocolVersion,handshake.SaveId,handshake.RuntimeRevision,actor,
+            challenge!.Nonce,challenge.Session,challenge.Connection,challenge.ExpiresAt,requestId,
+            request.Operation,"",payload);
+
     private NetworkPacket BuildFieldRequest(string requestId,RemoteFieldRequest request,string payload,
         bool query=false)
         =>new(query?"query":"request",handshake.ProtocolVersion,handshake.SaveId,handshake.RuntimeRevision,actor,
@@ -548,6 +617,7 @@ internal sealed class HostNetworkClient
                 executions.Clear();
                 splitRequests.Clear();
                 fieldRequests.Clear();
+                storageRequests.Clear();
                 pendingRetransmissions.Clear();
                 executionFaulted=false;
             }
@@ -653,8 +723,31 @@ internal sealed class HostNetworkClient
             if(fieldReport!=null)executions.Add(fieldAuthorization.TransactionId,(hash,fieldReport,false));
             return fieldReport;
         }
+        if(Ready&&p.Kind=="authorization"&&HostNetworkWire.IsReply(p,NetworkStatus.Authorized)&&
+            HostNetworkWire.Token(p.RequestId)&&HostRemoteStorageOperations.Allowed(p.Operation)&&
+            HostStorageAuthorization.Decode(p.Payload) is { } storageAuthorization)
+        {
+            if(storageAuthorization.Actor!=actor||storageAuthorization.RequestId!=p.RequestId||
+                storageAuthorization.Operation!=p.Operation||
+                storageAuthorization.TransactionId!=HostInventoryAuthorization.TransactionIdOf(actor,storageAuthorization.RequestId))
+                return null;
+            if(!storageRequests.TryGetValue(storageAuthorization.RequestId,out var stored)||
+                stored.Request.Operation!=storageAuthorization.Operation||
+                stored.Request.ContentHash()!=storageAuthorization.RequestHash)return null;
+            storageRequests[storageAuthorization.RequestId]=stored with {Result=NetworkStatus.Authorized};
+            string hash=AuthorizationHash(storageAuthorization);
+            if(executions.TryGetValue(storageAuthorization.TransactionId,out var priorStorage))
+                return priorStorage.Hash==hash?RebindTransport(p,priorStorage.Report):
+                    RefusedStorageReport(p,storageAuthorization);
+            if(executions.Count>=HostNetworkSession.MaxRequests||executionFaulted)
+                return null;
+            var storageReport=BuildStorageReport(p,storageAuthorization);
+            if(storageReport!=null)executions.Add(storageAuthorization.TransactionId,(hash,storageReport,false));
+            return storageReport;
+        }
         if(Ready&&(p.Operation==HostRemoteTransactionOperations.Split||
-                HostRemoteFieldOperations.Allowed(p.Operation))&&
+                HostRemoteFieldOperations.Allowed(p.Operation)||
+                HostRemoteStorageOperations.Allowed(p.Operation))&&
             (p.Kind is "result" or "error")&&TryStatus(p,out var splitStatus))
         {
             if(p.Operation==HostRemoteTransactionOperations.Split)
@@ -664,6 +757,8 @@ internal sealed class HostNetworkClient
             }
             else if(fieldRequests.TryGetValue(p.RequestId,out var fieldRequest))
                 fieldRequests[p.RequestId]=fieldRequest with {Result=splitStatus};
+            else if(storageRequests.TryGetValue(p.RequestId,out var storageRequest))
+                storageRequests[p.RequestId]=storageRequest with {Result=splitStatus};
             if(p.Kind=="result")MarkExecutionConfirmed(p.RequestId,splitStatus);
             return null;
         }
@@ -726,13 +821,25 @@ internal sealed class HostNetworkClient
         return raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
     }
 
+    private static string AuthorizationHash(HostStorageAuthorization authorization)
+    {
+        string? raw=authorization.Encode();
+        return raw==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+    }
+
     private static IReadOnlyList<int> Indices(HostInventoryAuthorization authorization)
         =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
 
     private static IReadOnlyList<int> Indices(HostFieldAuthorization authorization)
         =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
 
+    private static IReadOnlyList<int> Indices(IRemoteManagedAuthorization authorization)
+        =>authorization.Before.Concat(authorization.After).Select(s=>s.Index).Distinct().OrderBy(i=>i).ToArray();
+
     private IReadOnlyList<RemoteSlotExpectation>? ObserveIndices(HostInventoryAuthorization authorization)
+        =>ObserveIndices(Indices(authorization));
+
+    private IReadOnlyList<RemoteSlotExpectation>? ObserveIndices(HostStorageAuthorization authorization)
         =>ObserveIndices(Indices(authorization));
 
     private IReadOnlyList<RemoteSlotExpectation>? ObserveIndices(IReadOnlyList<int> indices)
@@ -763,7 +870,7 @@ internal sealed class HostNetworkClient
         return true;
     }
 
-    private static bool PreStateMatches(HostFieldAuthorization authorization,
+    private static bool PreStateMatches(IRemoteManagedAuthorization authorization,
         IReadOnlyList<RemoteSlotExpectation> observed)
     {
         var byIndex=observed.ToDictionary(s=>s.Index);
@@ -866,6 +973,57 @@ internal sealed class HostNetworkClient
         if(observed==null)return null;
         return FieldExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
             authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
+    }
+
+    /// <summary>A3.5 授权执行前核对实际本玩家槽位，仅调用受控存储执行器并回报实际前后态。</summary>
+    private NetworkPacket? BuildStorageReport(NetworkPacket p,HostStorageAuthorization authorization)
+    {
+        var observed=ObserveIndices(Indices(authorization));
+        if(observed==null)return null;
+        if(!PreStateMatches(authorization,observed))
+            return StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
+        RemoteExecutionOutcome? outcome=null;
+        if(storageExecute!=null)
+        {
+            try{outcome=storageExecute(authorization,observed);}
+            catch{outcome=RemoteExecutionOutcome.Indeterminate();}
+        }
+        if(outcome==null||!outcome.Valid())
+            outcome=outcome==null?RemoteExecutionOutcome.NotExecuted():RemoteExecutionOutcome.Indeterminate();
+        if(outcome.Uncertain)
+        {
+            executionFaulted=true;
+            return StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null){Uncertain=true},NetworkStatus.Indeterminate);
+        }
+        if(!outcome.Applied||outcome.Result==null)
+            return StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
+        var report=StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+            authorization.Operation,actor,true,observed,outcome.Result),NetworkStatus.Executed);
+        if(report==null)
+        {
+            executionFaulted=true;
+            return StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+                authorization.Operation,actor,false,observed,null){Uncertain=true},NetworkStatus.Indeterminate);
+        }
+        return report;
+    }
+
+    private NetworkPacket? RefusedStorageReport(NetworkPacket p,HostStorageAuthorization authorization)
+    {
+        var observed=ObserveIndices(Indices(authorization));
+        if(observed==null)return null;
+        return StorageExecutionReport(p,new RemoteExecutionEvidence(authorization.TransactionId,
+            authorization.Operation,actor,false,observed,null),NetworkStatus.NotExecuted);
+    }
+
+    private static NetworkPacket? StorageExecutionReport(NetworkPacket p,
+        RemoteExecutionEvidence evidence,NetworkStatus status)
+    {
+        string? payload=evidence.Encode();
+        return payload==null?null:p with {Kind="execution",Status=status.ToString(),Payload=payload};
     }
 
     private static NetworkPacket? FieldExecutionReport(NetworkPacket p,

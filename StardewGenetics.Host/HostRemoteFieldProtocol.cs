@@ -154,9 +154,9 @@ internal sealed record HostFieldAuthorization(
     string Location,int TileX,int TileY,string Mode,string ToolId,
     string FieldBinding,int FieldQuantity,string FieldFingerprint,
     IReadOnlyList<RemoteSlotExpectation> Before,IReadOnlyList<RemoteSlotExpectation> After,
-    IReadOnlyList<RemoteFieldCreatedItem> Items)
+    IReadOnlyList<RemoteFieldCreatedItem> Items) : IRemoteManagedAuthorization
 {
-    internal bool Valid()
+    public bool Valid()
     {
         if(!HostInventoryAuthorization.ValidText(TransactionId,128)||
             !HostNetworkWire.Token(RequestId)||!HostRemoteFieldOperations.Allowed(Operation)||

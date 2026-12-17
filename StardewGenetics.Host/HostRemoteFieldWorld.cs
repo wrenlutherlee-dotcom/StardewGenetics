@@ -6,7 +6,7 @@ namespace StardewGenetics.Host;
 /// <summary>Host 对远端玩家背包单个槽位的只读观察；空槽以数量 0 表示。</summary>
 internal sealed record RemoteFieldSlotObservation(
     int Index,string? Binding,int Quantity,string? Fingerprint,string? StableFingerprint,
-    string? QualifiedItemId,string? ItemId,int Category,uint? PackedColor)
+    string? QualifiedItemId,string? ItemId,int Category,uint? PackedColor,int Quality=0)
 {
     internal bool IsEmpty=>Quantity==0;
 
@@ -16,9 +16,10 @@ internal sealed record RemoteFieldSlotObservation(
             Quantity>RemoteSlotExpectation.MaxStack)return false;
         if(Quantity==0)
             return Binding==null&&Fingerprint==null&&StableFingerprint==null&&
-                QualifiedItemId==null&&ItemId==null&&Category==0&&PackedColor==null;
+                QualifiedItemId==null&&ItemId==null&&Category==0&&PackedColor==null&&Quality==0;
         return !string.IsNullOrWhiteSpace(QualifiedItemId)&&QualifiedItemId!.Length<=128&&
             !string.IsNullOrWhiteSpace(ItemId)&&ItemId!.Length<=128&&
+            Quality is 0 or 1 or 2 or 4&&
             RemoteSlotExpectation.IsFingerprint(Fingerprint)&&
             RemoteSlotExpectation.IsFingerprint(StableFingerprint)&&
             (Binding==null||RemoteFieldRequest.CanonicalBinding(Binding));
@@ -32,7 +33,8 @@ internal sealed record RemoteFieldSlotObservation(
 internal sealed record RemoteFieldPlayerSnapshot(
     long Actor,bool Valid,string? LocationName,int TileX,int TileY,
     string? HeldToolId,bool HeldToolIsScythe,bool HeldToolDestructive,
-    IReadOnlyList<RemoteFieldSlotObservation> Slots,object? WorldToken=null)
+    IReadOnlyList<RemoteFieldSlotObservation> Slots,object? WorldToken=null,
+    bool SeparateWallet=false)
 {
     internal RemoteFieldSlotObservation? FindSlot(int index)
         =>Slots==null?null:Slots.FirstOrDefault(slot=>slot!=null&&slot.Index==index);

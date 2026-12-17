@@ -1555,6 +1555,85 @@ public sealed class HostRemoteFieldTransactionTests
     }
 
     [Fact]
+    public void RecoveryRequiredFieldIssueIsRecordedForLookupReplayAndLateEvidence()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        f.World.FailApplyRecovery=true;
+        string requestId=Fixture.NewId();
+        var request=f.PlantRequest(0,"seed",1);
+        var outcome=f.Handle(requestId,request);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,outcome.Status);
+        Assert.Null(outcome.Authorization);
+        Assert.Equal(1,f.Quarantined);
+        Assert.True(f.Coordinator.HasUnresolvedTransaction);
+        var lookup=f.Coordinator.LookupField(Guest,requestId,request.Operation,request.ContentHash()!,Now);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,lookup.Status);
+        Assert.Null(lookup.Authorization);
+        var query=f.Service.Handle(Guest,requestId,request,Now,queryOnly:true);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,query.Status);
+        Assert.Null(query.Authorization);
+        // 隔离事务不重签授权或创建候选；重复请求保持隔离且不修改客机库存。
+        Assert.Equal(RemoteTransactionStatus.Quarantined,f.Handle(requestId,request).Status);
+        Assert.NotNull(f.GuestStore.Slots[0]);
+        Assert.False(f.World.Sites[("farm",3,4)].HasCrop);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 迟到/不确定证据不提交、不重开终态、不重复触发隔离回调。
+        string transactionId=HostInventoryAuthorization.TransactionIdOf(Guest,requestId);
+        var notExecuted=new RemoteExecutionEvidence(transactionId,request.Operation,Guest,false,
+            new[]{new RemoteSlotExpectation(0,null,0,null,null)},null);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            f.Coordinator.ReportFieldEvidence(Guest,requestId,notExecuted,Now));
+        var uncertain=new RemoteExecutionEvidence(transactionId,request.Operation,Guest,false,
+            new[]{new RemoteSlotExpectation(0,null,0,null,null)},null){Uncertain=true};
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            f.Coordinator.ReportFieldEvidence(Guest,requestId,uncertain,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,f.Coordinator.Verify(transactionId,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,f.Coordinator.Reconcile(Guest,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,f.Coordinator.StatusOf(transactionId));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void RecoveryRequiredFieldIssueParticipatesInSaveFreeze()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        f.World.FailApplyRecovery=true;
+        var checkpoint=TransactionCheckpointCodec.Encode(new InMemoryCoreTransactionStore(f.Save.Export(0)).Export());
+        using var session=HostSaveSession.Open(f.Core,SaveId,checkpoint);
+        var lifecycle=new HostSaveLifecycle(session);
+        HostRemoteTransactionCoordinator? coordinator=null;
+        coordinator=new HostRemoteTransactionCoordinator(session.Store,f.Restore,Adapter,SaveId,
+            _=>f.HostSlots(),id=>f.Core.TryRestoreSave(SaveId,session.Store.Read(),out var state)&&state!=null
+                ?state!.Lifecycle.Find(id):null,
+            ()=>{session.BlockTransactions();f.Quarantined++;},canOperate:()=>session.SessionUsable);
+        session.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+        var service=new HostRemoteFieldService(f.Core,session.Store,f.Restore,
+            id=>f.Core.TryRestoreSave(SaveId,session.Store.Read(),out var state)&&state!=null
+                ?state!.Lifecycle.Find(id):null,
+            Adapter,SaveId,()=>new GeneticTime("game",1000),coordinator,f.World,Secret);
+        string requestId=Fixture.NewId();
+        var request=f.PlantRequest(0,"seed",1);
+        var outcome=service.Handle(Guest,requestId,request,Now);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,outcome.Status);
+        Assert.Null(outcome.Authorization);
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        Assert.False(session.SessionUsable);
+        lifecycle.FreezeForUnresolvedRemoteSave();
+        Assert.False(session.CanBeginTransaction);
+        var lookup=service.Handle(Guest,requestId,request,Now,queryOnly:true);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,lookup.Status);
+        Assert.Null(lookup.Authorization);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            service.Handle(Guest,Fixture.NewId(),f.PlantRequest(0,"seed",1),Now).Status);
+        Assert.Equal(0L,session.Store.Read().Revision);
+    }
+
+    [Fact]
     public void ReconnectedClientRetransmitsFieldEvidenceWithoutReExecuting()
     {
         var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));

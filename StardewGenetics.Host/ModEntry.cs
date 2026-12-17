@@ -620,7 +620,8 @@ public sealed class ModEntry : Mod
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
             network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
-                CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId));
+                CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId),
+                CreateRemoteStorageHandler(saveId));
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
         catch(Exception ex)
@@ -981,6 +982,35 @@ public sealed class ModEntry : Mod
                 Monitor.Log($"Remote field lifecycle unavailable: {ex.Message}",LogLevel.Error);
                 return (_,p)=>p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
             }
+            return (sender,p)=>
+            {
+                if(!SmapiNetworkAdapter.RealRemoteWritesEnabled&&p.Kind!="query")
+                    return p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};
+                return service.HandlePacket(sender,p,Environment.TickCount64);
+            };
+        };
+    }
+
+    // A3.5 容器/商店/出货/消耗生产处理链：真实远端原版容器互斥锁/访问权、客机本地菜单与
+    // 钱包/商店副作用、远端游标可观察性尚未证明，使用阻塞式世界适配保持拒绝；查询只读既有裁决。
+    private Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>?
+        CreateRemoteStorageHandler(string saveId)
+    {
+        if(core==null||save==null)return null;
+        bool TryRestore(CoreSaveSnapshot value,out CoreSaveState? state)
+            =>core.TryRestoreSave(value.SaveId,value,out state);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>TryRestore(value,out var state)?state:null;
+        return coordinator=>
+        {
+            var service=new HostRemoteStorageService(core,save.Store,Restore,
+                id=>Restore(save.Store.Read())?.Lifecycle.Find(id),
+                SmapiInventoryScanner.AdapterId,saveId,
+                ()=>new StardewGenetics.Core.History.GeneticTime("stardew:"+saveId,
+                    checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay)),
+                coordinator,BlockedRemoteStorageWorld.Instance);
+            Monitor.Log("A3.5 remote storage/shop/shipping/consumption paths remain blocked: "+
+                "remote chest mutex/access, guest local menu/wallet side effects and remote cursor "+
+                "cannot be host-verified; RealRemoteWritesEnabled=false.",LogLevel.Trace);
             return (sender,p)=>
             {
                 if(!SmapiNetworkAdapter.RealRemoteWritesEnabled&&p.Kind!="query")

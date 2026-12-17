@@ -40,7 +40,8 @@ internal sealed class SmapiNetworkAdapter
 
     internal void Open(string runtimeRevision,Func<HostRemoteTransactionCoordinator>? hostCoordinatorFactory=null,
         Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? splitHandlerFactory=null,
-        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? fieldHandlerFactory=null)
+        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? fieldHandlerFactory=null,
+        Func<HostRemoteTransactionCoordinator,Func<long,NetworkPacket,NetworkPacket?>?>? storageHandlerFactory=null)
     {
         Close();
         if(Context.ScreenId!=0||Game1.player==null||Game1.MasterPlayer==null)return;
@@ -55,8 +56,9 @@ internal sealed class SmapiNetworkAdapter
             remoteCoordinator=hostCoordinatorFactory?.Invoke();
             var splitHandler=remoteCoordinator==null?null:splitHandlerFactory?.Invoke(remoteCoordinator);
             var fieldHandler=remoteCoordinator==null?null:fieldHandlerFactory?.Invoke(remoteCoordinator);
+            var storageHandler=remoteCoordinator==null?null:storageHandlerFactory?.Invoke(remoteCoordinator);
             host=new HostNetworkSession(handshake,ObserveRemoteInventory,ExecuteRemoteReport,
-                splitHandler,fieldHandler);
+                splitHandler,fieldHandler,storageHandler);
         }
         else if(!Context.IsMainPlayer&&localId!=hostId)
         {
@@ -70,9 +72,12 @@ internal sealed class SmapiNetworkAdapter
                 execute=(authorization,_)=>SmapiRemoteSplitExecutor.Execute(authorization,guestId,player);
                 fieldExecute=(authorization,_)=>SmapiRemoteFieldExecutor.Execute(authorization,guestId,player);
             }
-            // 写入门禁关闭时 execute/fieldExecute 为 null：任何授权只报告未执行，绝不修改真实库存。
+            // A3.5 容器/商店/出货/消耗客机执行器受真实权限/副作用门禁阻塞保持 null：
+            // 写入门禁关闭时 execute/fieldExecute/storageExecute 均为 null，任何授权只报告未执行，绝不修改真实库存。
+            Func<HostStorageAuthorization,IReadOnlyList<RemoteSlotExpectation>,RemoteExecutionOutcome?>? storageExecute=null;
             client=new HostNetworkClient(handshake,localId,true,
-                indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute,fieldExecute);
+                indices=>SmapiRemoteSlotObservation.ReadClient(player,indices),execute,fieldExecute,
+                storageExecute);
         }
     }
 
@@ -139,7 +144,8 @@ internal sealed class SmapiNetworkAdapter
         long now=Environment.TickCount64;
         var status=evidence.Operation==HostRemoteTransactionOperations.Split
             ?remoteCoordinator.ReportEvidence(sender,p.RequestId,evidence,now)
-            :HostRemoteFieldOperations.Allowed(evidence.Operation)
+            :HostRemoteFieldOperations.Allowed(evidence.Operation)||
+                HostRemoteStorageOperations.Allowed(evidence.Operation)
                 ?remoteCoordinator.ReportFieldEvidence(sender,p.RequestId,evidence,now)
                 :RemoteTransactionStatus.Rejected;
         if(status is RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)

@@ -11,7 +11,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
 
     private sealed class FieldEntry
     {
-        internal HostFieldAuthorization Authorization=null!;
+        internal IRemoteManagedAuthorization Authorization=null!;
         internal PreparedTransaction? Core;
         internal RemoteTransactionStatus Status=RemoteTransactionStatus.Authorized;
         internal RemoteExecutionEvidence? Evidence;
@@ -28,6 +28,16 @@ internal sealed partial class HostRemoteTransactionCoordinator
     internal FieldIssueResult IssueField(HostFieldAuthorization? authorization,PreparedTransaction? core,
         IRemoteFieldDriver? driver,long now)
     {
+        var result=IssueManaged(authorization,core,driver,now);
+        return new(result.Status,result.Authorization as HostFieldAuthorization);
+    }
+
+    /// <summary>为共享账本上的受控操作签发授权（字段、容器、商店、出货与消耗共用）：
+    /// 先统一检查串行、墓碑与 Core 候选，再应用 Host 权威变更；无法证明的状态进入隔离或拒绝。</summary>
+    internal (RemoteTransactionStatus Status,IRemoteManagedAuthorization? Authorization) IssueManaged(
+        IRemoteManagedAuthorization? authorization,PreparedTransaction? core,
+        IRemoteFieldDriver? driver,long now)
+    {
         if(authorization==null||driver==null||!authorization.Valid()||
             authorization.TransactionId!=HostInventoryAuthorization.TransactionIdOf(authorization.Actor,authorization.RequestId))
             return new(RemoteTransactionStatus.Rejected,null);
@@ -38,7 +48,18 @@ internal sealed partial class HostRemoteTransactionCoordinator
         if(apply==RemoteFieldMutationStatus.Rejected)return new(RemoteTransactionStatus.Rejected,null);
         if(apply==RemoteFieldMutationStatus.RecoveryRequired)
         {
-            try{quarantine();}catch{}
+            // 授权前 Host 实体变更无法证明回滚：仍以既有账本登记隔离裁决，
+            // 保留事务/请求摘要/行动者及驱动证据，参与查询、重复拒绝与保存未收敛检查。
+            var quarantined=new FieldEntry
+            {
+                Authorization=authorization,
+                Core=core,
+                ExpiresAt=now+leaseMs,
+                RequestHash=authorization.RequestHash,
+                Driver=driver
+            };
+            fieldLedger.Add(authorization.TransactionId,quarantined);
+            QuarantineField(quarantined);
             return new(RemoteTransactionStatus.Quarantined,null);
         }
         var entry=new FieldEntry
@@ -56,6 +77,12 @@ internal sealed partial class HostRemoteTransactionCoordinator
     /// <summary>执行不需客机库存变更的 Host 权威田间操作（移除、镰刀收获、明确销毁）：
     /// 同一串行与隔离门禁下应用实体变更、独立复核后再提交 Core；物理-only 不制造虚假事务。</summary>
     internal RemoteTransactionStatus ExecuteHostOnlyField(HostFieldAuthorization? authorization,
+        PreparedTransaction? core,IRemoteFieldDriver? driver,long now)
+        =>ExecuteHostOnlyManaged(authorization,core,driver,now);
+
+    /// <summary>共享账本上的 Host-only 受控操作：应用 Host 权威变更、独立复核后提交 Core，
+    /// 物理-only 不制造虚假 Core 事务；隔离复用既有账本与保存冻结。</summary>
+    internal RemoteTransactionStatus ExecuteHostOnlyManaged(IRemoteManagedAuthorization? authorization,
         PreparedTransaction? core,IRemoteFieldDriver? driver,long now)
     {
         if(authorization==null||driver==null||!authorization.Valid()||
@@ -104,7 +131,18 @@ internal sealed partial class HostRemoteTransactionCoordinator
     internal (RemoteTransactionStatus? Status,HostFieldAuthorization? Authorization) LookupField(
         long actor,string requestId,string operation,string requestHash,long now)
     {
-        if(actor<=0||!HostNetworkWire.Token(requestId)||!HostRemoteFieldOperations.Allowed(operation)||
+        var managed=LookupManaged(actor,requestId,operation,requestHash,now);
+        return (managed.Status,managed.Authorization as HostFieldAuthorization);
+    }
+
+    /// <summary>共享账本查询：字段、容器、商店、出货与消耗事务复用同一身份/摘要/墓碑/隔离语义。</summary>
+    internal (RemoteTransactionStatus? Status,IRemoteManagedAuthorization? Authorization) LookupManaged(
+        long actor,string requestId,string operation,string requestHash,long now)
+    {
+        if(actor<=0||!HostNetworkWire.Token(requestId)||
+            !HostRemoteFieldOperations.Allowed(operation)&&
+            !HostRemoteStorageOperations.Allowed(operation)&&
+            !HostRemoteStorageOperations.HostOnly(operation)||
             !RemoteSlotExpectation.IsFingerprint(requestHash))
             return (RemoteTransactionStatus.Rejected,null);
         string id=HostInventoryAuthorization.TransactionIdOf(actor,requestId);
@@ -142,7 +180,10 @@ internal sealed partial class HostRemoteTransactionCoordinator
         RemoteExecutionEvidence? evidence,long now)
     {
         if(evidence==null||actor<=0||!HostNetworkWire.Token(requestId)||!evidence.Valid()||
-            evidence.Actor!=actor||!HostRemoteFieldOperations.Allowed(evidence.Operation)||
+            evidence.Actor!=actor||
+            !HostRemoteFieldOperations.Allowed(evidence.Operation)&&
+            !HostRemoteStorageOperations.Allowed(evidence.Operation)&&
+            !HostRemoteStorageOperations.HostOnly(evidence.Operation)||
             evidence.TransactionId!=HostInventoryAuthorization.TransactionIdOf(actor,requestId))
             return RemoteTransactionStatus.Rejected;
         if(!fieldLedger.TryGetValue(evidence.TransactionId,out var entry))
