@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Transactions;
@@ -195,17 +197,80 @@ internal static class HostGeneBankIntentValidation
         return true;
     }
 
+    private const string ProtectionPrefix="core.gene_bank.protection:";
+    private const string ProtectionEventType="core.gene_bank.protection";
+
+    private static bool ProtectionPayload(string payload,out string? recordId)
+    {
+        recordId=null;
+        try
+        {
+            using var document=JsonDocument.Parse(payload);
+            var root=document.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object)return false;
+            var values=new Dictionary<string,JsonElement>(StringComparer.Ordinal);
+            foreach(var property in root.EnumerateObject())
+                if(!values.TryAdd(property.Name,property.Value))return false;
+            if(values.Count!=6||!values.ContainsKey("kind")||!values.ContainsKey("rulesRevision")||
+                !values.ContainsKey("recordId")||!values.ContainsKey("previous")||
+                !values.ContainsKey("next")||!values.ContainsKey("bankRevision"))return false;
+            var kind=values["kind"];
+            var rulesRevision=values["rulesRevision"];
+            var record=values["recordId"];
+            var previous=values["previous"];
+            var next=values["next"];
+            var bankRevision=values["bankRevision"];
+            if(kind.ValueKind!=JsonValueKind.String||kind.GetString()!="protection"||
+                rulesRevision.ValueKind!=JsonValueKind.String||
+                string.IsNullOrWhiteSpace(rulesRevision.GetString())||
+                record.ValueKind!=JsonValueKind.String||
+                record.GetString() is not { } recordValue||!HostGeneBank.ValidIdentifier(recordValue)||
+                previous.ValueKind is not (JsonValueKind.True or JsonValueKind.False)||
+                next.ValueKind is not (JsonValueKind.True or JsonValueKind.False)||
+                previous.GetBoolean()==next.GetBoolean()||
+                bankRevision.ValueKind!=JsonValueKind.Number||
+                !bankRevision.TryGetInt64(out long bankRevisionValue)||bankRevisionValue<=0||
+                bankRevision.GetRawText()!=bankRevisionValue.ToString(CultureInfo.InvariantCulture))
+                return false;
+            recordId=recordValue;
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+
+    /// <summary>校验仅修改种质库保护状态的核心事务回执，包括载荷、事件契约与指纹。</summary>
     internal static bool IsProtectionReceipt(TransactionReceipt? receipt,out string? error)
     {
         error=null;
-        if(receipt==null||receipt.Events==null||receipt.Events.Count!=1||
-            !receipt.Id.StartsWith("core.gene_bank.protection:",StringComparison.Ordinal))
+        if(receipt==null||receipt.Events==null||receipt.Events.Count!=1||receipt.Id==null||
+            !receipt.Id.StartsWith(ProtectionPrefix,StringComparison.Ordinal))
             return false;
+        const string invalid="host.bank.invalid_protection_event";
+        if(string.IsNullOrWhiteSpace(receipt.Id[ProtectionPrefix.Length..])||
+            string.IsNullOrWhiteSpace(receipt.Fingerprint)||receipt.Revision<=0)
+        {
+            error=invalid;
+            return false;
+        }
         var evt=receipt.Events[0];
-        if(evt==null||evt.Type!="core.gene_bank.protection"||string.IsNullOrWhiteSpace(evt.SubjectId)||
+        if(evt==null||evt.Type!=ProtectionEventType||string.IsNullOrWhiteSpace(evt.SubjectId)||
             string.IsNullOrWhiteSpace(evt.Payload))
         {
-            error="host.bank.invalid_protection_event";
+            error=invalid;
+            return false;
+        }
+        if(evt.TransactionId!=receipt.Id||evt.Index!=0||evt.Revision!=receipt.Revision||
+            !ProtectionPayload(evt.Payload,out var recordId)||recordId==null||evt.SubjectId!=recordId)
+        {
+            error=invalid;
+            return false;
+        }
+        string expectedFingerprint=Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(receipt.Id+"|"+evt.Payload)));
+        if(!string.Equals(receipt.Fingerprint,expectedFingerprint,StringComparison.Ordinal))
+        {
+            error=invalid;
             return false;
         }
         return true;

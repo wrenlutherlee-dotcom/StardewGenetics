@@ -22,6 +22,7 @@
     <Compile Include="../Gameplay/CodexPresentation.cs" Link="Base/Gameplay/CodexPresentation.cs" />
     <Compile Include="../Gameplay/CodexViewModels.cs" Link="Base/Gameplay/CodexViewModels.cs" />
     <Compile Include="../Gameplay/GeneBankFavorites.cs" Link="Base/Gameplay/GeneBankFavorites.cs" />
+    <Compile Include="../Gameplay/GeneBankFavoritesMaintenance.cs" Link="Base/Gameplay/GeneBankFavoritesMaintenance.cs" />
     <Compile Include="../Gameplay/GeneBankPresentation.cs" Link="Base/Gameplay/GeneBankPresentation.cs" />
     <Compile Include="../Gameplay/GeneBankViewModels.cs" Link="Base/Gameplay/GeneBankViewModels.cs" />
     <Compile Include="../Gameplay/GeneBankGuestSync.cs" Link="Base/Gameplay/GeneBankGuestSync.cs" />

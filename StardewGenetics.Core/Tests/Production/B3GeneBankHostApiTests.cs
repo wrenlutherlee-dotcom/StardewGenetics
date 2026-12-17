@@ -108,6 +108,8 @@ public sealed class B3GeneBankHostApiTests
         Assert.Equal(1,calls);
         Assert.Equal("host.request.conflict",
             api.SubmitGeneBankOperation(Owner,Request("req-1",2)).ErrorCode);
+        Assert.Equal("host.request.conflict",
+            api.SubmitGeneBankOperation(Owner,Request() with {ManualOperation=true}).ErrorCode);
         Assert.Equal(1,calls);
 
         var confirmation=api.SubmitGeneBankOperation(Owner,Request("req-confirm",9));

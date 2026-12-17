@@ -64,7 +64,8 @@ internal static class SmapiGeneticItemFactory
         if(template.Color!=null)
         {
             if(item is not StardewValley.Object coloredSource)return null;
-            var target=new Color(template.Color.Red,template.Color.Green,template.Color.Blue);
+            var target=new Color(template.Color.Red,template.Color.Green,template.Color.Blue,
+                template.Color.Alpha);
             var colored=new ColoredObject(coloredSource.ItemId,output.Quantity,target)
             {
                 Quality=template.Quality

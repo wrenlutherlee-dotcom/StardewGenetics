@@ -134,7 +134,15 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             favoritesRetry.ForceAttempt();
             SaveFavorites();
         }
-        if(Context.IsMainPlayer&&hostReady&&Context.IsMultiplayer)SendHostSnapshot();
+        if(Context.IsMainPlayer)
+        {
+            MaintainHostFavoritesFromApi();
+            if(hostReady&&Context.IsMultiplayer)SendHostSnapshot();
+        }
+        else
+        {
+            MaintainGuestFavorites();
+        }
     }
 
     internal void OnSaving()
@@ -175,8 +183,14 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     {
         InvalidateHostCache();
         pendingUiRefresh=true;
-        if(saveLoaded&&Context.IsMainPlayer&&hostReady&&Context.IsMultiplayer&&Context.IsWorldReady)
-            SendHostSnapshot();
+        if(!saveLoaded)return;
+        if(Context.IsMainPlayer)
+        {
+            if(hostReady&&Context.IsMultiplayer&&Context.IsWorldReady)SendHostSnapshot();
+            return;
+        }
+        guestSession.Reset();
+        nextGuestRequestTick=tickCounter;
     }
 
     internal void OnPeerConnected(PeerConnectedEventArgs e)
@@ -217,11 +231,13 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             monitor.Log($"Base gene bank shared snapshot could not be decoded: {ex.GetType().Name}",LogLevel.Trace);
             return;
         }
-        if(guestSession.Apply(message))
-        {
-            pendingUiRefresh=true;
-            monitor.Log("Base gene bank shared snapshot synchronized from host.",LogLevel.Trace);
-        }
+        var codexState=codexRuntime.Session.State;
+        if(codexState==null||!codexRuntime.Session.IsSynchronized||
+            !guestSession.Apply(message,codexState.Difficulty,codexRuntime.Session.Revision))
+            return;
+        MaintainGuestFavorites();
+        pendingUiRefresh=true;
+        monitor.Log("Base gene bank shared snapshot synchronized from host.",LogLevel.Trace);
     }
 
     private void TryAttachHostSave()
@@ -232,8 +248,54 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         hostReady=true;
         awaitingHostSave=false;
         pendingUiRefresh=true;
+        MaintainHostFavoritesFromApi();
         if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
         monitor.Log("Base gene bank host session ready.",LogLevel.Trace);
+    }
+
+    private void MaintainHostFavorites(HostGeneBankSnapshot? snapshot)
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||!favoritesWritable||string.IsNullOrWhiteSpace(playerId))return;
+        GeneBankFavoritesMaintenance.MaintainFromHost(favorites,playerId,snapshot,favoritesWritable,
+            ()=>
+            {
+                pendingUiRefresh=true;
+                OnFavoritesChanged();
+            });
+    }
+
+    private void MaintainHostFavoritesFromApi()
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||!hostReady||hostApi==null||bankApi==null||
+            !favoritesWritable||string.IsNullOrWhiteSpace(playerId))return;
+        try
+        {
+            var status=hostApi.GetStatus();
+            if(!status.IsSaveSessionAvailable)return;
+            MaintainHostFavorites(bankApi.GetGeneBank(BaseOfficialContent.OwnerId));
+        }
+        catch(Exception)
+        {
+        }
+    }
+
+    private void MaintainGuestFavorites()
+    {
+        if(!saveLoaded||Context.IsMainPlayer||!favoritesWritable||string.IsNullOrWhiteSpace(playerId))return;
+        var codexState=codexRuntime.Session.State;
+        if(guestSession.IsSynchronized&&(codexState==null||!codexRuntime.Session.IsSynchronized||
+            !guestSession.MatchesCodexState(codexState.Difficulty,codexRuntime.Session.Revision)))
+        {
+            guestSession.Reset();
+            nextGuestRequestTick=tickCounter;
+            return;
+        }
+        GeneBankFavoritesMaintenance.MaintainFromGuest(favorites,playerId,guestSession,favoritesWritable,
+            ()=>
+            {
+                pendingUiRefresh=true;
+                OnFavoritesChanged();
+            });
     }
 
     private void InvalidateHostCache()
@@ -305,9 +367,17 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         if(!saveLoaded)return GeneBankViewSource.Unavailable();
         if(!Context.IsMainPlayer)
         {
+            var guestCodex=codexRuntime.Session.State;
+            if(guestSession.IsSynchronized&&(guestCodex==null||!codexRuntime.Session.IsSynchronized||
+                !guestSession.MatchesCodexState(guestCodex.Difficulty,codexRuntime.Session.Revision)))
+            {
+                guestSession.Reset();
+                nextGuestRequestTick=tickCounter;
+            }
             if(!guestSession.IsSynchronized)
                 return new(HostGeneBankReadStatus.Available,null,0,0,Array.Empty<GeneBankRecordView>(),
                     Array.Empty<GeneBankInventoryItem>(),false,true,null);
+            MaintainGuestFavorites();
             var text=Text;
             var guestViews=guestSession.Records
                 .Select(record=>GeneBankSharedSync.ToView(record,"",text.Text("material.title"),
@@ -325,6 +395,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         if(snapshot.Status!=HostGeneBankReadStatus.Available)
             return new(snapshot.Status,snapshot.ErrorCode,snapshot.CoreRevision,snapshot.BankRevision,
                 Array.Empty<GeneBankRecordView>(),Array.Empty<GeneBankInventoryItem>(),false,false,null);
+        MaintainHostFavorites(snapshot);
         var views=BuildHostViews(snapshot);
         var inventory=BuildInventory();
         bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
@@ -489,10 +560,14 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         if(snapshot.Status!=HostGeneBankReadStatus.Available||snapshot.Records==null)return;
         try
         {
+            MaintainHostFavorites(snapshot);
             var views=BuildHostViews(snapshot);
+            var codexState=codexRuntime.Session.State;
             hostSyncRevision=checked(hostSyncRevision+1);
             string session=hostSyncSessionId??=Guid.NewGuid().ToString("N");
-            var message=GeneBankSharedSync.CreateMessage(session,hostSyncRevision,views);
+            var difficulty=codexState?.Difficulty??ResearchDifficulty.Normal;
+            var message=GeneBankSharedSync.CreateMessage(session,hostSyncRevision,views,difficulty,
+                codexRuntime.Session.Revision);
             helper.Multiplayer.SendMessage(message,SyncMessageType,new[]{BaseOfficialContent.OwnerId});
         }
         catch(Exception ex)

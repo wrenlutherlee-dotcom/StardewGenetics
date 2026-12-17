@@ -79,11 +79,12 @@ internal sealed class HostGeneBankService
         return maximum;
     }
 
-    private static HostGeneBankTemplate ExtractTemplate(Item item)
+    internal static HostGeneBankTemplate ExtractTemplate(Item item)
     {
         int quality=item is StardewValley.Object obj?obj.Quality:0;
         HostGeneBankColor? color=item is ColoredObject colored?
-            new HostGeneBankColor(colored.color.Value.R,colored.color.Value.G,colored.color.Value.B):null;
+            new HostGeneBankColor(colored.color.Value.R,colored.color.Value.G,colored.color.Value.B,
+                colored.color.Value.A):null;
         var modData=item.modData.Pairs
             .Where(pair=>pair.Key!=SmapiMaterialBinding.Key)
             .Select(pair=>new KeyValuePair<string,string>(pair.Key,pair.Value));
@@ -125,7 +126,8 @@ internal sealed class HostGeneBankService
             Part(request.RecordId),Part(request.TargetRecordId),request.TargetSlot.ToString(CultureInfo.InvariantCulture),
             request.Quantity.ToString(CultureInfo.InvariantCulture),
             request.ExpectedQuantity.ToString(CultureInfo.InvariantCulture),Part(request.ExpectedMaterialId),
-            request.ProtectionValue.HasValue?request.ProtectionValue.Value?"1":"0":"-");
+            request.ProtectionValue.HasValue?request.ProtectionValue.Value?"1":"0":"-",
+            request.ManualOperation?"1":"0");
         string prefix=request.Action==HostGeneBankAction.SetProtection
             ?"core.gene_bank.protection:"
             :"core.gene_bank."+request.Action.ToString().ToLowerInvariant()+":";
@@ -405,6 +407,21 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
             return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
         }
 
+        HostGeneBankPhysicalSlotState? ReadSlotState(int slotIndex)
+        {
+            if(slotIndex<0||slotIndex>=player.Items.Count)return null;
+            bool available=Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+                ReferenceEquals(Game1.player,player);
+            if(!available)return null;
+            var item=player.Items[slotIndex];
+            if(item==null)
+                return new HostGeneBankPhysicalSlotState(slotIndex,true,false,null,0,0,null,null,null,false);
+            return new HostGeneBankPhysicalSlotState(slotIndex,true,true,item.QualifiedItemId,item.Stack,
+                item.maximumStackSize(),HostGeneBankService.ExtractTemplate(item),
+                item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null,
+                SmapiItemFingerprint.Compute(item),SmapiGeneticItemFactory.SupportsBatchItem(item));
+        }
+
         IReadOnlyList<PlayerSlotWrite>? PrepareWrites(GeneticInventoryPlan plan)
         {
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,baseline.Revision,bindings,context.Current,
@@ -420,63 +437,56 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
                     .Select(change=>change.Address.ContainerId))
                 .Distinct(StringComparer.Ordinal).ToArray();
             if(!guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))return null;
-            var observationsByAddress=observations
-                .GroupBy(slot=>slot.Address).ToDictionary(group=>group.Key,group=>group.First());
-            var baselineByAddress=baseline.Slots.ToDictionary(slot=>slot.Address);
+            var specs=HostGeneBankSlotWriteRules.Prepare(baseline,plan,observations,container,
+                player.Items.Count,ReadSlotState,bindings,context.Candidate,saveId,outputTemplate);
+            if(specs==null)return null;
             var list=new List<PlayerSlotWrite>();
-            foreach(var change in plan.Changes)
+            foreach(var spec in specs)
             {
-                if(change==null||change.Address==null)return null;
-                if(HostGeneBankAddress.IsCanonical(change.Address))continue;
-                if(change.Address.AdapterId!=HostGeneBank.AdapterId||change.Address.ContainerId!=container||
-                    !int.TryParse(change.Address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,
-                        out int index)||index<0||index>=player.Items.Count)
-                    return null;
-                if(!baselineByAddress.TryGetValue(change.Address,out var beforeSlot)||beforeSlot!=change.Before)
-                    return null;
-                var physical=SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player));
+                var physical=SmapiPhysicalItemSlot.Player(player,spec.SlotIndex,
+                    ()=>ReferenceEquals(player,Game1.player));
                 if(!physical.Available())return null;
                 var old=physical.Read();
-                observationsByAddress.TryGetValue(change.Address,out var observed);
-                if(change.Before==null)
+                switch(spec.Kind)
                 {
-                    if(change.After==null||old!=null||observed!=null||outputTemplate==null)return null;
-                    var replacement=SmapiGeneticItemFactory.CreateFromTemplate(outputTemplate,saveId,change.After,
-                        bindings,context.Candidate);
-                    if(replacement==null)return null;
-                    list.Add(new PlayerSlotWrite(change.Address,null,null,0,replacement));
-                    continue;
-                }
-                if(old==null||observed==null||string.IsNullOrWhiteSpace(observed.Binding)||
-                    string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||
-                    observed.Quantity!=change.Before.Quantity||old.Stack!=change.Before.Quantity)return null;
-                if(change.After==null)
-                {
-                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,
-                        observed.Quantity,null));
-                    continue;
-                }
-                if(change.After.Quantity<=0||change.After.Quantity>old.maximumStackSize())return null;
-                if(string.Equals(change.After.MaterialId,change.Before.MaterialId,StringComparison.Ordinal))
-                {
-                    if(change.After.Quantity>=change.Before.Quantity)return null;
-                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,
-                        null,StateChange:new(change.After.Quantity,observed.Binding,observed.Binding,
-                            SmapiItemFingerprint.Compute(old,true))));
-                }
-                else
-                {
-                    if(change.After.Quantity<=change.Before.Quantity)return null;
-                    var mapping=bindings.Find("stardew",old.QualifiedItemId,HostGeneBank.ItemRole);
-                    if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
-                    var nextBinding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,
-                        change.After.MaterialId));
-                    if(MaterialBindingCodec.Resolve(nextBinding,saveId,change.After.Quantity,context.Candidate,
-                        mapping.SpeciesId,GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                    case HostGeneBankSlotWriteKind.CreateOutput:
+                        if(old!=null||spec.OutputTemplate==null||
+                            string.IsNullOrWhiteSpace(spec.AfterMaterialId))return null;
+                        var replacement=SmapiGeneticItemFactory.CreateFromTemplate(spec.OutputTemplate,saveId,
+                            new GeneticInventorySlot(spec.Address,spec.AfterMaterialId,spec.AfterQuantity),
+                            bindings,context.Candidate);
+                        if(replacement==null||replacement.Stack!=spec.AfterQuantity||
+                            !string.Equals(replacement.QualifiedItemId,spec.OutputTemplate.QualifiedItemId,
+                                StringComparison.Ordinal))return null;
+                        list.Add(new PlayerSlotWrite(spec.Address,null,null,0,replacement));
+                        break;
+                    case HostGeneBankSlotWriteKind.Remove:
+                        if(old==null||string.IsNullOrWhiteSpace(spec.ExpectedFingerprint)||
+                            old.Stack!=spec.ExpectedQuantity||
+                            !string.Equals(old.QualifiedItemId,spec.ExpectedItemId,StringComparison.Ordinal)||
+                            SmapiItemFingerprint.Compute(old)!=spec.ExpectedFingerprint)return null;
+                        list.Add(new PlayerSlotWrite(spec.Address,old,spec.ExpectedFingerprint,
+                            spec.ExpectedQuantity,null));
+                        break;
+                    case HostGeneBankSlotWriteKind.ReduceQuantity:
+                    case HostGeneBankSlotWriteKind.MergeIntoStack:
+                        if(old==null||string.IsNullOrWhiteSpace(spec.ExpectedFingerprint)||
+                            string.IsNullOrWhiteSpace(spec.BeforeBinding)||
+                            string.IsNullOrWhiteSpace(spec.AfterBinding)||
+                            old.Stack!=spec.ExpectedQuantity||
+                            !string.Equals(old.QualifiedItemId,spec.ExpectedItemId,StringComparison.Ordinal)||
+                            SmapiItemFingerprint.Compute(old)!=spec.ExpectedFingerprint||
+                            !old.modData.TryGetValue(SmapiMaterialBinding.Key,out var currentBinding)||
+                            !string.Equals(currentBinding,spec.BeforeBinding,StringComparison.Ordinal)||
+                            spec.AfterQuantity<=0||spec.AfterQuantity>old.maximumStackSize())return null;
+                        var stable=SmapiItemFingerprint.Compute(old,true);
+                        if(string.IsNullOrWhiteSpace(stable))return null;
+                        list.Add(new PlayerSlotWrite(spec.Address,old,spec.ExpectedFingerprint,
+                            spec.ExpectedQuantity,null,StateChange:new(spec.AfterQuantity,spec.BeforeBinding,
+                                spec.AfterBinding,stable)));
+                        break;
+                    default:
                         return null;
-                    list.Add(new PlayerSlotWrite(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,
-                        null,StateChange:new(change.After.Quantity,observed.Binding,nextBinding,
-                            SmapiItemFingerprint.Compute(old,true))));
                 }
             }
             return list.AsReadOnly();

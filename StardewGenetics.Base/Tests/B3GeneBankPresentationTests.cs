@@ -250,7 +250,8 @@ public sealed class B3GeneBankPresentationTests
 
         var hardcore=Assert.Single(GeneBankPresentation.BuildRecords(new[]{host},fixture.Catalog,
             fixture.Core.Query,fixture.State,ResearchDifficulty.Hardcore,fixture.Text));
-        var hardcoreMessage=GeneBankSharedSync.CreateMessage("session-1",2,new[]{hardcore});
+        var hardcoreMessage=GeneBankSharedSync.CreateMessage("session-1",2,new[]{hardcore},
+            ResearchDifficulty.Hardcore,2);
         var hardcoreShared=hardcoreMessage.Records![0];
         Assert.Null(hardcoreShared.GenotypeKey);
         Assert.False(hardcoreShared.GenotypeMasteredVisible);
@@ -262,8 +263,14 @@ public sealed class B3GeneBankPresentationTests
             StringComparison.Ordinal);
 
         var guest=new GeneBankGuestSession();
+        Assert.Equal(ResearchDifficulty.Normal,message.Difficulty);
+        Assert.Equal(0,message.CodexRevision);
         Assert.False(guest.Apply(null));
         Assert.False(guest.Apply(message with {Version=2}));
+        Assert.False(guest.Apply(message,ResearchDifficulty.Hardcore,message.CodexRevision));
+        Assert.False(guest.Apply(message with {CodexRevision=1},ResearchDifficulty.Normal,0));
+        Assert.False(guest.Apply(message with {Difficulty=(ResearchDifficulty)99},
+            ResearchDifficulty.Normal,0));
         Assert.True(guest.Apply(message));
         Assert.True(guest.IsSynchronized);
         Assert.Equal("session-1",guest.SessionId);
@@ -272,8 +279,17 @@ public sealed class B3GeneBankPresentationTests
         Assert.False(guest.Apply(message with {Revision=0}));
         Assert.False(guest.Apply(message with {SessionId="other"}));
         Assert.False(guest.Apply(hardcoreMessage with {Revision=1}));
-        Assert.True(guest.Apply(hardcoreMessage with {Revision=3}));
+        Assert.False(guest.Apply(hardcoreMessage with {Revision=3},ResearchDifficulty.Normal,0));
+        var hardcoreAtRevision=hardcoreMessage with {Revision=3,CodexRevision=2};
+        Assert.False(guest.Apply(hardcoreAtRevision,ResearchDifficulty.Normal,2));
+        Assert.False(guest.Apply(hardcoreAtRevision,ResearchDifficulty.Hardcore,3));
+        Assert.True(guest.Apply(hardcoreAtRevision,ResearchDifficulty.Hardcore,2));
         Assert.Equal(3,guest.Revision);
+        Assert.Equal(ResearchDifficulty.Hardcore,guest.Difficulty);
+        Assert.Equal(2,guest.CodexRevision);
+        Assert.True(guest.MatchesCodexState(ResearchDifficulty.Hardcore,2));
+        Assert.False(guest.MatchesCodexState(ResearchDifficulty.Normal,2));
+        Assert.False(guest.MatchesCodexState(ResearchDifficulty.Hardcore,3));
         Assert.True(guest.Apply(message with {Revision=4}));
         Assert.Equal(4,guest.Revision);
         var duplicate=hardcoreMessage with
@@ -282,11 +298,111 @@ public sealed class B3GeneBankPresentationTests
             Records=new List<GeneBankSharedRecord>{hardcoreShared,hardcoreShared}
         };
         Assert.False(guest.Apply(duplicate));
+        var large=new GeneBankGuestSession();
+        var many=Enumerable.Range(0,10_001).Select(index=>new GeneBankSharedRecord
+        {
+            RecordId="r-"+index,
+            MaterialId="m-"+index,
+            Quantity=1
+        }).ToList();
+        Assert.Equal(50_000,GeneBankGuestSession.MaximumRecords);
+        Assert.True(large.Apply(new GeneBankGuestSyncMessage
+        {
+            SessionId="large-session",
+            Revision=1,
+            Records=many
+        }));
+        Assert.Equal(10_001,large.Records.Count);
         var guestView=GeneBankSharedSync.ToView(hardcoreShared,"","Genetic Details","Help",fixture.Text);
         Assert.Equal("tulip-guest",guestView.RecordId);
         Assert.False(guestView.MasteredAllowed);
         Assert.Null(guestView.VisibleGenotypeKey);
         Assert.DoesNotContain(view.VisibleGenotypeText,guestView.SearchText,StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FavoritesRuntimeMaintenanceOnlyPrunesFromFullyValidAuthoritativeSnapshots()
+    {
+        static HostGeneBankRecord HostBankRecord(string id,int quantity=1,string? materialId=null)=>
+            new(id,materialId??id,quantity,"(O)100","Seed",0,null,false,
+                new HostMaterialEntityLookup(HostMaterialLookupStatus.Unavailable));
+
+        var state=new GeneBankFavoritesState();
+        state.Toggle("player-a","keep");
+        state.Toggle("player-a","gone-a");
+        state.Toggle("player-b","gone-b");
+        int callbacks=0;
+        void Changed()=>callbacks++;
+
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Unavailable),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Corrupt),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,Records:null),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep"),HostBankRecord("dup"),HostBankRecord("dup")}),
+            true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep"),HostBankRecord("bad id")}),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep"),HostBankRecord("zero",quantity:0)}),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep"),HostBankRecord("empty-material",materialId:"")}),
+            true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"bad player",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep")}),true,Changed));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",
+            new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+                Records:new[]{HostBankRecord("keep")}),false,Changed));
+        Assert.Equal(0,callbacks);
+        Assert.True(state.Contains("player-a","gone-a"));
+
+        var valid=new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+            Records:new[]{HostBankRecord("keep")});
+        Assert.Equal(1,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",valid,true,Changed));
+        Assert.Equal(1,callbacks);
+        Assert.False(state.Contains("player-a","gone-a"));
+        Assert.True(state.Contains("player-a","keep"));
+        Assert.True(state.Contains("player-b","gone-b"));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",valid,true,Changed));
+        Assert.Equal(1,callbacks);
+
+        var guestFavorites=new GeneBankFavoritesState();
+        guestFavorites.Toggle("player-a","keep");
+        guestFavorites.Toggle("player-a","gone-guest");
+        var guest=new GeneBankGuestSession();
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromGuest(guestFavorites,"player-a",
+            guest,true,Changed));
+        Assert.True(guestFavorites.Contains("player-a","gone-guest"));
+        Assert.True(guest.Apply(new GeneBankGuestSyncMessage
+        {
+            SessionId="favorites-session",
+            Revision=1,
+            Records=new List<GeneBankSharedRecord>
+            {
+                new(){RecordId="keep",MaterialId="keep",Quantity=1}
+            }
+        }));
+        Assert.Equal(1,GeneBankFavoritesMaintenance.MaintainFromGuest(guestFavorites,"player-a",
+            guest,true,Changed));
+        Assert.Equal(2,callbacks);
+        Assert.False(guestFavorites.Contains("player-a","gone-guest"));
+        Assert.True(guestFavorites.Contains("player-a","keep"));
+        Assert.Equal(0,GeneBankFavoritesMaintenance.MaintainFromGuest(guestFavorites,"player-a",
+            guest,false,Changed));
+
+        var emptySnapshot=new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,
+            Records:Array.Empty<HostGeneBankRecord>());
+        Assert.Equal(1,GeneBankFavoritesMaintenance.MaintainFromHost(state,"player-a",emptySnapshot,
+            true,Changed));
+        Assert.Equal(3,callbacks);
+        Assert.Empty(state.ForPlayer("player-a"));
     }
 
     [Fact]

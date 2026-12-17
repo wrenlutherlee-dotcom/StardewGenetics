@@ -104,6 +104,41 @@ public sealed class B3GeneBankStateTests
     }
 
     [Fact]
+    public void TemplateQualityFullColorAlphaAndModDataRoundTripAndLegacyColorDefaultsOpaque()
+    {
+        var template=new HostGeneBankTemplate("(O)100",4,new HostGeneBankColor(10,20,30,77),
+            new[] {new KeyValuePair<string,string>("z","last"),new KeyValuePair<string,string>("a","first")});
+        var state=new HostGeneBankState(new[]{
+            new HostGeneBankRecordState("mat-a","mat-a",3,template,false)
+        });
+        var encoded=HostGeneBankStateCodec.Encode(state);
+        Assert.Contains("\"Quality\":4",encoded,StringComparison.Ordinal);
+        Assert.Contains("\"Color\":{\"Red\":10,\"Green\":20,\"Blue\":30,\"Alpha\":77}",encoded,
+            StringComparison.Ordinal);
+        Assert.Contains("\"ModData\":[{\"Key\":\"a\",\"Value\":\"first\"},{\"Key\":\"z\",\"Value\":\"last\"}]",
+            encoded,StringComparison.Ordinal);
+        Assert.True(HostGeneBankStateCodec.TryDecode(encoded,out var decoded,out _));
+        var record=Assert.Single(decoded!.Records);
+        Assert.Equal(4,record.Template.Quality);
+        Assert.Equal(new HostGeneBankColor(10,20,30,77),record.Template.Color);
+        Assert.Equal(template,record.Template);
+        Assert.Equal(template.Fingerprint(),record.Template.Fingerprint());
+        Assert.NotEqual(template.Fingerprint(),
+            new HostGeneBankTemplate("(O)100",4,new HostGeneBankColor(10,20,30,255),
+                new[] {new KeyValuePair<string,string>("z","last"),new KeyValuePair<string,string>("a","first")})
+                .Fingerprint());
+
+        var legacy=encoded.Replace(",\"Alpha\":77",string.Empty,StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Alpha\":77",legacy,StringComparison.Ordinal);
+        Assert.True(HostGeneBankStateCodec.TryDecode(legacy,out var legacyDecoded,out _));
+        var legacyRecord=Assert.Single(legacyDecoded!.Records);
+        Assert.Equal(new HostGeneBankColor(10,20,30,255),legacyRecord.Template.Color);
+        Assert.Equal(4,legacyRecord.Template.Quality);
+        Assert.Equal("first",legacyRecord.Template.ModData[0].Value);
+        Assert.Equal("last",legacyRecord.Template.ModData[1].Value);
+    }
+
+    [Fact]
     public void InvariantRequiresStoredRecordsToMatchLifecycleExactly()
     {
         var template=Template();
@@ -246,6 +281,8 @@ public sealed class B3GeneBankStateTests
             HostGeneBankRequestFingerprint.Compute(request with {ConfirmationToken="other"}));
         Assert.NotEqual(HostGeneBankRequestFingerprint.Compute(request),
             HostGeneBankRequestFingerprint.Compute(request with {ExpectedCoreRevision=4}));
+        Assert.NotEqual(HostGeneBankRequestFingerprint.Compute(request),
+            HostGeneBankRequestFingerprint.Compute(request with {ManualOperation=true}));
         Assert.Equal(string.Empty,HostGeneBankRequestFingerprint.Compute(null));
 
         var token=HostGeneBankConfirmationToken.Compute("save",new[]{"withdraw","mat-a","2","slot","5"});

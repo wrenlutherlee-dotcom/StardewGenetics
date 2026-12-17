@@ -83,7 +83,7 @@ internal sealed class HostGeneBankTemplate : IEquatable<HostGeneBankTemplate>
         {
             QualifiedItemId,
             Quality,
-            Color=Color==null?null:new[]{Color.Red,Color.Green,Color.Blue},
+            Color=Color==null?null:new[]{Color.Red,Color.Green,Color.Blue,Color.Alpha},
             ModData=modData.Select(pair=>new[]{pair.Key,pair.Value}).ToArray()
         });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
@@ -158,6 +158,7 @@ internal static class HostGeneBankStateCodec
         public byte Red {get;set;}
         public byte Green {get;set;}
         public byte Blue {get;set;}
+        public byte Alpha {get;set;}=255;
     }
 
     private sealed class ModDataEntryDto
@@ -202,7 +203,8 @@ internal static class HostGeneBankStateCodec
                 {
                     Red=record.Template.Color.Red,
                     Green=record.Template.Color.Green,
-                    Blue=record.Template.Color.Blue
+                    Blue=record.Template.Color.Blue,
+                    Alpha=record.Template.Color.Alpha
                 },
                 ModData=record.Template.ModData.Select(pair=>new ModDataEntryDto
                 {
@@ -247,7 +249,8 @@ internal static class HostGeneBankStateCodec
                 error="host.bank.payload_invalid";
                 return false;
             }
-            var color=record.Color==null?null:new HostGeneBankColor(record.Color.Red,record.Color.Green,record.Color.Blue);
+            var color=record.Color==null?null:new HostGeneBankColor(record.Color.Red,record.Color.Green,
+                record.Color.Blue,record.Color.Alpha);
             var template=new HostGeneBankTemplate(record.QualifiedItemId,record.Quality,color,
                 record.ModData.Select(entry=>new KeyValuePair<string,string>(entry.Key,entry.Value)));
             records.Add(new HostGeneBankRecordState(record.RecordId,record.MaterialId,record.Quantity,
@@ -691,14 +694,18 @@ internal sealed class HostGeneBankPlanner
     {
         if(inventory==null||!GeneticInventoryValidation.Valid(inventory)||
             inventory.AdapterId!=HostGeneBank.AdapterId)return false;
-        var bankSlots=inventory.Slots.Where(slot=>HostGeneBankAddress.IsCanonical(slot.Address)).ToArray();
-        if(bankSlots.Length!=bank.Records.Count)return false;
+        var bankSlots=new Dictionary<InventoryAddress,GeneticInventorySlot>();
+        foreach(var slot in inventory.Slots)
+        {
+            if(slot==null||!HostGeneBankAddress.IsCanonical(slot.Address))continue;
+            if(!bankSlots.TryAdd(slot.Address,slot))return false;
+        }
+        if(bankSlots.Count!=bank.Records.Count)return false;
         foreach(var record in bank.Records)
         {
             var address=HostGeneBankAddress.Create(record.RecordId);
-            var matches=bankSlots.Where(slot=>slot.Address==address).ToArray();
-            if(matches.Length!=1||matches[0].MaterialId!=record.MaterialId||matches[0].Quantity!=record.Quantity)
-                return false;
+            if(!bankSlots.TryGetValue(address,out var slot)||slot.MaterialId!=record.MaterialId||
+                slot.Quantity!=record.Quantity)return false;
         }
         return true;
     }
@@ -925,6 +932,8 @@ internal sealed class HostGeneBankPlanner
         if(failure!=null)return failure;
         var record=bank.Find(request.RecordId);
         if(record==null)return HostGeneBankPlanOutcome.Reject("host.bank.record_missing");
+        if(record.Protected&&!request.ManualOperation)
+            return HostGeneBankPlanOutcome.Reject("host.bank.manual_operation_required");
         if(request.ExpectedMaterialId!=null&&
             !string.Equals(request.ExpectedMaterialId,record.MaterialId,StringComparison.Ordinal))
             return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
@@ -1127,6 +1136,8 @@ internal sealed class HostGeneBankPlanner
         var source=bank.Find(request.RecordId);
         var target=bank.Find(request.TargetRecordId);
         if(source==null||target==null)return HostGeneBankPlanOutcome.Reject("host.bank.record_missing");
+        if(source.Protected||target.Protected)
+            return HostGeneBankPlanOutcome.Reject("host.bank.protected_merge_forbidden");
         if(request.ExpectedQuantity!=source.Quantity||request.ExpectedTargetQuantity!=target.Quantity)
             return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
         if(!source.Template.Equals(target.Template))
@@ -1151,15 +1162,13 @@ internal sealed class HostGeneBankPlanner
         if(!TryPrepareMergeWithFamily(sourceMaterial.Record,targetMaterial.Record,sameLineage,ids.MixedFamilyId,
             out var mergeResult,out bool mixed)||mergeResult==null||!mergeResult.Allowed)
             return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
-        bool protectedRecord=source.Protected||target.Protected;
-        var confirmations=(protectedRecord?HostGeneBankConfirmationFlags.ProtectedRecord:HostGeneBankConfirmationFlags.None)|
-            (mixed?HostGeneBankConfirmationFlags.MixedLineage:HostGeneBankConfirmationFlags.None);
+        var confirmations=mixed?HostGeneBankConfirmationFlags.MixedLineage:HostGeneBankConfirmationFlags.None;
         if(confirmations!=HostGeneBankConfirmationFlags.None)
         {
             string token=HostGeneBankConfirmationToken.Compute(saveId,
                 "merge",source.RecordId,source.Quantity.ToString(CultureInfo.InvariantCulture),
                 target.RecordId,target.Quantity.ToString(CultureInfo.InvariantCulture),
-                source.Protected?"1":"0",target.Protected?"1":"0",mixed?"1":"0",
+                mixed?"1":"0",
                 raw.Revision.ToString(CultureInfo.InvariantCulture),
                 bankRevision.ToString(CultureInfo.InvariantCulture),
                 maximum.ToString(CultureInfo.InvariantCulture));
@@ -1175,8 +1184,7 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         int total=source.Quantity+target.Quantity;
         var nextBank=bank.With(bank.Records.Where(item=>item.RecordId!=source.RecordId&&item.RecordId!=target.RecordId)
-            .Append(new HostGeneBankRecordState(outputMaterialId,outputMaterialId,total,source.Template,
-                source.Protected||target.Protected)));
+            .Append(new HostGeneBankRecordState(outputMaterialId,outputMaterialId,total,source.Template,false)));
         if(!HostGeneBankStateCodec.TryValidate(nextBank,out _))
             return HostGeneBankPlanOutcome.Reject("host.bank.payload_invalid");
         var sourceAddress=HostGeneBankAddress.Create(source.RecordId);

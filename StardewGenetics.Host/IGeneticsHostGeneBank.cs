@@ -29,7 +29,7 @@ public enum HostGeneBankConfirmationFlags
 }
 
 /// <summary>种质库模板中保存的花色。</summary>
-public sealed record HostGeneBankColor(byte Red,byte Green,byte Blue);
+public sealed record HostGeneBankColor(byte Red,byte Green,byte Blue,byte Alpha=255);
 
 /// <summary>种质库记录的公共只读快照；材料完整快照仅在该记录仍可权威解析时提供。</summary>
 public sealed record HostGeneBankRecord(
@@ -70,7 +70,8 @@ public sealed record HostGeneBankRequest(
     string? ExpectedTargetMaterialId=null,
     int ExpectedTargetQuantity=0,
     bool? ProtectionValue=null,
-    string? ConfirmationToken=null);
+    string? ConfirmationToken=null,
+    bool ManualOperation=false);
 
 /// <summary>种质库操作结果；确认要求携带绑定实际合并意图及前态的令牌。</summary>
 public sealed record HostGeneBankOperationResult(
@@ -111,7 +112,8 @@ internal static class HostGeneBankRequestFingerprint
             request.ExpectedTargetMaterialId,
             request.ExpectedTargetQuantity,
             request.ProtectionValue,
-            request.ConfirmationToken
+            request.ConfirmationToken,
+            request.ManualOperation
         });
     }
 }

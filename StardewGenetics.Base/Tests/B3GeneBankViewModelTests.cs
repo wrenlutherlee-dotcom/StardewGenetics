@@ -197,6 +197,76 @@ public sealed class B3GeneBankViewModelTests
     }
 
     [Fact]
+    public void DepositRejectsSlotReplacementQuantityChangeAndBatchDrift()
+    {
+        var replaced=new Harness();
+        replaced.Source=replaced.Source with
+        {
+            Inventory=new[]{Harness.Inventory(0,"Original",2,"mat-a")}
+        };
+        var single=replaced.Vm;
+        var original=single.InventoryItems[0];
+        replaced.Source=replaced.Source with
+        {
+            Inventory=new[]{Harness.Inventory(0,"Replacement",2,"mat-b")}
+        };
+        single.DepositStack(original);
+        Assert.Empty(replaced.Gateway.Requests);
+        Assert.Contains("source item changed",single.StatusMessage,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("mat-b",single.InventoryItems[0].MaterialId);
+
+        var resized=new Harness();
+        resized.Source=resized.Source with
+        {
+            Inventory=new[]{Harness.Inventory(0,"Original",2,"mat-a")}
+        };
+        var one=resized.Vm;
+        var beforeQuantity=one.InventoryItems[0];
+        resized.Source=resized.Source with
+        {
+            Inventory=new[]{Harness.Inventory(0,"Original",3,"mat-a")}
+        };
+        one.DepositOne(beforeQuantity);
+        Assert.Empty(resized.Gateway.Requests);
+        Assert.Contains("source item changed",one.StatusMessage,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3,one.InventoryItems[0].Item.Quantity);
+
+        var batchHarness=new Harness();
+        batchHarness.Source=batchHarness.Source with
+        {
+            Inventory=new[]
+            {
+                Harness.Inventory(0,"First",2,"mat-first"),
+                Harness.Inventory(1,"Second",3,"mat-second")
+            }
+        };
+        var batch=batchHarness.Vm;
+        batchHarness.Gateway.Handler=request=>
+        {
+            if(request.Action==HostGeneBankAction.DepositInventory&&request.SourceSlot==0)
+            {
+                batchHarness.Source=batchHarness.Source with
+                {
+                    CoreRevision=batchHarness.Source.CoreRevision+1,
+                    BankRevision=batchHarness.Source.BankRevision+1,
+                    Inventory=new[]{Harness.Inventory(1,"Replaced",3,"mat-replaced")}
+                };
+                return new HostGeneBankOperationResult(HostOperationStatus.Completed);
+            }
+            return new HostGeneBankOperationResult(HostOperationStatus.Rejected,"host.bank.unknown");
+        };
+        batch.DepositAll();
+        var requestSent=Assert.Single(batchHarness.Gateway.Requests);
+        Assert.Equal("mat-first",requestSent.ExpectedMaterialId);
+        Assert.Equal(2,requestSent.ExpectedQuantity);
+        Assert.Equal(1,batch.LastBatchCompleted);
+        Assert.Equal(1,batch.LastBatchFailed);
+        Assert.False(batch.LastBatchStoppedRecovery);
+        Assert.Contains("source item changed",batch.StatusMessage,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("mat-replaced",batch.InventoryItems[0].MaterialId);
+    }
+
+    [Fact]
     public void WithdrawProtectedRequiresBoundConfirmationAndCancelPreservesState()
     {
         var record=Harness.Record("r1",quantity:5,protectedFlag:true,genotypeKey:"gen-1");
@@ -221,12 +291,14 @@ public sealed class B3GeneBankViewModelTests
         Assert.Null(firstRequest.ConfirmationToken);
         Assert.Equal(5,firstRequest.Quantity);
         Assert.Equal(5,firstRequest.ExpectedQuantity);
+        Assert.True(firstRequest.ManualOperation);
         vm.ConfirmPending();
         Assert.False(vm.HasPendingConfirmation);
         Assert.Equal(2,harness.Gateway.Requests.Count);
         var confirmed=harness.Gateway.Requests[1];
         Assert.Equal(firstRequest.RequestId,confirmed.RequestId);
         Assert.Equal("tok-prot-1",confirmed.ConfirmationToken);
+        Assert.True(confirmed.ManualOperation);
         Assert.Equal(-1,confirmed.TargetSlot);
         Assert.Contains("Withdrew",vm.StatusMessage,StringComparison.OrdinalIgnoreCase);
         Assert.Contains("slot 3",vm.StatusMessage,StringComparison.OrdinalIgnoreCase);
@@ -307,6 +379,7 @@ public sealed class B3GeneBankViewModelTests
         Assert.Equal("r-normal",harness.Gateway.Requests[0].RecordId);
         Assert.Equal("r-silver",harness.Gateway.Requests[1].RecordId);
         Assert.All(harness.Gateway.Requests,request=>Assert.Equal(5,request.Quantity));
+        Assert.All(harness.Gateway.Requests,request=>Assert.False(request.ManualOperation));
         Assert.DoesNotContain(harness.Gateway.Requests,request=>request.RecordId=="r-protected");
         Assert.DoesNotContain(harness.Gateway.Requests,request=>request.RecordId=="r-gold");
         Assert.Equal(1,vm.LastBatchCompleted);
@@ -450,6 +523,7 @@ public sealed class B3GeneBankViewModelTests
         Assert.Equal(3,harness.Gateway.Requests.Count);
         Assert.Contains(harness.Gateway.Requests,request=>request.ConfirmationToken=="tok-merge");
         Assert.DoesNotContain(harness.Gateway.Requests,request=>request.RecordId=="r3"||request.TargetRecordId=="r3");
+        Assert.All(harness.Gateway.Requests,request=>Assert.False(request.ManualOperation));
 
         var cancelHarness=new Harness(
             Harness.Record("r1",quantity:2,genotypeKey:"gen-1"),
@@ -553,6 +627,62 @@ public sealed class B3GeneBankViewModelTests
         Assert.Contains("host",guest.StatusMessage,StringComparison.OrdinalIgnoreCase);
         guest.ToggleFavorite(guest.Entries.Single());
         Assert.True(guestHarness.Favorites.Contains(guestHarness.PlayerId,"g1"));
+    }
+
+    [Fact]
+    public void OneClickMergeGroupsRecordsAndEnforcesAttemptCapAndHostProtectedRejection()
+    {
+        var singletonRecords=Enumerable.Range(0,600).Select(index=>Harness.Record("single-"+index,
+            genotypeKey:"gen-"+index,phenotype:"phenotype-"+index)).ToArray();
+        var singletonHarness=new Harness(singletonRecords);
+        var singletonVm=singletonHarness.Vm;
+        singletonVm.SelectGroupMode(singletonVm.GroupModes.Single(option=>
+            option.Mode==GeneBankGroupMode.VisiblePhenotype));
+        singletonVm.MergeOneClick();
+        Assert.Empty(singletonHarness.Gateway.Requests);
+        Assert.Equal(0,singletonVm.LastMergeCompleted);
+        Assert.Equal(0,singletonVm.LastMergeIncompatible);
+
+        var manyGroups=new List<GeneBankRecordView>();
+        for(int group=0;group<300;group++)
+        {
+            manyGroups.Add(Harness.Record("g"+group+"-a",genotypeKey:"gen-"+group,
+                phenotype:"shared-"+group));
+            manyGroups.Add(Harness.Record("g"+group+"-b",genotypeKey:"gen-"+group,
+                phenotype:"shared-"+group));
+        }
+        var cappedHarness=new Harness(manyGroups.ToArray());
+        cappedHarness.Gateway.Handler=_=>new HostGeneBankOperationResult(
+            HostOperationStatus.Rejected,"host.bank.merge_incompatible");
+        var cappedVm=cappedHarness.Vm;
+        cappedVm.SelectGroupMode(cappedVm.GroupModes.Single(option=>
+            option.Mode==GeneBankGroupMode.VisiblePhenotype));
+        cappedVm.MergeOneClick();
+        Assert.Equal(256,cappedHarness.Gateway.Requests.Count);
+        Assert.Equal(256,cappedVm.LastMergeIncompatible);
+        Assert.Equal(0,cappedVm.LastMergeCompleted);
+        Assert.Contains("safe operation limit",cappedVm.StatusMessage,StringComparison.OrdinalIgnoreCase);
+        Assert.All(cappedHarness.Gateway.Requests,request=>
+        {
+            string sourceId=request.RecordId!;
+            string targetId=request.TargetRecordId!;
+            Assert.Equal(sourceId[..sourceId.IndexOf('-')],targetId[..targetId.IndexOf('-')]);
+        });
+
+        var hostProtected=new Harness(
+            Harness.Record("p-a",genotypeKey:"gen-p",phenotype:"same"),
+            Harness.Record("p-b",genotypeKey:"gen-p",phenotype:"same"));
+        hostProtected.Gateway.Handler=_=>new HostGeneBankOperationResult(
+            HostOperationStatus.Rejected,"host.bank.protected_merge_forbidden");
+        var hostProtectedVm=hostProtected.Vm;
+        hostProtectedVm.SelectGroupMode(hostProtectedVm.GroupModes.Single(option=>
+            option.Mode==GeneBankGroupMode.VisiblePhenotype));
+        hostProtectedVm.MergeOneClick();
+        Assert.Single(hostProtected.Gateway.Requests);
+        Assert.Equal(1,hostProtectedVm.LastMergeSkippedProtected);
+        Assert.Equal(0,hostProtectedVm.LastBatchFailed);
+        Assert.Equal(0,hostProtectedVm.LastMergeCompleted);
+        Assert.Contains("Protected",hostProtectedVm.StatusMessage,StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

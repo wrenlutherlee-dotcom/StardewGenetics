@@ -395,6 +395,8 @@
   "bank.error.invalid_quantity": "Enter a valid quantity within the available amount.",
   "bank.error.no_space": "The backpack has no empty slot or compatible stack space.",
   "bank.error.merge_incompatible": "These materials cannot be merged under the authoritative genetic and item rules.",
+  "bank.error.protected_merge_forbidden": "Protected records cannot be merged. Clear protection before merging.",
+  "bank.error.manual_operation_required": "Protected records can only be withdrawn through an explicit confirmed manual action.",
   "bank.error.merge_overflow": "Merging would exceed the vanilla stack limit.",
   "bank.error.confirmation_stale": "The confirmation no longer matches the current state. Please review and confirm again.",
   "bank.error.recovery_required": "The transaction requires recovery; further Host writes are blocked until the save is reloaded.",

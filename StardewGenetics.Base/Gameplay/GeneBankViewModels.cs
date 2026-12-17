@@ -966,6 +966,18 @@ internal sealed class GeneBankViewModel : ObservableObject
         OnPropertyChanged(nameof(ComparisonHeader));
     }
 
+    private sealed record DepositIntent(int SlotIndex,string? MaterialId,int Quantity,int Quality,
+        string ItemName,bool CanDeposit)
+    {
+        internal static DepositIntent Capture(GeneBankInventoryItem item)=>
+            new(item.SlotIndex,item.MaterialId,item.Quantity,item.Quality,item.ItemName,item.CanDeposit);
+        internal bool Matches(GeneBankInventorySlotItem current)=>
+            current.SlotIndex==SlotIndex&&current.CanDeposit==CanDeposit&&
+            string.Equals(current.Item.MaterialId,MaterialId,StringComparison.Ordinal)&&
+            current.Item.Quantity==Quantity&&current.Item.Quality==Quality&&
+            string.Equals(current.Item.ItemName,ItemName,StringComparison.Ordinal);
+    }
+
     public void DepositStack(GeneBankInventorySlotItem? item)=>DepositInventory(item,whole:true);
     public void DepositOne(GeneBankInventorySlotItem? item)=>DepositInventory(item,whole:false);
 
@@ -974,9 +986,15 @@ internal sealed class GeneBankViewModel : ObservableObject
         if(!EnsureWritable())return;
         if(HasPendingConfirmation){SetStatus(text.Text("bank.error.pending_confirmation"));return;}
         if(item==null){SetStatus(text.Text("bank.error.source_changed"));return;}
+        var intent=DepositIntent.Capture(item.Item);
         ReloadSource();
-        var current=inventoryItems.FirstOrDefault(candidate=>candidate.SlotIndex==item.SlotIndex);
-        if(current==null||!current.CanDeposit||string.IsNullOrWhiteSpace(current.MaterialId))
+        var current=inventoryItems.FirstOrDefault(candidate=>candidate.SlotIndex==intent.SlotIndex);
+        if(current==null||!intent.Matches(current))
+        {
+            SetStatus(text.Text("bank.error.source_changed"));
+            return;
+        }
+        if(!current.CanDeposit||string.IsNullOrWhiteSpace(current.MaterialId))
         {
             SetStatus(text.Text("bank.status.skipped_unsupported"));
             return;
@@ -984,8 +1002,8 @@ internal sealed class GeneBankViewModel : ObservableObject
         int quantity=whole?current.Item.Quantity:1;
         if(quantity<=0){SetStatus(text.Text("bank.error.invalid_quantity"));return;}
         var request=new HostGeneBankRequest(RequestId(),HostGeneBankAction.DepositInventory,
-            source.CoreRevision,source.BankRevision,SourceSlot:current.SlotIndex,Quantity:quantity,
-            ExpectedMaterialId:current.MaterialId,ExpectedQuantity:current.Item.Quantity);
+            source.CoreRevision,source.BankRevision,SourceSlot:intent.SlotIndex,Quantity:quantity,
+            ExpectedMaterialId:intent.MaterialId,ExpectedQuantity:intent.Quantity);
         var result=Submit(request);
         if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
         {
@@ -1004,19 +1022,31 @@ internal sealed class GeneBankViewModel : ObservableObject
         if(!EnsureWritable())return;
         if(HasPendingConfirmation){SetStatus(text.Text("bank.error.pending_confirmation"));return;}
         ReloadSource();
-        var queue=new Queue<int>(inventoryItems.Select(item=>item.SlotIndex));
+        var queue=new Queue<DepositIntent>(inventoryItems.Select(item=>DepositIntent.Capture(item.Item)));
         var counts=new GeneBankBatchCounts { Remaining=queue.Count };
         CompleteDepositBatch(queue,counts);
     }
 
-    private void CompleteDepositBatch(Queue<int> queue,GeneBankBatchCounts counts)
+    private void CompleteDepositBatch(Queue<DepositIntent> queue,GeneBankBatchCounts counts)
     {
         while(queue.Count>0)
         {
             counts.Remaining=queue.Count;
-            int slot=queue.Dequeue();
-            var current=inventoryItems.FirstOrDefault(item=>item.SlotIndex==slot);
-            if(current==null){counts.Remaining=queue.Count;continue;}
+            var intent=queue.Dequeue();
+            var current=inventoryItems.FirstOrDefault(item=>item.SlotIndex==intent.SlotIndex);
+            if(current==null||!intent.Matches(current))
+            {
+                if(intent.CanDeposit)
+                {
+                    counts.Failed++;
+                    counts.LastErrorCode="host.bank.source_changed";
+                    counts.Remaining=queue.Count;
+                    break;
+                }
+                counts.SkippedUnsupported++;
+                counts.Remaining=queue.Count;
+                continue;
+            }
             if(!current.CanDeposit||string.IsNullOrWhiteSpace(current.MaterialId))
             {
                 counts.SkippedUnsupported++;
@@ -1024,9 +1054,9 @@ internal sealed class GeneBankViewModel : ObservableObject
                 continue;
             }
             var request=new HostGeneBankRequest(RequestId(),HostGeneBankAction.DepositInventory,
-                source.CoreRevision,source.BankRevision,SourceSlot:current.SlotIndex,
-                Quantity:current.Item.Quantity,ExpectedMaterialId:current.MaterialId,
-                ExpectedQuantity:current.Item.Quantity);
+                source.CoreRevision,source.BankRevision,SourceSlot:intent.SlotIndex,
+                Quantity:intent.Quantity,ExpectedMaterialId:intent.MaterialId,
+                ExpectedQuantity:intent.Quantity);
             var result=Submit(request);
             if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
             {
@@ -1101,7 +1131,7 @@ internal sealed class GeneBankViewModel : ObservableObject
             SetStatus(text.Text("bank.error.invalid_quantity"));
             return;
         }
-        var request=BuildWithdrawRequest(current.View,quantity,-1,null,0,null);
+        var request=BuildWithdrawRequest(current.View,quantity,-1,null,0,null,manualOperation:true);
         var result=Submit(request);
         if(result.Status==HostOperationStatus.ConfirmationRequired)
         {
@@ -1256,85 +1286,101 @@ internal sealed class GeneBankViewModel : ObservableObject
     {
         while(state.Attempts<MaximumMergeAttempts)
         {
-            var candidates=allItems.Where(item=>!item.View.Protected)
-                .OrderBy(item=>GeneBankGrouping.GroupKey(item.View,groupMode),StringComparer.Ordinal)
-                .ThenBy(item=>QualityRank(item.View.Quality))
-                .ThenBy(item=>item.View.PhenotypeSignature,StringComparer.Ordinal)
-                .ThenBy(item=>item.View.VisibleGenotypeKey??string.Empty,StringComparer.Ordinal)
-                .ThenBy(item=>item.RecordId,StringComparer.Ordinal).ToList();
-            state.SkippedProtected=allItems.Count(item=>item.View.Protected);
-            if(candidates.Count<2)break;
+            var groups=allItems.Where(item=>!item.View.Protected)
+                .GroupBy(item=>GeneBankGrouping.GroupKey(item.View,groupMode),StringComparer.Ordinal)
+                .Where(group=>group.Count()>=2)
+                .OrderBy(group=>group.Key,StringComparer.Ordinal)
+                .Select(group=>group
+                    .OrderBy(item=>QualityRank(item.View.Quality))
+                    .ThenBy(item=>item.View.PhenotypeSignature,StringComparer.Ordinal)
+                    .ThenBy(item=>item.View.VisibleGenotypeKey??string.Empty,StringComparer.Ordinal)
+                    .ThenBy(item=>item.RecordId,StringComparer.Ordinal)
+                    .ToArray())
+                .Where(group=>group.Length>=2)
+                .ToArray();
+            state.SkippedProtected=Math.Max(state.SkippedProtected,
+                allItems.Count(item=>item.View.Protected));
+            if(groups.Length==0)break;
             bool progressed=false;
-            for(int i=0;i<candidates.Count&&!progressed;i++)
+            foreach(var group in groups)
             {
-                for(int j=i+1;j<candidates.Count&&!progressed;j++)
+                for(int i=0;i<group.Length&&!progressed&&!state.LimitReached;i++)
                 {
-                    var first=candidates[i];
-                    var second=candidates[j];
-                    if(!string.Equals(GeneBankGrouping.GroupKey(first.View,groupMode),
-                        GeneBankGrouping.GroupKey(second.View,groupMode),StringComparison.Ordinal))continue;
-                    string pairKey=first.RecordId+"|"+second.RecordId;
-                    if(!state.TriedPairs.Add(pairKey))continue;
-                    state.Attempts++;
-                    if(state.Attempts>MaximumMergeAttempts)
+                    for(int j=i+1;j<group.Length&&!progressed&&!state.LimitReached;j++)
                     {
-                        state.LimitReached=true;
-                        break;
-                    }
-                    var currentFirst=FindItem(first.RecordId);
-                    var currentSecond=FindItem(second.RecordId);
-                    if(currentFirst==null||currentSecond==null)continue;
-                    var request=BuildMergeRequest(currentFirst.View,currentSecond.View,null);
-                    var result=Submit(request);
-                    if(result.Status==HostOperationStatus.ConfirmationRequired)
-                    {
-                        string message=BuildConfirmationMessage(result.Confirmations,
-                            currentFirst.View.ItemName,currentFirst.View.Quantity,result.TargetSlot,
-                            currentSecond.View.ItemName,currentSecond.View.Quantity);
-                        SetPending(request,result,
-                            confirmed=>
-                            {
-                                state.Completed++;
-                                state.TriedPairs.Clear();
-                                ReloadSource();
-                                ProcessMerge(state);
-                            },
-                            ()=>
-                            {
-                                state.CancelledMixed++;
-                                FinishMerge(state);
-                            },message,text.Text("bank.status.cancelled_batch"));
-                        return;
-                    }
-                    if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
-                    {
-                        state.Completed++;
-                        state.TriedPairs.Clear();
-                        ReloadSource();
-                        progressed=true;
-                        break;
-                    }
-                    if(IsRecoveryLike(result.Status)||result.Status is HostOperationStatus.Unavailable or
-                        HostOperationStatus.Unauthorized or HostOperationStatus.Uninitialized or
-                        HostOperationStatus.Unsupported)
-                    {
-                        state.StoppedRecovery=true;
+                        if(state.Attempts>=MaximumMergeAttempts)
+                        {
+                            state.LimitReached=true;
+                            break;
+                        }
+                        var first=group[i];
+                        var second=group[j];
+                        string pairKey=first.RecordId+"|"+second.RecordId;
+                        if(!state.TriedPairs.Add(pairKey))continue;
+                        state.Attempts++;
+                        var currentFirst=FindItem(first.RecordId);
+                        var currentSecond=FindItem(second.RecordId);
+                        if(currentFirst==null||currentSecond==null)continue;
+                        var request=BuildMergeRequest(currentFirst.View,currentSecond.View,null);
+                        var result=Submit(request);
+                        if(result.Status==HostOperationStatus.ConfirmationRequired)
+                        {
+                            string message=BuildConfirmationMessage(result.Confirmations,
+                                currentFirst.View.ItemName,currentFirst.View.Quantity,result.TargetSlot,
+                                currentSecond.View.ItemName,currentSecond.View.Quantity);
+                            SetPending(request,result,
+                                confirmed=>
+                                {
+                                    state.Completed++;
+                                    state.TriedPairs.Clear();
+                                    ReloadSource();
+                                    ProcessMerge(state);
+                                },
+                                ()=>
+                                {
+                                    state.CancelledMixed++;
+                                    FinishMerge(state);
+                                },message,text.Text("bank.status.cancelled_batch"));
+                            return;
+                        }
+                        if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
+                        {
+                            state.Completed++;
+                            state.TriedPairs.Clear();
+                            ReloadSource();
+                            progressed=true;
+                            break;
+                        }
+                        if(IsRecoveryLike(result.Status)||result.Status is HostOperationStatus.Unavailable or
+                            HostOperationStatus.Unauthorized or HostOperationStatus.Uninitialized or
+                            HostOperationStatus.Unsupported)
+                        {
+                            state.StoppedRecovery=true;
+                            state.LastErrorCode=result.ErrorCode;
+                            FinishMerge(state);
+                            return;
+                        }
+                        if(IsMergeProtectedForbidden(result.ErrorCode))
+                        {
+                            state.SkippedProtected++;
+                            ReloadSource();
+                            progressed=true;
+                            break;
+                        }
+                        if(IsMergeIncompatible(result.ErrorCode)||IsMergeOverflow(result.ErrorCode))
+                        {
+                            state.Incompatible++;
+                            continue;
+                        }
+                        state.Failed++;
                         state.LastErrorCode=result.ErrorCode;
                         FinishMerge(state);
                         return;
                     }
-                    if(IsMergeIncompatible(result.ErrorCode)||IsMergeOverflow(result.ErrorCode))
-                    {
-                        state.Incompatible++;
-                        continue;
-                    }
-                    state.Failed++;
-                    state.LastErrorCode=result.ErrorCode;
-                    FinishMerge(state);
-                    return;
                 }
+                if(state.LimitReached)break;
             }
-            if(!progressed)break;
+            if(state.LimitReached||!progressed)break;
         }
         if(state.Attempts>=MaximumMergeAttempts)state.LimitReached=true;
         FinishMerge(state);
@@ -1361,12 +1407,12 @@ internal sealed class GeneBankViewModel : ObservableObject
     }
 
     private HostGeneBankRequest BuildWithdrawRequest(GeneBankRecordView record,int quantity,int targetSlot,
-        string? targetMaterial,int targetQuantity,string? token)=>
+        string? targetMaterial,int targetQuantity,string? token,bool manualOperation=false)=>
         new(RequestId(),HostGeneBankAction.WithdrawToInventory,source.CoreRevision,source.BankRevision,
             RecordId:record.RecordId,TargetSlot:targetSlot,Quantity:quantity,
             ExpectedMaterialId:record.MaterialId,ExpectedQuantity:record.Quantity,
             ExpectedTargetMaterialId:targetMaterial,ExpectedTargetQuantity:targetQuantity,
-            ConfirmationToken:token);
+            ConfirmationToken:token,ManualOperation:manualOperation);
 
     private HostGeneBankRequest BuildMergeRequest(GeneBankRecordView sourceRecord,GeneBankRecordView targetRecord,
         string? token)=>
@@ -1490,6 +1536,8 @@ internal sealed class GeneBankViewModel : ObservableObject
 
     private static bool IsMergeIncompatible(string? code)=>code=="host.bank.merge_incompatible";
 
+    private static bool IsMergeProtectedForbidden(string? code)=>code=="host.bank.protected_merge_forbidden";
+
     private static bool IsMergeOverflow(string? code)=>code=="host.bank.merge_overflow";
 
     private string BuildConfirmationMessage(HostGeneBankConfirmationFlags flags,string itemName,int quantity,
@@ -1535,9 +1583,11 @@ internal sealed class GeneBankViewModel : ObservableObject
     {
         string key=code switch
         {
-            "host.bank.stale" or "host.bank.record_changed" or "host.bank.source_changed" or
+            "host.bank.stale" or "host.bank.record_changed" or
                 "host.bank.target_changed" or "host.bank.plan_invalid" or "host.bank.transaction_rejected"
                 =>"bank.error.stale",
+            "host.bank.source_changed"
+                =>"bank.error.source_changed",
             "host.bank.record_missing" or "host.bank.material_missing"
                 =>"bank.error.record_missing",
             "host.bank.unsupported_item" or "host.bank.template_mapping" or "host.bank.material_kind"
@@ -1550,6 +1600,10 @@ internal sealed class GeneBankViewModel : ObservableObject
                 =>"bank.error.merge_incompatible",
             "host.bank.merge_overflow"
                 =>"bank.error.merge_overflow",
+            "host.bank.protected_merge_forbidden"
+                =>"bank.error.protected_merge_forbidden",
+            "host.bank.manual_operation_required"
+                =>"bank.error.manual_operation_required",
             "host.bank.confirmation_stale" or "host.bank.confirmation_unexpected"
                 =>"bank.error.confirmation_stale",
             "host.transaction.recovery_required" or "host.operation.failed" or

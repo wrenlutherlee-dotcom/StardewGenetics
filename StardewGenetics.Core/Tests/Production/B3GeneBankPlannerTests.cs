@@ -460,8 +460,13 @@ public sealed class B3GeneBankPlannerTests
         var (_,newBankRevision)=env.Bank();
         var baseline=env.Snapshot();
         var target=env.EmptyTarget(4);
-        var request=env.WithdrawRequest("mat-a",5,5,2,newBankRevision,4);
+        var batchAttempt=env.WithdrawRequest("mat-a",5,5,2,newBankRevision,4);
         var planner=env.Planner();
+        var rejected=planner.PlanWithdraw(batchAttempt,new[]{target},baseline,env.Ids("wd-batch"),
+            GeneBankTestEnv.Time);
+        Assert.Equal(HostGeneBankPlanStatus.Rejected,rejected.Status);
+        Assert.Equal("host.bank.manual_operation_required",rejected.ErrorCode);
+        var request=batchAttempt with {ManualOperation=true};
         var first=planner.PlanWithdraw(request,new[]{target},baseline,env.Ids("wd-prot"),GeneBankTestEnv.Time);
         Assert.Equal(HostGeneBankConfirmationFlags.ProtectedRecord,first.Confirmations);
         Assert.Equal(HostGeneBankPlanStatus.ConfirmationRequired,first.Status);
@@ -489,7 +494,7 @@ public sealed class B3GeneBankPlannerTests
         var (_,protectedRevision)=env.Bank();
         var baseline=env.Snapshot();
         var target=env.EmptyTarget(4);
-        var request=env.WithdrawRequest("mat-a",2,5,2,protectedRevision,4);
+        var request=env.WithdrawRequest("mat-a",2,5,2,protectedRevision,4,manualOperation:true);
         var planner=env.Planner();
         var first=planner.PlanWithdraw(request,new[]{target},baseline,env.Ids("partial-prot"),GeneBankTestEnv.Time);
         Assert.Equal(HostGeneBankPlanStatus.ConfirmationRequired,first.Status);
@@ -559,7 +564,7 @@ public sealed class B3GeneBankPlannerTests
     }
 
     [Fact]
-    public void MergeBankRecordsRequiresConfirmationForMixedLineageAndProtected()
+    public void MergeBankRecordsRequiresConfirmationForMixedLineageAndRejectsProtectedRecords()
     {
         var template=new GeneBankTestEnv().SeedTemplate();
         var env=new GeneBankTestEnv(maxStack:10,seed:(core,save)=>
@@ -580,18 +585,13 @@ public sealed class B3GeneBankPlannerTests
         env.Commit(env.DepositWhole(0,"mat-1",3,template,"d1"));
         env.Commit(env.DepositWhole(1,"mat-2",2,template,"d2"));
         var (_,bankRevision)=env.Bank();
-        var protect=env.Planner().PlanSetProtection(env.ProtectionRequest("mat-1",3,true,2,bankRevision),
-            env.Ids("protect"));
-        env.Commit(protect);
-        var (_,bankRevision2)=env.Bank();
         var baseline=env.Snapshot();
         var planner=env.Planner();
-        var request=env.MergeRequest("mat-1",3,"mat-2",2,3,bankRevision2);
+        var request=env.MergeRequest("mat-1",3,"mat-2",2,2,bankRevision);
         var first=planner.PlanMergeRecords(request,baseline,env.Ids("merge-confirm"),GeneBankTestEnv.Time);
         Assert.Equal(HostGeneBankPlanStatus.ConfirmationRequired,first.Status);
-        Assert.Equal(HostGeneBankConfirmationFlags.ProtectedRecord|HostGeneBankConfirmationFlags.MixedLineage,
-            first.Confirmations);
-        Assert.Equal(3,env.Store.Read().Revision);
+        Assert.Equal(HostGeneBankConfirmationFlags.MixedLineage,first.Confirmations);
+        Assert.Equal(2,env.Store.Read().Revision);
 
         var confirmed=planner.PlanMergeRecords(request with {ConfirmationToken=first.ConfirmationToken},
             baseline,env.Ids("merge-confirm"),GeneBankTestEnv.Time);
@@ -601,8 +601,40 @@ public sealed class B3GeneBankPlannerTests
         var merged=state.Lifecycle.Find("merge-confirm:new")!;
         Assert.Equal(LineageStatus.Mixed,merged.Record.Lineage!.Status);
         Assert.Equal("mixed-family",merged.Record.Lineage.FamilyId);
-        var (bank,_)=env.Bank();
-        Assert.True(Assert.Single(bank.Records).Protected);
+        Assert.False(Assert.Single(env.Bank().State.Records).Protected);
+
+        var protectedEnv=new GeneBankTestEnv(maxStack:10,seed:(core,save)=>
+        {
+            var record=core.InitialMaterials.Create(GeneBankTestEnv.SpeciesId) with {MaterialId=null};
+            save.Lifecycle.Track(record,"mat-1",3,GeneBankTestEnv.Time,"e1");
+            save.Lifecycle.Track(record,"mat-2",2,GeneBankTestEnv.Time,"e2");
+        });
+        protectedEnv.Commit(protectedEnv.DepositWhole(0,"mat-1",3,template,"d1"));
+        protectedEnv.Commit(protectedEnv.DepositWhole(1,"mat-2",2,template,"d2"));
+        var (_,protectedBankRevision)=protectedEnv.Bank();
+        protectedEnv.Commit(protectedEnv.Planner().PlanSetProtection(
+            protectedEnv.ProtectionRequest("mat-1",3,true,2,protectedBankRevision),
+            protectedEnv.Ids("protect")));
+        var (_,protectedRevision2)=protectedEnv.Bank();
+        var protectedBaseline=protectedEnv.Snapshot();
+        foreach(var mergeRequest in new[]
+        {
+            protectedEnv.MergeRequest("mat-1",3,"mat-2",2,3,protectedRevision2),
+            protectedEnv.MergeRequest("mat-2",2,"mat-1",3,3,protectedRevision2),
+            protectedEnv.MergeRequest("mat-1",3,"mat-2",2,3,protectedRevision2) with {ManualOperation=true}
+        })
+        {
+            var rejected=protectedEnv.Planner().PlanMergeRecords(mergeRequest,protectedBaseline,
+                protectedEnv.Ids("merge-protected"),GeneBankTestEnv.Time);
+            Assert.Equal(HostGeneBankPlanStatus.Rejected,rejected.Status);
+            Assert.Equal("host.bank.protected_merge_forbidden",rejected.ErrorCode);
+            Assert.Null(rejected.ConfirmationToken);
+        }
+        Assert.Equal(3,protectedEnv.Store.Read().Revision);
+        var (bankAfter,_)=protectedEnv.Bank();
+        Assert.Equal(new[]{"mat-1","mat-2"},bankAfter.Records.Select(record=>record.RecordId).OrderBy(id=>id));
+        Assert.Equal("core.stored",protectedEnv.Current().Lifecycle.Find("mat-1")!.State);
+        Assert.Equal("core.stored",protectedEnv.Current().Lifecycle.Find("mat-2")!.State);
     }
 
     [Fact]

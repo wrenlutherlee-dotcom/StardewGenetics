@@ -177,11 +177,11 @@ internal sealed class GeneBankTestEnv
 
     internal HostGeneBankRequest WithdrawRequest(string recordId,int quantity,int expectedQuantity,
         long coreRevision,long bankRevision,int targetSlot=-1,string? targetMaterial=null,int expectedTargetQuantity=0,
-        string? confirmationToken=null,string requestId="withdraw-req")=>
+        string? confirmationToken=null,string requestId="withdraw-req",bool manualOperation=false)=>
         new(requestId,HostGeneBankAction.WithdrawToInventory,coreRevision,bankRevision,
             RecordId:recordId,TargetSlot:targetSlot,Quantity:quantity,ExpectedQuantity:expectedQuantity,
             ExpectedTargetMaterialId:targetMaterial,ExpectedTargetQuantity:expectedTargetQuantity,
-            ConfirmationToken:confirmationToken);
+            ConfirmationToken:confirmationToken,ManualOperation:manualOperation);
 
     internal HostGeneBankRequest MergeRequest(string sourceId,int sourceQuantity,string targetId,int targetQuantity,
         long coreRevision,long bankRevision,string? confirmationToken=null,string requestId="merge-req")=>

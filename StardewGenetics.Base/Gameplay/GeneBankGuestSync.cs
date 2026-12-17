@@ -60,6 +60,8 @@ internal sealed record GeneBankGuestSyncMessage
     public int Version {get;set;}=GeneBankGuestSession.SyncProtocolVersion;
     public string SessionId {get;set;}="";
     public long Revision {get;set;}
+    public ResearchDifficulty Difficulty {get;set;}=ResearchDifficulty.Normal;
+    public long CodexRevision {get;set;}
     public List<GeneBankSharedRecord>? Records {get;set;}
 }
 
@@ -72,7 +74,7 @@ internal sealed class GeneBankSyncRequest
 internal sealed class GeneBankGuestSession
 {
     internal const int SyncProtocolVersion=1;
-    internal const int MaximumRecords=10_000;
+    internal const int MaximumRecords=50_000;
     internal const int MaximumTextLength=4096;
     internal const int MaximumSearchLength=65_536;
     internal const int MaximumTraits=64;
@@ -82,20 +84,35 @@ internal sealed class GeneBankGuestSession
     internal string? SessionId {get;private set;}
     internal long Revision {get;private set;}
     internal bool IsSynchronized {get;private set;}
+    internal ResearchDifficulty Difficulty {get;private set;}=ResearchDifficulty.Normal;
+    internal long CodexRevision {get;private set;}
     internal IReadOnlyList<GeneBankSharedRecord> Records {get;private set;}=Array.Empty<GeneBankSharedRecord>();
+
+    internal bool MatchesCodexState(ResearchDifficulty difficulty,long codexRevision)=>
+        IsSynchronized&&Difficulty==difficulty&&CodexRevision==codexRevision;
 
     internal void Reset()
     {
         SessionId=null;
         Revision=0;
         IsSynchronized=false;
+        Difficulty=ResearchDifficulty.Normal;
+        CodexRevision=0;
         Records=Array.Empty<GeneBankSharedRecord>();
     }
 
-    internal bool Apply(GeneBankGuestSyncMessage? message)
+    internal bool Apply(GeneBankGuestSyncMessage? message)=>
+        Apply(message,message?.Difficulty??ResearchDifficulty.Normal,message?.CodexRevision??-1);
+
+    internal bool Apply(GeneBankGuestSyncMessage? message,ResearchDifficulty expectedDifficulty,
+        long expectedCodexRevision)
     {
         if(message==null||message.Version!=SyncProtocolVersion||
             !GeneBankSharedSync.ValidToken(message.SessionId)||message.Revision<0||
+            !Enum.IsDefined(typeof(ResearchDifficulty),message.Difficulty)||
+            !Enum.IsDefined(typeof(ResearchDifficulty),expectedDifficulty)||
+            message.Difficulty!=expectedDifficulty||
+            expectedCodexRevision<0||message.CodexRevision!=expectedCodexRevision||
             message.Records==null||message.Records.Count>MaximumRecords)return false;
         if(SessionId!=null&&!string.Equals(SessionId,message.SessionId,StringComparison.Ordinal))return false;
         if(IsSynchronized&&message.Revision<=Revision)return false;
@@ -106,6 +123,8 @@ internal sealed class GeneBankGuestSession
         }
         SessionId=message.SessionId;
         Revision=message.Revision;
+        Difficulty=message.Difficulty;
+        CodexRevision=message.CodexRevision;
         IsSynchronized=true;
         Records=message.Records.ToArray();
         return true;
@@ -259,12 +278,15 @@ internal static class GeneBankSharedSync
     }
 
     internal static GeneBankGuestSyncMessage CreateMessage(string sessionId,long revision,
-        IReadOnlyList<GeneBankRecordView> views)=>
+        IReadOnlyList<GeneBankRecordView> views,ResearchDifficulty difficulty=ResearchDifficulty.Normal,
+        long codexRevision=0)=>
         new()
         {
             Version=GeneBankGuestSession.SyncProtocolVersion,
             SessionId=sessionId,
             Revision=revision,
+            Difficulty=difficulty,
+            CodexRevision=codexRevision,
             Records=views.Select(FromView).ToList()
         };
 

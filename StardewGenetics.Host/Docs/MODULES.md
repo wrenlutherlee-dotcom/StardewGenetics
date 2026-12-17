@@ -36,7 +36,7 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 
 ## 种质资源库（B3）
 
-B3 在不改变 Core 遗传规则、不重设计 Host 基础架构前提下复用联合库存事务、检查点与恢复日志：种质库记录保存于 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/gene-bank-v1`），与 `core.stored` 材料一一对应并严格校验；虚拟槽参与 `SmapiJointInventoryScanner` 联合视图、`HostGeneBankPlanner` 生成 Core 候选/计划、`HostGeneBankRuntimeAdapter` 复用 `HostJointInventoryAdapter`/`SmapiWritablePlayerSlots`/`HostSlotMutationBatch` 精确物理写入与补偿；`HostJointRecoveryJournal` 增加 `core.gene_bank.deposit`/`withdraw`/`merge` 规范计划白名单与 `core.gene_bank.protection` Core-only 回执识别，`ModEntry` 恢复/保存前/后扫描纳入种质库投影并拒绝损坏扩展。`HostGeneBankRequest` 只携带受限来源/目标/数量/预期修订与身份、保护与绑定实际意图的确认令牌；物理槽写入与扩展记录提交联合校验，失败/漂移/未收敛进入既有冻结/恢复门禁。共享保护为权威记录状态，客机无写入权限；`RealRemoteWritesEnabled=false` 保持。自动化覆盖纯逻辑/规划器/恢复/API 权限；真实游戏库存/UI/双机/存档/性能待 B10。
+B3 在不改变 Core 遗传规则、不重设计 Host 基础架构前提下复用联合库存事务、检查点与恢复日志：种质库记录保存于 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/gene-bank-v1`），与 `core.stored` 材料一一对应并严格校验；虚拟槽参与 `SmapiJointInventoryScanner` 联合视图、`HostGeneBankPlanner` 生成 Core 候选/计划、`HostGeneBankRuntimeAdapter` 复用 `HostJointInventoryAdapter`/`SmapiWritablePlayerSlots`/`HostSlotMutationBatch` 精确物理写入与补偿；`HostJointRecoveryJournal` 增加 `core.gene_bank.deposit`/`withdraw`/`merge` 规范计划白名单与 `core.gene_bank.protection` Core-only 回执识别，`ModEntry` 恢复/保存前/后扫描纳入种质库投影并拒绝损坏扩展。`HostGeneBankRequest` 只携带受限来源/目标/数量/预期修订与身份、`ManualOperation` 手动意图与绑定实际意图的确认令牌；物理槽写入与扩展记录提交联合校验，失败/漂移/未收敛进入既有冻结/恢复门禁。B3-R1 新增 `HostGeneBankSlotWriteRules` 统一空槽创建/移除/减量/合并写入准备并保持失败补偿/恢复门禁；模板保留完整 RGBA 花色（Alpha 默认 255，旧载荷兼容）；保护切换回执严格校验载荷字段/类型/身份/前后状态/修订/事件契约/指纹；`BankMatchesInventory` 使用单次地址索引；受保护记录合并由 Host 明确拒绝，受保护手动取出需显式手动意图与确认令牌，部分取出保留保护，客机无写入权限；`RealRemoteWritesEnabled=false` 保持。自动化覆盖纯逻辑/规划器/恢复/API 权限；真实游戏库存/UI/双机/存档/性能待 B10。
 
 ### 收获与移除
 

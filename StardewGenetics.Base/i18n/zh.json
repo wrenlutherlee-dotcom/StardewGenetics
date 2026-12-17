@@ -395,6 +395,8 @@
   "bank.error.invalid_quantity": "请输入可用数量范围内的合法数量。",
   "bank.error.no_space": "背包没有空槽位或兼容堆叠空间。",
   "bank.error.merge_incompatible": "按权威遗传与物品规则这些材料不可合并。",
+  "bank.error.protected_merge_forbidden": "受保护记录不可合并，请先取消保护。",
+  "bank.error.manual_operation_required": "受保护记录仅可通过明确确认的手动取出操作移出。",
   "bank.error.merge_overflow": "合并后将超过原版堆叠上限。",
   "bank.error.confirmation_stale": "确认信息已与当前状态不符，请重新查看并确认。",
   "bank.error.recovery_required": "事务需要恢复；重新加载存档前宿主写入已被暂停。",
