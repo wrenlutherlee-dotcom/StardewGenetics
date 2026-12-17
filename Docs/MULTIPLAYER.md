@@ -46,6 +46,10 @@ A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调�
 - Host 权威田间与裁决：`HostRemoteFieldService` 校验行动者状态、映射、原版位置/工具/成熟/授粉周期与 Core 材料，复用 `HostFounderCandidateSelection`、初始群体/花色、`FounderInventoryPlan`、`PlantingPreparation`、`HarvestPreparation`、`HarvestFlowerColorPlanning`、`PlantRemovalPreparation`、`MaterialDestructionPreparation` 及既有成熟/授粉/受精逻辑生成候选；`SmapiRemoteFieldWorld` 在 Host 权威字段应用可补偿实体变更（种植 Crop 创建+绑定、收获 Crop 再生/移除与地面遗传/未绑定普通副产物、移除 Crop、地面移除），并通过 `HostRemoteTransactionCoordinator.Field` 与 A3.3 共享串行、请求摘要、墓碑、隔离、观察复核与保存挂起冻结。混合 Guest 库存与 Host 田间变更在签发前应用 Host 实体并由精确驱动提供后态验证/逆序补偿；Guest 明确未执行且 Host 补偿可证明才拒绝，补偿不可证明或 Host 后态/属性/Core 修订不一致进入隔离；移除、镰刀收获、明确销毁等无 Guest 库存变更操作由 Host 在相同门禁下直接执行并独立复核后提交。地面销毁只由真实原版移除证据触发，不因扫描缺失推定；普通副产物保持未绑定原版语义，不生成 Core 材料。生长、成熟、突变、花色、自然授粉、受精仍由 Host 唯一调度；远端事务暂时关闭本地业务门禁时 `ModEntry` 记录生命周期待补处理并在门禁恢复后同日补跑，不重复周期提交；不新增地面掉落跨存档持久化或重建。
 - 生产入口与门禁：`ModEntry`/`SmapiNetworkAdapter` 接入客机种植/Grab/镰刀/移除/地面拾取/明确销毁与始祖登记意图（原版受管理入口在客机保持拦截，门禁关闭或未就绪时不回退原版兑现）；真实写入门禁 `RealRemoteWritesEnabled=false` 时 Host 对新字段请求返回 `Unavailable`（只读 `query` 仍可查既有状态），客机执行委托为 null，不签发字段授权、不修改真实库存或田间实体。验证状态及真实双机/保存持久化阻塞见 REQUIREMENTS.md / TESTING.md。
 
+### A3.4 提交后定向审查（80cf131，真实写入关闭）
+- 软件收尾缺口：`HostRemoteTransactionCoordinator.Field.cs` 的 `IssueField` 在 `driver.ApplyHostField()` 返回 `RecoveryRequired` 时仅调用 quarantine 回调并返回 Quarantined，未将该事务加入 `fieldLedger` 或墓碑。现有 `HasUnresolvedTransaction` 从账本及隔离墓碑派生，故该路径可能无法被远端未收敛检查及按请求的历史查询识别（已有会话阻断回调不能替代记录）。需复用现有账本、隔离与保存门禁修复并补定向回归，不能新增平行恢复体系。
+- 实机待证：`IssueField` 在签发授权前执行 Host `ApplyGround` 清空 Debris.item；所属客机 `ExecuteGroundPickup` 仍须通过 `LocateGround` 找到原始掉落实体并移入背包。若原版同步先于授权抵达，客机可能报告 NotExecuted；Host 若已失去原始 Debris 对象也可能无法证明补偿。内存双端替身不能证明真实消息/实体同步顺序。双机可用后测试授权先到/实体更新先到、延迟与乱序、掉落消失、补偿和重载；保持真实门禁关闭，不凭假设改写原版网络权威。
+
 ## A3 后续最小必要设计
 
 ### 传输与会话
