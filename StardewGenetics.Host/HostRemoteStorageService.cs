@@ -59,6 +59,10 @@ internal sealed class HostRemoteStorageService
             !HostRemoteStorageOperations.Allowed(packet.Operation)||packet.Status!=""||
             !HostNetworkWire.Token(packet.RequestId)||
             RemoteStorageRequest.Decode(packet.Payload) is not { } request)return null;
+        // 外层封包 Operation 必须与内部规范请求一致；不一致在任何观察、候选准备、
+        // 账本登记、授权签发或物理/经济变更之前拒绝。
+        if(request.Operation!=packet.Operation)
+            return packet.Reply("result",NetworkStatus.Rejected) with {Payload=""};
         return ToPacket(packet,Handle(actor,packet.RequestId,request,now,queryOnly:packet.Kind=="query"));
     }
 
@@ -769,7 +773,8 @@ internal sealed class HostRemoteStorageService
         if(kind is not (HostRemoteStorageOperations.MainShipping or HostRemoteStorageOperations.MiniShipping)||
             actor<=0||!RemoteFieldRequest.ValidLocation(location))return false;
         bool chest=kind==HostRemoteStorageOperations.MiniShipping;
-        for(int guard=0;guard<HostRemoteStorageOperations.MaxContainerSlots;guard++)
+        // 最多处理 MaxContainerSlots 个已绑定槽位；额外一次观察确认并证明循环终止（无残留材料）。
+        for(int guard=0;guard<=HostRemoteStorageOperations.MaxContainerSlots;guard++)
         {
             if(!TryObserveContainer(kind,actor,location,tileX,tileY,requireMutex:false,
                 requireOpen:false,out var container))return false;
@@ -834,7 +839,8 @@ internal sealed class HostRemoteStorageService
     internal bool ExpireBuyback(long actor,string location,int tileX,int tileY,long now)
     {
         if(actor<=0||!RemoteFieldRequest.ValidLocation(location))return false;
-        for(int guard=0;guard<HostRemoteStorageOperations.MaxContainerSlots;guard++)
+        // 最多处理 MaxContainerSlots 个已绑定槽位；额外一次观察确认并证明循环终止（无残留材料）。
+        for(int guard=0;guard<=HostRemoteStorageOperations.MaxContainerSlots;guard++)
         {
             if(!TryObserveContainer(HostRemoteStorageOperations.ShopBuyback,actor,location,
                 tileX,tileY,requireMutex:false,requireOpen:false,out var container))return false;
@@ -990,7 +996,8 @@ internal sealed class HostRemoteStorageService
         slot=null;
         if(request.ContainerQuantity==0)return false;
         var actual=container.Slot(request.ContainerSlot);
-        if(actual==null||!actual.Valid()||actual.IsEmpty||actual.Binding!=request.ContainerBinding||
+        if(actual==null||!actual.ValidContainer(container.Capacity)||actual.IsEmpty||
+            actual.Binding!=request.ContainerBinding||
             actual.Quantity!=request.ContainerQuantity||actual.Fingerprint!=request.ContainerFingerprint||
             !TryDecodeBinding(actual.Binding,out _))return false;
         slot=actual;

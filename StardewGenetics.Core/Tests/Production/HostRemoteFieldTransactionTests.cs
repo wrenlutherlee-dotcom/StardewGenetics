@@ -1666,4 +1666,34 @@ public sealed class HostRemoteFieldTransactionTests
         Assert.Equal(1L,f.Store.Read().Revision);
         Assert.Null(f.GuestStore.Slots[0]);
     }
+
+    [Fact]
+    public void MismatchedOuterOperationFieldRequestAndQueryAreRejectedBeforeSideEffects()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"seed",1));
+        f.SetBoth(0,Fixture.SeedItem("seed",1));
+        f.AddSite("farm",3,4);
+        var request=f.PlantRequest(0,"seed",1);
+        string requestId=Fixture.NewId();
+        string payload=request.Encode()!;
+        foreach(string kind in new[]{"request","query"})
+        {
+            var packet=new NetworkPacket(kind,1,Handshake.SaveId,Handshake.RuntimeRevision,Guest,
+                "","","",0,requestId,HostRemoteFieldOperations.Harvest,"",payload);
+            var response=f.Service.HandlePacket(Guest,packet,Now);
+            Assert.NotNull(response);
+            Assert.Equal(NetworkStatus.Rejected.ToString(),response!.Status);
+            Assert.Equal(requestId,response.RequestId);
+            Assert.Equal(HostRemoteFieldOperations.Harvest,response.Operation);
+            Assert.Equal("",response.Payload);
+            Assert.Equal(0L,f.Store.Read().Revision);
+            Assert.False(f.World.Sites[("farm",3,4)].HasCrop);
+            Assert.Equal(Binding("seed"),f.GuestStore.Slots[0]!.Binding);
+            Assert.Equal(1,f.GuestStore.Slots[0]!.Quantity);
+            Assert.False(f.Coordinator.HasOpenTransaction);
+            Assert.False(f.Coordinator.HasUnresolvedTransaction);
+            Assert.Null(f.Coordinator.LookupField(Guest,requestId,
+                HostRemoteFieldOperations.Harvest,request.ContentHash()!,Now).Status);
+        }
+    }
 }

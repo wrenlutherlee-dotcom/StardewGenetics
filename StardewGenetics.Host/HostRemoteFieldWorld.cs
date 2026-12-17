@@ -10,9 +10,19 @@ internal sealed record RemoteFieldSlotObservation(
 {
     internal bool IsEmpty=>Quantity==0;
 
-    internal bool Valid()
+    /// <summary>玩家背包槽位观察校验；保持 48 槽玩家上限，不复用容器更大容量。</summary>
+    internal bool Valid()=>Valid(RemoteInventoryView.MaxSlots);
+
+    internal bool ValidPlayer()=>Valid(RemoteInventoryView.MaxSlots);
+
+    /// <summary>容器槽位观察校验：仅在该容器已证明的容量范围内合法，并保留容器总容量上限。</summary>
+    internal bool ValidContainer(int capacity)
+        =>capacity>0&&capacity<=HostRemoteStorageOperations.MaxContainerSlots&&Valid(capacity);
+
+    private bool Valid(int capacity)
     {
-        if(Index<0||Index>=RemoteInventoryView.MaxSlots||Quantity<0||
+        if(capacity<=0||capacity>HostRemoteStorageOperations.MaxContainerSlots||
+            Index<0||Index>=capacity||Quantity<0||
             Quantity>RemoteSlotExpectation.MaxStack)return false;
         if(Quantity==0)
             return Binding==null&&Fingerprint==null&&StableFingerprint==null&&

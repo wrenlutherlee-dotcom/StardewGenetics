@@ -44,7 +44,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
         if(!FieldPreconditions(authorization.TransactionId,authorization.Actor,authorization.RequestId,
             authorization.RequestHash,core,now,out _))
             return new(RemoteTransactionStatus.Rejected,null);
-        var apply=driver.ApplyHostField();
+        var apply=ApplyHostFieldSafe(driver);
         if(apply==RemoteFieldMutationStatus.Rejected)return new(RemoteTransactionStatus.Rejected,null);
         if(apply==RemoteFieldMutationStatus.RecoveryRequired)
         {
@@ -100,7 +100,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
             Driver=driver
         };
         fieldLedger.Add(authorization.TransactionId,entry);
-        var apply=driver.ApplyHostField();
+        var apply=ApplyHostFieldSafe(driver);
         if(apply==RemoteFieldMutationStatus.Rejected)
         {
             fieldLedger.Remove(authorization.TransactionId);
@@ -111,9 +111,9 @@ internal sealed partial class HostRemoteTransactionCoordinator
             QuarantineField(entry);
             return RemoteTransactionStatus.Quarantined;
         }
-        if(!driver.VerifyHostAfter())
+        if(!VerifyHostAfterSafe(driver))
         {
-            if(driver.TryRollbackHost())
+            if(TryRollbackHostSafe(driver))
             {
                 fieldLedger.Remove(authorization.TransactionId);
                 return RemoteTransactionStatus.Rejected;
@@ -318,7 +318,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
                 ObservationMatches(authorization.After,evidence.Result,observed!);
             if(afterObserved)
             {
-                if(entry.Driver.VerifyHostAfter())return CommitField(entry);
+                if(VerifyHostAfterSafe(entry.Driver))return CommitField(entry);
                 QuarantineField(entry);
                 return entry.Status;
             }
@@ -339,13 +339,13 @@ internal sealed partial class HostRemoteTransactionCoordinator
         {
             if(!hasInventory||ObservationMatches(authorization.Before,null,observed!))
             {
-                if(entry.Driver.TryRollbackHost())return RejectField(entry);
+                if(TryRollbackHostSafe(entry.Driver))return RejectField(entry);
                 QuarantineField(entry);
                 return entry.Status;
             }
             if(ObservationMatches(authorization.After,null,observed!))
             {
-                if(entry.Driver.VerifyHostAfter())return CommitField(entry);
+                if(VerifyHostAfterSafe(entry.Driver))return CommitField(entry);
                 QuarantineField(entry);
                 return entry.Status;
             }
@@ -365,7 +365,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
         }
         if(ObservationMatches(authorization.After,null,observed!))
         {
-            if(entry.Driver.VerifyHostAfter())return CommitField(entry);
+            if(VerifyHostAfterSafe(entry.Driver))return CommitField(entry);
             QuarantineField(entry);
             return entry.Status;
         }
@@ -419,6 +419,24 @@ internal sealed partial class HostRemoteTransactionCoordinator
         }
         entry.Status=RemoteTransactionStatus.Committed;
         return entry.Status;
+    }
+
+    private static RemoteFieldMutationStatus ApplyHostFieldSafe(IRemoteFieldDriver driver)
+    {
+        try{return driver.ApplyHostField();}
+        catch{return RemoteFieldMutationStatus.RecoveryRequired;}
+    }
+
+    private static bool VerifyHostAfterSafe(IRemoteFieldDriver driver)
+    {
+        try{return driver.VerifyHostAfter();}
+        catch{return false;}
+    }
+
+    private static bool TryRollbackHostSafe(IRemoteFieldDriver driver)
+    {
+        try{return driver.TryRollbackHost();}
+        catch{return false;}
     }
 
     private void QuarantineField(FieldEntry entry)

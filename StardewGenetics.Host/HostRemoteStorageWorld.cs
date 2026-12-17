@@ -100,7 +100,8 @@ internal static class RemoteStorageObservationRules
             snapshot.Capacity<=HostRemoteStorageOperations.MaxContainerSlots&&
             snapshot.Slots!=null&&snapshot.Slots.Count<=snapshot.Capacity&&
             snapshot.LastShippedIndex>= -1&&snapshot.LastShippedIndex<snapshot.Slots.Count&&
-            snapshot.Slots.Select((slot,index)=>slot!=null&&slot.Index==index&&slot.Valid()).All(ok=>ok);
+            snapshot.Slots.Select((slot,index)=>slot!=null&&slot.Index==index&&
+                slot.ValidContainer(snapshot.Capacity)).All(ok=>ok);
 
     internal static bool ValidGiftTarget(RemoteStorageGiftTargetSnapshot? snapshot,
         string location,int tileX,int tileY)

@@ -69,6 +69,10 @@ internal sealed class HostRemoteFieldService
             !HostRemoteFieldOperations.Allowed(packet.Operation)||packet.Status!=""||
             !HostNetworkWire.Token(packet.RequestId)||
             RemoteFieldRequest.Decode(packet.Payload) is not { } request)return null;
+        // 外层封包 Operation 必须与内部规范请求一致；不一致在候选准备、账本登记、
+        // 授权签发及任何物理变更之前拒绝，不得因外层路由与内部操作不同而侧效应泄漏。
+        if(request.Operation!=packet.Operation)
+            return packet.Reply("result",NetworkStatus.Rejected) with {Payload=""};
         return ToPacket(packet,Handle(actor,packet.RequestId,request,now,queryOnly:packet.Kind=="query"));
     }
 

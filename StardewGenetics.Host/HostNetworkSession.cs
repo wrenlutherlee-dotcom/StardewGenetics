@@ -122,18 +122,18 @@ internal static class HostNetworkWire
                     RemoteSplitRequest.Decode(p.Payload)!=null;
                 bool fieldRequest=p.Kind=="request"&&p.Status==""&&
                     HostRemoteFieldOperations.Allowed(p.Operation)&&
-                    p.RequestId!=""&&RemoteFieldRequest.Decode(p.Payload)!=null;
+                    p.RequestId!=""&&FieldPayloadMatches(p.Operation,p.Payload);
                 bool storageRequest=p.Kind=="request"&&p.Status==""&&
                     HostRemoteStorageOperations.Allowed(p.Operation)&&
-                    p.RequestId!=""&&RemoteStorageRequest.Decode(p.Payload)!=null;
+                    p.RequestId!=""&&StoragePayloadMatches(p.Operation,p.Payload);
                 bool query=p.Kind=="query"&&p.Status==""&&
                     p.RequestId!=""&&p.Operation!=""&&
                     (p.Operation==HostRemoteTransactionOperations.Split&&
                         RemoteSplitRequest.Decode(p.Payload)!=null||
                      HostRemoteFieldOperations.Allowed(p.Operation)&&
-                        RemoteFieldRequest.Decode(p.Payload)!=null||
+                        FieldPayloadMatches(p.Operation,p.Payload)||
                      HostRemoteStorageOperations.Allowed(p.Operation)&&
-                        RemoteStorageRequest.Decode(p.Payload)!=null);
+                        StoragePayloadMatches(p.Operation,p.Payload));
                 if(!(view||authorization||execution||split||fieldRequest||storageRequest||query))return false;
             }
             if(!hasPayload&&(p.Kind=="query"||p.Status==NetworkStatus.Observed.ToString()||
@@ -149,6 +149,12 @@ internal static class HostNetworkWire
         catch(InvalidOperationException){return false;}
         catch(FormatException){return false;}
     }
+
+    private static bool FieldPayloadMatches(string operation,string payload)
+        =>RemoteFieldRequest.Decode(payload) is { } request&&request.Operation==operation;
+
+    private static bool StoragePayloadMatches(string operation,string payload)
+        =>RemoteStorageRequest.Decode(payload) is { } request&&request.Operation==operation;
 
     internal static bool HasSession(NetworkPacket p)=>Token(p.Session)&&Token(p.Connection)&&p.ExpiresAt>0;
     internal static bool NoRequest(NetworkPacket p)=>p.RequestId==""&&p.Operation=="";
@@ -293,10 +299,20 @@ internal sealed class HostNetworkSession
         bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
         bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
         bool isObserve=p.Operation==HostNetworkWire.Observe;
-        bool validRequestPayload=isSplit
-            ?p.Payload!=""&&RemoteSplitRequest.Decode(p.Payload)!=null
-            :isField?p.Payload!=""&&RemoteFieldRequest.Decode(p.Payload)!=null
-            :isStorage&&p.Payload!=""&&RemoteStorageRequest.Decode(p.Payload)!=null;
+        bool validRequestPayload;
+        if(isSplit)
+            validRequestPayload=p.Payload!=""&&RemoteSplitRequest.Decode(p.Payload)!=null;
+        else if(isField)
+        {
+            var fieldRequest=p.Payload!=""?RemoteFieldRequest.Decode(p.Payload):null;
+            validRequestPayload=fieldRequest!=null&&fieldRequest.Operation==p.Operation;
+        }
+        else if(isStorage)
+        {
+            var storageRequest=p.Payload!=""?RemoteStorageRequest.Decode(p.Payload):null;
+            validRequestPayload=storageRequest!=null&&storageRequest.Operation==p.Operation;
+        }
+        else validRequestPayload=false;
         if(isQuery)
         {
             // 历史事务结果查询与申请显式区分：不进入请求授权校验、不创建候选，也不受业务授权门禁限制。

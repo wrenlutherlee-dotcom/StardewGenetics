@@ -102,6 +102,7 @@ public sealed class HostRemoteStorageTransactionTests
         internal readonly List<FakeContainer> Containers=new();
         internal readonly List<FakeGround> Grounds=new();
         internal bool GiftCanReceive=true,GiftEligible=true;
+        internal bool ThrowAfterContainerMutation,FailRollback;
         internal int GiftTileX=3,GiftTileY=3;
         internal int SharedWallet=1000;
         internal readonly Dictionary<long,int> Wallets=new();
@@ -202,16 +203,52 @@ public sealed class HostRemoteStorageTransactionTests
                     item.QualifiedItemId,item.ItemId,item.Category,item.PackedColor,item.Quality);
     }
 
+    private sealed class FakeSlotState
+    {
+        internal FakeItem? Reference;
+        internal string? Binding;
+        internal int Quantity,Quality,Category;
+        internal string QualifiedItemId="";
+        internal string ItemId="";
+        internal uint? PackedColor;
+
+        internal static FakeSlotState Capture(FakeItem? item)
+            =>item==null?new FakeSlotState():new FakeSlotState
+            {
+                Reference=item,Binding=item.Binding,Quantity=item.Quantity,Quality=item.Quality,
+                QualifiedItemId=item.QualifiedItemId,ItemId=item.ItemId,Category=item.Category,
+                PackedColor=item.PackedColor
+            };
+
+        internal void RestoreFields(FakeItem item)
+        {
+            item.Binding=Binding;item.Quantity=Quantity;item.Quality=Quality;
+            item.QualifiedItemId=QualifiedItemId;item.ItemId=ItemId;
+            item.Category=Category;item.PackedColor=PackedColor;
+        }
+
+        internal bool Matches(FakeItem? item)
+        {
+            if(Reference==null)return item==null;
+            return ReferenceEquals(item,Reference)&&item.Binding==Binding&&
+                item.Quantity==Quantity&&item.Quality==Quality&&
+                item.QualifiedItemId==QualifiedItemId&&item.ItemId==ItemId&&
+                item.Category==Category&&item.PackedColor==PackedColor;
+        }
+    }
+
     private sealed class FakeDriver : IRemoteFieldDriver
     {
         private readonly FakeWorld world;
         private readonly RemoteStorageMutationPlan plan;
-        private bool applied,walletApplied,lastShippedApplied;
+        private bool applied,walletApplied,lastShippedApplied,slotApplied;
         private int previousLastShipped,effectBaseline,previousWallet,expectedWallet;
-        private FakeItem? previousSlot;
+        private FakeSlotState? previousState;
+        private FakeItem? createdItem;
         private FakeContainer? container;
         private List<FakeItem?>? list;
         private int slotIndex=-1;
+        private RemoteStorageHostMutationKind slotMutationKind;
         private FakeGround? addedGround;
 
         internal FakeDriver(FakeWorld world,RemoteStorageMutationPlan plan)
@@ -220,86 +257,85 @@ public sealed class HostRemoteStorageTransactionTests
         public RemoteFieldMutationStatus ApplyHostField()
         {
             var mutation=plan.HostMutation;
-            try
+            if(mutation!=null&&mutation.Kind==RemoteStorageHostMutationKind.ConsumeEffect)
             {
-                if(mutation!=null&&mutation.Kind==RemoteStorageHostMutationKind.ConsumeEffect)
+                effectBaseline=world.fixture.GuestStore.EffectCount(plan.Operation);
+                applied=true;
+                return RemoteFieldMutationStatus.Applied;
+            }
+            switch(mutation?.Kind)
+            {
+                case null:
+                case RemoteStorageHostMutationKind.None:
+                    applied=true;
+                    return RemoteFieldMutationStatus.Applied;
+                case RemoteStorageHostMutationKind.ApplyWallet:
+                    previousWallet=world.Wallet(plan.Actor,plan.SeparateWallet);
+                    world.AddWallet(plan.Actor,plan.SeparateWallet,mutation.MoneyDelta);
+                    walletApplied=true;
+                    expectedWallet=previousWallet+mutation.MoneyDelta;
+                    applied=true;
+                    return RemoteFieldMutationStatus.Applied;
+                case RemoteStorageHostMutationKind.AddGround:
                 {
-                    effectBaseline=world.fixture.GuestStore.EffectCount(plan.Operation);
+                    var item=new FakeItem
+                    {
+                        Binding=mutation.Binding,Quantity=mutation.Quantity,Quality=mutation.Quality,
+                        QualifiedItemId=mutation.QualifiedItemId??"(O)400",
+                        ItemId=mutation.ItemId??"400",PackedColor=mutation.PackedColor
+                    };
+                    addedGround=new FakeGround {Location=plan.Location,Item=item};
+                    world.Grounds.Add(addedGround);
                     applied=true;
                     return RemoteFieldMutationStatus.Applied;
                 }
-                switch(mutation?.Kind)
+                case RemoteStorageHostMutationKind.SetContainerSlot:
+                case RemoteStorageHostMutationKind.ClearContainerSlot:
                 {
-                    case null:
-                    case RemoteStorageHostMutationKind.None:
-                        applied=true;
-                        return RemoteFieldMutationStatus.Applied;
-                    case RemoteStorageHostMutationKind.ApplyWallet:
-                        previousWallet=world.Wallet(plan.Actor,plan.SeparateWallet);
-                        world.AddWallet(plan.Actor,plan.SeparateWallet,mutation.MoneyDelta);
-                        walletApplied=true;
-                        expectedWallet=previousWallet+mutation.MoneyDelta;
-                        applied=true;
-                        return RemoteFieldMutationStatus.Applied;
-                    case RemoteStorageHostMutationKind.AddGround:
+                    if(plan.Container?.WorldToken is not ContainerRef cr)return RemoteFieldMutationStatus.Rejected;
+                    container=cr.Container;list=cr.List;slotIndex=plan.ContainerSlot;
+                    if(slotIndex<0||slotIndex>=list.Count)return RemoteFieldMutationStatus.Rejected;
+                    previousState=FakeSlotState.Capture(list[slotIndex]);
+                    slotMutationKind=mutation.Kind;
+                    if(container.Kind==HostRemoteStorageOperations.MainShipping)
                     {
-                        var item=new FakeItem
+                        previousLastShipped=container.LastShippedIndex;
+                        lastShippedApplied=true;
+                        container.LastShippedIndex=mutation.Kind==RemoteStorageHostMutationKind.SetContainerSlot?
+                            slotIndex:-1;
+                    }
+                    if(mutation.Kind==RemoteStorageHostMutationKind.ClearContainerSlot)
+                        list[slotIndex]=null;
+                    else if(previousState.Reference==null)
+                    {
+                        createdItem=new FakeItem
                         {
                             Binding=mutation.Binding,Quantity=mutation.Quantity,Quality=mutation.Quality,
                             QualifiedItemId=mutation.QualifiedItemId??"(O)400",
                             ItemId=mutation.ItemId??"400",PackedColor=mutation.PackedColor
                         };
-                        addedGround=new FakeGround {Location=plan.Location,Item=item};
-                        world.Grounds.Add(addedGround);
-                        applied=true;
-                        return RemoteFieldMutationStatus.Applied;
+                        list[slotIndex]=createdItem;
                     }
-                    case RemoteStorageHostMutationKind.SetContainerSlot:
-                    case RemoteStorageHostMutationKind.ClearContainerSlot:
+                    else
                     {
-                        if(plan.Container?.WorldToken is not ContainerRef cr)return RemoteFieldMutationStatus.Rejected;
-                        container=cr.Container;list=cr.List;slotIndex=plan.ContainerSlot;
-                        if(slotIndex<0||slotIndex>=list.Count)return RemoteFieldMutationStatus.Rejected;
-                        previousSlot=list[slotIndex];
-                        if(container.Kind==HostRemoteStorageOperations.MainShipping)
-                        {
-                            previousLastShipped=container.LastShippedIndex;
-                            lastShippedApplied=true;
-                            container.LastShippedIndex=mutation.Kind==RemoteStorageHostMutationKind.SetContainerSlot?
-                                slotIndex:-1;
-                        }
-                        if(mutation.Kind==RemoteStorageHostMutationKind.ClearContainerSlot)
-                            list[slotIndex]=null;
-                        else if(previousSlot==null)
-                            list[slotIndex]=new FakeItem
-                            {
-                                Binding=mutation.Binding,Quantity=mutation.Quantity,Quality=mutation.Quality,
-                                QualifiedItemId=mutation.QualifiedItemId??"(O)400",
-                                ItemId=mutation.ItemId??"400",PackedColor=mutation.PackedColor
-                            };
-                        else
-                        {
-                            previousSlot.Binding=mutation.Binding;
-                            previousSlot.Quantity=mutation.Quantity;
-                            list[slotIndex]=previousSlot;
-                        }
-                        if(mutation.MoneyDelta!=0)
-                        {
-                            previousWallet=world.Wallet(plan.Actor,plan.SeparateWallet);
-                            world.AddWallet(plan.Actor,plan.SeparateWallet,mutation.MoneyDelta);
-                            walletApplied=true;
-                            expectedWallet=previousWallet+mutation.MoneyDelta;
-                        }
-                        applied=true;
-                        return RemoteFieldMutationStatus.Applied;
+                        previousState.Reference.Binding=mutation.Binding;
+                        previousState.Reference.Quantity=mutation.Quantity;
+                        list[slotIndex]=previousState.Reference;
                     }
-                    default:return RemoteFieldMutationStatus.Rejected;
+                    slotApplied=true;
+                    if(world.ThrowAfterContainerMutation)
+                        throw new InvalidOperationException("Injected host mutation failure.");
+                    if(mutation.MoneyDelta!=0)
+                    {
+                        previousWallet=world.Wallet(plan.Actor,plan.SeparateWallet);
+                        world.AddWallet(plan.Actor,plan.SeparateWallet,mutation.MoneyDelta);
+                        walletApplied=true;
+                        expectedWallet=previousWallet+mutation.MoneyDelta;
+                    }
+                    applied=true;
+                    return RemoteFieldMutationStatus.Applied;
                 }
-            }
-            catch
-            {
-                TryRollbackHost();
-                return RemoteFieldMutationStatus.Rejected;
+                default:return RemoteFieldMutationStatus.Rejected;
             }
         }
 
@@ -338,20 +374,66 @@ public sealed class HostRemoteStorageTransactionTests
 
         public bool TryRollbackHost()
         {
-            if(!applied)return true;
+            if(!applied)return slotApplied||walletApplied||lastShippedApplied||addedGround!=null?false:true;
+            if(world.FailRollback)return false;
             try
             {
-                bool ok=true;
                 if(walletApplied)
                 {
-                    world.AddWallet(plan.Actor,plan.SeparateWallet,-(expectedWallet-previousWallet));
-                    ok&=world.Wallet(plan.Actor,plan.SeparateWallet)==previousWallet;
+                    if(world.Wallet(plan.Actor,plan.SeparateWallet)!=expectedWallet)return false;
+                    world.AddWallet(plan.Actor,plan.SeparateWallet,previousWallet-expectedWallet);
+                    if(world.Wallet(plan.Actor,plan.SeparateWallet)!=previousWallet)return false;
+                    walletApplied=false;
                 }
-                if(list!=null&&slotIndex>=0&&slotIndex<list.Count)list[slotIndex]=previousSlot;
-                if(lastShippedApplied&&container!=null)container.LastShippedIndex=previousLastShipped;
-                if(addedGround!=null)world.Grounds.Remove(addedGround);
-                applied=false;walletApplied=false;lastShippedApplied=false;addedGround=null;
-                return ok;
+                if(slotApplied&&list!=null&&slotIndex>=0&&slotIndex<list.Count)
+                {
+                    if(previousState==null)return false;
+                    if(previousState.Reference==null)
+                    {
+                        if(slotMutationKind==RemoteStorageHostMutationKind.ClearContainerSlot)
+                        {
+                            if(list[slotIndex]!=null)return false;
+                        }
+                        else
+                        {
+                            var current=list[slotIndex];
+                            if(current==null||createdItem==null||!ReferenceEquals(current,createdItem))
+                                return false;
+                            list[slotIndex]=null;
+                        }
+                        if(list[slotIndex]!=null)return false;
+                    }
+                    else if(slotMutationKind==RemoteStorageHostMutationKind.ClearContainerSlot)
+                    {
+                        if(list[slotIndex]!=null)return false;
+                        list[slotIndex]=previousState.Reference;
+                        if(!previousState.Matches(list[slotIndex]))return false;
+                    }
+                    else
+                    {
+                        var current=list[slotIndex];
+                        if(!ReferenceEquals(current,previousState.Reference))return false;
+                        previousState.RestoreFields(current);
+                        if(!previousState.Matches(list[slotIndex]))return false;
+                    }
+                    slotApplied=false;
+                }
+                if(lastShippedApplied&&container!=null)
+                {
+                    container.LastShippedIndex=previousLastShipped;
+                    lastShippedApplied=false;
+                }
+                if(addedGround!=null)
+                {
+                    if(!world.Grounds.Remove(addedGround))return false;
+                    addedGround=null;
+                }
+                if(plan.HostMutation is {Kind:RemoteStorageHostMutationKind.ConsumeEffect}&&
+                    world.fixture.GuestStore.EffectCount(plan.Operation)!=effectBaseline)
+                    return false;
+                applied=false;walletApplied=false;lastShippedApplied=false;slotApplied=false;
+                createdItem=null;
+                return true;
             }
             catch
             {
@@ -1379,5 +1461,307 @@ public sealed class HostRemoteStorageTransactionTests
         Assert.Equal(0L,f.Store.Read().Revision);
         Assert.False(f.Coordinator.HasOpenTransaction);
         Assert.False(f.Coordinator.HasUnresolvedTransaction);
+    }
+
+    [Fact]
+    public void MismatchedOuterOperationStorageRequestQueryAndSessionPacketAreRejectedBeforeSideEffects()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"mat",1));
+        f.SetBoth(0,Fixture.BoundItem("mat",1));
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        string requestId=Fixture.NewId();
+        string payload=request.Encode()!;
+        foreach(string kind in new[]{"request","query"})
+        {
+            var packet=new NetworkPacket(kind,1,Handshake.SaveId,Handshake.RuntimeRevision,Guest,
+                "","","",0,requestId,HostRemoteStorageOperations.ShippingDeposit,"",payload);
+            var response=f.Service.HandlePacket(Guest,packet,Now);
+            Assert.NotNull(response);
+            Assert.Equal(NetworkStatus.Rejected.ToString(),response!.Status);
+            Assert.Equal(requestId,response.RequestId);
+            Assert.Equal(HostRemoteStorageOperations.ShippingDeposit,response.Operation);
+            Assert.Equal("",response.Payload);
+        }
+        Assert.Null(f.GetContainerSlot(f.Chest,0));
+        Assert.Equal(1,f.GuestStore.Slots[0]!.Quantity);
+        Assert.Equal(Binding("mat"),f.GuestStore.Slots[0]!.Binding);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.False(f.Coordinator.HasOpenTransaction);
+        Assert.False(f.Coordinator.HasUnresolvedTransaction);
+        Assert.Null(f.Coordinator.LookupManaged(Guest,requestId,
+            HostRemoteStorageOperations.ShippingDeposit,request.ContentHash()!,Now).Status);
+        // 网络会话层在入队/业务处理前拒绝外层封包与内部请求操作不一致。
+        var (host,client)=ConnectStorageChain(f);
+        var application=client.RequestStorage(Fixture.NewId(),request)!;
+        var mismatch=application with {Operation=HostRemoteStorageOperations.ShippingDeposit};
+        var sessionReply=Receive(host,mismatch);
+        Assert.NotNull(sessionReply);
+        Assert.Equal(NetworkStatus.InvalidRequest.ToString(),sessionReply!.Status);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.GetContainerSlot(f.Chest,0));
+        Assert.True(f.GuestStore.Slots[0]!.Quantity==1);
+    }
+
+    [Fact]
+    public void LargeContainerAbove48SlotsSupportsHighIndexTransfersSplitMergeAndBounds()
+    {
+        var f=new Fixture((core,save)=>{
+            Fixture.Track(core,save,"large",2);
+            Fixture.Track(core,save,"bounds",1);
+        });
+        var large=f.World.Add(new FakeContainer(HostRemoteStorageOperations.BigChest,
+            "farm",6,6,70,mutex:true,open:true));
+        f.SetBoth(0,Fixture.BoundItem("large",2));
+        var (_,_,full)=f.Run(Fixture.NewId(),f.ContainerDeposit(large,0,60,2));
+        Assert.Equal(RemoteTransactionStatus.Committed,full);
+        Assert.Null(f.GuestStore.Slots[0]);
+        var stored=f.GetContainerSlot(large,60)!;
+        Assert.Equal(Binding("large"),stored.Binding);
+        Assert.Equal(2,stored.Quantity);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        var (_,_,split)=f.Run(Fixture.NewId(),f.ContainerWithdraw(large,60,1,1));
+        Assert.Equal(RemoteTransactionStatus.Committed,split);
+        Assert.Equal(1,f.GetContainerSlot(large,60)!.Quantity);
+        Assert.Equal(Binding("large"),f.GetContainerSlot(large,60)!.Binding);
+        Assert.Equal(1,f.GuestStore.Slots[1]!.Quantity);
+        Assert.NotEqual(Binding("large"),f.GuestStore.Slots[1]!.Binding);
+        var (_,_,merge)=f.Run(Fixture.NewId(),f.ContainerDeposit(large,1,60,1));
+        Assert.Equal(RemoteTransactionStatus.Committed,merge);
+        Assert.Null(f.GuestStore.Slots[1]);
+        var merged=f.GetContainerSlot(large,60)!;
+        Assert.Equal(2,merged.Quantity);
+        Assert.NotEqual(Binding("large"),merged.Binding);
+        Assert.Equal(2L,f.Store.Read().Revision);
+        // 玩家背包限制保持不变，容器按自身容量校验（含 48 以上高索引空槽与最大容量）。
+        var highEmpty=new RemoteFieldSlotObservation(60,null,0,null,null,null,null,0,null);
+        Assert.False(highEmpty.Valid());
+        Assert.False(highEmpty.ValidPlayer());
+        Assert.True(highEmpty.ValidContainer(70));
+        Assert.False(highEmpty.ValidContainer(60));
+        Assert.True(highEmpty.ValidContainer(128));
+        Assert.False(highEmpty.ValidContainer(129));
+        Assert.False(new RemoteFieldSlotObservation(48,null,0,null,null,null,null,0,null).Valid());
+        Assert.True(new RemoteFieldSlotObservation(47,null,0,null,null,null,null,0,null).Valid());
+        // 越界请求与超大容量容器观察均拒绝且不产生变更或 Core 修订。
+        long beforeRevision=f.Store.Read().Revision;
+        f.SetBoth(0,Fixture.BoundItem("bounds",1));
+        var source=f.HostObserved[0]!;
+        var beyondCapacity=new RemoteStorageRequest(HostRemoteStorageOperations.ContainerTransfer,
+            0,source.Binding!,source.Quantity,source.Fingerprint,-1,"",0,"",
+            "farm",6,6,HostRemoteStorageOperations.BigChest,70,"",0,"",1,"deposit");
+        Assert.NotNull(RemoteStorageRequest.Decode(beyondCapacity.Encode()??""));
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            f.Handle(Fixture.NewId(),beyondCapacity).Status);
+        var beyondWire=new RemoteStorageRequest(HostRemoteStorageOperations.ContainerTransfer,
+            0,source.Binding!,source.Quantity,source.Fingerprint,-1,"",0,"",
+            "farm",6,6,HostRemoteStorageOperations.BigChest,128,"",0,"",1,"deposit");
+        Assert.Null(RemoteStorageRequest.Decode(beyondWire.Encode()??""));
+        var oversized=f.World.Add(new FakeContainer(HostRemoteStorageOperations.BigChest,
+            "farm",7,7,129,mutex:true,open:true));
+        var oversizedRequest=f.ContainerDeposit(oversized,0,0,1);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            f.Handle(Fixture.NewId(),oversizedRequest).Status);
+        Assert.Equal(beforeRevision,f.Store.Read().Revision);
+        Assert.Equal(1,f.GuestStore.Slots[0]!.Quantity);
+        Assert.Null(f.GetContainerSlot(large,0));
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void HostOnlyShippingSettlementTerminatesAtMaxContainerCapacity()
+    {
+        var f=new Fixture((core,save)=>{
+            for(int i=0;i<HostRemoteStorageOperations.MaxContainerSlots;i++)
+                Fixture.Track(core,save,$"ship{i}",1);
+        });
+        var big=new FakeContainer(HostRemoteStorageOperations.MainShipping,
+            "farm",-1,-1,HostRemoteStorageOperations.MaxContainerSlots,mutex:false,open:true);
+        f.World.Containers.Remove(f.MainShipping);
+        f.World.Add(big);
+        for(int i=0;i<HostRemoteStorageOperations.MaxContainerSlots;i++)
+            big.Shared[i]=Fixture.BoundItem($"ship{i}",1);
+        Assert.True(f.Service.SettleShipping(HostRemoteStorageOperations.MainShipping,Guest,
+            "farm",-1,-1,Now));
+        Assert.All(big.Shared,item=>{
+            Assert.NotNull(item);
+            Assert.Null(item!.Binding);
+            Assert.Equal(1,item.Quantity);
+        });
+        Assert.Equal(HostRemoteStorageOperations.MaxContainerSlots,f.Store.Read().Revision);
+        Assert.True(f.Service.SettleShipping(HostRemoteStorageOperations.MainShipping,Guest,
+            "farm",-1,-1,Now));
+        Assert.Equal(HostRemoteStorageOperations.MaxContainerSlots,f.Store.Read().Revision);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void HostOnlyBuybackRetirementTerminatesAtMaxContainerCapacity()
+    {
+        var f=new Fixture((core,save)=>{
+            for(int i=0;i<HostRemoteStorageOperations.MaxContainerSlots;i++)
+                Fixture.Track(core,save,$"buy{i}",1);
+        });
+        var big=new FakeContainer(HostRemoteStorageOperations.ShopBuyback,
+            "seedshop",-1,-1,HostRemoteStorageOperations.MaxContainerSlots,mutex:false,open:false);
+        f.World.Containers.Remove(f.Buyback);
+        f.World.Add(big);
+        for(int i=0;i<HostRemoteStorageOperations.MaxContainerSlots;i++)
+            big.Shared[i]=Fixture.BoundItem($"buy{i}",1);
+        Assert.True(f.Service.ExpireBuyback(Guest,"seedshop",-1,-1,Now));
+        Assert.All(big.Shared,item=>Assert.Null(item));
+        Assert.Equal(HostRemoteStorageOperations.MaxContainerSlots,f.Store.Read().Revision);
+        Assert.True(f.Service.ExpireBuyback(Guest,"seedshop",-1,-1,Now));
+        Assert.Equal(HostRemoteStorageOperations.MaxContainerSlots,f.Store.Read().Revision);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void OccupiedContainerMergeNotExecutedRestoresIndependentSlotState()
+    {
+        var f=new Fixture((core,save)=>{
+            Fixture.Track(core,save,"source",2);
+            Fixture.Track(core,save,"target",2);
+        });
+        f.SetBoth(0,Fixture.BoundItem("source",2));
+        f.SetContainerSlot(f.Chest,0,Fixture.BoundItem("target",2));
+        var original=f.GetContainerSlot(f.Chest,0)!;
+        string originalFingerprint=original.Fingerprint;
+        string originalStable=original.StableFingerprint;
+        var authorized=f.Handle(Fixture.NewId(),f.ContainerDeposit(f.Chest,0,0,1));
+        Assert.Equal(RemoteTransactionStatus.Authorized,authorized.Status);
+        var merged=f.GetContainerSlot(f.Chest,0)!;
+        Assert.Same(original,merged);
+        Assert.Equal(3,merged.Quantity);
+        Assert.NotEqual(Binding("target"),merged.Binding);
+        // 客机本地前态漂移导致明确未执行；Host 独立观察仍为原前态。
+        f.GuestStore.Slots[0]!.Quantity=1;
+        var execution=HostRemoteStorageExecution.Execute(authorized.Authorization!,Guest,f.GuestStore);
+        Assert.False(execution.Applied);
+        Assert.False(execution.Uncertain);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            f.Report(authorized.Authorization!,execution));
+        var restored=f.GetContainerSlot(f.Chest,0)!;
+        Assert.Same(original,restored);
+        Assert.Equal(Binding("target"),restored.Binding);
+        Assert.Equal(2,restored.Quantity);
+        Assert.Equal(originalFingerprint,restored.Fingerprint);
+        Assert.Equal(originalStable,restored.StableFingerprint);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(2,f.Find("source")!.Quantity);
+        Assert.Equal(2,f.Find("target")!.Quantity);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void PartialContainerWithdrawNotExecutedRestoresContainerSlot()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"withdraw",3));
+        f.SetContainerSlot(f.Chest,0,Fixture.BoundItem("withdraw",3));
+        var original=f.GetContainerSlot(f.Chest,0)!;
+        string originalFingerprint=original.Fingerprint;
+        var authorized=f.Handle(Fixture.NewId(),f.ContainerWithdraw(f.Chest,0,0,1));
+        Assert.Equal(RemoteTransactionStatus.Authorized,authorized.Status);
+        Assert.Equal(2,f.GetContainerSlot(f.Chest,0)!.Quantity);
+        f.GuestStore.Slots[0]=Fixture.BoundItem("withdraw",1);
+        var execution=HostRemoteStorageExecution.Execute(authorized.Authorization!,Guest,f.GuestStore);
+        Assert.False(execution.Applied);
+        Assert.False(execution.Uncertain);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            f.Report(authorized.Authorization!,execution));
+        var restored=f.GetContainerSlot(f.Chest,0)!;
+        Assert.Same(original,restored);
+        Assert.Equal(Binding("withdraw"),restored.Binding);
+        Assert.Equal(3,restored.Quantity);
+        Assert.Equal(originalFingerprint,restored.Fingerprint);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(3,f.Find("withdraw")!.Quantity);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void PartialShopPurchaseNotExecutedRestoresStockAndWallet()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"stock",3));
+        f.SetContainerSlot(f.Resale,0,Fixture.BoundItem("stock",3));
+        var original=f.GetContainerSlot(f.Resale,0)!;
+        string originalFingerprint=original.Fingerprint;
+        int startWallet=f.World.SharedWallet;
+        var authorized=f.Handle(Fixture.NewId(),f.ShopBuy("resale",f.Resale,0,0,1));
+        Assert.Equal(RemoteTransactionStatus.Authorized,authorized.Status);
+        Assert.Equal(2,f.GetContainerSlot(f.Resale,0)!.Quantity);
+        Assert.Equal(startWallet-50,f.World.SharedWallet);
+        f.GuestStore.Slots[0]=Fixture.BoundItem("stock",1);
+        var execution=HostRemoteStorageExecution.Execute(authorized.Authorization!,Guest,f.GuestStore);
+        Assert.False(execution.Applied);
+        Assert.False(execution.Uncertain);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            f.Report(authorized.Authorization!,execution));
+        var restored=f.GetContainerSlot(f.Resale,0)!;
+        Assert.Same(original,restored);
+        Assert.Equal(Binding("stock"),restored.Binding);
+        Assert.Equal(3,restored.Quantity);
+        Assert.Equal(originalFingerprint,restored.Fingerprint);
+        Assert.Equal(startWallet,f.World.SharedWallet);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Equal(3,f.Find("stock")!.Quantity);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void RollbackFailureQuarantinesInsteadOfReturningRejected()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"mat",3));
+        f.SetContainerSlot(f.Chest,0,Fixture.BoundItem("mat",3));
+        var authorized=f.Handle(Fixture.NewId(),f.ContainerWithdraw(f.Chest,0,0,1));
+        Assert.Equal(RemoteTransactionStatus.Authorized,authorized.Status);
+        f.GuestStore.Slots[0]=Fixture.BoundItem("mat",1);
+        var execution=HostRemoteStorageExecution.Execute(authorized.Authorization!,Guest,f.GuestStore);
+        Assert.False(execution.Applied);
+        Assert.False(execution.Uncertain);
+        f.World.FailRollback=true;
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            f.Report(authorized.Authorization!,execution));
+        Assert.Equal(1,f.Quarantined);
+        Assert.True(f.Coordinator.HasUnresolvedTransaction);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // 补偿无法证明时宿主变更保留并隔离，绝不虚报已恢复为拒绝。
+        Assert.Equal(2,f.GetContainerSlot(f.Chest,0)!.Quantity);
+        Assert.Equal(3,f.Find("mat")!.Quantity);
+    }
+
+    [Fact]
+    public void HostMutationMidwayExceptionQuarantinesWithoutFalseRejected()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"mat",2));
+        f.SetBoth(0,Fixture.BoundItem("mat",2));
+        f.CloseGateOnQuarantine=true;
+        f.World.ThrowAfterContainerMutation=true;
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        var outcome=f.Handle(requestId,request);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,outcome.Status);
+        Assert.Null(outcome.Authorization);
+        Assert.Equal(1,f.Quarantined);
+        Assert.True(f.Coordinator.HasUnresolvedTransaction);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.NotNull(f.GetContainerSlot(f.Chest,0));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            f.Coordinator.LookupManaged(Guest,requestId,request.Operation,
+                request.ContentHash()!,Now).Status);
+        var query=f.Service.Handle(Guest,requestId,request,Now,queryOnly:true);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,query.Status);
+        Assert.Null(query.Authorization);
+        // 部分商品购买中途异常在扣款前抛出：隔离且不虚报拒绝或重复扣款。
+        var g=new Fixture((core,save)=>Fixture.Track(core,save,"stock",3));
+        g.SetContainerSlot(g.Resale,0,Fixture.BoundItem("stock",3));
+        g.World.ThrowAfterContainerMutation=true;
+        int startWallet=g.World.SharedWallet;
+        var buy=g.Handle(Fixture.NewId(),g.ShopBuy("resale",g.Resale,0,0,1));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,buy.Status);
+        Assert.Null(buy.Authorization);
+        Assert.Equal(1,g.Quarantined);
+        Assert.True(g.Coordinator.HasUnresolvedTransaction);
+        Assert.Equal(startWallet,g.World.SharedWallet);
+        Assert.Equal(0L,g.Store.Read().Revision);
     }
 }
