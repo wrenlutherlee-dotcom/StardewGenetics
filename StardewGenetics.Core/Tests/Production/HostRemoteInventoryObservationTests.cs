@@ -692,6 +692,285 @@ public sealed class HostRemoteInventoryObservationTests
     }
 
     [Fact]
+    public void ViewNotificationSeesAtomicallyCommittedSnapshotAndDelta()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        bool? usable=null;
+        RemoteInventoryView? seenView=null;
+        long? cacheRevision=null;
+        long notifyNow=100;
+        client.ViewChanged+=view=>{
+            if(view==null)return;
+            usable=client.HasUsableView(notifyNow);
+            seenView=client.InventoryView;
+            cacheRevision=client.Cache?.Read()?.Revision;
+        };
+        EstablishObserved(host,client,outbox,100);
+        Assert.True(usable);
+        Assert.NotNull(seenView);
+        Assert.Same(client.InventoryView,seenView);
+        Assert.Equal(seenView!.ViewRevision,cacheRevision);
+        Assert.NotNull(client.InventoryView);
+        Assert.True(client.HasUsableView(100));
+
+        // 差量通知同样必须在新缓存、修订、有效期与刷新状态提交之后触发。
+        var slots=f.First.Slots.ToArray();
+        slots[0]=new RemoteInventorySlot(null,null);
+        slots[2]=BoundSlot(2,2,f.A,"a",10,Fingerprint);
+        f.First=f.First with {Slots=slots};
+        usable=null;seenView=null;cacheRevision=null;notifyNow=1200;
+        host.MarkViewDirty(2);
+        outbox.Clear();
+        host.Drain(1200,true,_=>true,(_,p)=>outbox.Add(p));
+        var push=Assert.Single(outbox);
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(push),out var decoded,true));
+        Assert.Null(client.Receive(decoded!,true,1200));
+        Assert.True(usable);
+        Assert.Same(client.InventoryView,seenView);
+        Assert.Equal(seenView!.ViewRevision,cacheRevision);
+        Assert.NotNull(client.InventoryView);
+        Assert.NotNull(client.Cache);
+        Assert.True(client.HasUsableView(1200));
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void InvalidatedCacheRejectsOldSnapshotsUntilNewerSnapshotOnSameConnection()
+    {
+        var f=new Fixture();
+        bool available=true;
+        var host=new HostNetworkSession(Handshake,actor=>available?f.Observe(actor):null);
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        var ready=EstablishObserved(host,client,outbox);
+        var initial=client.InventoryView!;
+        var slots=f.First.Slots.ToArray();
+        slots[0]=new RemoteInventorySlot(null,null);
+        slots[2]=BoundSlot(2,2,f.A,"a",10,Fingerprint);
+        f.First=f.First with {Slots=slots};
+        Assert.True(client.RequestViewRefresh());
+        var request=client.NextViewRefresh(200)!;
+        Assert.Null(Receive(host,request,now:200));
+        outbox.Clear();
+        host.Drain(200,true,_=>true,(_,p)=>outbox.Add(p));
+        var reply=Assert.Single(outbox);
+        Assert.Null(client.Receive(reply,true,200));
+        var accepted=client.InventoryView!;
+        Assert.True(accepted.ViewRevision>initial.ViewRevision);
+        Assert.NotNull(RemoteInventoryDelta.Decode(reply.Payload));
+
+        // 差量失败仅失效缓存，不丢弃同连接最高已接受修订；旧快照与同修订重放均不能恢复缓存。
+        var scope=ready.Session+":"+ready.Connection;
+        var badDelta=new RemoteInventoryDelta(scope,2,accepted.CoreRevision,accepted.PhysicalRevision,
+            accepted.ViewRevision+5,accepted.ViewRevision+6,
+            Array.AsReadOnly(Array.Empty<RemoteMaterialView>()),Array.AsReadOnly(Array.Empty<int>()));
+        var badPacket=ready with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=badDelta.Encode()!};
+        Assert.True(HostNetworkWire.TryDecode(HostNetworkWire.Encode(badPacket),out var decodedBad,true));
+        Assert.Null(client.Receive(decodedBad!,true,200));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        var oldAccepted=ready with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=accepted.Encode()!};
+        Assert.Null(client.Receive(oldAccepted,true,200));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        var oldInitial=ready with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=initial.Encode()!};
+        Assert.Null(client.Receive(oldInitial,true,200));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        // 当前连接内新完整快照可重建有效缓存。
+        var retry=client.NextViewRefresh(1200)!;
+        Assert.Equal(HostNetworkWire.ObserveFull,retry.Operation);
+        Assert.Null(Receive(host,retry,now:1200));
+        outbox.Clear();
+        host.Drain(1200,true,_=>true,(_,p)=>outbox.Add(p));
+        var recoveredReply=Assert.Single(outbox);
+        Assert.NotNull(RemoteInventoryView.Decode(recoveredReply.Payload));
+        Assert.Null(client.Receive(recoveredReply,true,1200));
+        var recovered=client.InventoryView!;
+        Assert.True(recovered.ViewRevision>accepted.ViewRevision);
+        Assert.NotNull(client.Cache);
+        Assert.Equal(recovered.ViewRevision,client.Cache!.Read()!.Revision);
+
+        // 观察失败同样失效缓存但保留修订下限；旧快照不能恢复，随后由更新完整快照重建。
+        available=false;
+        Assert.True(client.RequestViewRefresh());
+        var failedRequest=client.NextViewRefresh(2200)!;
+        Assert.Null(Receive(host,failedRequest,now:2200));
+        outbox.Clear();
+        host.Drain(2200,true,_=>true,(_,p)=>outbox.Add(p));
+        var failed=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),failed.Status);
+        Assert.Null(client.Receive(failed,true,2200));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        var replay=ready with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=recovered.Encode()!};
+        Assert.Null(client.Receive(replay,true,2200));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        available=true;
+        var fullRequest=client.NextViewRefresh(3200)!;
+        Assert.Equal(HostNetworkWire.ObserveFull,fullRequest.Operation);
+        Assert.Null(Receive(host,fullRequest,now:3200));
+        outbox.Clear();
+        host.Drain(3200,true,_=>true,(_,p)=>outbox.Add(p));
+        var fullReply=Assert.Single(outbox);
+        Assert.Null(client.Receive(fullReply,true,3200));
+        Assert.NotNull(client.InventoryView);
+        Assert.True(client.InventoryView!.ViewRevision>recovered.ViewRevision);
+        Assert.NotNull(client.Cache);
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void NewConnectionGenerationResetsViewRevisionFloor()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        var oldReady=EstablishObserved(host,client,outbox);
+        var accepted=client.InventoryView!;
+        var scope=oldReady.Session+":"+oldReady.Connection;
+        var badDelta=new RemoteInventoryDelta(scope,2,accepted.CoreRevision,accepted.PhysicalRevision,
+            accepted.ViewRevision+5,accepted.ViewRevision+6,
+            Array.AsReadOnly(Array.Empty<RemoteMaterialView>()),Array.AsReadOnly(Array.Empty<int>()));
+        var badPacket=oldReady with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=badDelta.Encode()!};
+        Assert.Null(client.Receive(badPacket,true,200));
+        Assert.Null(client.InventoryView);
+        var replayOld=oldReady with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=accepted.Encode()!};
+        Assert.Null(client.Receive(replayOld,true,200));
+        Assert.Null(client.InventoryView);
+
+        // 真实连接代际变化：旧连接包被拒绝，新连接可重置修订约束并以完整快照建立视图。
+        host.Disconnect(2);
+        long reconnect=100+20000;
+        var nextChallenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var nextConfirm=client.Receive(nextChallenge,true,reconnect)!;
+        var nextReady=Receive(host,nextConfirm,now:reconnect);
+        var probe=client.Receive(nextReady,true,reconnect)!;
+        Assert.Equal(HostNetworkWire.Probe,probe.Operation);
+        var freshSnapshot=nextReady with {Kind="view",Status=NetworkStatus.Observed.ToString(),
+            RequestId="",Operation=HostNetworkWire.Observe,Payload=accepted.Encode()!};
+        Assert.Null(client.Receive(freshSnapshot,true,reconnect));
+        Assert.NotNull(client.InventoryView);
+        Assert.Equal(accepted.ViewRevision,client.InventoryView!.ViewRevision);
+        Assert.NotNull(client.Cache);
+        Assert.Null(client.Receive(replayOld,true,reconnect));
+        Assert.Equal(accepted.ViewRevision,client.InventoryView!.ViewRevision);
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void ObservationTimeoutInvalidatesViewAndRetriesWithinSameConnection()
+    {
+        var f=new Fixture();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        EstablishObserved(host,client,outbox);
+        var initial=client.InventoryView!;
+        var slots=f.First.Slots.ToArray();
+        slots[0]=new RemoteInventorySlot(null,null);
+        slots[2]=BoundSlot(2,2,f.A,"a",10,Fingerprint);
+        f.First=f.First with {Slots=slots};
+        Assert.True(client.RequestViewRefresh());
+        long sentAt=200;
+        var request=client.NextViewRefresh(sentAt)!;
+        Assert.Equal(HostNetworkWire.Observe,request.Operation);
+        Assert.Null(Receive(host,request,now:sentAt));
+        outbox.Clear();
+        host.Drain(sentAt,true,_=>true,(_,p)=>outbox.Add(p));
+        var lostResponse=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Observed.ToString(),lostResponse.Status);
+
+        // 响应丢失：超时后旧视图不再被认为有效，当前连接内可以重试且受原有冷却限制。
+        long timedOut=sentAt+HostNetworkClient.ObservationTimeoutMs;
+        Assert.False(client.HasUsableView(timedOut));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        Assert.Null(client.NextViewRefresh(timedOut));
+        // 超时旧响应不得污染当前缓存或恢复旧视图。
+        Assert.Null(client.Receive(lostResponse,true,timedOut));
+        Assert.Null(client.InventoryView);
+        Assert.Null(client.Cache);
+        long retryAt=timedOut+1000;
+        var retry=client.NextViewRefresh(retryAt)!;
+        Assert.Equal(HostNetworkWire.ObserveFull,retry.Operation);
+        Assert.Null(Receive(host,retry,now:retryAt));
+        outbox.Clear();
+        host.Drain(retryAt,true,_=>true,(_,p)=>outbox.Add(p));
+        var fresh=Assert.Single(outbox);
+        Assert.NotNull(RemoteInventoryView.Decode(fresh.Payload));
+        Assert.Null(client.Receive(fresh,true,retryAt));
+        var recovered=client.InventoryView!;
+        Assert.True(recovered.ViewRevision>initial.ViewRevision);
+        Assert.NotNull(client.Cache);
+        Assert.True(client.HasUsableView(retryAt));
+        // 新视图建立后，迟到旧响应仍被忽略。
+        var current=client.InventoryView!;
+        Assert.Null(client.Receive(lostResponse,true,retryAt));
+        Assert.Same(current,client.InventoryView);
+        Assert.Equal(current.ViewRevision,client.Cache!.Read()!.Revision);
+        f.Unchanged();
+    }
+
+    [Fact]
+    public void RefreshRequestedDuringInFlightObservationIsPreserved()
+    {
+        var f=new Fixture();
+        f.Save.Lifecycle.Track(f.Core.InitialMaterials.Create("pack.plant"),"c",8,
+            new GeneticTime("game",1),"created-c");
+        var cItem=new object();
+        var host=new HostNetworkSession(Handshake,actor=>f.Observe(actor));
+        var client=new HostNetworkClient(Handshake,2,true);
+        var outbox=new List<NetworkPacket>();
+        EstablishObserved(host,client,outbox,100);
+        var slots=f.First.Slots.ToArray();
+        slots[0]=new RemoteInventorySlot(null,null);
+        slots[2]=BoundSlot(2,2,f.A,"a",10,Fingerprint);
+        f.First=f.First with {Slots=slots};
+        Assert.True(client.RequestViewRefresh());
+        long firstTime=200;
+        var firstRequest=client.NextViewRefresh(firstTime)!;
+        Assert.Null(Receive(host,firstRequest,now:firstTime));
+        outbox.Clear();
+        host.Drain(firstTime,true,_=>true,(_,p)=>outbox.Add(p));
+        var firstResponse=Assert.Single(outbox);
+        // 在途观察期间出现新的库存变化/刷新需求。
+        slots[1]=BoundSlot(2,1,cItem,"c",8,new string('C',64));
+        f.First=f.First with {Slots=slots};
+        Assert.True(client.RequestViewRefresh());
+        Assert.Null(client.Receive(firstResponse,true,firstTime));
+        var afterFirst=client.InventoryView!;
+        Assert.DoesNotContain(afterFirst.Materials,m=>m.MaterialId=="c");
+        long secondTime=firstTime+1000;
+        var secondRequest=client.NextViewRefresh(secondTime)!;
+        Assert.NotNull(secondRequest);
+        Assert.Equal(HostNetworkWire.Observe,secondRequest.Operation);
+        Assert.Null(Receive(host,secondRequest,now:secondTime));
+        outbox.Clear();
+        host.Drain(secondTime,true,_=>true,(_,p)=>outbox.Add(p));
+        var secondResponse=Assert.Single(outbox);
+        Assert.Null(client.Receive(secondResponse,true,secondTime));
+        var afterSecond=client.InventoryView!;
+        Assert.Contains(afterSecond.Materials,m=>m.MaterialId=="c");
+        Assert.True(afterSecond.ViewRevision>afterFirst.ViewRevision);
+        // 已满足全部刷新需求后不再重复请求。
+        Assert.Null(client.NextViewRefresh(secondTime+1000));
+        Assert.Equal(8,f.Save.Lifecycle.Find("c")!.Quantity);
+        f.Unchanged();
+    }
+
+    [Fact]
     public void MaxSizeAuthorizedViewFitsExistingPayloadBound()
     {
         var materials=Enumerable.Range(0,RemoteInventoryView.MaxSlots).Select(index=>

@@ -54,6 +54,8 @@ A3.5-R1 定向修复新增 10 项回归（Production Tests 最终 754/754 通过
 
 A3.6 授权视图同步、生命周期与验收整理新增 17 项定向回归（Production Tests 最终 771/771 通过、0 失败、0 跳过；保留原 754 项）：`HostRemoteInventoryObservationTests` 9 项覆盖纯物理移槽不推进 Core 修订但推进物理/视图修订并生成增改删差量、客户端主动刷新差量、乱序/错误基础修订清空缓存并有界完整快照恢复、旧快照/错误存档/会话拒绝、观察失败不授权、视图过期与只读通知/刷新入口、旧会话 `SessionMismatch` 清缓存重认证、最大 48 槽/14000 字节视图容量与差量严格编解码、离线/未观察玩家不视为空及主出货箱持有者/迷你箱地址边界；`HostRemoteTransactionTests` 5 项覆盖客机/Host 跨业务 RequestId 复用拒绝、Split 结果 Operation 不匹配与迟到状态不覆盖终态（Rejected→Quarantined 允许）、终态事务触发只读视图推送、保存挂起清理排队业务请求不签发授权、14 条未确认证据按速率窗口重传不丢失；字段 2 项与存储 1 项覆盖结果 Operation/迟到状态终态保护及字段请求缓存容量耗尽安全拒绝且保留可查询证据。Host Release Rebuild 25 个既有警告/0 错误；`RealRemoteWritesEnabled=false`，上述仍为纯逻辑/内存替身验证，不证明真实双机/保存持久化。
 
+A3.6-R1 最终定向修复新增 7 项回归（Production Tests 最终 778/778 通过、0 失败、0 跳过；保留原 771 项）：`HostRemoteInventoryObservationTests` 5 项覆盖 `ViewChanged` 订阅者在快照/差量通知内立即调用 `HasUsableView` 与读取视图仍有效（通知前缓存/视图/修订/有效期/刷新状态已提交）、差量失败与观察失败后缓存失效仍保留同连接最高已接受修订并拒绝旧快照/同修订重放、同连接严格更新完整快照恢复、真实连接代际变化才重置修订下限且旧连接包拒绝、在途观察超时失效旧视图/当前连接内冷却重试/迟到旧响应不污染缓存、在途观察期间新增刷新需求保留并在响应后继续刷新；`HostRemoteTransactionTests` 2 项覆盖过期租期主动推送不读取不发送以及保存挂起清理视图缓存/LastView 后重连重建完整快照。Host Release Rebuild 25 个既有警告/0 错误；`RealRemoteWritesEnabled=false`，仍为纯逻辑/内存替身验证，不证明真实双机/保存持久化。
+
 ### A3.6 后未来真实双端联机验收清单（待双机环境，不新增文档）
 
 当前用户确认暂不具备 Host/Guest 双机环境，以下项目保留为后续真实联机验收门禁；不得以自动化、内存替身、`BlockedRemoteStorageWorld` 或 Host 构建通过替代：

@@ -98,19 +98,22 @@ internal sealed class SmapiNetworkAdapter
     /// <summary>是否存在未收敛（含已隔离）远端事务；保存开始时据此保留证据并冻结写入直到重载。</summary>
     internal bool HasUnresolvedRemoteTransaction=>remoteCoordinator?.HasUnresolvedTransaction==true;
 
-    /// <summary>客机当前可用的只读授权视图；缓存未初始化、过期或无效时返回 null，不授予写权限。</summary>
+    private bool AuthorizedViewContextReady=>!Context.IsMainPlayer&&!saving&&IsActive&&
+        Peer(hostId) is {IsHost:true};
+
+    /// <summary>客机当前可用的只读授权视图；上下文/保存/连接无效或缓存过期时返回 null，不授予写权限。</summary>
     internal HostAuthorizedInventoryView? CurrentAuthorizedInventoryView()
     {
-        if(Context.IsMainPlayer||client==null||!client.HasUsableView(Environment.TickCount64)||
+        if(!AuthorizedViewContextReady||client==null||!client.HasUsableView(Environment.TickCount64)||
             client.InventoryView is not { } view)return null;
         return new(view.CoreRevision,view.PhysicalRevision,view.ViewRevision,
             Array.AsReadOnly(view.Materials.Select(m=>new HostAuthorizedMaterial(
                 m.Index,m.MaterialId,m.Quantity,m.Fingerprint)).ToArray()));
     }
 
-    /// <summary>请求下一次有界只读视图刷新；实际发送受连接就绪、在途请求和速率窗口约束。</summary>
+    /// <summary>请求下一次有界只读视图刷新；实际发送受上下文、连接就绪、在途请求和速率窗口约束。</summary>
     internal bool RequestInventoryRefresh()
-        =>!Context.IsMainPlayer&&client?.RequestViewRefresh()==true;
+        =>AuthorizedViewContextReady&&client?.RequestViewRefresh()==true;
 
     /// <summary>客机仅在写入门禁开放、可信握手完成且授权视图有效时提交普通田间意图。</summary>
     internal bool CanSubmitFieldRequest=>RealRemoteWritesEnabled&&client?.Ready==true&&

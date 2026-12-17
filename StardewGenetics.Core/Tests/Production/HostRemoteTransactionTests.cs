@@ -2976,6 +2976,55 @@ public sealed class HostRemoteTransactionTests
     }
 
     [Fact]
+    public void ExpiredLeaseDoesNotReadOrPushAuthorizedView()
+    {
+        var view=new RemoteInventoryView(0,1,1,Array.Empty<RemoteMaterialView>());
+        int observes=0;
+        var host=new HostNetworkSession(Handshake,observe:actor=>{observes++;return view;});
+        Connect(host,2);
+        host.MarkViewDirty(2);
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now+HostNetworkSession.LeaseMs,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(0,observes);
+        Assert.Empty(outbox);
+        host.Drain(Now+HostNetworkSession.LeaseMs+1000,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(0,observes);
+        Assert.Empty(outbox);
+    }
+
+    [Fact]
+    public void SavingBoundaryClearsPushedViewCacheAndRequiresFreshSnapshot()
+    {
+        var view=new RemoteInventoryView(0,1,1,Array.Empty<RemoteMaterialView>());
+        int observes=0;
+        var host=new HostNetworkSession(Handshake,observe:actor=>{observes++;return view;});
+        Connect(host,2);
+        host.MarkViewDirty(2);
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(1,observes);
+        var first=Assert.Single(outbox);
+        Assert.Equal("view",first.Kind);
+        // 保存挂起清空连接视图与待推送状态；保存门禁及暂停后的旧连接均不读取/不发送。
+        host.Suspend();
+        host.MarkViewDirty(2);
+        host.Drain(Now,false,_=>true,(_,p)=>outbox.Add(p));
+        host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(1,observes);
+        Assert.Single(outbox);
+        // 正常保存恢复后重新认证属于新连接代际：旧 LastView 不迁移，重新建立完整快照。
+        outbox.Clear();
+        Connect(host,2,Now+1000);
+        host.MarkViewDirty(2);
+        host.Drain(Now+1000,true,_=>true,(_,p)=>outbox.Add(p));
+        Assert.Equal(2,observes);
+        var second=Assert.Single(outbox);
+        Assert.Equal("view",second.Kind);
+        Assert.NotNull(RemoteInventoryView.Decode(second.Payload));
+        Assert.Null(RemoteInventoryDelta.Decode(second.Payload));
+    }
+
+    [Fact]
     public void TerminalTransactionResultMarksViewDirtyAndPushesReadOnlyView()
     {
         var view=new RemoteInventoryView(0,1,1,Array.Empty<RemoteMaterialView>());

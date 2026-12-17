@@ -439,17 +439,18 @@ internal sealed class HostNetworkSession
             if(status==NetworkStatus.Accepted&&isObserve)
             {
                 // 已通过当前会话/peer/租期/保存门禁，仅读取主机观察，不派发任何事务。
-                RemoteInventoryView? view=null;
-                try{view=observe?.Invoke(sender);}
-                catch(Exception){view=null;}
-                if(view!=null&&view.Valid())
-                    payload=EncodeViewPayload(peer,sender,view,
+                RemoteInventoryView? observedView=null;
+                try{observedView=observe?.Invoke(sender);}
+                catch(Exception){observedView=null;}
+                if(observedView!=null&&observedView.Valid())
+                    payload=EncodeViewPayload(peer,sender,observedView,
                         allowDelta:p.Operation==HostNetworkWire.Observe)??"";
                 status=payload==""?NetworkStatus.Unavailable:NetworkStatus.Observed;
                 if(payload!=""&&Encoding.UTF8.GetByteCount(HostNetworkWire.Encode(
                     p.Reply("result",status) with {Payload=payload}))>HostNetworkWire.MaxViewBytes)
                 {payload="";status=NetworkStatus.Unavailable;}
                 response=p.Reply("result",status) with {Payload=payload};
+                if(payload!=""&&observedView!=null)peer.LastView=observedView;
             }
             else if(status==NetworkStatus.Accepted&&isSplit)
             {
@@ -501,17 +502,11 @@ internal sealed class HostNetworkSession
         if(allowDelta&&peer.LastView is { } before&&
             RemoteInventoryDelta.TryDifference(before,view,scope,actor,out var delta)&&
             delta?.Encode() is { } deltaPayload)
-        {
-            peer.LastView=view;
             return deltaPayload;
-        }
-        string? snapshot=view.Encode();
-        if(snapshot==null)return null;
-        peer.LastView=view;
-        return snapshot;
+        return view.Encode();
     }
 
-    /// <summary>事务终态后向已认证客机主动发送最新授权视图；过期或在途已有旧视图时由客户端触发完整刷新。</summary>
+    /// <summary>事务终态后向已认证且租期有效的客机主动发送最新授权视图；过期连接不读取不发送。</summary>
     private void PushDirtyViews(long now,bool sessionReady,Func<long,bool> connected,
         Action<long,NetworkPacket> reply)
     {
@@ -521,6 +516,11 @@ internal sealed class HostNetworkSession
             long actor=pair.Key;
             var peer=pair.Value;
             if(!peer.ViewDirty||!peer.Confirmed||peer.Challenge is not { } challenge)continue;
+            if(!HostNetworkWire.HasSession(challenge)||challenge.Session!=session||now>=challenge.ExpiresAt)
+            {
+                peer.ViewDirty=false;
+                continue;
+            }
             if(!connected(actor)){Disconnect(actor);continue;}
             peer.ViewDirty=false;
             RemoteInventoryView? view=null;
@@ -529,9 +529,13 @@ internal sealed class HostNetworkSession
             if(view==null||!view.Valid())continue;
             string? payload=EncodeViewPayload(peer,actor,view,allowDelta:true);
             if(payload==null)continue;
-            reply(actor,new NetworkPacket("view",handshake.ProtocolVersion,handshake.SaveId,
+            var packet=new NetworkPacket("view",handshake.ProtocolVersion,handshake.SaveId,
                 handshake.RuntimeRevision,actor,challenge.Nonce,challenge.Session,challenge.Connection,
-                challenge.ExpiresAt,"",HostNetworkWire.Observe,NetworkStatus.Observed.ToString(),payload));
+                challenge.ExpiresAt,"",HostNetworkWire.Observe,NetworkStatus.Observed.ToString(),payload);
+            if(Encoding.UTF8.GetByteCount(HostNetworkWire.Encode(packet))>HostNetworkWire.MaxViewBytes)
+                continue;
+            peer.LastView=view;
+            reply(actor,packet);
         }
     }
 }
@@ -567,11 +571,16 @@ internal sealed class HostNetworkClient
     // 重新认证后待回传的未确认执行证据；每条复用既有有界 executions，不重新执行或签发授权。
     private readonly Queue<string> pendingRetransmissions=new();
     private const long ViewRefreshCooldownMs=1000;
+    internal const long ObservationTimeoutMs=HostNetworkSession.QueueMs;
     // 为正常握手/请求预留速率额度，避免重传证据因超过 Host 每 peer 限速被持续丢弃。
     private const int MaxRetransmissionsPerSecond=HostNetworkSession.MaxPerSecond/2;
     private bool executionFaulted;
     private bool refreshNeeded;
-    private long nextRefreshAt,viewExpiresAt,retransmitWindow;
+    private long nextRefreshAt,viewExpiresAt,retransmitWindow,observationSentAt;
+    // 同一连接代际内保留最高已接受视图修订及单调约束；缓存失效不清空，仅会话/连接代际变化重置。
+    private string? viewGeneration;
+    private bool hasAcceptedView;
+    private long acceptedCoreRevision,acceptedPhysicalRevision,acceptedViewRevision;
     private int retransmitCount;
     private NetworkPacket? hello,challenge,probe,observation;
     private long nextHello;
@@ -601,12 +610,22 @@ internal sealed class HostNetworkClient
     {
         Ready=false;LastResult=null;hello=challenge=probe=observation=null;nextHello=0;
         localExpiresAt=0;pendingRetransmissions.Clear();
-        refreshNeeded=false;nextRefreshAt=0;viewExpiresAt=0;
+        refreshNeeded=false;nextRefreshAt=0;viewExpiresAt=0;observationSentAt=0;
         retransmitWindow=0;retransmitCount=0;
         Cache?.Clear();Cache=null;
         SetInventoryView(null);
         // executions/splitRequests/requestOperations/executionFaulted 保留在同一 Host 存档会话内，
-        // 避免重连后重复执行或删除仍需查询/裁决的事务证据。
+        // 避免重连后重复执行或删除仍需查询/裁决的事务证据；视图修订下限只随连接代际重置。
+    }
+
+    private void PrepareViewGeneration(string generation)
+    {
+        if(viewGeneration==generation)return;
+        viewGeneration=generation;
+        hasAcceptedView=false;
+        acceptedCoreRevision=acceptedPhysicalRevision=acceptedViewRevision=0;
+        refreshNeeded=false;nextRefreshAt=0;observationSentAt=0;
+        InvalidateView();
     }
 
     private bool OperationConflict(string requestId,string operation)
@@ -736,6 +755,7 @@ internal sealed class HostNetworkClient
             challenge.ExpiresAt,Guid.NewGuid().ToString("N"),
             full?HostNetworkWire.ObserveFull:HostNetworkWire.Observe,"","");
         observation=request;
+        observationSentAt=now;
         refreshNeeded=false;
         nextRefreshAt=now>long.MaxValue-ViewRefreshCooldownMs?long.MaxValue:now+ViewRefreshCooldownMs;
         return request;
@@ -745,17 +765,34 @@ internal sealed class HostNetworkClient
     {
         if(!Ready||challenge==null)return;
         if(now>=localExpiresAt){Clear();return;}
+        ExpireObservationIfNeeded(now);
         if(InventoryView!=null&&(viewExpiresAt<=0||now>=viewExpiresAt))
         {
-            InvalidateView();
             refreshNeeded=true;
+            InvalidateView();
         }
+    }
+
+    private bool ObservationTimedOut(long now)
+        =>observation!=null&&now>=observationSentAt&&
+            now-observationSentAt>=ObservationTimeoutMs;
+
+    /// <summary>在途只读观察超时：丢弃旧视图并保留当前连接内重试机会，迟到响应不得污染缓存。</summary>
+    private void ExpireObservationIfNeeded(long now)
+    {
+        if(!ObservationTimedOut(now))return;
+        observation=null;
+        observationSentAt=0;
+        refreshNeeded=true;
+        nextRefreshAt=now>long.MaxValue-ViewRefreshCooldownMs?long.MaxValue:now+ViewRefreshCooldownMs;
+        InvalidateView();
     }
 
     private void InvalidateView()
     {
         Cache?.Clear();
         Cache=null;
+        viewExpiresAt=0;
         SetInventoryView(null);
     }
 
@@ -769,6 +806,18 @@ internal sealed class HostNetworkClient
     private bool ApplyViewSnapshot(RemoteInventoryView view,long now)
     {
         if(challenge==null||!view.Valid())return false;
+        if(hasAcceptedView)
+        {
+            if(view.CoreRevision<acceptedCoreRevision||view.PhysicalRevision<acceptedPhysicalRevision||
+                view.ViewRevision<acceptedViewRevision)return false;
+            if(view.ViewRevision==acceptedViewRevision)
+            {
+                // 缓存已失效时必须以严格更新的完整快照重建，旧修订重放不能恢复有效缓存。
+                if(InventoryView==null)return false;
+                if(view.CoreRevision!=acceptedCoreRevision||view.PhysicalRevision!=acceptedPhysicalRevision||
+                    !view.Materials.SequenceEqual(InventoryView.Materials))return false;
+            }
+        }
         if(InventoryView is { } current)
         {
             if(view.ViewRevision<current.ViewRevision||view.CoreRevision<current.CoreRevision||
@@ -784,9 +833,12 @@ internal sealed class HostNetworkClient
         var cached=Cache.Read();
         if(cached==null||cached.Revision!=view.ViewRevision||
             !SameResources(cached.Resources,expected.Resources))return false;
-        SetInventoryView(view);
+        hasAcceptedView=true;
+        acceptedCoreRevision=view.CoreRevision;
+        acceptedPhysicalRevision=view.PhysicalRevision;
+        acceptedViewRevision=view.ViewRevision;
         TouchView(now);
-        refreshNeeded=false;
+        SetInventoryView(view);
         return true;
     }
 
@@ -807,9 +859,12 @@ internal sealed class HostNetworkClient
         var expected=next.ToCache(handshake,scope);
         if(cached==null||cached.Revision!=next.ViewRevision||
             !SameResources(cached.Resources,expected.Resources))return false;
-        SetInventoryView(next);
+        hasAcceptedView=true;
+        acceptedCoreRevision=next.CoreRevision;
+        acceptedPhysicalRevision=next.PhysicalRevision;
+        acceptedViewRevision=next.ViewRevision;
         TouchView(now);
-        refreshNeeded=false;
+        SetInventoryView(next);
         return true;
     }
 
@@ -830,12 +885,15 @@ internal sealed class HostNetworkClient
         if(RemoteInventoryDelta.Decode(p.Payload) is { } delta)
         {
             if(ApplyViewDelta(delta,now))return true;
-            InvalidateView();
+            bool stale=hasAcceptedView&&(delta.ViewRevision<=acceptedViewRevision||
+                delta.BaseViewRevision<acceptedViewRevision||delta.CoreRevision<acceptedCoreRevision||
+                delta.PhysicalRevision<acceptedPhysicalRevision);
             refreshNeeded=true;
+            if(!stale)InvalidateView();
             return false;
         }
-        InvalidateView();
         refreshNeeded=true;
+        InvalidateView();
         return false;
     }
 
@@ -886,6 +944,7 @@ internal sealed class HostNetworkClient
         if(p.Kind=="challenge"&&challenge==null&&HostNetworkWire.HasSession(p)&&
             HostNetworkWire.NoRequest(p)&&HostNetworkWire.IsReply(p,NetworkStatus.Accepted))
         {
+            PrepareViewGeneration(p.Session+":"+p.Connection);
             // Host 存档会话令牌变化代表主机已重载/新会话：旧执行报告与请求记录不得迁移到新会话执行权。
             if(hostSession!=null&&hostSession!=p.Session)
             {
@@ -920,6 +979,7 @@ internal sealed class HostNetworkClient
             Clear();
             return null;
         }
+        ExpireObservationIfNeeded(now);
         if(p.Kind=="error"&&TryStatus(p,out var error)&&error!=NetworkStatus.Accepted&&
             (probe==null?HostNetworkWire.NoRequest(p):p.RequestId==probe.RequestId&&p.Operation==probe.Operation))
         {
@@ -957,6 +1017,7 @@ internal sealed class HostNetworkClient
                 if(observeInventory)
                 {
                     refreshNeeded=false;
+                    observationSentAt=now;
                     return observation=p with {Kind="request",Status="",Operation=HostNetworkWire.Observe,
                         RequestId=Guid.NewGuid().ToString("N")};
                 }
@@ -966,13 +1027,21 @@ internal sealed class HostNetworkClient
         if(Ready&&observation!=null&&p.RequestId==observation.RequestId&&p.Operation==observation.Operation&&
             (p.Kind is "result" or "error"))
         {
-            observation=null;
-            if(p.Kind=="result"&&p.Status==NetworkStatus.Observed.ToString()&&p.Payload!="")
-                ApplyViewPayload(p,now);
+            if(ObservationTimedOut(now))
+            {
+                ExpireObservationIfNeeded(now);
+            }
             else
             {
-                InvalidateView();
-                refreshNeeded=true;
+                observation=null;
+                observationSentAt=0;
+                if(p.Kind=="result"&&p.Status==NetworkStatus.Observed.ToString()&&p.Payload!="")
+                    ApplyViewPayload(p,now);
+                else
+                {
+                    refreshNeeded=true;
+                    InvalidateView();
+                }
             }
         }
         if(Ready&&p.Kind=="view"&&p.Operation==HostNetworkWire.Observe&&
