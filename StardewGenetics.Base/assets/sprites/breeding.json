@@ -1,0 +1,11 @@
+{
+  "Texture": "Mods/StardewGenetics.Base/Sprites/breeding",
+  "Sprites": {
+    "flask": { "SourceRect": "0,0,16,16" },
+    "parent": { "SourceRect": "16,0,16,16" },
+    "chart": { "SourceRect": "32,0,16,16" },
+    "seed": { "SourceRect": "48,0,16,16" },
+    "batch": { "SourceRect": "64,0,16,16" },
+    "cycle": { "SourceRect": "80,0,16,16" }
+  }
+}

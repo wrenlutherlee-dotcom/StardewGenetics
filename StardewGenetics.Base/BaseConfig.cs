@@ -6,6 +6,8 @@ internal sealed class BaseConfig
     internal const string DefaultOpenCodexKey="F7";
     internal const string DefaultInspectKey="F8";
     internal const string DefaultOpenGeneBankKey="F9";
+    internal const string DefaultUprootKey="MouseRight";
+    internal const string DefaultUprootModifier="LeftShift";
 
     /// <summary>创建默认玩家偏好配置以支持 SMAPI 配置读写。</summary>
     public BaseConfig(){}
@@ -18,6 +20,12 @@ internal sealed class BaseConfig
 
     /// <summary>打开官方种质资源库的主键名称；默认 F9，避免与图鉴 F7、检视 F8 冲突。</summary>
     public string OpenGeneBankKey {get;set;}=DefaultOpenGeneBankKey;
+
+    /// <summary>田间取苗的按键名称；默认鼠标右键，与修饰键同时按下生效。</summary>
+    public string UprootKey {get;set;}=DefaultUprootKey;
+
+    /// <summary>田间取苗所需的修饰键名称；默认左 Shift。</summary>
+    public string UprootModifier {get;set;}=DefaultUprootModifier;
 
     /// <summary>是否在遗传材料悬停提示中追加遗传信息摘要。</summary>
     public bool ShowGeneticTooltips {get;set;}=true;
@@ -37,5 +45,9 @@ internal sealed class BaseConfig
         else InspectKey=InspectKey.Trim();
         if(string.IsNullOrWhiteSpace(OpenGeneBankKey))OpenGeneBankKey=DefaultOpenGeneBankKey;
         else OpenGeneBankKey=OpenGeneBankKey.Trim();
+        if(string.IsNullOrWhiteSpace(UprootKey))UprootKey=DefaultUprootKey;
+        else UprootKey=UprootKey.Trim();
+        if(string.IsNullOrWhiteSpace(UprootModifier))UprootModifier=DefaultUprootModifier;
+        else UprootModifier=UprootModifier.Trim();
     }
 }

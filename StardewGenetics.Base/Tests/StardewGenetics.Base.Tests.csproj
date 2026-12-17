@@ -14,6 +14,10 @@
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
     <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
+    <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
+    <Compile Include="../Gameplay/BreedingPrediction.cs" Link="Base/Gameplay/BreedingPrediction.cs" />
+    <Compile Include="../Gameplay/BreedingViewModels.cs" Link="Base/Gameplay/BreedingViewModels.cs" />
+    <Compile Include="../Gameplay/BreedingGuestSync.cs" Link="Base/Gameplay/BreedingGuestSync.cs" />
     <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
     <Compile Include="../Gameplay/InspectTargetCache.cs" Link="Base/Gameplay/InspectTargetCache.cs" />
     <Compile Include="../Gameplay/CodexSaveState.cs" Link="Base/Gameplay/CodexSaveState.cs" />
@@ -32,6 +36,7 @@
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostBreeding.cs" Link="Host/IGeneticsHostBreeding.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
   </ItemGroup>

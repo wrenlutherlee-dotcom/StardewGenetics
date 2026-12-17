@@ -1,0 +1,1342 @@
+using System.Globalization;
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Expression;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Host;
+
+namespace StardewGenetics.Base;
+
+internal enum BreedingWorkbenchPage
+{
+    Nursery=0,
+    Self=1,
+    Cross=2,
+    Prediction=3
+}
+
+/// <summary>背包物品的只读展示模型；资格由 Host 检查与映射判定提供。</summary>
+internal sealed record BreedingInventoryItem(
+    int SlotIndex,
+    string ItemName,
+    int Quantity,
+    string DetailLabel,
+    bool CanNursery,
+    bool CanParent,
+    string? MaterialId,
+    string? SpeciesId,
+    TrackedMaterial? Material,
+    string? QualifiedItemId);
+
+/// <summary>育种工作台刷新用的权威只读快照与本地上下文。</summary>
+internal sealed record BreedingViewSource(
+    HostBreedingReadStatus Status,
+    string? ErrorCode,
+    long CoreRevision,
+    long BreedingRevision,
+    long CurrentDay,
+    bool CanWrite,
+    bool IsGuestReadOnly,
+    string? ReadOnlyReason,
+    IReadOnlyList<HostBreedingBatchView> Batches,
+    IReadOnlyList<BreedingInventoryItem> Inventory,
+    CodexSaveState? CodexState,
+    ResearchDifficulty Difficulty,
+    long SaveGeneration,
+    long CodexRevision)
+{
+    internal static BreedingViewSource Unavailable(string? code=null)=>
+        new(HostBreedingReadStatus.Unavailable,code,0,0,0,false,false,null,
+            Array.Empty<HostBreedingBatchView>(),Array.Empty<BreedingInventoryItem>(),null,
+            ResearchDifficulty.Normal,0,0);
+}
+
+/// <summary>Base 到 Host 育种受限操作的调用边界；客机只读实现不提交权威写入。</summary>
+internal interface IBreedingOperations
+{
+    HostBreedingOperationResult Submit(HostBreedingRequest request);
+    void OpenGeneBank();
+}
+
+internal sealed class BreedingPageOption : ObservableObject
+{
+    private bool selected;
+    internal BreedingPageOption(BreedingWorkbenchPage page,string name)
+    {
+        Page=page;Name=name;
+    }
+    internal BreedingWorkbenchPage Page {get;}
+    public string Name {get;}
+    public bool Selected
+    {
+        get=>selected;
+        internal set
+        {
+            if(selected==value)return;
+            selected=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(Opacity));
+        }
+    }
+    public float Opacity=>selected?1f:0.62f;
+    public string DisplayName=>(selected?"* ":"  ")+Name;
+}
+
+internal sealed class BreedingPredictionModeOption : ObservableObject
+{
+    private bool selected;
+    internal BreedingPredictionModeOption(bool self,string name)
+    {
+        Self=self;Name=name;
+    }
+    internal bool Self {get;}
+    public string Name {get;}
+    public bool Selected
+    {
+        get=>selected;
+        internal set
+        {
+            if(selected==value)return;
+            selected=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(Opacity));
+        }
+    }
+    public float Opacity=>selected?1f:0.62f;
+    public string DisplayName=>(selected?"* ":"  ")+Name;
+}
+
+internal sealed class BreedingTargetTraitOption : ObservableObject
+{
+    private bool selected;
+    internal BreedingTargetTraitOption(string effectId,string name)
+    {
+        EffectId=effectId;Name=name;
+    }
+    internal string EffectId {get;}
+    public string Name {get;}
+    public bool Selected
+    {
+        get=>selected;
+        internal set
+        {
+            if(selected==value)return;
+            selected=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(Opacity));
+        }
+    }
+    public float Opacity=>selected?1f:0.62f;
+    public string DisplayName=>(selected?"[x] ":"[ ] ")+Name;
+}
+
+internal sealed class BreedingInventoryEntry : ObservableObject
+{
+    private bool selectedFirst;
+    private bool selectedSecond;
+    internal BreedingInventoryEntry(BreedingInventoryItem item,string firstLabel)
+    {
+        Item=item;FirstActionLabel=firstLabel;
+    }
+    internal BreedingInventoryItem Item {get;}
+    public string FirstActionLabel {get;}
+    public string SecondActionLabel=>"P2";
+    public string DisplayLine=>string.Concat(Item.ItemName," x",Item.Quantity.ToString(CultureInfo.InvariantCulture));
+    public string DetailLabel=>Item.DetailLabel;
+    public bool CanNursery=>Item.CanNursery;
+    public bool CanParent=>Item.CanParent;
+    public bool SelectedFirst
+    {
+        get=>selectedFirst;
+        internal set
+        {
+            if(selectedFirst==value)return;
+            selectedFirst=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Marker));
+            OnPropertyChanged(nameof(Opacity));
+        }
+    }
+    public bool SelectedSecond
+    {
+        get=>selectedSecond;
+        internal set
+        {
+            if(selectedSecond==value)return;
+            selectedSecond=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Marker));
+            OnPropertyChanged(nameof(Opacity));
+        }
+    }
+    public string Marker=>selectedFirst&&selectedSecond?">>":selectedFirst?">":"";
+    public float Opacity=>(selectedFirst||selectedSecond)?1f:0.85f;
+}
+
+internal sealed class BreedingBatchEntry : ObservableObject
+{
+    internal BreedingBatchEntry(HostBreedingBatchView batch,string statusLabel,string claimLabel,bool canClaim,
+        string progressLabel,string summary,string attemptBreakdown,GeneticsBrowserText text)
+    {
+        Batch=batch;
+        StatusLabel=statusLabel;
+        ClaimLabel=claimLabel;
+        CanClaim=canClaim;
+        ProgressLabel=progressLabel;
+        Summary=summary;
+        AttemptBreakdown=attemptBreakdown;
+        Text=text;
+    }
+    internal HostBreedingBatchView Batch {get;}
+    internal GeneticsBrowserText Text {get;}
+    public string BatchId=>Batch.BatchId;
+    public string KindLabel=>Batch.Kind=="Self"?Text.Text("workbench.batch.kind.self"):Text.Text("workbench.batch.kind.cross");
+    public string StatusLabel {get;}
+    public string ClaimLabel {get;}
+    public bool CanClaim {get;}
+    public string ProgressLabel {get;}
+    public string Summary {get;}
+    public string AttemptBreakdown {get;}
+    public bool HasAttemptBreakdown=>!string.IsNullOrWhiteSpace(AttemptBreakdown);
+    public string DisplayLine=>string.Concat(KindLabel," · ",StatusLabel," · ",Summary);
+    public float Opacity=>CanClaim?1f:0.8f;
+}
+
+internal sealed class BreedingProbabilityRowItem
+{
+    internal BreedingProbabilityRowItem(string label,string percentText,string countText,string barText)
+    {
+        Label=label;PercentText=percentText;CountText=countText;BarText=barText;
+    }
+    public string Label {get;}
+    public string PercentText {get;}
+    public string CountText {get;}
+    public string BarText {get;}
+    public string DisplayLine=>string.Concat(Label,"  ",BarText,"  ",PercentText);
+}
+
+/// <summary>
+/// 育种工作台正式视图模型：四页操作导航、物品/亲本选择、数量与成本预览、
+/// 兼容性反馈、批次状态/领取、目标性状选择及预测结果（按可见性与知识过滤）。
+/// </summary>
+internal sealed class BreedingWorkbenchViewModel : ObservableObject
+{
+    private readonly Func<BreedingViewSource> sourceReader;
+    private readonly IGeneticsQuery? query;
+    private readonly GeneticsCatalog? catalog;
+    private readonly BreedingContentPack config;
+    private readonly GeneticsBrowserText text;
+    private readonly IBreedingOperations operations;
+    private readonly bool deferMonteCarlo;
+    private readonly BreedingPredictionEngine? predictionEngine;
+    private readonly BreedingPredictionCache cache=new(32);
+    private BreedingViewSource sourceCache=BreedingViewSource.Unavailable();
+    private readonly List<BreedingPageOption> pages;
+    private readonly List<BreedingPredictionModeOption> predictionModes;
+    private readonly List<BreedingTargetTraitOption> targetTraits;
+    private IReadOnlyList<BreedingInventoryEntry> inventory=Array.Empty<BreedingInventoryEntry>();
+    private IReadOnlyList<BreedingBatchEntry> batches=Array.Empty<BreedingBatchEntry>();
+    private BreedingWorkbenchPage page=BreedingWorkbenchPage.Nursery;
+    private bool predictionSelf=true;
+    private int? nurserySourceSlot;
+    private string? nurserySourceMaterialId;
+    private int nurseryQuantity=1;
+    private int? parent1Slot;
+    private string? parent1MaterialId;
+    private int parent1Quantity=0;
+    private int? parent2Slot;
+    private string? parent2MaterialId;
+    private int parent2Quantity=0;
+    private int batchQuantity=1;
+    private string statusMessage="";
+    private string lastActionMessage="";
+    private string? lastError;
+    private bool lastActionFailed;
+    private BreedingPredictionResult? prediction;
+    private long lastSaveGeneration=-1;
+    private long lastCodexRevision=-1;
+    private ResearchDifficulty lastDifficulty=(ResearchDifficulty)(-1);
+    private long lastCoreRevision=-1;
+    private long lastBreedingRevision=-1;
+    private long predictionVersion;
+    private BreedingPredictionEngine.BreedingMonteCarloJob? pendingPrediction;
+    private CancellationTokenSource? predictionCancellation;
+    private string? pendingPredictionKey;
+
+    internal BreedingWorkbenchViewModel(Func<BreedingViewSource> sourceReader,IGeneticsQuery? query,
+        GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
+        IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false)
+    {
+        this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
+        this.query=query;
+        this.catalog=catalog;
+        this.config=config??throw new ArgumentNullException(nameof(config));
+        this.text=text??throw new ArgumentNullException(nameof(text));
+        this.operations=operations??throw new ArgumentNullException(nameof(operations));
+        this.deferMonteCarlo=deferMonteCarlo;
+        if(query!=null&&catalog!=null)
+            predictionEngine=new BreedingPredictionEngine(query,catalog,config,text);
+        pages=new List<BreedingPageOption>
+        {
+            new(BreedingWorkbenchPage.Nursery,text.Text("workbench.page.nursery")),
+            new(BreedingWorkbenchPage.Self,text.Text("workbench.page.self")),
+            new(BreedingWorkbenchPage.Cross,text.Text("workbench.page.cross")),
+            new(BreedingWorkbenchPage.Prediction,text.Text("workbench.page.prediction"))
+        };
+        predictionModes=new List<BreedingPredictionModeOption>
+        {
+            new(true,text.Text("workbench.mode.self")),
+            new(false,text.Text("workbench.mode.cross"))
+        };
+        targetTraits=BuildTargetTraits();
+        SelectPage(pages[0]);
+        targetTraits.ForEach(option=>NotifyTarget(option));
+        Refresh();
+    }
+
+    private GeneticsBrowserText Text=>text;
+    private BreedingViewSource Source()=>sourceCache;
+
+    private List<BreedingTargetTraitOption> BuildTargetTraits()
+    {
+        var result=new List<BreedingTargetTraitOption>();
+        if(catalog==null||query==null)return result;
+        var effectIds=catalog.Traits.Select(rule=>rule.EffectId).Where(id=>!string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal).OrderBy(id=>id,StringComparer.Ordinal).ToArray();
+        foreach(var effectId in effectIds)
+            result.Add(new BreedingTargetTraitOption(effectId,text.EffectName(effectId)));
+        return result;
+    }
+
+    private static void NotifyTarget(BreedingTargetTraitOption option)=>
+        option.Selected=option.Selected;
+
+    public string Title=>text.Text("workbench.title");
+    public string Subtitle=>text.Text("workbench.subtitle");
+    public string PageHeader=>text.Text("workbench.page.header");
+    public string InventoryHeader=>text.Text("workbench.inventory.header");
+    public string InventoryEmptyMessage=>text.Text("workbench.inventory.empty");
+    public string BatchesHeader=>text.Text("workbench.batches.header");
+    public string BatchesEmptyMessage=>text.Text("workbench.batches.empty");
+    public string PageDescription=>text.Text("workbench.page."+PageKey(page)+".description");
+    public string NurseryQuantityLabel=>text.Text("workbench.nursery.quantity");
+    public string NurseryFeeLabel=>text.Text("workbench.nursery.fee");
+    public string BatchQuantityLabel=>text.Text("workbench.batch.quantity");
+    public string BatchDurationLabel=>text.Text("workbench.batch.duration");
+    public string CancelPredictionLabel=>text.Text("workbench.action.cancel-prediction");
+    public string TargetTraitsHeader=>text.Text("workbench.prediction.target-traits");
+    public string CompatibilityHeader=>text.Text("workbench.compatibility.header");
+    public string CompatibilityText=>BuildCompatibilityText();
+    public string SelectionHeader=>text.Text("workbench.selection.header");
+    public string SelectionText=>BuildSelectionText();
+    public string OperationHeader=>text.Text("workbench.operation.header");
+    public string StatusLabel=>statusMessage;
+    public string LastActionLabel=>lastActionMessage;
+    public string LastErrorLabel=>lastError??string.Empty;
+    public bool HasLastError=>!string.IsNullOrWhiteSpace(lastError);
+    public bool LastActionFailed=>lastActionFailed;
+    public string StartOperationLabel=>page switch
+    {
+        BreedingWorkbenchPage.Nursery=>text.Text("workbench.action.nursery"),
+        BreedingWorkbenchPage.Self=>text.Text("workbench.action.start-self"),
+        BreedingWorkbenchPage.Cross=>text.Text("workbench.action.start-cross"),
+        _=>text.Text("workbench.action.predict-default")
+    };
+    public string SecondaryOperationLabel=>text.Text("workbench.action.predict-high");
+    public bool ShowNurseryControls=>page==BreedingWorkbenchPage.Nursery;
+    public bool ShowBatchControls=>page is BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross;
+    public bool ShowPredictionControls=>page==BreedingWorkbenchPage.Prediction;
+    public bool ShowHighPrecisionAction=>page==BreedingWorkbenchPage.Prediction;
+    public bool ShowTargetSelection=>page==BreedingWorkbenchPage.Prediction&&PredictionAllowedByDifficulty;
+    public string GeneBankEntryLabel=>text.Text("workbench.action.open-bank");
+    public string PreviousPageLabel=>text.Text("workbench.page.previous");
+    public string NextPageLabel=>text.Text("workbench.page.next");
+    public string PageInfo=>text.Format("workbench.page.info",((int)page+1).ToString(CultureInfo.InvariantCulture),
+        pages.Count.ToString(CultureInfo.InvariantCulture));
+    public string NurseryQuantityText
+    {
+        get=>nurseryQuantity.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if(int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed))
+                NurseryQuantity=parsed;
+        }
+    }
+    public string BatchQuantityText
+    {
+        get=>batchQuantity.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if(int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed))
+                BatchQuantity=parsed;
+        }
+    }
+    public string NurseryCostPreview=>text.Format("workbench.nursery.cost",
+        FormatMoney(config.NurseryFee),nurseryQuantity.ToString(CultureInfo.InvariantCulture),
+        FormatMoney(config.NurseryFee*nurseryQuantity));
+    public string BatchDurationPreview=>text.Format("workbench.batch.duration.preview",
+        config.BreedingDurationDays.ToString(CultureInfo.InvariantCulture));
+    public string ReductionPreview=>text.Format("workbench.batch.reduction.preview",
+        config.TransplantGrowthReductionDays.ToString(CultureInfo.InvariantCulture));
+    public string MaxAttemptsPreview=>text.Format("workbench.batch.max",
+        config.MaxBatchAttempts.ToString(CultureInfo.InvariantCulture));
+    public bool HasPrediction=>prediction!=null;
+    public bool HasNoPrediction=>prediction==null;
+    public string NoPredictionText=>text.Text("workbench.prediction.empty");
+    public string PredictionHeader=>prediction==null?text.Text("workbench.prediction.header"):
+        string.Concat(text.Text("workbench.prediction.header")," - ",prediction.StrategyLabel);
+    public string PredictionStrategyLabel=>prediction?.StrategyLabel??string.Empty;
+    public string PredictionReasonLabel=>prediction?.ReasonText??string.Empty;
+    public string PredictionCompatibilityLabel=>prediction?.CompatibilityStatus??string.Empty;
+    public string PredictionSampleLabel=>prediction==null?"":prediction.Mode==BreedingPredictionMode.Approximate
+        ?text.Format("workbench.prediction.samples",prediction.ValidSamples.ToString(CultureInfo.InvariantCulture),
+            prediction.RequestedSamples.ToString(CultureInfo.InvariantCulture))
+        :prediction.Mode==BreedingPredictionMode.Exact
+            ?text.Format("workbench.prediction.exact.info",prediction.TotalCombinations.ToString(CultureInfo.InvariantCulture),
+                prediction.MaxCombinations.ToString(CultureInfo.InvariantCulture))
+            :string.Empty;
+    public string PredictionUncertaintyLabel=>prediction?.UncertaintyNote??string.Empty;
+    public string PredictionDenominatorLabel=>prediction==null?"":string.Concat(
+        prediction.DenominatorAttemptsLabel," / ",prediction.DenominatorOffspringLabel);
+    public string PredictionViableRateLabel=>prediction==null?"":text.Format("workbench.prediction.viability",
+        prediction.ViableRateText);
+    public string PredictionFertilityRateLabel=>prediction==null?"":text.Format("workbench.prediction.fertility",
+        prediction.FertilityRateText);
+    public string PredictionTargetLabel=>prediction==null?"":prediction.TargetCombinationText;
+    public string PredictionParentSummary=>prediction==null||prediction.ParentSummary.Count==0
+        ?string.Empty
+        :string.Join("\n",prediction.ParentSummary.Select(row=>row.Label+"："+row.Value));
+    public bool HasPredictionOutcomes=>PredictionOutcomeRows.Count>0;
+    public bool HasPredictionGenotypes=>PredictionGenotypeRows.Count>0;
+    public bool HasPredictionPhenotypes=>PredictionPhenotypeRows.Count>0;
+    public bool HasPredictionPloidies=>PredictionPloidyRows.Count>0;
+    public bool HasPredictionChromosomes=>PredictionChromosomeRows.Count>0;
+    public bool HasPredictionLinkages=>PredictionLinkageRows.Count>0;
+    public bool HasPredictionTargets=>PredictionTargetRows.Count>0;
+    public string PredictionOutcomeHeader=>text.Text("workbench.prediction.outcomes");
+    public string PredictionGenotypeHeader=>text.Text("workbench.prediction.genotypes");
+    public string PredictionPhenotypeHeader=>text.Text("workbench.prediction.phenotypes");
+    public string PredictionPloidyHeader=>text.Text("workbench.prediction.ploidy");
+    public string PredictionChromosomeHeader=>text.Text("workbench.prediction.chromosomes");
+    public string PredictionLinkageHeader=>text.Text("workbench.prediction.linkage");
+    public string PredictionTargetHeader=>text.Text("workbench.prediction.targets");
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionOutcomeRows=>Rows(prediction?.OutcomeRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionGenotypeRows=>Rows(prediction?.GenotypeRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionPhenotypeRows=>Rows(prediction?.PhenotypeRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionPloidyRows=>Rows(prediction?.PloidyRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionChromosomeRows=>Rows(prediction?.ChromosomeRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionLinkageRows=>Rows(prediction?.LinkageRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionTargetRows=>Rows(prediction?.TargetRows);
+    public IReadOnlyList<BreedingPageOption> Pages=>pages;
+    public IReadOnlyList<BreedingPredictionModeOption> PredictionModes=>predictionModes;
+    public IReadOnlyList<BreedingTargetTraitOption> TargetTraits=>targetTraits;
+    public IReadOnlyList<BreedingInventoryEntry> Entries=>inventory;
+    public IReadOnlyList<BreedingBatchEntry> Batches=>batches;
+    public bool HasEntries=>inventory.Count>0;
+    public bool IsInventoryEmpty=>inventory.Count==0;
+    public bool HasBatches=>batches.Count>0;
+    public bool IsBatchesEmpty=>batches.Count==0;
+    public string FirstParentActionLabel=>page switch
+    {
+        BreedingWorkbenchPage.Nursery=>text.Text("workbench.action.select-harvest"),
+        _=>text.Text("workbench.action.select-parent1")
+    };
+    public string SecondParentActionLabel=>text.Text("workbench.action.select-parent2");
+    public bool ShowWriteControls=>CanWrite;
+    public bool CanWrite=>Source().CanWrite;
+    public bool IsReadOnly=>!Source().CanWrite;
+    public bool IsGuestReadOnly=>Source().IsGuestReadOnly;
+    public string ReadOnlyReason=>Source().ReadOnlyReason??text.Text("workbench.readonly.default");
+    public string ReadOnlyHeader=>text.Text("workbench.readonly.header");
+    public string PagePreviousLabel=>text.Text("workbench.page.previous");
+    public string PageNextLabel=>text.Text("workbench.page.next");
+
+    private static string PageKey(BreedingWorkbenchPage page)=>page switch
+    {
+        BreedingWorkbenchPage.Nursery=>"nursery",
+        BreedingWorkbenchPage.Self=>"self",
+        BreedingWorkbenchPage.Cross=>"cross",
+        _=>"prediction"
+    };
+
+    private string FormatMoney(int amount)=>text.Format("workbench.money",amount.ToString(CultureInfo.InvariantCulture));
+
+    private bool PredictionAllowedByDifficulty=>
+        Source().Difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal;
+
+    private static string FormatPercent(double probability)=>
+        (Math.Clamp(probability,0,1)*100).ToString("0.##",CultureInfo.InvariantCulture)+"%";
+
+    private IReadOnlyList<BreedingProbabilityRowItem> Rows(IReadOnlyList<BreedingPredictionRow>? rows)
+    {
+        if(rows==null||rows.Count==0)return Array.Empty<BreedingProbabilityRowItem>();
+        return rows.Select(row=>{
+            int filled=Math.Clamp((int)Math.Round(row.Probability*20),0,20);
+            string bar="["+new string('#',filled)+new string('-',20-filled)+"]";
+            string count=row.Count>=0?text.Format("workbench.prediction.count",row.Count.ToString(
+                CultureInfo.InvariantCulture)):"";
+            return new BreedingProbabilityRowItem(row.Label,row.PercentText,count,bar);
+        }).ToArray();
+    }
+
+    internal BreedingPredictionResult? CurrentPrediction=>prediction;
+
+    public void Refresh()
+    {
+        var source=sourceReader()??BreedingViewSource.Unavailable();
+        sourceCache=source;
+        bool structureChanged=source.SaveGeneration!=lastSaveGeneration||
+            source.CodexRevision!=lastCodexRevision||source.Difficulty!=lastDifficulty||
+            source.CoreRevision!=lastCoreRevision||source.BreedingRevision!=lastBreedingRevision;
+        if(structureChanged)
+        {
+            if(source.SaveGeneration!=lastSaveGeneration||source.CodexRevision!=lastCodexRevision||
+                source.Difficulty!=lastDifficulty)cache.Clear();
+            if(lastSaveGeneration!=-1||lastCodexRevision!=-1||lastDifficulty!=(ResearchDifficulty)(-1))
+                ClearPredictionResult();
+        }
+        lastSaveGeneration=source.SaveGeneration;
+        lastCodexRevision=source.CodexRevision;
+        lastDifficulty=source.Difficulty;
+        lastCoreRevision=source.CoreRevision;
+        lastBreedingRevision=source.BreedingRevision;
+        inventory=source.Inventory.Select(item=>new BreedingInventoryEntry(item,FirstParentActionLabel)).ToArray();
+        SyncSelections();
+        batches=source.Batches.Select(BuildBatch).ToArray();
+        if(source.Status!=HostBreedingReadStatus.Available)
+            statusMessage=text.Text("workbench.status."+(source.Status==HostBreedingReadStatus.Corrupt
+                ?"corrupt":source.IsGuestReadOnly?"guest":"unavailable"));
+        else if(string.IsNullOrEmpty(statusMessage))
+            statusMessage=text.Text("workbench.status.ready");
+        NotifyAll();
+    }
+
+    private void SyncSelections()
+    {
+        int? beforeNursery=nurserySourceSlot;
+        string? beforeNurseryId=nurserySourceMaterialId;
+        int? beforeP1=parent1Slot;
+        string? beforeP1Id=parent1MaterialId;
+        int beforeP1Quantity=parent1Quantity;
+        int? beforeP2=parent2Slot;
+        string? beforeP2Id=parent2MaterialId;
+        int beforeP2Quantity=parent2Quantity;
+        BreedingInventoryEntry? Find(int? slot,string? materialId)
+        {
+            if(slot==null)return null;
+            var entry=inventory.FirstOrDefault(item=>item.Item.SlotIndex==slot.Value);
+            if(entry==null||materialId!=null&&entry.Item.MaterialId!=materialId)return null;
+            return entry;
+        }
+        var first=Find(nurserySourceSlot,nurserySourceMaterialId);
+        if(page==BreedingWorkbenchPage.Nursery)
+        {
+            if(first==null||!first.Item.CanNursery){nurserySourceSlot=null;nurserySourceMaterialId=null;nurseryQuantity=1;}
+            else first.SelectedFirst=true;
+        }
+        var p1=Find(parent1Slot,parent1MaterialId);
+        if(p1==null||!p1.Item.CanParent){parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;}
+        else
+        {
+            p1.SelectedFirst=true;
+            parent1Quantity=p1.Item.Quantity;
+            if(page is BreedingWorkbenchPage.Prediction)first=p1;
+        }
+        var p2=Find(parent2Slot,parent2MaterialId);
+        if(p2==null||!p2.Item.CanParent){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        else
+        {
+            p2.SelectedSecond=true;
+            parent2Quantity=p2.Item.Quantity;
+        }
+        if(p2!=null&&p1!=null&&p2.Item.SlotIndex==p1.Item.SlotIndex&&p2.Item.Quantity<2)
+        {
+            parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+        }
+        ClampQuantities();
+        if(first!=null&&page==BreedingWorkbenchPage.Nursery)first.SelectedFirst=true;
+        if(beforeNursery!=nurserySourceSlot||beforeNurseryId!=nurserySourceMaterialId||
+            beforeP1!=parent1Slot||beforeP1Id!=parent1MaterialId||beforeP1Quantity!=parent1Quantity||
+            beforeP2!=parent2Slot||beforeP2Id!=parent2MaterialId||beforeP2Quantity!=parent2Quantity)
+            ClearPredictionResult();
+    }
+
+    private void ClampQuantities()
+    {
+        int nurseryMax=SelectedNursery()?.Item.Quantity??0;
+        nurseryQuantity=nurseryMax<=0?1:Math.Clamp(nurseryQuantity,1,nurseryMax);
+        int batchMax=ComputeBatchMax();
+        batchQuantity=batchMax<=0?1:Math.Clamp(batchQuantity,1,batchMax);
+    }
+
+    private BreedingBatchEntry BuildBatch(HostBreedingBatchView batch)
+    {
+        string status=batch.Status switch
+        {
+            HostBreedingBatchStatus.InProgress=>text.Text("workbench.batch.status.in_progress"),
+            HostBreedingBatchStatus.Ready=>text.Text("workbench.batch.status.ready"),
+            HostBreedingBatchStatus.Claimed=>text.Text("workbench.batch.status.claimed"),
+            _=>text.Text("workbench.batch.status.failed")
+        };
+        string progress=batch.Status==HostBreedingBatchStatus.InProgress
+            ?text.Format("workbench.batch.progress",Math.Max(0,batch.ReadyDay-batch.SubmittedDay).ToString(
+                CultureInfo.InvariantCulture),Math.Max(0,batch.ReadyDay-batch.SubmittedDay).ToString(
+                CultureInfo.InvariantCulture))
+            :batch.Status==HostBreedingBatchStatus.Ready
+                ?text.Text("workbench.batch.ready_progress"):string.Empty;
+        string summary=text.Format("workbench.batch.summary",
+            batch.Attempts.ToString(CultureInfo.InvariantCulture),batch.OutputCount.ToString(CultureInfo.InvariantCulture));
+        var breakdown=new List<string>();
+        foreach(var group in (batch.AttemptResults??Array.Empty<HostBreedingAttemptView>())
+            .GroupBy(AttemptKey).OrderBy(group=>group.Key,StringComparer.Ordinal))
+        {
+            string label=text.SafeText("breeding.outcome."+group.Key,group.Key);
+            breakdown.Add(string.Concat(label," x",group.Count().ToString(CultureInfo.InvariantCulture)));
+        }
+        bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite;
+        string claim=canClaim?text.Text("workbench.batch.claim"):text.Text("workbench.batch.claim_unavailable");
+        return new BreedingBatchEntry(batch,status,claim,canClaim,progress,summary,
+            string.Join(text.Text("tooltip.separator"),breakdown),text);
+    }
+
+    private static string AttemptKey(HostBreedingAttemptView attempt)
+    {
+        if(attempt==null)return "unknown";
+        if(!string.Equals(attempt.Status,nameof(StardewGenetics.Core.Reproduction.ReproductionStatus.Formed),
+            StringComparison.Ordinal))
+            return (attempt.Status+(attempt.FusionStatus==null?"":"."+attempt.FusionStatus)).ToLowerInvariant();
+        if(attempt.Viable!=true)return "formed_nonviable";
+        return attempt.Fertile==true?"formed_viable_fertile":"formed_viable_sterile";
+    }
+
+    private void NotifyAll()
+    {
+        foreach(var name in new[]
+        {
+            nameof(Pages),nameof(InventoryHeader),nameof(Entries),nameof(HasEntries),nameof(IsInventoryEmpty),
+            nameof(Batches),nameof(HasBatches),nameof(IsBatchesEmpty),nameof(StatusLabel),nameof(LastActionLabel),
+            nameof(LastErrorLabel),nameof(HasLastError),nameof(LastActionFailed),nameof(StartOperationLabel),
+            nameof(SecondaryOperationLabel),nameof(ShowNurseryControls),nameof(ShowBatchControls),
+            nameof(ShowPredictionControls),nameof(ShowHighPrecisionAction),nameof(ShowTargetSelection),
+            nameof(PageDescription),nameof(SelectionText),nameof(CompatibilityText),nameof(PageInfo),
+            nameof(NurseryQuantityText),nameof(BatchQuantityText),nameof(NurseryCostPreview),
+            nameof(BatchDurationPreview),nameof(MaxAttemptsPreview),nameof(ReductionPreview),
+            nameof(CanWrite),nameof(IsReadOnly),nameof(IsGuestReadOnly),nameof(ReadOnlyReason),
+            nameof(ShowWriteControls),nameof(HasPrediction),nameof(HasNoPrediction),nameof(PredictionHeader),
+            nameof(PredictionStrategyLabel),nameof(PredictionReasonLabel),nameof(PredictionCompatibilityLabel),
+            nameof(PredictionSampleLabel),nameof(PredictionUncertaintyLabel),nameof(PredictionDenominatorLabel),
+            nameof(PredictionViableRateLabel),nameof(PredictionFertilityRateLabel),nameof(PredictionTargetLabel),
+            nameof(PredictionParentSummary),nameof(HasPredictionOutcomes),nameof(HasPredictionGenotypes),
+            nameof(HasPredictionPhenotypes),nameof(HasPredictionPloidies),nameof(HasPredictionChromosomes),
+            nameof(HasPredictionLinkages),nameof(HasPredictionTargets),nameof(PredictionOutcomeRows),
+            nameof(PredictionGenotypeRows),nameof(PredictionPhenotypeRows),nameof(PredictionPloidyRows),
+            nameof(PredictionChromosomeRows),nameof(PredictionLinkageRows),nameof(PredictionTargetRows),
+            nameof(FirstParentActionLabel),nameof(SecondParentActionLabel),
+            nameof(CancelPredictionLabel),nameof(TargetTraitsHeader),
+            nameof(IsPredictionRunning),nameof(PredictionProgressLabel)
+        })OnPropertyChanged(name);
+    }
+
+    private void NotifySelection()
+    {
+        foreach(var name in new[]
+        {
+            nameof(SelectionText),nameof(CompatibilityText),nameof(NurseryCostPreview),nameof(NurseryQuantityText),
+            nameof(BatchQuantityText),nameof(Entries),nameof(StartOperationLabel),nameof(StatusLabel)
+        })OnPropertyChanged(name);
+    }
+
+    public void SelectPage(BreedingPageOption option)
+    {
+        if(option==null)return;
+        page=option.Page;
+        foreach(var item in pages)item.Selected=item.Page==page;
+        ClearPredictionResult();
+        SyncSelections();
+        NotifyAll();
+    }
+
+    public void PreviousPage()
+    {
+        int index=Math.Max(0,(int)page-1);
+        SelectPage(pages[index]);
+    }
+
+    public void NextPage()
+    {
+        int index=Math.Min(pages.Count-1,(int)page+1);
+        SelectPage(pages[index]);
+    }
+
+    public void SelectPredictionMode(BreedingPredictionModeOption option)
+    {
+        if(option==null)return;
+        predictionSelf=option.Self;
+        foreach(var item in predictionModes)item.Selected=item.Self==predictionSelf;
+        ClearPredictionResult();
+        SyncSelections();
+        NotifyAll();
+    }
+
+    public void ToggleTargetTrait(BreedingTargetTraitOption option)
+    {
+        if(option==null)return;
+        option.Selected=!option.Selected;
+        ClearPredictionResult();
+        OnPropertyChanged(nameof(TargetTraits));
+        foreach(var name in new[]
+        {
+            nameof(HasPrediction),nameof(HasNoPrediction)
+        })OnPropertyChanged(name);
+    }
+
+    private BreedingInventoryEntry? SelectedNursery()=>nurserySourceSlot==null?null:
+        inventory.FirstOrDefault(item=>item.Item.SlotIndex==nurserySourceSlot.Value);
+
+    private BreedingInventoryEntry? SelectedParent1()=>parent1Slot==null?null:
+        inventory.FirstOrDefault(item=>item.Item.SlotIndex==parent1Slot.Value);
+
+    private BreedingInventoryEntry? SelectedParent2()=>parent2Slot==null?null:
+        inventory.FirstOrDefault(item=>item.Item.SlotIndex==parent2Slot.Value);
+
+    private int ComputeBatchMax()
+    {
+        if(page==BreedingWorkbenchPage.Nursery)
+            return Math.Min(config.MaxBatchAttempts,SelectedNursery()?.Item.Quantity??0);
+        var first=SelectedParent1();
+        if(first==null||!first.Item.CanParent)return 0;
+        int max=Math.Min(config.MaxBatchAttempts,first.Item.Quantity);
+        if(page==BreedingWorkbenchPage.Cross)
+        {
+            var second=SelectedParent2();
+            if(second==null)return 0;
+            if(second.Item.SlotIndex==first.Item.SlotIndex)
+                max=Math.Min(max,first.Item.Quantity/2);
+            else max=Math.Min(max,Math.Min(first.Item.Quantity,second.Item.Quantity));
+        }
+        else if(page==BreedingWorkbenchPage.Prediction&&!predictionSelf)
+        {
+            var second=SelectedParent2();
+            if(second==null)return 0;
+            if(second.Item.SlotIndex==first.Item.SlotIndex)max=Math.Min(max,first.Item.Quantity/2);
+            else max=Math.Min(max,Math.Min(first.Item.Quantity,second.Item.Quantity));
+        }
+        return Math.Max(0,max);
+    }
+
+    public int NurseryQuantity
+    {
+        get=>nurseryQuantity;
+        set
+        {
+            int max=Math.Max(1,SelectedNursery()?.Item.Quantity??1);
+            int clamped=Math.Clamp(value,1,max);
+            if(nurseryQuantity==clamped)return;
+            nurseryQuantity=clamped;
+            ClearPredictionResult();
+            NotifySelection();
+        }
+    }
+
+    public int BatchQuantity
+    {
+        get=>batchQuantity;
+        set
+        {
+            int max=Math.Max(1,ComputeBatchMax());
+            int clamped=Math.Clamp(value,1,max);
+            if(batchQuantity==clamped)return;
+            batchQuantity=clamped;
+            ClearPredictionResult();
+            NotifySelection();
+        }
+    }
+
+    public void IncreaseQuantity()
+    {
+        if(page==BreedingWorkbenchPage.Nursery)NurseryQuantity++;
+        else BatchQuantity++;
+    }
+
+    public void DecreaseQuantity()
+    {
+        if(page==BreedingWorkbenchPage.Nursery)NurseryQuantity--;
+        else BatchQuantity--;
+    }
+
+    public void MaxQuantity()
+    {
+        if(page==BreedingWorkbenchPage.Nursery)
+        {
+            int max=Math.Max(1,SelectedNursery()?.Item.Quantity??1);
+            NurseryQuantity=max;
+        }
+        else
+        {
+            int max=Math.Max(1,ComputeBatchMax());
+            BatchQuantity=max;
+        }
+    }
+
+    public void SelectFirst(BreedingInventoryEntry? entry)
+    {
+        if(entry==null)return;
+        if(!Source().CanWrite&&!Source().IsGuestReadOnly)
+        {
+            SetError("workbench.error.readonly");
+            return;
+        }
+        if(page==BreedingWorkbenchPage.Nursery)
+        {
+            if(!entry.Item.CanNursery)
+            {
+                SetError("workbench.error.harvest_required");
+                return;
+            }
+            SetNursery(entry);
+        }
+        else
+        {
+            if(!entry.Item.CanParent)
+            {
+                SetError("workbench.error.seedling_required");
+                return;
+            }
+            SetParent1(entry);
+        }
+        ClearPredictionResult();
+        SyncSelections();
+        lastError=null;
+        statusMessage=SelectionText;
+        NotifyAll();
+    }
+
+    public void SelectSecond(BreedingInventoryEntry? entry)
+    {
+        if(entry==null)return;
+        if(page is not (BreedingWorkbenchPage.Cross or BreedingWorkbenchPage.Prediction))
+        {
+            SetError("workbench.error.second_parent");
+            return;
+        }
+        if(page==BreedingWorkbenchPage.Prediction&&predictionSelf)
+        {
+            predictionSelf=false;
+            foreach(var option in predictionModes)option.Selected=!option.Self;
+            OnPropertyChanged(nameof(PredictionModes));
+        }
+        if(!entry.Item.CanParent)
+        {
+            SetError("workbench.error.seedling_required");
+            return;
+        }
+        var first=SelectedParent1();
+        if(first==null)
+        {
+            SetError("workbench.error.select_first_parent");
+            return;
+        }
+        if(first.Item.SlotIndex==entry.Item.SlotIndex&&first.Item.Quantity<2)
+        {
+            SetError("workbench.error.insufficient_individuals");
+            return;
+        }
+        parent2Slot=entry.Item.SlotIndex;
+        parent2MaterialId=entry.Item.MaterialId;
+        parent2Quantity=entry.Item.Quantity;
+        ClearPredictionResult();
+        SyncSelections();
+        lastError=null;
+        statusMessage=SelectionText;
+        NotifyAll();
+    }
+
+    private void SetNursery(BreedingInventoryEntry entry)
+    {
+        nurserySourceSlot=entry.Item.SlotIndex;
+        nurserySourceMaterialId=entry.Item.MaterialId;
+        nurseryQuantity=Math.Clamp(nurseryQuantity,1,Math.Max(1,entry.Item.Quantity));
+        parent1Slot=null;parent1MaterialId=null;
+        parent2Slot=null;parent2MaterialId=null;
+    }
+
+    private void SetParent1(BreedingInventoryEntry entry)
+    {
+        parent1Slot=entry.Item.SlotIndex;
+        parent1MaterialId=entry.Item.MaterialId;
+        parent1Quantity=entry.Item.Quantity;
+        if(entry.Item.SlotIndex!=parent2Slot){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        else if(entry.Item.Quantity<2){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        nurserySourceSlot=null;nurserySourceMaterialId=null;
+        batchQuantity=1;
+    }
+
+    private string BuildSelectionText()
+    {
+        var source=Source();
+        if(page==BreedingWorkbenchPage.Nursery)
+        {
+            var entry=SelectedNursery();
+            return entry==null?text.Text("workbench.selection.none"):
+                text.Format("workbench.selection.harvest",entry.Item.ItemName,entry.Item.Quantity.ToString(
+                    CultureInfo.InvariantCulture));
+        }
+        var first=SelectedParent1();
+        var second=SelectedParent2();
+        if(first==null)return text.Text("workbench.selection.none");
+        if(page is BreedingWorkbenchPage.Cross || page==BreedingWorkbenchPage.Prediction&&!predictionSelf)
+        {
+            if(second==null)return text.Format("workbench.selection.parent1",first.Item.ItemName,first.Item.Quantity.ToString(
+                CultureInfo.InvariantCulture));
+            return text.Format("workbench.selection.parents",first.Item.ItemName,second.Item.ItemName,
+                first.Item.SlotIndex==second.Item.SlotIndex?"same":"distinct");
+        }
+        return text.Format("workbench.selection.parent1",first.Item.ItemName,first.Item.Quantity.ToString(
+            CultureInfo.InvariantCulture));
+    }
+
+    private string BuildCompatibilityText()
+    {
+        if(query==null||catalog==null)return text.Text("workbench.compatibility.unavailable");
+        if(page is not (BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross or BreedingWorkbenchPage.Prediction))
+            return text.Text("workbench.compatibility.operation-none");
+        var selection=BuildParentChoice(out _,out var error);
+        if(selection==null)return string.IsNullOrEmpty(error)?text.Text("workbench.compatibility.select-parents"):
+            text.SafeText("workbench.error."+error,error);
+        var ruleId=BreedingRuleSelector.Select(query,catalog,selection.Value.First,selection.Value.Second,out var compatibility,out _);
+        if(ruleId==null||compatibility==null)
+        {
+            if(compatibility?.BlockingStatus==ReproductionStatus.ParentInfertile)
+                return text.Text("breeding.compatible.infertile");
+            return text.Text("breeding.compatible.incompatible");
+        }
+        if(!compatibility.Compatible)
+            return compatibility.BlockingStatus==ReproductionStatus.ParentInfertile
+                ?text.Text("breeding.compatible.infertile"):text.Text("breeding.compatible.incompatible");
+        return text.Text("breeding.compatible.yes");
+    }
+
+    private (ReproductionParent First,ReproductionParent? Second)? BuildParentChoice(out bool self,
+        out string? error)
+    {
+        self=page==BreedingWorkbenchPage.Self||page==BreedingWorkbenchPage.Prediction&&predictionSelf;
+        error=null;
+        var first=SelectedParent1();
+        if(first==null||first.Item.Material?.Record==null)
+        {
+            error="select-parent1";
+            return null;
+        }
+        var firstParent=new ReproductionParent(first.Item.MaterialId??("slot:"+first.Item.SlotIndex),
+            first.Item.Material.Record);
+        var second=SelectedParent2();
+        if(!self)
+        {
+            if(second==null||second.Item.Material?.Record==null)
+            {
+                error="select-parent2";
+                return null;
+            }
+            string secondId;
+            if(second.Item.SlotIndex==first.Item.SlotIndex)
+            {
+                if(second.Item.Quantity<2)
+                {
+                    error="insufficient_individuals";
+                    return null;
+                }
+                secondId=(second.Item.MaterialId??("slot:"+second.Item.SlotIndex))+":2";
+            }
+            else secondId=second.Item.MaterialId??("slot:"+second.Item.SlotIndex);
+            return (firstParent,new ReproductionParent(secondId,second.Item.Material.Record));
+        }
+        return (firstParent,firstParent);
+    }
+
+    private (ReproductionParent First,ReproductionParent? Second)? BuildPredictionPair(
+        out ReproductionMode mode,out string? error)
+    {
+        var pair=BuildParentChoice(out bool self,out error);
+        mode=self?ReproductionMode.SelfFertilization:ReproductionMode.CrossFertilization;
+        return pair;
+    }
+
+    private string ResolveError(string? code)
+    {
+        if(string.IsNullOrWhiteSpace(code))return text.Text("workbench.error.failed");
+        return text.SafeText("workbench.error."+code.Replace("host.breeding.","",StringComparison.Ordinal),code);
+    }
+
+    private void SetError(string key,string? explicitText=null)
+    {
+        lastError=explicitText??text.SafeText(key,key);
+        lastActionFailed=true;
+        statusMessage=lastError;
+        NotifySelection();
+        OnPropertyChanged(nameof(LastErrorLabel));
+        OnPropertyChanged(nameof(HasLastError));
+        OnPropertyChanged(nameof(LastActionFailed));
+    }
+
+    public void StartNursery()
+    {
+        lastActionFailed=false;
+        if(!CheckWritable())return;
+        var source=Source();
+        var entry=SelectedNursery();
+        if(entry==null){SetError("workbench.error.select-harvest");return;}
+        if(nurseryQuantity<1||nurseryQuantity>entry.Item.Quantity){SetError("workbench.error.invalid-quantity");return;}
+        var request=new HostBreedingRequest(
+            RequestId:Guid.NewGuid().ToString("N"),
+            Action:HostBreedingAction.Nursery,
+            ExpectedCoreRevision:source.CoreRevision,
+            ExpectedBreedingRevision:source.BreedingRevision,
+            SourceSlot:entry.Item.SlotIndex,
+            Quantity:nurseryQuantity,
+            ExpectedSourceQuantity:entry.Item.Quantity,
+            ExpectedMaterialId:entry.Item.MaterialId,
+            FeePerItem:config.NurseryFee,
+            DurationDays:config.BreedingDurationDays,
+            TransplantReductionDays:config.TransplantGrowthReductionDays);
+        ApplyOperationResult(operations.Submit(request),"workbench.action.nursery.success",
+            result=>text.Format("workbench.action.nursery.success",nurseryQuantity.ToString(CultureInfo.InvariantCulture),
+                FormatMoney(result.MoneySpent)));
+        nurserySourceSlot=null;nurserySourceMaterialId=null;
+        lastActionMessage=lastError??string.Empty;
+        Refresh();
+    }
+
+    public void StartBatch()
+    {
+        lastActionFailed=false;
+        if(!CheckWritable())return;
+        if(page is not (BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross))
+        {
+            SetError("workbench.error.operation-page");
+            return;
+        }
+        bool self=page==BreedingWorkbenchPage.Self;
+        var source=Source();
+        var first=SelectedParent1();
+        if(first==null||first.Item.MaterialId==null){SetError("workbench.error.select-parent1");return;}
+        BreedingInventoryEntry? second=null;
+        if(!self)
+        {
+            second=SelectedParent2();
+            if(second==null||second.Item.MaterialId==null){SetError("workbench.error.select-parent2");return;}
+            if(second.Item.SlotIndex==first.Item.SlotIndex&&first.Item.Quantity<2)
+            {
+                SetError("workbench.error.insufficient-individuals");
+                return;
+            }
+        }
+        if(batchQuantity<1||batchQuantity>ComputeBatchMax())
+        {
+            SetError("workbench.error.invalid-quantity");
+            return;
+        }
+        var pair=BuildParentChoice(out _,out var parentError);
+        if(pair==null){SetError("workbench.error."+(parentError??"select-parents"));return;}
+        string? ruleError=null;
+        string? ruleId=query!=null&&catalog!=null
+            ?BreedingRuleSelector.Select(query,catalog,pair.Value.First,pair.Value.Second,out _,out ruleError)
+            :null;
+        if(ruleId==null)
+        {
+            lastError=ResolveError(ruleError??"incompatible");
+            lastActionFailed=true;
+            statusMessage=lastError;
+            NotifyAll();
+            return;
+        }
+        var request=new HostBreedingRequest(
+            RequestId:Guid.NewGuid().ToString("N"),
+            Action:self?HostBreedingAction.StartSelfBatch:HostBreedingAction.StartCrossBatch,
+            ExpectedCoreRevision:source.CoreRevision,
+            ExpectedBreedingRevision:source.BreedingRevision,
+            SourceSlot:first.Item.SlotIndex,
+            SecondSlot:self?-1:second!.Item.SlotIndex,
+            Quantity:batchQuantity,
+            ExpectedSourceQuantity:first.Item.Quantity,
+            ExpectedSecondQuantity:self?0:second!.Item.Quantity,
+            ExpectedMaterialId:first.Item.MaterialId,
+            ExpectedSecondMaterialId:self?null:second!.Item.MaterialId,
+            DurationDays:config.BreedingDurationDays,
+            TransplantReductionDays:config.TransplantGrowthReductionDays,
+            RuleId:ruleId);
+        var result=operations.Submit(request);
+        ApplyOperationResult(result,"workbench.action.batch.success",
+            r=>text.Format("workbench.action.batch.success",
+                Math.Max(0,r.CreatedCount).ToString(CultureInfo.InvariantCulture),
+                r.OutputCount.ToString(CultureInfo.InvariantCulture)));
+        lastActionMessage=lastError??statusMessage;
+        Refresh();
+    }
+
+    public void ClaimBatch(BreedingBatchEntry? entry)
+    {
+        lastActionFailed=false;
+        if(!CheckWritable())return;
+        if(entry==null||!entry.CanClaim){SetError("workbench.error.claim-unavailable");return;}
+        var source=Source();
+        var request=new HostBreedingRequest(
+            RequestId:Guid.NewGuid().ToString("N"),
+            Action:HostBreedingAction.ClaimBatch,
+            ExpectedCoreRevision:source.CoreRevision,
+            ExpectedBreedingRevision:source.BreedingRevision,
+            Quantity:1,
+            BatchId:entry.BatchId);
+        ApplyOperationResult(operations.Submit(request),"workbench.action.claim.success",
+            r=>text.Format("workbench.action.claim.success",
+                r.CreatedCount.ToString(CultureInfo.InvariantCulture)));
+        lastActionMessage=lastError??statusMessage;
+        Refresh();
+    }
+
+    public void OpenGeneBank()=>operations.OpenGeneBank();
+
+    private bool CheckWritable()
+    {
+        var source=Source();
+        if(!source.CanWrite)
+        {
+            lastError=source.IsGuestReadOnly?text.Text("workbench.readonly.guest"):text.Text("workbench.readonly.host");
+            lastActionFailed=true;statusMessage=lastError;
+            NotifyAll();
+            return false;
+        }
+        return true;
+    }
+
+    private void ApplyOperationResult(HostBreedingOperationResult result,string successKey,
+        Func<HostBreedingOperationResult,string> formatter)
+    {
+        if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
+        {
+            lastError=null;lastActionFailed=false;
+            statusMessage=formatter(result);
+            lastActionMessage=statusMessage;
+            cache.Clear();
+            ClearPredictionResult();
+            return;
+        }
+        lastError=ResolveError(result.ErrorCode);
+        lastActionFailed=true;
+        statusMessage=lastError;
+        lastActionMessage=lastError;
+    }
+
+    public void RunPrediction()=>RunPredictionInternal(false);
+
+    public void RunHighPrecisionPrediction()=>RunPredictionInternal(true);
+
+    public bool IsPredictionRunning=>pendingPrediction!=null;
+    public string PredictionProgressLabel=>pendingPrediction==null?"":
+        text.Format("workbench.prediction.progress",
+            pendingPrediction.ProcessedSamples.ToString(CultureInfo.InvariantCulture),
+            pendingPrediction.RequestedSamples.ToString(CultureInfo.InvariantCulture));
+
+    public void CancelPrediction()
+    {
+        if(pendingPrediction!=null)
+        {
+            pendingPrediction.Cancel();
+            var result=pendingPrediction.Result;
+            pendingPrediction=null;
+            predictionCancellation?.Dispose();
+            predictionCancellation=null;
+            pendingPredictionKey=null;
+            if(result!=null)prediction=result;
+            statusMessage=text.Text("workbench.prediction.cancelled");
+            NotifyAll();
+            return;
+        }
+        predictionVersion++;
+        ClearPredictionResult();
+        statusMessage=text.Text("workbench.prediction.cancelled");
+        NotifyAll();
+    }
+
+    /// <summary>推进分批蒙特卡洛计算；仅在游戏更新中调用，不每帧重算或并行调用 Core。</summary>
+    public bool AdvancePredictionWork(int maxSamples=512)
+    {
+        if(pendingPrediction==null)return true;
+        var job=pendingPrediction;
+        try
+        {
+            job.Advance(maxSamples,predictionCancellation?.Token??CancellationToken.None);
+        }
+        catch(Exception)
+        {
+        }
+        if(!job.IsCompleted)
+        {
+            OnPropertyChanged(nameof(PredictionProgressLabel));
+            OnPropertyChanged(nameof(IsPredictionRunning));
+            return false;
+        }
+        var result=job.Result;
+        string? key=pendingPredictionKey;
+        pendingPrediction=null;
+        pendingPredictionKey=null;
+        predictionCancellation?.Dispose();
+        predictionCancellation=null;
+        if(result!=null)
+        {
+            prediction=result;
+            if(result.IsComplete&&key!=null)cache.Set(key,result);
+        }
+        statusMessage=string.Equals(result?.ReasonCode,"cancelled",StringComparison.Ordinal)
+            ?text.Text("workbench.prediction.cancelled"):text.Text("workbench.prediction.done");
+        NotifyAll();
+        return true;
+    }
+
+    private void CancelPendingPrediction()
+    {
+        if(pendingPrediction==null)return;
+        try{predictionCancellation?.Cancel();}catch{}
+        pendingPrediction=null;
+        pendingPredictionKey=null;
+        predictionCancellation?.Dispose();
+        predictionCancellation=null;
+    }
+
+    private void RunPredictionInternal(bool highPrecision)
+    {
+        lastActionFailed=false;
+        if(page!=BreedingWorkbenchPage.Prediction)
+        {
+            SetError("workbench.error.operation-page");
+            return;
+        }
+        if(predictionEngine==null||query==null||catalog==null)
+        {
+            SetError("workbench.prediction.unavailable");
+            return;
+        }
+        var source=Source();
+        var pair=BuildPredictionPair(out var mode,out var error);
+        if(pair==null)
+        {
+            SetError("workbench.error."+(error??"select-parents"));
+            return;
+        }
+        var second=pair.Value.Second;
+        var ruleId=BreedingRuleSelector.Select(query,catalog,pair.Value.First,second,out _,out _);
+        if(ruleId==null)
+        {
+            prediction=new BreedingPredictionResult
+            {
+                Mode=BreedingPredictionMode.Restricted,
+                StrategyLabel=text.Text("breeding.prediction.strategy.restricted"),
+                ReasonCode="incompatible_parents",
+                ReasonText=text.Text("breeding.prediction.reason.incompatible"),
+                CompatibilityStatus=text.Text("breeding.compatible.incompatible"),
+                Compatible=false
+            };
+            NotifyAll();
+            return;
+        }
+        int samples=highPrecision?config.PredictionHighPrecisionSamples:config.PredictionDefaultSamples;
+        var input=new BreedingPredictionInput(ruleId,pair.Value.First,second,
+            SelectedParent1()?.Item.MaterialId,SelectedParent2()?.Item.MaterialId??SelectedParent1()?.Item.MaterialId,
+            source.CodexState,source.Difficulty,targetTraits.Where(option=>option.Selected).Select(option=>option.EffectId).ToArray(),
+            samples,source.SaveGeneration,source.CodexRevision,catalog.EffectiveRuleFingerprint);
+        string key=BreedingPredictionEngine.CacheKey(input,catalog,config);
+        if(cache.TryGet(key,out var cached)&&cached!=null)
+        {
+            prediction=cached;
+            statusMessage=text.Text("workbench.prediction.cached");
+            NotifyAll();
+            return;
+        }
+        CancelPendingPrediction();
+        long version=++predictionVersion;
+        BreedingPredictionEngine.BreedingMonteCarloJob? job;
+        BreedingPredictionResult? immediate;
+        try
+        {
+            job=predictionEngine.CreateJob(input,out immediate);
+        }
+        catch(Exception)
+        {
+            job=null;
+            immediate=new BreedingPredictionResult
+            {
+                Mode=BreedingPredictionMode.Restricted,
+                StrategyLabel=text.Text("breeding.prediction.strategy.restricted"),
+                ReasonCode="prediction_failed",
+                ReasonText=text.Text("breeding.prediction.reason.prediction_failed"),
+                Compatible=false
+            };
+        }
+        if(version!=predictionVersion)return;
+        if(immediate!=null){prediction=immediate;cache.Set(key,immediate);statusMessage=text.Text("workbench.prediction.done");NotifyAll();return;}
+        if(job==null)return;
+        if(!deferMonteCarlo)
+        {
+            try{job.Advance(int.MaxValue,input.CancellationToken);}
+            catch(Exception){}
+            var done=job.Result;
+            if(done!=null){prediction=done;if(done.IsComplete)cache.Set(key,done);}
+            statusMessage=text.Text("workbench.prediction.done");
+            NotifyAll();
+            return;
+        }
+        pendingPrediction=job;
+        pendingPredictionKey=key;
+        predictionCancellation=new CancellationTokenSource();
+        prediction=null;
+        statusMessage=text.Text("workbench.prediction.running");
+        NotifyAll();
+    }
+
+    private void ClearPredictionResult()
+    {
+        CancelPendingPrediction();
+        if(prediction==null)
+        {
+            predictionVersion++;
+            return;
+        }
+        prediction=null;
+        predictionVersion++;
+    }
+}
+
+internal static class BreedingRuleSelector
+{
+    internal static string? Select(IGeneticsQuery query,GeneticsCatalog catalog,ReproductionParent first,
+        ReproductionParent? second,out ReproductionCompatibility? compatibility,out string? error)
+    {
+        compatibility=null;
+        error=null;
+        if(query==null||catalog==null){error="unavailable";return null;}
+        string species=first.Record.Material.Identity.SpeciesId;
+        bool self=second!=null&&second.IndividualId==first.IndividualId;
+        var mode=self?ReproductionMode.SelfFertilization:ReproductionMode.CrossFertilization;
+        var rules=catalog.ReproductionRules.Where(rule=>rule.SpeciesId==species&&rule.Mode==mode)
+            .OrderBy(rule=>rule.Id,StringComparer.Ordinal).ToArray();
+        if(rules.Length==0){error="rule_missing";return null;}
+        foreach(var rule in rules)
+        {
+            var current=query.CheckReproduction(rule.Id,first,second);
+            compatibility=current;
+            if(current.Compatible)return rule.Id;
+        }
+        if(compatibility?.BlockingStatus==ReproductionStatus.ParentInfertile)error="parent_infertile";
+        else if(compatibility?.Errors.Contains(ReproductionError.ParentNotViable)==true)error="parent_not_viable";
+        else if(compatibility?.Errors.Contains(ReproductionError.WrongIndividualRelation)==true)error="insufficient_individuals";
+        else error="incompatible";
+        return null;
+    }
+}
+
+
+

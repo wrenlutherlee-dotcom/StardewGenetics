@@ -17,6 +17,13 @@ internal sealed class GeneticsBrowserText
         return value??key;
     }
 
+    /// <summary>取得指定键的翻译；缺失或空白时返回调用方提供的回退文本。</summary>
+    internal string SafeText(string key,string fallback)
+    {
+        var value=Resolve(key);
+        return string.IsNullOrWhiteSpace(value)?fallback:value;
+    }
+
     /// <summary>取得并格式化指定键的翻译模板；缺失时返回键本身，格式错误时返回原始模板。</summary>
     internal string Format(string key,params object?[] args)
     {

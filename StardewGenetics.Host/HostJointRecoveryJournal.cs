@@ -232,6 +232,9 @@ internal sealed record HostOrdinaryHarvestOutputEvidence(InventoryAddress Addres
 /// <summary>绑定同一次真实主存档保存标记与完整 Core 检查点。</summary>
 internal sealed record HostOrdinaryHarvestSaveConfirmation(string CheckpointFingerprint,string Confirmation);
 
+/// <summary>育苗金币结算证据；用于证明金币副作用与联合事务意图一致。</summary>
+internal sealed record HostBreedingMoneyEvidence(string TransactionId,int MoneyBefore,int MoneyAfter);
+
 /// <summary>普通种植前的空地块状态及预期植株身份。</summary>
 internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
     string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,HostPlantingAfterState? After=null);
@@ -642,7 +645,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         string? InitialHarvestCheckpoint=null,CoreOnlyAdvance[]? CoreOnlyAdvances=null,
         HistoryCursor? ArchivedHistory=null,
         IReadOnlyList<HostOrdinaryHarvestOutputEvidence>? OrdinaryHarvestOutputs=null,
-        HostOrdinaryHarvestSaveConfirmation? OrdinarySaveConfirmation=null)
+        HostOrdinaryHarvestSaveConfirmation? OrdinarySaveConfirmation=null,
+        HostBreedingMoneyEvidence? BreedingMoney=null)
     {
         // 只在当前加载视图中保存各前缀游标，用于原子截断；不写入主日志或历史帧。
         [System.Text.Json.Serialization.JsonIgnore]
@@ -707,6 +711,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     (!item.CoreCompleted||!IsHash(confirmation.CheckpointFingerprint)||
                      !Guid.TryParseExact(confirmation.Confirmation,"N",out _)))
                     throw new InvalidDataException("Invalid ordinary harvest save confirmation.");
+                if(item.BreedingMoney!=null&&!ValidBreedingMoneyEvidence(item.BreedingMoney,item.Intent))
+                    throw new InvalidDataException("Invalid breeding money evidence.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -1148,6 +1154,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
+        if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
             intent.Inventory is not { } plan||
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
@@ -1272,7 +1279,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private static bool IsPersistentMovableSlot(InventoryAddress address,string player)
         =>(IsCanonicalPlayerSlot(address)&&address.ContainerId==player)||
             HostInventoryAddressEvidence.IsPersistentStorage(address)||
-            HostGeneBankAddress.IsCanonical(address);
+            HostGeneBankAddress.IsCanonical(address)||HostBreedingAddress.IsCanonical(address);
 
     private static bool IsCanonicalBatchSlot(InventoryAddress address)
         =>IsCanonicalPlayerSlot(address,true)||
@@ -1280,7 +1287,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
             HostInventoryAddressEvidence.TryMachineSlot(address,out _,out _,out _)||
             HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _)||
-            HostGeneBankAddress.IsCanonical(address);
+            HostGeneBankAddress.IsCanonical(address)||HostBreedingAddress.IsCanonical(address);
 
     private static bool IsTransientStock(InventoryAddress address)
         =>HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out _,out _)&&
@@ -1387,6 +1394,51 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         }
         catch{return false;}
     }
+
+    internal static bool ValidBreedingMoneyEvidence(HostBreedingMoneyEvidence? evidence,JointInventoryIntent intent)
+    {
+        if(evidence==null||intent?.Core==null||string.IsNullOrWhiteSpace(evidence.TransactionId)||
+            evidence.TransactionId!=intent.Core.Id||evidence.MoneyBefore<0||evidence.MoneyAfter<0||
+            evidence.MoneyBefore==evidence.MoneyAfter||intent.Core.Events is not {Count:1} events||
+            events[0] is not {Type:"core.breeding.nursery"} evt||string.IsNullOrWhiteSpace(evt.Payload))
+            return false;
+        try
+        {
+            using var doc=JsonDocument.Parse(evt.Payload);
+            var root=doc.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object||
+                !root.TryGetProperty("MoneyBefore",out var before)||before.ValueKind!=JsonValueKind.Number||
+                !before.TryGetInt32(out int beforeValue)||beforeValue!=evidence.MoneyBefore||
+                !root.TryGetProperty("MoneyAfter",out var after)||after.ValueKind!=JsonValueKind.Number||
+                !after.TryGetInt32(out int afterValue)||afterValue!=evidence.MoneyAfter)return false;
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+
+    internal bool RecordBreedingMoneyEvidence(string transactionId,int moneyBefore,int moneyAfter)
+    {
+        var entry=Load();
+        if(entry==null||entry.Intent.Core.Id!=transactionId||entry.State!=InventoryApplyState.Unknown||
+            entry.CoreCompleted||entry.BreedingMoney!=null)return false;
+        var evidence=new HostBreedingMoneyEvidence(transactionId,moneyBefore,moneyAfter);
+        if(!ValidBreedingMoneyEvidence(evidence,entry.Intent))return false;
+        Persist(entry with {BreedingMoney=evidence});
+        return true;
+    }
+
+    internal bool HasBreedingMoneyEvidence
+    {
+        get
+        {
+            var entry=Load();
+            if(entry==null)return false;
+            return HistoryOf(entry).Append(entry).Any(item=>item.BreedingMoney!=null);
+        }
+    }
+
+    internal HostBreedingMoneyEvidence? CurrentBreedingMoneyEvidence=>Load()?.BreedingMoney;
 
     /// <summary>在调用原版种植前持久化空地块证据。</summary>
     internal bool RecordPlantingMutationEvidence(HostPlantingMutationEvidence proof)

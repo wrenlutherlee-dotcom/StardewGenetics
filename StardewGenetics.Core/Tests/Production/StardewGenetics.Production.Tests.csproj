@@ -37,6 +37,10 @@
     <Compile Include="../../../StardewGenetics.Host/HostStableIdentity.cs" Link="Host/HostStableIdentity.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
+    <Compile Include="../../../StardewGenetics.Host/IGeneticsHostBreeding.cs" Link="Host/IGeneticsHostBreeding.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostBreeding.cs" Link="Host/HostBreeding.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostBreedingPlanner.cs" Link="Host/HostBreedingPlanner.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostBreedingReproduction.cs" Link="Host/HostBreedingReproduction.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostGeneBank.cs" Link="Host/HostGeneBank.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostGeneBankIntentValidation.cs" Link="Host/HostGeneBankIntentValidation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostGeneBankSlotWriteRules.cs" Link="Host/HostGeneBankSlotWriteRules.cs" />

@@ -1,0 +1,22 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "NurseryFee": 20,
+  "MaxBatchAttempts": 10,
+  "BreedingDurationDays": 1,
+  "PredictionDefaultSamples": 2048,
+  "PredictionHighPrecisionSamples": 8192,
+  "PredictionMaxCombinations": 4096,
+  "TransplantGrowthReductionDays": 1,
+  "WorkbenchRecipe": [
+    {
+      "ItemId": "388",
+      "Count": 25
+    },
+    {
+      "ItemId": "771",
+      "Count": 10
+    }
+  ]
+}

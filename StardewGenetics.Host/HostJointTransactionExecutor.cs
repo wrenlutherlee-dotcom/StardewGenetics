@@ -47,8 +47,9 @@ internal sealed class HostJointTransactionExecutor
         if(proof==null)return JointCommitStatus.Rejected;
         string harvestObjectId=proof.Evidence.HarvestObjectId;
         var outputAddresses=proof.OutputSlots.Select(output=>output.Address).ToHashSet();
+        string offspringObjectId=proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId;
         return Execute(player,prepared,baseline,plan,guard,
-            change=>proof.OffspringSlot?.Address==change.Address?"(O)"+proof.Evidence.SeedObjectId:
+            change=>proof.OffspringSlot?.Address==change.Address?offspringObjectId:
                 outputAddresses.Contains(change.Address)?harvestObjectId:null,
             validateEffects,
             context=>HostHarvestInventoryAdapterFactory.Create(context,proof));

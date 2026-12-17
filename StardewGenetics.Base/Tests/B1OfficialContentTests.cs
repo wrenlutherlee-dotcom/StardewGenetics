@@ -133,18 +133,22 @@ public sealed class B1OfficialContentTests
             expectedBindings.Add(("stardew",crop.SeedId,MaterialRoles.Plant,species));
             expectedBindings.Add(("stardew","(O)"+crop.HarvestId,MaterialRoles.Harvest,species));
             expectedBindings.Add(("stardew","(O)"+crop.HarvestId,MaterialRoles.Item,species));
+            string seedlingItem=BaseOfficialContent.SeedlingItemId(crop.Slug);
+            expectedBindings.Add(("stardew","(O)"+seedlingItem,MaterialRoles.Seed,species));
+            expectedBindings.Add(("stardew",seedlingItem,MaterialRoles.Plant,species));
+            expectedBindings.Add(("stardew","(O)"+seedlingItem,BaseOfficialContent.SeedlingRole,species));
         }
         var actualBindings=catalog.Bindings
             .Select(binding=>(binding.AdapterId,binding.ObjectId,binding.Role,binding.SpeciesId))
             .ToHashSet();
         Assert.Equal(expectedBindings,actualBindings);
-        Assert.Equal(229,actualBindings.Count);
+        Assert.Equal(367,actualBindings.Count);
         Assert.DoesNotContain(actualBindings,binding=>binding.ObjectId is "(O)495" or "(O)496" or "(O)497" or "(O)498" or "(O)770");
         Assert.DoesNotContain(actualBindings,binding=>binding.ObjectId is "495" or "496" or "497" or "498");
 
-        Assert.Equal(4,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("coffee_bean")));
-        Assert.Equal(5,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("parsnip")));
-        Assert.Equal(5,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("carrot")));
+        Assert.Equal(7,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("coffee_bean")));
+        Assert.Equal(8,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("parsnip")));
+        Assert.Equal(8,catalog.Bindings.Count(binding=>binding.SpeciesId==SpeciesId("carrot")));
     }
 
     [Fact]

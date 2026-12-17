@@ -51,6 +51,66 @@ internal static class SmapiPlantingPhysicalMutationFactory
         SmapiCropBindingAttempt? bindingAttempt=null;
         HostPlantingMutationStatus vanillaStatus=HostPlantingMutationStatus.Rejected;
         SmapiCropBindingStatus bindingStatus=SmapiCropBindingStatus.Rejected;
+        bool experimental=bindings.Find("stardew",proof.Seed.QualifiedItemId,HostBreeding.SeedlingRole)!=null;
+        int reductionDays=1;
+        if(experimental&&proof.Seed.modData.TryGetValue(HostBreeding.TransplantDaysKey,out var rawDays)&&
+            int.TryParse(rawDays,System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,out int parsedDays))
+            reductionDays=Math.Clamp(parsedDays,0,HostBreeding.MaximumTransplantReductionDays);
+        bool used=proof.Seed.modData.TryGetValue(HostBreeding.TransplantUsedKey,out var usedRaw)&&usedRaw=="1";
+        Func<bool>? applyTransplant=null;
+        Func<bool>? restoreTransplant=null;
+        if(experimental)
+        {
+            Crop? targetCrop=null;
+            int[]? originalPhases=null;
+            string? originalUsed=null;
+            bool hadUsed=false;
+            bool applied=false;
+            applyTransplant=()=>
+            {
+                if(vanillaAttempt==null)return false;
+                var crop=vanillaAttempt.Crop;
+                if(!ReferenceEquals(proof.Dirt.crop,crop)||
+                    !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var bound)||
+                    !MaterialBindingCodec.TryDecode(bound,out var binding)||binding==null||
+                    binding.MaterialId!=cropMaterialId)
+                    return false;
+                targetCrop=crop;
+                originalPhases=crop.phaseDays.ToArray();
+                hadUsed=crop.modData.TryGetValue(HostBreeding.TransplantUsedKey,out var currentUsed);
+                originalUsed=hadUsed?currentUsed:null;
+                if(!used&&reductionDays>0&&crop.phaseDays.Count>1)
+                {
+                    int count=crop.phaseDays.Count-1;
+                    var reduced=HostBreedingGrowthRules.ReduceDays(
+                        crop.phaseDays.Take(count).ToArray(),reductionDays);
+                    for(int i=0;i<count;i++)crop.phaseDays[i]=reduced[i];
+                }
+                crop.modData[HostBreeding.TransplantUsedKey]="1";
+                if(!ReferenceEquals(proof.Dirt.crop,crop)||
+                    !crop.modData.TryGetValue(HostBreeding.TransplantUsedKey,out var written)||written!="1")
+                    return false;
+                applied=true;
+                return true;
+            };
+            restoreTransplant=()=>
+            {
+                if(!applied||targetCrop==null||originalPhases==null)return true;
+                try
+                {
+                    if(!ReferenceEquals(proof.Dirt.crop,targetCrop)||targetCrop.phaseDays.Count!=originalPhases.Length)
+                        return false;
+                    for(int i=0;i<originalPhases.Length;i++)targetCrop.phaseDays[i]=originalPhases[i];
+                    if(hadUsed)targetCrop.modData[HostBreeding.TransplantUsedKey]=originalUsed!;
+                    else targetCrop.modData.Remove(HostBreeding.TransplantUsedKey);
+                    return targetCrop.phaseDays.SequenceEqual(originalPhases)&&
+                        targetCrop.modData.TryGetValue(HostBreeding.TransplantUsedKey,out var actual)==hadUsed&&
+                        (!hadUsed||actual==originalUsed);
+                }
+                catch{return false;}
+            };
+        }
 
         var mutation=new HostPlantingPhysicalMutation(
             PlantCrop:()=>
@@ -92,7 +152,9 @@ internal static class SmapiPlantingPhysicalMutationFactory
             {
                 if(vanillaAttempt==null)return false;
                 return SmapiPlantingSeedMutation.TryRestore(proof,vanillaAttempt.Crop);
-            });
+            },
+            ApplyTransplant:applyTransplant,
+            RestoreTransplant:restoreTransplant);
 
         return HostPlantingMutationBatch.Apply(mutation) switch
         {

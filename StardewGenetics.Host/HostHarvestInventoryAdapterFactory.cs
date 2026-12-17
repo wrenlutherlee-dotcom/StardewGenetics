@@ -46,7 +46,8 @@ internal static class HostHarvestInventoryAdapterFactory
                 slot.Address==change.Address&&(change.OutputQuality??proof.OutputQuality)==slot.Quality))||
             outputChanges.Any(change=>change.After==null||
                 context.OutputItemId(change)!=(proof.OffspringSlot?.Address==change.Address
-                    ?"(O)"+proof.Evidence.SeedObjectId:proof.Evidence.HarvestObjectId)))
+                    ?proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId
+                    :proof.Evidence.HarvestObjectId)))
             return null;
 
         var harvestMapping=context.Bindings.Find("stardew",

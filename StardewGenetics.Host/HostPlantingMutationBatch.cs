@@ -12,7 +12,9 @@ internal sealed record HostPlantingPhysicalMutation(
     Func<bool> BindCrop,
     Func<bool> RemoveBinding,
     Func<bool> ConsumeSeed,
-    Func<bool> RestoreSeed);
+    Func<bool> RestoreSeed,
+    Func<bool>? ApplyTransplant=null,
+    Func<bool>? RestoreTransplant=null);
 
 /// <summary>
 /// 按“创建作物 → 写入遗传绑定 → 消耗种子”顺序执行种植实体变更；
@@ -24,17 +26,21 @@ internal static class HostPlantingMutationBatch
     {
         if(mutation==null||mutation.PlantCrop==null||mutation.RemoveCrop==null||
             mutation.BindCrop==null||mutation.RemoveBinding==null||
-            mutation.ConsumeSeed==null||mutation.RestoreSeed==null)
+            mutation.ConsumeSeed==null||mutation.RestoreSeed==null||
+            (mutation.ApplyTransplant==null)!=(mutation.RestoreTransplant==null))
             return HostPlantingMutationStatus.Rejected;
 
-        var result=HostSlotMutationBatch.Apply(new[]
+        var steps=new List<HostSlotMutation>
         {
             // 原版 HoeDirt.plant 必须在此委托中执行；失败时不得继续消耗种子。
             new HostSlotMutation(mutation.PlantCrop,mutation.RemoveCrop),
             // 新 Crop 必须绑定到候选 Core 个体后，才能扣减玩家种子。
-            new HostSlotMutation(mutation.BindCrop,mutation.RemoveBinding),
-            new HostSlotMutation(mutation.ConsumeSeed,mutation.RestoreSeed)
-        });
+            new HostSlotMutation(mutation.BindCrop,mutation.RemoveBinding)
+        };
+        if(mutation.ApplyTransplant!=null&&mutation.RestoreTransplant!=null)
+            steps.Add(new HostSlotMutation(mutation.ApplyTransplant,mutation.RestoreTransplant));
+        steps.Add(new HostSlotMutation(mutation.ConsumeSeed,mutation.RestoreSeed));
+        var result=HostSlotMutationBatch.Apply(steps);
         return result switch
         {
             PlayerSlotWriteStatus.Applied=>HostPlantingMutationStatus.Applied,

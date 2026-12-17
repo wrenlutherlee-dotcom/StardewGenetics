@@ -352,7 +352,9 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             if(item==null)continue;
             var lookup=SafeInspect(item);
             bool eligible=lookup.Resolved&&lookup.EntityKind==HostMaterialEntityKind.Item&&
-                lookup.Role!=MaterialRoles.Plant&&lookup.Material?.Record.Material.Kind==
+                lookup.Role!=MaterialRoles.Plant&&
+                !item.QualifiedItemId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,StringComparison.Ordinal)&&
+                lookup.Material?.Record.Material.Kind==
                     GeneticMaterialKind.Individual&&lookup.Material.State is "core.active" or "core.stored";
             int quality=item is StardewValley.Object obj?obj.Quality:0;
             result.Add(new GeneBankInventoryItem(slot,item.DisplayName,item.Stack,quality,

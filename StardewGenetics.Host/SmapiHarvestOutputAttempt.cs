@@ -98,7 +98,7 @@ internal sealed class SmapiHarvestOutputAttempt
             return proof.OffspringSlot is { } seed&&seed==outputSlot&&seed.Address==change.Address&&
                 change.Before==null&&change.After?.Quantity==1&&
                 (change.OutputQuality??0)==0&&change.OutputFlowerColor==null&&
-                itemId=="(O)"+proof.Evidence.SeedObjectId;
+                itemId==(proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId);
         var reserved=proof.OutputSlots.SingleOrDefault(slot=>slot==outputSlot);
         return reserved!=null&&reserved.Address==change.Address&&
             change.Before==null&&change.After!=null&&

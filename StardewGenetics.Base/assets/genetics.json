@@ -1,7 +1,7 @@
 {
   "FormatVersion": 1,
   "OwnerId": "StardewGenetics.Base",
-  "Version": "1.1.0",
+  "Version": "1.2.0",
   "Dependencies": [],
   "Schemas": [
     {
@@ -7425,6 +7425,834 @@
       "ObjectId": "(O)Powdermelon",
       "Role": "item",
       "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_amaranth",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.amaranth"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_amaranth",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.amaranth"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_amaranth",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.amaranth"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_ancient_fruit",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_ancient_fruit",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_ancient_fruit",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_artichoke",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.artichoke"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_artichoke",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.artichoke"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_artichoke",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.artichoke"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_beet",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.beet"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_beet",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.beet"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_beet",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.beet"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_blue_jazz",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_blue_jazz",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_blue_jazz",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_blueberry",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_blueberry",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_blueberry",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_bok_choy",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_bok_choy",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_bok_choy",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_broccoli",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.broccoli"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_broccoli",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.broccoli"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_broccoli",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.broccoli"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cactus_fruit",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_cactus_fruit",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cactus_fruit",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_carrot",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_carrot",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_carrot",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cauliflower",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_cauliflower",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cauliflower",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_coffee_bean",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_coffee_bean",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_coffee_bean",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_corn",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.corn"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_corn",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.corn"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_corn",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.corn"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cranberry",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cranberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_cranberry",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cranberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_cranberry",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cranberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_eggplant",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.eggplant"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_eggplant",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.eggplant"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_eggplant",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.eggplant"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_fairy_rose",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_fairy_rose",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_fairy_rose",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_fiber",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fiber"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_fiber",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fiber"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_fiber",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fiber"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_garlic",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.garlic"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_garlic",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.garlic"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_garlic",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.garlic"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_grape",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_grape",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_grape",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_green_bean",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.green_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_green_bean",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.green_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_green_bean",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.green_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_hops",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hops"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_hops",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hops"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_hops",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hops"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_hot_pepper",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_hot_pepper",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_hot_pepper",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_kale",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_kale",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_kale",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_melon",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.melon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_melon",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.melon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_melon",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.melon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_parsnip",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_parsnip",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_parsnip",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_pineapple",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pineapple"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_pineapple",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pineapple"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_pineapple",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pineapple"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_poppy",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.poppy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_poppy",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.poppy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_poppy",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.poppy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_potato",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_potato",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_potato",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_powdermelon",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_powdermelon",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_powdermelon",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_pumpkin",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_pumpkin",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_pumpkin",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_qi_fruit",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_qi_fruit",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_qi_fruit",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_radish",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.radish"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_radish",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.radish"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_radish",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.radish"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_red_cabbage",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_red_cabbage",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_red_cabbage",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_rhubarb",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_rhubarb",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_rhubarb",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_rice",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rice"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_rice",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rice"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_rice",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rice"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_starfruit",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.starfruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_starfruit",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.starfruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_starfruit",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.starfruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_strawberry",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_strawberry",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_strawberry",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_summer_spangle",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_summer_spangle",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_summer_spangle",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_summer_squash",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_summer_squash",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_summer_squash",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_sunflower",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sunflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_sunflower",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sunflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_sunflower",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sunflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_sweet_gem_berry",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_sweet_gem_berry",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_sweet_gem_berry",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_taro",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.taro"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_taro",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.taro"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_taro",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.taro"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_tomato",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_tomato",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_tomato",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_tulip",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_tulip",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_tulip",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_wheat",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_wheat",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_wheat",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_yam",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.yam"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "StardewGenetics.Base_Seedling_yam",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.yam"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Seedling_yam",
+      "Role": "seedling",
+      "SpeciesId": "StardewGenetics.Base.species.crop.yam"
     }
   ],
   "Effects": [

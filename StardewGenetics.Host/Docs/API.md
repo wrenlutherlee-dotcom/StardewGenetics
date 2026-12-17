@@ -24,3 +24,11 @@ Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达�
 ## 扩展边界
 
 未来实体、效果、容器、机器及扩展存档接口复用权威事务，不开放任意实体写入。当前公开 IGeneticsHostApi 的启动注册、只读查询/资源/映射、只读授权视图、事件订阅及受限宿主操作不等于完整写入 API；扩展见 [EXTENSIONS](../../Docs/EXTENSIONS.md)。
+
+## B4 传统育种与实验植株兼容扩展（保持 `0.2.0-alpha`）
+
+- 新增能力位 `HostApiCapabilities.Breeding` 与独立公共接口 `IGeneticsHostBreeding`（`StartupApi` 实现；`IGeneticsHostApi` 原方法签名不变）：
+  - `HostBreedingSnapshot GetBreeding(string ownerId)`：仅已安装所有者、已初始化、当前主玩家/主机世界/可用存档/主屏返回权威快照（`CoreRevision`、`BreedingRevision`、`CurrentDay` 与批次视图：批次 ID、Self/Cross、规则 ID、物种、对外状态 InProgress/Ready/Claimed/Failed、提交/完成日、尝试数/产出数、亲本/尝试结果/产物只读视图及只读材料快照）；客机/未授权/未初始化/无存档/损坏返回明确 `HostBreedingReadStatus`；不修改实体/Core/文件。
+  - `HostBreedingOperationResult SubmitBreedingOperation(string ownerId, HostBreedingRequest? request)`：仅主机主玩家在写入门禁开放时提交 `Nursery`/`StartSelfBatch`/`StartCrossBatch`/`ClaimBatch`/`UprootPlant`；请求仅含请求 ID、动作、预期 Core/育种修订、来源/第二槽、数量/预期数量、预期材料 ID、预期金币、批次 ID、位置/坐标/花盆、费用/耗时/移栽减免/规则 ID；由 Host 重新校验真实背包/地块/材料/映射/金币/空间/修订/兼容性与 Core 规则，不接受调用方提交遗传记录/概率/模板/内部事务；育苗金币与材料在联合事务中结算并记录恢复证据，领取需全部结果/亲本可写入空槽且不合并不同遗传结果；重复请求按请求 ID 与规范化内容幂等 `Reused`/冲突 `Rejected`；提交后联合复核失败/异常返回 `RecoveryRequired` 并冻结写入。
+  - 内部权威状态保存于 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/breeding-v1`），虚拟槽 `stardew.inventory/breeding/<materialId>` 纳入联合扫描/事务/恢复日志白名单（`core.breeding.nursery`/`start`/`claim`/`uproot`）与保存门禁；`HostBreedingPlanner`/`HostBreedingService`/`HostBreedingRuntimeAdapter`/`HostBreedingRuntime` 为内部实现，不暴露可写存储/事务细节。
+- `IGeneticsHostBreeding` 仅负责游戏实体/遗传材料的权威操作；批次配置初值、科研难度相关展示过滤、预测界面与种质库导航由 Base 负责；预测由 Base 直接复用 Core `IGeneticsQuery.PredictReproduction`/`SimulateReproduction`（无副作用）；真实游戏/UI/分屏/联机/恢复演练待 B10。

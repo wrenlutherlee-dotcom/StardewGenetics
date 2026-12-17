@@ -2,6 +2,7 @@ using StardewGenetics.Core.Api;
 using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewValley;
 
 namespace StardewGenetics.Base;
 
@@ -11,10 +12,14 @@ public sealed class ModEntry : Mod
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostEntityInspection? entityInspection;
     private IGeneticsHostGeneBank? geneBankApi;
+    private IGeneticsHostBreeding? breedingApi;
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
+    private BreedingContentPack breedingConfig=new();
+    private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
     private GeneBankRuntime? geneBankRuntime;
+    private BreedingRuntime? breedingRuntime;
     private bool browserUiInitialized;
     private bool initializationFailed;
     private bool saveLevelReady;
@@ -37,18 +42,39 @@ public sealed class ModEntry : Mod
             config.Normalize();
             Monitor.Log($"Base config could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
         }
+        try
+        {
+            var breedingAsset=BaseBreedingConfig.LoadAsset(Helper.DirectoryPath);
+            if(breedingAsset.TryGetValue(BaseOfficialContent.OwnerId,out var loadedBreeding)&&loadedBreeding!=null)
+                breedingConfig=loadedBreeding;
+        }
+        catch(Exception ex)
+        {
+            breedingConfig=new BreedingContentPack();
+            Monitor.Log($"Base breeding content could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
+        }
+        workbenchContent=new WorkbenchContent(helper,Monitor,breedingConfig,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
+        breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,breedingConfig);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
             geneBankRuntime?.OnCodexStateChanged();
+            breedingRuntime?.OnCodexStateChanged();
         };
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
+        breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
         codexRuntime.OpenGeneBankRequested=()=>TryOpenGeneBank(out _);
+        breedingRuntime.OpenGeneBankRequested=()=>
+        {
+            browserUi?.CloseActiveMenu();
+            TryOpenGeneBank(out _);
+        };
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
             codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
         helper.Events.Content.AssetRequested+=OnAssetRequested;
+        helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -111,8 +137,15 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host germplasm bank API is unavailable.");
                 return;
             }
+            var breedApi=Helper.ModRegistry.GetApi<IGeneticsHostBreeding>(BaseHostApiContract.HostModId);
+            if(breedApi==null)
+            {
+                FailInitialization("Base initialization failed: Host breeding API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
+            breedingApi=breedApi;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -199,6 +232,8 @@ public sealed class ModEntry : Mod
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
+            if(entityInspection!=null&&breedingApi!=null)
+                breedingRuntime?.AttachHost(api,breedingApi,entityInspection);
             Monitor.Log(requireStartupCallback
                 ?$"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint})."
                 :$"Base runtime foundation initialized ({reason})",LogLevel.Info);
@@ -219,6 +254,7 @@ public sealed class ModEntry : Mod
         saveLevelReady=state==HostSaveSessionState.Available;
         codexRuntime?.OnHostSaveSessionChanged(state);
         geneBankRuntime?.OnHostSaveSessionChanged(state);
+        breedingRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -234,6 +270,7 @@ public sealed class ModEntry : Mod
         }
         codexRuntime?.OnSaveLoaded();
         geneBankRuntime?.OnSaveLoaded();
+        breedingRuntime?.OnSaveLoaded();
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -282,7 +319,9 @@ public sealed class ModEntry : Mod
         hostApi=null;
         entityInspection=null;
         geneBankApi=null;
+        breedingApi=null;
         geneBankRuntime?.OnReturnedToTitle();
+        breedingRuntime?.OnReturnedToTitle();
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -348,6 +387,7 @@ public sealed class ModEntry : Mod
     {
         codexRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
+        breedingRuntime?.OnReturnedToTitle();
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
@@ -358,41 +398,75 @@ public sealed class ModEntry : Mod
     {
         codexRuntime?.OnDayStarted();
         geneBankRuntime?.OnDayStarted();
+        breedingRuntime?.OnDayStarted();
     }
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         codexRuntime?.OnSaving();
         geneBankRuntime?.OnSaving();
+        breedingRuntime?.OnSaving();
     }
 
     private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)
     {
         codexRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();
+        breedingRuntime?.OnUpdateTicked();
+        browserUi?.AdvanceBreedingWorkbenchWork();
     }
 
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
     {
         codexRuntime?.OnInventoryChanged(e);
         geneBankRuntime?.OnInventoryChanged(e);
+        breedingRuntime?.OnInventoryChanged(e);
     }
 
     private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)
     {
         codexRuntime?.OnModMessageReceived(e);
         geneBankRuntime?.OnModMessageReceived(e);
+        breedingRuntime?.OnModMessageReceived(e);
     }
 
     private void OnPeerConnected(object? sender,PeerConnectedEventArgs e)
     {
         codexRuntime?.OnPeerConnected(e);
         geneBankRuntime?.OnPeerConnected(e);
+        breedingRuntime?.OnPeerConnected(e);
     }
 
     private void OnButtonPressed(object? sender,ButtonPressedEventArgs e)
     {
         if(initializationFailed||!runtimeReady||hostApi==null||!Context.IsWorldReady)return;
+        if(!Game1.player.IsLocalPlayer||Game1.activeClickableMenu!=null)return;
+        if(MatchKey(config.UprootKey,BaseConfig.DefaultUprootKey,e.Button)&&
+            ModifierDown(config.UprootModifier,BaseConfig.DefaultUprootModifier)&&
+            breedingRuntime!=null&&breedingRuntime.TryHandleUproot(e,out var uprootMessage))
+        {
+            Helper.Input.Suppress(e.Button);
+            if(!string.IsNullOrWhiteSpace(uprootMessage))
+            {
+                if(uprootMessage==Helper.Translation.Get("workbench.action.uproot.success"))
+                    Game1.addHUDMessage(new HUDMessage(uprootMessage));
+                else Game1.showRedMessage(uprootMessage);
+            }
+            return;
+        }
+        if(e.Button.IsActionButton()&&WorkbenchContent.TryGetTargetWorkbench(e,out _))
+        {
+            if(TryOpenBreedingWorkbench(out var workbenchMessage))
+            {
+                Helper.Input.Suppress(e.Button);
+                Monitor.Log("Breeding workbench opened.",LogLevel.Trace);
+            }
+            else if(!string.IsNullOrWhiteSpace(workbenchMessage))
+            {
+                Monitor.Log($"Breeding workbench unavailable: {workbenchMessage}",LogLevel.Trace);
+            }
+            return;
+        }
         if(MatchKey(config.OpenCodexKey,BaseConfig.DefaultOpenCodexKey,e.Button))
         {
             if(TryOpenCodex(out var message))
@@ -440,6 +514,33 @@ public sealed class ModEntry : Mod
         if(Enum.TryParse<SButton>(fallback,true,out var defaultValue))
             return defaultValue==button;
         return false;
+    }
+
+    private bool ModifierDown(string? configured,string fallback)
+    {
+        string name=string.IsNullOrWhiteSpace(configured)?fallback:configured.Trim();
+        if(string.Equals(name,"None",StringComparison.OrdinalIgnoreCase))return true;
+        if(!Enum.TryParse<SButton>(name,true,out var button))return false;
+        return Helper.Input.IsDown(button);
+    }
+
+    private bool TryOpenBreedingWorkbench(out string message)
+    {
+        message=string.Empty;
+        if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null||breedingRuntime==null)
+        {
+            message="Base runtime or UI is not initialized.";
+            return false;
+        }
+        if(!Context.IsWorldReady)
+        {
+            message="Open the breeding workbench after a save has been loaded.";
+            return false;
+        }
+        var viewModel=breedingRuntime.CreateViewModel();
+        var opened=browserUi.OpenBreedingWorkbench(viewModel,Context.IsWorldReady);
+        message=opened.Message;
+        return opened.Success;
     }
 
     private bool TryOpenCodex(out string message)

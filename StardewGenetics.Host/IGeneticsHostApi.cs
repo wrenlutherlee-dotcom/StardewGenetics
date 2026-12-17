@@ -60,7 +60,8 @@ public enum HostApiCapabilities
     HostOperations=1<<6,
     Resources=1<<7,
     EntityInspection=1<<8,
-    GeneBank=1<<9
+    GeneBank=1<<9,
+    Breeding=1<<10
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

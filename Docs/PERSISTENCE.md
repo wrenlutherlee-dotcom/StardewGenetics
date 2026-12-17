@@ -59,3 +59,10 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 ## 维护
 
 实现覆盖统一由 REQUIREMENTS.md 核查；本文件不沿用早期原型的未实现声明。Host 的游戏实体观察、事务适配器及恢复证据细节由 `StardewGenetics.Host/Docs/MODULES.md` 说明，本文件只维护跨层统一事务、存档与恢复原则。不要再建立与该流程语义重复的业务专用恢复框架。Base 独立玩法持久化边界见本文件；测试标准见 TESTING.md，联机与可靠事件见 MULTIPLAYER.md。
+
+### B4 育种批次、亲本占用与取苗恢复边界（自动化验收候选）
+
+- **权威状态**：Host 在 Core 检查点 `ExtensionDataStore`（`StardewGenetics.Host/breeding-v1`，版本 1）保存版本化批次（批次 ID、自交/杂交、物种/规则、提交/完成游戏日、尝试结果与存活/育性/倍性/融合信息、亲本与产物物品模板）；严格版本、结构、唯一标识/槽位与不变量校验；损坏、未知版本、模板映射或批次材料不一致安全拒绝，不静默重置。
+- **虚拟槽与联合事务**：批次占用亲本与暂存产物使用 Host 虚拟槽 `stardew.inventory/breeding/<materialId>`，与玩家背包/种质库槽共同参与联合扫描、Core 事务候选、`InventoryTransactionValidation`、`HostSlotMutationBatch` 补偿及 `HostJointRecoveryJournal` 白名单（`core.breeding.nursery`/`start`/`claim`/`uproot` 规范计划校验）；批次开始事务同时完成亲本拆分/占用、子代家系/材料登记与结果持久化，领取事务一次性交付亲本与产物到空槽并标记已领取，重复请求/重复日更/读档不重抽或重复交付；工作台实体移除不删除保存级批次与占用记录。
+- **金币与恢复门禁**：育苗事务在 Host 物理联合写入中同时执行精确金币变更与补偿，并在恢复日志记录 `BreedingMoneyEvidence`（绑定 Core 事务事件中的 Before/After 金额）；中断且无法证明金币未改动时加载恢复返回恢复门禁并阻止交易继续，保守保留检查点与日志，不静默丢弃金币或材料。
+- **Base 边界**：Base 仅持久化本地偏好（`config.json`，如取苗按键修饰键）与运行时临时状态，不保存遗传权威批次/材料；真实游戏库存/事务、存档读回与恢复日志演练集中至 B10 与玩家预览阶段验证。

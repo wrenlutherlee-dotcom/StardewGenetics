@@ -39,6 +39,8 @@ public sealed class ModEntry : Mod
     private SmapiHarvestTransaction? harvest;
     private HostJointTransactionExecutor? groundTransactions;
     private HostGeneBankService? geneBank;
+    private HostBreedingService? breeding;
+    private HostBreedingBindingIndex? breedingMappings;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
     private bool plantingBlocked;
@@ -87,7 +89,9 @@ public sealed class ModEntry : Mod
             InspectMaterialEntity,
             inspectionRevision:()=>materialInspectionGeneration,
             geneBankSnapshot:_=>geneBank?.GetSnapshot()??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable"),
-            geneBankOperation:(_,request)=>SubmitGeneBankOperation(request));
+            geneBankOperation:(_,request)=>SubmitGeneBankOperation(request),
+            breedingSnapshot:_=>breeding?.GetSnapshot()??new(HostBreedingReadStatus.Unavailable,"host.breeding.unavailable"),
+            breedingOperation:(_,request)=>SubmitBreedingOperation(request));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -289,6 +293,19 @@ public sealed class ModEntry : Mod
             Directory.CreateDirectory(journalDirectory);
             var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
             var recovery=journal.Inspect(saved);
+            if(journal.HasBreedingMoneyEvidence&&recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
+            {
+                var currentMoney=journal.CurrentBreedingMoneyEvidence;
+                bool provenUnchanged=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
+                    currentMoney!=null&&Game1.player.Money==currentMoney.MoneyBefore;
+                if(!provenUnchanged)
+                {
+                    Monitor.Log(
+                        $"Genetics nursery money transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
+                }
+            }
             HostGroundSaveOmissions? loadedOmissions=null;
             string? projectedOmissionsCheckpoint=null;
             if(Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var omissionRaw))
@@ -749,6 +766,7 @@ public sealed class ModEntry : Mod
                 receipt=>PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
             geneBank=new HostGeneBankService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
+            breeding=new HostBreedingService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
@@ -1749,6 +1767,12 @@ public sealed class ModEntry : Mod
             return matches.Length==0||
                 (matches.Length==1&&string.Equals(matches[0].MaterialId,bankRecordId,StringComparison.Ordinal));
         }
+        if(HostBreedingAddress.TryParse(address,out var breedingMaterialId))
+        {
+            var matches=snapshot.Slots.Where(slot=>slot.Address==address).ToArray();
+            return matches.Length==0||
+                (matches.Length==1&&string.Equals(matches[0].MaterialId,breedingMaterialId,StringComparison.Ordinal));
+        }
         if(!HostPlantSlotAddress.TryParse(address,out var locationName,out int tileX,out int tileY,out bool pot))
             return false;
         var location=HostPlantSite.FindUniqueLoaded(locationName);
@@ -2229,6 +2253,7 @@ public sealed class ModEntry : Mod
         harvest=null;
         groundTransactions=null;
         geneBank=null;
+        breeding=null;
         founderBootstrapBlocked=false;
         plantingBlocked=false;
         harvestBlocked=false;
@@ -2310,15 +2335,58 @@ public sealed class ModEntry : Mod
         return new(HostMaterialLookupStatus.UnsupportedEntity);
     }
 
-    /// <summary>将加载的 Core 检查点中的权威种质库记录投影为联合库存只读槽；损坏时拒绝恢复。</summary>
+    /// <summary>将加载的 Core 检查点中的权威种质库与育种虚拟槽投影为联合库存只读槽；损坏时拒绝恢复。</summary>
     private IReadOnlyList<ObservedInventorySlot> RecoveryBankSlots(CoreSaveState state,string saveId)
     {
-        if(core==null)throw new InvalidDataException("Gene bank recovery requires frozen core bindings.");
+        if(core==null)throw new InvalidDataException("Virtual inventory recovery requires frozen core bindings.");
         if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out _,out var error)||bank==null)
             throw new InvalidDataException($"Gene bank recovery state unavailable: {error}");
         if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
             throw new InvalidDataException($"Gene bank recovery invariant failed: {error}");
-        return HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+        var mappings=BreedingMappings();
+        if(!HostBreedingStateCodec.TryReadExtension(state,out var breedingState,out _,out error)||
+            breedingState==null)
+            throw new InvalidDataException($"Breeding recovery state unavailable: {error}");
+        if(!HostBreedingInvariant.Validate(breedingState,state,mappings,out error))
+            throw new InvalidDataException($"Breeding recovery invariant failed: {error}");
+        var slots=new List<ObservedInventorySlot>();
+        slots.AddRange(HostGeneBankObservation.Build(saveId,bank,core.Bindings));
+        slots.AddRange(HostBreedingObservation.Build(saveId,breedingState,mappings,core.Bindings));
+        return slots.AsReadOnly();
+    }
+
+    private HostBreedingBindingIndex BreedingMappings()
+    {
+        if(core==null)throw new InvalidOperationException("Host core unavailable.");
+        return breedingMappings??=new HostBreedingBindingIndex(core.Bindings,
+            core.Query.GetCatalog().Bindings,core.ReproductionRules.Export());
+    }
+
+    /// <summary>通过 Host 正式受限育种接口执行操作；事务不确定时冻结写入。</summary>
+    private HostBreedingOperationResult SubmitBreedingOperation(HostBreedingRequest? request)
+    {
+        if(blocked||core==null||save==null||breeding==null||!Context.IsWorldReady)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(!Context.IsMainPlayer)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(!save.CanBeginTransaction)
+            return new(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
+        try
+        {
+            var result=breeding.Submit(request);
+            if(result.Status==HostOperationStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log($"Breeding operation requires recovery: {result.ErrorCode}.",LogLevel.Error);
+            }
+            return result;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Breeding operation failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+        }
     }
 
     /// <summary>通过 Host 正式受限种质库接口执行操作；事务不确定时冻结写入。</summary>

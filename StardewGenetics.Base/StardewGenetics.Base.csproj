@@ -13,6 +13,12 @@
     <Compile Remove="Tests/**/*.cs" />
     <None Update="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/genetics.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/breeding.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/views/BreedingWorkbench.sml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/workbench.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/seedlings.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/breeding.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/breeding.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/GeneticsBrowser.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/Codex.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/MaterialDetail.sml" CopyToOutputDirectory="PreserveNewest" />

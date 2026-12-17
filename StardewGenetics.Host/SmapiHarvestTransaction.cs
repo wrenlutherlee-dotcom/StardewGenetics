@@ -17,6 +17,7 @@ internal sealed class SmapiHarvestTransaction
     private readonly HostSaveSession session;
     private readonly HostJointTransactionExecutor transactions;
     private readonly byte[] secret;
+    private readonly HostBreedingBindingIndex? breedingMappings;
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
         HostJointTransactionExecutor transactions,byte[] secret)
@@ -26,6 +27,23 @@ internal sealed class SmapiHarvestTransaction
         this.transactions=transactions??throw new ArgumentNullException(nameof(transactions));
         this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
         if(this.secret.Length<32)throw new ArgumentException("Host secret is too short.",nameof(secret));
+        try
+        {
+            breedingMappings=new HostBreedingBindingIndex(core.Bindings,
+                core.Query.GetCatalog().Bindings,core.ReproductionRules.Export());
+        }
+        catch(Exception)
+        {
+            breedingMappings=null;
+        }
+    }
+
+    private string ResolveOffspringObjectId(SmapiHarvestSlotProof proof)
+    {
+        string fallback="(O)"+proof.Evidence.SeedObjectId;
+        if(core.Bindings.Find("stardew",fallback,HostBreeding.SeedlingRole)==null)
+            return fallback;
+        return breedingMappings?.CanonicalSeedItemId(proof.Evidence.SpeciesId)??fallback;
     }
 
     /// <summary>执行一笔受支持的普通田间收获；返回值保持 Crop.harvest 的原版语义。</summary>
@@ -97,7 +115,7 @@ internal sealed class SmapiHarvestTransaction
                 return false;
             var seedSlot=SmapiHarvestSlotPreparation.ReserveOffspringSlot(proof);
             if(seedSlot==null)return false;
-            proof=proof with {OffspringSlot=seedSlot};
+            proof=proof with {OffspringSlot=seedSlot,OffspringObjectId=ResolveOffspringObjectId(proof)};
         }
 
         // 在准备任何 Core 候选之前确定主产物、授粉子代和普通副产物的全部容量。
@@ -117,7 +135,7 @@ internal sealed class SmapiHarvestTransaction
             proof.Evidence.PlantAddress,HostHarvestPlanPreparation.BindingAdapterId,proof.Evidence.SeedObjectId,
             proof.Evidence.HarvestObjectId,outputRequests,proof.Evidence.MaturityCycle,
             proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
-            proof.OffspringSlot==null?null:"(O)"+proof.Evidence.SeedObjectId);
+            proof.OffspringSlot==null?null:proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId);
         if(prepared==null)return false;
         var intent=prepared.Intent;
         var physicalGuard=PhysicalInventoryGuard.ForPlan(

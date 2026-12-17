@@ -1,0 +1,525 @@
+using System.Globalization;
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
+using StardewGenetics.Host;
+using StardewModdingAPI;
+using StardewModdingAPI.Events;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+
+namespace StardewGenetics.Base;
+
+/// <summary>
+/// Base 育种工作台运行时：主机权威读取与受限操作，客机只读共享批次摘要，
+/// 字段取苗请求路由与工作台视图模型创建；不直接修改受保护实体或遗传状态。
+/// </summary>
+internal sealed class BreedingRuntime : IBreedingOperations
+{
+    internal const string SyncMessageType="StardewGenetics.Base/breeding.sync";
+    internal const string SyncRequestType="StardewGenetics.Base/breeding.request";
+
+    private readonly IModHelper helper;
+    private readonly IMonitor monitor;
+    private readonly BaseConfig localConfig;
+    private readonly CodexRuntime codexRuntime;
+    private readonly BreedingGuestSession guestSession=new();
+    private BreedingContentPack breedingConfig;
+    private IGeneticsHostApi? hostApi;
+    private IGeneticsHostBreeding? breedingApi;
+    private IGeneticsHostEntityInspection? inspection;
+    private GeneticsCatalog? catalog;
+    private IGeneticsQuery? query;
+    private bool saveLoaded;
+    private bool hostReady;
+    private bool awaitingHostSave;
+    private bool pendingUiRefresh;
+    private bool guestRequestLogged;
+    private long tickCounter;
+    private long nextGuestRequestTick;
+    private long saveGeneration;
+    private string? guestSaveId;
+    private string? hostSyncSessionId;
+    private long hostSyncRevision;
+    private long nextHostAttachTick;
+
+    internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
+        BreedingContentPack breedingConfig)
+    {
+        this.helper=helper??throw new ArgumentNullException(nameof(helper));
+        this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
+        this.localConfig=localConfig??throw new ArgumentNullException(nameof(localConfig));
+        this.codexRuntime=codexRuntime??throw new ArgumentNullException(nameof(codexRuntime));
+        this.breedingConfig=breedingConfig??throw new ArgumentNullException(nameof(breedingConfig));
+    }
+
+    internal event Action? StateChanged;
+    internal Action? OpenGeneBankRequested;
+    private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
+    internal BreedingContentPack Config=>breedingConfig;
+
+    internal void AttachHost(IGeneticsHostApi api,IGeneticsHostBreeding breedingApi,
+        IGeneticsHostEntityInspection inspectionApi)
+    {
+        hostApi=api;
+        this.breedingApi=breedingApi;
+        inspection=inspectionApi;
+        query=api.GetQuery();
+        catalog=query?.GetCatalog();
+    }
+
+    internal void OnSaveLoaded()
+    {
+        saveGeneration++;
+        saveLoaded=true;
+        hostReady=false;
+        awaitingHostSave=false;
+        pendingUiRefresh=false;
+        guestRequestLogged=false;
+        guestSession.Reset();
+        guestSaveId=Constants.SaveFolderName;
+        hostSyncSessionId=Guid.NewGuid().ToString("N");
+        hostSyncRevision=0;
+        nextGuestRequestTick=tickCounter+60;
+        nextHostAttachTick=tickCounter+60;
+        if(!string.IsNullOrWhiteSpace(guestSaveId))
+            breedingConfig=BaseBreedingConfigRuntime.LoadFinal(helper,helper.DirectoryPath,monitor);
+        WorkbenchContent.EnsureRecipeKnown(Game1.player);
+        if(!Context.IsMainPlayer)
+        {
+            monitor.Log("Base breeding workbench guest session started read-only; awaiting host summary.",LogLevel.Trace);
+            return;
+        }
+        awaitingHostSave=true;
+        TryAttachHostSave();
+    }
+
+    internal void OnHostSaveSessionChanged(HostSaveSessionState state)
+    {
+        if(!saveLoaded)return;
+        pendingUiRefresh=true;
+        if(Context.IsMainPlayer)
+        {
+            hostReady=state is HostSaveSessionState.Available or HostSaveSessionState.Saved;
+            if(awaitingHostSave&&hostReady)TryAttachHostSave(force:true);
+            if(!hostReady)guestSession.Reset();
+        }
+    }
+
+    internal void OnReturnedToTitle()
+    {
+        saveGeneration++;
+        saveLoaded=false;
+        hostReady=false;
+        awaitingHostSave=false;
+        pendingUiRefresh=false;
+        guestSession.Reset();
+        guestSaveId=null;
+        hostSyncSessionId=null;
+        hostSyncRevision=0;
+    }
+
+    internal void OnDayStarted()
+    {
+        if(!saveLoaded)return;
+        WorkbenchContent.EnsureRecipeKnown(Game1.player);
+        if(Context.IsMainPlayer)
+        {
+            if(hostReady&&Context.IsMultiplayer)SendHostSnapshot();
+        }
+        else if(guestSession.IsSynchronized)MaintainGuestSession();
+        pendingUiRefresh=true;
+    }
+
+    internal void OnSaving()
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||!hostReady||!Context.IsMultiplayer)return;
+        SendHostSnapshot();
+    }
+
+    internal void OnUpdateTicked()
+    {
+        tickCounter++;
+        if(pendingUiRefresh)
+        {
+            pendingUiRefresh=false;
+            StateChanged?.Invoke();
+        }
+        if(saveLoaded&&Context.IsMainPlayer&&!hostReady&&awaitingHostSave&&tickCounter>=nextHostAttachTick)
+        {
+            nextHostAttachTick=tickCounter+60;
+            TryAttachHostSave();
+        }
+        if(saveLoaded&&!Context.IsMainPlayer&&Context.IsWorldReady&&
+            (!guestSession.IsSynchronized||NeedsGuestResync())&&tickCounter>=nextGuestRequestTick)
+        {
+            RequestHostSnapshot();
+            nextGuestRequestTick=tickCounter+600;
+        }
+    }
+
+    private bool NeedsGuestResync()
+    {
+        var state=codexRuntime.Session.State;
+        return guestSession.IsSynchronized&&(state==null||!codexRuntime.Session.IsSynchronized||
+            !guestSession.MatchesCodexState(state.Difficulty,codexRuntime.Session.Revision));
+    }
+
+    internal void OnInventoryChanged(InventoryChangedEventArgs e)
+    {
+        if(e==null||!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
+        pendingUiRefresh=true;
+    }
+
+    internal void OnCodexStateChanged()
+    {
+        pendingUiRefresh=true;
+        if(!saveLoaded)return;
+        if(Context.IsMainPlayer)
+        {
+            if(hostReady&&Context.IsMultiplayer&&Context.IsWorldReady)SendHostSnapshot();
+            return;
+        }
+        guestSession.Reset();
+        nextGuestRequestTick=tickCounter;
+    }
+
+    internal void OnPeerConnected(PeerConnectedEventArgs e)
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||!Context.IsMultiplayer||!hostReady)return;
+        SendHostSnapshot();
+    }
+
+    internal void OnModMessageReceived(ModMessageReceivedEventArgs e)
+    {
+        if(e.FromModID!=BaseOfficialContent.OwnerId)return;
+        if(e.Type==SyncRequestType)
+        {
+            if(saveLoaded&&Context.IsMainPlayer&&hostReady&&Context.IsMultiplayer)SendHostSnapshot();
+            return;
+        }
+        if(e.Type!=SyncMessageType||Context.IsMainPlayer)return;
+        bool fromHost=false;
+        try
+        {
+            if(Game1.MasterPlayer!=null&&e.FromPlayerID==Game1.MasterPlayer.UniqueMultiplayerID)
+                fromHost=true;
+            else
+                fromHost=helper.Multiplayer.GetConnectedPlayers()
+                    .Any(player=>player.PlayerID==e.FromPlayerID&&player.IsHost);
+        }
+        catch(Exception){return;}
+        if(!fromHost)
+        {
+            monitor.Log("Base breeding ignored a shared snapshot that was not sent by the host.",LogLevel.Trace);
+            return;
+        }
+        BreedingGuestSyncMessage? message;
+        try{message=e.ReadAs<BreedingGuestSyncMessage>();}
+        catch(Exception ex)
+        {
+            monitor.Log($"Base breeding shared snapshot could not be decoded: {ex.GetType().Name}",LogLevel.Trace);
+            return;
+        }
+        var codexState=codexRuntime.Session.State;
+        if(codexState==null||!codexRuntime.Session.IsSynchronized||
+            !guestSession.Apply(message,codexState.Difficulty,codexRuntime.Session.Revision))
+            return;
+        pendingUiRefresh=true;
+        monitor.Log("Base breeding shared snapshot synchronized from host.",LogLevel.Trace);
+    }
+
+    private void MaintainGuestSession()
+    {
+        var state=codexRuntime.Session.State;
+        if(state==null||!codexRuntime.Session.IsSynchronized||
+            !guestSession.MatchesCodexState(state.Difficulty,codexRuntime.Session.Revision))
+        {
+            guestSession.Reset();
+            nextGuestRequestTick=tickCounter;
+        }
+    }
+
+    private void TryAttachHostSave(bool force=false)
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||hostApi==null||breedingApi==null||catalog==null||query==null)
+            return;
+        if(hostReady&&!force)return;
+        var status=hostApi.GetStatus();
+        if(!status.IsSaveSessionAvailable)
+        {
+            awaitingHostSave=true;
+            nextHostAttachTick=tickCounter+60;
+            return;
+        }
+        hostReady=true;
+        awaitingHostSave=false;
+        pendingUiRefresh=true;
+        if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
+        monitor.Log("Base breeding workbench host session ready.",LogLevel.Trace);
+    }
+
+    private bool IsSeedlingItem(string qualifiedItemId,string? speciesId)
+    {
+        if(string.IsNullOrWhiteSpace(speciesId)||!qualifiedItemId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,
+            StringComparison.Ordinal))return false;
+        int index=speciesId.LastIndexOf('.');
+        string slug=index>=0?speciesId[(index+1)..]:speciesId;
+        return qualifiedItemId=="(O)"+BaseOfficialContent.SeedlingItemPrefix+slug;
+    }
+
+    private bool HasHarvestMapping(string qualifiedItemId,string? speciesId)
+    {
+        if(catalog==null||string.IsNullOrWhiteSpace(speciesId))return false;
+        return catalog.Bindings.Any(binding=>binding!=null&&binding.AdapterId=="stardew"&&
+            binding.ObjectId==qualifiedItemId&&binding.Role==MaterialRoles.Harvest&&
+            binding.CarrierDefinitionId==null&&binding.SpeciesId==speciesId);
+    }
+
+    private HostMaterialEntityLookup SafeInspect(Item item)
+    {
+        if(inspection==null)return new(HostMaterialLookupStatus.Unavailable);
+        try{return inspection.InspectEntity(BaseOfficialContent.OwnerId,item)??new(HostMaterialLookupStatus.Unavailable);}
+        catch(Exception){return new(HostMaterialLookupStatus.Unavailable);}
+    }
+
+    private IReadOnlyList<BreedingInventoryItem> BuildInventory()
+    {
+        if(!Context.IsMainPlayer||!Context.IsWorldReady||Game1.player?.Items==null)
+            return Array.Empty<BreedingInventoryItem>();
+        var text=Text;
+        var result=new List<BreedingInventoryItem>();
+        for(int slot=0;slot<Game1.player.Items.Count;slot++)
+        {
+            var item=Game1.player.Items[slot];
+            if(item==null)continue;
+            var lookup=SafeInspect(item);
+            bool resolved=lookup.Resolved&&lookup.Material!=null&&
+                lookup.Material.State=="core.active"&&
+                lookup.Material.Record.Material.Kind==GeneticMaterialKind.Individual;
+            string? species=lookup.SpeciesId;
+            bool seedling=resolved&&IsSeedlingItem(item.QualifiedItemId,species);
+            bool parent=seedling;
+            bool nursery=resolved&&!seedling&&HasHarvestMapping(item.QualifiedItemId,species);
+            string speciesName=string.IsNullOrWhiteSpace(species)?text.Text("species.unknown"):
+                text.DisplaySpeciesName(species);
+            string detail=string.Concat(speciesName," · ",text.RoleName(lookup.Role));
+            if(seedling)detail=string.Concat(detail," · ",text.Text("workbench.item.experimental"));
+            result.Add(new BreedingInventoryItem(slot,item.DisplayName,item.Stack,detail,nursery,parent,
+                lookup.MaterialId,species,resolved?lookup.Material:null,item.QualifiedItemId));
+        }
+        return result.AsReadOnly();
+    }
+
+    internal BreedingViewSource BuildViewSource()
+    {
+        if(!saveLoaded)return BreedingViewSource.Unavailable();
+        var codexState=codexRuntime.Session.State;
+        var difficulty=codexState?.Difficulty??ResearchDifficulty.Normal;
+        long codexRevision=codexRuntime.Session.Revision;
+        if(!Context.IsMainPlayer)
+        {
+            if(guestSession.IsSynchronized&&(codexState==null||!codexRuntime.Session.IsSynchronized||
+                !guestSession.MatchesCodexState(difficulty,codexRevision)))
+            {
+                guestSession.Reset();
+                nextGuestRequestTick=tickCounter;
+            }
+            var batches=guestSession.IsSynchronized?BreedingSharedSync.ToBatches(guestSession.Batches):
+                Array.Empty<HostBreedingBatchView>();
+            return new BreedingViewSource(HostBreedingReadStatus.Available,null,0,
+                guestSession.Revision,Game1.stats.DaysPlayed,false,true,Text.Text("workbench.readonly.guest"),
+                batches,Array.Empty<BreedingInventoryItem>(),codexState,difficulty,saveGeneration,codexRevision);
+        }
+        if(hostApi==null||breedingApi==null||catalog==null||query==null||inspection==null)
+            return BreedingViewSource.Unavailable("host.breeding.unsupported");
+        var status=hostApi.GetStatus();
+        if(!status.IsInitialized||!status.IsSaveSessionAvailable)
+            return BreedingViewSource.Unavailable("host.save.unavailable");
+        var snapshot=breedingApi.GetBreeding(BaseOfficialContent.OwnerId);
+        if(snapshot.Status!=HostBreedingReadStatus.Available)
+            return new BreedingViewSource(snapshot.Status,snapshot.ErrorCode,snapshot.CoreRevision,
+                snapshot.BreedingRevision,Game1.stats.DaysPlayed,false,false,Text.Text("workbench.readonly.unavailable"),
+                Array.Empty<HostBreedingBatchView>(),Array.Empty<BreedingInventoryItem>(),codexState,difficulty,
+                saveGeneration,codexRevision);
+        bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
+        return new BreedingViewSource(HostBreedingReadStatus.Available,null,snapshot.CoreRevision,
+            snapshot.BreedingRevision,snapshot.CurrentDay,canWrite,false,
+            canWrite?null:Text.Text("workbench.readonly.default"),
+            snapshot.Batches??Array.Empty<HostBreedingBatchView>(),BuildInventory(),codexState,difficulty,
+            saveGeneration,codexRevision);
+    }
+
+    internal BreedingWorkbenchViewModel CreateViewModel()
+    {
+        var text=Text;
+        return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,breedingConfig,text,this,
+            deferMonteCarlo:true);
+    }
+
+    public HostBreedingOperationResult Submit(HostBreedingRequest request)
+    {
+        if(!saveLoaded||hostApi==null||breedingApi==null)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(!Context.IsMainPlayer||!Context.IsWorldReady)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        var status=hostApi.GetStatus();
+        if(!status.IsInitialized||!status.IsSaveSessionAvailable)
+            return new(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(status.Role==HostMultiplayerRole.Guest)
+            return new(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(!status.CanWrite)
+            return new(HostOperationStatus.Unavailable,"host.write.unavailable");
+        try
+        {
+            var result=breedingApi.SubmitBreedingOperation(BaseOfficialContent.OwnerId,request);
+            if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
+            {
+                pendingUiRefresh=true;
+                if(status.Role==HostMultiplayerRole.Host&&Context.IsMultiplayer)SendHostSnapshot();
+            }
+            return result;
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base breeding operation failed: {ex.GetType().Name}",LogLevel.Trace);
+            return new(HostOperationStatus.Unavailable,"host.operation.failed");
+        }
+    }
+
+    public void OpenGeneBank()=>OpenGeneBankRequested?.Invoke();
+
+    internal string ErrorText(string? code)
+    {
+        if(string.IsNullOrWhiteSpace(code))return helper.Translation.Get("workbench.error.failed");
+        string key="workbench.error."+code.Replace("host.breeding.","",StringComparison.Ordinal);
+        string value=helper.Translation.Get(key);
+        return value==key?code:value;
+    }
+
+    /// <summary>处理 Shift+右键相邻未成熟健康植株取苗；返回是否已接管输入。</summary>
+    internal bool TryHandleUproot(ButtonPressedEventArgs e,out string message)
+    {
+        message=string.Empty;
+        if(!Context.IsWorldReady||Game1.player==null)return false;
+        if(!WorkbenchContent.TryGetTargetCrop(e,Game1.player,out var location,out var tile,out bool pot))
+            return false;
+        if(!Context.IsMainPlayer)
+        {
+            message=helper.Translation.Get("workbench.readonly.guest");
+            return true;
+        }
+        var dirt=location.terrainFeatures.TryGetValue(tile,out var feature)&&feature is HoeDirt field
+            ?field:pot&&location.Objects.TryGetValue(tile,out var potObject)&&
+                potObject is StardewValley.Objects.IndoorPot indoor?indoor.hoeDirt?.Value:null;
+        if(dirt?.crop is not Crop crop)
+        {
+            message=helper.Translation.Get("workbench.error.crop_unavailable");
+            return true;
+        }
+        if(hostApi==null||breedingApi==null||inspection==null)
+        {
+            message=helper.Translation.Get("workbench.error.unavailable");
+            return true;
+        }
+        var status=hostApi.GetStatus();
+        if(!status.IsInitialized||!status.IsSaveSessionAvailable||!status.CanWrite||
+            status.Role==HostMultiplayerRole.Guest)
+        {
+            message=helper.Translation.Get("workbench.readonly.default");
+            return true;
+        }
+        var lookup=inspection.InspectEntity(BaseOfficialContent.OwnerId,crop);
+        if(!lookup.Resolved||string.IsNullOrWhiteSpace(lookup.MaterialId)||
+            lookup.Material?.State!="core.active")
+        {
+            message=helper.Translation.Get("workbench.error.crop_unavailable");
+            return true;
+        }
+        var snapshot=breedingApi.GetBreeding(BaseOfficialContent.OwnerId);
+        if(snapshot.Status!=HostBreedingReadStatus.Available)
+        {
+            message=ErrorText(snapshot.ErrorCode??"host.breeding.unavailable");
+            return true;
+        }
+        try
+        {
+            var request=new HostBreedingRequest(
+                RequestId:Guid.NewGuid().ToString("N"),
+                Action:HostBreedingAction.UprootPlant,
+                ExpectedCoreRevision:snapshot.CoreRevision,
+                ExpectedBreedingRevision:snapshot.BreedingRevision,
+                Quantity:1,
+                ExpectedMaterialId:lookup.MaterialId,
+                LocationName:location.NameOrUniqueName,
+                TileX:(int)tile.X,
+                TileY:(int)tile.Y,
+                Pot:pot,
+                DurationDays:breedingConfig.BreedingDurationDays,
+                TransplantReductionDays:breedingConfig.TransplantGrowthReductionDays);
+            var result=Submit(request);
+            if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
+            {
+                message=helper.Translation.Get("workbench.action.uproot.success");
+                return true;
+            }
+            message=ErrorText(result.ErrorCode);
+            return true;
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base field uproot failed: {ex.GetType().Name}",LogLevel.Trace);
+            message=helper.Translation.Get("workbench.error.failed");
+            return true;
+        }
+    }
+
+    private void SendHostSnapshot()
+    {
+        if(!saveLoaded||!Context.IsMainPlayer||!hostReady||hostApi==null||breedingApi==null||
+            catalog==null||query==null||!Context.IsMultiplayer)return;
+        var status=hostApi.GetStatus();
+        if(!status.IsSaveSessionAvailable)return;
+        var snapshot=breedingApi.GetBreeding(BaseOfficialContent.OwnerId);
+        if(snapshot.Status!=HostBreedingReadStatus.Available)return;
+        try
+        {
+            var codexState=codexRuntime.Session.State;
+            hostSyncRevision=checked(hostSyncRevision+1);
+            string session=hostSyncSessionId??=Guid.NewGuid().ToString("N");
+            var message=new BreedingGuestSyncMessage
+            {
+                SessionId=session,
+                Revision=hostSyncRevision,
+                Difficulty=codexState?.Difficulty??ResearchDifficulty.Normal,
+                CodexRevision=codexRuntime.Session.Revision,
+                Batches=BreedingSharedSync.FromBatches(snapshot.Batches)
+            };
+            helper.Multiplayer.SendMessage(message,SyncMessageType,new[]{BaseOfficialContent.OwnerId});
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base breeding host snapshot could not be sent: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+
+    private void RequestHostSnapshot()
+    {
+        try
+        {
+            helper.Multiplayer.SendMessage(new BreedingGuestSyncRequest(),SyncRequestType,
+                new[]{BaseOfficialContent.OwnerId});
+            if(!guestRequestLogged)
+            {
+                guestRequestLogged=true;
+                monitor.Log("Base breeding requested shared summary from the host.",LogLevel.Trace);
+            }
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base breeding sync request failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+}
+

@@ -19,6 +19,16 @@ internal static class BaseOfficialContent
     internal const string GrapeSpeciesId=OwnerId+".species.crop.grape";
     internal const string GrowthSpeedEffectId="StardewGenetics.Host.effect.growth_speed";
     internal const string FlowerColorEffectId="StardewGenetics.Host.effect.flower_color";
+    internal const string SeedlingRole="seedling";
+    internal const string SeedlingItemPrefix="StardewGenetics.Base_Seedling_";
+    internal const string WorkbenchId="StardewGenetics.Base_Workbench";
+    internal const string WorkbenchQualifiedId="(BC)StardewGenetics.Base_Workbench";
+    internal const string WorkbenchRecipeId="StardewGenetics.Base_Workbench";
+    internal const string WorkbenchTextureAsset="Mods/StardewGenetics.Base/Sprites/workbench";
+    internal const string SeedlingTextureAsset="Mods/StardewGenetics.Base/Sprites/seedlings";
+    internal const string BreedingUiSpriteAsset="Mods/StardewGenetics.Base/Sprites/breeding";
+    internal const string BreedingContentAssetName="StardewGenetics.Base/BreedingContent";
+    internal const string BreedingContentKey=OwnerId;
 
     internal static readonly string[] SpeciesSlugs=
     {
@@ -68,6 +78,8 @@ internal static class BaseOfficialContent
     }
 
     internal static string SpeciesIdFor(string slug)=>OwnerId+".species.crop."+slug;
+    internal static string SeedlingItemId(string slug)=>SeedlingItemPrefix+slug;
+    internal static string SeedlingQualifiedItemId(string slug)=>"(O)"+SeedlingItemId(slug);
 
     /// <summary>校验冻结后的公共目录包含完整 Base 官方资源；缺失时返回诊断信息。</summary>
     internal static string? ValidateCatalog(GeneticsCatalog? catalog)

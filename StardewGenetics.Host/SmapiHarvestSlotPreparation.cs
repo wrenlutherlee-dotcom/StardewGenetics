@@ -32,6 +32,7 @@ internal sealed record SmapiHarvestSlotProof(
 {
     /// <summary>本次收获每个独立实体产物槽及其原版品质。</summary>
     internal SmapiHarvestOutputSlot? OffspringSlot { get; init; }
+    internal string? OffspringObjectId { get; init; }
     internal IEnumerable<SmapiHarvestOutputSlot> AllOutputSlots => OffspringSlot is { } seed ? OutputSlots.Append(seed) : OutputSlots;
 
     internal IReadOnlyList<SmapiHarvestOutputSlot> OutputSlots { get; init; }
@@ -102,9 +103,10 @@ internal static class SmapiHarvestSlotPreparation
 
         string seedId=crop.netSeedIndex.Value;
         string harvestId=crop.indexOfHarvest.Value;
-        if(string.IsNullOrWhiteSpace(seedId)||string.IsNullOrWhiteSpace(harvestId)||
-            // 向日葵的特殊原版路径只允许已确认的种子/花朵配对。
-            (seedId=="431")!=(harvestId=="421"))return null;
+        if(string.IsNullOrWhiteSpace(seedId)||string.IsNullOrWhiteSpace(harvestId))return null;
+        // 原版向日葵种子/花盘配对必须一致；已注册实验植株映射按物种映射校验。
+        bool registeredSeedling=bindings.Find("stardew","(O)"+seedId,HostBreeding.SeedlingRole)!=null;
+        if(!registeredSeedling&&(seedId=="431")!=(harvestId=="421"))return null;
 
         string harvestObjectId="(O)"+harvestId;
         var plantMapping=bindings.Find("stardew",seedId,MaterialRoles.Plant);
