@@ -1,5 +1,14 @@
 # Stardew Genetics Host
 
-SMAPI 游戏适配与权威事务层，负责游戏实体、存档、恢复、权限及联机；不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI，不依赖 Base。
+SMAPI 游戏适配与权威事务层，负责游戏实体、存档、恢复、权限及联机；不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI，不依赖 Base。运行依赖仅 SMAPI（`MinimumApiVersion` 4.0.0）；不要求 Base、StardewUI Continued 或 Content Patcher，Content Patcher 仅作为可选最终资产扩展路径。
+
+## 分发与安装
+
+- Host 安装目录（`StardewGenetics.Host/`）：`manifest.json`、`StardewGenetics.Host.dll`、`StardewGenetics.Core.dll`、`StardewGenetics.Host.deps.json`。Core 作为独立领域程序集随 Host 分发，不单独创建 SMAPI 模组；Host 输出包含正确版本的 Core 程序集，Base 不复制 Host/Core 程序集。
+- 统一开发安装包由仓库根目录脚本生成：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → `out/StardewGenetics.Dev/` 与 `out/StardewGenetics.Dev-0.1.0-alpha.zip`，包含 `StardewGenetics.Host/` 与 `StardewGenetics.Base/` 两个独立模组目录及完整官方资产/本地化文件；不包含旧 0.8.x 引擎、测试程序集、PDB、缓存或第三方程序集，不自动部署到游戏目录。
+- 隔离验收时将产物放入隔离 Mods 目录：仅安装 Host 时只复制 `StardewGenetics.Host/`；Base 场景还需复制 `StardewGenetics.Base/` 并由玩家独立安装 StardewUI Continued 0.6.4-unofficial-mushymato.1（Nexus 43861）。
+- 独立构建：`dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false`。
+
+自动化与打包验收候选结果、真实游戏验收步骤及未验证门禁见 [测试验收](../Docs/TESTING.md) 与 [需求](../Docs/REQUIREMENTS.md)。
 
 [架构](../Docs/ARCHITECTURE.md) · [需求](../Docs/REQUIREMENTS.md) · [测试与构建](../Docs/TESTING.md) · [公共 API](../Docs/API.md)

@@ -155,9 +155,9 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3 及 B0.3-R1 自动化候选完成；B0.4 仅文档收敛完成；B0.5 与 B1–B10 待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5 自动化与打包验收候选完成；B0.4 文档收敛完成；真实游戏集成验证待用户执行；B1–B10 待实施）
 
-B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.1–B0.3-R1 自动化结果保留，真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改源码、测试或配置，未运行生产测试/构建，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
+B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
 2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 已提供 Base `assets/genetics.json` 最小官方样本、最终资产提供、`RegisterStartup` 参与及冻结后目录校验；完整默认内容库与真实游戏/Content Patcher 时序仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
@@ -296,3 +296,60 @@ Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
 - 本轮未运行生产测试或构建（仅文档任务，按用户要求不重复运行）；既有自动化基线保留为 Production Tests 916/916、Base Tests 36/36、Core/Host/Base/解决方案 Release Rebuild 0 警告/0 错误（均来自 B0.3-R1，不代表真实游戏验收）。
 - `git diff --check`：通过（仅 Git 提示部分文件 LF 将在下次 Git 处理时替换为 CRLF，无空白/冲突标记错误）。最终变更范围核查：`git status --short`/`git diff --name-only` 仅上述 13 个文档文件，无源码、测试或配置修改。
 - 未执行 commit、push、reset、restore、clean；未查询 GitHub Actions；未合并 master 或发布版本。
+
+### B0.5 自动化与打包验收结果（2026-12-17）
+
+起始状态：实际 HEAD `1c239620f5c4733b29e5c9d4c86110a98a719717`，分支 `feature/core-extraction-opencode`，任务开始时 `git status` 工作区干净；已读取根目录 AGENTS.md。本轮未启动真实游戏、未访问或修改游戏 Mods 目录/正式存档、未查询 GitHub Actions。
+
+现有能力复用与最小新增：
+- 复用 `StardewGenetics.sln`、Core/Host/Base 项目配置与 ModBuildConfig 4.4.0 的 Release 构建输出，保持 `EnableModDeploy=false`/`EnableModZip=false`，不自动部署到游戏目录。ModBuildConfig 按项目生成 zip 无法直接形成 Host+Base 统一安装包，且其 `ProjectVersion` 默认取 MSBuild `Version`（原为 `1.0.0`），故仅新增最小维护脚本 `scripts/package-dev.ps1`，并将 Host/Base 工程 `<Version>` 对齐 manifest 版本 `0.1.0-alpha`。
+- 新增 `StardewGenetics.Base/Tests/B05PackagingTests.cs` 2 项静态契约测试：Host manifest/工程独立分发边界（无 Dependencies/UpdateKeys/Base 引用、启用 Harmony、Core 随 Host 输出、版本与 manifest 一致）与打包脚本白名单/禁止文件/不部署游戏目录契约。
+
+打包命令与产物：
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
+```
+- 脚本先以同一基线执行 `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false`，再按严格白名单组装 `out/StardewGenetics.Dev/` 并生成 `out/StardewGenetics.Dev-0.1.0-alpha.zip`（构建与 zip/目录条目均只含以下文件）：
+  - `StardewGenetics.Host/`：`manifest.json`、`StardewGenetics.Host.dll`、`StardewGenetics.Core.dll`、`StardewGenetics.Host.deps.json`
+  - `StardewGenetics.Base/`：`manifest.json`、`StardewGenetics.Base.dll`、`StardewGenetics.Base.deps.json`、`assets/genetics.json`、`assets/views/GeneticsBrowser.sml`、`i18n/default.json`、`i18n/zh.json`
+- 脚本校验：Host/Base manifest 版本一致且等于工程 `Version`、Host 无模组依赖、Base 必需依赖 `StardewGenetics.Host` 与 `focustense.StardewUI`（最低 `0.6.4-unofficial-mushymato.1`）且仅此两项、Host 输出 `StardewGenetics.Core.dll` 与 Core Release 构建输出 SHA-256 一致、目录与 zip 文件清单精确匹配、禁止旧 `StardewGenetics.dll`、测试程序集、PDB、Host 输出 Base 程序集、Base 输出 Host/Core 程序集及第三方程序集。第三方依赖（StardewUI Continued、可选 Content Patcher）不随包分发。
+
+本地实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 916/916 通过（0 失败、0 跳过；测试工程保留 3 个既有 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 38/38 通过（0 失败、0 跳过；保留原 36 项 + 新增 `B05PackagingTests` 2 项）。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部成功、0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 构建成功、0 警告、0 错误，`Package layout validation passed.`；目录 `out/StardewGenetics.Dev/` 共 11 个文件，zip `out/StardewGenetics.Dev-0.1.0-alpha.zip` 11 个条目且使用正斜杠。
+- `git diff --check` → 通过（无空白错误/冲突标记）。
+
+以上仅为纯逻辑/静态/构建与打包文件验证，不证明 SMAPI 真实加载、依赖缺失/不兼容实机行为、真实 Content Patcher 时序、StardewUI Continued 渲染/输入/本地化/分屏、Harmony 回滚或真实存档/双机联机；`RealRemoteWritesEnabled=false` 保持，相关实机门禁全部保留。未修改生产 Core/Host 源码、公共 API 契约或遗传规则。
+
+### B0.5 综合真实游戏验收步骤（整合 B0.1–B0.3-R1，待用户执行）
+
+以下为一次集中验收清单，复用上文 B0.1/B0.2/B0.3 的详细步骤与 Content Patcher 探针包示例（不重复维护多份方案）。在隔离 Mods 目录与隔离存档中执行，不修改正式 Mods 目录或正式存档，不开启 `RealRemoteWritesEnabled`。基准环境记录：Stardew Valley 1.6.15、SMAPI 4.5.2、StardewUI Continued 0.6.4-unofficial-mushymato.1（`focustense.StardewUI`，Nexus 43861，独立安装）、可选 Content Patcher 2.9.1（`Pathoschild.ContentPatcher`）。将 `out/StardewGenetics.Dev/` 内容（或解压 `out/StardewGenetics.Dev-0.1.0-alpha.zip`）放入隔离 Mods 目录；不向 `StardewGenetics.Base/` 复制 Host/Core/StardewUI 程序集。
+
+1. **基础加载与安装组合**（对应 B0.1/B0.3 步骤）：
+   - 仅放置 `StardewGenetics.Host/`：启动后 Host 正常初始化冻结、无 manifest 缺失/异常；Base 未加载且不影响 Host；进入隔离存档、返回标题、重新进入存档无异常。
+   - 放置 `StardewGenetics.Host/`、`StardewGenetics.Base/` 并独立安装 StardewUI Continued：SMAPI 识别全部模组；日志包含 Base entry loaded、StardewUI Continued API acquired 与视图目录注册、Host API acquired（`0.2.0-alpha`、能力位完整）、startup registration callback entered before rule freeze、Host 初始化的 content revision/rules fingerprint、`Base runtime foundation initialized with frozen official genetic content`；进入存档后出现 `Host save session changed: Available` 与 `Base save-level foundation ready`；隔离存档使用后无未预期库存/Crop/遗传材料修改（Base 官方最小样本会参与原版作物生命周期，禁止正式存档）。
+   - 移除 Host 仅保留 Base：SMAPI 报告 `StardewGenetics.Host` 必需依赖缺失并跳过 Base，不出现 Base 成功日志或未处理异常。
+   - 移除 StardewUI Continued：SMAPI 报告 `focustense.StardewUI` 必需依赖缺失并跳过 Base，Host 独立运行；若绕过 manifest 令 API 缺失，Base 记录 UI 初始化失败诊断并停止初始化，不报告成功。
+   - 安装不兼容版本（如原版 StardewUI 0.6.1 或低于最低版本，或构造 Host API 版本/能力不匹配）：SMAPI 或 Base 日志明确给出最低版本/Nexus 43861/API 版本或能力诊断并拒绝初始化，不产生虚假成功状态；无法在实机构造的场景记录为待验证。
+   - 返回标题并重新进入存档（重复多次）：无重复 Entry 加载/注册/事件订阅；存档级状态释放后重新就绪；Host 既有保存与事务门禁不变。
+
+2. **Content Patcher 可选路径**（对应 B0.2 步骤 2–7 与探针包示例）：
+   - 未安装 Content Patcher：Host 正常初始化冻结，Base 官方内容加载，无等待超时错误。
+   - 安装 Content Patcher 并使用 B0.2 的隔离探针包通过 `EditData` 修改 `StardewGenetics.Base` 条目字段（`NumericValue` 0.25→0.75）：Content Patcher 无错误；Host 日志的 Content revision 或 rules fingerprint 相对未打补丁时变化；如条件允许，以只读探针确认冻结目录中该值为 0.75。
+   - 官方与第三方内容共存：探针包 `Entries` 添加独立所有者合法内容或放置第三方 Host 自有内容包 `genetics.json`，确认两类资源均可查询、无重复/覆盖错误。
+   - 就绪与冻结时序：日志顺序为 Content Patcher 就绪后 Host 读取最终资产、执行启动注册回调并冻结、运行时补丁安装完成后才发布 `RegistrationCompleted`；未就绪/读取失败时等待至超时后安全拒绝且不冻结未确认资产。
+   - 非法内容与冻结后失效：提供重复所有者/映射冲突/无效 Schema 或缺失所需内容时 Host 记录 `Content error`/初始化失败且 Base 不报告成功；冻结后使资产失效仅出现 `was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.` 警告，无重复注册或规则/材料修改。
+
+3. **StardewUI Continued 与只读浏览器**（对应 B0.3 步骤 2–7）：
+   - 隔离存档内执行 `sg-genetics-browser`：菜单真实渲染，物种列表来自冻结目录（至少官方防风草与土豆）；选择物种更新详情（结构/染色体/位点/等位基因/绑定/性状/繁殖/发育/指纹）；列表与详情可滚动；Esc/关闭按钮/右键或手柄返回可关闭。
+   - 英文与简体中文界面/物种名称正常；未本地化第三方物种回退稳定标识；第三方内容可展示；空目录显示本地化空状态。
+   - Host 未冻结/菜单已占用/不可用状态下打开被明确拒绝并记录日志；重复打开关闭、返回标题后重新进入无重复菜单/订阅。
+   - 不同分辨率缩放与分屏：每屏菜单状态互不关闭/释放/阻止，返回标题只释放当前屏幕控制器；无网络写入或对 Host 事务影响（有条件时验证主/客机）。
+
+4. **安全与失败边界**：
+   - 初始化失败（非法内容、依赖/API 不兼容、资产加载失败）不得发布成功状态或 `RegistrationCompleted`。
+   - 若可构造 Harmony 部分补丁安装失败（或核对启动失败日志与代码路径），确认既有回滚机制执行、运行时就绪状态不残留且无成功日志；无法实机构造时标记待验证。
+   - 全流程不出现非预期遗传材料、库存、Crop 或存档修改；不改变 Host 既有存档与事务安全门禁；日志确认 `RealRemoteWritesEnabled=false`。
+   - 记录每次场景的游戏/SMAPI/模组版本、安装文件清单、SMAPI 日志证据与结果；未执行或失败项标记待验证/失败，不以自动化、构建或打包通过替代。真实双机联机与保存持久化门禁继续保留。
