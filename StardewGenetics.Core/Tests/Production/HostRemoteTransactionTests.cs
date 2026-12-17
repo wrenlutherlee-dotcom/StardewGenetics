@@ -159,26 +159,51 @@ public sealed class HostRemoteTransactionTests
             =>!FailCommit&&inner.TryCommit(expectedRevision,next,receipt);
     }
 
-    private static NetworkPacket Receive(HostNetworkSession host,NetworkPacket p,long? sender=null,long now=Now)
+    private static NetworkPacket Receive(HostNetworkSession host,NetworkPacket p,long? sender=null,long now=Now,
+        bool sessionReady=true,bool authorizeReady=true)
     {
         var actor=sender??p.Actor;
         Assert.True(host.Admit(actor,now));
-        return host.Receive(actor,p,now,true)!;
+        return host.Receive(actor,p,now,sessionReady,authorizeReady)!;
     }
 
-    private static NetworkPacket Connect(HostNetworkSession host,long actor)
+    private static NetworkPacket Connect(HostNetworkSession host,long actor,long now=Now)
     {
-        var challenge=Receive(host,NetworkPacket.Hello(Handshake,actor));
-        return Receive(host,challenge with {Kind="confirm",Status=""});
+        var challenge=Receive(host,NetworkPacket.Hello(Handshake,actor),now:now);
+        return Receive(host,challenge with {Kind="confirm",Status=""},now:now);
+    }
+
+    private static (Fixture F,HostRemoteTransactionCoordinator C,HostRemoteSplitService Service,
+        HostInventoryAuthorization Auth,string RequestId) CreateTrimmedRejectedTransaction()
+    {
+        var f=new Fixture();
+        var c=f.Coordinator();
+        var service=f.SplitService(c);
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var auth=service.Handle(2,requestId,request,Now).Authorization!;
+        var notExecuted=new RemoteExecutionEvidence(auth.TransactionId,auth.Operation,2,false,auth.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,c.ReportEvidence(2,requestId,notExecuted,Now));
+        var next=service.Handle(2,Guid.NewGuid().ToString("N"),
+            new RemoteSplitRequest(0,1,2,Binding("a"),10,Fp("a-0")),Now);
+        Assert.Equal(RemoteTransactionStatus.Authorized,next.Status);
+        var nextReject=new RemoteExecutionEvidence(next.Authorization!.TransactionId,
+            next.Authorization.Operation,2,false,next.Authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Rejected,c.ReportEvidence(2,next.Authorization.RequestId,
+            nextReject,Now));
+        Assert.Null(c.StatusOf(auth.TransactionId));
+        Assert.False(c.HasOpenTransaction);
+        Assert.False(c.HasUnresolvedTransaction);
+        return (f,c,service,auth,requestId);
     }
 
     private static NetworkPacket? ExecuteReport(Fixture f,HostRemoteTransactionCoordinator coordinator,
-        long sender,NetworkPacket p)
+        long sender,NetworkPacket p,long now=Now)
     {
         var evidence=RemoteExecutionEvidence.Decode(p.Payload)!;
-        var status=coordinator.ReportEvidence(sender,p.RequestId,evidence,Now);
+        var status=coordinator.ReportEvidence(sender,p.RequestId,evidence,now);
         if(status is RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation)
-            status=coordinator.Verify(evidence.TransactionId,Now);
+            status=coordinator.Verify(evidence.TransactionId,now);
         var wire=status switch
         {
             RemoteTransactionStatus.Committed=>NetworkStatus.Committed,
@@ -300,14 +325,14 @@ public sealed class HostRemoteTransactionTests
         Assert.Equal(1,f.Executed);
         var reply=Receive(host,first);
         Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
-        // 相同执行结果重放复用回执，不再次提交；冲突载荷拒绝。
+        // 相同执行结果重放复用回执，不再次提交；冲突载荷交由协调器按终态语义裁决（已提交不回退）。
         Assert.Equal(reply.Status,Receive(host,first).Status);
         var conflicting=first with {Payload=new RemoteExecutionEvidence(
             HostInventoryAuthorization.TransactionIdOf(2,requestId),first.Operation,2,true,
             authorization.Before,
             new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0"),Fp("a-0")),
                 new RemoteSlotExpectation(2,Binding("new"),4,Fp("new-2"),Fp("a-0"))}).Encode()!};
-        Assert.Equal(NetworkStatus.Conflict.ToString(),Receive(host,conflicting).Status);
+        Assert.Equal(NetworkStatus.Committed.ToString(),Receive(host,conflicting).Status);
         Assert.Equal(1,f.Executed);
         Assert.Equal(1L,f.Store.Read().Revision);
         Assert.Equal(7,f.Find("a")!.Quantity);
@@ -1721,6 +1746,616 @@ public sealed class HostRemoteTransactionTests
         // 冻结期间不签发新授权。
         Assert.Null(coordinator.Issue(2,second.RequestId,second.Core,second.Baseline,second.Plan,
             f.Observations(),Now));
+    }
+
+    [Fact]
+    public void OpenTransactionSerialGateDoesNotBlockOwnedEvidenceOrCommit()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var saved=TransactionCheckpointCodec.Encode(new InMemoryCoreTransactionStore(f.Save.Export(0)).Export());
+        using var session=HostSaveSession.Open(f.Core,SaveId,saved);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>f.Core.TryRestoreSave(value.SaveId,value,out var state)?state:null;
+        TrackedMaterial? Find(string id)=>Restore(session.Store.Read())?.Lifecycle.Find(id);
+        var coordinator=new HostRemoteTransactionCoordinator(session.Store,Restore,Adapter,SaveId,
+            _=>f.HostSlots(),Find,()=>{session.BlockTransactions();f.Quarantined++;},
+            canOperate:()=>session.SessionUsable);
+        session.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+        string requestId=Guid.NewGuid().ToString("N");
+        var id=HostInventoryAuthorization.TransactionIdOf(2,requestId);
+        var current=session.Store.Read();
+        var observations=f.Observations();
+        var baseline=InventoryScan.Scan(Adapter,current.Revision,SaveId,observations,Find).Snapshot!;
+        var intent=new BatchJointPreparation(session.Store,Restore,f.Core.Merge).Prepare(id,"rules",
+            current.Revision,baseline,new(Adapter,"player:2","0"),new(Adapter,"player:2","2"),
+            "new",new GeneticTime("game",2),3,999);
+        Assert.NotNull(intent);
+        string secondRequestId=Guid.NewGuid().ToString("N");
+        string secondId=HostInventoryAuthorization.TransactionIdOf(2,secondRequestId);
+        var secondIntent=new BatchJointPreparation(session.Store,Restore,f.Core.Merge).Prepare(secondId,"rules",
+            current.Revision,baseline,new(Adapter,"player:2","0"),new(Adapter,"player:2","1"),
+            "new2",new GeneticTime("game",2),2,999);
+        Assert.NotNull(secondIntent);
+        var authorization=coordinator.Issue(2,requestId,intent!.Core,baseline,intent.Inventory,
+            observations,Now,observedSlots:f.ReadSlots())!;
+        // 生产门禁组合：本地事务串行门禁关闭，但会话自身仍允许既有远端事务证据回传与提交。
+        Assert.True(coordinator.HasOpenTransaction);
+        Assert.False(session.CanBeginTransaction);
+        Assert.True(session.SessionUsable);
+        int splitCalls=0;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now),
+            split:(_,p)=>{splitCalls++;return p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};});
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!,now:Now,sessionReady:true,
+            authorizeReady:session.CanBeginTransaction);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!,now:Now,sessionReady:true,
+            authorizeReady:session.CanBeginTransaction);
+        var probe=client.Receive(ready,true,Now)!;
+        Assert.Equal("request",probe.Kind);
+        var authPacket=host.Authorize(2,authorization)!;
+        var report=client.Receive(authPacket,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,f.Executed);
+        // 同期新远端事务仍被拒绝；新候选也不能越过在途串行门禁。
+        var newSplit=new RemoteSplitRequest(0,1,2,Binding("a"),10,Fp("a-0"));
+        var splitRequest=authPacket with {Kind="request",Status="",RequestId=Guid.NewGuid().ToString("N"),
+            Operation=HostRemoteTransactionOperations.Split,Payload=newSplit.Encode()!};
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),
+            Receive(host,splitRequest,now:Now,sessionReady:true,
+                authorizeReady:session.CanBeginTransaction).Status);
+        Assert.Equal(0,splitCalls);
+        Assert.Null(coordinator.Issue(2,secondRequestId,secondIntent!.Core,baseline,secondIntent.Inventory,
+            observations,Now));
+        // 合法所属客机执行报告仍能通过通信/证据门禁抵达协调器并在会话允许时提交既有候选。
+        var reply=Receive(host,report,now:Now,sessionReady:true,
+            authorizeReady:session.CanBeginTransaction);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(1L,session.Store.Read().Revision);
+        Assert.Equal(0,f.Quarantined);
+    }
+
+    [Fact]
+    public void FrozenSessionCollectsKnownEvidenceButNeverAuthorizesOrCommits()
+    {
+        var f=new Fixture();
+        f.Core.FreezeRules();
+        var saved=TransactionCheckpointCodec.Encode(new InMemoryCoreTransactionStore(f.Save.Export(0)).Export());
+        using var session=HostSaveSession.Open(f.Core,SaveId,saved);
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>f.Core.TryRestoreSave(value.SaveId,value,out var state)?state:null;
+        TrackedMaterial? Find(string id)=>Restore(session.Store.Read())?.Lifecycle.Find(id);
+        var coordinator=new HostRemoteTransactionCoordinator(session.Store,Restore,Adapter,SaveId,
+            _=>f.HostSlots(),Find,()=>{session.BlockTransactions();f.Quarantined++;},
+            canOperate:()=>session.SessionUsable);
+        session.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+        var lifecycle=new HostSaveLifecycle(session);
+        string requestId=Guid.NewGuid().ToString("N");
+        var id=HostInventoryAuthorization.TransactionIdOf(2,requestId);
+        var current=session.Store.Read();
+        var observations=f.Observations();
+        var baseline=InventoryScan.Scan(Adapter,current.Revision,SaveId,observations,Find).Snapshot!;
+        var intent=new BatchJointPreparation(session.Store,Restore,f.Core.Merge).Prepare(id,"rules",
+            current.Revision,baseline,new(Adapter,"player:2","0"),new(Adapter,"player:2","2"),
+            "new",new GeneticTime("game",2),3,999);
+        Assert.NotNull(intent);
+        var authorization=coordinator.Issue(2,requestId,intent!.Core,baseline,intent.Inventory,
+            observations,Now,observedSlots:f.ReadSlots())!;
+        int splitCalls=0;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now),
+            split:(_,p)=>{splitCalls++;return p.Reply("result",NetworkStatus.Unavailable) with {Payload=""};});
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        var probe=client.Receive(ready,true,Now)!;
+        Assert.Equal("request",probe.Kind);
+        var authPacket=host.Authorize(2,authorization)!;
+        var report=client.Receive(authPacket,true,Now)!;
+        // 保存边界冻结当前会话；既有证据仍允许收集，但不得重新开放授权或提交 Core。
+        coordinator.Suspend();
+        lifecycle.FreezeForUnresolvedRemoteSave();
+        lifecycle.OnSaved();
+        Assert.False(session.SessionUsable);
+        Assert.False(session.CanBeginTransaction);
+        var reply=Receive(host,report,now:Now,sessionReady:true,authorizeReady:session.CanBeginTransaction);
+        Assert.Equal(NetworkStatus.Pending.ToString(),reply.Status);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,session.Store.Read().Revision);
+        Assert.Null(session.Store.Find(authorization.TransactionId));
+        var newSplit=new RemoteSplitRequest(0,1,2,Binding("a"),10,Fp("a-0"));
+        var splitRequest=authPacket with {Kind="request",Status="",RequestId=Guid.NewGuid().ToString("N"),
+            Operation=HostRemoteTransactionOperations.Split,Payload=newSplit.Encode()!};
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),
+            Receive(host,splitRequest,now:Now,sessionReady:true,authorizeReady:false).Status);
+        Assert.Equal(0,splitCalls);
+        Assert.False(session.SessionUsable);
+        Assert.Equal(0L,session.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void NotExecutedThenUncertainThroughNetworkQuarantinesOnce()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var host=new HostNetworkSession(Handshake,execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,null);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        var report=client.Receive(host.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.NotExecuted.ToString(),report.Status);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),Receive(host,report).Status);
+        Assert.Equal(RemoteTransactionStatus.Rejected,coordinator.StatusOf(authorization.TransactionId));
+        var uncertain=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null){Uncertain=true};
+        var uncertainReport=report with {Status=NetworkStatus.Indeterminate.ToString(),
+            Payload=uncertain.Encode()!};
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(host,uncertainReport).Status);
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(host,uncertainReport).Status);
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void DifferentValidEvidenceThroughNetworkQuarantinesOnce()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        f.ObservationUnavailable=true;
+        var host=new HostNetworkSession(Handshake,execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        var first=client.Receive(host.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.Pending.ToString(),Receive(host,first).Status);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0,f.Quarantined);
+        var secondEvidence=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("other-2"),Fp("a-0"))});
+        var second=first with {Payload=secondEvidence.Encode()!};
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(host,second).Status);
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(host,second).Status);
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void ExpiredLeaseReauthRetransmitsUncertainWithoutReexecution()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        long hostNow=1_000_000;
+        long guestNow=5_000_000;
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),hostNow)!;
+        int localExecutions=0;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,hostNow));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,
+            (_,_)=>{localExecutions++;return RemoteExecutionOutcome.Indeterminate();});
+        var challenge=Receive(host,client.Tick(guestNow)!,now:hostNow);
+        var confirm=client.Receive(challenge,true,guestNow)!;
+        var ready=Receive(host,confirm,now:hostNow);
+        var probe=client.Receive(ready,true,guestNow)!;
+        Assert.Equal("request",probe.Kind);
+        var report=client.Receive(host.Authorize(2,authorization)!,true,guestNow)!;
+        Assert.Equal(NetworkStatus.Indeterminate.ToString(),report.Status);
+        Assert.Equal(1,localExecutions);
+        // 报告丢失且双方租期过期；客机合法重新认证后重传同一未确认证据，不重新执行。
+        host.Disconnect(2);
+        long reconnectGuest=guestNow+HostNetworkSession.LeaseMs+1000;
+        long reconnectHost=hostNow+HostRemoteTransactionCoordinator.DefaultLeaseMs+1000;
+        coordinator.Expire(reconnectHost);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        var hello=client.Tick(reconnectGuest)!;
+        var reconnectChallenge=Receive(host,hello,now:reconnectHost);
+        var reconnectReady=Receive(host,client.Receive(reconnectChallenge,true,reconnectGuest)!,
+            now:reconnectHost);
+        var reconnectProbe=client.Receive(reconnectReady,true,reconnectGuest)!;
+        Assert.Equal("request",reconnectProbe.Kind);
+        var retransmit=client.NextRetransmission(reconnectGuest)!;
+        Assert.Equal(NetworkStatus.Indeterminate.ToString(),retransmit.Status);
+        Assert.Equal(reconnectReady.Session,retransmit.Session);
+        Assert.Equal(reconnectReady.Connection,retransmit.Connection);
+        Assert.Equal(reconnectReady.ExpiresAt,retransmit.ExpiresAt);
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),
+            Receive(host,retransmit,now:reconnectHost).Status);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(1,localExecutions);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(client.NextRetransmission(reconnectGuest));
+    }
+
+    [Fact]
+    public void ReauthenticatedClientRetransmitsExecutedReportWithoutReexecution()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var host=new HostNetworkSession(Handshake,execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        var report=client.Receive(host.Authorize(2,authorization)!,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,f.Executed);
+        // 结果报告丢失；同一 Host 存档会话重新认证后自动重传缓存报告并提交，不重复执行。
+        host.Disconnect(2);
+        long reconnect=Now+20000;
+        var newChallenge=Receive(host,client.Tick(reconnect)!,now:reconnect);
+        var newReady=Receive(host,client.Receive(newChallenge,true,reconnect)!,now:reconnect);
+        var probe=client.Receive(newReady,true,reconnect)!;
+        Assert.Equal("request",probe.Kind);
+        var retransmit=client.NextRetransmission(reconnect)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),retransmit.Status);
+        Assert.Equal(newReady.Connection,retransmit.Connection);
+        var reply=Receive(host,retransmit,now:reconnect);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(1L,f.Store.Read().Revision);
+        Assert.Equal(RemoteTransactionStatus.Committed,coordinator.StatusOf(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void OldConnectionAndOldHostSessionCannotReexecuteAuthorization()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var host=new HostNetworkSession(Handshake,execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(Now)!);
+        var ready=Receive(host,client.Receive(challenge,true,Now)!);
+        Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+        var authPacket=host.Authorize(2,authorization)!;
+        var oldReport=client.Receive(authPacket,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),oldReport.Status);
+        Assert.Equal(1,f.Executed);
+        // 同 Host 会话新连接：旧连接授权与报告均不能重新执行或提交。
+        host.Disconnect(2);
+        long next=Now+1000;
+        var fresh=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var freshChallenge=Receive(host,fresh.Tick(next)!,now:next);
+        var freshReady=Receive(host,fresh.Receive(freshChallenge,true,next)!,now:next);
+        var freshProbe=fresh.Receive(freshReady,true,next)!;
+        Assert.Equal("request",freshProbe.Kind);
+        Assert.Null(fresh.Receive(authPacket,true,next));
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(NetworkStatus.SessionMismatch.ToString(),
+            Receive(host,oldReport,now:next).Status);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        // Host 存档会话已改变：旧缓存执行证据不得迁移到新会话执行权。
+        var newHost=new HostNetworkSession(Handshake);
+        long reconnect=Now+21000;
+        var newHello=client.Tick(reconnect)!;
+        var newChallenge=Receive(newHost,newHello,now:reconnect);
+        var newReady=Receive(newHost,client.Receive(newChallenge,true,reconnect)!,now:reconnect);
+        var newProbe=client.Receive(newReady,true,reconnect)!;
+        Assert.Equal("request",newProbe.Kind);
+        Assert.Null(client.NextRetransmission(reconnect));
+        Assert.Null(client.Receive(authPacket,true,reconnect));
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(NetworkStatus.SessionMismatch.ToString(),
+            Receive(newHost,oldReport,now:reconnect).Status);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ExpiredInvalidAppliedEvidenceQuarantinesWithoutCommit()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        long hostNow=Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1000;
+        f.RemoteSlots[0]=new(0,Binding("a"),7,Fp("a-0"),Fp("a-0"));
+        f.RemoteSlots[2]=new(2,Binding("new"),3,Fp("new-2"),Fp("a-0"));
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,hostNow));
+        var ready=Connect(host,2,hostNow);
+        var authPacket=host.Authorize(2,authorization)!;
+        // 过期 Applied 证据的执行前观察与授权前态不一致，即使执行后态和 Host 观察一致也不得提交。
+        var invalid=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),9,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,null,0,null)},
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,Binding("new"),3,Fp("new-2"),Fp("a-0"))});
+        Assert.True(invalid.Valid());
+        var packet=authPacket with {Kind="execution",Status=NetworkStatus.Executed.ToString(),
+            Payload=invalid.Encode()!};
+        Assert.Equal(NetworkStatus.Quarantined.ToString(),Receive(host,packet,now:hostNow).Status);
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+        Assert.Equal(NetworkStatus.Accepted.ToString(),ready.Status);
+    }
+
+    [Fact]
+    public void CachedSplitAuthorizationDoesNotMaskLatestCoordinatorStatus()
+    {
+        static (Fixture F,HostRemoteTransactionCoordinator Coordinator,HostRemoteSplitService Service,
+            HostNetworkSession Host,HostNetworkClient Client,NetworkPacket Authorization,string RequestId,
+            List<NetworkPacket> Outbox) ConnectSplitChain()
+        {
+            var f=new Fixture();
+            f.Core.FreezeRules();
+            var coordinator=f.Coordinator();
+            HostRemoteSplitService? service=null;
+            var host=new HostNetworkSession(Handshake,
+                execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now),
+                split:(sender,p)=>service!.HandlePacket(sender,p,Now));
+            service=f.SplitService(coordinator);
+            var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,null);
+            var challenge=Receive(host,client.Tick(Now)!);
+            var ready=Receive(host,client.Receive(challenge,true,Now)!);
+            Assert.Null(Receive(host,client.Receive(ready,true,Now)!));
+            host.Drain(Now,true,_=>true,(_,_)=>{});
+            string requestId=Guid.NewGuid().ToString("N");
+            Assert.Null(Receive(host,client.RequestSplit(requestId,
+                new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0")))!));
+            var outbox=new List<NetworkPacket>();
+            host.Drain(Now,true,_=>true,(_,p)=>outbox.Add(p));
+            var authorization=Assert.Single(outbox);
+            outbox.Clear();
+            return (f,coordinator,service,host,client,authorization,requestId,outbox);
+        }
+
+        // 已拒绝后同连接重发拆分请求必须返回最新 Rejected，而非缓存的旧授权。
+        var rejected=ConnectSplitChain();
+        var report=rejected.Client.Receive(rejected.Authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.NotExecuted.ToString(),report.Status);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),Receive(rejected.Host,report).Status);
+        var rejectedQuery=rejected.Client.QuerySplit(rejected.RequestId)!;
+        Assert.Null(Receive(rejected.Host,rejectedQuery));
+        rejected.Host.Drain(Now,true,_=>true,(_,p)=>rejected.Outbox.Add(p));
+        var rejectedResult=Assert.Single(rejected.Outbox);
+        Assert.Equal("result",rejectedResult.Kind);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),rejectedResult.Status);
+
+        // 进入待确认后同连接重发拆分请求不得再次返回缓存的 Authorized 授权。
+        var pending=ConnectSplitChain();
+        var pendingAuth=HostInventoryAuthorization.Decode(pending.Authorization.Payload)!;
+        pending.Coordinator.Expire(Now+HostRemoteTransactionCoordinator.DefaultLeaseMs+1);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            pending.Coordinator.StatusOf(pendingAuth.TransactionId));
+        var pendingQuery=pending.Client.QuerySplit(pending.RequestId)!;
+        Assert.Null(Receive(pending.Host,pendingQuery));
+        pending.Host.Drain(Now,true,_=>true,(_,p)=>pending.Outbox.Add(p));
+        var pendingResult=Assert.Single(pending.Outbox);
+        Assert.Equal("result",pendingResult.Kind);
+        Assert.Equal(NetworkStatus.Pending.ToString(),pendingResult.Status);
+    }
+
+    [Fact]
+    public void UnknownAndNonOwnerEvidenceCannotQuarantineOtherTransactions()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),Now)!;
+        var host=new HostNetworkSession(Handshake,execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,Now));
+        Connect(host,2);
+        var ready3=Connect(host,3);
+        var unknown=new RemoteExecutionEvidence(HostInventoryAuthorization.TransactionIdOf(3,requestId),
+            HostRemoteTransactionOperations.Split,3,false,authorization.Before,null);
+        var unknownPacket=ready3 with {Kind="execution",Status=NetworkStatus.NotExecuted.ToString(),
+            RequestId=requestId,Operation=HostRemoteTransactionOperations.Split,Payload=unknown.Encode()!};
+        Assert.Equal(NetworkStatus.Rejected.ToString(),
+            Receive(host,unknownPacket,sender:3).Status);
+        // 非所属玩家伪造他人物业事务身份同样拒绝，不影响原事务。
+        var forged=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null);
+        var forgedPacket=ready3 with {Kind="execution",Status=NetworkStatus.NotExecuted.ToString(),
+            RequestId=requestId,Operation=HostRemoteTransactionOperations.Split,Payload=forged.Encode()!};
+        Assert.Equal(NetworkStatus.Rejected.ToString(),
+            Receive(host,forgedPacket,sender:3).Status);
+        Assert.Equal(NetworkStatus.Rejected.ToString(),
+            Receive(host,forgedPacket with {Actor=2},sender:3).Status);
+        Assert.Equal(0,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Authorized,coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void TrimmedRejectedTombstoneLateAppliedEscalatesQuarantine()
+    {
+        var (f,coordinator,service,authorization,requestId)=CreateTrimmedRejectedTransaction();
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var applied=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,true,
+            authorization.Before,
+            new[]{new RemoteSlotExpectation(0,Binding("a"),7,Fp("a-0"),Fp("a-0")),
+                new RemoteSlotExpectation(2,authorization.After.Single(s=>s.Index==2).Binding!,
+                    3,Fp("new-2"),Fp("a-0"))});
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,applied,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        Assert.False(coordinator.HasOpenTransaction);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Verify(authorization.TransactionId,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.Reconcile(2,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.Lookup(2,requestId,RemoteSplitRequest.ContentHashOf(
+                RemoteSplitPlanRules.TryParse(authorization,out var plan)?plan:null)!,Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.Lookup(2,requestId,Fp("wrong"),Now).Status);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            service.Handle(2,requestId,request,Now).Status);
+        // 重复迟到证据与隔离后的普通报告保持幂等且不重新开放事务。
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,applied,Now));
+        Assert.Equal(1,f.Quarantined);
+        var notExecuted=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,
+            2,false,authorization.Before,null);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,notExecuted,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Fact]
+    public void TrimmedRejectedTombstoneLateUncertainEscalatesQuarantine()
+    {
+        var (f,coordinator,service,authorization,requestId)=CreateTrimmedRejectedTransaction();
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var uncertain=new RemoteExecutionEvidence(authorization.TransactionId,authorization.Operation,2,false,
+            authorization.Before,null){Uncertain=true};
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,uncertain,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,coordinator.StatusOf(authorization.TransactionId));
+        Assert.True(coordinator.HasUnresolvedTransaction);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.ReportEvidence(2,requestId,uncertain,Now));
+        Assert.Equal(1,f.Quarantined);
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            service.Handle(2,requestId,request,Now).Status);
+        // 非所属玩家与未知证据不能影响隔离状态或重新开放事务。
+        var forged=new RemoteExecutionEvidence(HostInventoryAuthorization.TransactionIdOf(3,requestId),
+            authorization.Operation,3,false,authorization.Before,null){Uncertain=true};
+        Assert.Equal(RemoteTransactionStatus.Rejected,
+            coordinator.ReportEvidence(3,requestId,forged,Now));
+        Assert.Equal(RemoteTransactionStatus.Quarantined,
+            coordinator.StatusOf(authorization.TransactionId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.Null(f.Store.Find(authorization.TransactionId));
+    }
+
+    [Theory]
+    [InlineData(10_000_000L,100L)]
+    [InlineData(100L,10_000_000L)]
+    public void ClockSkewBothDirectionsAllowsHandshakeAndExecutionWithinLocalWindow(
+        long hostStart,long guestStart)
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        long hostNow=hostStart,guestNow=guestStart;
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),hostNow)!;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,hostNow));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(guestNow)!,now:hostNow);
+        var confirm=client.Receive(challenge,true,guestNow)!;
+        var ready=Receive(host,confirm,now:hostNow);
+        var probe=client.Receive(ready,true,guestNow)!;
+        Assert.Equal("request",probe.Kind);
+        var report=client.Receive(host.Authorize(2,authorization)!,true,guestNow)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(NetworkStatus.Committed.ToString(),Receive(host,report,now:hostNow).Status);
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(1L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void GuestLocalWindowExpiresWithoutComparingHostAbsoluteClock()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        long hostNow=10_000_000;
+        long guestNow=100;
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),hostNow)!;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,hostNow));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(guestNow)!,now:hostNow);
+        var confirm=client.Receive(challenge,true,guestNow)!;
+        var ready=Receive(host,confirm,now:hostNow);
+        var probe=client.Receive(ready,true,guestNow)!;
+        Assert.Equal("request",probe.Kind);
+        var delayed=host.Authorize(2,authorization)!;
+        Assert.Null(client.Receive(delayed,true,guestNow+HostNetworkSession.LeaseMs));
+        Assert.False(client.Ready);
+        Assert.Equal(0,f.Executed);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void DelayedDuplicateAndOldConnectionAuthorizationAreRejected()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        long hostNow=10_000_000;
+        long guestNow=100;
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),hostNow)!;
+        var host=new HostNetworkSession(Handshake,
+            execute:(sender,p)=>ExecuteReport(f,coordinator,sender,p,hostNow));
+        var client=new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute);
+        var challenge=Receive(host,client.Tick(guestNow)!,now:hostNow);
+        var confirm=client.Receive(challenge,true,guestNow)!;
+        var ready=Receive(host,confirm,now:hostNow);
+        var probe=client.Receive(ready,true,guestNow)!;
+        Assert.Equal("request",probe.Kind);
+        var authPacket=host.Authorize(2,authorization)!;
+        var report=client.Receive(authPacket,true,guestNow)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,f.Executed);
+        // 重复授权复用既有缓存报告，不重复执行物理操作。
+        Assert.Equal(report,client.Receive(authPacket,true,guestNow));
+        Assert.Equal(1,f.Executed);
+        // 本地有效窗口到期后延迟授权被拒绝，不能借 Host 较大的绝对时钟延长权限。
+        long expired=guestNow+HostNetworkSession.LeaseMs;
+        var oldAuth=host.Authorize(2,authorization);
+        Assert.Null(client.Receive(oldAuth??authPacket,true,expired));
+        Assert.False(client.Ready);
+        // 重新认证后旧连接报告被 Host 拒绝，旧连接授权被客机拒绝。
+        long nextHost=hostNow+1000;
+        var newHello=client.Tick(expired)!;
+        var newChallenge=Receive(host,newHello,now:nextHost);
+        var newReady=Receive(host,client.Receive(newChallenge,true,expired)!,now:nextHost);
+        var newProbe=client.Receive(newReady,true,expired)!;
+        Assert.Equal("request",newProbe.Kind);
+        Assert.Null(client.Receive(authPacket,true,expired));
+        Assert.Equal(1,f.Executed);
+        Assert.Equal(NetworkStatus.SessionMismatch.ToString(),
+            Receive(host,report,now:nextHost).Status);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ClockOffsetDoesNotExtendHostAuthorizationLease()
+    {
+        var f=new Fixture();
+        var (core,baseline,plan,requestId)=f.PrepareSplit();
+        var coordinator=f.Coordinator();
+        long hostNow=100;
+        long guestNow=10_000_000;
+        var authorization=coordinator.Issue(2,requestId,core,baseline,plan,f.Observations(),hostNow)!;
+        long expiredHost=hostNow+HostRemoteTransactionCoordinator.DefaultLeaseMs+1000;
+        coordinator.Expire(expiredHost);
+        // 即使客机本地时钟仍在连接窗口内，Host 仍按自身时钟拒绝重新授予执行权。
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,
+            coordinator.StatusOf(authorization.TransactionId));
+        var hash=RemoteSplitRequest.ContentHashOf(RemoteSplitPlanRules.TryParse(
+            authorization,out var splitPlan)?splitPlan:null)!;
+        var lookup=coordinator.Lookup(2,requestId,hash,expiredHost);
+        Assert.Equal(RemoteTransactionStatus.PendingConfirmation,lookup.Status);
+        Assert.Null(lookup.Authorization);
+        Assert.True(guestNow-expiredHost>HostNetworkSession.LeaseMs);
+        Assert.Equal(0L,f.Store.Read().Revision);
     }
 
     private sealed class FakeItem

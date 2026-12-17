@@ -52,7 +52,8 @@ public sealed class ModEntry : Mod
     {
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
-            ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save?.CanBeginTransaction==true,
+            ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
+            ()=>save?.CanBeginTransaction==true,
             ObserveRemoteInventory);
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
@@ -791,7 +792,7 @@ public sealed class ModEntry : Mod
     // 原有 A2 写入路径仍仅允许本地主机，不能以此观察替代远端同步证明。
     private RemoteInventoryView? ObserveRemoteInventory(long actor,HostRemoteInventoryObservation observer)
     {
-        if(blocked||core==null||save==null||!Context.IsMainPlayer||!save.CanBeginTransaction)return null;
+        if(blocked||core==null||save==null||!Context.IsMainPlayer||!save.SessionUsable)return null;
         try
         {
             var checkpoint=save.Store.Read();
@@ -799,7 +800,7 @@ public sealed class ModEntry : Mod
             {observer.InvalidateAll();return null;}
             var frames=SmapiRemoteInventoryObservation.CaptureOnline(actor,core.Bindings);
             var current=save.Store.Read();
-            if(current.SaveId!=checkpoint.SaveId||current.Revision!=checkpoint.Revision||!save.CanBeginTransaction)
+            if(current.SaveId!=checkpoint.SaveId||current.Revision!=checkpoint.Revision||!save.SessionUsable)
             {observer.InvalidateAll();return null;}
             return observer.Observe(actor,checkpoint.SaveId,checkpoint.Revision,frames,state.Lifecycle.Find);
         }

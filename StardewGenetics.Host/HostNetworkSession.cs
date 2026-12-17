@@ -138,7 +138,7 @@ internal sealed class HostNetworkSession
     private readonly Func<long,NetworkPacket,NetworkPacket?>? split;
     private readonly string session=Guid.NewGuid().ToString("N");
     private readonly Dictionary<long,Peer> peers=new();
-    private readonly Queue<(long Sender,NetworkPacket Packet,long Received)> queue=new();
+    private readonly Queue<(long Sender,NetworkPacket Packet,long Received,bool QueryOnly)> queue=new();
 
     private sealed class Peer
     {
@@ -148,8 +148,6 @@ internal sealed class HostNetworkSession
         internal bool Confirmed;
         // 仅协议请求去重，不替代 Core 回执或实际事务幂等；拆分请求额外绑定载荷哈希与完整回执。
         internal Dictionary<string,RequestRecord> Requests=new(StringComparer.Ordinal);
-        // 客机执行报告按请求标识及载荷哈希去重；冲突载荷不进入裁决器。
-        internal Dictionary<string,(string PayloadHash,NetworkPacket Reply)> Executions=new(StringComparer.Ordinal);
     }
 
     private sealed class RequestRecord
@@ -171,7 +169,7 @@ internal sealed class HostNetworkSession
         queue.Clear();
         foreach(var peer in peers.Values)
         {
-            peer.Challenge=null;peer.Confirmed=false;peer.Requests.Clear();peer.Executions.Clear();
+            peer.Challenge=null;peer.Confirmed=false;peer.Requests.Clear();
         }
     }
     internal void Disconnect(long id)
@@ -200,6 +198,11 @@ internal sealed class HostNetworkSession
     }
 
     internal NetworkPacket? Receive(long sender,NetworkPacket p,long now,bool ready)
+        =>Receive(sender,p,now,ready,ready);
+
+    /// <summary>分离通信/证据接收门禁与业务授权门禁：保存冻结或开放事务期间仍允许已认证客机回传证据，
+    /// 但新的远端请求只在授权门禁允许时进入队列；重复拆分请求查询由协调器最新裁决决定回执。</summary>
+    internal NetworkPacket? Receive(long sender,NetworkPacket p,long now,bool sessionReady,bool authorizeReady)
     {
         NetworkPacket Error(NetworkStatus status)=>p.Reply("error",status) with {Payload=""};
         if(!peers.TryGetValue(sender,out var peer)||p.Actor!=sender)return Error(NetworkStatus.Rejected);
@@ -208,7 +211,7 @@ internal sealed class HostNetworkSession
             p.Operation==HostRemoteTransactionOperations.Split&&p.Payload!="";
         if(p.Kind!="execution"&&!splitRequest&&(p.Status!=""||p.Payload!=""))
             return Error(NetworkStatus.InvalidRequest);
-        if(!ready)return Error(NetworkStatus.Unavailable);
+        if(!sessionReady)return Error(NetworkStatus.Unavailable);
         if(p.Kind=="hello")
         {
             if(p.Session!=""||p.Connection!=""||p.ExpiresAt!=0||!HostNetworkWire.NoRequest(p))
@@ -231,20 +234,16 @@ internal sealed class HostNetworkSession
         }
         if(p.Kind=="execution")
         {
-            // 执行报告只允许 Executed/NotExecuted/Indeterminate；重复载荷复用回执，冲突载荷拒绝且不进入裁决器。
-            if(!HostNetworkWire.Token(p.RequestId)||p.Operation==""||p.Payload==""||
+            // 执行报告只允许 Executed/NotExecuted/Indeterminate；所有有效证据交由协调器裁决，
+            // 相同证据保持幂等，冲突/迟到 Uncertain 不由传输层静默丢弃。
+            if(!HostNetworkWire.Token(p.RequestId)||
+                p.Operation!=HostRemoteTransactionOperations.Split||p.Payload==""||
                 !(p.Status==NetworkStatus.Executed.ToString()||
                     p.Status==NetworkStatus.NotExecuted.ToString()||
                     p.Status==NetworkStatus.Indeterminate.ToString()))
                 return Error(NetworkStatus.InvalidRequest);
             if(!peer.Confirmed)return Error(NetworkStatus.Rejected);
-            string hash=PayloadHash(p.Payload);
-            if(peer.Executions.TryGetValue(p.RequestId,out var priorExecution))
-                return priorExecution.PayloadHash==hash?priorExecution.Reply:Error(NetworkStatus.Conflict);
-            if(peer.Executions.Count>=MaxRequests)return Error(NetworkStatus.Unavailable);
-            var reply=execute?.Invoke(sender,p)??Error(NetworkStatus.Unavailable);
-            peer.Executions.Add(p.RequestId,(hash,reply));
-            return reply;
+            return execute?.Invoke(sender,p)??Error(NetworkStatus.Unavailable);
         }
         if(p.Kind!="request"||!HostNetworkWire.Token(p.RequestId))
             return Error(NetworkStatus.InvalidRequest);
@@ -257,7 +256,14 @@ internal sealed class HostNetworkSession
             if(p.Operation!=prior.Operation)return Error(NetworkStatus.Conflict);
             if(isSplit&&prior.PayloadHash!=payloadHash)return Error(NetworkStatus.Conflict);
             if(prior.Status==null&&prior.Reply==null)return null;
-            if(isSplit)return prior.Reply??Error(NetworkStatus.Unavailable);
+            if(isSplit)
+            {
+                // 已完成拆分请求缓存不得掩盖协调器最新裁决；按当前连接重新查询/裁决，不重新签发授权。
+                if(queue.Count>=MaxQueue)return Error(NetworkStatus.Unavailable);
+                prior.Status=null;prior.Reply=null;
+                queue.Enqueue((sender,p,now,true));
+                return null;
+            }
             return prior.Operation==HostNetworkWire.Observe
                 ?Error(NetworkStatus.Unavailable):
                 prior.Status.HasValue?p.Reply("result",prior.Status.Value):Error(NetworkStatus.Unavailable);
@@ -267,9 +273,11 @@ internal sealed class HostNetworkSession
         if(isSplit&&(p.Payload==""||RemoteSplitRequest.Decode(p.Payload)==null))
             return Error(NetworkStatus.InvalidRequest);
         if(!isSplit&&p.Payload!="")return Error(NetworkStatus.InvalidRequest);
+        // 新远端授权/请求必须通过业务授权门禁；仅证据回传与状态查询不依赖本地事务发起权限。
+        if(isSplit&&!authorizeReady)return Error(NetworkStatus.Unavailable);
         if(queue.Count>=MaxQueue||peer.Requests.Count>=MaxRequests)return Error(NetworkStatus.Unavailable);
         peer.Requests.Add(p.RequestId,new RequestRecord{Operation=p.Operation,PayloadHash=payloadHash});
-        queue.Enqueue((sender,p,now));
+        queue.Enqueue((sender,p,now,false));
         return null;
     }
 
@@ -293,14 +301,21 @@ internal sealed class HostNetworkSession
     }
 
     internal void Drain(long now,bool ready,Func<long,bool> connected,Action<long,NetworkPacket> reply)
+        =>Drain(now,ready,ready,connected,reply);
+
+    /// <summary>分离通信可用性与新请求授权门禁；重复拆分状态查询及证据回传由协调器当前裁决处理。</summary>
+    internal void Drain(long now,bool sessionReady,bool authorizeReady,Func<long,bool> connected,
+        Action<long,NetworkPacket> reply)
     {
         for(int i=0;i<8&&queue.Count>0;i++)
         {
-            var (sender,p,received)=queue.Dequeue();
+            var (sender,p,received,queryOnly)=queue.Dequeue();
             if(!connected(sender)){Disconnect(sender);continue;}
             if(!peers.TryGetValue(sender,out var peer)||!Matches(peer,p,now)||!peer.Confirmed)continue;
-            var status=!ready?NetworkStatus.Unavailable:now-received>=QueueMs?
+            var status=!sessionReady?NetworkStatus.Unavailable:now-received>=QueueMs?
                 NetworkStatus.Rejected:NetworkStatus.Accepted;
+            if(status==NetworkStatus.Accepted&&p.Operation==HostRemoteTransactionOperations.Split&&
+                !queryOnly&&!authorizeReady)status=NetworkStatus.Unavailable;
             string payload="";
             NetworkPacket response;
             if(status==NetworkStatus.Accepted&&p.Operation==HostNetworkWire.Observe)
@@ -345,13 +360,18 @@ internal sealed class HostNetworkClient
     private readonly Func<HostInventoryAuthorization,IReadOnlyList<RemoteSlotExpectation>,
         RemoteExecutionOutcome?>? execute;
     // 相同授权内容只执行一次并复用报告；连接代际变化不恢复已执行事务的执行权，容量有界。
-    private readonly Dictionary<string,(string Hash,NetworkPacket Report)> executions=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,(string Hash,NetworkPacket Report,bool Confirmed)> executions=
+        new(StringComparer.Ordinal);
     // 拆分意图与结果查询记录；重连后同一请求只查询既有结果，不重新生成授权。
     private readonly Dictionary<string,(string Hash,RemoteSplitRequest Request,NetworkStatus? Result)>
         splitRequests=new(StringComparer.Ordinal);
+    // 重新认证后待回传的未确认执行证据；每条复用既有有界 executions，不重新执行或签发授权。
+    private readonly Queue<string> pendingRetransmissions=new();
     private bool executionFaulted;
     private NetworkPacket? hello,challenge,probe,observation;
     private long nextHello;
+    private long localExpiresAt;
+    private string? hostSession;
     internal bool Ready {get;private set;}
     internal NetworkStatus? LastResult {get;private set;}
     // 连接代际失效时丢弃观察视图；该视图不授权任何库存写入。
@@ -369,8 +389,9 @@ internal sealed class HostNetworkClient
     internal void Clear()
     {
         Ready=false;LastResult=null;hello=challenge=probe=observation=null;nextHello=0;InventoryView=null;
+        localExpiresAt=0;pendingRetransmissions.Clear();
         Cache?.Clear();Cache=null;
-        // executions/splitRequests/executionFaulted 保留在同一客机会话内，避免重连后重复执行。
+        // executions/splitRequests/executionFaulted 保留在同一 Host 存档会话内，避免重连后重复执行。
     }
 
     /// <summary>客机发起一次规范拆分意图请求；只传意图与预期前态，不传材料身份或候选结果。</summary>
@@ -421,7 +442,19 @@ internal sealed class HostNetworkClient
         if(p.Kind=="challenge"&&challenge==null&&HostNetworkWire.HasSession(p)&&
             HostNetworkWire.NoRequest(p)&&HostNetworkWire.IsReply(p,NetworkStatus.Accepted))
         {
+            // Host 存档会话令牌变化代表主机已重载/新会话：旧执行报告与请求记录不得迁移到新会话执行权。
+            if(hostSession!=null&&hostSession!=p.Session)
+            {
+                executions.Clear();
+                splitRequests.Clear();
+                pendingRetransmissions.Clear();
+                executionFaulted=false;
+            }
+            hostSession=p.Session;
             challenge=p;
+            // 不使用 Host 绝对时钟值决定本地权限；按本地单调时钟从认证挑战接收起维护保守有效窗口。
+            localExpiresAt=now>long.MaxValue-HostNetworkSession.LeaseMs
+                ?long.MaxValue:now+HostNetworkSession.LeaseMs;
             return p with {Kind="confirm",Status=""};
         }
         if(p.Kind=="error"&&challenge==null&&p.Session==""&&p.Connection==""&&
@@ -433,7 +466,7 @@ internal sealed class HostNetworkClient
         }
         if(challenge==null||p.Session!=challenge.Session||p.Connection!=challenge.Connection||
             p.ExpiresAt!=challenge.ExpiresAt)return null;
-        if(now>=challenge.ExpiresAt)
+        if(now>=localExpiresAt)
         {
             Clear();
             return null;
@@ -450,6 +483,10 @@ internal sealed class HostNetworkClient
             Ready=true;
             Cache=new GeneticClientCache(handshake,p.Session+":"+p.Connection);
             nextHello=now+20000;
+            pendingRetransmissions.Clear();
+            foreach(var id in executions.Where(pair=>!pair.Value.Confirmed)
+                .Select(pair=>pair.Key).OrderBy(id=>id,StringComparer.Ordinal))
+                pendingRetransmissions.Enqueue(id);
             return probe=p with {Kind="request",Status="",Operation=HostNetworkWire.Probe,
                 RequestId=Guid.NewGuid().ToString("N")};
         }
@@ -487,36 +524,65 @@ internal sealed class HostNetworkClient
                 splitRequests[authorization.RequestId]=split with {Result=NetworkStatus.Authorized};
             string hash=AuthorizationHash(authorization);
             if(executions.TryGetValue(authorization.TransactionId,out var prior))
-                return prior.Hash==hash?RebindReport(p,prior.Report):RefusedReport(p,authorization);
+                return prior.Hash==hash?RebindTransport(p,prior.Report):RefusedReport(p,authorization);
             if(executions.Count>=HostNetworkSession.MaxRequests||executionFaulted)return null;
             var report=BuildReport(p,authorization);
-            if(report!=null)executions.Add(authorization.TransactionId,(hash,report));
+            if(report!=null)executions.Add(authorization.TransactionId,(hash,report,false));
             return report;
         }
         if(Ready&&p.Operation==HostRemoteTransactionOperations.Split&&
-            (p.Kind is "result" or "error")&&
-            splitRequests.TryGetValue(p.RequestId,out var splitRequest)&&
-            TryStatus(p,out var splitStatus))
+            (p.Kind is "result" or "error")&&TryStatus(p,out var splitStatus))
         {
-            splitRequests[p.RequestId]=splitRequest with {Result=splitStatus};
+            if(splitRequests.TryGetValue(p.RequestId,out var splitRequest))
+                splitRequests[p.RequestId]=splitRequest with {Result=splitStatus};
+            if(p.Kind=="result")MarkExecutionConfirmed(p.RequestId,splitStatus);
             return null;
         }
         return null;
     }
 
-    private static NetworkPacket RebindReport(NetworkPacket authorization,NetworkPacket report)
-        =>report with
+    /// <summary>重新认证后取出一条未确认执行证据并按当前连接代际重新绑定传输字段；
+    /// 仅重传既有报告，不重新执行、不重新生成候选或授权。</summary>
+    internal NetworkPacket? NextRetransmission(long now)
+    {
+        if(!Ready||challenge==null)return null;
+        if(now>=localExpiresAt)
         {
-            ProtocolVersion=authorization.ProtocolVersion,
-            SaveId=authorization.SaveId,
-            RuntimeRevision=authorization.RuntimeRevision,
-            Actor=authorization.Actor,
-            Nonce=authorization.Nonce,
-            Session=authorization.Session,
-            Connection=authorization.Connection,
-            ExpiresAt=authorization.ExpiresAt,
-            RequestId=authorization.RequestId,
-            Operation=authorization.Operation
+            Clear();
+            return null;
+        }
+        while(pendingRetransmissions.Count>0)
+        {
+            string id=pendingRetransmissions.Dequeue();
+            if(executions.TryGetValue(id,out var entry)&&!entry.Confirmed)
+                return RebindTransport(challenge,entry.Report);
+        }
+        return null;
+    }
+
+    private void MarkExecutionConfirmed(string requestId,NetworkStatus status)
+    {
+        if(status is not (NetworkStatus.Committed or NetworkStatus.Rejected or NetworkStatus.Quarantined))
+            return;
+        foreach(var key in executions.Keys.ToArray())
+        {
+            var entry=executions[key];
+            if(entry.Report.RequestId==requestId&&!entry.Confirmed)
+                executions[key]=(entry.Hash,entry.Report,true);
+        }
+    }
+
+    private static NetworkPacket RebindTransport(NetworkPacket transport,NetworkPacket packet)
+        =>packet with
+        {
+            ProtocolVersion=transport.ProtocolVersion,
+            SaveId=transport.SaveId,
+            RuntimeRevision=transport.RuntimeRevision,
+            Actor=transport.Actor,
+            Nonce=transport.Nonce,
+            Session=transport.Session,
+            Connection=transport.Connection,
+            ExpiresAt=transport.ExpiresAt
         };
 
     private static string AuthorizationHash(HostInventoryAuthorization authorization)

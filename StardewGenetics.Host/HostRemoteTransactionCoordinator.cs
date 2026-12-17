@@ -33,7 +33,7 @@ internal sealed class HostRemoteTransactionCoordinator
     private readonly Func<bool>? canOperate;
     private readonly long leaseMs;
     private readonly Dictionary<string,Entry> ledger=new(StringComparer.Ordinal);
-    private readonly Dictionary<string,(RemoteTransactionStatus Status,string RequestHash)> tombstones=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Tombstone> tombstones=new(StringComparer.Ordinal);
     private long nextReconcile;
 
     private sealed class Entry
@@ -45,6 +45,16 @@ internal sealed class HostRemoteTransactionCoordinator
         internal TransactionReceipt? Receipt;
         internal long ExpiresAt;
         internal string RequestHash="";
+    }
+
+    private sealed class Tombstone
+    {
+        internal RemoteTransactionStatus Status;
+        internal string RequestHash;
+        internal long Actor;
+        internal bool Isolated;
+        internal Tombstone(RemoteTransactionStatus status,string requestHash,long actor)
+        {Status=status;RequestHash=requestHash;Actor=actor;}
     }
 
     /// <param name="observeSlots">Host 对目标玩家当前背包的原始槽位观察（绑定/数量/指纹，
@@ -193,10 +203,11 @@ internal sealed class HostRemoteTransactionCoordinator
     /// <summary>是否存在未终态事务；宿主本地/自动事务据此串行避让，防止 Core 修订在途失效。</summary>
     internal bool HasOpenTransaction=>OpenCount()>0;
 
-    /// <summary>保存边界是否存在未收敛（含已隔离）远端事务：无法取消原版保存时必须保持写入冻结。</summary>
+    /// <summary>保存边界是否存在未收敛（含已隔离）远端事务：无法取消原版保存时必须保持写入冻结。
+    /// 已拒绝事务裁剪后由迟到证据升级的隔离状态同样视为未收敛。</summary>
     internal bool HasUnresolvedTransaction=>ledger.Values.Any(e=>e.Status is RemoteTransactionStatus.Authorized
         or RemoteTransactionStatus.Executed or RemoteTransactionStatus.PendingConfirmation
-        or RemoteTransactionStatus.Quarantined);
+        or RemoteTransactionStatus.Quarantined)||tombstones.Values.Any(t=>t.Isolated);
 
     /// <summary>接收客机执行证据并裁决；终态事务不重开，冲突或不确定证据进入隔离。</summary>
     internal RemoteTransactionStatus ReportEvidence(long actor,string requestId,
@@ -209,10 +220,21 @@ internal sealed class HostRemoteTransactionCoordinator
             return RemoteTransactionStatus.Rejected;
         if(!ledger.TryGetValue(evidence.TransactionId,out var entry))
         {
-            // 终态记录已裁剪：身份已绑定当前行动者与请求；复用 Core 回执或终态墓碑保持幂等。
+            // 终态记录已裁剪：身份已绑定当前行动者与请求；复用 Core 回执或终态墓碑。
             if(tombstones.TryGetValue(evidence.TransactionId,out var tombstone))
-                return tombstone.Status==RemoteTransactionStatus.Committed
-                    ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected;
+            {
+                if(tombstone.Status==RemoteTransactionStatus.Committed)
+                    return RemoteTransactionStatus.Committed;
+                if(tombstone.Isolated)return RemoteTransactionStatus.Quarantined;
+                if(evidence.Applied||evidence.Uncertain)
+                {
+                    // 已拒绝事务裁剪后仍保留隔离裁决语义；重复迟到证据幂等且不重复触发门禁。
+                    tombstone.Isolated=true;
+                    try{quarantine();}catch{}
+                    return RemoteTransactionStatus.Quarantined;
+                }
+                return RemoteTransactionStatus.Rejected;
+            }
             return store.Find(evidence.TransactionId)!=null
                 ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected;
         }
@@ -247,6 +269,15 @@ internal sealed class HostRemoteTransactionCoordinator
             Quarantine(entry);
             return entry.Status;
         }
+        // 租期过期不得降低证据内容校验标准：Applied 证据必须同时匹配授权前后态。
+        if(evidence.Applied&&
+            (!RemoteSlotExpectationRules.SameList(entry.Authorization.Before,evidence.Observed)||
+             !RemoteSlotExpectationRules.MatchesAfter(entry.Authorization,evidence.Result)))
+        {
+            entry.Evidence=evidence;
+            Quarantine(entry);
+            return entry.Status;
+        }
         if(now>entry.ExpiresAt)
         {
             // 过期仍保留收到的执行失败/成功证据，待确认状态不丢弃证据；后续只读复核可据此裁决。
@@ -258,13 +289,6 @@ internal sealed class HostRemoteTransactionCoordinator
         {
             entry.Evidence=evidence;
             return VerifyEntry(entry,now);
-        }
-        // 客机声称已执行：其执行前观察必须与授权前态一致，执行后必须与授权后态一致。
-        if(!RemoteSlotExpectationRules.SameList(entry.Authorization.Before,evidence.Observed)||
-            !RemoteSlotExpectationRules.MatchesAfter(entry.Authorization,evidence.Result))
-        {
-            Quarantine(entry);
-            return entry.Status;
         }
         // 客机执行成功不等于 Host 验证成功或最终提交；由调用方随后 Verify 独立观察裁决。
         entry.Evidence=evidence;
@@ -300,6 +324,7 @@ internal sealed class HostRemoteTransactionCoordinator
         if(tombstones.TryGetValue(id,out var tombstone))
         {
             if(tombstone.RequestHash!=requestHash)return (RemoteTransactionStatus.Rejected,null);
+            if(tombstone.Isolated)return (RemoteTransactionStatus.Quarantined,null);
             return (tombstone.Status==RemoteTransactionStatus.Committed
                 ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected,null);
         }
@@ -310,7 +335,12 @@ internal sealed class HostRemoteTransactionCoordinator
     /// <summary>对指定事务执行 Host 独立观察验证；验证通过才提交 Core，不依赖客机自报成功。</summary>
     internal RemoteTransactionStatus Verify(string transactionId,long now)
     {
-        if(!ledger.TryGetValue(transactionId,out var entry))return RemoteTransactionStatus.Rejected;
+        if(!ledger.TryGetValue(transactionId,out var entry))
+        {
+            if(tombstones.TryGetValue(transactionId,out var tombstone))
+                return tombstone.Isolated?RemoteTransactionStatus.Quarantined:tombstone.Status;
+            return RemoteTransactionStatus.Rejected;
+        }
         if(entry.Status is RemoteTransactionStatus.Committed or RemoteTransactionStatus.Rejected
             or RemoteTransactionStatus.Quarantined)
             return entry.Status;
@@ -334,6 +364,12 @@ internal sealed class HostRemoteTransactionCoordinator
             }
             var status=VerifyEntry(entry,now);
             if(Rank(status)>Rank(worst))worst=status;
+        }
+        foreach(var tombstone in tombstones.Values)
+        {
+            if(tombstone.Actor!=actor||!tombstone.Isolated)continue;
+            any=true;
+            worst=RemoteTransactionStatus.Quarantined;
         }
         return any?worst:RemoteTransactionStatus.Rejected;
     }
@@ -386,7 +422,9 @@ internal sealed class HostRemoteTransactionCoordinator
     }
 
     internal RemoteTransactionStatus? StatusOf(string transactionId)
-        =>ledger.TryGetValue(transactionId,out var entry)?entry.Status:null;
+        =>ledger.TryGetValue(transactionId,out var entry)?entry.Status:
+            tombstones.TryGetValue(transactionId,out var tombstone)&&tombstone.Isolated
+                ?RemoteTransactionStatus.Quarantined:null;
 
     private static int Rank(RemoteTransactionStatus status)=>status switch
     {
@@ -604,7 +642,8 @@ internal sealed class HostRemoteTransactionCoordinator
             if(pair.Value.Status is not (RemoteTransactionStatus.Committed
                 or RemoteTransactionStatus.Rejected))continue;
             if(tombstones.Count>=MaxRejectedTombstones)break;
-            tombstones.Add(pair.Key,(pair.Value.Status,pair.Value.RequestHash));
+            tombstones.Add(pair.Key,new Tombstone(pair.Value.Status,pair.Value.RequestHash,
+                pair.Value.Authorization.Actor));
             ledger.Remove(pair.Key);
         }
     }

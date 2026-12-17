@@ -11,7 +11,8 @@ internal sealed class SmapiNetworkAdapter
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
     private readonly string modId;
-    private readonly Func<bool> hostReady;
+    private readonly Func<bool> sessionReady;
+    private readonly Func<bool> businessReady;
     private readonly Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe;
     private HostRemoteInventoryObservation? remoteInventory;
     private HostRemoteTransactionCoordinator? remoteCoordinator;
@@ -26,10 +27,11 @@ internal sealed class SmapiNetworkAdapter
     /// <summary>真实远端库存写入门禁；双机实机与保存一致性未验收前保持关闭。</summary>
     internal static readonly bool RealRemoteWritesEnabled=false;
 
-    internal SmapiNetworkAdapter(IModHelper helper,IMonitor monitor,string modId,Func<bool> hostReady,
-        Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe)
+    internal SmapiNetworkAdapter(IModHelper helper,IMonitor monitor,string modId,Func<bool> sessionReady,
+        Func<bool> businessReady,Func<long,HostRemoteInventoryObservation,RemoteInventoryView?> observe)
     {
-        this.helper=helper;this.monitor=monitor;this.modId=modId;this.hostReady=hostReady;this.observe=observe;
+        this.helper=helper;this.monitor=monitor;this.modId=modId;
+        this.sessionReady=sessionReady;this.businessReady=businessReady;this.observe=observe;
         helper.Events.Multiplayer.ModMessageReceived+=OnMessage;
         helper.Events.Multiplayer.PeerConnected+=OnConnected;
         helper.Events.Multiplayer.PeerDisconnected+=OnDisconnected;
@@ -96,7 +98,9 @@ internal sealed class SmapiNetworkAdapter
     private bool IsActive=>Context.ScreenId==0&&Context.IsWorldReady&&gameId==CurrentGameId()&&
         Game1.player!=null&&Game1.player.UniqueMultiplayerID==localId&&
         Game1.MasterPlayer!=null&&Game1.MasterPlayer.UniqueMultiplayerID==hostId;
-    private bool Ready=>IsActive&&Context.IsMainPlayer&&!saving&&hostReady();
+    // 通信/证据接收与本地业务/新授权门禁分离：在途远端事务只关闭业务门禁。
+    private bool SessionReady=>IsActive&&Context.IsMainPlayer&&!saving&&sessionReady();
+    private bool BusinessReady=>SessionReady&&businessReady();
 
     private IMultiplayerPeer? Peer(long id)
     {
@@ -115,7 +119,7 @@ internal sealed class SmapiNetworkAdapter
 
     private RemoteInventoryView? ObserveRemoteInventory(long id)
     {
-        if(!Ready||remoteInventory==null||!ObservedRemote(id))return null;
+        if(!SessionReady||remoteInventory==null||!ObservedRemote(id))return null;
         return observe(id,remoteInventory);
     }
 
@@ -183,7 +187,7 @@ internal sealed class SmapiNetworkAdapter
             {
                 if(host==null||!ObservedRemote(e.FromPlayerID)||!host.Admit(e.FromPlayerID,now))return;
                 if(!HostNetworkWire.TryDecode(e.ReadAs<string>(),out var packet,allowPayload:true)||packet==null)return;
-                var reply=host.Receive(e.FromPlayerID,packet,now,Ready);
+                var reply=host.Receive(e.FromPlayerID,packet,now,SessionReady,BusinessReady);
                 if(reply!=null)Send(e.FromPlayerID,reply);
             }
             else if(client!=null&&!saving)
@@ -196,6 +200,7 @@ internal sealed class SmapiNetworkAdapter
                 var priorView=client.InventoryView;
                 var reply=client.Receive(packet,true,now);
                 if(reply!=null)Send(hostId,reply);
+                while(!saving&&client.NextRetransmission(now) is { } pending)Send(hostId,pending);
                 if(prior!=client.LastResult&&client.LastResult is { } status)
                     monitor.Log($"Genetics A3.1 protocol result: {status} ({packet.RequestId}); no business transaction.",LogLevel.Trace);
                 if(priorView!=client.InventoryView&&client.InventoryView is { } view)
@@ -222,7 +227,7 @@ internal sealed class SmapiNetworkAdapter
                     remoteCoordinator?.Expire(now);
                     if(remoteCoordinator?.HasPendingConfirmation==true)remoteCoordinator.ReconcilePending(now);
                 }
-                host?.Drain(now,Ready,ObservedRemote,(target,packet)=>{
+                host?.Drain(now,SessionReady,BusinessReady,ObservedRemote,(target,packet)=>{
                     Send(target,packet);
                     if(packet.Status==NetworkStatus.Accepted.ToString())
                         monitor.Log($"Genetics A3.1 probe accepted from {target}: {packet.RequestId}; no business transaction.",LogLevel.Trace);
