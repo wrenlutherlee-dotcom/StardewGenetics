@@ -155,7 +155,7 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5 自动化与打包验收候选完成；B0.4 文档收敛完成；真实游戏集成验证待用户执行；B1–B10 待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；真实游戏集成验证待用户执行；B1–B10 待实施）
 
 B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
@@ -323,13 +323,33 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 
 以上仅为纯逻辑/静态/构建与打包文件验证，不证明 SMAPI 真实加载、依赖缺失/不兼容实机行为、真实 Content Patcher 时序、StardewUI Continued 渲染/输入/本地化/分屏、Harmony 回滚或真实存档/双机联机；`RealRemoteWritesEnabled=false` 保持，相关实机门禁全部保留。未修改生产 Core/Host 源码、公共 API 契约或遗传规则。
 
+### B0.5-R1 Host API 暴露缺陷修复与自动化验收结果（2026-12-17）
+
+真实游戏日志（B0.5 安装包实机启动）：
+- `[SMAPI] Stardew Genetics Host (Development) provides an API instance with a non-public type. This isn't currently supported, so the API won't be available to other mods.`
+- `[Stardew Genetics Base (Development)] Base initialization failed: MissingApi`
+
+缺陷与实际调用链：Host `ModEntry.GetApi()` 返回 `startup`（实际类型 `StartupApi`），而 `StartupApi` 原声明为 `internal sealed class`，SMAPI 因 API 实例类型非公开拒绝暴露，Base 获取 Host API 得到 `null` 并报 `MissingApi`。核查 HEAD `0734afd4` 后确认现有公共 `IGeneticsHostApi` 契约、权限、事务及初始化逻辑无需改动。
+
+修复：仅将 `StardewGenetics.Host/StartupApi.cs` 中的 `StartupApi` 改为 `public sealed class`，保留 `internal` 构造函数与全部 `internal` 生命周期/通知方法，不改变现有公共 API 契约、权限、事务及初始化逻辑，不新增通用 API 包装层，未修改存档格式，`RealRemoteWritesEnabled=false` 保持。
+
+回归测试：`StardewGenetics.Core/Tests/Production/A6ExtensionAndHostApiTests.cs` 新增 `HostApiImplementationTypeIsPubliclyVisibleWithInternalLifecycle`，验证 `StartupApi` 实际实现类型公开可见（`IsPublic`/`IsVisible`/`sealed` 且实现 `IGeneticsHostApi`），同时验证构造函数与生命周期/通知方法保持 internal 非公开。
+
+本地实测命令与结果（未启动真实游戏、未修改游戏 Mods 目录或存档、未查询 GitHub Actions）：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 917/917 通过（0 失败、0 跳过；测试工程保留 3 个既有 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 38/38 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 重新生成 `out/StardewGenetics.Dev/` 与 `out/StardewGenetics.Dev-0.1.0-alpha.zip`，`Package layout validation passed.`。
+
+待用户实机复验：使用重新生成的安装包替换隔离 Mods 目录中的 Host/Base 后重新启动游戏，确认 SMAPI 不再输出 `provides an API instance with a non-public type`，Base 不再报 `Base initialization failed: MissingApi`，并出现 `Host API acquired`、启动注册、Host 初始化冻结及 `Base runtime foundation initialized with frozen official genetic content` 日志；随后继续执行下方 B0.5 综合真实游戏验收步骤。自动化通过不等同于实机验收通过。
+
 ### B0.5 综合真实游戏验收步骤（整合 B0.1–B0.3-R1，待用户执行）
 
 以下为一次集中验收清单，复用上文 B0.1/B0.2/B0.3 的详细步骤与 Content Patcher 探针包示例（不重复维护多份方案）。在隔离 Mods 目录与隔离存档中执行，不修改正式 Mods 目录或正式存档，不开启 `RealRemoteWritesEnabled`。基准环境记录：Stardew Valley 1.6.15、SMAPI 4.5.2、StardewUI Continued 0.6.4-unofficial-mushymato.1（`focustense.StardewUI`，Nexus 43861，独立安装）、可选 Content Patcher 2.9.1（`Pathoschild.ContentPatcher`）。将 `out/StardewGenetics.Dev/` 内容（或解压 `out/StardewGenetics.Dev-0.1.0-alpha.zip`）放入隔离 Mods 目录；不向 `StardewGenetics.Base/` 复制 Host/Core/StardewUI 程序集。
 
 1. **基础加载与安装组合**（对应 B0.1/B0.3 步骤）：
    - 仅放置 `StardewGenetics.Host/`：启动后 Host 正常初始化冻结、无 manifest 缺失/异常；Base 未加载且不影响 Host；进入隔离存档、返回标题、重新进入存档无异常。
-   - 放置 `StardewGenetics.Host/`、`StardewGenetics.Base/` 并独立安装 StardewUI Continued：SMAPI 识别全部模组；日志包含 Base entry loaded、StardewUI Continued API acquired 与视图目录注册、Host API acquired（`0.2.0-alpha`、能力位完整）、startup registration callback entered before rule freeze、Host 初始化的 content revision/rules fingerprint、`Base runtime foundation initialized with frozen official genetic content`；进入存档后出现 `Host save session changed: Available` 与 `Base save-level foundation ready`；隔离存档使用后无未预期库存/Crop/遗传材料修改（Base 官方最小样本会参与原版作物生命周期，禁止正式存档）。
+   - 放置 `StardewGenetics.Host/`、`StardewGenetics.Base/` 并独立安装 StardewUI Continued：SMAPI 识别全部模组，且不再出现 `provides an API instance with a non-public type` 警告；日志包含 Base entry loaded、StardewUI Continued API acquired 与视图目录注册、Host API acquired（`0.2.0-alpha`、能力位完整）、startup registration callback entered before rule freeze、Host 初始化的 content revision/rules fingerprint、`Base runtime foundation initialized with frozen official genetic content`，Base 不出现 `Base initialization failed: MissingApi`；进入存档后出现 `Host save session changed: Available` 与 `Base save-level foundation ready`；隔离存档使用后无未预期库存/Crop/遗传材料修改（Base 官方最小样本会参与原版作物生命周期，禁止正式存档）。
    - 移除 Host 仅保留 Base：SMAPI 报告 `StardewGenetics.Host` 必需依赖缺失并跳过 Base，不出现 Base 成功日志或未处理异常。
    - 移除 StardewUI Continued：SMAPI 报告 `focustense.StardewUI` 必需依赖缺失并跳过 Base，Host 独立运行；若绕过 manifest 令 API 缺失，Base 记录 UI 初始化失败诊断并停止初始化，不报告成功。
    - 安装不兼容版本（如原版 StardewUI 0.6.1 或低于最低版本，或构造 Host API 版本/能力不匹配）：SMAPI 或 Base 日志明确给出最低版本/Nexus 43861/API 版本或能力诊断并拒绝初始化，不产生虚假成功状态；无法在实机构造的场景记录为待验证。

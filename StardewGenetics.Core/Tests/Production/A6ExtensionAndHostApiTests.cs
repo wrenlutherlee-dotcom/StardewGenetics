@@ -396,6 +396,39 @@ public sealed class A6ExtensionAndHostApiTests
     }
 
     [Fact]
+    public void HostApiImplementationTypeIsPubliclyVisibleWithInternalLifecycle()
+    {
+        var type=typeof(StartupApi);
+        Assert.True(type.IsPublic);
+        Assert.True(type.IsVisible);
+        Assert.True(type.IsSealed);
+        Assert.True(typeof(IGeneticsHostApi).IsAssignableFrom(type));
+        Assert.Empty(type.GetConstructors(System.Reflection.BindingFlags.Public|
+            System.Reflection.BindingFlags.Instance));
+        var constructor=Assert.Single(type.GetConstructors(System.Reflection.BindingFlags.NonPublic|
+            System.Reflection.BindingFlags.Instance));
+        Assert.True(constructor.IsAssembly);
+        Assert.False(constructor.IsPublic);
+        var lifecycleNames=new[]
+        {
+            "NotifyAuthorizedInventoryViewChanged","NotifySaveSessionChanged",
+            "NotifyRegistrationCompleted","OpenEvents","CloseEvents","PublishCommitted",
+            "Complete","Abort"
+        };
+        var lifecycleMethods=type.GetMethods(System.Reflection.BindingFlags.Public|
+                System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)
+            .Where(method=>!method.IsSpecialName&&lifecycleNames.Contains(method.Name))
+            .ToArray();
+        foreach(var name in lifecycleNames)
+            Assert.Contains(lifecycleMethods,method=>method.Name==name);
+        Assert.All(lifecycleMethods,method=>
+        {
+            Assert.False(method.IsPublic,method.Name);
+            Assert.True(method.IsAssembly,method.Name);
+        });
+    }
+
+    [Fact]
     public void HostApiReturnsUnsupportedWhenInitializedWithoutOperationHandler()
     {
         var initialized=true;
