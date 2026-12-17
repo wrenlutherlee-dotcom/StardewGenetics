@@ -7,12 +7,13 @@ using StardewGenetics.Core.Transactions;
 namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
-public sealed class StartupApi : IGeneticsHostApi
+public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
         HostApiCapabilities.AuthorizedInventoryView|HostApiCapabilities.EventSubscription|
-        HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources;
+        HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
+        HostApiCapabilities.EntityInspection;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -22,6 +23,7 @@ public sealed class StartupApi : IGeneticsHostApi
     private readonly Func<HostMultiplayerRole>? role;
     private readonly Func<HostOperationRequest,HostOperationResult>? submitOperation;
     private readonly Func<string,IGeneticsResources?>? resourcesForOwner;
+    private readonly Func<string,object?,HostMaterialEntityLookup>? inspectEntity;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
     private readonly Dictionary<string,(string Key,HostOperationResult Result)> operationResults=new(StringComparer.Ordinal);
     private Action? authorizedInventoryViewChanged;
@@ -41,7 +43,8 @@ public sealed class StartupApi : IGeneticsHostApi
         Func<bool>? canWrite=null,
         Func<HostMultiplayerRole>? role=null,
         Func<HostOperationRequest,HostOperationResult>? submitOperation=null,
-        Func<string,IGeneticsResources?>? resourcesForOwner=null)
+        Func<string,IGeneticsResources?>? resourcesForOwner=null,
+        Func<string,object?,HostMaterialEntityLookup>? inspectEntity=null)
     {
         this.installed=installed;
         this.authorizedView=authorizedView;
@@ -52,6 +55,18 @@ public sealed class StartupApi : IGeneticsHostApi
         this.role=role;
         this.submitOperation=submitOperation;
         this.resourcesForOwner=resourcesForOwner;
+        this.inspectEntity=inspectEntity;
+    }
+    /// <summary>按已安装所有者权限只读检查实体；未授权、未初始化或无处理器时安全拒绝。</summary>
+    public HostMaterialEntityLookup InspectEntity(string ownerId,object? entity)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostMaterialLookupStatus.Unauthorized);
+        if(!IsInitialized)return new(HostMaterialLookupStatus.Unavailable);
+        if(inspectEntity==null)return new(HostMaterialLookupStatus.UnsupportedEntity);
+        try{return inspectEntity(ownerId,entity)??new(HostMaterialLookupStatus.Unavailable);}
+        catch(InvalidOperationException){return new(HostMaterialLookupStatus.Unavailable);}
+        catch(ArgumentException){return new(HostMaterialLookupStatus.Unavailable);}
     }
     public string ApiVersion=>GeneticsApiVersion.Current;
     public HostApiStatus GetStatus()

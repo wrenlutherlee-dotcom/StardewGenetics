@@ -35,7 +35,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.EventSubscription,
         HostApiCapabilities.SaveStatus,
         HostApiCapabilities.HostOperations,
-        HostApiCapabilities.Resources
+        HostApiCapabilities.Resources,
+        HostApiCapabilities.EntityInspection
     };
 
     [Fact]

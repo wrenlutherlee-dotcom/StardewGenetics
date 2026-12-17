@@ -1,0 +1,362 @@
+using System.Security.Cryptography;
+using System.Text;
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.History;
+
+namespace StardewGenetics.Base;
+
+/// <summary>接触或观察遗传材料时产生的自动发现方式。</summary>
+internal enum ObserveMode
+{
+    Encounter,
+    Observe
+}
+
+/// <summary>自动发现处理结果。</summary>
+internal enum DiscoveryOutcome
+{
+    InvalidMaterial,
+    Unchanged,
+    Changed
+}
+
+/// <summary>规范化基因型签名；与 Core 遗传等价语义保持一致，不依赖材料身份。</summary>
+internal static class GenotypeSignature
+{
+    internal static string? Compute(GeneticRecord? record,GenomeSchema? schema)
+    {
+        if(record?.Material==null||schema==null)return null;
+        var material=record.Material;
+        if(material.Identity.Schema!=schema.Identity)return null;
+        if(material.Ploidy<0)return null;
+        var builder=new StringBuilder();
+        builder.Append(material.Identity.SpeciesId).Append('|')
+            .Append(material.Identity.Schema.Id).Append('|')
+            .Append(material.Identity.Schema.Version).Append('|')
+            .Append((int)material.Kind).Append('|')
+            .Append(material.Ploidy);
+        foreach(var chromosome in schema.Chromosomes.OrderBy(item=>item.Number))
+        {
+            int copies=material.Chromosomes.GetValueOrDefault(chromosome.Number,material.Ploidy);
+            if(copies<0)return null;
+            var loci=schema.Loci.Where(locus=>locus.Chromosome==chromosome.Number)
+                .OrderBy(locus=>locus.Id,StringComparer.Ordinal).ToArray();
+            var slots=Enumerable.Range(0,copies).Select(_=>new string?[loci.Length]).ToArray();
+            for(int j=0;j<loci.Length;j++)
+            {
+                var locus=loci[j];
+                if(!CopyPositions.TryGet(material,locus.Id,chromosome.Number,out var indices))return null;
+                if(!material.Genes.TryGetValue(locus.Id,out var alleles))continue;
+                for(int k=0;k<indices.Count;k++)
+                {
+                    if(k>=alleles.Count)return null;
+                    int slot=indices[k];
+                    if(slot<0||slot>=slots.Length)return null;
+                    slots[slot][j]=alleles[k];
+                }
+            }
+            var signatures=slots.Select(SlotSignature).OrderBy(value=>value,StringComparer.Ordinal).ToArray();
+            builder.Append("|c").Append(chromosome.Number).Append(':')
+                .Append(string.Join("/",signatures));
+        }
+        var bytes=SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexString(bytes);
+    }
+
+    private static string SlotSignature(string?[] alleles)
+    {
+        var builder=new StringBuilder();
+        foreach(var allele in alleles)
+        {
+            if(allele==null){builder.Append("!;");continue;}
+            builder.Append(allele.Length).Append(':').Append(allele).Append(';');
+        }
+        return builder.ToString();
+    }
+}
+
+/// <summary>自动发现与知识继承规则：不伪造未检测等位基因/基因型发现，不删除已获知识。</summary>
+internal static class CodexDiscovery
+{
+    internal static DiscoveryOutcome Observe(CodexSaveState? state,TrackedMaterial? material,ObserveMode mode,
+        ResearchDifficulty difficulty,GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(state==null||material?.Record?.Material==null||string.IsNullOrWhiteSpace(material.Record.MaterialId)||
+            catalog==null||!catalog.RulesFrozen||query==null)return DiscoveryOutcome.InvalidMaterial;
+        if(mode!=ObserveMode.Encounter&&mode!=ObserveMode.Observe)return DiscoveryOutcome.InvalidMaterial;
+        if(material.State is not ("core.active" or "core.stored"))return DiscoveryOutcome.InvalidMaterial;
+        var record=material.Record;
+        var genetic=record.Material;
+        if(string.IsNullOrWhiteSpace(genetic.Identity.SpeciesId)||genetic.Identity.Schema==null)
+            return DiscoveryOutcome.InvalidMaterial;
+        var species=catalog.Species.FirstOrDefault(item=>
+            string.Equals(item.Id,genetic.Identity.SpeciesId,StringComparison.Ordinal));
+        if(species==null||species.Schema!=genetic.Identity.Schema)return DiscoveryOutcome.InvalidMaterial;
+        if(!catalog.Schemas.Any(schema=>schema.Identity==species.Schema))return DiscoveryOutcome.InvalidMaterial;
+        try
+        {
+            if(query.Validate(record).Count!=0)return DiscoveryOutcome.InvalidMaterial;
+        }
+        catch(Exception)
+        {
+            return DiscoveryOutcome.InvalidMaterial;
+        }
+        var phenotype=new List<string>();
+        if(mode==ObserveMode.Observe&&genetic.Kind==GeneticMaterialKind.Individual)
+        {
+            try
+            {
+                foreach(var effect in query.EvaluatePhenotype(record)
+                    .Where(effect=>!string.IsNullOrWhiteSpace(effect.EffectId)&&!effect.Blocked&&
+                        (effect.NumericValue.HasValue||effect.DiscreteValues.Count>0))
+                    .Select(effect=>effect.EffectId)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(id=>id,StringComparer.Ordinal))
+                    phenotype.Add(effect);
+            }
+            catch(Exception)
+            {
+                return DiscoveryOutcome.InvalidMaterial;
+            }
+        }
+        bool changed=false;
+        var entry=state.Species.FirstOrDefault(item=>
+            string.Equals(item.SpeciesId,genetic.Identity.SpeciesId,StringComparison.Ordinal)&&
+            string.Equals(item.SchemaId,genetic.Identity.Schema.Id,StringComparison.Ordinal)&&
+            item.SchemaVersion==genetic.Identity.Schema.Version);
+        if(entry==null)
+        {
+            entry=new SpeciesKnowledgeEntry
+            {
+                SpeciesId=genetic.Identity.SpeciesId,
+                SchemaId=genetic.Identity.Schema.Id,
+                SchemaVersion=genetic.Identity.Schema.Version,
+                Level=mode==ObserveMode.Observe?KnowledgeLevel.Observed:KnowledgeLevel.Encountered
+            };
+            state.Species.Add(entry);
+            changed=true;
+        }
+        else if(mode==ObserveMode.Observe&&entry.Level<KnowledgeLevel.Observed)
+        {
+            entry.Level=KnowledgeLevel.Observed;
+            changed=true;
+        }
+        if(mode==ObserveMode.Observe)
+        {
+            if(GeneticsVisibility.CanObservePloidy(difficulty)&&genetic.Ploidy>0&&
+                !entry.ObservedPloidies.Contains(genetic.Ploidy))
+            {
+                entry.ObservedPloidies.Add(genetic.Ploidy);
+                changed=true;
+            }
+            foreach(var effectId in phenotype)
+            {
+                var trait=state.Traits.FirstOrDefault(item=>
+                    string.Equals(item.SpeciesId,genetic.Identity.SpeciesId,StringComparison.Ordinal)&&
+                    string.Equals(item.SchemaId,genetic.Identity.Schema.Id,StringComparison.Ordinal)&&
+                    item.SchemaVersion==genetic.Identity.Schema.Version&&
+                    string.Equals(item.EffectId,effectId,StringComparison.Ordinal));
+                if(trait==null)
+                {
+                    state.Traits.Add(new TraitKnowledgeEntry
+                    {
+                        SpeciesId=genetic.Identity.SpeciesId,
+                        SchemaId=genetic.Identity.Schema.Id,
+                        SchemaVersion=genetic.Identity.Schema.Version,
+                        EffectId=effectId,
+                        Level=KnowledgeLevel.Observed
+                    });
+                    changed=true;
+                }
+                else if(trait.Level<KnowledgeLevel.Observed)
+                {
+                    trait.Level=KnowledgeLevel.Observed;
+                    changed=true;
+                }
+            }
+        }
+        return changed?DiscoveryOutcome.Changed:DiscoveryOutcome.Unchanged;
+    }
+
+    internal static bool RecordDetection(CodexSaveState? state,string? materialId,TrackedMaterial? material,
+        GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(state==null||string.IsNullOrWhiteSpace(materialId)||material?.Record?.Material==null||
+            catalog==null||!catalog.RulesFrozen||query==null)return false;
+        if(material.State is not ("core.active" or "core.stored"))return false;
+        var record=material.Record;
+        var genetic=record.Material;
+        if(genetic.Kind!=GeneticMaterialKind.Individual)return false;
+        var species=catalog.Species.FirstOrDefault(item=>
+            string.Equals(item.Id,genetic.Identity.SpeciesId,StringComparison.Ordinal));
+        if(species==null||species.Schema!=genetic.Identity.Schema)return false;
+        var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==species.Schema);
+        if(schema==null)return false;
+        string? key;
+        try
+        {
+            if(query.Validate(record).Count!=0)return false;
+            key=GenotypeSignature.Compute(record,schema);
+        }
+        catch(Exception)
+        {
+            return false;
+        }
+        if(string.IsNullOrWhiteSpace(key))return false;
+        bool changed=false;
+        if(RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Ploidy,key,
+            genetic.Genes))
+            changed=true;
+        if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))
+            changed=true;
+        var detection=state.Detections.FirstOrDefault(item=>
+            string.Equals(item.MaterialId,materialId,StringComparison.Ordinal));
+        if(detection==null)
+        {
+            state.Detections.Add(new MaterialDetectionEntry
+            {
+                MaterialId=materialId,
+                SpeciesId=genetic.Identity.SpeciesId,
+                SchemaId=genetic.Identity.Schema.Id,
+                SchemaVersion=genetic.Identity.Schema.Version,
+                GenotypeKey=key,
+                Level=KnowledgeLevel.Mastered
+            });
+            changed=true;
+        }
+        else if(!string.Equals(detection.GenotypeKey,key,StringComparison.Ordinal)||
+            !string.Equals(detection.SchemaId,genetic.Identity.Schema.Id,StringComparison.Ordinal)||
+            detection.SchemaVersion!=genetic.Identity.Schema.Version)
+        {
+            detection.SpeciesId=genetic.Identity.SpeciesId;
+            detection.SchemaId=genetic.Identity.Schema.Id;
+            detection.SchemaVersion=genetic.Identity.Schema.Version;
+            detection.GenotypeKey=key;
+            detection.Level=KnowledgeLevel.Mastered;
+            changed=true;
+        }
+        return changed;
+    }
+
+    internal static bool InheritCloneDetection(CodexSaveState? state,string? parentMaterialId,string? cloneMaterialId,
+        TrackedMaterial? cloneMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(state==null||string.IsNullOrWhiteSpace(parentMaterialId)||string.IsNullOrWhiteSpace(cloneMaterialId)||
+            cloneMaterial?.Record?.Material==null||catalog==null||!catalog.RulesFrozen||query==null)return false;
+        if(cloneMaterial.State is not ("core.active" or "core.stored"))return false;
+        var parent=state.Detections.FirstOrDefault(item=>
+            string.Equals(item.MaterialId,parentMaterialId,StringComparison.Ordinal));
+        if(parent==null||parent.Level!=KnowledgeLevel.Mastered||string.IsNullOrWhiteSpace(parent.GenotypeKey))
+            return false;
+        var record=cloneMaterial.Record;
+        var genetic=record.Material;
+        if(genetic.Kind!=GeneticMaterialKind.Individual||
+            !string.Equals(genetic.Identity.SpeciesId,parent.SpeciesId,StringComparison.Ordinal)||
+            !string.Equals(genetic.Identity.Schema.Id,parent.SchemaId,StringComparison.Ordinal)||
+            genetic.Identity.Schema.Version!=parent.SchemaVersion)return false;
+        var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==genetic.Identity.Schema);
+        if(schema==null)return false;
+        string? key;
+        try
+        {
+            if(query.Validate(record).Count!=0)return false;
+            key=GenotypeSignature.Compute(record,schema);
+        }
+        catch(Exception)
+        {
+            return false;
+        }
+        if(string.IsNullOrWhiteSpace(key)||!string.Equals(key,parent.GenotypeKey,StringComparison.Ordinal))
+            return false;
+        bool changed=false;
+        if(RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Ploidy,key,
+            genetic.Genes))changed=true;
+        if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))
+            changed=true;
+        var detection=state.Detections.FirstOrDefault(item=>
+            string.Equals(item.MaterialId,cloneMaterialId,StringComparison.Ordinal));
+        if(detection==null)
+        {
+            state.Detections.Add(new MaterialDetectionEntry
+            {
+                MaterialId=cloneMaterialId,
+                SpeciesId=parent.SpeciesId,
+                SchemaId=parent.SchemaId,
+                SchemaVersion=parent.SchemaVersion,
+                GenotypeKey=parent.GenotypeKey,
+                Level=KnowledgeLevel.Mastered
+            });
+            changed=true;
+        }
+        return changed;
+    }
+
+    internal static bool InheritSexualOffspringDetection(CodexSaveState? state,string? parentMaterialId,
+        string? offspringMaterialId,TrackedMaterial? offspringMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)=>
+        false;
+
+    internal static MaterialDetectionEntry? FindDetection(CodexSaveState? state,string? materialId)=>
+        state==null||string.IsNullOrWhiteSpace(materialId)
+            ?null
+            :state.Detections.FirstOrDefault(item=>
+                string.Equals(item.MaterialId,materialId,StringComparison.Ordinal));
+
+    private static bool RecordGenotypeKnowledge(CodexSaveState state,string speciesId,SchemaReference schema,
+        int ploidy,string key,IReadOnlyDictionary<string,IReadOnlyList<string>> genes)
+    {
+        var existing=state.Genotypes.FirstOrDefault(item=>
+            string.Equals(item.SpeciesId,speciesId,StringComparison.Ordinal)&&
+            string.Equals(item.SchemaId,schema.Id,StringComparison.Ordinal)&&
+            item.SchemaVersion==schema.Version&&
+            string.Equals(item.GenotypeKey,key,StringComparison.Ordinal));
+        if(existing!=null)return false;
+        state.Genotypes.Add(new GenotypeKnowledgeEntry
+        {
+            SpeciesId=speciesId,
+            SchemaId=schema.Id,
+            SchemaVersion=schema.Version,
+            Ploidy=ploidy,
+            GenotypeKey=key,
+            Level=KnowledgeLevel.Mastered,
+            Genes=genes.OrderBy(pair=>pair.Key,StringComparer.Ordinal)
+                .Select(pair=>new GenotypeGeneEntry
+                {
+                    LocusId=pair.Key,
+                    Alleles=pair.Value.ToList()
+                }).ToList()
+        });
+        return true;
+    }
+
+    private static bool RecordAlleleKnowledge(CodexSaveState state,string speciesId,SchemaReference schema,
+        IReadOnlyDictionary<string,IReadOnlyList<string>> genes)
+    {
+        bool changed=false;
+        foreach(var pair in genes.OrderBy(pair=>pair.Key,StringComparer.Ordinal))
+        {
+            foreach(var allele in pair.Value.Distinct(StringComparer.Ordinal)
+                .OrderBy(value=>value,StringComparer.Ordinal))
+            {
+                if(state.Alleles.Any(item=>
+                    string.Equals(item.SpeciesId,speciesId,StringComparison.Ordinal)&&
+                    string.Equals(item.SchemaId,schema.Id,StringComparison.Ordinal)&&
+                    item.SchemaVersion==schema.Version&&
+                    string.Equals(item.LocusId,pair.Key,StringComparison.Ordinal)&&
+                    string.Equals(item.AlleleId,allele,StringComparison.Ordinal)))continue;
+                state.Alleles.Add(new AlleleKnowledgeEntry
+                {
+                    SpeciesId=speciesId,
+                    SchemaId=schema.Id,
+                    SchemaVersion=schema.Version,
+                    LocusId=pair.Key,
+                    AlleleId=allele,
+                    Level=KnowledgeLevel.Mastered
+                });
+                changed=true;
+            }
+        }
+        return changed;
+    }
+}

@@ -511,11 +511,12 @@ public sealed class B02ContentFrameworkTests
             Assert.DoesNotContain(framework,hostProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,hostManifest,StringComparison.OrdinalIgnoreCase);
         }
-        foreach(var framework in new[]{"ContentPatcher","SpaceCore","GenericModConfigMenu","Automate","Harmony"})
+        foreach(var framework in new[]{"ContentPatcher","SpaceCore","GenericModConfigMenu","Automate"})
         {
             Assert.DoesNotContain(framework,baseProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,baseManifest,StringComparison.OrdinalIgnoreCase);
         }
+        Assert.Contains("EnableHarmony",baseProject,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewUI.dll",baseProject,StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"UniqueID\": \"focustense.StardewUI\"",baseManifest,StringComparison.Ordinal);
         Assert.Contains("\"MinimumVersion\": \"0.6.4-unofficial-mushymato.1\"",baseManifest,StringComparison.Ordinal);

@@ -155,15 +155,15 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置、B1-R1 自然授粉/种植门禁定向收敛及 B1-R2 巨型作物临时安全门禁自动化验收候选完成；B2–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置、B1-R1 自然授粉/种植门禁定向收敛及 B1-R2 巨型作物临时安全门禁自动化验收候选完成；B2 遗传信息/图鉴/可见性/配置自动化验收候选完成；B3–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
 
 B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
 2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 建立最终资产提供、`RegisterStartup` 参与及冻结后目录校验；B1 已将 `assets/genetics.json` 替换为 46 种原版常规作物正式官方资源库并通过 Base Tests 自动化校验全量规范/物种/效果存在；真实游戏/Content Patcher 时序与游戏效果仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
-4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选，真实游戏加载、渲染、输入、分屏与第三方资源展示待验证）；
+4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选；B2 增加正式图鉴/详情视图、原创像素图标、设置/帮助与中英本地化自动化候选；真实游戏加载、渲染、输入、缩放/手柄/分屏与第三方资源展示待验证）；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究（B0.3 已完成 SpaceCore 1.28.4 能力调查/隔离编译期与对象构造验证、GMCM 1.16.0 必要性评估未接入；正式技能玩法与实机验证待后续）；
-6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证，真实双机/保存持久化门禁保留。
+6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证；B2 已实现图鉴/科研难度 SMAPI 存档数据持久化、损坏/未知版本安全拒绝与主机权威只读客机同步自动化候选，真实双机/保存持久化门禁保留。
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
 8. 初版玩法（B1–B10）验证原则：B1–B9 以阶段自动化测试、构建、打包及自审为主，仅在存在明确阻塞性问题或自动化无法覆盖关键风险时提前执行专项实机验证；B0.5 剩余实机验收及各玩法实机验收集中至 B10 与综合发布准备阶段，并增加玩家预览测试及问题反馈阶段（第三方模组兼容、多人联机及分屏、长期存档及性能、玩法平衡与成长节奏、UI 易用性、实际异常及边界场景）。延期不等于验收通过，安全门禁不取消；玩家测试不替代必要的发布安全验证，未经授权不得开启真实远端生产写入。每项玩法按“确定玩家体验/需求核查 → 实现最小可玩闭环 → 自动化测试/构建/打包/自审 → 必要专项与 B10 集中实机验证 → 平衡调整”验收；UI 质量纳入每项具体玩法正式验收（原版像素风、统一设计语言、渐进式信息、成本/结果/风险提示、中英文完整本地化、分屏及不同分辨率适配、信息可见性不泄露）；种质库/育种/工程/检测/品鉴/委托/经济等涉及遗传材料的玩法须覆盖数量守恒、材料身份、家系/世代不可逆规则、背包不足、失败不扣料、存读档与恢复、Host 权威事务及多人权限；基因检测/图鉴须覆盖难度隐藏信息在 UI/搜索/筛选/预测中不泄露、克隆继承与有性后代不继承、知识农场共享及个人贡献经验不重复发放；加工须覆盖加工产品不继承遗传身份、堆叠/库存/价格/多人一致性；所有候选数值/概率/等级门槛/配方非最终平衡。测试标准与验证方式不替代既有真实游戏与双机门禁。
 
@@ -430,3 +430,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 - `git diff --check` → 通过。
 
 以上为纯逻辑/静态、构建与打包验证，不证明真实游戏 `Crop.TryGrowGiantCrop` Harmony 拦截、实际巨型作物形成概率、成熟/授粉/收获/再生实机流程或存档行为；真实游戏验证与 B10 实机验收门禁保留，未开启远端写入、未进入 B2。
+
+### B2 遗传信息、图鉴、可见性及配置自动化验收结果（2026-12-17，自动化验收候选）
+
+起始状态：参考基线 HEAD `cc879ca4e0ca1612dc177feb6c6f32766bb9a86b`（实际开工时复核 HEAD 与分支 `feature/core-extraction-opencode`、工作区干净）；未启动真实游戏、未修改游戏 Mods 目录或正式存档、未查询 GitHub Actions、未提交或推送、`RealRemoteWritesEnabled=false` 保持、未进入 B3。
+
+实现与测试覆盖（对照 B2 要求）：
+- Host 只读实体查询：`IGeneticsHostEntityInspection.InspectEntity(ownerId, entity)` + `HostMaterialEntityLookupLogic`（绑定/存档/材料/状态/数量/显式映射校验）与 `ModEntry` 主玩家只读快照缓存（提交/保存代次失效、真实 Crop 存活校验）；`B2MaterialEntityInspectionTests` 3 项覆盖有效 Item/Plant、普通无绑定物品、无效/跨存档/缺失/非活跃/数量不符/映射不符、无处理器/异常/未初始化/未授权/所有者权限。非遗传物品保持原版提示（Base 呈现层 `Unbound/Unavailable` 返回空悬停摘要）。
+- 信息可见性与四档科研难度：`GeneticsVisibility` 候选默认权限表及 `B2CodexDiscoveryTests`/`B2PresentationAndViewModelTests` 覆盖休闲/普通/困难/硬核差异、硬核隐藏完整基因型/染色体结构/倍性/家系世代/等位基因细节/精确表型数值与精确预测能力位；隐藏信息泄露防护覆盖悬停摘要、材料详情、图鉴条目与搜索文本（硬核下不包含倍性值、基因型组合、位点/等位基因参考与精确数值；不展示隐藏项目总数）。图鉴与诊断浏览器分离，B0.3 资源浏览器默认关闭。
+- 自动发现与去重：`CodexDiscovery.Observe` 在接触/观察时记录物种、已观察表型性状及允许时倍性并去重；B2 不自动发现等位基因/基因型/检测结论（保持未知/未检测），无效材料/未知资源/非活跃材料不伪造发现；资源定义变化隐藏过期条目但保留已存知识；克隆掌握知识仅按规范化遗传等价继承、有性繁殖子代不继承（以 Core `Equivalent` 与签名一致性验证）；测试覆盖重复操作幂等。
+- 配置、持久化与联机边界：`CodexSaveStateCodec` v1 确定性编码/严格版解码（损坏、缺失版本、未知版本、重复/非法结构拒绝）；`CodexSession` 主机权威写入/难度切换保知识、只读存档状态拒绝写入、客机只读及难度拒绝、快照版本/会话/修订/损坏校验与旧会话拒绝、`LoadGuest`/`Close` 存档隔离；`B2PersistenceAndSyncTests` 覆盖上述；`config.json` 本地偏好（默认快捷键/开关/诊断关闭，不含难度）与官方 JSON/存档状态边界由 `B2LocalizationAndAssetsTests` 检查。
+- 正式 UI 与本地化：`Codex.sml`/`MaterialDetail.sml` + 原创像素精灵 `assets/sprites/codex.png/.json`；SML 绑定、`CodexViewModel` 分类/搜索/等级筛选/详情/难度切换（重建过滤且保留知识）/客机只读/本地偏好切换与属性通知由 `B2PresentationAndViewModelTests` 与 `B2LocalizationAndAssetsTests` 覆盖；英/中本地化键完全对应，覆盖全部 18 项效果、18 个位点、18 种花色值、四档难度、状态模板与全部 46 物种，且代码中的静态 UI 键均存在于两种语言。
+- 新增专项测试：`B2CodexDiscoveryTests`、`B2PersistenceAndSyncTests`、`B2PresentationAndViewModelTests`、`B2LocalizationAndAssetsTests`（Base Tests 共新增 22 项，含既有测试按新确认能力/架构边界更新后的全部 70 项）与 Production Tests `B2MaterialEntityInspectionTests`（新增 3 项，共 930 项）；未删除既有测试、未弱化断言、未跳过用例。既有 `B02ContentFrameworkTests` 边界检查按架构允许 Base 使用 Harmony UI 钩子更新，`BaseHostApiContractTests` 增加 `EntityInspection` 必需能力位，`BaseArchitectureTests` 增加新视图/精灵/只读 Harmony 边界检查。
+
+本地实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 930/930 通过（0 失败、0 跳过；保留 3 个既有测试工程 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 70/70 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部成功、0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 构建成功 0 警告/0 错误，`Package layout validation passed.`；Base 包含 `assets/views/Codex.sml`、`assets/views/MaterialDetail.sml`、`assets/sprites/codex.png`、`assets/sprites/codex.json` 等新资源，不复制 Host/Core/StardewUI 程序集。
+- `git diff --check` → 通过。
+
+B10 与玩家预览阶段新增待验证清单（B2 范围，不因自动化通过而省略）：
+1. 真实游戏加载与 Base/Host/StardewUI Continued 兼容（含无 Base、缺少/不兼容依赖、真实 Content Patcher、退出重进）；`SmapiTooltipHook` 对 `Object.getDescription`、`IClickableMenu.drawHoverText`/`drawToolTip` 的 Harmony 补丁在真实游戏与其他模组并存时无冲突/异常，普通物品提示完全保持原版。
+2. 真实 StardewUI Continued 渲染、`<textinput>` 搜索绑定、按钮/滚动/焦点/关闭按钮、分辨率与 UI 缩放、手柄/键盘导航、分屏每屏菜单与详情替换原菜单操作体验；原创像素资源在真实游戏纹理管线中的加载与显示。
+3. 实际种植/收获/商店/箱子/花盆等场景的悬停摘要、悬停物品/指针处作物/手持物品详情入口、图鉴分类/搜索/筛选/详情/难度切换/设置入口与帮助文本完整中英文表现；hardcore 等各难度的真实显示不泄露隐藏信息。
+4. 存档保存/读回/多存档切换/ReturnedToTitle 的图鉴知识与难度隔离、损坏/未知版本数据保留原文且只读运行；确认 SMAPI 存档数据写入时机与真实游戏保存流程一致。
+5. 真实多人联机（主机+客机）：Base `codex.sync`/`codex.request` 消息在连接/加载/重连/状态变化时的时序、客机只读快照校验与权限、客机不能伪造发现/修改难度、客机材料详情受限（Host 返回未授权）、分屏行为；当前环境无双机，保持门禁，不得宣称联机功能已验收。
+6. 长期存档性能与数据增长（图鉴知识增长、悬停缓存/提交代次缓存、存档写入大小）、第三方内容物种/性状/角色缺省本地化回退与 UI 稳定性。
+7. 真实游戏悬停/详情与后续 B5 检测知识的衔接（B2 中基因型/等位基因保持未检测/未知，不将自动化知识继承测试描述为完整检测玩法已实现）。
+
+以上 B2 结果为纯逻辑/内存/静态、构建与打包自动化验证，不证明真实游戏 UI、Harmony、存档或多人联机已验收通过。

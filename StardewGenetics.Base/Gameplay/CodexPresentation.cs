@@ -1,0 +1,630 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Expression;
+using StardewGenetics.Core.History;
+using StardewGenetics.Host;
+
+namespace StardewGenetics.Base;
+
+/// <summary>展示用单行标签与值；只包含经过可见性过滤的文本。</summary>
+internal sealed record PresentationRow(string Label,string Value);
+
+/// <summary>展示用分组；只包含经过可见性过滤的行。</summary>
+internal sealed record PresentationSection(string Header,IReadOnlyList<PresentationRow> Rows);
+
+/// <summary>遗传材料详情面板视图模型；所有字段均已按当前难度与发现状态过滤。</summary>
+internal sealed class MaterialDetailViewModel : INotifyPropertyChanged
+{
+    internal MaterialDetailViewModel(string title,string itemName,string statusLabel,string note,
+        IReadOnlyList<PresentationSection> sections,string helpText)
+    {
+        Title=title;
+        ItemName=itemName;
+        StatusLabel=statusLabel;
+        Note=note;
+        Sections=sections;
+        HelpText=helpText;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Title {get;}
+    public string ItemName {get;}
+    public string StatusLabel {get;}
+    public string Note {get;}
+    public IReadOnlyList<PresentationSection> Sections {get;}
+    public string HelpText {get;}
+    public bool HasSections=>Sections.Count>0;
+
+    internal void NotifyChanged()=>PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(StatusLabel)));
+}
+
+/// <summary>材料详情展示与悬停摘要的组合结果。</summary>
+internal sealed record MaterialPresentation(MaterialDetailViewModel Detail,string? TooltipSuffix,bool Available);
+
+/// <summary>遗传图鉴条目类别。</summary>
+internal enum CodexEntryKind
+{
+    Species,
+    Trait,
+    Ploidy,
+    Allele,
+    Genotype
+}
+
+/// <summary>图鉴条目数据；搜索文本仅由当前可见字段组成，不包含被限制或未掌握的信息。</summary>
+internal sealed class CodexEntryData
+{
+    internal string Key {get;init;}="";
+    internal CodexEntryKind Kind {get;init;}
+    internal KnowledgeLevel Level {get;init;}
+    internal string Title {get;init;}="";
+    internal string Subtitle {get;init;}="";
+    internal string StatusLabel {get;init;}="";
+    internal string CategoryLabel {get;init;}="";
+    internal IReadOnlyList<PresentationSection> Sections {get;init;}=Array.Empty<PresentationSection>();
+    internal string SearchText {get;init;}="";
+}
+
+/// <summary>B2 玩家信息展示：材料详情、悬停摘要、图鉴条目均经统一可见性过滤生成。</summary>
+internal static class CodexPresentation
+{
+    private static readonly string[] MultiplierEffects=
+    {
+        "growth_speed","regrowth_speed","market_value_multiplier","nutrition_multiplier","healing_multiplier"
+    };
+
+    internal static MaterialPresentation BuildMaterial(HostMaterialEntityLookup? lookup,string? itemDisplayName,
+        GeneticsCatalog? catalog,IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,
+        GeneticsBrowserText text,string? inspectKeyDisplay)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var title=text.Text("material.title");
+        var help=text.Text("material.help");
+        var name=string.IsNullOrWhiteSpace(itemDisplayName)?text.Text("material.item.unnamed"):itemDisplayName.Trim();
+        if(lookup==null)
+            return Unavailable(title,name,text.Text("material.status.unavailable"),
+                text.Text("material.note.unavailable"),text,help);
+        switch(lookup.Status)
+        {
+            case HostMaterialLookupStatus.Unbound:
+                return StatusOnly(title,name,text.Text("material.status.unbound"),text.Text("material.note.unbound"),text,help);
+            case HostMaterialLookupStatus.UnsupportedEntity:
+                return StatusOnly(title,name,text.Text("material.status.unsupported"),text.Text("material.note.unsupported"),text,help);
+            case HostMaterialLookupStatus.Unauthorized:
+                return StatusOnly(title,name,text.Text("material.status.unauthorized"),text.Text("material.note.unauthorized"),text,help);
+            case HostMaterialLookupStatus.InvalidBinding:
+            case HostMaterialLookupStatus.ForeignSave:
+            case HostMaterialLookupStatus.MissingMaterial:
+            case HostMaterialLookupStatus.InactiveMaterial:
+            case HostMaterialLookupStatus.QuantityMismatch:
+            case HostMaterialLookupStatus.MappingMismatch:
+                return StatusOnly(title,name,text.Text("material.status.invalid"),text.Text("material.note.invalid"),text,help);
+            case HostMaterialLookupStatus.Unavailable:
+                return StatusOnly(title,name,text.Text("material.status.unavailable"),text.Text("material.note.unavailable"),text,help);
+        }
+        var material=lookup.Material;
+        if(material?.Record?.Material==null||string.IsNullOrWhiteSpace(lookup.MaterialId)||
+            catalog==null||!catalog.RulesFrozen||query==null)
+            return StatusOnly(title,name,text.Text("material.status.unavailable"),text.Text("material.note.unavailable"),text,help);
+        var record=material.Record;
+        var genetic=record.Material;
+        var species=catalog.Species.FirstOrDefault(item=>
+            string.Equals(item.Id,genetic.Identity.SpeciesId,StringComparison.Ordinal));
+        if(species==null||species.Schema!=genetic.Identity.Schema)
+            return StatusOnly(title,name,text.Text("material.status.outdated"),text.Text("material.note.outdated"),text,help);
+        var access=GeneticsVisibility.AccessFor(difficulty);
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        if(string.Equals(name,text.Text("material.item.unnamed"),StringComparison.Ordinal))
+            name=speciesName;
+        var speciesEntry=state?.Species.FirstOrDefault(item=>
+            string.Equals(item.SpeciesId,species.Id,StringComparison.Ordinal)&&
+            string.Equals(item.SchemaId,species.Schema.Id,StringComparison.Ordinal)&&
+            item.SchemaVersion==species.Schema.Version);
+        var level=speciesEntry?.Level??KnowledgeLevel.Unknown;
+        var statusLabel=text.KnowledgeLevelName(level);
+        var sections=new List<PresentationSection>();
+        var overview=new List<PresentationRow>
+        {
+            new(text.Text("material.field.species"),speciesName)
+        };
+        if(!string.IsNullOrWhiteSpace(lookup.Role))
+        {
+            var roleName=text.RoleName(lookup.Role);
+            if(!string.IsNullOrWhiteSpace(roleName))overview.Add(new(text.Text("material.field.role"),roleName));
+        }
+        overview.Add(new(text.Text("material.field.knowledge"),statusLabel));
+        sections.Add(new(text.Text("material.section.overview"),overview));
+
+        var individual=genetic.Kind==GeneticMaterialKind.Individual;
+        var phenotype=individual
+            ?BuildPhenotypeRows(record,query,difficulty,text)
+            :new PhenotypePresentation(Array.Empty<PresentationRow>(),Array.Empty<string>());
+        var phenotypeSectionRows=!individual
+            ?new[]{new PresentationRow(text.Text("material.field.traits"),text.Text("codex.state.not-applicable"))}
+            :phenotype.Rows.Count==0
+                ?new[]{new PresentationRow(text.Text("material.field.traits"),text.Text("material.value.no-phenotype"))}
+                :phenotype.Rows.ToArray();
+        sections.Add(new(text.Text("material.section.phenotype"),phenotypeSectionRows));
+
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
+            sections.Add(new(text.Text("material.section.ploidy"),new[]
+            {
+                new PresentationRow(text.Text("material.field.ploidy"),text.PloidyText(genetic.Ploidy))
+            }));
+        else
+            sections.Add(new(text.Text("material.section.ploidy"),new[]
+            {
+                new PresentationRow(text.Text("material.field.ploidy"),text.Text("codex.state.restricted"))
+            }));
+
+        var genotypeRows=new List<PresentationRow>();
+        bool genotypeMastered=false;
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics))
+        {
+            var mastered=FindMasteredGenotype(state,lookup.MaterialId,record,catalog);
+            if(mastered!=null)
+            {
+                genotypeMastered=true;
+                genotypeRows.Add(new(text.Text("material.field.genotype"),
+                    FormatGenotype(mastered.Genes,text)));
+                genotypeRows.Add(new(text.Text("material.field.alleles"),
+                    FormatAlleleSymbols(mastered.Genes)));
+            }
+            else
+            {
+                genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.untested")));
+                genotypeRows.Add(new(text.Text("material.field.alleles"),text.Text("codex.state.untested")));
+            }
+        }
+        else
+        {
+            genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.restricted")));
+            genotypeRows.Add(new(text.Text("material.field.alleles"),text.Text("codex.state.restricted")));
+        }
+        sections.Add(new(text.Text("material.section.genotype"),genotypeRows));
+
+        var lineageRows=new List<PresentationRow>();
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.LineageAndGeneration))
+        {
+            var lineage=record.Lineage;
+            var status=lineage?.Status switch
+            {
+                LineageStatus.Known=>text.Text("lineage.status.known"),
+                LineageStatus.Mixed=>text.Text("lineage.status.mixed"),
+                _=>text.Text("lineage.status.unknown")
+            };
+            var generation=lineage?.Generation is int value
+                ?text.Format("lineage.generation",value)
+                :text.Text("codex.state.unknown");
+            lineageRows.Add(new(text.Text("material.field.lineage-status"),status));
+            lineageRows.Add(new(text.Text("material.field.generation"),generation));
+        }
+        else
+        {
+            lineageRows.Add(new(text.Text("material.field.lineage-status"),text.Text("codex.state.restricted")));
+            lineageRows.Add(new(text.Text("material.field.generation"),text.Text("codex.state.restricted")));
+        }
+        sections.Add(new(text.Text("material.section.lineage"),lineageRows));
+
+        var note=HasRestrictedMaterialInfo(access,genotypeMastered)
+            ?text.Text("material.note.restricted")
+            :string.Empty;
+        var detail=new MaterialDetailViewModel(title,name,statusLabel,note,sections,help);
+        var tooltipLines=new List<string>
+        {
+            text.Format("tooltip.species",speciesName)
+        };
+        if(!individual)
+            tooltipLines.Add(text.Format("tooltip.traits",text.Text("codex.state.not-applicable")));
+        else if(phenotype.TooltipParts.Count==0)
+            tooltipLines.Add(text.Format("tooltip.traits",text.Text("tooltip.none")));
+        else
+            tooltipLines.Add(text.Format("tooltip.traits",string.Join(text.Text("tooltip.separator"),phenotype.TooltipParts)));
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
+            tooltipLines.Add(text.Format("tooltip.ploidy",text.PloidyText(genetic.Ploidy)));
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics))
+            tooltipLines.Add(text.Text(genotypeMastered?"tooltip.genotype.mastered":"tooltip.genotype.untested"));
+        else
+            tooltipLines.Add(text.Text("tooltip.genotype.restricted"));
+        if(!string.IsNullOrWhiteSpace(note))tooltipLines.Add(note);
+        if(!string.IsNullOrWhiteSpace(inspectKeyDisplay))
+            tooltipLines.Add(text.Format("tooltip.hint",inspectKeyDisplay));
+        return new(detail,string.Join("\n",tooltipLines),true);
+    }
+
+    private static MaterialPresentation StatusOnly(string title,string name,string status,string note,
+        GeneticsBrowserText text,string help)=>
+        new(new MaterialDetailViewModel(title,name,status,note,Array.Empty<PresentationSection>(),help),null,false);
+
+    private static MaterialPresentation Unavailable(string title,string name,string status,string note,
+        GeneticsBrowserText text,string help)=>StatusOnly(title,name,status,note,text,help);
+
+    private static bool HasRestrictedMaterialInfo(GeneticInfoAccess access,bool genotypeMastered)
+    {
+        if(!access.HasFlag(GeneticInfoAccess.MasteredGenetics))return true;
+        if(!access.HasFlag(GeneticInfoAccess.MaterialPloidy))return true;
+        if(!access.HasFlag(GeneticInfoAccess.LineageAndGeneration))return true;
+        return !genotypeMastered&&!access.HasFlag(GeneticInfoAccess.PhenotypeValues);
+    }
+
+    private sealed record PhenotypePresentation(IReadOnlyList<PresentationRow> Rows,IReadOnlyList<string> TooltipParts);
+
+    private static PhenotypePresentation BuildPhenotypeRows(GeneticRecord record,IGeneticsQuery query,
+        ResearchDifficulty difficulty,GeneticsBrowserText text)
+    {
+        var access=GeneticsVisibility.AccessFor(difficulty);
+        IReadOnlyList<PhenotypeEffect> effects;
+        try{effects=query.EvaluatePhenotype(record);}
+        catch(Exception)
+        {
+            return new(Array.Empty<PresentationRow>(),Array.Empty<string>());
+        }
+        var rows=new List<PresentationRow>();
+        var tooltip=new List<string>();
+        foreach(var effect in effects
+            .Where(effect=>!string.IsNullOrWhiteSpace(effect.EffectId))
+            .OrderBy(effect=>effect.EffectId,StringComparer.Ordinal))
+        {
+            var label=text.EffectName(effect.EffectId);
+            if(string.IsNullOrWhiteSpace(label))continue;
+            var value=FormatPhenotypeValue(effect,access,text);
+            rows.Add(new(label,value));
+            tooltip.Add(access.HasFlag(GeneticInfoAccess.PhenotypeValues)
+                ?string.Concat(label," ",value)
+                :string.Concat(label,"（",value,"）"));
+        }
+        return new(rows,tooltip);
+    }
+
+    private static string FormatPhenotypeValue(PhenotypeEffect effect,GeneticInfoAccess access,GeneticsBrowserText text)
+    {
+        if(effect.Blocked)return text.Text("phenotype.blocked");
+        var shortId=GeneticsBrowserText.ShortId(effect.EffectId);
+        if(effect.DiscreteValues.Count>0)
+        {
+            if(string.Equals(shortId,"flower_color",StringComparison.Ordinal))
+                return string.Join(text.Text("tooltip.separator"),
+                    effect.DiscreteValues.Select(value=>text.ColorName(value)));
+            return string.Join(text.Text("tooltip.separator"),effect.DiscreteValues);
+        }
+        if(!effect.NumericValue.HasValue)return text.Text("phenotype.value.none");
+        double value=effect.NumericValue.Value;
+        bool multiplier=MultiplierEffects.Contains(shortId,StringComparer.Ordinal);
+        if(!access.HasFlag(GeneticInfoAccess.PhenotypeValues))
+        {
+            if(multiplier)
+            {
+                var key=value>1.05?"phenotype.qualitative.elevated":
+                    value<0.95?"phenotype.qualitative.reduced":"phenotype.qualitative.normal";
+                return text.Text(key);
+            }
+            var qualitative=value>0.67?"phenotype.qualitative.strong":
+                value>0.34?"phenotype.qualitative.medium":
+                value>0.01?"phenotype.qualitative.weak":"phenotype.qualitative.none";
+            return text.Text(qualitative);
+        }
+        if(multiplier)
+            return text.Format("phenotype.value.multiplier",value.ToString("0.##",CultureInfo.InvariantCulture));
+        double percent=Math.Round(value*100,0,MidpointRounding.AwayFromZero);
+        return text.Format("phenotype.value.percent",percent.ToString("0",CultureInfo.InvariantCulture));
+    }
+
+    internal static IReadOnlyList<CodexEntryData> BuildCodexEntries(GeneticsCatalog? catalog,IGeneticsQuery? query,
+        CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if(catalog==null||!catalog.RulesFrozen||state==null)return Array.Empty<CodexEntryData>();
+        var access=GeneticsVisibility.AccessFor(difficulty);
+        var entries=new List<CodexEntryData>();
+        var schemaById=catalog.Schemas.ToDictionary(schema=>schema.Identity.Id,StringComparer.Ordinal);
+        var speciesById=catalog.Species.ToDictionary(species=>species.Id,StringComparer.Ordinal);
+        var effectIds=catalog.Effects.Select(effect=>effect.Id).ToHashSet(StringComparer.Ordinal);
+        var validSpecies=new Dictionary<(string,string,int),(SpeciesKnowledgeEntry,SpeciesDefinition,GenomeSchema)>();
+        foreach(var entry in state.Species)
+        {
+            if(!speciesById.TryGetValue(entry.SpeciesId,out var species))continue;
+            if(species.Schema.Id!=entry.SchemaId||species.Schema.Version!=entry.SchemaVersion)continue;
+            if(!schemaById.TryGetValue(species.Schema.Id,out var schema)||schema.Identity!=species.Schema)continue;
+            validSpecies[(entry.SpeciesId,entry.SchemaId,entry.SchemaVersion)]=(entry,species,schema);
+        }
+        foreach(var value in validSpecies.Values
+            .OrderBy(item=>text.DisplaySpeciesName(item.Item2.Id),StringComparer.Ordinal)
+            .ThenBy(item=>item.Item2.Id,StringComparer.Ordinal))
+            entries.Add(BuildSpeciesEntry(value.Item1,value.Item2,value.Item3,state,catalog,access,text));
+        foreach(var entry in state.Traits)
+        {
+            if(!validSpecies.TryGetValue((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion),out var speciesInfo))
+                continue;
+            if(!effectIds.Contains(entry.EffectId))continue;
+            entries.Add(BuildTraitEntry(entry,speciesInfo.Item2,speciesInfo.Item3,catalog,access,text));
+        }
+        foreach(var value in validSpecies.Values)
+        {
+            var entry=value.Item1;
+            if(!access.HasFlag(GeneticInfoAccess.MaterialPloidy))continue;
+            if(entry.ObservedPloidies.Count==0)continue;
+            entries.Add(BuildPloidyEntry(entry,value.Item2,text));
+        }
+        if(access.HasFlag(GeneticInfoAccess.MasteredGenetics))
+        {
+            foreach(var entry in state.Alleles)
+            {
+                if(!validSpecies.TryGetValue((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion),out var speciesInfo))
+                    continue;
+                var locus=speciesInfo.Item3.Loci.FirstOrDefault(item=>
+                    string.Equals(item.Id,entry.LocusId,StringComparison.Ordinal));
+                if(locus==null||!locus.Alleles.Any(allele=>
+                    string.Equals(allele.Id,entry.AlleleId,StringComparison.Ordinal)))continue;
+                entries.Add(BuildAlleleEntry(entry,speciesInfo.Item2,speciesInfo.Item3,locus,access,text));
+            }
+            foreach(var entry in state.Genotypes)
+            {
+                if(!validSpecies.TryGetValue((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion),out var speciesInfo))
+                    continue;
+                if(entry.Ploidy<=0||string.IsNullOrWhiteSpace(entry.GenotypeKey)||entry.Genes.Count==0)
+                    continue;
+                entries.Add(BuildGenotypeEntry(entry,speciesInfo.Item2,access,text));
+            }
+        }
+        var order=new Dictionary<CodexEntryKind,int>
+        {
+            [CodexEntryKind.Species]=0,[CodexEntryKind.Trait]=1,[CodexEntryKind.Ploidy]=2,
+            [CodexEntryKind.Allele]=3,[CodexEntryKind.Genotype]=4
+        };
+        return entries.OrderBy(entry=>order[entry.Kind]).ThenBy(entry=>entry.Title,StringComparer.Ordinal)
+            .ThenBy(entry=>entry.Key,StringComparer.Ordinal).ToArray();
+    }
+
+    private static CodexEntryData BuildSpeciesEntry(SpeciesKnowledgeEntry entry,SpeciesDefinition species,
+        GenomeSchema schema,CodexSaveState state,GeneticsCatalog catalog,GeneticInfoAccess access,
+        GeneticsBrowserText text)
+    {
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        var statusLabel=text.KnowledgeLevelName(entry.Level);
+        var categoryLabel=text.Text("codex.category.species");
+        var sections=new List<PresentationSection>();
+        var overview=new List<PresentationRow>
+        {
+            new(text.Text("codex.field.species"),speciesName),
+            new(text.Text("codex.field.knowledge"),statusLabel)
+        };
+        sections.Add(new(text.Text("material.section.overview"),overview));
+        var traitRows=state.Traits
+            .Where(trait=>trait.SpeciesId==species.Id&&trait.SchemaId==species.Schema.Id&&
+                trait.SchemaVersion==species.Schema.Version&&
+                catalog.Effects.Any(effect=>effect.Id==trait.EffectId))
+            .OrderBy(trait=>trait.EffectId,StringComparer.Ordinal)
+            .Select(trait=>new PresentationRow(text.EffectName(trait.EffectId),
+                text.EffectCategoryName(trait.EffectId)))
+            .ToArray();
+        sections.Add(new(text.Text("codex.section.observed-traits"),
+            traitRows.Length==0
+                ?new[]{new PresentationRow(text.Text("codex.value.none"),string.Empty)}
+                :traitRows));
+        if(access.HasFlag(GeneticInfoAccess.MaterialPloidy))
+        {
+            var values=entry.ObservedPloidies.Count==0
+                ?text.Text("codex.value.none")
+                :string.Join(text.Text("tooltip.separator"),
+                    entry.ObservedPloidies.OrderBy(value=>value).Select(text.PloidyText));
+            sections.Add(new(text.Text("codex.section.ploidy"),
+                new[]{new PresentationRow(text.Text("codex.field.ploidy"),values)}));
+        }
+        else
+        {
+            sections.Add(new(text.Text("codex.section.ploidy"),
+                new[]{new PresentationRow(text.Text("codex.field.ploidy"),
+                    entry.ObservedPloidies.Count==0?text.Text("codex.value.none"):text.Text("codex.state.restricted"))}));
+        }
+        if(access.HasFlag(GeneticInfoAccess.ChromosomeStructure))
+        {
+            var rows=schema.Chromosomes.OrderBy(chromosome=>chromosome.Number)
+                .Select(chromosome=>new PresentationRow(
+                    text.Format("codex.template.chromosome-label",chromosome.Number),
+                    text.Format("codex.template.chromosome-length",chromosome.Length)))
+                .ToArray();
+            sections.Add(new(text.Text("codex.section.chromosomes"),rows));
+        }
+        if(access.HasFlag(GeneticInfoAccess.SpeciesAlleleReference))
+        {
+            var dominance=access.HasFlag(GeneticInfoAccess.AlleleDominance);
+            var rows=schema.Loci.OrderBy(locus=>locus.Chromosome).ThenBy(locus=>locus.Position)
+                .ThenBy(locus=>locus.Id,StringComparer.Ordinal)
+                .Select(locus=>new PresentationRow(text.LocusName(locus.Id),
+                    string.Join(" / ",locus.Alleles.OrderBy(allele=>allele.Id,StringComparer.Ordinal)
+                        .Select(allele=>dominance
+                            ?text.Format("codex.template.allele-dominance",allele.Id,allele.Dominance)
+                            :allele.Id))))
+                .ToArray();
+            sections.Add(new(text.Text("codex.section.reference-genes"),rows));
+        }
+        else
+        {
+            overview.Add(new(text.Text("codex.field.genetic-reference"),text.Text("codex.state.restricted")));
+        }
+        var title=speciesName;
+        var subtitle=text.Text("codex.entry.species-subtitle");
+        return CreateEntry($"species|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}",CodexEntryKind.Species,
+            entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+    }
+
+    private static CodexEntryData BuildTraitEntry(TraitKnowledgeEntry entry,SpeciesDefinition species,
+        GenomeSchema schema,GeneticsCatalog catalog,GeneticInfoAccess access,GeneticsBrowserText text)
+    {
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        var effectName=text.EffectName(entry.EffectId);
+        var statusLabel=text.KnowledgeLevelName(entry.Level);
+        var categoryLabel=text.EffectCategoryName(entry.EffectId);
+        var sections=new List<PresentationSection>();
+        var overview=new List<PresentationRow>
+        {
+            new(text.Text("codex.field.trait"),effectName),
+            new(text.Text("codex.field.species"),speciesName),
+            new(text.Text("codex.field.trait-category"),categoryLabel)
+        };
+        var description=text.EffectDescription(entry.EffectId);
+        if(!string.IsNullOrWhiteSpace(description))
+            overview.Add(new(text.Text("codex.field.description"),description));
+        var rules=catalog.Traits.Where(rule=>rule.EffectId==entry.EffectId&&rule.Schema==schema.Identity&&
+            (rule.SpeciesId==null||rule.SpeciesId==species.Id)).ToArray();
+        if(access.HasFlag(GeneticInfoAccess.TraitConditions))
+        {
+            var rows=rules.SelectMany(rule=>rule.Conditions.Select(condition=>new PresentationRow(
+                    text.LocusName(condition.LocusId),
+                    text.Format("codex.template.trait-condition",condition.AlleleId,condition.Minimum,
+                        condition.Maximum.HasValue?condition.Maximum.Value.ToString(CultureInfo.InvariantCulture)
+                            :text.Text("codex.value.unbounded")))))
+                .ToArray();
+            if(rows.Length>0)sections.Add(new(text.Text("codex.section.genetic-basis"),rows));
+        }
+        else if(rules.Length>0)
+        {
+            overview.Add(new(text.Text("codex.field.genetic-basis"),text.Text("codex.state.restricted")));
+        }
+        sections.Insert(0,new(text.Text("material.section.overview"),overview));
+        var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
+        return CreateEntry($"trait|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.EffectId}",
+            CodexEntryKind.Trait,entry.Level,effectName,subtitle,statusLabel,categoryLabel,sections);
+    }
+
+    private static CodexEntryData BuildPloidyEntry(SpeciesKnowledgeEntry entry,SpeciesDefinition species,
+        GeneticsBrowserText text)
+    {
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        var statusLabel=text.KnowledgeLevelName(KnowledgeLevel.Observed);
+        var categoryLabel=text.Text("codex.category.ploidy");
+        var values=string.Join(text.Text("tooltip.separator"),
+            entry.ObservedPloidies.OrderBy(value=>value).Select(text.PloidyText));
+        var sections=new[]
+        {
+            new PresentationSection(text.Text("material.section.overview"),new[]
+            {
+                new PresentationRow(text.Text("codex.field.species"),speciesName),
+                new PresentationRow(text.Text("codex.field.ploidy"),values)
+            })
+        };
+        var subtitle=text.Text("codex.entry.ploidy-subtitle");
+        return CreateEntry($"ploidy|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}",CodexEntryKind.Ploidy,
+            KnowledgeLevel.Observed,speciesName,subtitle,statusLabel,categoryLabel,sections);
+    }
+
+    private static CodexEntryData BuildAlleleEntry(AlleleKnowledgeEntry entry,SpeciesDefinition species,
+        GenomeSchema schema,LocusSpec locus,GeneticInfoAccess access,GeneticsBrowserText text)
+    {
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        var locusName=text.LocusName(entry.LocusId);
+        var statusLabel=text.KnowledgeLevelName(entry.Level);
+        var categoryLabel=text.Text("codex.category.allele");
+        var overview=new List<PresentationRow>
+        {
+            new(text.Text("codex.field.species"),speciesName),
+            new(text.Text("codex.field.locus"),locusName),
+            new(text.Text("codex.field.allele"),entry.AlleleId)
+        };
+        if(access.HasFlag(GeneticInfoAccess.AlleleDominance))
+        {
+            var dominance=locus.Alleles.FirstOrDefault(allele=>
+                string.Equals(allele.Id,entry.AlleleId,StringComparison.Ordinal))?.Dominance;
+            if(dominance.HasValue)
+                overview.Add(new(text.Text("codex.field.dominance"),
+                    dominance.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+        else
+        {
+            overview.Add(new(text.Text("codex.field.dominance"),text.Text("codex.state.restricted")));
+        }
+        var sections=new[]{new PresentationSection(text.Text("material.section.overview"),overview)};
+        var title=text.Format("codex.template.allele-title",locusName,entry.AlleleId);
+        var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
+        return CreateEntry($"allele|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.LocusId}|{entry.AlleleId}",
+            CodexEntryKind.Allele,entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+    }
+
+    private static CodexEntryData BuildGenotypeEntry(GenotypeKnowledgeEntry entry,SpeciesDefinition species,
+        GeneticInfoAccess access,GeneticsBrowserText text)
+    {
+        var speciesName=text.DisplaySpeciesName(species.Id);
+        var statusLabel=text.KnowledgeLevelName(entry.Level);
+        var categoryLabel=text.Text("codex.category.genotype");
+        var overview=new List<PresentationRow>
+        {
+            new(text.Text("codex.field.species"),speciesName),
+            new(text.Text("codex.field.ploidy"),
+                access.HasFlag(GeneticInfoAccess.MaterialPloidy)
+                    ?text.PloidyText(entry.Ploidy)
+                    :text.Text("codex.state.restricted")),
+            new(text.Text("codex.field.genotype"),FormatGenotype(entry.Genes,text)),
+            new(text.Text("codex.field.alleles"),FormatAlleleSymbols(entry.Genes))
+        };
+        var sections=new[]{new PresentationSection(text.Text("material.section.overview"),overview)};
+        var title=text.Format("codex.template.genotype-title",speciesName);
+        var subtitle=text.Text("codex.entry.genotype-subtitle");
+        return CreateEntry(
+            $"genotype|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.GenotypeKey}",
+            CodexEntryKind.Genotype,entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+    }
+
+    private static CodexEntryData CreateEntry(string key,CodexEntryKind kind,KnowledgeLevel level,string title,
+        string subtitle,string statusLabel,string categoryLabel,IReadOnlyList<PresentationSection> sections)
+    {
+        var searchParts=new List<string>{title,subtitle,statusLabel,categoryLabel};
+        foreach(var section in sections)
+        {
+            searchParts.Add(section.Header);
+            foreach(var row in section.Rows)
+            {
+                searchParts.Add(row.Label);
+                searchParts.Add(row.Value);
+            }
+        }
+        return new CodexEntryData
+        {
+            Key=key,
+            Kind=kind,
+            Level=level,
+            Title=title,
+            Subtitle=subtitle,
+            StatusLabel=statusLabel,
+            CategoryLabel=categoryLabel,
+            Sections=sections,
+            SearchText=string.Join("\n",searchParts.Where(part=>!string.IsNullOrWhiteSpace(part)))
+        };
+    }
+
+    private static GenotypeKnowledgeEntry? FindMasteredGenotype(CodexSaveState? state,string? materialId,
+        GeneticRecord record,GeneticsCatalog catalog)
+    {
+        if(state==null||string.IsNullOrWhiteSpace(materialId))return null;
+        var detection=state.Detections.FirstOrDefault(item=>
+            string.Equals(item.MaterialId,materialId,StringComparison.Ordinal));
+        if(detection==null||detection.Level!=KnowledgeLevel.Mastered||
+            !string.Equals(detection.SpeciesId,record.Material.Identity.SpeciesId,StringComparison.Ordinal)||
+            !string.Equals(detection.SchemaId,record.Material.Identity.Schema.Id,StringComparison.Ordinal)||
+            detection.SchemaVersion!=record.Material.Identity.Schema.Version)return null;
+        var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==record.Material.Identity.Schema);
+        if(schema==null)return null;
+        var key=GenotypeSignature.Compute(record,schema);
+        if(string.IsNullOrWhiteSpace(key)||!string.Equals(key,detection.GenotypeKey,StringComparison.Ordinal))
+            return null;
+        return state.Genotypes.FirstOrDefault(item=>
+            string.Equals(item.SpeciesId,detection.SpeciesId,StringComparison.Ordinal)&&
+            string.Equals(item.SchemaId,detection.SchemaId,StringComparison.Ordinal)&&
+            item.SchemaVersion==detection.SchemaVersion&&
+            string.Equals(item.GenotypeKey,detection.GenotypeKey,StringComparison.Ordinal));
+    }
+
+    private static string FormatGenotype(IReadOnlyList<GenotypeGeneEntry> genes,GeneticsBrowserText text)=>
+        string.Join(text.Text("tooltip.list-separator"),
+            genes.OrderBy(gene=>gene.LocusId,StringComparer.Ordinal)
+                .Select(gene=>string.Concat(text.LocusName(gene.LocusId),text.Text("tooltip.pair-separator"),
+                    string.Join(" / ",gene.Alleles))));
+
+    private static string FormatAlleleSymbols(IReadOnlyList<GenotypeGeneEntry> genes)=>
+        string.Join(" / ",genes.OrderBy(gene=>gene.LocusId,StringComparer.Ordinal)
+            .SelectMany(gene=>gene.Alleles).Distinct(StringComparer.Ordinal));
+}

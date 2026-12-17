@@ -61,6 +61,10 @@ public sealed class ModEntry : Mod
     private readonly List<(HoeDirt Dirt,Crop Crop)> pendingMaturity=new();
     private bool lifecyclePending;
     private long? lastLifecycleDay;
+    private long materialInspectionGeneration;
+    private long cachedMaterialInspectionGeneration=-1;
+    private Dictionary<string,TrackedMaterial>? cachedMaterialIndex;
+    private string? cachedMaterialSaveId;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -78,7 +82,8 @@ public sealed class ModEntry : Mod
                 return Context.IsMultiplayer?HostMultiplayerRole.Host:HostMultiplayerRole.SinglePlayer;
             },
             SubmitHostOperation,
-            owner=>resourceSession?.ForOwner(owner));
+            owner=>resourceSession?.ForOwner(owner),
+            InspectMaterialEntity);
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -736,13 +741,13 @@ public sealed class ModEntry : Mod
                 (owner,_,_)=>Helper.ModRegistry.IsLoaded(owner));
             if(hostSecret==null)throw new InvalidOperationException("Host identity secret unavailable.");
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal,
-                receipt=>startup?.PublishCommitted(receipt));
+                receipt=>PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
-                receipt=>startup?.PublishCommitted(receipt));
+                receipt=>PublishCommitted(receipt));
             harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret);
             plantingBlocked=false;
             plantRemovalBlocked=false;
@@ -1871,7 +1876,7 @@ public sealed class ModEntry : Mod
                 store.Read().Revision,target.Candidates,now,checked(now+10000),out var prepared);
             if(result.Status==TransactionStatus.Prepared&&prepared!=null)result=transfer.Commit(prepared);
             if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)return false;
-            if(result.Status==TransactionStatus.Committed)startup?.PublishCommitted(result);
+            if(result.Status==TransactionStatus.Committed)PublishCommitted(result);
             if(PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,target.MaterialId,target.Cycle))return true;
             state=restore(store.Read());
             if(state?.Pollination==null||
@@ -1881,7 +1886,7 @@ public sealed class ModEntry : Mod
         if(fusion.Status==TransactionStatus.Prepared&&offspring!=null)fusion=fertilize.Commit(offspring);
         if(fusion.Status!=TransactionStatus.Committed&&fusion.Status!=TransactionStatus.Reused||
             !PollinationOffspringReceipt.TryRead(store,target.MaterialId,target.Cycle,out _))return false;
-        if(fusion.Status==TransactionStatus.Committed)startup?.PublishCommitted(fusion);
+        if(fusion.Status==TransactionStatus.Committed)PublishCommitted(fusion);
         fertilized=true;
         return true;
     }
@@ -1957,7 +1962,7 @@ public sealed class ModEntry : Mod
                     if(result.Status==TransactionStatus.Prepared&&preparedDeath!=null)result=death.Commit(preparedDeath);
                     if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
                         throw new InvalidOperationException($"Crop death transaction rejected: {result.Status}");
-                    if(result.Status==TransactionStatus.Committed)startup?.PublishCommitted(result);
+                    if(result.Status==TransactionStatus.Committed)PublishCommitted(result);
                 }
             }
             // 首次成熟及再生成熟均复用成熟事务；周期推进必须有 Core 回执证据。
@@ -2222,7 +2227,74 @@ public sealed class ModEntry : Mod
         lifecyclePending=false;
         lastLifecycleDay=null;
         startup?.CloseEvents();
+        InvalidateMaterialInspectionCache();
         startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
+    }
+
+    private void InvalidateMaterialInspectionCache()
+    {
+        materialInspectionGeneration++;
+        cachedMaterialInspectionGeneration=-1;
+        cachedMaterialIndex=null;
+        cachedMaterialSaveId=null;
+    }
+
+    private void PublishCommitted(TransactionReceipt? receipt)
+    {
+        if(receipt!=null)materialInspectionGeneration++;
+        startup?.PublishCommitted(receipt);
+    }
+
+    private void PublishCommitted(TransactionResult? result)
+    {
+        if(result?.Status==TransactionStatus.Committed)materialInspectionGeneration++;
+        startup?.PublishCommitted(result);
+    }
+
+    /// <summary>只读检查主玩家本地物品或已加载植株；不修改实体、库存或核心状态。</summary>
+    private HostMaterialEntityLookup InspectMaterialEntity(string ownerId,object? entity)
+    {
+        if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0)
+            return new(HostMaterialLookupStatus.Unavailable);
+        if(!Context.IsMainPlayer)return new(HostMaterialLookupStatus.Unauthorized);
+        if(!save.SessionUsable)return new(HostMaterialLookupStatus.Unavailable);
+        try
+        {
+            if(cachedMaterialIndex==null||cachedMaterialInspectionGeneration!=materialInspectionGeneration)
+            {
+                var snapshot=save.Store.Read();
+                var index=new Dictionary<string,TrackedMaterial>(StringComparer.Ordinal);
+                foreach(var material in snapshot.Lifecycle.Materials)
+                {
+                    var id=material.Record.MaterialId;
+                    if(!string.IsNullOrWhiteSpace(id))index[id]=material;
+                }
+                cachedMaterialIndex=index;
+                cachedMaterialSaveId=snapshot.SaveId;
+                cachedMaterialInspectionGeneration=materialInspectionGeneration;
+            }
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics host material inspection snapshot unavailable: {ex.GetType().Name}",LogLevel.Trace);
+            return new(HostMaterialLookupStatus.Unavailable);
+        }
+        var saveId=cachedMaterialSaveId;
+        if(string.IsNullOrWhiteSpace(saveId))return new(HostMaterialLookupStatus.Unavailable);
+        TrackedMaterial? Find(string id)=>cachedMaterialIndex?.GetValueOrDefault(id);
+        if(entity is Crop crop)
+        {
+            if(crop.Dirt==null||!ReferenceEquals(crop.Dirt.crop,crop)||HostPlantSite.FindLocation(crop.Dirt)==null)
+                return new(HostMaterialLookupStatus.Unavailable,EntityKind:HostMaterialEntityKind.Plant);
+            var raw=crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var cropValue)?cropValue:null;
+            return HostMaterialEntityLookupLogic.ResolvePlant(raw,crop.netSeedIndex.Value,saveId,core.Bindings,Find);
+        }
+        if(entity is Item item)
+        {
+            var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var itemValue)?itemValue:null;
+            return HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,core.Bindings,Find);
+        }
+        return new(HostMaterialLookupStatus.UnsupportedEntity);
     }
 
     /// <summary>通过 Host 正式操作入口执行已支持的遗传操作；失败返回稳定状态与错误代码。</summary>

@@ -65,7 +65,7 @@ public sealed class BaseArchitectureTests
         Assert.Equal("enable",Property(project,"Nullable"));
         Assert.Equal("false",Property(project,"EnableModDeploy"));
         Assert.Equal("false",Property(project,"EnableModZip"));
-        Assert.Equal(string.Empty,Property(project,"EnableHarmony"));
+        Assert.Equal("true",Property(project,"EnableHarmony"));
 
         var package=Assert.Single(project.Descendants("PackageReference").ToArray());
         Assert.Equal("Pathoschild.Stardew.ModBuildConfig",package.Attribute("Include")?.Value);
@@ -86,6 +86,8 @@ public sealed class BaseArchitectureTests
         foreach(var relativeAsset in new[]
                 {
                     "manifest.json","assets/genetics.json","assets/views/GeneticsBrowser.sml",
+                    "assets/views/Codex.sml","assets/views/MaterialDetail.sml",
+                    "assets/sprites/codex.png","assets/sprites/codex.json",
                     "i18n/default.json","i18n/zh.json"
                 })
         {
@@ -98,7 +100,7 @@ public sealed class BaseArchitectureTests
         var baseProjectText=ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj");
         foreach(var forbidden in new[]
                 {
-                    "Content Patcher","StardewUI.dll","SpaceCore","GenericModConfigMenu","GMCM","Automate","Harmony"
+                    "Content Patcher","StardewUI.dll","SpaceCore","GenericModConfigMenu","GMCM","Automate"
                 })
         {
             Assert.DoesNotContain(forbidden,baseProjectText,StringComparison.OrdinalIgnoreCase);
@@ -188,13 +190,33 @@ public sealed class BaseArchitectureTests
             }
             foreach(var unusedFramework in new[]
                     {
-                        "SpaceCore","GenericModConfigMenu","spaceshase0","Automate","HarmonyLib","0Harmony",
+                        "SpaceCore","GenericModConfigMenu","spaceshase0","Automate",
                         "Pathoschild.ContentPatcher","ContentPatcher"
                     })
             {
                 Assert.DoesNotContain(unusedFramework,text,StringComparison.OrdinalIgnoreCase);
             }
+            if(!source.EndsWith(Path.Combine("Ui","SmapiTooltipHook.cs"),StringComparison.Ordinal))
+                Assert.DoesNotContain("HarmonyLib",text,StringComparison.Ordinal);
         }
+        var tooltipHook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
+        Assert.Contains("HarmonyLib",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("Object",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("getDescription",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("drawHoverText",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("SubmitOperation",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("TryPlant",tooltipHook,StringComparison.Ordinal);
+        var codexView=ReadFile("StardewGenetics.Base","assets","views","Codex.sml");
+        Assert.Contains("text={<>SearchText}",codexView,StringComparison.Ordinal);
+        Assert.Contains("*repeat={Entries}",codexView,StringComparison.Ordinal);
+        Assert.Contains("click=|^SelectEntry(this)|",codexView,StringComparison.Ordinal);
+        Assert.Contains("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
+        Assert.Contains("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
+        Assert.Contains("SelectedSections",codexView,StringComparison.Ordinal);
+        var detailView=ReadFile("StardewGenetics.Base","assets","views","MaterialDetail.sml");
+        Assert.Contains("*repeat={Sections}",detailView,StringComparison.Ordinal);
+        Assert.Contains("text={StatusLabel}",detailView,StringComparison.Ordinal);
+        Assert.Contains("*!if={HasSections}",detailView,StringComparison.Ordinal);
 
         var uiSources=Directory.GetFiles(Path.Combine(baseDirectory,"Ui"),"*.cs",SearchOption.AllDirectories)
             .Where(path=>!path.EndsWith("IViewEngine.cs",StringComparison.Ordinal))

@@ -12,11 +12,12 @@ Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见
 - **实体与库存**：观察物理容器、验证槽位和材料指纹、执行实体变更及补偿；内部事务执行器、恢复日志与可写存储不进入公共 API。
 - **正式操作入口**：`SubmitOperation` 仅支持宿主当前能够验证并执行的受限操作：映射背包槽始祖登记、遗传材料堆叠拆分/合并。同存档内重复请求 ID 与相同内容返回 Reused，不同内容返回冲突拒绝；操作受初始化、存档可用性、多人角色与写入能力门禁约束，返回稳定 `HostOperationStatus` 与错误代码。未来育种设备/工程设备需先由 Host 实现权威事务再扩展操作类别，不提供空实现。
 - **只读授权视图**：`GetAuthorizedInventoryView`（按 Core/Physical/View 修订返回所属玩家材料投影，未初始化/过期/无效返回 null）、`RequestAuthorizedInventoryViewRefresh` 与 `AuthorizedInventoryViewChanged`；这些入口不授予任何游戏写入或事务授权。
+- **只读实体检查（B2 兼容性扩展）**：新增 `HostApiCapabilities.EntityInspection` 与独立公共接口 `IGeneticsHostEntityInspection`（`StartupApi` 同时实现），方法 `HostMaterialEntityLookup InspectEntity(string ownerId, object? entity)`：按已安装所有者/初始化状态校验，仅主玩家、主屏、世界就绪且当前存档会话可用时检查真实 `Item`/`Crop`；纯逻辑 `HostMaterialEntityLookupLogic` 校验绑定格式/存档身份、已提交材料存在与活动状态、数量一致及显式物种映射（不按物品类型猜测），真实 Crop 还核验已加载地块与当前作物引用；返回只读 `HostMaterialEntityLookup`（仅 `Available` 携带只读 `TrackedMaterial` 快照）。材料索引按 Core 提交代次缓存并在提交/保存加载/关闭时失效；客机/未授权/无效实体/异常返回 `Unauthorized`/`Unavailable`/`UnsupportedEntity` 等明确状态，不修改实体、库存、Core 或持久化文件，不触达跨玩家数据。`IGeneticsHostApi` 原方法签名与公共 API 版本 `0.2.0-alpha` 保持不变；Base 仅经此只读入口与自身可见性规则构建玩家悬停/详情，客机材料详情返回未授权并只读显示主机同步的共享图鉴。
 - **多人权威**：由主机验证玩家请求、材料所有权、实体状态及提交结果，再同步授权视图；`RealRemoteWritesEnabled=false` 保持关闭，客机不获得写入授权。
 
 Host 可以调用原版游戏 API，但不得重新实现遗传计算、表达或遗传兼容规则。Host 不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI；官方默认遗传资源与玩法平衡归属 Base，Host 不反向依赖 Base，Base 为独立 SMAPI 模组并通过正式公共 API 使用 Core/Host。Base 可按自身玩法职责直接使用 SMAPI/游戏 API/Harmony 等已确认框架，但受保护游戏实体、遗传材料及联合状态修改必须经 Host 正式公共权威操作接口，不得绕过 Host 权威事务、材料身份、库存一致性、恢复及联机权限；B0.1–B0.3 已建立 Base 独立工程、官方内容资产框架与正式 `AssetRequested` 提供，并通过 `GameLaunched` 获取/校验 `IGeneticsHostApi`、调用 `RegisterStartup` 参与启动窗口、冻结后校验官方目录；B1 将资产替换为 46 种原版常规作物正式资源库（138 条繁殖规则，B1-R1 含同物种异交），已在 Base 使用 Host 内置效果契约与自然授粉规则选择；未调用遗传写操作，真实游戏加载与 Content Patcher 集成待验证；B0.3 起 Base 按授权接入 StardewUI Continued（Nexus Mods ID 43861）最小只读 UI/浏览器，但 Host/Core 不引用或依赖 StardewUI/SpaceCore/GMCM，也不随 Base 安装要求新增框架依赖。Host 启动及基础普通作物/自然授粉路径不依赖 Base；内容发现保留 Host 自有 SMAPI 内容包 `genetics.json`，并已实现正式最终资产 `StardewGenetics.Host/GeneticsContent` 的读取与 Content Patcher `EditData` 兼容（H53 自动化已验证，真实游戏/CP 加载待实机）。实体写入前必须验证会话、权限、精确实体引用、物理库存及事务意图。未绑定、损坏、跨存档或无法完整观察的实体不得被当作空槽或自动重建身份。未支持或证据不完整的入口必须安全拒绝。A7 完成候选 API 集中审查：确认 `GetStatus`/`GetQuery`/`GetResources`/`GetMappings`/`GetEvents`/`SubmitOperation` 权限与只读边界，保存加载失败关闭会话引用、`RecoveryRequired` 优先于普通拒绝并阻断后续写入；Host Release Build 0 警告/0 错误，冻结候选基线待用户综合实机验收确认。
 
-接口签名与能力以当前源码为准。事务、保存恢复和联机约束见 [PERSISTENCE](../../Docs/PERSISTENCE.md) 与 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)。
+接口签名与能力以当前源码为准。B2 只读实体检查扩展的权限、实体匹配、失效规则及 Base 使用边界见仓库级 [API](../../Docs/API.md) B2 节；事务、保存恢复和联机约束见 [PERSISTENCE](../../Docs/PERSISTENCE.md) 与 [MULTIPLAYER](../../Docs/MULTIPLAYER.md)。
 
 ## 扩展边界
 

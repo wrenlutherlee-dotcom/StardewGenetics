@@ -10,8 +10,15 @@
     <PackageReference Include="xunit" Version="2.4.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.4.3" PrivateAssets="all" />
     <ProjectReference Include="../../StardewGenetics.Core/StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
+    <Compile Include="../BaseConfig.cs" Link="Base/BaseConfig.cs" />
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
+    <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
+    <Compile Include="../Gameplay/CodexSaveState.cs" Link="Base/Gameplay/CodexSaveState.cs" />
+    <Compile Include="../Gameplay/CodexDiscovery.cs" Link="Base/Gameplay/CodexDiscovery.cs" />
+    <Compile Include="../Gameplay/CodexSession.cs" Link="Base/Gameplay/CodexSession.cs" />
+    <Compile Include="../Gameplay/CodexPresentation.cs" Link="Base/Gameplay/CodexPresentation.cs" />
+    <Compile Include="../Gameplay/CodexViewModels.cs" Link="Base/Gameplay/CodexViewModels.cs" />
     <Compile Include="../Ui/GeneticsBrowserAccess.cs" Link="Base/Ui/GeneticsBrowserAccess.cs" />
     <Compile Include="../Ui/GeneticsBrowserModels.cs" Link="Base/Ui/GeneticsBrowserModels.cs" />
     <Compile Include="../Ui/GeneticsBrowserText.cs" Link="Base/Ui/GeneticsBrowserText.cs" />

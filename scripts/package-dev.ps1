@@ -53,6 +53,10 @@ $baseFiles = @(
     'StardewGenetics.Base.deps.json',
     'assets/genetics.json',
     'assets/views/GeneticsBrowser.sml',
+    'assets/views/Codex.sml',
+    'assets/views/MaterialDetail.sml',
+    'assets/sprites/codex.png',
+    'assets/sprites/codex.json',
     'i18n/default.json',
     'i18n/zh.json'
 )

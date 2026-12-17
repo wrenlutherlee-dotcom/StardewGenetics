@@ -28,12 +28,22 @@ internal sealed class GeneticsBrowserUi
     internal const string ViewAssetPrefix="Mods/StardewGenetics.Base/Views";
     /// <summary>遗传资源浏览器视图资产名。</summary>
     internal const string ViewAssetName=ViewAssetPrefix+"/GeneticsBrowser";
+    /// <summary>正式遗传图鉴视图资产名。</summary>
+    internal const string CodexViewAssetName=ViewAssetPrefix+"/Codex";
+    /// <summary>遗传材料详情视图资产名。</summary>
+    internal const string MaterialDetailViewAssetName=ViewAssetPrefix+"/MaterialDetail";
     /// <summary>模组内相对视图目录。</summary>
     internal const string ViewDirectory="assets/views";
+    /// <summary>Base 原创像素精灵资产前缀。</summary>
+    internal const string SpriteAssetPrefix="Mods/StardewGenetics.Base/Sprites";
+    /// <summary>模组内相对精灵目录。</summary>
+    internal const string SpriteDirectory="assets/sprites";
 
     private sealed class ScreenState
     {
         internal IMenuController? Controller;
+        internal CodexViewModel? Codex;
+        internal MaterialDetailViewModel? Detail;
     }
 
     private readonly IMonitor monitor;
@@ -63,10 +73,11 @@ internal sealed class GeneticsBrowserUi
                 return false;
             }
             api.RegisterViews(ViewAssetPrefix,ViewDirectory);
+            api.RegisterSprites(SpriteAssetPrefix,SpriteDirectory);
             api.PreloadAssets();
             viewEngine=api;
             monitor.Log(
-                $"StardewUI Continued API acquired; view prefix '{ViewAssetPrefix}' registered from '{ViewDirectory}'.",
+                $"StardewUI Continued API acquired; view prefix '{ViewAssetPrefix}' registered from '{ViewDirectory}', sprite prefix '{SpriteAssetPrefix}' from '{SpriteDirectory}'.",
                 LogLevel.Info);
             return true;
         }
@@ -129,6 +140,8 @@ internal sealed class GeneticsBrowserUi
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
+            screen.Codex=null;
+            screen.Detail=null;
             Game1.activeClickableMenu=created.Menu;
             return new(GeneticsBrowserAvailability.Ready,
                 "Genetics browser menu created.",viewModel.Species.Count,viewModel.RuleFingerprint);
@@ -163,8 +176,100 @@ internal sealed class GeneticsBrowserUi
         if(screen!=null&&ReferenceEquals(screen.Controller,controller))
         {
             screen.Controller=null;
+            screen.Codex=null;
+            screen.Detail=null;
             try{controller.Dispose();}
             catch(Exception ex){monitor.Log($"Base genetics browser cleanup failed: {ex}",LogLevel.Warn);}
+        }
+    }
+
+    /// <summary>打开正式玩家遗传图鉴菜单；仅在 UI 就绪、世界可用且当前屏幕无其他菜单时打开。</summary>
+    internal (bool Success,string Message) OpenCodex(CodexViewModel viewModel,bool worldReady)
+    {
+        if(!IsReady)return (false,"StardewUI Continued UI is not initialized.");
+        if(!worldReady)return (false,"Open the genetics codex after a save has been loaded.");
+        var screen=CurrentScreen();
+        if(screen.Controller!=null||Game1.activeClickableMenu!=null)
+            return (false,"Another menu is already open.");
+        IMenuController? controller=null;
+        try
+        {
+            controller=viewEngine!.CreateMenuControllerFromAsset(CodexViewAssetName,viewModel);
+            controller.EnableCloseButton();
+            var created=controller;
+            created.Closed+=()=>OnControllerClosed(screen,created);
+            screen.Controller=created;
+            screen.Codex=viewModel;
+            screen.Detail=null;
+            Game1.activeClickableMenu=created.Menu;
+            return (true,"Genetics codex menu created.");
+        }
+        catch(Exception ex)
+        {
+            DisposeFailedController(controller,screen);
+            return (false,$"Opening the genetics codex menu failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>打开遗传材料详情面板；默认仅当前屏幕无其他菜单时打开，可按调用方要求安全替换当前菜单。</summary>
+    internal (bool Success,string Message) OpenMaterialDetail(MaterialDetailViewModel viewModel,bool worldReady,
+        bool replaceExistingMenu)
+    {
+        if(!IsReady)return (false,"StardewUI Continued UI is not initialized.");
+        if(!worldReady)return (false,"Open material details after a save has been loaded.");
+        var screen=CurrentScreen();
+        if(screen.Controller!=null)return (false,"Another genetics menu is already open.");
+        if(Game1.activeClickableMenu!=null)
+        {
+            if(!replaceExistingMenu)return (false,"Another menu is already open.");
+            try{Game1.activeClickableMenu.exitThisMenu(false);}
+            catch(Exception ex)
+            {
+                monitor.Log($"Base material detail could not close the previous menu: {ex.GetType().Name}",LogLevel.Warn);
+                return (false,"The previous menu could not be closed.");
+            }
+            if(Game1.activeClickableMenu!=null)
+                return (false,"Another menu is already open.");
+        }
+        IMenuController? controller=null;
+        try
+        {
+            controller=viewEngine!.CreateMenuControllerFromAsset(MaterialDetailViewAssetName,viewModel);
+            controller.EnableCloseButton();
+            var created=controller;
+            created.Closed+=()=>OnControllerClosed(screen,created);
+            screen.Controller=created;
+            screen.Detail=viewModel;
+            screen.Codex=null;
+            Game1.activeClickableMenu=created.Menu;
+            return (true,"Material detail menu created.");
+        }
+        catch(Exception ex)
+        {
+            DisposeFailedController(controller,screen);
+            return (false,$"Opening the material detail menu failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>刷新当前屏幕打开的正式图鉴视图模型；不重建菜单控制器。</summary>
+    internal void RefreshActiveCodex()
+    {
+        try{screens.Value?.Codex?.Refresh();}
+        catch(Exception ex){monitor.Log($"Base genetics codex refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
+    }
+
+    private void DisposeFailedController(IMenuController? controller,ScreenState screen)
+    {
+        if(controller!=null)
+        {
+            try{controller.Dispose();}
+            catch(Exception disposeEx){monitor.Log($"Base genetics menu cleanup failed: {disposeEx}",LogLevel.Warn);}
+        }
+        if(ReferenceEquals(screen.Controller,controller))
+        {
+            screen.Controller=null;
+            screen.Codex=null;
+            screen.Detail=null;
         }
     }
 
@@ -172,6 +277,8 @@ internal sealed class GeneticsBrowserUi
     {
         if(!ReferenceEquals(screen.Controller,controller))return;
         screen.Controller=null;
+        screen.Codex=null;
+        screen.Detail=null;
         try{controller.Dispose();}
         catch(Exception ex){monitor.Log($"Base genetics browser cleanup failed: {ex}",LogLevel.Warn);}
     }

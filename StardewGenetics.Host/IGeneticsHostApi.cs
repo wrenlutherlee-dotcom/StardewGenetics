@@ -1,8 +1,41 @@
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Events;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
+
+/// <summary>宿主只读检查的游戏实体类别。</summary>
+public enum HostMaterialEntityKind { Unknown, Item, Plant }
+
+/// <summary>游戏实体只读解析遗传材料绑定的结果状态。</summary>
+public enum HostMaterialLookupStatus
+{
+    Available, UnsupportedEntity, Unbound, InvalidBinding, ForeignSave, MissingMaterial,
+    InactiveMaterial, QuantityMismatch, MappingMismatch, Unauthorized, Unavailable
+}
+
+/// <summary>游戏实体对应的只读遗传材料快照；仅 Available 携带已提交材料。</summary>
+public sealed record HostMaterialEntityLookup(
+    HostMaterialLookupStatus Status,
+    string? MaterialId = null,
+    string? SpeciesId = null,
+    string? ObjectId = null,
+    string? Role = null,
+    HostMaterialEntityKind EntityKind = HostMaterialEntityKind.Unknown,
+    TrackedMaterial? Material = null)
+{
+    /// <summary>是否解析到有效的已提交遗传材料快照。</summary>
+    public bool Resolved => Status == HostMaterialLookupStatus.Available &&
+        Material != null && !string.IsNullOrWhiteSpace(MaterialId);
+}
+
+/// <summary>宿主提供的游戏实体遗传材料只读查询入口；不授予写入、事务或跨玩家读取权限。</summary>
+public interface IGeneticsHostEntityInspection
+{
+    /// <summary>按已安装所有者权限只读检查真实物品或植株并解析对应遗传材料，不修改实体或核心状态。</summary>
+    HostMaterialEntityLookup InspectEntity(string ownerId, object? entity);
+}
 
 /// <summary>客机授权背包视图中的只读材料投影；只含所属玩家材料身份、数量与指纹，不含基因组或完整核心状态。</summary>
 public sealed record HostAuthorizedMaterial(int Index,string MaterialId,int Quantity,string Fingerprint);
@@ -23,7 +56,8 @@ public enum HostApiCapabilities
     EventSubscription=1<<4,
     SaveStatus=1<<5,
     HostOperations=1<<6,
-    Resources=1<<7
+    Resources=1<<7,
+    EntityInspection=1<<8
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

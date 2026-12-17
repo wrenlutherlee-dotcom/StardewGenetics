@@ -9,7 +9,10 @@ namespace StardewGenetics.Base;
 public sealed class ModEntry : Mod
 {
     private IGeneticsHostApi? hostApi;
+    private IGeneticsHostEntityInspection? entityInspection;
     private GeneticsBrowserUi? browserUi;
+    private BaseConfig config=new();
+    private CodexRuntime? codexRuntime;
     private bool browserUiInitialized;
     private bool initializationFailed;
     private bool saveLevelReady;
@@ -17,14 +20,36 @@ public sealed class ModEntry : Mod
     private bool startupCallbackInvoked;
     private bool runtimeReady;
 
-    /// <summary>注册生命周期事件、开发命令与官方遗传内容资产提供回调，不在加载阶段修改游戏或遗传状态。</summary>
+    /// <summary>注册生命周期事件、玩家玩法命令与官方遗传内容资产提供回调，不在加载阶段修改受保护游戏状态。</summary>
     public override void Entry(IModHelper helper)
     {
         Monitor.Log($"Stardew Genetics Base {ModManifest.Version} entry loaded.",LogLevel.Info);
+        try
+        {
+            config=helper.ReadConfig<BaseConfig>()??new BaseConfig();
+            config.Normalize();
+        }
+        catch(Exception ex)
+        {
+            config=new BaseConfig();
+            config.Normalize();
+            Monitor.Log($"Base config could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
+        }
+        codexRuntime=new CodexRuntime(helper,Monitor,config);
+        codexRuntime.StateChanged+=()=>browserUi?.RefreshActiveCodex();
+        SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
+            codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
+        helper.Events.GameLoop.DayStarted+=OnDayStarted;
+        helper.Events.GameLoop.UpdateTicked+=OnBaseUpdateTicked;
+        helper.Events.Input.ButtonPressed+=OnButtonPressed;
+        helper.Events.Player.InventoryChanged+=OnInventoryChanged;
+        helper.Events.Multiplayer.ModMessageReceived+=OnModMessageReceived;
+        helper.Events.Multiplayer.PeerConnected+=OnPeerConnected;
+        helper.ConsoleCommands.Add("sg-codex",helper.Translation.Get("console.open-codex"),OnCodexCommand);
         helper.ConsoleCommands.Add("sg-genetics-browser",helper.Translation.Get("console.open-browser"),OnGeneticsBrowserCommand);
     }
 
@@ -62,7 +87,14 @@ public sealed class ModEntry : Mod
                 FailInitialization($"Base initialization failed: {check.Failure}: {check.Message}");
                 return;
             }
+            var inspectionApi=Helper.ModRegistry.GetApi<IGeneticsHostEntityInspection>(BaseHostApiContract.HostModId);
+            if(inspectionApi==null)
+            {
+                FailInitialization("Base initialization failed: Host read-only entity inspection API is unavailable.");
+                return;
+            }
             hostApi=api;
+            entityInspection=inspectionApi;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -146,6 +178,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             runtimeReady=true;
+            if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             Monitor.Log(requireStartupCallback
                 ?$"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint})."
                 :$"Base runtime foundation initialized ({reason})",LogLevel.Info);
@@ -164,6 +197,7 @@ public sealed class ModEntry : Mod
             return;
         }
         saveLevelReady=state==HostSaveSessionState.Available;
+        codexRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -177,6 +211,7 @@ public sealed class ModEntry : Mod
             Monitor.Log("Base save-level features disabled: Host API unavailable or initialization failed.",LogLevel.Trace);
             return;
         }
+        codexRuntime?.OnSaveLoaded();
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -189,6 +224,11 @@ public sealed class ModEntry : Mod
             if(!runtimeReady)
             {
                 Monitor.Log("Base save-level foundation not ready: startup registration is not confirmed.",LogLevel.Warn);
+                return;
+            }
+            if(status.Role==HostMultiplayerRole.Guest)
+            {
+                Monitor.Log("Base guest session initialized for read-only shared codex knowledge.",LogLevel.Info);
                 return;
             }
             if(!BaseHostApiContract.IsSaveSessionReady(status))
@@ -218,6 +258,7 @@ public sealed class ModEntry : Mod
         startupCallbackInvoked=false;
         var api=hostApi;
         hostApi=null;
+        entityInspection=null;
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -235,10 +276,22 @@ public sealed class ModEntry : Mod
         return false;
     }
 
+    private void OnCodexCommand(string command,string[] args)
+    {
+        if(!TryOpenCodex(out var message))Monitor.Log($"Genetics codex unavailable: {message}",LogLevel.Warn);
+    }
+
     private void OnGeneticsBrowserCommand(string command,string[] args)
     {
         try
         {
+            if(!config.EnableDeveloperDiagnostics)
+            {
+                Monitor.Log(
+                    "The development genetics resource browser is disabled by default. Set EnableDeveloperDiagnostics to true in config.json to use this diagnostic tool; it is separate from the player genetics codex.",
+                    LogLevel.Warn);
+                return;
+            }
             if(browserUi==null)
             {
                 Monitor.Log("Genetics browser unavailable: Base UI initialization has not run.",LogLevel.Warn);
@@ -264,9 +317,105 @@ public sealed class ModEntry : Mod
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
+        codexRuntime?.OnReturnedToTitle();
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
         saveLevelReady=false;
+    }
+
+    private void OnDayStarted(object? sender,DayStartedEventArgs e)=>codexRuntime?.OnDayStarted();
+
+    private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)=>codexRuntime?.OnUpdateTicked();
+
+    private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)=>codexRuntime?.OnInventoryChanged(e);
+
+    private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)=>codexRuntime?.OnModMessageReceived(e);
+
+    private void OnPeerConnected(object? sender,PeerConnectedEventArgs e)=>codexRuntime?.OnPeerConnected(e);
+
+    private void OnButtonPressed(object? sender,ButtonPressedEventArgs e)
+    {
+        if(initializationFailed||!runtimeReady||hostApi==null||!Context.IsWorldReady)return;
+        if(MatchKey(config.OpenCodexKey,BaseConfig.DefaultOpenCodexKey,e.Button))
+        {
+            if(TryOpenCodex(out var message))
+            {
+                Helper.Input.Suppress(e.Button);
+                Monitor.Log("Genetics codex opened.",LogLevel.Trace);
+            }
+            else if(!string.IsNullOrWhiteSpace(message))
+            {
+                Monitor.Log($"Genetics codex unavailable: {message}",LogLevel.Trace);
+            }
+            return;
+        }
+        if(MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button))
+        {
+            if(TryOpenMaterialDetail(out var message))
+            {
+                Helper.Input.Suppress(e.Button);
+                Monitor.Log("Material detail opened.",LogLevel.Trace);
+            }
+            else if(!string.IsNullOrWhiteSpace(message))
+            {
+                Monitor.Log($"Material detail unavailable: {message}",LogLevel.Trace);
+            }
+        }
+    }
+
+    private static bool MatchKey(string? configured,string fallback,SButton button)
+    {
+        if(Enum.TryParse<SButton>(string.IsNullOrWhiteSpace(configured)?fallback:configured.Trim(),true,out var parsed))
+            return parsed==button;
+        if(Enum.TryParse<SButton>(fallback,true,out var defaultValue))
+            return defaultValue==button;
+        return false;
+    }
+
+    private bool TryOpenCodex(out string message)
+    {
+        message=string.Empty;
+        if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null)
+        {
+            message="Base runtime or UI is not initialized.";
+            return false;
+        }
+        if(!Context.IsWorldReady)
+        {
+            message="Open the genetics codex after a save has been loaded.";
+            return false;
+        }
+        var viewModel=codexRuntime?.CreateCodexViewModel(out message);
+        if(viewModel==null)return false;
+        var opened=browserUi.OpenCodex(viewModel,Context.IsWorldReady);
+        message=opened.Message;
+        return opened.Success;
+    }
+
+    private bool TryOpenMaterialDetail(out string message)
+    {
+        message=string.Empty;
+        if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null||codexRuntime==null)
+        {
+            message="Base runtime or UI is not initialized.";
+            return false;
+        }
+        if(!Context.IsWorldReady)
+        {
+            message="Material details require a loaded save.";
+            return false;
+        }
+        var target=codexRuntime.ResolveInspectTarget();
+        if(target==null)
+        {
+            message="No hovered item, crop or held item is available for inspection.";
+            return false;
+        }
+        var detail=codexRuntime.BuildMaterialDetail(target,out message);
+        if(detail==null)return false;
+        var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true);
+        message=opened.Message;
+        return opened.Success;
     }
 }

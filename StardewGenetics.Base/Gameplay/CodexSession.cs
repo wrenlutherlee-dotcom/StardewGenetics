@@ -1,0 +1,206 @@
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.History;
+
+namespace StardewGenetics.Base;
+
+/// <summary>图鉴会话权威角色：无、本机/主机权威或客机只读。</summary>
+internal enum CodexSessionRole
+{
+    None,
+    Host,
+    Guest
+}
+
+/// <summary>图鉴状态写入结果。</summary>
+internal enum CodexMutationResult
+{
+    Applied,
+    NoChange,
+    DeniedGuestReadOnly,
+    DeniedUnavailable,
+    Invalid
+}
+
+/// <summary>主机向客机同步的只读图鉴状态快照消息；包含数据版本、会话标识、修订与状态编码。</summary>
+internal sealed record CodexSyncMessage
+{
+    /// <summary>创建空的同步消息以支持序列化。</summary>
+    public CodexSyncMessage(){}
+
+    /// <summary>同步协议版本。</summary>
+    public int Version {get;set;}=CodexSession.SyncProtocolVersion;
+
+    /// <summary>主机存档会话标识；客机仅接受同一会话内的递增快照。</summary>
+    public string SessionId {get;set;}="";
+
+    /// <summary>主机共享状态修订号。</summary>
+    public long Revision {get;set;}
+
+    /// <summary>经 CodexSaveStateCodec 编码的图鉴状态 JSON。</summary>
+    public string StateJson {get;set;}="";
+}
+
+/// <summary>客机向主机发送的只读同步请求；不携带任何写入或发现伪造数据。</summary>
+internal sealed class CodexSyncRequest
+{
+    /// <summary>创建空的同步请求以支持序列化。</summary>
+    public CodexSyncRequest(){}
+
+    /// <summary>同步协议版本。</summary>
+    public int Version {get;set;}=CodexSession.SyncProtocolVersion;
+}
+
+/// <summary>
+/// Base 存档级图鉴知识会话：主机权威写入与持久化，客机只读接收主机快照；
+/// 难度切换不删除知识，所有写入受权威角色与可写状态约束。
+/// </summary>
+internal sealed class CodexSession
+{
+    internal const int SyncProtocolVersion=1;
+    private const int MaximumStateJsonLength=CodexSaveStateCodec.MaximumJsonLength;
+
+    internal CodexSessionRole Role {get;private set;}
+    internal CodexSaveState? State {get;private set;}
+    internal bool IsWritable {get;private set;}
+    internal bool IsSynchronized {get;private set;}
+    internal string? SessionId {get;private set;}
+    internal long Revision {get;private set;}
+
+    internal bool HasState=>State!=null&&Role!=CodexSessionRole.None;
+    internal bool IsGuestReadOnly=>Role==CodexSessionRole.Guest;
+    internal bool IsHostAuthoritative=>Role==CodexSessionRole.Host;
+    internal bool CanWriteSharedState=>Role==CodexSessionRole.Host&&State!=null&&IsWritable;
+
+    internal void LoadHost(CodexSaveState state,bool writable,string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if(string.IsNullOrWhiteSpace(sessionId))
+            throw new ArgumentException("Session ID required.",nameof(sessionId));
+        State=state;
+        Role=CodexSessionRole.Host;
+        IsWritable=writable;
+        IsSynchronized=true;
+        SessionId=sessionId;
+        Revision=1;
+    }
+
+    internal void LoadGuest()
+    {
+        State=null;
+        Role=CodexSessionRole.Guest;
+        IsWritable=false;
+        IsSynchronized=false;
+        SessionId=null;
+        Revision=0;
+    }
+
+    internal void Close()
+    {
+        State=null;
+        Role=CodexSessionRole.None;
+        IsWritable=false;
+        IsSynchronized=false;
+        SessionId=null;
+        Revision=0;
+    }
+
+    internal CodexMutationResult SetDifficulty(ResearchDifficulty difficulty)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(!Enum.IsDefined(typeof(ResearchDifficulty),difficulty))return CodexMutationResult.Invalid;
+        if(State.Difficulty==difficulty)return CodexMutationResult.NoChange;
+        State.Difficulty=difficulty;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    internal CodexMutationResult ObserveMaterial(TrackedMaterial? material,ObserveMode mode,
+        GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(catalog==null||query==null)return CodexMutationResult.Invalid;
+        var outcome=CodexDiscovery.Observe(State,material,mode,State.Difficulty,catalog,query);
+        if(outcome==DiscoveryOutcome.Changed)
+        {
+            Revision++;
+            return CodexMutationResult.Applied;
+        }
+        return outcome==DiscoveryOutcome.Unchanged?CodexMutationResult.NoChange:CodexMutationResult.Invalid;
+    }
+
+    internal CodexMutationResult RecordDetection(string? materialId,TrackedMaterial? material,
+        GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(string.IsNullOrWhiteSpace(materialId)||catalog==null||query==null)return CodexMutationResult.Invalid;
+        if(!CodexDiscovery.RecordDetection(State,materialId,material,catalog,query))
+            return CodexMutationResult.NoChange;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    internal CodexMutationResult InheritCloneDetection(string? parentMaterialId,string? cloneMaterialId,
+        TrackedMaterial? cloneMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(string.IsNullOrWhiteSpace(parentMaterialId)||string.IsNullOrWhiteSpace(cloneMaterialId)||
+            catalog==null||query==null)return CodexMutationResult.Invalid;
+        if(!CodexDiscovery.InheritCloneDetection(State,parentMaterialId,cloneMaterialId,cloneMaterial,catalog,query))
+            return CodexMutationResult.NoChange;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    internal CodexMutationResult InheritSexualOffspringDetection(string? parentMaterialId,
+        string? offspringMaterialId,TrackedMaterial? offspringMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        _=CodexDiscovery.InheritSexualOffspringDetection(State,parentMaterialId,offspringMaterialId,
+            offspringMaterial,catalog,query);
+        return CodexMutationResult.NoChange;
+    }
+
+    internal CodexSyncMessage? CreateHostSnapshot()
+    {
+        if(Role!=CodexSessionRole.Host||State==null||string.IsNullOrWhiteSpace(SessionId))return null;
+        string encoded;
+        try{encoded=CodexSaveStateCodec.Encode(State);}
+        catch(InvalidOperationException){return null;}
+        return new CodexSyncMessage
+        {
+            Version=SyncProtocolVersion,
+            SessionId=SessionId,
+            Revision=Revision,
+            StateJson=encoded
+        };
+    }
+
+    internal CodexMutationResult ApplyGuestSnapshot(CodexSyncMessage? message)
+    {
+        if(Role!=CodexSessionRole.Guest)return CodexMutationResult.DeniedUnavailable;
+        if(message==null||message.Version!=SyncProtocolVersion||
+            string.IsNullOrWhiteSpace(message.SessionId)||message.Revision<0||
+            string.IsNullOrWhiteSpace(message.StateJson)||
+            message.StateJson.Length>MaximumStateJsonLength)
+            return CodexMutationResult.Invalid;
+        if(SessionId!=null&&!string.Equals(SessionId,message.SessionId,StringComparison.Ordinal))
+            return CodexMutationResult.Invalid;
+        if(State!=null)
+        {
+            if(message.Revision==Revision)return CodexMutationResult.NoChange;
+            if(message.Revision<Revision)return CodexMutationResult.Invalid;
+        }
+        if(!CodexSaveStateCodec.TryDecode(message.StateJson,out var decoded)||decoded==null)
+            return CodexMutationResult.Invalid;
+        State=decoded;
+        SessionId=message.SessionId;
+        Revision=message.Revision;
+        IsSynchronized=true;
+        return CodexMutationResult.Applied;
+    }
+}

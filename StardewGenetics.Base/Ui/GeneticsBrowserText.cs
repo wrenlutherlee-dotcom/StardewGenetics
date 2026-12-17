@@ -39,6 +39,128 @@ internal sealed class GeneticsBrowserText
         return Resolve("species."+speciesId)??speciesId;
     }
 
+    /// <summary>取得正式玩家界面使用的物种显示名称；缺少翻译时回退到通用物种文案，不暴露内部标识。</summary>
+    internal string DisplaySpeciesName(string speciesId)
+    {
+        if(!string.IsNullOrWhiteSpace(speciesId))
+        {
+            var value=Resolve("species."+speciesId);
+            if(!string.IsNullOrWhiteSpace(value))return value;
+        }
+        return Resolve("species.unknown")??"Unknown species";
+    }
+
+    internal static string ShortId(string? id)
+    {
+        if(string.IsNullOrWhiteSpace(id))return string.Empty;
+        int index=id.LastIndexOf('.');
+        return index>=0&&index+1<id.Length?id[(index+1)..]:id;
+    }
+
+    /// <summary>取得性状/效果本地化名称；缺少翻译时回退到简短标识文本。</summary>
+    internal string EffectName(string effectId)
+    {
+        var shortId=ShortId(effectId);
+        if(string.IsNullOrWhiteSpace(shortId))return string.Empty;
+        return Resolve("trait.effect."+shortId)??shortId.Replace('_',' ');
+    }
+
+    /// <summary>取得性状/效果本地化说明。</summary>
+    internal string EffectDescription(string effectId)
+    {
+        var shortId=ShortId(effectId);
+        if(string.IsNullOrWhiteSpace(shortId))return string.Empty;
+        return Resolve("trait.effect."+shortId+".desc")??string.Empty;
+    }
+
+    /// <summary>取得性状/效果所属大类的稳定分类键。</summary>
+    internal static string EffectCategory(string? effectId)=>ShortId(effectId) switch
+    {
+        "growth_speed" or "regrowth_speed"=>"growth",
+        "yield_bonus" or "market_value_multiplier"=>"production",
+        "recombination_tendency"=>"reproduction",
+        "cold_resistance" or "heat_resistance" or "drought_resistance"=>"resistance",
+        "sweetness" or "acidity" or "aroma" or "spiciness"=>"sensory",
+        "nutrition_multiplier" or "healing_multiplier"=>"nutrition",
+        "flower_color" or "fruit_gloss"=>"appearance",
+        "processing_bonus"=>"processing",
+        "genetic_stability"=>"genetics",
+        _=>"other"
+    };
+
+    /// <summary>取得性状/效果所属大类的本地化名称。</summary>
+    internal string EffectCategoryName(string effectId)
+    {
+        var key=EffectCategory(effectId);
+        return Resolve("trait.category."+key)??key;
+    }
+
+    /// <summary>取得位点本地化名称；缺少翻译时回退到位点标识。</summary>
+    internal string LocusName(string locusId)
+    {
+        if(string.IsNullOrWhiteSpace(locusId))return string.Empty;
+        return Resolve("locus."+locusId)??locusId;
+    }
+
+    /// <summary>取得科研难度本地化名称。</summary>
+    internal string DifficultyName(ResearchDifficulty difficulty)
+    {
+        var key=difficulty switch
+        {
+            ResearchDifficulty.Casual=>"difficulty.casual",
+            ResearchDifficulty.Normal=>"difficulty.normal",
+            ResearchDifficulty.Hard=>"difficulty.hard",
+            ResearchDifficulty.Hardcore=>"difficulty.hardcore",
+            _=>"difficulty.normal"
+        };
+        return Resolve(key)??key;
+    }
+
+    /// <summary>取得科研难度本地化说明。</summary>
+    internal string DifficultyDescription(ResearchDifficulty difficulty)
+    {
+        var key=difficulty switch
+        {
+            ResearchDifficulty.Casual=>"difficulty.casual.desc",
+            ResearchDifficulty.Normal=>"difficulty.normal.desc",
+            ResearchDifficulty.Hard=>"difficulty.hard.desc",
+            ResearchDifficulty.Hardcore=>"difficulty.hardcore.desc",
+            _=>"difficulty.normal.desc"
+        };
+        return Resolve(key)??string.Empty;
+    }
+
+    /// <summary>取得材料角色本地化名称。</summary>
+    internal string RoleName(string? role)
+    {
+        if(string.IsNullOrWhiteSpace(role))return string.Empty;
+        return Resolve("role."+role)??role;
+    }
+
+    /// <summary>取得离散颜色值的本地化名称；缺少翻译时回退到通用颜色说明。</summary>
+    internal string ColorName(string? value)
+    {
+        if(string.IsNullOrWhiteSpace(value))return string.Empty;
+        var normalized=value.Trim().ToUpperInvariant();
+        return Resolve("color."+normalized)??Resolve("color.unknown")??normalized;
+    }
+
+    /// <summary>取得倍性的通用展示文本。</summary>
+    internal string PloidyText(int ploidy)=>Format("ploidy.value",ploidy);
+
+    /// <summary>取得知识等级本地化标签。</summary>
+    internal string KnowledgeLevelName(KnowledgeLevel level)
+    {
+        var key=level switch
+        {
+            KnowledgeLevel.Encountered=>"codex.status.encountered",
+            KnowledgeLevel.Observed=>"codex.status.observed",
+            KnowledgeLevel.Mastered=>"codex.status.mastered",
+            _=>"codex.state.unknown"
+        };
+        return Resolve(key)??key;
+    }
+
     private string? Resolve(string key)
     {
         if(translate==null||string.IsNullOrWhiteSpace(key))return null;

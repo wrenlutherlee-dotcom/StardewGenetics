@@ -6,7 +6,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 |---|---|
 | Bootstrap / Content | SMAPI 生命周期、配置和内容加载、物种/物品角色映射、Core 启动注册及会话创建；`HostEffectContracts` 在冻结前注册 Host 内置游戏效果契约/处理器，不内置官方默认遗传资源或平衡。 |
 | Persistence / Session | 存档身份、Core 检查点、联合事务日志、保存回调门禁、加载恢复及证据协调。 |
-| Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。 |
+| Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。B2 新增只读实体检查 `IGeneticsHostEntityInspection`/`HostMaterialEntityLookupLogic` 与 ModEntry 提交代次材料快照缓存（提交/保存切换失效，主玩家/主屏/可用存档/真实加载 Crop 才可查询，不授予写入或跨玩家读取），供 Base 玩家悬停/详情使用；普通物品返回无绑定状态。 |
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
 | Transactions | 统一执行门禁、前置快照、Core 候选、实体变更、逆序补偿、提交后复核及不确定状态隔离；种植与移除共用 HostJointInventoryAdapter，收获在此基础上增加 Crop 标记提交后处理。 |
 | Lifecycle Hooks | 原版种植（含花盆）、成熟/突变、自然授粉、收获（含祝尼魔）、花色、再生、作物移除、机器输入消耗/种子制造机克隆及容器销毁保护的事件和 Harmony 适配。 |

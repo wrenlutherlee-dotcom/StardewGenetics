@@ -7,12 +7,17 @@
     <Version>0.1.0-alpha</Version>
     <EnableModDeploy>false</EnableModDeploy>
     <EnableModZip>false</EnableModZip>
+    <EnableHarmony>true</EnableHarmony>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
     <None Update="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/genetics.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/GeneticsBrowser.sml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/views/Codex.sml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/views/MaterialDetail.sml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/codex.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/codex.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="i18n/default.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="i18n/zh.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
