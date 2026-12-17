@@ -46,9 +46,70 @@ public sealed class B02ContentFrameworkTests
     private static string OfficialPackJson()=>
         File.ReadAllText(Path.Combine(RepoRoot(),"StardewGenetics.Base","assets","genetics.json"));
 
+    private static string SamplePackJson()
+    {
+        var schema=new SchemaReference(BaseSchema,1);
+        var genes=Dictionary<string,IReadOnlyList<string>>(string[][] genes) =>
+            genes.ToDictionary(item=>item[0],item=>(IReadOnlyList<string>)item.Skip(1).ToArray(),StringComparer.Ordinal);
+        return JsonSerializer.Serialize(new GeneticContentPack
+        {
+            FormatVersion=1,
+            OwnerId=BaseOwner,
+            Version="1.0.0",
+            Schemas=new[]
+            {
+                new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},new[]
+                {
+                    new LocusSpec("GrowthRate",1,10,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)}),
+                    new LocusSpec("Yield",1,20,new[]{new AlleleSpec("B",1),new AlleleSpec("b",0)})
+                })
+            },
+            Species=new[]
+            {
+                new SpeciesDefinition(ParsnipSpecies,schema,2,genes(new[]
+                {
+                    new[]{"GrowthRate","A","a"},new[]{"Yield","b","b"}
+                })),
+                new SpeciesDefinition(PotatoSpecies,schema,2,genes(new[]
+                {
+                    new[]{"GrowthRate","a","a"},new[]{"Yield","B","b"}
+                }))
+            },
+            Bindings=new[]
+            {
+                new SpeciesBinding("stardew","(O)472",MaterialRoles.Item,ParsnipSpecies),
+                new SpeciesBinding("stardew","(O)472",MaterialRoles.Seed,ParsnipSpecies),
+                new SpeciesBinding("stardew","472",MaterialRoles.Plant,ParsnipSpecies),
+                new SpeciesBinding("stardew","(O)24",MaterialRoles.Harvest,ParsnipSpecies),
+                new SpeciesBinding("stardew","(O)24",MaterialRoles.Item,ParsnipSpecies),
+                new SpeciesBinding("stardew","(O)475",MaterialRoles.Item,PotatoSpecies),
+                new SpeciesBinding("stardew","(O)475",MaterialRoles.Seed,PotatoSpecies),
+                new SpeciesBinding("stardew","475",MaterialRoles.Plant,PotatoSpecies),
+                new SpeciesBinding("stardew","(O)192",MaterialRoles.Harvest,PotatoSpecies),
+                new SpeciesBinding("stardew","(O)192",MaterialRoles.Item,PotatoSpecies)
+            },
+            Effects=new[] { new EffectDefinition(SampleEffect,EffectAggregation.Priority,0,1) },
+            Development=new[]
+            {
+                new DevelopmentRule(ParsnipSpecies,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>()),
+                new DevelopmentRule(PotatoSpecies,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>())
+            },
+            Reproduction=new[]
+            {
+                new ReproductionDefinition(ParsnipReproduction,ParsnipSpecies,
+                    ReproductionMode.SelfFertilization,TransferMode.Pollination,Array.Empty<string>())
+            },
+            Traits=new[]
+            {
+                new TraitRule(SampleTrait,schema,SampleEffect,
+                    new[]{new AlleleCondition("GrowthRate","A",1,2)},0,0.25)
+            }
+        },AssetJsonOptions);
+    }
+
     private static string FinalAssetJson(double? traitValue=null)
     {
-        var pack=JsonNode.Parse(OfficialPackJson())!.AsObject();
+        var pack=JsonNode.Parse(SamplePackJson())!.AsObject();
         if(traitValue!=null)
             pack["Traits"]!.AsArray()[0]!.AsObject()["NumericValue"]=traitValue.Value;
         var asset=new JsonObject { [BaseOwner]=pack };
@@ -129,9 +190,9 @@ public sealed class B02ContentFrameworkTests
     }
 
     [Fact]
-    public void OfficialContentSampleSupportsMinimalDomainOperations()
+    public void SampleContentSupportsMinimalDomainOperations()
     {
-        var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(BaseOwner,OfficialPackJson())});
+        var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(BaseOwner,SamplePackJson())});
         Assert.Empty(loaded.Errors);
         var core=Assert.IsType<GeneticsCore>(loaded.Core);
         core.FreezeRules();
@@ -186,13 +247,17 @@ public sealed class B02ContentFrameworkTests
     [Fact]
     public void OfficialAndThirdPartyContentCoexistWithoutOverwrite()
     {
-        var asset=ParseFinalAsset(FinalAssetJson());
-        asset[ThirdPartyOwner]=ThirdPartyPack();
+        var asset=new Dictionary<string,GeneticContentPack>
+        {
+            [BaseOwner]=JsonSerializer.Deserialize<GeneticContentPack>(OfficialPackJson(),AssetJsonOptions)!,
+            [ThirdPartyOwner]=ThirdPartyPack()
+        };
         var sources=GeneticContentAssetMapping.ToSources(asset,owner=>owner==BaseOwner||owner==ThirdPartyOwner);
         Assert.Equal(2,sources.Count);
         var loaded=ContentPackLoader.Load(sources);
         Assert.Empty(loaded.Errors);
         var core=Assert.IsType<GeneticsCore>(loaded.Core);
+        HostEffectContracts.Register(core);
         core.FreezeRules();
         var catalog=core.Query.GetCatalog();
         Assert.Contains(catalog.Species,species=>species.Id==ParsnipSpecies);

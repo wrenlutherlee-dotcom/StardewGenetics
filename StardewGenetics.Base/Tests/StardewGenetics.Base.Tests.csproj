@@ -18,5 +18,6 @@
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
   </ItemGroup>
 </Project>

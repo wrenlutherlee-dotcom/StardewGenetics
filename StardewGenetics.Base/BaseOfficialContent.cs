@@ -10,11 +10,37 @@ internal static class BaseOfficialContent
 {
     internal const string OwnerId="StardewGenetics.Base";
     internal const string RelativePath="assets/genetics.json";
-    internal const string SchemaId="StardewGenetics.Base.schema.crop.v1";
-    internal const string ParsnipSpeciesId="StardewGenetics.Base.species.crop.parsnip";
-    internal const string PotatoSpeciesId="StardewGenetics.Base.species.crop.potato";
-    internal const string SampleEffectId="StardewGenetics.Base.effect.sample_vigor";
-    internal const string SampleTraitId="StardewGenetics.Base.trait.sample_vigor";
+    internal const string SchemaId=OwnerId+".schema.crop.standard.v1";
+    internal const string StrawberrySchemaId=OwnerId+".schema.crop.strawberry.v1";
+    internal const string GrapeSchemaId=OwnerId+".schema.crop.grape.v1";
+    internal const string ParsnipSpeciesId=OwnerId+".species.crop.parsnip";
+    internal const string PotatoSpeciesId=OwnerId+".species.crop.potato";
+    internal const string StrawberrySpeciesId=OwnerId+".species.crop.strawberry";
+    internal const string GrapeSpeciesId=OwnerId+".species.crop.grape";
+    internal const string GrowthSpeedEffectId="StardewGenetics.Host.effect.growth_speed";
+    internal const string FlowerColorEffectId="StardewGenetics.Host.effect.flower_color";
+
+    internal static readonly string[] SpeciesSlugs=
+    {
+        "parsnip","green_bean","cauliflower","potato","garlic","rice","taro","kale","rhubarb","strawberry",
+        "melon","tomato","blueberry","hot_pepper","wheat","radish","red_cabbage","starfruit","pineapple",
+        "coffee_bean","cactus_fruit","corn","hops","grape","amaranth","eggplant","artichoke","pumpkin",
+        "bok_choy","yam","cranberry","beet","ancient_fruit","tulip","blue_jazz","poppy","summer_spangle",
+        "sunflower","fairy_rose","sweet_gem_berry","fiber","qi_fruit","carrot","summer_squash","broccoli",
+        "powdermelon"
+    };
+
+    internal static readonly string[] BaseEffectNames=
+    {
+        "regrowth_speed","yield_bonus","market_value_multiplier","nutrition_multiplier","healing_multiplier",
+        "cold_resistance","heat_resistance","drought_resistance","processing_bonus","sweetness","acidity",
+        "aroma","spiciness","recombination_tendency","genetic_stability","fruit_gloss"
+    };
+
+    internal static readonly string[] FlowerSpeciesSlugs=new[]
+    {
+        "tulip","blue_jazz","poppy","summer_spangle","sunflower","fairy_rose"
+    };
 
     private static readonly JsonSerializerOptions Options=new()
     {
@@ -41,22 +67,33 @@ internal static class BaseOfficialContent
         return new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal){[OwnerId]=pack};
     }
 
-    /// <summary>校验冻结后的公共目录包含 Base 官方样本资源；缺失时返回诊断信息。</summary>
+    internal static string SpeciesIdFor(string slug)=>OwnerId+".species.crop."+slug;
+
+    /// <summary>校验冻结后的公共目录包含完整 Base 官方资源；缺失时返回诊断信息。</summary>
     internal static string? ValidateCatalog(GeneticsCatalog? catalog)
     {
         if(catalog==null)return "Host query catalog is unavailable after registration completion.";
         if(!catalog.RulesFrozen||string.IsNullOrWhiteSpace(catalog.EffectiveRuleFingerprint))
             return "Host rules are not frozen with an effective fingerprint.";
         var missing=new List<string>();
-        if(!catalog.Schemas.Any(schema=>schema.Identity.Id==SchemaId))
-            missing.Add($"schema '{SchemaId}'");
-        foreach(var species in new[]{ParsnipSpeciesId,PotatoSpeciesId})
+        foreach(var schema in new[]{SchemaId,StrawberrySchemaId,GrapeSchemaId})
+            if(!catalog.Schemas.Any(item=>item.Identity.Id==schema))
+                missing.Add($"schema '{schema}'");
+        foreach(var slug in SpeciesSlugs)
+        {
+            var species=SpeciesIdFor(slug);
             if(!catalog.Species.Any(definition=>definition.Id==species))
                 missing.Add($"species '{species}'");
-        if(!catalog.Effects.Any(effect=>effect.Id==SampleEffectId))
-            missing.Add($"effect '{SampleEffectId}'");
-        if(!catalog.Traits.Any(trait=>trait.Id==SampleTraitId))
-            missing.Add($"trait '{SampleTraitId}'");
+        }
+        foreach(var effect in new[]{GrowthSpeedEffectId,FlowerColorEffectId})
+            if(!catalog.Effects.Any(item=>item.Id==effect))
+                missing.Add($"effect '{effect}'");
+        foreach(var name in BaseEffectNames)
+        {
+            var effect=OwnerId+".effect."+name;
+            if(!catalog.Effects.Any(item=>item.Id==effect))
+                missing.Add($"effect '{effect}'");
+        }
         return missing.Count==0
             ?null
             :"Base official genetic content is missing from the frozen catalog: "+string.Join(", ",missing)+".";

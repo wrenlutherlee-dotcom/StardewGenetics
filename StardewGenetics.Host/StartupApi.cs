@@ -201,6 +201,7 @@ public sealed class StartupApi : IGeneticsHostApi
         var session=new RegistrationSession(candidate);
         try
         {
+            HostEffectContracts.Register(candidate);
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))

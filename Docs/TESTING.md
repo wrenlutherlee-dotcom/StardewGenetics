@@ -155,17 +155,17 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；真实游戏集成验证待用户执行；B1–B10 待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2/B0.3/B0.3-R1/B0.5/B0.5-R1 自动化与打包验收候选完成；B0.4 文档收敛完成；B1 官方遗传资源与初版平衡配置自动化验收候选完成；B2–B10 待实施；真实游戏集成与玩法效果验证集中至 B10 与综合发布准备及玩家预览阶段）
 
 B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架；B0.3 已建立 StardewUI Continued 最小 UI 接入、英/中本地化与只读遗传资源浏览器，并完成 SpaceCore/GMCM 能力核查；B0.3-R1 已定向收敛 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 每屏状态隔离与 StardewUI 不兼容诊断（均为自动化候选）；B0.5 已建立可重复生成的最小统一开发安装包与打包契约测试（自动化与打包验收候选，真实游戏与第三方框架集成验证待用户执行）。真实游戏加载与此后玩法范围尚未验证或未实施。B0.4 仅完成需求/架构/路线文档收敛，未修改当时源码、测试或配置，自动化与实机验证状态不变。B0.5 与后续验证范围以 [ROADMAP.md](ROADMAP.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 为准，测试与验收须覆盖：
 1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2/B0.3 已完成自动化与静态验证，真实游戏加载待验证）；
-2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 已提供 Base `assets/genetics.json` 最小官方样本、最终资产提供、`RegisterStartup` 参与及冻结后目录校验；完整默认内容库与真实游戏/Content Patcher 时序仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
+2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 建立最终资产提供、`RegisterStartup` 参与及冻结后目录校验；B1 已将 `assets/genetics.json` 替换为 46 种原版常规作物正式官方资源库并通过 Base Tests 自动化校验全量规范/物种/效果存在；真实游戏/Content Patcher 时序与游戏效果仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
 3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
 4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成（B0.3/B0.3-R1 已完成 0.6.4-unofficial-mushymato.1 契约/依赖/StarML/只读展示模型/本地化/每屏状态隔离与不兼容诊断自动化候选，真实游戏加载、渲染、输入、分屏与第三方资源展示待验证）；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究（B0.3 已完成 SpaceCore 1.28.4 能力调查/隔离编译期与对象构造验证、GMCM 1.16.0 必要性评估未接入；正式技能玩法与实机验证待后续）；
 6. Base 玩法持久化与多人玩法边界：B0.4 已取消独立通用持久化/多人基础设施建设阶段，改为随具体玩法按需实现并验证；B0.5 关注最小打包安装及既有集成验证，真实双机/保存持久化门禁保留。
 7. 不安装 Base 时 Core/Host 的独立使用方式、第三方模组独立使用方式、最小真实游戏集成验证及打包/安装结构。
-8. 初版玩法（B1–B10）验证原则：每项玩法按“需求核查 → 实现最小可玩闭环 → 自动化测试 → 真实游戏验证 → 平衡调整”验收；UI 质量纳入每项具体玩法正式验收（原版像素风、统一设计语言、渐进式信息、成本/结果/风险提示、中英文完整本地化、分屏及不同分辨率适配、信息可见性不泄露）；实机验证贯穿各阶段，不得全部推迟到 B10；种质库/育种/工程/检测/品鉴/委托/经济等涉及遗传材料的玩法须覆盖数量守恒、材料身份、家系/世代不可逆规则、背包不足、失败不扣料、存读档与恢复、Host 权威事务及多人权限；基因检测/图鉴须覆盖难度隐藏信息在 UI/搜索/筛选/预测中不泄露、克隆继承与有性后代不继承、知识农场共享及个人贡献经验不重复发放；加工须覆盖加工产品不继承遗传身份、堆叠/库存/价格/多人一致性；所有候选数值/概率/等级门槛/配方非最终平衡。测试标准与验证方式（单元自动化为准，游戏依赖/联机风险阶段执行完整构建与实机验证）不替代既有真实游戏与双机门禁。
+8. 初版玩法（B1–B10）验证原则：B1–B9 以阶段自动化测试、构建、打包及自审为主，仅在存在明确阻塞性问题或自动化无法覆盖关键风险时提前执行专项实机验证；B0.5 剩余实机验收及各玩法实机验收集中至 B10 与综合发布准备阶段，并增加玩家预览测试及问题反馈阶段（第三方模组兼容、多人联机及分屏、长期存档及性能、玩法平衡与成长节奏、UI 易用性、实际异常及边界场景）。延期不等于验收通过，安全门禁不取消；玩家测试不替代必要的发布安全验证，未经授权不得开启真实远端生产写入。每项玩法按“确定玩家体验/需求核查 → 实现最小可玩闭环 → 自动化测试/构建/打包/自审 → 必要专项与 B10 集中实机验证 → 平衡调整”验收；UI 质量纳入每项具体玩法正式验收（原版像素风、统一设计语言、渐进式信息、成本/结果/风险提示、中英文完整本地化、分屏及不同分辨率适配、信息可见性不泄露）；种质库/育种/工程/检测/品鉴/委托/经济等涉及遗传材料的玩法须覆盖数量守恒、材料身份、家系/世代不可逆规则、背包不足、失败不扣料、存读档与恢复、Host 权威事务及多人权限；基因检测/图鉴须覆盖难度隐藏信息在 UI/搜索/筛选/预测中不泄露、克隆继承与有性后代不继承、知识农场共享及个人贡献经验不重复发放；加工须覆盖加工产品不继承遗传身份、堆叠/库存/价格/多人一致性；所有候选数值/概率/等级门槛/配方非最终平衡。测试标准与验证方式不替代既有真实游戏与双机门禁。
 
 ### B0.1 自动化验收结果
 
@@ -202,7 +202,7 @@ Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不�
 1. **B0.1 加载回归**：Host/Base 正常加载，公共 API 获取成功；Base 在 `RegistrationCompleted` 后报告官方目录校验通过；进入存档后 `Host save session changed: Available` 与 save-level ready 正常；返回标题重新进入无重复 Entry/重复订阅。
 2. **无 Base**：仅 Host（可无 Content Patcher）启动，Host 正常冻结；最终资产无内容时记 Trace `has no content packs`，不要求 Base；合法第三方 Host 自有内容包 `genetics.json` 仍可加载。
 3. **Base 官方内容**：含 Base 启动，确认最终资产日志列出 `StardewGenetics.Base`，Host 冻结日志与 Base 官方目录校验成功；日志规则指纹与内容修订可作为冻结快照已建立的证据。
-4. **Content Patcher 最终资产**：在隔离环境放入 targeting `Pathoschild.ContentPatcher` 的 `Format` `2.0.0` 测试内容包（见下方示例），用 `EditData` 的 `Fields` 修改 `StardewGenetics.Host/GeneticsContent` 中 `StardewGenetics.Base` 条目的 `Traits` 字段（将 `StardewGenetics.Base.trait.sample_vigor` 的 `NumericValue` 从 `0.25` 改为 `0.75`）。启动后确认 Content Patcher 无错误，Host 日志的 `Content revision` 或 `rules fingerprint` 相对未打补丁时变化；如需直接证明值进入冻结目录，可临时加入只读探针调用 `IGeneticsHostApi.GetQuery().GetCatalog().Traits` 打印 `NumericValue=0.75`。
+4. **Content Patcher 最终资产**：在隔离环境放入 targeting `Pathoschild.ContentPatcher` 的 `Format` `2.0.0` 测试内容包（见下方示例），用 `EditData` 的 `Fields` 修改 `StardewGenetics.Host/GeneticsContent` 中 `StardewGenetics.Base` 条目的顶层 `Version` 字段（例如 `1.1.0` → `1.1.1`）。启动后确认 Content Patcher 无错误，Host 日志的 `Content revision` 相对未打补丁时变化且规则指纹仍可冻结；如需直接证明字段进入冻结目录，可临时用只读探针查询 `Catalog` 中物种/性状数量或通过 `Entries` 添加独立第三方包并在目录中查询。正式自动化测试覆盖最终资产字段值进入冻结目录与表型计算，无需在真实游戏 probe 中重写整组 `Traits` 数组以免删除必需性状。
 5. **第三方内容共存**：在上面的测试包中用 `Entries` 添加独立所有者（如 `Example.ThirdParty`）的合法 `GeneticContentPack`，或放置 targeting Host 的自有 SMAPI 内容包（`genetics.json`）；确认官方与第三方资源均可查询且无覆盖/重复注册错误。
 6. **非法内容**：在隔离副本提供重复所有者/映射冲突/无效 Schema，或令 Host 自有内容包缺失 `genetics.json`；确认 Host 记录 `Content error`/初始化失败、不发布就绪状态、Base 不报告虚假成功；移除非法内容后恢复。
 7. **冻结后资产失效**：通过 Content Patcher 条件/时间变化或控制台使遗传内容资产失效，确认仅出现 Host 警告 `was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.`，无重复注册、无冻结规则或既有材料修改、存档会话不被破坏。
@@ -221,7 +221,7 @@ Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
   "UpdateKeys": []
 }
 ```
-`content.json` 示例（`Fields` 替换官方条目字段；仅隔离环境使用）：
+`content.json` 示例（`Fields` 修改官方条目顶层字段，避免整组替换 `Traits`；仅隔离环境使用）：
 ```json
 {
   "Format": "2.0.0",
@@ -231,25 +231,14 @@ Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
       "Target": "StardewGenetics.Host/GeneticsContent",
       "Fields": {
         "StardewGenetics.Base": {
-          "Traits": [
-            {
-              "Id": "StardewGenetics.Base.trait.sample_vigor",
-              "Schema": { "Id": "StardewGenetics.Base.schema.crop.v1", "Version": 1 },
-              "EffectId": "StardewGenetics.Base.effect.sample_vigor",
-              "Conditions": [
-                { "LocusId": "GrowthRate", "AlleleId": "A", "Minimum": 1, "Maximum": 2 }
-              ],
-              "Priority": 0,
-              "NumericValue": 0.75
-            }
-          ]
+          "Version": "1.1.1"
         }
       }
     }
   ]
 }
 ```
-注意：Base 最小样本包含防风草/土豆的种子、植株与收获物映射，注册后 Host 会按现有正式机制在存档中自然启用对应始祖登记、种植、成熟/授粉与收获流程；实机验证必须使用隔离存档，不得在正式玩家存档中进行。等待真实 Content Patcher 与游戏验证的场景全部完成前，H53 与 B0.2 仅标记自动化已验证/候选，实机验收仍开放；本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。Automated tests, builds and static dependency checks are distinct from real game acceptance.
+注意：Base 官方正式资源库包含 46 种原版常规作物的种子、植株与收获物映射，注册后 Host 会按现有正式机制在存档中自然启用始祖登记、种植、成熟/突变/授粉、生长、花色与收获等已接入流程；实机验证必须使用隔离存档，不得在正式玩家存档中进行。等待真实 Content Patcher 与游戏验证的场景全部完成前，H53 与 B0.2 仅标记自动化已验证/候选，实机验收仍开放；本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。自动化测试、构建与静态依赖检查不等同于真实游戏验收。
 
 ### B0.3 自动化验收结果
 
@@ -349,7 +338,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 
 1. **基础加载与安装组合**（对应 B0.1/B0.3 步骤）：
    - 仅放置 `StardewGenetics.Host/`：启动后 Host 正常初始化冻结、无 manifest 缺失/异常；Base 未加载且不影响 Host；进入隔离存档、返回标题、重新进入存档无异常。
-   - 放置 `StardewGenetics.Host/`、`StardewGenetics.Base/` 并独立安装 StardewUI Continued：SMAPI 识别全部模组，且不再出现 `provides an API instance with a non-public type` 警告；日志包含 Base entry loaded、StardewUI Continued API acquired 与视图目录注册、Host API acquired（`0.2.0-alpha`、能力位完整）、startup registration callback entered before rule freeze、Host 初始化的 content revision/rules fingerprint、`Base runtime foundation initialized with frozen official genetic content`，Base 不出现 `Base initialization failed: MissingApi`；进入存档后出现 `Host save session changed: Available` 与 `Base save-level foundation ready`；隔离存档使用后无未预期库存/Crop/遗传材料修改（Base 官方最小样本会参与原版作物生命周期，禁止正式存档）。
+   - 放置 `StardewGenetics.Host/`、`StardewGenetics.Base/` 并独立安装 StardewUI Continued：SMAPI 识别全部模组，且不再出现 `provides an API instance with a non-public type` 警告；日志包含 Base entry loaded、StardewUI Continued API acquired 与视图目录注册、Host API acquired（`0.2.0-alpha`、能力位完整）、startup registration callback entered before rule freeze、Host 初始化的 content revision/rules fingerprint、`Base runtime foundation initialized with frozen official genetic content`，Base 不出现 `Base initialization failed: MissingApi`；进入存档后出现 `Host save session changed: Available` 与 `Base save-level foundation ready`；隔离存档使用后无未预期库存/Crop/遗传材料修改（Base 官方正式资源会参与原版常规作物生命周期，禁止正式存档）。
    - 移除 Host 仅保留 Base：SMAPI 报告 `StardewGenetics.Host` 必需依赖缺失并跳过 Base，不出现 Base 成功日志或未处理异常。
    - 移除 StardewUI Continued：SMAPI 报告 `focustense.StardewUI` 必需依赖缺失并跳过 Base，Host 独立运行；若绕过 manifest 令 API 缺失，Base 记录 UI 初始化失败诊断并停止初始化，不报告成功。
    - 安装不兼容版本（如原版 StardewUI 0.6.1 或低于最低版本，或构造 Host API 版本/能力不匹配）：SMAPI 或 Base 日志明确给出最低版本/Nexus 43861/API 版本或能力诊断并拒绝初始化，不产生虚假成功状态；无法在实机构造的场景记录为待验证。
@@ -357,13 +346,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
 
 2. **Content Patcher 可选路径**（对应 B0.2 步骤 2–7 与探针包示例）：
    - 未安装 Content Patcher：Host 正常初始化冻结，Base 官方内容加载，无等待超时错误。
-   - 安装 Content Patcher 并使用 B0.2 的隔离探针包通过 `EditData` 修改 `StardewGenetics.Base` 条目字段（`NumericValue` 0.25→0.75）：Content Patcher 无错误；Host 日志的 Content revision 或 rules fingerprint 相对未打补丁时变化；如条件允许，以只读探针确认冻结目录中该值为 0.75。
+   - 安装 Content Patcher 并使用 B0.2 的隔离探针包通过 `EditData` 修改 `StardewGenetics.Base` 条目 `Version`（`1.1.0`→`1.1.1`）：Content Patcher 无错误；Host 日志的 Content revision 相对未打补丁时变化；规则仍可冻结并保留 46 种官方物种及完整性状。
    - 官方与第三方内容共存：探针包 `Entries` 添加独立所有者合法内容或放置第三方 Host 自有内容包 `genetics.json`，确认两类资源均可查询、无重复/覆盖错误。
    - 就绪与冻结时序：日志顺序为 Content Patcher 就绪后 Host 读取最终资产、执行启动注册回调并冻结、运行时补丁安装完成后才发布 `RegistrationCompleted`；未就绪/读取失败时等待至超时后安全拒绝且不冻结未确认资产。
    - 非法内容与冻结后失效：提供重复所有者/映射冲突/无效 Schema 或缺失所需内容时 Host 记录 `Content error`/初始化失败且 Base 不报告成功；冻结后使资产失效仅出现 `was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.` 警告，无重复注册或规则/材料修改。
 
 3. **StardewUI Continued 与只读浏览器**（对应 B0.3 步骤 2–7）：
-   - 隔离存档内执行 `sg-genetics-browser`：菜单真实渲染，物种列表来自冻结目录（至少官方防风草与土豆）；选择物种更新详情（结构/染色体/位点/等位基因/绑定/性状/繁殖/发育/指纹）；列表与详情可滚动；Esc/关闭按钮/右键或手柄返回可关闭。
+   - 隔离存档内执行 `sg-genetics-browser`：菜单真实渲染，物种列表来自冻结目录（包含 46 种官方常规作物，含草莓/葡萄进阶详情及花卉颜色性状）；选择物种更新详情（结构/染色体/位点/等位基因/绑定/性状/繁殖/发育/指纹）；列表与详情可滚动；Esc/关闭按钮/右键或手柄返回可关闭。
    - 英文与简体中文界面/物种名称正常；未本地化第三方物种回退稳定标识；第三方内容可展示；空目录显示本地化空状态。
    - Host 未冻结/菜单已占用/不可用状态下打开被明确拒绝并记录日志；重复打开关闭、返回标题后重新进入无重复菜单/订阅。
    - 不同分辨率缩放与分屏：每屏菜单状态互不关闭/释放/阻止，返回标题只释放当前屏幕控制器；无网络写入或对 Host 事务影响（有条件时验证主/客机）。
@@ -373,3 +362,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1
    - 若可构造 Harmony 部分补丁安装失败（或核对启动失败日志与代码路径），确认既有回滚机制执行、运行时就绪状态不残留且无成功日志；无法实机构造时标记待验证。
    - 全流程不出现非预期遗传材料、库存、Crop 或存档修改；不改变 Host 既有存档与事务安全门禁；日志确认 `RealRemoteWritesEnabled=false`。
    - 记录每次场景的游戏/SMAPI/模组版本、安装文件清单、SMAPI 日志证据与结果；未执行或失败项标记待验证/失败，不以自动化、构建或打包通过替代。真实双机联机与保存持久化门禁继续保留。
+
+### B1 自动化验收结果（2026-12-17，自动化验收候选）
+
+起始状态：实际 HEAD `baa3560cca91148c98f67da65dcfabfd9df8adf9`，分支 `feature/core-extraction-opencode`，任务开始时 `git status` 工作区干净；已读取根目录 AGENTS.md。未启动真实游戏、未修改游戏 Mods 目录或存档、未查询 GitHub Actions、`RealRemoteWritesEnabled=false` 保持。
+
+定向调查与实现：
+- 只读解析本地 Stardew Valley 1.6.15 的 `Content/Data/Crops.xnb`、`Objects.xnb`、`GiantCrops.xnb`：共 50 条 Crops 记录，排除四季野生种子 495–498 与混合种子 770 后 46 种常规作物；覆盖普通单次/再生/花卉/多产量/镰刀/特殊副产物/巨型作物关联/咖啡豆同种子收获物/葡萄野生与栽培共享物品身份/稻田与棚架作物等差异，所有种子、植株与收获物 ID 以实际游戏数据为准。
+- 官方资产 `StardewGenetics.Base/assets/genetics.json` 替换为正式资源库：46 物种、3 套结构规范、16 个 Base 效果、53 条性状规则、11 条剂量规则、88 条突变规则、3 条成熟稳定性门槛、13 条互作规则、46 条发育规则、92 条繁殖规则与 229 条唯一游戏映射；版本 `1.1.0`；全部初始基因型、初始群体、位点/等位基因引用及加权分布经 Core 注册/冻结校验。
+- 进阶作物确定为草莓（四倍体、4 染色体、13 位点、剂量/相位互作/稀有高糖等位基因 `Sx` 与产量-价值取舍）和葡萄（三倍体、3 染色体、12 位点、剂量/相位互作/稀有麝香等位基因 `Mu`、产量-甜度稀释、冷抗与三倍体自交 2～4 倍性后代）；仅此两种使用非二倍体与进阶结构规范。
+- Host 新增 `HostEffectContracts`（`StardewGenetics.Host.effect.growth_speed` 与 `flower_color` 的效果定义、执行契约与纯意图处理器），由 `StartupApi.Complete` 在回调与冻结前注册；Host 现有 `SmapiGrowthHook`/`SmapiFlowerColorHook`/收获花色规划因此可对官方性状兑现，并避免花卉映射进入收获门禁后被阻断。未修改 Core 遗传规则、公共 API 版本/签名、存档格式或依赖。
+- 九大类性状与用途已定义；当前实际兑现：成熟突变/稳定性门槛（Core + Host 成熟事务）、自然授粉/克隆（Core + Host 现有入口）、生长初速与花色（Host 现有钩子 + 新效果契约）；其他生产/感官/营养/加工/抗逆/外观光泽仅定义与表型计算，待 B4–B9 对应玩法兑现。
+- 始祖默认回退与加权初始群体已配置；Host 仅支持库存映射种子/指定无性收获物与机器输入始祖登记，无法可靠区分商店/掉落/锄地/宝箱/奖励来源，未伪造来源分布或来源识别。稀有等位基因仅由合法成熟突变方向获得且不在初始群体。
+- 未解决/保留门禁：巨型作物（花椰菜/甜瓜/南瓜/霜瓜/齐瓜）形成时原版直接清除 Crop 且巨型作物产物未绑定遗传身份；种子制造机特殊产出（混合种子/远古种子）保持原版未绑定；非存活/异常子代播种门禁缺失；来源识别与高级效果兑现为后续能力缺口；所有数值为初版候选，真实游戏效果与平衡集中至 B10 与玩家预览阶段验证。
+- 本地化与测试：Base `i18n/default.json`/`zh.json` 补齐 46 种官方物种名称；浏览器测试覆盖官方全量物种、草莓/葡萄进阶详情与郁金香花色性状；“最小样本”仅保留为隔离测试数据（`B02ContentFrameworkTests.SamplePackJson`），未删除原有有效框架覆盖。
+
+本地实测命令与结果：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 917/917 通过（0 失败、0 跳过；保留 3 个既有测试工程 warning）。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 48/48 通过（0 失败、0 跳过）。
+- `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部成功、0 警告、0 错误。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-dev.ps1` → 构建成功、0 警告、0 错误，`Package layout validation passed.`，`out/StardewGenetics.Dev/` 与 `out/StardewGenetics.Dev-0.1.0-alpha.zip` 均包含新 `assets/genetics.json`。
+- `git diff --check` → 通过。
+
+测试覆盖补充：`B1OfficialContentTests` 9 项及浏览器扩展覆盖 46 种作物覆盖/229 条映射唯一性、合法基因型/位点/等位基因/染色体/倍性/发育/繁殖/复杂度约束、九大类性状表达与数值边界、Host 效果契约计划、进阶剂量/相位/取舍/稀有等位基因、始祖权重/回退/确定性/身份不重抽、突变范围与稳定性门槛、有性繁殖与克隆、内容修订/冻结/有效规则指纹、冻结后拒绝修改、官方与第三方共存及官方资源不泄漏到空运行时；`GeneticsBrowserTests` 增加进阶物种/花色详情渲染测试。以上为纯逻辑/内存/静态/构建与打包验证，不证明真实游戏效果、真实 Content Patcher/StardewUI 加载、实体兼容、存档或联机行为。按用户确认的集中验收策略，B1–B9 以阶段自动化测试、构建、打包及自审为主，仅在明确阻塞性问题或自动化无法覆盖关键风险时提前专项实机验证；B0.5 剩余实机验收及 B1 游戏效果实机验收集中至 B10 与综合发布准备，并增加玩家预览测试及反馈阶段（第三方兼容、联机及分屏、长期存档及性能、平衡与节奏、UI 易用性、异常边界）。延期不等于验收通过，玩家测试不替代必要发布安全验证。

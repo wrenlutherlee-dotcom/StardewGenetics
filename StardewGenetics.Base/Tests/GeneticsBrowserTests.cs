@@ -95,6 +95,7 @@ public sealed class GeneticsBrowserTests
         var loaded=ContentPackLoader.Load(sources);
         Assert.Empty(loaded.Errors);
         var core=Assert.IsType<GeneticsCore>(loaded.Core);
+        Assert.True(HostEffectContracts.Register(core));
         core.FreezeRules();
         return core;
     }
@@ -169,14 +170,15 @@ public sealed class GeneticsBrowserTests
             &&row.Value.Contains(BaseOfficialContent.SchemaId,StringComparison.Ordinal));
         Assert.Contains(overview.Rows,row=>row.Label==text.Text("browser.field.initial-ploidy")&&row.Value=="2");
         Assert.Contains(overview.Rows,row=>row.Label==text.Text("browser.field.initial-genes")
-            &&row.Value.Contains("GrowthRate: A / a",StringComparison.Ordinal)
+            &&row.Value.Contains("GrowthRate: a / a",StringComparison.Ordinal)
             &&row.Value.Contains("Yield: b / b",StringComparison.Ordinal));
 
         var chromosomes=sections.Single(section=>section.Header==text.Text("browser.section.chromosomes"));
-        Assert.Contains(chromosomes.Rows,row=>row.Value=="Length 100");
+        Assert.Contains(chromosomes.Rows,row=>row.Value=="Length 1600");
+        Assert.Contains(chromosomes.Rows,row=>row.Value=="Length 1000");
         var loci=sections.Single(section=>section.Header==text.Text("browser.section.loci"));
         Assert.Contains(loci.Rows,row=>row.Label.Contains("GrowthRate",StringComparison.Ordinal)
-            &&row.Value.Contains("position 10",StringComparison.Ordinal)
+            &&row.Value.Contains("position 100",StringComparison.Ordinal)
             &&row.Value.Contains("A (dominance 1)",StringComparison.Ordinal));
         var bindings=sections.Single(section=>section.Header==text.Text("browser.section.bindings"));
         Assert.Equal(catalog.Bindings.Count(binding=>binding.SpeciesId==parsnip.Id),bindings.Rows.Count);
@@ -185,6 +187,37 @@ public sealed class GeneticsBrowserTests
         Assert.Contains(sections,section=>section.Header==text.Text("browser.section.effects"));
         Assert.Contains(sections,section=>section.Header==text.Text("browser.section.reproduction"));
         Assert.Contains(sections,section=>section.Header==text.Text("browser.section.development"));
+    }
+
+    [Fact]
+    public void AdvancedOfficialSpeciesAndFlowerDetailsRenderFromFrozenCatalog()
+    {
+        var core=LoadFrozenCore(OfficialSource());
+        var catalog=core.Query.GetCatalog();
+        var text=EnglishText();
+        var viewModel=GeneticsBrowserViewModel.FromCatalog(catalog,text);
+
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,viewModel.Species.Count);
+        Assert.True(viewModel.SelectSpecies(BaseOfficialContent.StrawberrySpeciesId));
+        var strawberrySections=viewModel.SelectedSections;
+        var strawberryOverview=strawberrySections.Single(section=>section.Header==text.Text("browser.section.overview"));
+        Assert.Contains(strawberryOverview.Rows,row=>row.Label==text.Text("browser.field.initial-ploidy")&&row.Value=="4");
+        var strawberryBindings=strawberrySections.Single(section=>section.Header==text.Text("browser.section.bindings"));
+        Assert.Contains(strawberryBindings.Rows,row=>row.Value.Contains("(O)745",StringComparison.Ordinal));
+
+        Assert.True(viewModel.SelectSpecies(BaseOfficialContent.GrapeSpeciesId));
+        var grapeSections=viewModel.SelectedSections;
+        var grapeOverview=grapeSections.Single(section=>section.Header==text.Text("browser.section.overview"));
+        Assert.Contains(grapeOverview.Rows,row=>row.Label==text.Text("browser.field.initial-ploidy")&&row.Value=="3");
+        var grapeBindings=grapeSections.Single(section=>section.Header==text.Text("browser.section.bindings"));
+        Assert.Contains(grapeBindings.Rows,row=>row.Value.Contains("(O)301",StringComparison.Ordinal));
+
+        Assert.True(viewModel.SelectSpecies(BaseOfficialContent.SpeciesIdFor("tulip")));
+        var tulipSections=viewModel.SelectedSections;
+        var tulipTraits=tulipSections.Single(section=>section.Header==text.Text("browser.section.traits"));
+        Assert.Contains(tulipTraits.Rows,row=>row.Label.Contains("flower.tulip.color_high",StringComparison.Ordinal)
+            &&row.Value.Contains(BaseOfficialContent.FlowerColorEffectId,StringComparison.Ordinal)
+            &&row.Value.Contains("#FF5000",StringComparison.Ordinal));
     }
 
     [Fact]
@@ -332,10 +365,11 @@ public sealed class GeneticsBrowserTests
             "browser.template.development","browser.section.overview","browser.section.chromosomes",
             "browser.section.loci","browser.section.bindings","browser.section.traits","browser.section.effects",
             "browser.section.reproduction","browser.section.development","browser.field.species-id",
-            "browser.field.schema","browser.field.initial-ploidy","browser.field.initial-genes",
-            "species."+BaseOfficialContent.ParsnipSpeciesId,"species."+BaseOfficialContent.PotatoSpeciesId
+            "browser.field.schema","browser.field.initial-ploidy","browser.field.initial-genes"
         };
-        foreach(var key in required)
+        var speciesKeys=BaseOfficialContent.SpeciesSlugs
+            .Select(slug=>"species."+BaseOfficialContent.SpeciesIdFor(slug)).ToArray();
+        foreach(var key in required.Concat(speciesKeys))
         {
             Assert.False(string.IsNullOrWhiteSpace(english(key)));
             Assert.False(string.IsNullOrWhiteSpace(chinese(key)));
@@ -343,8 +377,7 @@ public sealed class GeneticsBrowserTests
             Assert.NotEqual(key,chinese(key));
         }
         Assert.NotEqual(english("browser.title"),chinese("browser.title"));
-        Assert.NotEqual(english("species."+BaseOfficialContent.ParsnipSpeciesId),
-            chinese("species."+BaseOfficialContent.ParsnipSpeciesId));
+        Assert.All(speciesKeys,key=>Assert.NotEqual(english(key),chinese(key)));
     }
 
     [Fact]

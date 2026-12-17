@@ -21,6 +21,17 @@ public sealed class BaseOfficialContentTests
 
     private static string BaseDirectory()=>Path.Combine(RepoRoot(),"StardewGenetics.Base");
 
+    private static (GeneticsCore Core, StardewGenetics.Core.Api.GeneticsCatalog Catalog) LoadOfficialCore()
+    {
+        var json=File.ReadAllText(Path.Combine(BaseDirectory(),"assets","genetics.json"));
+        var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(BaseOfficialContent.OwnerId,json)});
+        Assert.Empty(loaded.Errors);
+        var core=Assert.IsType<GeneticsCore>(loaded.Core);
+        Assert.True(HostEffectContracts.Register(core));
+        core.FreezeRules();
+        return (core,core.Query.GetCatalog());
+    }
+
     [Fact]
     public void OfficialAssetFileLoadsAsSingleOwnerEntry()
     {
@@ -31,7 +42,10 @@ public sealed class BaseOfficialContentTests
         Assert.Equal(BaseOfficialContent.OwnerId,entry.Key);
         Assert.Equal(BaseOfficialContent.OwnerId,entry.Value.OwnerId);
         Assert.Equal(1,entry.Value.FormatVersion);
-        Assert.Contains("StardewGenetics.Base.",entry.Value.Schemas[0].Identity.Id,StringComparison.Ordinal);
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,entry.Value.Species.Count);
+        Assert.Equal(BaseOfficialContent.SchemaId,entry.Value.Schemas[0].Identity.Id);
+        Assert.DoesNotContain("sample_vigor",File.ReadAllText(
+            Path.Combine(BaseDirectory(),"assets","genetics.json")),StringComparison.Ordinal);
     }
 
     [Fact]
@@ -45,23 +59,22 @@ public sealed class BaseOfficialContentTests
     [Fact]
     public void OfficialAssetPassesCoreValidationFreezeAndCatalogCheck()
     {
-        var json=File.ReadAllText(Path.Combine(BaseDirectory(),"assets","genetics.json"));
-        var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(BaseOfficialContent.OwnerId,json)});
+        var (core,catalog)=LoadOfficialCore();
 
-        Assert.Empty(loaded.Errors);
-        var core=Assert.IsType<GeneticsCore>(loaded.Core);
-        core.FreezeRules();
-        var catalog=core.Query.GetCatalog();
+        Assert.True(catalog.RulesFrozen);
+        Assert.False(string.IsNullOrWhiteSpace(catalog.EffectiveRuleFingerprint));
         Assert.Null(BaseOfficialContent.ValidateCatalog(catalog));
+        Assert.Contains(catalog.Schemas,schema=>schema.Identity.Id==BaseOfficialContent.StrawberrySchemaId);
+        Assert.Contains(catalog.Schemas,schema=>schema.Identity.Id==BaseOfficialContent.GrapeSchemaId);
+        Assert.Contains(catalog.Effects,effect=>effect.Id==BaseOfficialContent.GrowthSpeedEffectId);
+        Assert.Contains(catalog.Effects,effect=>effect.Id==BaseOfficialContent.FlowerColorEffectId);
 
         var parsnip=core.InitialMaterials.Create(BaseOfficialContent.ParsnipSpeciesId);
         Assert.Empty(core.Query.Validate(parsnip));
         var development=core.Query.AssessDevelopment(parsnip);
         Assert.True(development.Valid);
         Assert.True(development.Viable);
-        var effect=Assert.Single(core.Query.EvaluatePhenotype(parsnip)
-            .Where(phenotype=>phenotype.EffectId==BaseOfficialContent.SampleEffectId));
-        Assert.Equal(0.25,effect.NumericValue);
+        Assert.True(development.Fertile);
         var compatibility=core.Query.CheckReproduction(
             BaseOfficialContent.OwnerId+".reproduction.crop.parsnip",
             new ReproductionParent("parsnip-1",parsnip),
@@ -69,6 +82,19 @@ public sealed class BaseOfficialContentTests
         Assert.True(compatibility.Compatible);
         Assert.Equal(ReproductionMode.SelfFertilization,compatibility.Mode);
         Assert.Equal(TransferMode.Pollination,compatibility.Transfer);
+        Assert.True(compatibility.TransferRequired);
+
+        var clone=core.Query.CheckReproduction(
+            BaseOfficialContent.OwnerId+".reproduction.crop.parsnip.clone",
+            new ReproductionParent("parsnip-1",parsnip));
+        Assert.True(clone.Compatible);
+        Assert.True(clone.Clonal);
+        Assert.Equal(ReproductionMode.Clonal,clone.Mode);
+        Assert.Equal(TransferMode.Direct,clone.Transfer);
+
+        var potato=core.InitialMaterials.Create(BaseOfficialContent.PotatoSpeciesId);
+        Assert.Empty(core.Query.Validate(potato));
+        Assert.True(core.Query.AssessDevelopment(potato).Viable);
     }
 
     [Fact]

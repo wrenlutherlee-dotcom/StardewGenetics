@@ -4,7 +4,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 
 | 模块 | 职责 |
 |---|---|
-| Bootstrap / Content | SMAPI 生命周期、配置和内容加载、物种/物品角色映射、Core 启动注册及会话创建。 |
+| Bootstrap / Content | SMAPI 生命周期、配置和内容加载、物种/物品角色映射、Core 启动注册及会话创建；`HostEffectContracts` 在冻结前注册 Host 内置游戏效果契约/处理器，不内置官方默认遗传资源或平衡。 |
 | Persistence / Session | 存档身份、Core 检查点、联合事务日志、保存回调门禁、加载恢复及证据协调。 |
 | Bindings | Item、Crop、载体与 Core 材料 ID 的版本化引用；验证存档、类型、物种、数量及活动状态。 |
 | Inventory | 玩家背包、已加载地图作物及受支持容器的只读观察、槽位地址、指纹、数量和重复身份校验。 |
@@ -14,7 +14,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 
 ## 启动与内容发现边界
 
-Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当前已接入的普通作物生命周期及每日自然授粉调度；Host 不内置官方默认遗传资源或玩法平衡（目标归属 Base），B0.2/B0.3 官方最小样本资产归属 `StardewGenetics.Base/assets/genetics.json`，旧 0.8.x 内容及旧测试 `genetics.json` 不是官方默认资源；B0.3 Base 的 StardewUI Continued UI 仅在 Base 层接入，Host 不新增 UI/技能/配置框架依赖。内容入口：`SmapiContentDiscovery` 保留 Host 自有 SMAPI 内容包 `genetics.json` 读取；新增正式最终资产 `StardewGenetics.Host/GeneticsContent`（`GeneticsContentAsset`，`Dictionary<string, GeneticContentPack>`，键为已安装所有者 ID），Base 通过 `AssetRequested`（Medium）提供初始内容、Host 以空字典（Low）兜底，SMAPI 内容管线应用 Content Patcher `EditData` `Entries`/`Fields` 后由 `GeneticContentAssetMapping` 转回现有 `ContentPackSource`，统一交 `ContentPackLoader` 解析/校验/注册/冻结，不引用 Content Patcher 程序集、不解析补丁格式。`ModEntry` 在存在 Content Patcher 时通过其公开 `IsConditionsApiReady` 状态等待就绪（反射读取，超时保护 fail-closed）后再读取最终资产并冻结；冻结后资产失效仅记录警告、不重复注册或热更新。基础无 Base 运行不等于任意物种、容器或第三方资产已支持；第三方模组可不安装 Base 直接使用 Core/Host 正式公共能力，Base 不成为强制依赖；Base 可按职责直接接入自身玩法，但受保护实体、遗传材料及联合状态修改须经 Host 公共权威操作与事务边界。
+Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当前已接入的普通作物生命周期及每日自然授粉调度；Host 不内置官方默认遗传资源或玩法平衡（目标归属 Base），B1 起正式官方资源库（46 种原版常规作物、3 套结构规范、九大类性状、229 条映射、草莓四倍体/葡萄三倍体进阶配置）归属 `StardewGenetics.Base/assets/genetics.json`，旧 0.8.x 内容及旧测试 `genetics.json` 不是官方默认资源；Host 仅通过 `HostEffectContracts` 提供内置游戏效果契约（生长速度/花色）及纯计划处理，不提供官方物种/性状配置。B0.3 Base 的 StardewUI Continued UI 仅在 Base 层接入，Host 不新增 UI/技能/配置框架依赖。内容入口：`SmapiContentDiscovery` 保留 Host 自有 SMAPI 内容包 `genetics.json` 读取；新增正式最终资产 `StardewGenetics.Host/GeneticsContent`（`GeneticsContentAsset`，`Dictionary<string, GeneticContentPack>`，键为已安装所有者 ID），Base 通过 `AssetRequested`（Medium）提供初始内容、Host 以空字典（Low）兜底，SMAPI 内容管线应用 Content Patcher `EditData` `Entries`/`Fields` 后由 `GeneticContentAssetMapping` 转回现有 `ContentPackSource`，统一交 `ContentPackLoader` 解析/校验/注册/冻结，不引用 Content Patcher 程序集、不解析补丁格式。`ModEntry` 在存在 Content Patcher 时通过其公开 `IsConditionsApiReady` 状态等待就绪（反射读取，超时保护 fail-closed）后再读取最终资产并冻结；冻结后资产失效仅记录警告、不重复注册或热更新。基础无 Base 运行不等于任意物种、容器或第三方资产已支持；第三方模组可不安装 Base 直接使用 Core/Host 正式公共能力，Base 不成为强制依赖；Base 可按职责直接接入自身玩法，但受保护实体、遗传材料及联合状态修改须经 Host 公共权威操作与事务边界。
 
 ## 普通田间作物生命周期
 
@@ -26,9 +26,10 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 
 ### 成熟、表达与授粉
 - Host 观察原版成熟状态转换并为成熟周期提交 Core 生命周期记录；每日授粉前补登记遗漏的首次及再生成熟。再生推进要求前周期成熟、再生收获回执按修订号递增；目标成熟已提交且未收获时仅补写实体标记，不以新时间重算突变。异常收获证据拒绝推进。
-- 成熟突变由 Core 按已注册规则和确定性输入计算，Host 将结果绑定到真实植株。
-- Host 采集游戏环境中的授粉候选及上下文；亲本资格、配子和融合结果由 Core 判定。
-- 花色规划由遗传表达结果驱动，Host 将结果投影到原版花朵实体及收获物。
+- 成熟突变由 Core 按已注册规则和确定性输入计算（B1 官方资源触发器 `stardew.maturity` 与稳定性门槛），Host 将结果绑定到真实植株；稳定性位点自然突变默认关闭，人工诱导方向保留定义。
+- Host 采集游戏环境中的授粉候选及上下文；亲本资格、配子和融合结果由 Core 判定；B1 官方物种均配置一条自交/授粉规则与一条克隆规则以支持现有自然授粉与种子制造机正常克隆路径。
+- 花色规划由遗传表达结果驱动，Host 将结果投影到原版花朵实体及收获物；B1 通过 `HostEffectContracts` 的 `flower_color` 契约与处理器使花卉映射可正常收获；生长初速由 `growth_speed` 契约驱动现有生长钩子，其余官方表格型效果仅计算未执行。
+- 已知能力边界：巨型作物（花椰菜/甜瓜/南瓜/霜瓜/齐瓜）形成时原版直接清除 Crop 且产物未绑定遗传；种子制造机特殊产出 770/499 保持原版未绑定；非存活/异常子代播种门禁与外部来源识别未实现，需后续专项评估/实机验证。
 
 ### 收获与移除
 
