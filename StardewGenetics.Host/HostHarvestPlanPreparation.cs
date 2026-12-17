@@ -10,11 +10,20 @@ namespace StardewGenetics.Host;
 
 /// <summary>一条已预检收获意图的 Core 候选及花色规划结果。</summary>
 internal sealed record HostHarvestIntentPlan(JointInventoryIntent Intent,
-    IReadOnlyList<string> OutputIds,HarvestFlowerColorPlanning? Colors);
+    IReadOnlyList<string> OutputIds,HarvestFlowerColorPlanning? Colors)
+{
+    /// <summary>将花色复核绑定到已通过物种映射预检的收获负载，拒绝替换负载后重算的指纹。</summary>
+    internal bool ValidateEffects(JointInventoryIntent candidate)=>
+        Colors==null||(candidate.Core.Fingerprint==Intent.Core.Fingerprint&&
+            (OutputIds.Count>1?Colors.ValidateMany(candidate,OutputIds)
+                :Colors.Validate(candidate,OutputIds[0])));
+}
 
 /// <summary>本地主机与远端田间收获共用的稳定产物身份、联合事务与花色规划逻辑。</summary>
 internal static class HostHarvestPlanPreparation
 {
+    internal const string BindingAdapterId="stardew";
+
     internal static string DeriveOutputId(byte[] secret,string saveId,string parent,long cycle,int count,int index)
         =>count==1
             ?HostStableIdentity.Derive(secret,"harvest-material",saveId,parent,
@@ -62,11 +71,9 @@ internal static class HostHarvestPlanPreparation
                 requiresFlowerColor:false,quality:outputs[0].Quality);
         }
         if(intent==null)return null;
-        if(colors!=null&&(outputIds.Length>1
-            ?!colors.ValidateMany(intent,outputIds):!colors.Validate(intent,outputIds[0])))
-            return null;
         if(!requiresFlowerColor&&intent.Inventory.Changes.Any(change=>change.OutputFlowerColor!=null))
             return null;
-        return new(intent,Array.AsReadOnly(outputIds),colors);
+        var prepared=new HostHarvestIntentPlan(intent,Array.AsReadOnly(outputIds),colors);
+        return prepared.ValidateEffects(intent)?prepared:null;
     }
 }

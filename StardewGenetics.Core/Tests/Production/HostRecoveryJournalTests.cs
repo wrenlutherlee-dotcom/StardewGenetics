@@ -1219,7 +1219,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             "stardew.inventory",0,changes);
         var payload=System.Text.Json.JsonSerializer.Serialize(new
         {
-            rulesRevision="test",plan=inventoryPlan,adapterId="stardew.inventory",
+            rulesRevision="test",plan=inventoryPlan,adapterId="stardew",
             plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
             regrows=false,requiresFlowerColor=false
         });
@@ -1254,6 +1254,17 @@ public sealed class HostRecoveryJournalTests : IDisposable
             output.Evidence==HostInventoryEvidence.Before)
             .Select(output=>output.PlayerSlot));
 
+        var wrongBinding=System.Text.Json.Nodes.JsonNode.Parse(payload)!.AsObject();
+        wrongBinding["adapterId"]=inventoryPlan.AdapterId;
+        var wrongPayload=wrongBinding.ToJsonString();
+        var wrongCore=core with
+        {
+            Fingerprint=HarvestPreparation.ComputePayloadFingerprint(wrongPayload),
+            Events=new[]{new GeneticEventDraft("core.harvest","source-plant",wrongPayload)}
+        };
+        Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent with {Core=wrongCore},
+            snapshot,evidence,player,Exists,out _));
+
         var cropChanged=evidence.Select(item=>item.Address==cropAddress
             ?item with {State=HostInventoryEvidence.After}:item).ToArray();
         Assert.False(HostPartialHarvestRecoveryPlanner.TryCreate(intent,snapshot,
@@ -1286,7 +1297,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
             });
         var payload=System.Text.Json.JsonSerializer.Serialize(new
         {
-            rulesRevision="test",plan=inventoryPlan,adapterId="stardew.inventory",
+            rulesRevision="test",plan=inventoryPlan,adapterId="stardew",
             plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
             regrows=true,requiresFlowerColor=false
         });

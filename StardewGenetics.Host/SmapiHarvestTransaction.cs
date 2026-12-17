@@ -111,23 +111,19 @@ internal sealed class SmapiHarvestTransaction
 
         var prepared=HostHarvestPlanPreparation.Prepare(core,session.Store,Restore,
             core.EffectiveRuleFingerprint!,currentSnapshot.Revision,observedSnapshot,
-            proof.Evidence.PlantAddress,"stardew",proof.Evidence.SeedObjectId,
+            proof.Evidence.PlantAddress,HostHarvestPlanPreparation.BindingAdapterId,proof.Evidence.SeedObjectId,
             proof.Evidence.HarvestObjectId,outputRequests,proof.Evidence.MaturityCycle,
             proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
             proof.OffspringSlot==null?null:"(O)"+proof.Evidence.SeedObjectId);
         if(prepared==null)return false;
         var intent=prepared.Intent;
-        var colors=prepared.Colors;
-        var outputIds=prepared.OutputIds;
         var physicalGuard=PhysicalInventoryGuard.ForPlan(
             observedSnapshot,intent.Inventory,observations);
         if(physicalGuard==null)return false;
 
         JointCommitStatus status=transactions.ExecuteHarvest(Game1.player,
             intent.Core,observedSnapshot,intent.Inventory,physicalGuard,proof,
-            candidate=>colors==null||(outputIds.Count>1
-                ?colors.ValidateMany(candidate,outputIds)
-                :colors.Validate(candidate,outputIds[0])));
+            prepared.ValidateEffects);
 
         if(status==JointCommitStatus.Committed)
         {

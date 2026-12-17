@@ -8,6 +8,7 @@ using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Host;
 
 namespace StardewGenetics.Tests;
 
@@ -71,12 +72,16 @@ public sealed class HarvestFlowerJointTransactionTests
         internal readonly Journal Journal=new();
         internal readonly JointInventoryTransaction Joint;
         internal readonly Func<CoreSaveSnapshot,CoreSaveState?> Restore;
-        internal readonly InventoryAddress Plant=new("game","field","0");
+        internal readonly InventoryAddress Plant;
+        private readonly string bindingAdapter;
         internal readonly long Revision;
         internal int RestoreCount;
         internal Fixture(bool withOffspring,bool extraChromosome=false,
-            bool motherWithoutRuleFingerprint=false,string? motherRuleFingerprint=null)
+            bool motherWithoutRuleFingerprint=false,string? motherRuleFingerprint=null,
+            bool hostAdapters=false)
         {
+            bindingAdapter=hostAdapters?"stardew":"game";
+            Plant=hostAdapters?HostPlantSlotAddress.Create("Farm",4,7):new("game","field","0");
             var schema=new SchemaReference("pack.schema",1);
             var chromosomes=extraChromosome
                 ?new[]{new ChromosomeSpec(1,100),new ChromosomeSpec(2,100)}
@@ -86,10 +91,10 @@ public sealed class HarvestFlowerJointTransactionTests
                 new[]{new LocusSpec("Color",1,10,new[]{new AlleleSpec("a",0),new AlleleSpec("A",1)})})));
             Assert.Empty(Core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.flower",schema,2,
                 new Dictionary<string,IReadOnlyList<string>>{["Color"]=new[]{"a","a"}})));
-            Assert.True(Core.Bindings.Register(new("game","plant",MaterialRoles.Plant,"pack.flower")));
-            Assert.True(Core.Bindings.Register(new("game","plant",MaterialRoles.Seed,"pack.flower")));
-            Assert.True(Core.Bindings.Register(new("game","seed-object",MaterialRoles.Seed,"pack.flower")));
-            Assert.True(Core.Bindings.Register(new("game","flower",MaterialRoles.Harvest,"pack.flower")));
+            Assert.True(Core.Bindings.Register(new(bindingAdapter,"plant",MaterialRoles.Plant,"pack.flower")));
+            Assert.True(Core.Bindings.Register(new(bindingAdapter,"plant",MaterialRoles.Seed,"pack.flower")));
+            Assert.True(Core.Bindings.Register(new(bindingAdapter,"seed-object",MaterialRoles.Seed,"pack.flower")));
+            Assert.True(Core.Bindings.Register(new(bindingAdapter,"flower",MaterialRoles.Harvest,"pack.flower")));
             Assert.Empty(Core.ReproductionRules.Register(new("pack.cross","pack.flower",
                 ReproductionMode.CrossFertilization,TransferMode.Pollination,Array.Empty<string>())));
             Assert.True(Core.Development.Register(new("pack.flower",2,4,2,4,new[]{"Color"},
@@ -148,7 +153,7 @@ public sealed class HarvestFlowerJointTransactionTests
             Harvest=new HarvestPreparation(Store,Restore,Core.Bindings);
             Colors=new HarvestFlowerColorPlanning(
                 new PhenotypeEffectPlanning(Core.Phenotypes,Core.Effects),Restore);
-            var inventorySnapshot=new GeneticInventorySnapshot("game",Revision,
+            var inventorySnapshot=new GeneticInventorySnapshot(Plant.AdapterId,Revision,
                 new[]{new GeneticInventorySlot(Plant,"mother",1)});
             Inventory=new Inventory(inventorySnapshot);
             Joint=new JointInventoryTransaction(Store,Inventory,Journal,Restore,
@@ -166,18 +171,18 @@ public sealed class HarvestFlowerJointTransactionTests
             var outputs=new List<HarvestOutputRequest>();
             for(int index=0;index<outputCount;index++)
                 outputs.Add(new HarvestOutputRequest(
-                    new InventoryAddress("game","player",index.ToString()),
+                    new InventoryAddress(Plant.AdapterId,"player",index.ToString()),
                     "flower-"+(index+1),1,999,index==0?2:0));
-            InventoryAddress? offspring=withOffspring?new("game","player","9"):null;
+            InventoryAddress? offspring=withOffspring?new(Plant.AdapterId,"player","9"):null;
             var current=Store.Read();
-            var inventorySnapshot=new GeneticInventorySnapshot("game",current.Revision,
+            var inventorySnapshot=new GeneticInventorySnapshot(Plant.AdapterId,current.Revision,
                 new[]{new GeneticInventorySlot(Plant,"mother",1)});
             JointInventoryIntent? intent;
             var outputIds=outputs.Select(output=>output.MaterialId).ToArray();
             if(outputs.Count>1||offspring!=null)
             {
                 intent=Harvest.PrepareMany("rules",current.Revision,inventorySnapshot,Plant,
-                    "game","plant","flower",outputs,0,regrows,new GeneticTime("game",2),
+                    bindingAdapter,"plant","flower",outputs,0,regrows,new GeneticTime("game",2),
                     requiresFlowerColor:true,offspringOutput:offspring,
                     offspringObjectId:offspring==null?null:"seed-object");
                 if(intent!=null)
@@ -186,7 +191,7 @@ public sealed class HarvestFlowerJointTransactionTests
             else
             {
                 intent=Harvest.PrepareFlower(Colors,"rules",current.Revision,inventorySnapshot,Plant,
-                    outputs[0].Address,"game","plant","flower",outputs[0].MaterialId,0,
+                    outputs[0].Address,bindingAdapter,"plant","flower",outputs[0].MaterialId,0,
                     outputs[0].Quantity,outputs[0].MaximumStackSize,regrows,new GeneticTime("game",2),
                     outputs[0].Quality);
             }
@@ -244,6 +249,81 @@ public sealed class HarvestFlowerJointTransactionTests
             };
             return intent with {Core=core};
         }
+    }
+
+    private static (Fixture Fixture,JointInventoryIntent Intent,JointInventoryTransaction Joint)
+        PrepareHostFlower(int outputCount,bool regrows,bool withOffspring)
+    {
+        var f=new Fixture(withOffspring,hostAdapters:true);
+        var outputs=Enumerable.Range(1,outputCount).Select(index=>
+        {
+            string id="flower-"+index;
+            var address=index==1?new InventoryAddress("stardew.inventory","player:123","0")
+                :HostGroundSlotAddress.Create("Farm",id);
+            return new HarvestOutputRequest(address,id,1,999,2);
+        }).ToArray();
+        var seedId=PollinationOffspringRegistration.MaterialId("mother",0);
+        var prepared=HostHarvestPlanPreparation.Prepare(f.Core,f.Store,f.Restore,
+            f.Core.EffectiveRuleFingerprint!,f.Revision,f.Inventory.Read(),f.Plant,
+            HostHarvestPlanPreparation.BindingAdapterId,"plant","flower",outputs,0,regrows,
+            new GeneticTime("game",2),requiresFlowerColor:true,
+            offspringOutput:withOffspring?HostGroundSlotAddress.Create("Farm",seedId):null,
+            offspringObjectId:withOffspring?"seed-object":null);
+        Assert.NotNull(prepared);
+        return (f,prepared!.Intent,new JointInventoryTransaction(f.Store,f.Inventory,f.Journal,
+            f.Restore,prepared.ValidateEffects));
+    }
+
+    /// <summary>用主机的物种映射和库存地址验证单花、多花及授粉后中断恢复。</summary>
+    [Theory]
+    [InlineData(1,false,false)]
+    [InlineData(1,true,true)]
+    [InlineData(2,true,false)]
+    [InlineData(2,false,true)]
+    public void HostFlowerHarvestUsesDistinctBindingAndInventoryAdapters(
+        int outputCount,bool regrows,bool withOffspring)
+    {
+        var (f,intent,joint)=PrepareHostFlower(outputCount,regrows,withOffspring);
+        using var document=JsonDocument.Parse(Assert.Single(intent.Core.Events).Payload);
+        var root=document.RootElement;
+        Assert.Equal("stardew",root.GetProperty("adapterId").GetString());
+        Assert.Equal("stardew.inventory",root.GetProperty("plan").GetProperty("AdapterId").GetString());
+        Assert.Equal(f.Inventory.Id,intent.Inventory.AdapterId);
+
+        f.Inventory.FailApply=withOffspring;
+        var status=joint.Begin(intent.Core,intent.Inventory);
+        if(withOffspring)
+        {
+            Assert.Equal(JointCommitStatus.RecoveryRequired,status);
+            Assert.NotNull(f.Journal.Read());
+            Assert.Equal(0,f.Inventory.ApplyCount);
+            Assert.Equal(f.Revision,f.Store.Read().Revision);
+            f.Inventory.FailApply=false;
+            status=joint.Recover();
+        }
+        Assert.Equal(JointCommitStatus.Committed,status);
+        Assert.Null(f.Journal.Read());
+        Assert.Equal(outputCount,f.Inventory.Colors.Count(color=>color!=null));
+        Assert.Equal(withOffspring?1:0,f.Inventory.Colors.Count(color=>color==null));
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(intent.Core,intent.Inventory));
+        Assert.Equal(1,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision+1,f.Store.Read().Revision);
+    }
+
+    /// <summary>即使库存标识合法，替换预检的物种映射并重算指纹也不能提交或恢复。</summary>
+    [Fact]
+    public void HostFlowerHarvestRejectsRehashedBindingSubstitution()
+    {
+        var (f,intent,joint)=PrepareHostFlower(1,false,false);
+        var tampered=f.RewritePayload(intent,root=>root["adapterId"]="stardew.inventory",
+            updateFingerprint:true);
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.Null(f.Journal.Read());
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
     }
 
     [Theory]
@@ -453,6 +533,8 @@ public sealed class HarvestFlowerJointTransactionTests
     [InlineData("cycle")]
     [InlineData("transaction-id")]
     [InlineData("fingerprint")]
+    [InlineData("blank-binding-id")]
+    [InlineData("wrong-inventory-id")]
     [InlineData("multiple-events")]
     public void TamperedFlowerHarvestEventIdentityOrPayloadIsRejectedByBeginAndRecover(string mode)
     {
@@ -482,6 +564,10 @@ public sealed class HarvestFlowerJointTransactionTests
                 }
             },
             "cycle"=>f.RewritePayload(intent,root=>root["cycle"]=1,updateFingerprint:true),
+            "blank-binding-id"=>f.RewritePayload(intent,root=>root["adapterId"]=" ",
+                updateFingerprint:true),
+            "wrong-inventory-id"=>f.RewritePayload(intent,root=>root["plan"]!["AdapterId"]="other",
+                updateFingerprint:true),
             "transaction-id"=>ForgedTransactionId(),
             "fingerprint"=>f.RewritePayload(intent,root=>root["rulesRevision"]="tampered",
                 updateFingerprint:false),

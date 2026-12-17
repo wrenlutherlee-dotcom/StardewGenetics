@@ -61,6 +61,8 @@ internal static class HostPartialHarvestRecoveryPlanner
         {
             using var document=JsonDocument.Parse(harvestEvents[0].Payload);
             var root=document.RootElement;
+            if(root.GetProperty("adapterId").GetString()!=HostHarvestPlanPreparation.BindingAdapterId)
+                return false;
             plantObjectId=root.GetProperty("plantObjectId").GetString()??string.Empty;
             harvestObjectId=root.GetProperty("harvestObjectId").GetString()??string.Empty;
             maturityCycle=root.GetProperty("cycle").GetInt64();

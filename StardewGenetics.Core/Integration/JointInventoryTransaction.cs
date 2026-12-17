@@ -64,9 +64,10 @@ public sealed class JointInventoryTransaction
                 regrowsValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)||
                 !root.TryGetProperty("requiresFlowerColor",out var requiresColor)||
                 requiresColor.ValueKind!=JsonValueKind.True||
+                // 外层标识用于物种映射，库存适配器由下方的 plan.AdapterId 单独核对。
                 !root.TryGetProperty("adapterId",out var adapterValue)||
                 adapterValue.ValueKind!=JsonValueKind.String||
-                adapterValue.GetString()!=intent.Inventory.AdapterId||
+                string.IsNullOrWhiteSpace(adapterValue.GetString())||
                 !root.TryGetProperty("plantObjectId",out var plantObjectValue)||
                 plantObjectValue.ValueKind!=JsonValueKind.String||
                 string.IsNullOrWhiteSpace(plantObjectValue.GetString())||

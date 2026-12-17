@@ -89,15 +89,15 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - A3.6-R1 定向修复：视图 `ViewChanged` 通知前原子提交缓存、视图、最高接受修订、有效期与刷新状态；同一连接代际保留最高已接受修订下限，缓存失效后旧快照/同修订重放不能恢复有效缓存，仅严格更新完整快照可重建且仅真实会话/连接代际变化重置；在途只读观察复用 `QueueMs` 有界超时（3000ms）、当前连接内冷却重试、超时失效旧视图并忽略迟到旧响应、保留在途期间新增刷新需求；Host 主动推送前校验当前认证会话/连接/租期与 `MaxViewBytes` 长度限制且仅在可发送时更新 `LastView`；`SmapiNetworkAdapter` 只读视图查询/刷新入口核验客机身份、屏幕、世界/存档、保存状态与 Host peer 连接。
 - 验证：Production Tests 778/778 通过（A3.6 新增 17 项 + A3.6-R1 新增 7 项定向回归），Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机/分屏/无 Mod/真实同步与真实存档重载仍待实机验收，不宣称 H12/H13 闭环。
 
-## A3.7 稳定性与代码收敛（软件层完成，门禁关闭）
+## A3.7 稳定性与代码收敛（真实写入关闭）
 
 - 花卉联合事务：`JointInventoryTransaction` 对 `core.harvest.flower:` 计划依据权威 harvest 事件、母株身份、成熟周期、`PollinationOffspringRegistration.MaterialId`、保存的受精回执及候选 Core 材料严格区分花朵主产物与合法子代种子；花朵输出必须由 `HarvestFlowerColorPlanning` 验证颜色，合法子代种子必须无花朵颜色、数量 1、品质 0、身份/物种与候选材料一致；未知新增产物、不完整事件、伪造子代、缺失颜色或错误种子颜色拒绝。`Begin`、`Recover` 与现有 Host 准备/恢复路径共用基础角色判定，不改变遗传表达或授粉概率。
 - 保存失败冻结：`HostSaveLifecycle.RunSave` 将保存前检查（游标归还、临时回购/出货库存）与 `StageCheckpoint` 统一到失败冻结路径；任一异常清除待确认状态、保留既有日志、不伪造暂存成功，Saved 不解除失败会话写入冻结，重复失败幂等，恢复检查点冻结保持。
 - 运行时与观察：启动冻结后 `RuntimeRevision` 增加 `rules` 组件承载 `EffectiveRuleFingerprint`，未冻结/无指纹不开放网络会话；`HostNetworkClient` 初始自动观察与主动刷新共用单在途观察入口，不覆盖在途请求身份并保留在途刷新需求。
 - 公共逻辑收敛：新增内部 `HostHarvestPlanPreparation` 统一本地/远端稳定收获产物 ID、单/多产物与花色规划；`ModEntry.TryPrepareHarvestCycleCore` 统一收获成熟周期/授粉回执/候选采集（保留本地位置与远端行动者/地点校验差异）；三个 Remote Service 共用状态映射、查询归一、终态与授权摘要/槽位派生；`HostRemoteStorageService` 抽取 `SettleShipping`/`ExpireBuyback` 共同观察、槽位筛选与材料校验；移除经核查无调用的内部方法（`SmapiInventoryScanner.ScanPlayer`、`SmapiContainerDiscovery.Discover`、`SmapiGrowthBaseline.Project`、`HostRemoteFieldOperations.UsesGuestInventory`、`HostRemoteStorageOperations.ValidContainerKind`、`RemoteStorageObservationRules.MatchesBoundSlot`、`HostNetworkSession.AuthorizeField`）。
 - 有限性能：`SmapiHarvestSlotPreparation.Observe` 输出本次快照/观察，`SmapiHarvestTransaction` 复用首次准备结果移除立即重复扫描（独立写前复核、适配器投影验证、补偿/恢复观察保留）；批量花色规划单次恢复候选 Core。D3 容器地址索引经评估未实施高风险改动；无实机性能数据，不声称 C29 全面完成。
-- A3.7-R1 定向修复：查询未命中（未知/非所属）与受控业务请求排队超时（含重连重复申请）返回非业务终态 `Unavailable`，查询无效/摘要不符/跨操作/外层操作不一致的查询返回非终态 `Conflict`；仅匹配原请求身份/操作/摘要的真实业务裁决形成终态并确认执行证据，查询不推进过期授权状态。花卉联合事务补齐完整遗传结构（含 `Chromosomes` 副本数）、规范事务 ID、事件负载指纹、母株/周期/移除或保留状态、完整授粉回执/子代交付与兼容母株规则指纹校验；候选子代与受精回执仍精确比较身份与完整结构。Host 前向/部分恢复补齐规范身份与负载指纹校验，复用 Core 现有派生/比较方法，不改变事务 ID、存档格式或遗传规则。
-- 验证：Production Tests 838/838 通过、0 失败/0 跳过，Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机、真实存档与实机验收未完成。
+- A3.7-R1 定向修复：查询未命中（未知/非所属）与受控业务请求排队超时（含重连重复申请）返回非业务终态 `Unavailable`，业务层查询校验失败、摘要不符或跨操作冲突返回非终态 `Conflict`，入队前的无效载荷处理见 [联机协议](../../Docs/MULTIPLAYER.md)；仅匹配原请求身份/操作/摘要的真实业务裁决形成终态并确认执行证据，查询不推进过期授权状态。花卉联合事务补齐完整遗传结构（含 `Chromosomes` 副本数）、规范事务 ID、事件负载指纹、母株/周期/移除或保留状态、完整授粉回执/子代交付与兼容母株规则指纹校验；候选子代与受精回执仍精确比较身份与完整结构。Host 前向/部分恢复补齐规范身份与负载指纹校验，复用 Core 现有派生/比较方法，不改变事务 ID、存档格式或遗传规则。
+- 收获事件的 `adapterId` 用于物种映射（`stardew`），`plan.AdapterId` 用于库存地址（`stardew.inventory`）。`HostHarvestIntentPlan.ValidateEffects` 核对本地主机预检时的花卉负载指纹并复算花色。前向和部分恢复从日志分别核对映射标识和库存计划，不能用库存标识替代物种映射标识。A3.7-R2 的验证范围见 [测试说明](../../Docs/TESTING.md)。
 
 ## 支持范围与维护
 

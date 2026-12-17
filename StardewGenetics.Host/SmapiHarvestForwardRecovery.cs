@@ -52,6 +52,8 @@ internal static class SmapiHarvestForwardRecovery
         {
             using var document=System.Text.Json.JsonDocument.Parse(events[0].Payload);
             var root=document.RootElement;
+            if(root.GetProperty("adapterId").GetString()!=HostHarvestPlanPreparation.BindingAdapterId)
+                return false;
             plantObjectId=root.GetProperty("plantObjectId").GetString()??string.Empty;
             harvestObjectId=root.GetProperty("harvestObjectId").GetString()??string.Empty;
             cycle=root.GetProperty("cycle").GetInt64();
