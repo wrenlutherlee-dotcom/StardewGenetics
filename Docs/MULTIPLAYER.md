@@ -142,4 +142,4 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 
 ## 验收
 
-按 [ROADMAP.md](ROADMAP.md) 推进并执行 [TESTING.md](TESTING.md) 的 A3 测试矩阵；Core 协议测试不证明真实 SMAPI 联机、远端物理库存或无 Mod 客机的安全性。A 阶段已完成，Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1 已建立独立工程与最小运行基础（自动化候选，真实游戏加载待验证），不提前实施 Base 玩法或未来物种，不引入额外依赖（架构与框架选型见 ARCHITECTURE.md），真实远端写入仍保持关闭。
+按 [ROADMAP.md](ROADMAP.md) 推进并执行 [TESTING.md](TESTING.md) 的 A3 测试矩阵；Core 协议测试不证明真实 SMAPI 联机、远端物理库存或无 Mod 客机的安全性。A 阶段已完成，Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1/B0.2 已建立独立工程、最小运行基础与官方最小遗传内容框架（自动化候选，真实游戏与 Content Patcher 加载待验证），不提前实施 Base 玩法或未来物种，不引入额外依赖（架构与框架选型见 ARCHITECTURE.md），真实远端写入仍保持关闭。

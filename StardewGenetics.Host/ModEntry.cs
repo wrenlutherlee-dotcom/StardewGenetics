@@ -53,6 +53,9 @@ public sealed class ModEntry : Mod
     private string? networkRuntimeRevision;
     private (int Slot,string Fingerprint)? pendingGuestFounder;
     private int guestFounderWait;
+    private SmapiContentPatcherReadiness? patcherReadiness;
+    private HostStartupGate? startupGate;
+    private bool legacyChecked;
     private readonly HashSet<HoeDirt> pendingGrowth=new(ReferenceEqualityComparer.Instance);
     private readonly List<(HoeDirt Dirt,Crop Crop)> pendingMaturity=new();
     private bool lifecyclePending;
@@ -64,7 +67,7 @@ public sealed class ModEntry : Mod
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id),
             ()=>network?.CurrentAuthorizedInventoryView(),
             ()=>network?.RequestInventoryRefresh()==true,
-            ()=>core!=null,
+            ()=>core!=null&&core.RulesFrozen,
             ()=>save?.SessionUsable==true&&Context.IsWorldReady&&Context.ScreenId==0,
             ()=>Context.IsWorldReady&&Context.IsMainPlayer&&!blocked&&save?.CanBeginTransaction==true,
             ()=>
@@ -80,6 +83,8 @@ public sealed class ModEntry : Mod
             ()=>save?.CanBeginTransaction==true,
             ObserveRemoteInventory);
         network.AuthorizedViewChanged+=()=>startup?.NotifyAuthorizedInventoryViewChanged();
+        helper.Events.Content.AssetRequested+=OnAssetRequested;
+        helper.Events.Content.AssetsInvalidated+=OnAssetsInvalidated;
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.UpdateTicked+=OnDeferredLifecycleTick;
@@ -94,33 +99,86 @@ public sealed class ModEntry : Mod
     /// <summary>返回启动能力，不暴露核心实例。</summary>
     public override object GetApi()=>startup??throw new InvalidOperationException("Host not initialized.");
 
+    private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
+    {
+        if(!e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.Name))return;
+        e.LoadFrom(()=>new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal),AssetLoadPriority.Low);
+    }
+
+    private void OnAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(core==null||!core.RulesFrozen||e.NamesWithoutLocale==null)return;
+        if(e.NamesWithoutLocale.Any(name=>name.IsEquivalentTo(GeneticsContentAsset.Name)))
+            Monitor.Log(
+                $"Genetic content asset '{GeneticsContentAsset.Name}' was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.",
+                LogLevel.Warn);
+    }
+
     private void OnFirstTick(object? sender,UpdateTickedEventArgs e)
     {
-        Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
-        if(Helper.ModRegistry.IsLoaded("StardewGenetics.Core"))
+        if(!legacyChecked)
         {
-            blocked=true;
-            startup?.Abort();
-            Monitor.Log("Legacy preview detected. Development host disabled.",LogLevel.Warn);
-            return;
+            legacyChecked=true;
+            if(Helper.ModRegistry.IsLoaded("StardewGenetics.Core"))
+            {
+                Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
+                blocked=true;
+                startup?.Abort();
+                Monitor.Log("Legacy preview detected. Development host disabled.",LogLevel.Warn);
+                return;
+            }
+            startupGate=new HostStartupGate();
+            patcherReadiness=new SmapiContentPatcherReadiness(Helper);
         }
+        var decision=startupGate!.Evaluate(patcherReadiness!.Probe());
+        switch(decision)
+        {
+            case HostStartupGateDecision.Wait:
+                return;
+            case HostStartupGateDecision.AlreadyCompleted:
+                Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
+                return;
+            case HostStartupGateDecision.TimedOut:
+                Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
+                blocked=true;
+                core=null;
+                startup?.Abort();
+                Monitor.Log(
+                    $"Genetics host initialization aborted: Content Patcher did not report ready within {startupGate.WaitedTicks} update ticks.",
+                    LogLevel.Error);
+                return;
+            default:
+                Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
+                if(decision==HostStartupGateDecision.ProceedWithWarning)
+                    Monitor.Log(
+                        "Content Patcher is installed but its readiness API is unavailable; reading the final genetic content asset without waiting for patcher readiness.",
+                        LogLevel.Warn);
+                InitializeHost();
+                return;
+        }
+    }
+
+    private void InitializeHost()
+    {
         try
         {
             var key=HostRandomSecret.LoadOrCreate(Path.Combine(Helper.DirectoryPath,"host-secret.bin"));
             hostSecret=key.ToArray();
-            var loaded=ContentPackLoader.Load(SmapiContentDiscovery.Read(Helper),
+            var loaded=ContentPackLoader.Load(SmapiContentDiscovery.Read(Helper,Monitor),
                 ()=>new GeneticsCore(logger:new SmapiGeneticsLogger(Monitor),calculationRandom:new CalculationRandom(key)));
             if(loaded.Core==null)
             {
                 foreach(var error in loaded.Errors)
-                    Monitor.Log($"Content error: {error.OwnerId} / {error.Stage} / {error.Index} / {error.Code}",LogLevel.Error);
+                    Monitor.Log(
+                        $"Content error: {error.OwnerId} / {error.Stage} / {error.Index} / {error.Code}{(error.ResourceId==null?"":" / "+error.ResourceId)}",
+                        LogLevel.Error);
                 blocked=true;
                 startup?.Abort();
                 return;
             }
             var candidate=loaded.Core;
-            core=candidate;
             startup!.Complete(candidate);
+            core=candidate;
             if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before opening network sessions.");
             networkRuntimeRevision=RuntimeRevision.Compute(loaded.ContentRevision??throw new InvalidOperationException("Missing content revision."),
@@ -145,7 +203,9 @@ public sealed class ModEntry : Mod
                 InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
             SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                 InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight);
-            Monitor.Log($"Independent genetics host initialized. Content revision: {loaded.ContentRevision}",LogLevel.Info);
+            Monitor.Log(
+                $"Independent genetics host initialized. Content revision: {loaded.ContentRevision}; rules fingerprint: {core.EffectiveRuleFingerprint}.",
+                LogLevel.Info);
         }
         catch(Exception ex)
         {

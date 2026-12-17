@@ -14,14 +14,23 @@ SMAPI manifest 使用独立 UniqueID，ContentPackFor.UniqueID 指向 StardewGen
 
 现有 DTO 不等于冻结 JSON Schema。依赖版本范围、本地化资产、未知属性拒绝、跨包引用强制校验、嵌套异常校验、自定义代码注入及热重载须按源码核查，不默认承诺支持。
 
+### 最终遗传内容资产（B0.2，自动化已验证；真实 Content Patcher/游戏加载待实机）
+
+- 正式最终资产名为 `StardewGenetics.Host/GeneticsContent`（公共常量 `StardewGenetics.Host.GeneticsContentAsset.Name`），内容类型为 `Dictionary<string, GeneticContentPack>`：键为所有者 ID，必须与条目 `OwnerId` 一致且对应已安装模组/内容包 UniqueID；值完全复用现有 `GeneticContentPack` 格式。Host 通过 `SmapiContentDiscovery`/`helper.GameContent.Load` 读取最终资产并交给同一 `ContentPackLoader` 解析、领域校验、注册、指纹与冻结，不建立第二套资源模型，不引用 Content Patcher 程序集，不解析其补丁格式。
+- 官方初始内容由 Base 在 `Entry` 注册 `AssetRequested` 提供（`assets/genetics.json` → `StardewGenetics.Base` 条目；当前为防风草/土豆最小样本，临时验证参数非最终玩法平衡或完整内容库）；Host 提供空字典 `AssetLoadPriority.Low` 兜底。无 Base/无 Content Patcher 时 Host 仍可运行且不自动获得官方默认内容；不安装 Base 的第三方可独立提供合法内容。
+- Content Patcher 内容包（`ContentPackFor: Pathoschild.ContentPatcher`）可通过 `EditData` 修改同一资产：`Entries` 增加或替换所有者条目，`Fields` 修改条目字段；多个 CP 包的合法编辑按 CP/SMAPI 的编辑顺序与 `Priority` 合成为最终资产后由 Host 消费。`Load` 动作的加载器冲突仍遵循 SMAPI/Content Patcher 规则，不引入全局最后写入者胜出；推荐第三方扩展使用 `EditData`。Host 自有 SMAPI 内容包 `genetics.json` 入口与 `IGeneticsHostApi.RegisterStartup` 代码回调入口继续保留，不要求 Content Patcher 或 Base。
+- 冲突与失败：最终资产键重复、键与 `OwnerId` 不一致、所有者未安装、重复资源标识、映射键冲突、缺失引用、非法定义或解析失败由 Host/`ContentPackLoader` 报告并整体拒绝候选运行时，不产生部分注册；CP 自身转换失败或条件不匹配由 CP 日志报告，Host 仅消费最终资产。错误日志保留所有者、阶段、索引、错误码及资源 ID。
+- 启动与时序：Base `GameLaunched` 通过 Host API `RegisterStartup` 参与冻结前启动窗口；存在 Content Patcher 时 Host 先通过其公开 `IsConditionsApiReady` 状态等待初始化就绪（带超时保护 fail-closed，不依赖任意固定帧延迟或 mod 顺序），随后读取最终资产、完成全部内容注册、执行回调、冻结并发布 `RegistrationCompleted`；无 Content Patcher 时按现有流程启动。Base 在冻结后通过正式查询目录校验官方内容并单独跟踪存档会话就绪，不把存档可用性作为启动注册前置。
+- 冻结后变化：Content Patcher 条件/日期变化导致的资产失效仅触发 Host 警告，不热更新已冻结规则、不重复注册、不静默修改既有材料或重写存档；跨游戏重启内容变化遵循既有定义/指纹与 fail-closed 存档恢复边界，不提供动态遗传规则热重载或自动迁移。
+
 ## 启动注册与冻结契约
 
-- 注册阶段：由可信宿主在启动时创建 `RegistrationSession`，按所有者命名空间发放 `IGeneticsRegistry`（core 保留）；内容包与代码扩展共享同一注册面。声明式内容加载按上述类别阶段执行，失败时不发布候选运行时；代码扩展通过 Host `RegisterStartup` 或宿主 `RegistrationSession` 在冻结前注册。
+- 注册阶段：由可信宿主在启动时创建 `RegistrationSession`，按所有者命名空间发放 `IGeneticsRegistry`（core 保留）；内容包（Host 自有 SMAPI 内容包 `genetics.json` 与最终资产 `StardewGenetics.Host/GeneticsContent` 条目）与代码扩展共享同一注册面。声明式内容加载按上述类别阶段执行，失败时不发布候选运行时；代码扩展通过 Host `RegisterStartup` 或宿主 `RegistrationSession` 在冻结前注册；Base 官方内容经最终资产进入同一注册面，Host 冻结后补注册拒绝。
 - 资源校验阶段：定义注册时校验身份/引用/结构/模板/重复项；跨资源表达引用在冻结前校验（如性状/剂量引用的效应及类型）。非法或缺失引用被拒绝，不静默丢弃或部分注册。
 - 注册完成及冻结阶段：`FreezeRules` 冻结全部注册器并计算有效规则指纹；冻结后所有注册（含生命周期定义与物种策略）失败，运行期不提供修改已冻结规则或热重载能力。定义/规则变更必须通过启动内容版本变更并处理存档兼容，不在运行中替换。
 - 扩展生命周期定义：`RegisterLifecycleState`/`RegisterLifecycleTransition` 注册所有者命名空间内的新状态及转换（转换至少一端须属调用者），核心级定义应用到该 Core 创建/恢复的每个存档；未注册扩展定义的旧存档在新 Core 中拒绝恢复，恢复时保留原文。未知状态/转换或终止状态出发的转换被拒绝。
 - 物种策略：确实需要自定义代码的物种可在启动期通过 `RegisterSpeciesKernel` 注册每物种唯一策略（ID 与物种均须所有者命名空间）。策略工厂接收 `GeneticKernelContext`（物种、结构、分离参数及默认 `IGeneticKernel`），可复用默认分离/克隆算法；数据驱动的结构、倍性、发育、繁殖、突变、稳定性门槛、互作/表达与生命周期定义优先用声明规则表达。每个物种仅一个策略，重复/非法/冻结后注册拒绝；策略 ID/版本进入有效规则指纹与目录描述符，代码版本由宿主运行时修订另行标识。
-- 资源变更与存档兼容：缺定义、无效数据、错误存档 ID 或缺少已配置扩展生命周期定义时保留原存档并拒绝恢复；不按物种选择性恢复或静默重置。兼容指纹策略不替代语义等价校验。未配置新门槛/生命周期/策略时既有内容与有效规则指纹格式保持不变。A7 复核确认缺失/空 Schema 等无效声明注册按 `InvalidOrDuplicate` 拒绝而非抛出异常，扩展生命周期定义、物种策略及存档恢复边界保持既有契约；当前 Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1 已建立独立工程与最小运行基础（自动化验收候选，真实游戏加载待验证），尚未接入任何第三方框架或官方默认内容，正式冻结仍待用户综合实机验收确认（见 ARCHITECTURE.md、ROADMAP.md）。
+- 资源变更与存档兼容：缺定义、无效数据、错误存档 ID 或缺少已配置扩展生命周期定义时保留原存档并拒绝恢复；不按物种选择性恢复或静默重置。兼容指纹策略不替代语义等价校验。未配置新门槛/生命周期/策略时既有内容与有效规则指纹格式保持不变。A7 复核确认缺失/空 Schema 等无效声明注册按 `InvalidOrDuplicate` 拒绝而非抛出异常，扩展生命周期定义、物种策略及存档恢复边界保持既有契约；当前 Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1/B0.2 已建立独立工程、最小运行基础、最终遗传内容资产兼容与最小官方样本（自动化验收候选，真实游戏与 Content Patcher 加载待验证），未接入 StardewUI Continued/SpaceCore/GMCM/Automate 或强制第三方框架依赖，正式冻结仍待用户综合实机验收确认（见 ARCHITECTURE.md、ROADMAP.md）。
 
 ## 扩展存档
 不透明字符串按所有者 ID 和键隔离，独立格式版本及乐观修订号。Core 的 ExtensionDataStore 负责键隔离、版本号与 expectedRevision 冲突检查及快照导出/恢复；它本身是内存数据结构，不负责调用者认证、载荷大小限制或磁盘原子写入。解释和迁移由扩展负责；不默认提供自动迁移回调。
@@ -36,11 +45,11 @@ SMAPI manifest 使用独立 UniqueID，ContentPackFor.UniqueID 指向 StardewGen
 实现状态统一在 REQUIREMENTS.md 核查。
 
 ## 第三方框架与内容映射边界
-- SMAPI 与 Harmony 不进入 Core；Host 与 Base 可按职责使用 SMAPI/Harmony（Host 负责基础遗传材料、游戏实体及权威事务相关适配，Base 负责自身玩法相关适配），须明确职责边界，避免重复接管、相互覆盖或绕过 Host 权威入口；具体补丁冲突、执行顺序及兼容性在后续开发中验证。Host 通过 SMAPI 读取游戏最终资产并执行游戏适配，不自行解析 Content Patcher 补丁格式。Content Patcher 计划用于内容、资源及游戏资产扩展；当前 `SmapiContentDiscovery` 仍只读取自有内容包的 `genetics.json`，Content Patcher 最终资产映射（H53）尚未接入，加载顺序、默认遗传资源注册、内容冻结时序、第三方内容包扩展及 Host/Base 接入边界留待 B0 验证；不允许 Content Patcher 依赖侵入 Core，不重复建设资产加载框架。
+- SMAPI 与 Harmony 不进入 Core；Host 与 Base 可按职责使用 SMAPI/Harmony（Host 负责基础遗传材料、游戏实体及权威事务相关适配，Base 负责自身玩法相关适配），须明确职责边界，避免重复接管、相互覆盖或绕过 Host 权威入口；具体补丁冲突、执行顺序及兼容性在后续开发中验证。Host 通过 SMAPI 读取游戏最终资产并执行游戏适配，不自行解析 Content Patcher 补丁格式。Content Patcher 最终资产映射（H53）已在 B0.2 以正式资产 `StardewGenetics.Host/GeneticsContent`、`EditData` 兼容与 `IsConditionsApiReady` 就绪门控实现自动化候选；`SmapiContentDiscovery` 保留 Host 自有内容包 `genetics.json` 入口并新增最终资产读取；不允许 Content Patcher 依赖侵入 Core，不重复建设资产加载框架，真实游戏/CP 时序待实机验证。
 - Base UI 框架已确认选用 StardewUI Continued（Nexus Mods ID 43861，使用层级 Base，选型状态已确认、实际集成待 B0 验证），区别于未经区分的原版 StardewUI；不得假定 Continued 与原版在 API、程序集、Mod ID、版本兼容性及加载方式上完全一致。SpaceCore 计划用于 Base 遗传学技能、经验及职业基础设施；GMCM 作为未来可选配置界面框架按需评估；Automate 作为未来设备自动化兼容方向按需研究且不得绕过 Host 材料身份及权威事务。上述框架当前均未下载、安装、引用或集成，不是 Core/Host 或 Base 的既有强制依赖；未实际核查的版本号、程序集名称、Mod ID、API 签名及兼容性结论不得编造。第三方类型不得进入 Core 或公共 Core 契约。
 - Base 通过正式公共 API 使用 Core/Host（只读查询/资源/映射/事件及受限宿主操作），不直接访问 Core 内部状态、Host 内部事务执行器/恢复日志/可写存储，不自行复制遗传算法或多人权威逻辑；Base 可按职责直接接入自身负责的游戏玩法机制（SMAPI、游戏 API、Harmony、Content Patcher、StardewUI Continued、SpaceCore 等），但受保护游戏实体、遗传材料及联合状态修改不得绕过 Host 权威事务/身份/库存/恢复/联机权限。Content Patcher 数据驱动内容与自定义代码扩展分别经声明注册和启动回调/宿主 API 接入，定义与游戏资产分别注册。Base 可拥有独立玩法持久化数据（见 PERSISTENCE.md），但不得成为 Core 遗传领域状态或 Host 权威事务状态的第二权威来源。
-- 第三方独立使用：Core 与 Host 应能够作为独立遗传学框架被第三方模组使用；第三方模组可不安装 Base，直接使用 Core/Host 正式公共能力提供自己的遗传资源内容、作物/物种扩展、育种玩法、遗传工程设备、UI、经济及任务系统，并遵守资源注册、内容冻结、公共 API、Host 权威操作及多人联机契约。不得将 Base 设为 Core/Host 正常运行的强制依赖；不安装 Base 不自动拥有官方默认遗传资源或玩法内容；仅使用 Core 独立领域能力的调用方不应被强制要求依赖 Host 或 Base。Base 使用的 UI、技能/职业等框架不得成为 Core/Host 强制依赖；B0.1 已通过静态架构测试验证 Base 对 Core/Host 的正式契约引用、依赖方向与不复制 Host/Core 程序集的最小引用方案，并自动化验证 Host 公共 API 获取与版本/能力检查；实际游戏加载、资源注册顺序、完整安装可行性及第三方独立使用仍待后续 B0 与实机验证，当前不得描述为已完成验证。
+- 第三方独立使用：Core 与 Host 应能够作为独立遗传学框架被第三方模组使用；第三方模组可不安装 Base，直接使用 Core/Host 正式公共能力提供自己的遗传资源内容、作物/物种扩展、育种玩法、遗传工程设备、UI、经济及任务系统，并遵守资源注册、内容冻结、公共 API、Host 权威操作及多人联机契约。不得将 Base 设为 Core/Host 正常运行的强制依赖；不安装 Base 不自动拥有官方默认遗传资源或玩法内容；仅使用 Core 独立领域能力的调用方不应被强制要求依赖 Host 或 Base。Base 使用的 UI、技能/职业等框架不得成为 Core/Host 强制依赖；B0.1/B0.2 已通过静态架构测试验证 Base 对 Core/Host 的正式契约引用、依赖方向、不复制 Host/Core 程序集及官方内容归属 Base，并自动化验证 Host 公共 API 获取、版本/能力检查、最终资产映射/内容注册与冻结后目录校验；无 Base 时 Host 提供空资产兜底且可使用第三方自有内容包/最终资产条目/启动回调；实际游戏加载、真实 Content Patcher、完整安装可行性及第三方实机兼容仍待后续 B0 与实机验证，当前不得描述为已完成验证。
 - 扩展事件订阅仅在成功提交后获得通知，订阅者异常隔离且不能修改内部遗传状态；事件不持久化、不保证跨读档/重启重放，订阅者须自行按事务/事件身份去重并在需要时重新查询状态。
 
 ## 长期扩展边界
-统一注册体系扩充基因、性状及物种库，不重复造轮子。Host 读取 SMAPI 最终资产（含 Content Patcher 修改结果），不自行解析其补丁格式；游戏资产与遗传定义分别注册。未来果树、普通树木、菌类、采集物、鱼类、动物、NPC 按实际生命周期适配，复用遗传与事务能力；普通作物、花卉、果树、普通树木、蘑菇、采集物、鱼类、动物及第三方新增物种仅作为扩展能力验证场景，本轮不实现具体物种游戏接入/内容/玩法；鱼类可按实际需求支持野生始祖、个体材料及鱼塘繁育，不强制复用 Crop 生命周期，不预先承诺原版鱼塘计数与个体身份的映射方案。机器复用宿主输入输出事务；Base 长期玩法方向见 BASE_DESIGN.md，官方默认遗传资源及玩法平衡归属 Base。第三方框架依赖及扩展分发策略见 ARCHITECTURE.md，不进入 Core。动态新物种须专项解决启动冻结、定义版本、资产、存档及联机，不得直接解除冻结。当前只核查必要契约，不提前建立通用机器、脚本或 UI 框架；Base B0.1 已建立独立工程与最小运行基础（自动化验收候选，真实游戏加载待验证），现状与目标差异见 ARCHITECTURE.md。
+统一注册体系扩充基因、性状及物种库，不重复造轮子。Host 通过 SMAPI 读取最终资产（含 Content Patcher 修改结果）并映射到现有 `GeneticContentPack`，不自行解析其补丁格式；游戏资产与遗传定义分别注册。未来果树、普通树木、菌类、采集物、鱼类、动物、NPC 按实际生命周期适配，复用遗传与事务能力；普通作物、花卉、果树、普通树木、蘑菇、采集物、鱼类、动物及第三方新增物种仅作为扩展能力验证场景，本轮不实现具体物种游戏接入/内容/玩法；鱼类可按实际需求支持野生始祖、个体材料及鱼塘繁育，不强制复用 Crop 生命周期，不预先承诺原版鱼塘计数与个体身份的映射方案。机器复用宿主输入输出事务；Base 长期玩法方向见 BASE_DESIGN.md，官方默认遗传资源及玩法平衡归属 Base。第三方框架依赖及扩展分发策略见 ARCHITECTURE.md，不进入 Core。动态新物种须专项解决启动冻结、定义版本、资产、存档及联机，不得直接解除冻结。当前只核查必要契约，不提前建立通用机器、脚本或 UI 框架；Base B0.1/B0.2 已建立独立工程、最小运行基础与官方最小内容资产框架（自动化验收候选，真实游戏与 Content Patcher 加载待验证），现状与目标差异见 ARCHITECTURE.md。

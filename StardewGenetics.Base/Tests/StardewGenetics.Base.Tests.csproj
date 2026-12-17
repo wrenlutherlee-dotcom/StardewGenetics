@@ -11,6 +11,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.4.3" PrivateAssets="all" />
     <ProjectReference Include="../../StardewGenetics.Core/StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
+    <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
+    <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
   </ItemGroup>

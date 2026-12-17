@@ -136,7 +136,7 @@ internal sealed class StartupApi : IGeneticsHostApi
         add=>saveSessionChanged+=value;
         remove=>saveSessionChanged-=value;
     }
-    private bool IsInitialized=>isInitialized?.Invoke()??query!=null;
+    private bool IsInitialized=>query!=null||(isInitialized?.Invoke()??false);
     internal void NotifyAuthorizedInventoryViewChanged()
     {
         if(authorizedInventoryViewChanged is null)return;

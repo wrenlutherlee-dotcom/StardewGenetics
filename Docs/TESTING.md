@@ -155,12 +155,12 @@ Production Tests 896/896 通过（0 失败、0 跳过）；Core Release Rebuild 
 
 按 REQUIREMENTS.md 的 Core/Host 范围，验证种植、生长、成熟、突变、授粉、收获、多产量、花色、再生、移除、制种、蘑菇、花盆、镰刀、祝尼魔、容器、堆叠拆分、消耗、满包、存读档及多人主机权威。记录游戏/SMAPI 版本、DLL、配置和复现日志。验证保存失败及重新加载的一致性，不承诺恢复所有未保存进度。用户完成最终综合验收后方可正式冻结 Core/Host；开发冻结不等于正式冻结或永久禁止必要修复/扩展。
 
-## B0 前置与 Base 框架验证（B0.1 自动化候选完成，其余待实施）
+## B0 前置与 Base 框架验证（B0.1/B0.2 自动化候选完成，其余待实施）
 
-B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
-1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1 已完成自动化与静态验证，真实游戏加载待验证）；
-2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（当前 Core/Host 尚无官方默认内容包，Base 未实现默认内容；旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
-3. Content Patcher 最终资产映射与加载顺序（当前 `SmapiContentDiscovery` 仅读取自有 SMAPI 内容包 `genetics.json`，H53 未实现）；
+B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；B0.2 已建立官方最小遗传内容资产、最终资产映射与启动注册/冻结框架（自动化候选）；真实游戏加载与此后 B0 范围尚未验证或未实施。B0 后续验证范围以 [ROADMAP.md](ROADMAP.md) 为准，测试与验收须覆盖：
+1. Base 独立 SMAPI 工程初始化、Core/Host/Base 实际加载及依赖声明、公共 API 获取与版本检查（B0.1/B0.2 已完成自动化与静态验证，真实游戏加载待验证）；
+2. 默认遗传资源归属 Base 后的资源注册与内容冻结时序（B0.2 已提供 Base `assets/genetics.json` 最小官方样本、最终资产提供、`RegisterStartup` 参与及冻结后目录校验；完整默认内容库与真实游戏/Content Patcher 时序仍待验证，旧 0.8.x 内容及旧测试 `genetics.json` 不作官方默认资源）；
+3. Content Patcher 最终资产映射与加载顺序（B0.2 已实现 SMAPI 最终资产读取、`Dictionary<string,GeneticContentPack>` 映射、Content Patcher `EditData` 兼容与公开就绪门控，保留 Host 自有内容包 `genetics.json` 入口；H53 为自动化已验证，真实 Content Patcher/游戏加载待验证）；
 4. StardewUI Continued（Nexus Mods ID 43861）的实际 Mod ID、程序集/API 引用、manifest 依赖、资源加载、布局/数据绑定/交互事件、菜单生命周期/输入、本地化、多人与分屏 UI 边界及最小真实游戏 UI 集成；
 5. SpaceCore 技能/经验/职业能力验证；GMCM 等可选框架必要性评估；Automate 后续按需研究；
 6. Base 独立玩法持久化边界、Base 与 Host 多人联机职责边界；
@@ -173,7 +173,7 @@ B0.1 已建立 `StardewGenetics.Base/` 独立工程与最小运行基础；真�
 - `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild` → 0 警告、0 错误。
 - `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误。
 - `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false` → 21/21 通过（0 失败、0 跳过）。
-- `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误；输出仅 `StardewGenetics.Base.dll`、`StardewGenetics.Base.deps.json` 与 `manifest.json`，不含 Host/Core 程序集副本。
+- `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → 0 警告、0 错误；B0.1 输出仅 `StardewGenetics.Base.dll`、`StardewGenetics.Base.deps.json` 与 `manifest.json`（B0.2 起另含 `assets/genetics.json`），不含 Host/Core 程序集副本。
 - `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false` → Core/Host/Base 全部构建成功，0 警告、0 错误。
 
 Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不反向依赖 Base、Base 不依赖旧遗传引擎；Base 不引用 Content Patcher/StardewUI Continued/SpaceCore/GMCM/Automate；使用真实 `StartupApi` 验证成功路径；API 缺失、版本不匹配、能力位缺失、状态读取异常与存档会话就绪判定失败路径。上述为纯逻辑/静态与构建验证，不等同于 SMAPI 真实加载、游戏实体或存档验证。
@@ -183,11 +183,72 @@ Base 测试覆盖：manifest 与实际输出/项目配置一致；Host/Core 不�
 以下场景需在隔离测试安装环境中执行，覆盖四个最小安装组合；不得开启远端写入或重置现有存档：
 
 1. **仅安装 Host/Core（不安装 Base）**：保留现有 Host 模组目录（`StardewGenetics.Host.dll`、`StardewGenetics.Core.dll` 与 `manifest.json`），不放置 `StardewGenetics.Base/`；启动游戏并进入存档。核对 SMAPI 日志中 Base 不存在、Host 初始化日志正常、现有遗传框架行为及存档不受本轮影响。
-2. **安装 Host 与 Base**：Host 目录保持上述内容；新建 `StardewGenetics.Base/` 目录，从 Base Release 输出放入 `StardewGenetics.Base.dll` 与 `manifest.json`（不复制 Host/Core 程序集）。启动游戏，核对 SMAPI 正确识别 `StardewGenetics.Base`、manifest 无错误；日志应包含 Base entry loaded、Host API acquired（version 0.2.0-alpha、能力位完整）、Host registration completed 后 Base runtime foundation initialized，以及进入存档后的 Host save session changed Available 与 Base save-level foundation ready；进入存档后不出现非预期玩法、库存/Crop/遗传材料状态修改。
+2. **安装 Host 与 Base**：Host 目录保持上述内容；新建 `StardewGenetics.Base/` 目录，从 Base Release 输出放入 `StardewGenetics.Base.dll`、`manifest.json` 与 `assets/genetics.json`（不复制 Host/Core 程序集）。启动游戏，核对 SMAPI 正确识别 `StardewGenetics.Base`、manifest 无错误；日志应包含 Base entry loaded、Host API acquired（version 0.2.0-alpha、能力位完整）、Host registration completed 后 Base runtime foundation initialized，以及进入存档后的 Host save session changed Available 与 Base save-level foundation ready；进入存档后不出现非预期玩法、库存/Crop/遗传材料状态修改（B0.2 起 Base 官方样本参与原版作物生命周期，实机测试应使用隔离存档）。
 3. **Base 依赖缺失**：在隔离安装中仅保留 Base 目录并移除/禁用 Host 目录（或 Host 加载失败）。核对 SMAPI 按 manifest 必需依赖报告 `StardewGenetics.Host` 缺失/加载失败并跳过 Base，不出现未处理异常，不将 Base 初始化描述为成功。
 4. **退出及重新进入存档**：在场景 2 中返回标题界面，再重新进入存档。核对返回标题时 Base 释放存档级标记、重新进入后再次获得存档级就绪日志；无重复 Entry 加载、无重复 API 获取/事件订阅或异常；不影响 Host 保存与恢复。
 
-本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。Automated tests, builds and static dependency checks are distinct from real game acceptance.
+### B0.2 自动化验收结果
+
+本地环境：.NET SDK 11.0.101、ModBuildConfig 4.4.0、已安装 Stardew Valley 1.6.15、SMAPI 4.5.2、Content Patcher 2.9.1（`Pathoschild.ContentPatcher`，仅只读核查安装文件/程序集；未启动游戏、未修改游戏 Mods 目录或存档、未查询 GitHub Actions）。本轮实测：
+- `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release` → 907/907 通过（0 失败、0 跳过；测试工程保留 3 个既有 warning）。新增 `B02ContentFrameworkTests` 11 项覆盖：最终资产映射与未安装所有者拒绝、原始/补丁最终资产值经 `ContentPackLoader` 进入冻结目录与表型计算、官方最小样本的校验/发育/表型/亲本兼容/自交授粉子代/存档恢复操作、官方与第三方内容共存及第三方无 Base 独立加载/空资产初始化、重复所有者与映射冲突/解析失败/空条目/缺失 Schema 原子拒绝、冻结快照与既有存档不受原始资产变更影响、多来源启动回调与 Base 内容共存、启动门控仅在 Content Patcher 公开就绪信号后继续及超时保护、注册事件/失败隔离/存档会话与启动状态分离、Core/Host/Base 依赖边界与官方内容归属 Base。
+- `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release` → 26/26 通过（0 失败、0 跳过）。新增 Base 官方资产加载/所有者校验、官方样本 Core 校验冻结与目录校验、空目录缺失检测、启动注册回调先于冻结且冻结后可查询官方目录测试。
+- `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild`、Host Release Rebuild、Base Release Rebuild、`dotnet build StardewGenetics.sln -c Release -t:Rebuild` 均成功、0 警告、0 错误；Base Release 输出包含 `manifest.json`、`StardewGenetics.Base.deps.json`、`StardewGenetics.Base.dll` 与 `assets/genetics.json`，不含 Host/Core DLL；`git diff --check` 通过。
+- 以上为纯逻辑/内存/静态与构建验证；模拟最终资产输入与单元测试不证明真实 Content Patcher 补丁加载或真实 SMAPI 游戏加载时序；H53 仅为自动化已验证，实机待验证。
+
+### B0.2 真实游戏与 Content Patcher 验证步骤（待用户执行）
+
+在隔离的测试安装与环境（例如独立 Mods 路径或副本）中执行，不修改正式 Mods 目录及正式存档，不开启 `RealRemoteWritesEnabled`。Content Patcher 本地只读核查版本为 2.9.1，Mod ID `Pathoschild.ContentPatcher`，最低 SMAPI 4.1.10；本仓库未自动修改游戏 Mods。将 Release 输出的 Host 目录（含 `StardewGenetics.Host.dll`、`StardewGenetics.Core.dll`、`manifest.json`）与 Base 目录（含 `StardewGenetics.Base.dll`、`manifest.json`、`assets/genetics.json`，不复制 Host/Core DLL）放入隔离测试环境，并按需安装 Content Patcher 2.9.1。重点核对 SMAPI 日志中 `Final genetic content asset 'StardewGenetics.Host/GeneticsContent' provided ...`、`Independent genetics host initialized. Content revision: ...; rules fingerprint: ...`，以及 Base 的 `Host API acquired`、`Base startup registration callback entered before rule freeze`、`Base runtime foundation initialized with frozen official genetic content`。真实游戏验证场景：
+1. **B0.1 加载回归**：Host/Base 正常加载，公共 API 获取成功；Base 在 `RegistrationCompleted` 后报告官方目录校验通过；进入存档后 `Host save session changed: Available` 与 save-level ready 正常；返回标题重新进入无重复 Entry/重复订阅。
+2. **无 Base**：仅 Host（可无 Content Patcher）启动，Host 正常冻结；最终资产无内容时记 Trace `has no content packs`，不要求 Base；合法第三方 Host 自有内容包 `genetics.json` 仍可加载。
+3. **Base 官方内容**：含 Base 启动，确认最终资产日志列出 `StardewGenetics.Base`，Host 冻结日志与 Base 官方目录校验成功；日志规则指纹与内容修订可作为冻结快照已建立的证据。
+4. **Content Patcher 最终资产**：在隔离环境放入 targeting `Pathoschild.ContentPatcher` 的 `Format` `2.0.0` 测试内容包（见下方示例），用 `EditData` 的 `Fields` 修改 `StardewGenetics.Host/GeneticsContent` 中 `StardewGenetics.Base` 条目的 `Traits` 字段（将 `StardewGenetics.Base.trait.sample_vigor` 的 `NumericValue` 从 `0.25` 改为 `0.75`）。启动后确认 Content Patcher 无错误，Host 日志的 `Content revision` 或 `rules fingerprint` 相对未打补丁时变化；如需直接证明值进入冻结目录，可临时加入只读探针调用 `IGeneticsHostApi.GetQuery().GetCatalog().Traits` 打印 `NumericValue=0.75`。
+5. **第三方内容共存**：在上面的测试包中用 `Entries` 添加独立所有者（如 `Example.ThirdParty`）的合法 `GeneticContentPack`，或放置 targeting Host 的自有 SMAPI 内容包（`genetics.json`）；确认官方与第三方资源均可查询且无覆盖/重复注册错误。
+6. **非法内容**：在隔离副本提供重复所有者/映射冲突/无效 Schema，或令 Host 自有内容包缺失 `genetics.json`；确认 Host 记录 `Content error`/初始化失败、不发布就绪状态、Base 不报告虚假成功；移除非法内容后恢复。
+7. **冻结后资产失效**：通过 Content Patcher 条件/时间变化或控制台使遗传内容资产失效，确认仅出现 Host 警告 `was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.`，无重复注册、无冻结规则或既有材料修改、存档会话不被破坏。
+8. **退出及重新进入存档**：返回标题再进入存档，确认无重复初始化/注册；Base 仅释放并恢复存档级标记；冻结规则与资源快照保持一致且不修改存档。
+
+Content Patcher 探针包 `manifest.json` 示例（仅隔离环境使用）：
+```json
+{
+  "Name": "Stardew Genetics B0.2 Patch Probe",
+  "Author": "Test",
+  "Version": "1.0.0",
+  "Description": "Isolated verification probe.",
+  "UniqueID": "Example.GeneticsPatchProbe",
+  "MinimumApiVersion": "4.1.10",
+  "ContentPackFor": { "UniqueID": "Pathoschild.ContentPatcher" },
+  "UpdateKeys": []
+}
+```
+`content.json` 示例（`Fields` 替换官方条目字段；仅隔离环境使用）：
+```json
+{
+  "Format": "2.0.0",
+  "Changes": [
+    {
+      "Action": "EditData",
+      "Target": "StardewGenetics.Host/GeneticsContent",
+      "Fields": {
+        "StardewGenetics.Base": {
+          "Traits": [
+            {
+              "Id": "StardewGenetics.Base.trait.sample_vigor",
+              "Schema": { "Id": "StardewGenetics.Base.schema.crop.v1", "Version": 1 },
+              "EffectId": "StardewGenetics.Base.effect.sample_vigor",
+              "Conditions": [
+                { "LocusId": "GrowthRate", "AlleleId": "A", "Minimum": 1, "Maximum": 2 }
+              ],
+              "Priority": 0,
+              "NumericValue": 0.75
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+注意：Base 最小样本包含防风草/土豆的种子、植株与收获物映射，注册后 Host 会按现有正式机制在存档中自然启用对应始祖登记、种植、成熟/授粉与收获流程；实机验证必须使用隔离存档，不得在正式玩家存档中进行。等待真实 Content Patcher 与游戏验证的场景全部完成前，H53 与 B0.2 仅标记自动化已验证/候选，实机验收仍开放；本轮不要求真实双机联机验证、不开启远端生产写入、不完成 H50 综合实机验收。Automated tests, builds and static dependency checks are distinct from real game acceptance.
 
 验证必须区分已确认选型、计划研究、实际集成、自动化验证与真实游戏/双机实机验收；不得将计划框架描述为已集成，不得以自动化或构建替代实机验收。B0 不要求完整育种、遗传工程、经济、NPC、品鉴或任务系统，也不要求未来物种扩展；Core/Host 冻结约束与 `RealRemoteWritesEnabled=false` 保持。
 

@@ -1,23 +1,46 @@
+using StardewGenetics.Core.Api;
 using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 
 namespace StardewGenetics.Base;
 
-/// <summary>官方玩法层独立 SMAPI 模组入口；B0.1 仅建立运行基础、依赖检查与生命周期接入。</summary>
+/// <summary>官方玩法层独立 SMAPI 模组入口：提供官方声明式遗传内容并接入 Host 启动注册生命周期。</summary>
 public sealed class ModEntry : Mod
 {
     private IGeneticsHostApi? hostApi;
     private bool initializationFailed;
     private bool saveLevelReady;
+    private bool startupRegistrationRequested;
+    private bool startupCallbackInvoked;
+    private bool runtimeReady;
 
-    /// <summary>订阅最小生命周期事件，不在加载阶段修改游戏或遗传状态。</summary>
+    /// <summary>注册生命周期事件与官方遗传内容资产提供回调，不在加载阶段修改游戏或遗传状态。</summary>
     public override void Entry(IModHelper helper)
     {
         Monitor.Log($"Stardew Genetics Base {ModManifest.Version} entry loaded.",LogLevel.Info);
+        helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
+    }
+
+    private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
+    {
+        if(!e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.Name))return;
+        e.LoadFrom(()=>
+        {
+            try
+            {
+                return BaseOfficialContent.LoadAsset(Helper.DirectoryPath);
+            }
+            catch(Exception ex)
+            {
+                initializationFailed=true;
+                Monitor.Log($"Base official genetic content asset failed to load: {ex}",LogLevel.Error);
+                throw;
+            }
+        },AssetLoadPriority.Medium);
     }
 
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
@@ -41,12 +64,19 @@ public sealed class ModEntry : Mod
                 LogLevel.Info);
             api.SaveSessionChanged+=OnHostSaveSessionChanged;
             if(status.IsInitialized)
-                Monitor.Log("Base runtime foundation initialized (Host API and runtime ready).",LogLevel.Info);
-            else
             {
-                api.RegistrationCompleted+=OnHostRegistrationCompleted;
-                Monitor.Log("Host runtime initialization pending; waiting for Host registration completion before save-level features.",LogLevel.Trace);
+                CompleteRuntimeVerification("Host already initialized before Base GameLaunched.");
+                return;
             }
+            if(!api.RegisterStartup(BaseOfficialContent.OwnerId,OnStartupRegistration))
+            {
+                initializationFailed=true;
+                Monitor.Log("Base initialization failed: Host startup registration window is closed or rejected this owner.",LogLevel.Error);
+                return;
+            }
+            startupRegistrationRequested=true;
+            api.RegistrationCompleted+=OnHostRegistrationCompleted;
+            Monitor.Log("Base startup registration requested; official content is supplied through the final content asset and awaiting Host registration completion.",LogLevel.Trace);
         }
         catch(Exception ex)
         {
@@ -54,6 +84,14 @@ public sealed class ModEntry : Mod
             hostApi=null;
             Monitor.Log($"Base initialization failed while acquiring Host API: {ex}",LogLevel.Error);
         }
+    }
+
+    private void OnStartupRegistration(IGeneticsRegistry registry)
+    {
+        startupCallbackInvoked=true;
+        Monitor.Log(
+            $"Base startup registration callback entered before rule freeze; declarative official content is supplied through asset '{GeneticsContentAsset.Name}' and validated by Host/Core.",
+            LogLevel.Trace);
     }
 
     private void OnHostRegistrationCompleted()
@@ -76,12 +114,58 @@ public sealed class ModEntry : Mod
                 Monitor.Log("Base initialization failed: Host registration completed but Host reports not initialized.",LogLevel.Error);
                 return;
             }
-            Monitor.Log("Base runtime foundation initialized (Host registration completed).",LogLevel.Info);
+            if(!startupRegistrationRequested||!startupCallbackInvoked)
+            {
+                initializationFailed=true;
+                Monitor.Log("Base initialization failed: startup registration callback was not invoked before Host registration completion.",LogLevel.Error);
+                return;
+            }
+            var catalog=hostApi.GetQuery()?.GetCatalog();
+            var missing=BaseOfficialContent.ValidateCatalog(catalog);
+            if(missing!=null)
+            {
+                initializationFailed=true;
+                Monitor.Log($"Base initialization failed after Host registration: {missing}",LogLevel.Error);
+                return;
+            }
+            runtimeReady=true;
+            Monitor.Log(
+                $"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint}).",
+                LogLevel.Info);
         }
         catch(Exception ex)
         {
             initializationFailed=true;
             Monitor.Log($"Base initialization failed while validating Host startup completion: {ex}",LogLevel.Error);
+        }
+    }
+
+    private void CompleteRuntimeVerification(string reason)
+    {
+        if(initializationFailed||hostApi==null)return;
+        try
+        {
+            var check=BaseHostApiContract.Evaluate(hostApi);
+            if(!check.Success||check.Status==null||!check.Status.IsInitialized)
+            {
+                initializationFailed=true;
+                Monitor.Log($"Base initialization failed after Host startup: {check.Failure}: {check.Message}",LogLevel.Error);
+                return;
+            }
+            var missing=BaseOfficialContent.ValidateCatalog(hostApi.GetQuery()?.GetCatalog());
+            if(missing!=null)
+            {
+                initializationFailed=true;
+                Monitor.Log($"Base initialization failed after Host startup: {missing}",LogLevel.Error);
+                return;
+            }
+            runtimeReady=true;
+            Monitor.Log($"Base runtime foundation initialized ({reason})",LogLevel.Info);
+        }
+        catch(Exception ex)
+        {
+            initializationFailed=true;
+            Monitor.Log($"Base initialization failed while validating Host runtime: {ex}",LogLevel.Error);
         }
     }
 
@@ -112,6 +196,11 @@ public sealed class ModEntry : Mod
                 return;
             }
             var status=check.Status!;
+            if(!runtimeReady)
+            {
+                Monitor.Log("Base save-level foundation not ready: startup registration is not confirmed.",LogLevel.Warn);
+                return;
+            }
             if(!BaseHostApiContract.IsSaveSessionReady(status))
             {
                 Monitor.Log(

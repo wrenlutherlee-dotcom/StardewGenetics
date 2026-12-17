@@ -11,5 +11,6 @@
   <ItemGroup>
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
     <ProjectReference Include="../StardewGenetics.Core/StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
+    <None Update="manifest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

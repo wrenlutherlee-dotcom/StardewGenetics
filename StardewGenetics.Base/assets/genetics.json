@@ -1,0 +1,212 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "Dependencies": [],
+  "Schemas": [
+    {
+      "Identity": {
+        "Id": "StardewGenetics.Base.schema.crop.v1",
+        "Version": 1
+      },
+      "Chromosomes": [
+        {
+          "Number": 1,
+          "Length": 100
+        }
+      ],
+      "Loci": [
+        {
+          "Id": "GrowthRate",
+          "Chromosome": 1,
+          "Position": 10,
+          "Alleles": [
+            {
+              "Id": "A",
+              "Dominance": 1
+            },
+            {
+              "Id": "a",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
+          "Id": "Yield",
+          "Chromosome": 1,
+          "Position": 20,
+          "Alleles": [
+            {
+              "Id": "B",
+              "Dominance": 1
+            },
+            {
+              "Id": "b",
+              "Dominance": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "Species": [
+    {
+      "Id": "StardewGenetics.Base.species.crop.parsnip",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.v1",
+        "Version": 1
+      },
+      "InitialPloidy": 2,
+      "InitialGenes": {
+        "GrowthRate": [ "A", "a" ],
+        "Yield": [ "b", "b" ]
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.species.crop.potato",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.v1",
+        "Version": 1
+      },
+      "InitialPloidy": 2,
+      "InitialGenes": {
+        "GrowthRate": [ "a", "a" ],
+        "Yield": [ "B", "b" ]
+      }
+    }
+  ],
+  "Bindings": [
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)472",
+      "Role": "item",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)472",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "472",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)24",
+      "Role": "harvest",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)24",
+      "Role": "item",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)475",
+      "Role": "item",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)475",
+      "Role": "seed",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "475",
+      "Role": "plant",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)192",
+      "Role": "harvest",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)192",
+      "Role": "item",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    }
+  ],
+  "Effects": [
+    {
+      "Id": "StardewGenetics.Base.effect.sample_vigor",
+      "Aggregation": "Priority",
+      "Minimum": 0,
+      "Maximum": 1
+    }
+  ],
+  "Development": [
+    {
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip",
+      "MinViablePloidy": 2,
+      "MaxViablePloidy": 2,
+      "MinFertilePloidy": 2,
+      "MaxFertilePloidy": 2,
+      "RequiredLoci": [],
+      "LethalAbnormalityTypes": [],
+      "SterileAbnormalityTypes": [],
+      "MaxMissingChromosomes": 0,
+      "MaxExtraChromosomes": 0,
+      "RandomDevelopmentFailureChance": 0
+    },
+    {
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato",
+      "MinViablePloidy": 2,
+      "MaxViablePloidy": 2,
+      "MinFertilePloidy": 2,
+      "MaxFertilePloidy": 2,
+      "RequiredLoci": [],
+      "LethalAbnormalityTypes": [],
+      "SterileAbnormalityTypes": [],
+      "MaxMissingChromosomes": 0,
+      "MaxExtraChromosomes": 0,
+      "RandomDevelopmentFailureChance": 0
+    }
+  ],
+  "Reproduction": [
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.parsnip",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip",
+      "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    },
+    {
+      "Id": "StardewGenetics.Base.reproduction.crop.potato",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato",
+      "Mode": "SelfFertilization",
+      "Transfer": "Pollination",
+      "CompatibleSpecies": []
+    }
+  ],
+  "Traits": [
+    {
+      "Id": "StardewGenetics.Base.trait.sample_vigor",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.sample_vigor",
+      "Conditions": [
+        {
+          "LocusId": "GrowthRate",
+          "AlleleId": "A",
+          "Minimum": 1,
+          "Maximum": 2
+        }
+      ],
+      "Priority": 0,
+      "NumericValue": 0.25
+    }
+  ]
+}

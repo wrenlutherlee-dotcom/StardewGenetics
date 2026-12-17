@@ -14,7 +14,7 @@ Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实
 
 ## 启动与内容发现边界
 
-Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当前已接入的普通作物生命周期及每日自然授粉调度；Host 不内置官方默认遗传资源或玩法平衡（目标归属 Base），当前仓库也没有新架构官方默认内容包工程，旧 0.8.x 内容及旧测试 `genetics.json` 不是官方默认资源。当前 `SmapiContentDiscovery` 只读取 Host 自有 SMAPI 内容包中的 `genetics.json`；尚未接入 Content Patcher 应用补丁后的最终资产映射（H53 待 B0 验证）。基础无 Base 运行不等于任意物种、容器或第三方资产已支持。第三方模组可不安装 Base 直接使用 Core/Host 正式公共能力，Base 不成为强制依赖；Base 可按职责直接接入自身玩法，但受保护实体、遗传材料及联合状态修改须经 Host 公共权威操作与事务边界。
+Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当前已接入的普通作物生命周期及每日自然授粉调度；Host 不内置官方默认遗传资源或玩法平衡（目标归属 Base），B0.2 官方最小样本资产归属 `StardewGenetics.Base/assets/genetics.json`，旧 0.8.x 内容及旧测试 `genetics.json` 不是官方默认资源。内容入口：`SmapiContentDiscovery` 保留 Host 自有 SMAPI 内容包 `genetics.json` 读取；新增正式最终资产 `StardewGenetics.Host/GeneticsContent`（`GeneticsContentAsset`，`Dictionary<string, GeneticContentPack>`，键为已安装所有者 ID），Base 通过 `AssetRequested`（Medium）提供初始内容、Host 以空字典（Low）兜底，SMAPI 内容管线应用 Content Patcher `EditData` `Entries`/`Fields` 后由 `GeneticContentAssetMapping` 转回现有 `ContentPackSource`，统一交 `ContentPackLoader` 解析/校验/注册/冻结，不引用 Content Patcher 程序集、不解析补丁格式。`ModEntry` 在存在 Content Patcher 时通过其公开 `IsConditionsApiReady` 状态等待就绪（反射读取，超时保护 fail-closed）后再读取最终资产并冻结；冻结后资产失效仅记录警告、不重复注册或热更新。基础无 Base 运行不等于任意物种、容器或第三方资产已支持；第三方模组可不安装 Base 直接使用 Core/Host 正式公共能力，Base 不成为强制依赖；Base 可按职责直接接入自身玩法，但受保护实体、遗传材料及联合状态修改须经 Host 公共权威操作与事务边界。
 
 ## 普通田间作物生命周期
 
@@ -127,7 +127,7 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 
 - 集中审查修复：`ModEntry.OnSaveLoaded` 失败路径统一 `CloseSave` 关闭存档会话/资源/事件并清理运行引用，客机加载同样清理旧主机引用；`TryRegisterFounders`/`SubmitHostOperation` 对 `RecoveryRequired` 优先阻断写入而非按普通校验拒绝；`OnSaving` 显式校验保存身份后暂存检查点；`SmapiFounderBootstrap` 初始扫描复用同一已提交状态恢复，避免逐槽重复恢复。`GetEvents` 统一按已安装所有者提供，文档与实现一致。
 - nullable 警告处理：通过 `NotNullWhen` 契约标注（`CoreSaveState.TryRestore`、`GeneticsCore.TryRestoreSave`、`HarvestCropMutationMarkerCodec.TryDecode`、`HostJointRecoveryJournal.TryCollectJointHistory`）、可空适配器工厂委托签名、局部空值校验修复 14 个既有警告；未使用 null-forgiving、全局屏蔽或修改编译配置。最终 Host Release Build 0 警告/0 错误。
-- 边界保持：Core/Host 公共 API 版本保持 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint v1 不变，不新增依赖/文档结构；`RealRemoteWritesEnabled=false` 保持，联机协议/协调器/权限门禁未修改；Content Patcher 最终资产映射、未来物种玩法及 Base 玩法未实现（Base 独立工程随后在 B0.1 建立）。Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误；建立 Core/Host 冻结候选基线。当前 Core 进入开发冻结、Host 进入基础架构冻结、公共 API 软冻结，Base 架构及框架选型已确认；B0.1 已建立 Base 独立工程与最小运行基础（自动化验收候选，真实游戏加载待验证），Base 玩法与第三方框架集成尚未实施；正式冻结与真实双机/综合实机验收仍待用户确认。
+- 边界保持：Core/Host 公共 API 版本保持 `0.2.0-alpha`，CoreSaveSnapshot/TransactionCheckpoint v1 不变，不新增依赖/文档结构；`RealRemoteWritesEnabled=false` 保持，联机协议/协调器/权限门禁未修改；A7 时 Content Patcher 最终资产映射、未来物种玩法及 Base 玩法未实现（Base 独立工程随后在 B0.1 建立；B0.2 已实现最终资产映射与 Base 最小官方内容框架自动化候选）。A7 Production Tests 896/896 通过（0 失败、0 跳过），Core Release Rebuild 0 警告/0 错误；建立 Core/Host 冻结候选基线。当前 Core 进入开发冻结、Host 进入基础架构冻结、公共 API 软冻结，Base 架构及框架选型已确认；B0.1/B0.2 已建立 Base 独立工程、最小运行基础与官方最小遗传内容框架（自动化验收候选，真实游戏与 Content Patcher 加载待验证），Base 完整玩法、持久化与其他第三方框架集成尚未实施；正式冻结与真实双机/综合实机验收仍待用户确认。
 
 ## 支持范围与维护
 

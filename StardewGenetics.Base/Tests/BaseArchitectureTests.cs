@@ -73,6 +73,10 @@ public sealed class BaseArchitectureTests
         var manifestItem=Assert.Single(project.Descendants("None"),
             item=>item.Attribute("Update")?.Value=="manifest.json");
         Assert.Equal("PreserveNewest",manifestItem.Attribute("CopyToOutputDirectory")?.Value);
+        var assetItem=Assert.Single(project.Descendants("None"),
+            item=>item.Attribute("Update")?.Value=="assets/genetics.json");
+        Assert.Equal("PreserveNewest",assetItem.Attribute("CopyToOutputDirectory")?.Value);
+        Assert.True(File.Exists(Path.Combine(root,"StardewGenetics.Base","assets","genetics.json")));
 
         foreach(var forbidden in new[]
                 {
