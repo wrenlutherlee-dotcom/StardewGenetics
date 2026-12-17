@@ -67,7 +67,7 @@ internal sealed class HostRemoteSplitService
             if(query.Match==RemoteLookupMatch.Conflict)
                 return new(RemoteTransactionStatus.Rejected,null,NetworkStatus.Conflict);
             if(query.Match==RemoteLookupMatch.Unknown)
-                return new(RemoteTransactionStatus.Rejected);
+                return new(RemoteTransactionStatus.Rejected,null,NetworkStatus.Unavailable);
             return new(query.Status??RemoteTransactionStatus.Rejected);
         }
         var lookup=coordinator.Lookup(actor,requestId,requestHash,now);

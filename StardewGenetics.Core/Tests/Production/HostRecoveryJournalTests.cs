@@ -1214,7 +1214,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
             new InventorySlotChange(addresses[2],null,outputs[2]) {OutputQuality=0},
             new(cropAddress,crop,null)
         };
-        var inventoryPlan=new GeneticInventoryPlan("core.harvest:test",
+        var transactionId=HarvestPreparation.CreateTransactionId("source-plant",1,false);
+        var inventoryPlan=new GeneticInventoryPlan(transactionId,
             "stardew.inventory",0,changes);
         var payload=System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -1222,7 +1223,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
             plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
             regrows=false,requiresFlowerColor=false
         });
-        var core=new PreparedTransaction(inventoryPlan.TransactionId,"fingerprint",0,"candidate")
+        var core=new PreparedTransaction(inventoryPlan.TransactionId,
+            HarvestPreparation.ComputePayloadFingerprint(payload),0,"candidate")
         {
             Events=new[]{new GeneticEventDraft("core.harvest","source-plant",payload)}
         };
@@ -1275,7 +1277,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         var secondAddress=new InventoryAddress("stardew.inventory",player,"1");
         var first=new GeneticInventorySlot(firstAddress,"output-a",1);
         var second=new GeneticInventorySlot(secondAddress,"output-b",1);
-        var inventoryPlan=new GeneticInventoryPlan("core.harvest:test",
+        var transactionId=HarvestPreparation.CreateTransactionId("source-plant",1,false);
+        var inventoryPlan=new GeneticInventoryPlan(transactionId,
             "stardew.inventory",0,new[]
             {
                 new InventorySlotChange(firstAddress,null,first) {OutputQuality=0},
@@ -1287,7 +1290,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
             plantObjectId="O123",harvestObjectId="(O)24",cycle=1L,
             regrows=true,requiresFlowerColor=false
         });
-        var core=new PreparedTransaction(inventoryPlan.TransactionId,"fingerprint",0,"candidate")
+        var core=new PreparedTransaction(inventoryPlan.TransactionId,
+            HarvestPreparation.ComputePayloadFingerprint(payload),0,"candidate")
         {
             Events=new[]{new GeneticEventDraft("core.harvest","source-plant",payload)}
         };

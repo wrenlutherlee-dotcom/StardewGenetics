@@ -347,9 +347,9 @@ internal sealed partial class HostRemoteTransactionCoordinator
             if(entry.Authorization.Actor!=actor||entry.Authorization.RequestId!=requestId||
                 entry.RequestHash!=requestHash)
                 return (RemoteLookupMatch.Conflict,null);
-            if(entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt)
-                entry.Status=RemoteTransactionStatus.PendingConfirmation;
-            return (RemoteLookupMatch.Matched,QueryStatus(entry.Status));
+            var status=entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt
+                ?RemoteTransactionStatus.PendingConfirmation:entry.Status;
+            return (RemoteLookupMatch.Matched,QueryStatus(status));
         }
         if(fieldLedger.ContainsKey(id))return (RemoteLookupMatch.Conflict,null);
         if(tombstones.TryGetValue(id,out var tombstone))
@@ -380,9 +380,9 @@ internal sealed partial class HostRemoteTransactionCoordinator
             if(entry.Authorization.Actor!=actor||entry.Authorization.RequestId!=requestId||
                 entry.Authorization.Operation!=operation||entry.RequestHash!=requestHash)
                 return (RemoteLookupMatch.Conflict,null);
-            if(entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt)
-                entry.Status=RemoteTransactionStatus.PendingConfirmation;
-            return (RemoteLookupMatch.Matched,QueryStatus(entry.Status));
+            var status=entry.Status==RemoteTransactionStatus.Authorized&&now>entry.ExpiresAt
+                ?RemoteTransactionStatus.PendingConfirmation:entry.Status;
+            return (RemoteLookupMatch.Matched,QueryStatus(status));
         }
         if(ledger.ContainsKey(id))return (RemoteLookupMatch.Conflict,null);
         if(tombstones.TryGetValue(id,out var tombstone))
@@ -392,6 +392,7 @@ internal sealed partial class HostRemoteTransactionCoordinator
             return (RemoteLookupMatch.Matched,tombstone.Status==RemoteTransactionStatus.Committed
                 ?RemoteTransactionStatus.Committed:RemoteTransactionStatus.Rejected);
         }
+        if(store.Find(id)!=null)return (RemoteLookupMatch.Conflict,null);
         return (RemoteLookupMatch.Unknown,null);
     }
 

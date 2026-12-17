@@ -38,13 +38,7 @@ public sealed partial class LifecycleService
     }
 
     private static bool SameGenetics(GeneticMaterial a,GeneticMaterial b)
-    {
-        if(a.Ploidy!=b.Ploidy || a.Chromosomes.Count!=b.Chromosomes.Count ||
-            a.Chromosomes.Any(p=>!b.Chromosomes.TryGetValue(p.Key,out var n)||n!=p.Value) ||
-            a.Genes.Count!=b.Genes.Count || a.CopyIndices.Count!=b.CopyIndices.Count) return false;
-        return a.Genes.All(p=>b.Genes.TryGetValue(p.Key,out var v)&&p.Value.SequenceEqual(v)) &&
-            a.CopyIndices.All(p=>b.CopyIndices.TryGetValue(p.Key,out var v)&&p.Value.SequenceEqual(v));
-    }
+        =>GeneticStructureComparison.Same(a,b);
 
     public IReadOnlyList<GeneticChangeEntry> GeneticHistory(string materialId)=>
         Array.AsReadOnly(geneticChanges.Where(e=>e.MaterialId==materialId).Select(e=>e with {

@@ -517,7 +517,7 @@ public sealed class ModEntry : Mod
                                         journal.MatchesBeforeCheckpoint(saved)&&pendingForScan!=null&&
                                         SmapiHarvestForwardRecovery.TryCommit(Game1.player,saveId,saved,
                                             pendingForScan,scan.Snapshot,core,core.Bindings,
-                                            state.Lifecycle.Find,journal,
+                                            state.Lifecycle.Find,evidenceSession.Store,journal,
                                             (address,view)=>IsCurrentInventoryAddress(address,view),
                                             out recoveredSession)&&recoveredSession!=null)
                                     {

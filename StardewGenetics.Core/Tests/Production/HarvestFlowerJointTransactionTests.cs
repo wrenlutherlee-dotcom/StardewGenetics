@@ -74,11 +74,15 @@ public sealed class HarvestFlowerJointTransactionTests
         internal readonly InventoryAddress Plant=new("game","field","0");
         internal readonly long Revision;
         internal int RestoreCount;
-        internal Fixture(bool withOffspring)
+        internal Fixture(bool withOffspring,bool extraChromosome=false,
+            bool motherWithoutRuleFingerprint=false,string? motherRuleFingerprint=null)
         {
             var schema=new SchemaReference("pack.schema",1);
+            var chromosomes=extraChromosome
+                ?new[]{new ChromosomeSpec(1,100),new ChromosomeSpec(2,100)}
+                :new[]{new ChromosomeSpec(1,100)};
             Assert.Empty(Core.Definitions.RegisterSchema(new GenomeSchema(schema,
-                new[]{new ChromosomeSpec(1,100)},
+                chromosomes,
                 new[]{new LocusSpec("Color",1,10,new[]{new AlleleSpec("a",0),new AlleleSpec("A",1)})})));
             Assert.Empty(Core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.flower",schema,2,
                 new Dictionary<string,IReadOnlyList<string>>{["Color"]=new[]{"a","a"}})));
@@ -102,13 +106,24 @@ public sealed class HarvestFlowerJointTransactionTests
 
             var save=Core.CreateSave("save");
             var time=new GeneticTime("game",1);
-            var motherRecord=Core.InitialMaterials.Create("pack.flower") with {Material=
-                Core.InitialMaterials.Create("pack.flower").Material with {
-                    Genes=new Dictionary<string,IReadOnlyList<string>>{["Color"]=new[]{"A","a"}}}};
+            var motherRecord=Core.InitialMaterials.Create("pack.flower");
+            var motherMaterial=motherRecord.Material with
+            {
+                Genes=new Dictionary<string,IReadOnlyList<string>>{["Color"]=new[]{"A","a"}}
+            };
+            if(motherWithoutRuleFingerprint||motherRuleFingerprint!=null)
+                motherMaterial=motherMaterial with
+                {
+                    Identity=motherMaterial.Identity with
+                    {
+                        RuleFingerprint=motherWithoutRuleFingerprint?null:motherRuleFingerprint
+                    }
+                };
             var donorRecord=Core.InitialMaterials.Create("pack.flower") with {Material=
                 Core.InitialMaterials.Create("pack.flower").Material with {
                     Genes=new Dictionary<string,IReadOnlyList<string>>{["Color"]=new[]{"A","a"}}}};
-            var mother=save.Lineage.Found(motherRecord,"mother-node","mother-family");
+            var mother=save.Lineage.Found(motherRecord with {Material=motherMaterial},
+                "mother-node","mother-family");
             var donor=save.Lineage.Found(donorRecord,"donor-node","donor-family");
             save.Lifecycle.Track(mother,"mother",1,time,"mother-created");
             save.Lifecycle.Track(donor,"donor",1,time,"donor-created");
@@ -188,6 +203,46 @@ public sealed class HarvestFlowerJointTransactionTests
         {
             var changes=intent.Inventory.Changes.Select(item=>predicate(item)?change(item):item).ToArray();
             return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}};
+        }
+
+        internal TrackedMaterial? CandidateMaterial(JointInventoryIntent intent,string materialId)
+        {
+            if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var snapshot)||snapshot==null)return null;
+            return Restore(snapshot)?.Lifecycle.Find(materialId);
+        }
+
+        internal JointInventoryIntent TamperCandidate(JointInventoryIntent intent,string materialId,
+            Func<GeneticMaterial,GeneticMaterial> change)
+        {
+            Assert.True(CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var snapshot));
+            Assert.NotNull(snapshot);
+            var materials=snapshot!.Lifecycle.Materials.Select(material=>
+                material.Record.MaterialId==materialId
+                    ?material with {Record=material.Record with {Material=change(material.Record.Material)}}
+                    :material).ToArray();
+            var next=snapshot with
+            {
+                Lifecycle=snapshot.Lifecycle with {Materials=Array.AsReadOnly(materials)}
+            };
+            Assert.NotNull(Restore(next));
+            return intent with {Core=intent.Core with {CandidateJson=CoreSaveCodec.Encode(next)}};
+        }
+
+        internal JointInventoryIntent RewritePayload(JointInventoryIntent intent,
+            Action<System.Text.Json.Nodes.JsonObject> rewrite,bool updateFingerprint)
+        {
+            var harvest=Assert.Single(intent.Core.Events);
+            var root=System.Text.Json.Nodes.JsonNode.Parse(harvest.Payload)!.AsObject();
+            rewrite(root);
+            string payload=root.ToJsonString();
+            var events=new[]{harvest with {Payload=payload}};
+            var core=intent.Core with
+            {
+                Events=Array.AsReadOnly(events),
+                Fingerprint=updateFingerprint?HarvestPreparation.ComputePayloadFingerprint(payload)
+                    :intent.Core.Fingerprint
+            };
+            return intent with {Core=core};
         }
     }
 
@@ -371,5 +426,243 @@ public sealed class HarvestFlowerJointTransactionTests
         f.RestoreCount=0;
         Assert.True(f.Colors.ValidateMany(bound!,ids));
         Assert.Equal(1,f.RestoreCount);
+    }
+
+    [Fact]
+    public void GeneratedFlowerHarvestUsesCanonicalIdentityFingerprintAndPayload()
+    {
+        var f=new Fixture(withOffspring:true);
+        var (intent,_)=f.Prepare(false,1,true);
+        var harvest=Assert.Single(intent.Core.Events);
+        Assert.Equal("core.harvest",harvest.Type);
+        Assert.Equal("mother",harvest.SubjectId);
+        Assert.Equal(HarvestPreparation.CreateTransactionId("mother",0,true),intent.Core.Id);
+        Assert.Equal(HarvestPreparation.ComputePayloadFingerprint(harvest.Payload),
+            intent.Core.Fingerprint);
+        using var document=JsonDocument.Parse(harvest.Payload);
+        var root=document.RootElement;
+        Assert.Equal(0,root.GetProperty("cycle").GetInt64());
+        Assert.False(root.GetProperty("regrows").GetBoolean());
+        Assert.True(root.GetProperty("requiresFlowerColor").GetBoolean());
+        Assert.Equal(intent.Inventory.TransactionId,
+            root.GetProperty("plan").GetProperty("TransactionId").GetString());
+    }
+
+    [Theory]
+    [InlineData("subject")]
+    [InlineData("cycle")]
+    [InlineData("transaction-id")]
+    [InlineData("fingerprint")]
+    [InlineData("multiple-events")]
+    public void TamperedFlowerHarvestEventIdentityOrPayloadIsRejectedByBeginAndRecover(string mode)
+    {
+        var f=new Fixture(withOffspring:false);
+        var (intent,joint)=f.Prepare(false,1,false);
+        var harvest=Assert.Single(intent.Core.Events);
+        JointInventoryIntent ForgedTransactionId()
+        {
+            string forged="core.harvest.flower:FORGED";
+            var rewritten=f.RewritePayload(intent,root=>
+            {
+                root["plan"]!["TransactionId"]=forged;
+            },updateFingerprint:true);
+            return rewritten with
+            {
+                Core=rewritten.Core with {Id=forged},
+                Inventory=intent.Inventory with {TransactionId=forged}
+            };
+        }
+        JointInventoryIntent tampered=mode switch
+        {
+            "subject"=>intent with
+            {
+                Core=intent.Core with
+                {
+                    Events=Array.AsReadOnly(new[]{harvest with {SubjectId="other"}})
+                }
+            },
+            "cycle"=>f.RewritePayload(intent,root=>root["cycle"]=1,updateFingerprint:true),
+            "transaction-id"=>ForgedTransactionId(),
+            "fingerprint"=>f.RewritePayload(intent,root=>root["rulesRevision"]="tampered",
+                updateFingerprint:false),
+            _=>intent with
+            {
+                Core=intent.Core with
+                {
+                    Events=Array.AsReadOnly(new[]{harvest,harvest})
+                }
+            }
+        };
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Null(f.Journal.Read());
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void NonRegrowingHarvestLevelRemovalMustMatchMotherIdentity()
+    {
+        var f=new Fixture(withOffspring:false);
+        var (intent,joint)=f.Prepare(false,1,false);
+        var removal=intent.Inventory.Changes.Single(change=>change.Before!=null);
+        var tamperedChanges=intent.Inventory.Changes.Select(change=>change==removal
+            ?change with {Before=change.Before! with {MaterialId="other"}}
+            :change).ToArray();
+        var tampered=f.RewritePayload(intent,root=>
+        {
+            var changes=root["plan"]!["Changes"]!.AsArray();
+            foreach(var node in changes)
+            {
+                var item=node!.AsObject();
+                if(item["Before"] is System.Text.Json.Nodes.JsonObject before)
+                    before["MaterialId"]="other";
+            }
+        },updateFingerprint:true);
+        tampered=tampered with
+        {
+            Inventory=intent.Inventory with {Changes=Array.AsReadOnly(tamperedChanges)}
+        };
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ExtraUnauthorizedInventoryChangeIsRejectedByRecover()
+    {
+        var f=new Fixture(withOffspring:false);
+        var (intent,joint)=f.Prepare(false,1,false);
+        var extra=new InventorySlotChange(new("game","player","5"),null,
+            new(new("game","player","5"),"flower-extra",1))
+        {OutputFlowerColor=new FlowerColor(255,0,0)};
+        var changes=intent.Inventory.Changes.Append(extra).ToArray();
+        var tampered=f.RewritePayload(intent,root=>
+        {
+            root["plan"]!["Changes"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["Address"]=System.Text.Json.JsonSerializer.SerializeToNode(extra.Address),
+                ["Before"]=null,
+                ["After"]=System.Text.Json.JsonSerializer.SerializeToNode(extra.After),
+                ["OutputQuality"]=null,
+                ["OutputFlowerColor"]=null
+            });
+        },updateFingerprint:true);
+        tampered=tampered with
+        {
+            Inventory=intent.Inventory with {Changes=Array.AsReadOnly(changes)}
+        };
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.True(HostRecoveryStillPending(f));
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+    }
+
+    private static bool HostRecoveryStillPending(Fixture f)=>f.Journal.Read()!=null;
+
+    [Fact]
+    public void IncompletePollinationReceiptCannotDowngradeToNoOffspringHarvest()
+    {
+        var f=new Fixture(withOffspring:false);
+        var (intent,joint)=f.Prepare(false,1,false);
+        Assert.True(f.Journal.TryBegin(intent));
+        // 在已登记收获意图后出现未完成授粉记录（仅有传粉、无受精回执）。
+        var candidates=new[]{new PollenCandidate(new ReproductionParent("donor",
+            f.Core.InitialMaterials.Create("pack.flower")),1)};
+        var transfer=new PollinationPreparation(f.Store,f.Restore);
+        Assert.Equal(TransactionStatus.Prepared,transfer.Prepare("mother",0,"pack.cross",
+            f.Store.Read().Revision,candidates,10,20,out var preparedTransfer).Status);
+        Assert.Equal(TransactionStatus.Committed,transfer.Commit(preparedTransfer!).Status);
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision+1,f.Store.Read().Revision);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TamperedOffspringChromosomesAreRejectedWhenBaseMaterialValidationStillPasses(
+        bool removeExtraChromosome)
+    {
+        var f=new Fixture(withOffspring:true,extraChromosome:true);
+        var (intent,joint)=f.Prepare(false,1,true);
+        var seedId=PollinationOffspringRegistration.MaterialId("mother",0);
+        var seedMaterial=f.CandidateMaterial(intent,seedId)!.Record.Material;
+        Assert.Equal(2,seedMaterial.Chromosomes.Count);
+        var changed=seedMaterial with
+        {
+            Chromosomes=removeExtraChromosome
+                ?new Dictionary<int,int>{[1]=seedMaterial.Chromosomes[1]}
+                :new Dictionary<int,int>{[1]=seedMaterial.Chromosomes[1],[2]=1}
+        };
+        Assert.Empty(f.Core.Validation.Validate(new GeneticRecord(1,changed)));
+        var tampered=f.TamperCandidate(intent,seedId,_=>changed);
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Null(f.Journal.Read());
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+        // Recover 同类篡改必须拒绝并保留日志；恢复原合法候选后只收敛一次。
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision,f.Store.Read().Revision);
+        f.Journal.Replace(intent);
+        Assert.Equal(JointCommitStatus.Committed,joint.Recover());
+        Assert.Null(f.Journal.Read());
+        Assert.Equal(1,f.Inventory.ApplyCount);
+        Assert.Equal(f.Revision+1,f.Store.Read().Revision);
+        Assert.Equal(JointCommitStatus.Rejected,joint.Recover());
+        Assert.Equal(1,f.Inventory.ApplyCount);
+        var after=f.Restore(f.Store.Read())!;
+        Assert.Equal(1,after.Lifecycle.Find(seedId)!.Quantity);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompatibleMotherRuleFingerprintDoesNotBlockOffspringHarvest(bool missingFingerprint)
+    {
+        var f=new Fixture(withOffspring:true,
+            motherWithoutRuleFingerprint:missingFingerprint,
+            motherRuleFingerprint:missingFingerprint?null:"legacy-compatible-rules");
+        var (intent,joint)=f.Prepare(false,1,true);
+        var seedId=PollinationOffspringRegistration.MaterialId("mother",0);
+        var receiptMaterial=f.CandidateMaterial(intent,seedId)!.Record.Material;
+        var mother=f.Restore(f.Store.Read())!.Lifecycle.Find("mother")!;
+        Assert.Equal(missingFingerprint?null:"legacy-compatible-rules",
+            mother.Record.Material.Identity.RuleFingerprint);
+        Assert.NotEqual(mother.Record.Material.Identity,receiptMaterial.Identity);
+        Assert.Equal(JointCommitStatus.Committed,joint.Begin(intent.Core,intent.Inventory));
+        Assert.Equal(1,f.Inventory.ApplyCount);
+        Assert.Equal(1,f.Restore(f.Store.Read())!.Lifecycle.Find(seedId)!.Quantity);
+    }
+
+    [Fact]
+    public void CandidateOffspringExactIdentityMismatchAgainstReceiptIsStillRejected()
+    {
+        var f=new Fixture(withOffspring:true);
+        var (intent,joint)=f.Prepare(false,1,true);
+        var seedId=PollinationOffspringRegistration.MaterialId("mother",0);
+        var tampered=f.TamperCandidate(intent,seedId,material=>
+            material with
+            {
+                Identity=material.Identity with {RuleFingerprint="tampered-fingerprint"}
+            });
+        Assert.Equal(JointCommitStatus.Rejected,joint.Begin(tampered.Core,tampered.Inventory));
+        Assert.True(f.Journal.TryBegin(tampered));
+        Assert.Equal(JointCommitStatus.RecoveryRequired,joint.Recover());
+        Assert.NotNull(f.Journal.Read());
+        Assert.Equal(0,f.Inventory.ApplyCount);
     }
 }

@@ -31,7 +31,7 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 
 ## 当前公共查询能力边界
 
-`IGeneticsQuery` 当前只提供材料校验、发育评估、表型效果计算和遗传等价；材料历史及家系/祖先查询位于 `IGeneticsResources`，事件订阅位于 `IGeneticsEvents`。当前尚无纯繁殖预测和独立稳定性评价查询 API。不得引用生产排除的旧 `GeneticsService.Prediction` 作为新 Core 能力。物种无关的材料角色已包含 seed、plant、harvest、gamete、spore 和 vegetative，但生殖执行策略仍由物种规则及 `IGeneticKernel` 提供；`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，已支持 `RecombinationPer100`（生产自然生殖默认零率，冻结参数生效，A3.7 回归覆盖），算法存在与完整扩展/实机验收仍需区分。内容指纹与有效规则指纹共用内部规范化 JSON 递归写入；联机联合事务按权威事件/受精回执区分花朵主产物与子代种子，所有花朵输出仍由表型规划器验证颜色。
+`IGeneticsQuery` 当前只提供材料校验、发育评估、表型效果计算和遗传等价；材料历史及家系/祖先查询位于 `IGeneticsResources`，事件订阅位于 `IGeneticsEvents`。当前尚无纯繁殖预测和独立稳定性评价查询 API。不得引用生产排除的旧 `GeneticsService.Prediction` 作为新 Core 能力。物种无关的材料角色已包含 seed、plant、harvest、gamete、spore 和 vegetative，但生殖执行策略仍由物种规则及 `IGeneticKernel` 提供；`ContractGeneticKernel.Extract` 委托 `ChromosomeSegregation.Split`，已支持 `RecombinationPer100`（生产自然生殖默认零率，冻结参数生效，A3.7 回归覆盖），算法存在与完整扩展/实机验收仍需区分。内容指纹与有效规则指纹共用内部规范化 JSON 递归写入；联机联合事务按权威事件/母株/周期/规范事务身份与事件负载指纹/受精回执/候选材料区分花朵主产物与子代种子，所有花朵输出仍由表型规划器验证颜色；候选子代与权威回执材料按身份、类别、倍性、染色体副本数、等位基因及 CopyIndices 精确一致（内部共享结构与精确比较，LifecycleService 原行为不变），母株与子代仅比较物种/结构兼容，不要求兼容规则指纹完全相同。
 
 ## 扩展边界
 

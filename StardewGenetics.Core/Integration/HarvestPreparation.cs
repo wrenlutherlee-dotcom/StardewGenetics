@@ -50,9 +50,8 @@ public sealed class HarvestPreparation
         var source=inventory.Slots.SingleOrDefault(x=>x.Address==plant);
         if(source==null||source.Quantity!=1)return null;
         if(!MatchesPollinationDelivery(source.MaterialId,cycle,false))return null;
-        var cycleKey=Hash(new {source.MaterialId,cycle});
-        var ordinaryId="core.harvest:"+cycleKey;
-        var flowerId="core.harvest.flower:"+cycleKey;
+        var ordinaryId=CreateTransactionId(source.MaterialId,cycle,false);
+        var flowerId=CreateTransactionId(source.MaterialId,cycle,true);
         if(store.Find(ordinaryId)!=null||store.Find(flowerId)!=null)return null;
         var id=requiresFlowerColor?flowerId:ordinaryId;
         var changes=new List<InventorySlotChange>();
@@ -64,7 +63,7 @@ public sealed class HarvestPreparation
         var current=store.Read();
         if(current.Revision!=coreRevision)return null;
         var payload=JsonSerializer.Serialize(new {rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time,requiresFlowerColor});
-        var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>{
+        var result=new CoreTransactions(store,restore).Prepare(id,ComputePayloadFingerprint(payload),coreRevision,state=>{
             var material=state.Lifecycle.Find(source.MaterialId);
             if(material==null||material.State!="core.active"||material.Quantity!=1||
                 material.BiologicalStatus==BiologicalStatus.Dead||
@@ -119,9 +118,8 @@ public sealed class HarvestPreparation
                 store.Find(output.MaterialId)!=null)return null;
         }
 
-        var cycleKey=Hash(new {source.MaterialId,cycle});
-        var ordinaryId="core.harvest:"+cycleKey;
-        var flowerId="core.harvest.flower:"+cycleKey;
+        var ordinaryId=CreateTransactionId(source.MaterialId,cycle,false);
+        var flowerId=CreateTransactionId(source.MaterialId,cycle,true);
         if(store.Find(ordinaryId)!=null||store.Find(flowerId)!=null)return null;
         var id=requiresFlowerColor?flowerId:ordinaryId;
         var changes=new List<InventorySlotChange>();
@@ -157,7 +155,7 @@ public sealed class HarvestPreparation
             rulesRevision,plan,adapterId,plantObjectId,harvestObjectId,cycle,regrows,time,
             requiresFlowerColor,offspringObjectId
         });
-        var result=new CoreTransactions(store,restore).Prepare(id,Hash(payload),coreRevision,state=>
+        var result=new CoreTransactions(store,restore).Prepare(id,ComputePayloadFingerprint(payload),coreRevision,state=>
         {
             var material=state.Lifecycle.Find(source.MaterialId);
             if(material==null||material.State!="core.active"||material.Quantity!=1||
@@ -183,6 +181,28 @@ public sealed class HarvestPreparation
             ?new(prepared,plan):null;
     }
 
+    /// <summary>按现有稳定序列化算法派生收获规范事务身份。</summary>
+    public static string CreateTransactionId(string materialId,long cycle,bool requiresFlowerColor)
+    {
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0)
+            throw new ArgumentException("Invalid harvest identity.");
+        return (requiresFlowerColor?"core.harvest.flower:":"core.harvest:")+CycleKey(materialId,cycle);
+    }
+
+    /// <summary>按现有稳定序列化算法计算收获事件负载指纹。</summary>
+    public static string ComputePayloadFingerprint(string payload)
+    {
+        if(payload==null)throw new ArgumentNullException(nameof(payload));
+        return Hash(payload);
+    }
+
+    /// <summary>精确比较候选材料与权威回执材料的身份、类别、倍性、染色体副本、等位基因顺序及副本位置。</summary>
+    public static bool SameExactGeneticMaterial(GeneticMaterial? left,GeneticMaterial? right)
+        =>left!=null&&right!=null&&left.Identity==right.Identity&&left.Kind==right.Kind&&
+            GeneticStructureComparison.Same(left,right);
+
+    private static string CycleKey(string materialId,long cycle)=>Hash(new {MaterialId=materialId,cycle});
+
     // 无授粉记录或合法未成种结果允许普通收获；已成种必须联合交付。
     private bool MatchesPollinationDelivery(string materialId,long cycle,bool deliversOffspring)
     {
@@ -198,8 +218,8 @@ public sealed class HarvestPreparation
     public static bool HasAnyReceipt(ICoreTransactionStore store,string materialId,long cycle)
     {
         if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
-        var key=Hash(new {MaterialId=materialId,cycle});
-        return store.Find("core.harvest:"+key)!=null||store.Find("core.harvest.flower:"+key)!=null;
+        return store.Find(CreateTransactionId(materialId,cycle,false))!=null||
+            store.Find(CreateTransactionId(materialId,cycle,true))!=null;
     }
 
     /// <summary>确认指定周期存在唯一已提交的再生收获回执；不以实体状态替代提交证据。</summary>
@@ -210,9 +230,8 @@ public sealed class HarvestPreparation
     {
         revision=0;
         if(string.IsNullOrWhiteSpace(materialId)||cycle<0)return false;
-        var key=Hash(new {MaterialId=materialId,cycle});
-        var ordinary=store.Find("core.harvest:"+key);
-        var flower=store.Find("core.harvest.flower:"+key);
+        var ordinary=store.Find(CreateTransactionId(materialId,cycle,false));
+        var flower=store.Find(CreateTransactionId(materialId,cycle,true));
         if((ordinary==null)==(flower==null))return false;
         var receipt=ordinary??flower!;
         var events=receipt.Events.Where(e=>e.Type=="core.harvest"&&e.SubjectId==materialId).ToArray();

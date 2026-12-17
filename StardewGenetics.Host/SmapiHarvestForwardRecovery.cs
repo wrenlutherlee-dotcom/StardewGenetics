@@ -4,6 +4,7 @@ using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
 
@@ -15,7 +16,8 @@ internal static class SmapiHarvestForwardRecovery
     internal static bool TryCommit(Farmer player,string saveId,string savedCheckpoint,
         JointInventoryIntent intent,GeneticInventorySnapshot snapshot,
         GeneticsCore core,SpeciesBindings bindings,
-        Func<string,TrackedMaterial?> current,HostJointRecoveryJournal journal,
+        Func<string,TrackedMaterial?> current,ICoreTransactionStore receiptStore,
+        HostJointRecoveryJournal journal,
         Func<InventoryAddress,GeneticInventorySnapshot,bool> addressExists,
         out HostSaveSession? recoveredSession)
     {
@@ -23,7 +25,7 @@ internal static class SmapiHarvestForwardRecovery
         if(!Context.IsMainPlayer||player==null||!ReferenceEquals(player,Game1.player)||
             string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(savedCheckpoint)||
             intent?.Core==null||intent.Inventory==null||core==null||bindings==null||
-            current==null||journal==null||addressExists==null||
+            current==null||receiptStore==null||journal==null||addressExists==null||
             intent.Core.Id!=intent.Inventory.TransactionId||
             !journal.MatchesBeforeCheckpoint(savedCheckpoint)||
             journal.Read()?.Core.Id!=intent.Core.Id||
@@ -40,7 +42,9 @@ internal static class SmapiHarvestForwardRecovery
             return false;
 
         var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
-        if(events==null||events.Length!=1)return false;
+        if(intent.Core.Events==null||intent.Core.Events.Count!=1||events==null||events.Length!=1)return false;
+        if(intent.Core.Fingerprint!=HarvestPreparation.ComputePayloadFingerprint(events[0].Payload))
+            return false;
         string plantObjectId,harvestObjectId;
         long cycle;
         bool regrows,requiresFlowerColor;
@@ -64,7 +68,9 @@ internal static class SmapiHarvestForwardRecovery
             :SmapiHarvestMarkerRecovery.TryInspectRemovedCropMarker(saveId,intent,
                 bindings,current,journal,out mutationMarker);
         if(!markerMatches||mutationMarker==null||events[0].SubjectId!=mutationMarker.MaterialId||
-            cycle!=mutationMarker.Cycle)return false;
+            cycle!=mutationMarker.Cycle||
+            intent.Core.Id!=HarvestPreparation.CreateTransactionId(mutationMarker.MaterialId,cycle,
+                requiresFlowerColor))return false;
 
         GeneticInventoryPlan? payloadPlan;
         try
@@ -95,14 +101,27 @@ internal static class SmapiHarvestForwardRecovery
             harvestMapping.CarrierDefinitionId!=null||itemMapping.CarrierDefinitionId!=null)
             return false;
 
+        string seedId=PollinationOffspringRegistration.MaterialId(mutationMarker!.MaterialId,cycle);
+        string transferId=PollinationCycleIdentity.Create(mutationMarker.MaterialId,cycle);
+        bool hasPollination=receiptStore.Find(transferId)!=null||receiptStore.Find(transferId+":fertilize")!=null;
+        bool terminalWithoutTransfer=hasPollination&&
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(receiptStore,mutationMarker.MaterialId,cycle);
+        ReproductionOutcome? outcome=null;
+        bool hasReceipt=hasPollination&&PollinationOffspringReceipt.TryRead(
+            receiptStore,mutationMarker.MaterialId,cycle,out outcome);
+        if(hasPollination&&!terminalWithoutTransfer&&!hasReceipt)return false;
+        bool formed=hasReceipt&&outcome?.Status==ReproductionStatus.Formed&&outcome.Offspring!=null;
+
         var sourceChanges=intent.Inventory.Changes.Where(change=>
             change.Before!=null&&change.After==null&&
-            change.Before.MaterialId==mutationMarker!.MaterialId).ToArray();
+            change.Before.MaterialId==mutationMarker.MaterialId).ToArray();
         var outputChanges=intent.Inventory.Changes.Where(change=>
             change.Before==null&&change.After!=null).ToArray();
+        int seedOutputs=outputChanges.Count(change=>change.After!.MaterialId==seedId);
         if(sourceChanges.Length!=(regrows?0:1)||outputChanges.Length<1||
             intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
-            outputChanges.Any(change=>change.After!.MaterialId==PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle)
+            seedOutputs!=(formed?1:0)||
+            outputChanges.Any(change=>change.After!.MaterialId==seedId
                 ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
                 :(change.OutputFlowerColor!=null)!=requiresFlowerColor))
             return false;
@@ -110,14 +129,30 @@ internal static class SmapiHarvestForwardRecovery
         if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
             !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null)
             return false;
+        var candidateMother=restoredCandidate.Lifecycle.Find(mutationMarker.MaterialId);
+        if(candidateMother==null||candidateMother.State!=(regrows?"core.active":"core.consumed")||
+            candidateMother.Quantity!=1||
+            candidateMother.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        if(formed)
+        {
+            var candidateSeed=restoredCandidate.Lifecycle.Find(seedId);
+            if(candidateSeed==null||candidateSeed.State!="core.active"||candidateSeed.Quantity!=1||
+                candidateSeed.Record.Lineage==null||
+                !HarvestPreparation.SameExactGeneticMaterial(candidateSeed.Record.Material,
+                    outcome!.Offspring!.Material)||
+                candidateMother.Record.Material.Identity.SpeciesId!=
+                    candidateSeed.Record.Material.Identity.SpeciesId||
+                candidateMother.Record.Material.Identity.Schema!=
+                    candidateSeed.Record.Material.Identity.Schema)return false;
+        }
+        else if(restoredCandidate.Lifecycle.Find(seedId)!=null)return false;
 
         if(requiresFlowerColor)
         {
             var colors=new HarvestFlowerColorPlanning(
                 new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),
                 value=>core.TryRestoreSave(saveId,value,out var restored)?restored:null);
-            var ids=outputChanges.Where(change=>change.After!.MaterialId!=
-                PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle))
+            var ids=outputChanges.Where(change=>change.After!.MaterialId!=seedId)
                 .Select(change=>change.After!.MaterialId).ToArray();
             if(ids.Length==0||!(ids.Length==1?colors.Validate(intent,ids[0]):colors.ValidateMany(intent,ids)))
                 return false;
@@ -138,7 +173,7 @@ internal static class SmapiHarvestForwardRecovery
             var observed=snapshot.Slots.SingleOrDefault(item=>item.Address==change.Address);
             var actual=player.Items[slot];
             var materialCandidateId=expected.MaterialId;
-            bool offspring=materialCandidateId==PollinationOffspringRegistration.MaterialId(mutationMarker.MaterialId,cycle);
+            bool offspring=materialCandidateId==seedId;
             string itemId=offspring?"(O)"+plantObjectId:harvestObjectId;
             if(offspring&&bindings.Find("stardew",itemId,MaterialRoles.Seed)?.SpeciesId!=plantMapping.SpeciesId)return false;
             if(observed!=expected||actual==null||

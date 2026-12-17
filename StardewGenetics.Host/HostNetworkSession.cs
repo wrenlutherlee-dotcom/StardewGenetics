@@ -415,14 +415,15 @@ internal sealed class HostNetworkSession
             var (sender,p,received,queryOnly,updateRequestRecord)=queue.Dequeue();
             if(!connected(sender)){Disconnect(sender);continue;}
             if(!peers.TryGetValue(sender,out var peer)||!Matches(peer,p,now)||!peer.Confirmed)continue;
-            bool queryPacket=p.Kind=="query";
-            // 查询传输失败/超时不是业务拒绝终态；只读查询超时返回不可用，不污染原请求状态。
-            var status=!sessionReady?NetworkStatus.Unavailable:
-                now-received>=QueueMs?(queryPacket?NetworkStatus.Unavailable:NetworkStatus.Rejected):
-                NetworkStatus.Accepted;
             bool isSplit=p.Operation==HostRemoteTransactionOperations.Split;
             bool isField=HostRemoteFieldOperations.Allowed(p.Operation);
             bool isStorage=HostRemoteStorageOperations.Allowed(p.Operation);
+            bool managed=isSplit||isField||isStorage;
+            // 受控业务请求/历史查询的排队超时与传输失败不得伪装为业务拒绝终态；
+            // 普通 Probe/只读观察保留原有独立超时语义。
+            var status=!sessionReady?NetworkStatus.Unavailable:
+                now-received>=QueueMs?(managed?NetworkStatus.Unavailable:NetworkStatus.Rejected):
+                NetworkStatus.Accepted;
             bool isObserve=p.Operation==HostNetworkWire.Observe||p.Operation==HostNetworkWire.ObserveFull;
             if(status==NetworkStatus.Accepted&&(isSplit||isField||isStorage)&&
                 !queryOnly&&!authorizeReady)status=NetworkStatus.Unavailable;

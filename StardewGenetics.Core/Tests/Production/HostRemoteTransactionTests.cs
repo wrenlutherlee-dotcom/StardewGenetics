@@ -1510,6 +1510,112 @@ public sealed class HostRemoteTransactionTests
     }
 
     [Fact]
+    public void SplitQueryMissBeforeRequestDoesNotBlockLaterAuthorizationAndCommit()
+    {
+        using var chain=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var pending=chain.Client.RequestSplit(requestId,request)!;
+        Assert.Equal("request",pending.Kind);
+        var miss=SendSplitQuery(chain,requestId);
+        Assert.Equal("result",miss.Kind);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),miss.Status);
+        chain.Client.Receive(miss,true,Now);
+        Assert.Null(chain.Client.SplitResult(requestId));
+        Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        Assert.Equal(0L,chain.F.Store.Read().Revision);
+        // 原始合法申请随后抵达并正常授权、执行、提交。
+        Assert.Null(Receive(chain.Host,chain.Client.RequestSplit(requestId,request)!,now:Now));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var authorization=Assert.Single(chain.Outbox);
+        Assert.Equal("authorization",authorization.Kind);
+        Assert.Equal(NetworkStatus.Authorized.ToString(),authorization.Status);
+        var report=chain.Client.Receive(authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,chain.F.Executed);
+        var reply=Receive(chain.Host,report,now:Now);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,chain.F.Store.Read().Revision);
+        Assert.Equal(RemoteTransactionStatus.Committed,
+            chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+    }
+
+    [Fact]
+    public void LateSplitQueryMissDoesNotOverwriteAuthorizedOrConfirmEvidence()
+    {
+        using var chain=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var pending=chain.Client.RequestSplit(requestId,request)!;
+        var miss=SendSplitQuery(chain,requestId);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),miss.Status);
+        // 未命中回复延迟；原始申请先获得授权，客机执行并生成未确认证据。
+        Assert.Null(Receive(chain.Host,pending,now:Now));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var authorization=Assert.Single(chain.Outbox);
+        var report=chain.Client.Receive(authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        Assert.Equal(1,chain.F.Executed);
+        chain.Client.Receive(miss,true,Now);
+        Assert.Equal(NetworkStatus.Authorized,chain.Client.SplitResult(requestId));
+        Assert.Equal(RemoteTransactionStatus.Authorized,
+            chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
+        // 迟到未命中未确认执行证据；重连后仍可重传原报告并提交。
+        ReconnectSplitClient(chain,Now+40000);
+        var retransmit=chain.Client.NextRetransmission(Now+40000)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),retransmit.Status);
+        Assert.Equal(report.RequestId,retransmit.RequestId);
+        var reply=Receive(chain.Host,retransmit,now:Now+40000);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(1L,chain.F.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void ReauthenticatedDuplicateSplitRequestTimeoutDoesNotLockOutCommittedQuery()
+    {
+        using var chain=OpenSplitChain(clientFactory:f=>
+            new HostNetworkClient(Handshake,2,true,f.ReadClientSlots,f.Execute));
+        string requestId=Guid.NewGuid().ToString("N");
+        var request=new RemoteSplitRequest(0,2,3,Binding("a"),10,Fp("a-0"));
+        var pending=chain.Client.RequestSplit(requestId,request)!;
+        Assert.Null(Receive(chain.Host,pending,now:Now));
+        chain.Outbox.Clear();
+        chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var authorization=Assert.Single(chain.Outbox);
+        var report=chain.Client.Receive(authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        var commitReply=Receive(chain.Host,report,now:Now);
+        Assert.Equal(NetworkStatus.Committed.ToString(),commitReply.Status);
+        Assert.Equal(1L,chain.F.Store.Read().Revision);
+        Assert.Equal(1,chain.F.Executed);
+        // 客机未收到最终回复；同一 Host 会话重连后连接级去重清空。
+        long reconnect=Now+40000;
+        ReconnectSplitClient(chain,reconnect);
+        Assert.Equal(NetworkStatus.Authorized,chain.Client.SplitResult(requestId));
+        Assert.Null(Receive(chain.Host,chain.Client.RequestSplit(requestId,request)!,now:reconnect));
+        chain.Outbox.Clear();
+        long timedOutAt=reconnect+HostNetworkSession.QueueMs;
+        chain.Host.Drain(timedOutAt,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
+        var timeout=Assert.Single(chain.Outbox);
+        Assert.Equal("result",timeout.Kind);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),timeout.Status);
+        chain.Client.Receive(timeout,true,timedOutAt);
+        Assert.Equal(NetworkStatus.Authorized,chain.Client.SplitResult(requestId));
+        // 随后历史查询得到真实 Committed 并收敛，不重复执行或提交。
+        var queried=SendSplitQuery(chain,requestId,now:timedOutAt,authorizeReady:true);
+        Assert.Equal(NetworkStatus.Committed.ToString(),queried.Status);
+        chain.Client.Receive(queried,true,timedOutAt);
+        Assert.Equal(NetworkStatus.Committed,chain.Client.SplitResult(requestId));
+        Assert.Null(chain.Client.NextRetransmission(timedOutAt));
+        Assert.Equal(1,chain.F.Executed);
+        Assert.Equal(1L,chain.F.Store.Read().Revision);
+    }
+
+    [Fact]
     public void TrimmedRejectedAndCommittedEntriesKeepRequestHashBinding()
     {
         // 已拒绝终态裁剪后：相同内容保持拒绝，不同内容同样拒绝，不能重新签发。
@@ -2476,7 +2582,9 @@ public sealed class HostRemoteTransactionTests
         Assert.Equal("query",decoded!.Kind);
         var queried=SendSplitQuery(chain,requestId);
         Assert.Equal("result",queried.Kind);
-        Assert.Equal(NetworkStatus.Rejected.ToString(),queried.Status);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),queried.Status);
+        chain.Client.Receive(queried,true,Now);
+        Assert.Null(chain.Client.SplitResult(requestId));
         Assert.Equal(1,chain.Observes);
         Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
         Assert.Equal(0L,chain.F.Store.Read().Revision);
@@ -2495,7 +2603,9 @@ public sealed class HostRemoteTransactionTests
         // 申请未抵达 Host，不产生任何协调器记录；历史查询未命中仅拒绝且不观察/准备候选。
         var queried=SendSplitQuery(chain,requestId);
         Assert.Equal("result",queried.Kind);
-        Assert.Equal(NetworkStatus.Rejected.ToString(),queried.Status);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),queried.Status);
+        chain.Client.Receive(queried,true,Now);
+        Assert.Null(chain.Client.SplitResult(requestId));
         Assert.Equal(0,chain.Observes);
         Assert.Null(chain.Coordinator.StatusOf(HostInventoryAuthorization.TransactionIdOf(2,requestId)));
         Assert.Equal(0L,chain.F.Store.Read().Revision);
@@ -2671,7 +2781,7 @@ public sealed class HostRemoteTransactionTests
         chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
         var foreignReply=Assert.Single(chain.Outbox);
         Assert.Equal("result",foreignReply.Kind);
-        Assert.Equal(NetworkStatus.Rejected.ToString(),foreignReply.Status);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),foreignReply.Status);
         // 未知事务查询同样拒绝且不观察/建候选。
         string unknownId=Guid.NewGuid().ToString("N");
         var unknownQuery=ready3 with {Kind="query",Status="",RequestId=unknownId,
@@ -2681,7 +2791,7 @@ public sealed class HostRemoteTransactionTests
         chain.Host.Drain(Now,true,true,_=>true,(_,p)=>chain.Outbox.Add(p));
         var unknownReply=Assert.Single(chain.Outbox);
         Assert.Equal("result",unknownReply.Kind);
-        Assert.Equal(NetworkStatus.Rejected.ToString(),unknownReply.Status);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),unknownReply.Status);
         // 伪造 Actor 的查询在会话层拒绝，不进入业务链。
         Assert.Equal(NetworkStatus.Rejected.ToString(),
             Receive(chain.Host,foreign with {Actor=2},sender:3,now:Now,sessionReady:true,

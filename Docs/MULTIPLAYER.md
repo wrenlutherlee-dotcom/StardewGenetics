@@ -80,7 +80,8 @@ A3.1 基线仅允许只读 `protocol.probe`，不持有业务执行器、不调�
 - 历史查询语义：查询队列/传输超时与不可用返回 `Unavailable`，不再伪装为业务 `Rejected`；查询无效、摘要不符或跨操作冲突以非终态 `Conflict` 返回，不污染原请求的 Operation、PayloadHash、去重记录或客户端事务状态；未知/非所属玩家仍拒绝且不创建候选/授权。正常重复请求转历史查询的幂等语义保留，独立只读查询不覆盖内部去重记录。客户端仅在可信且匹配原请求身份/操作/摘要的业务终态结果到达时更新请求状态并确认执行证据，不再因查询失败停止重连重传或清除协调器账本/隔离证据；既有 Committed/Quarantined 防降级与 Rejected→Quarantined 隔离升级保持。三个 Remote Service 的状态映射、查询归一、基础终态与授权编码摘要计算统一复用共享规则。
 - 运行时规则指纹：Host 在启动回调全部完成并冻结规则后，构建 `RuntimeRevision` 时显式纳入 `RuntimeComponent("rules","1",core.EffectiveRuleFingerprint)`；内容指纹、Host/Core 程序集标识与游戏/SMAPI 版本组件保持。规则未冻结或有效规则指纹缺失时拒绝计算/打开网络会话，握手比较仍要求运行时修订一致。
 - 观察生命周期：`HostNetworkClient` 将探测后的初始自动观察与主动刷新统一到同一单在途观察入口；已有在途观察（含主动刷新）时探测结果不得覆盖其请求身份，并保留在途期间新增刷新需求；超时、迟到/重复响应、冷却与连接切换沿用既有语义，视图修订下限与通知原子性不回退。
-- 验证状态：Production Tests 817/817 通过（含查询超时/待确认/执行未确认/重连重传、错误摘要、跨操作查询及三服务网络链回归）、Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false` 保持，真实双机与保存持久化验收门禁不变。
+- 查询结果语义区分（A3.7-R1）：查询未命中（协调器无记录/未知事务/非所属）返回非业务终态 `Unavailable`，不得形成原事务的 `Rejected` 终态；查询传输超时/不可用同样返回 `Unavailable`；查询无效、请求摘要不符、跨操作冲突或外层/内部操作不一致的查询返回非终态 `Conflict`；仅匹配行动者、请求身份与摘要的真实业务裁决才返回 `Pending`/`Committed`/`Rejected`/`Quarantined`。受控业务请求排队超时同样返回 `Unavailable`（普通 Probe/只读观察保留原有独立超时语义），重连后重复申请不会因传输超时被错误锁定为拒绝；查询只读不推进过期授权状态，非法查询/超时均不确认执行证据、不清除账本/隔离、不停止重传。
+- 验证状态：Production Tests 838/838 通过（A3.7 817 基线 + R1 新增 21 项：查询未命中/超时/重连重复申请/三服务网络链 7 项，花卉子代染色体/规则指纹/事件身份/恢复 14 项）、Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false` 保持，真实双机与保存持久化验收门禁不变。
 
 ## A3 后续最小必要设计
 

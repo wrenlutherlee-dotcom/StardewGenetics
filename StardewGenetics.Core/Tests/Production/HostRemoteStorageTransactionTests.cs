@@ -1477,7 +1477,8 @@ public sealed class HostRemoteStorageTransactionTests
                 "","","",0,requestId,HostRemoteStorageOperations.ShippingDeposit,"",payload);
             var response=f.Service.HandlePacket(Guest,packet,Now);
             Assert.NotNull(response);
-            Assert.Equal(NetworkStatus.Rejected.ToString(),response!.Status);
+            Assert.Equal(kind=="query"?NetworkStatus.Conflict:NetworkStatus.Rejected,
+                Enum.Parse<NetworkStatus>(response!.Status));
             Assert.Equal(requestId,response.RequestId);
             Assert.Equal(HostRemoteStorageOperations.ShippingDeposit,response.Operation);
             Assert.Equal("",response.Payload);
@@ -1870,5 +1871,86 @@ public sealed class HostRemoteStorageTransactionTests
     {
         var decoded=HostStorageAuthorization.Decode(authorization.Payload)!;
         return f.Coordinator.StatusOf(decoded.TransactionId)??RemoteTransactionStatus.Rejected;
+    }
+
+    private static NetworkPacket ReconnectStorageClient(HostNetworkSession host,HostNetworkClient client,long now)
+    {
+        host.Disconnect(Guest);
+        var challenge=Receive(host,client.Tick(now)!,now:now);
+        var confirm=client.Receive(challenge,true,now)!;
+        var ready=Receive(host,confirm,now:now);
+        var probe=client.Receive(ready,true,now)!;
+        Assert.Null(Receive(host,probe,now:now));
+        host.Drain(now,true,true,_=>true,(_,_)=>{});
+        return ready;
+    }
+
+    [Fact]
+    public void StorageQueryMissBeforeRequestDoesNotBlockLaterAuthorizationAndCommit()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"net",1));
+        f.SetBoth(0,Fixture.BoundItem("net",1));
+        var (host,client)=ConnectStorageChain(f);
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        var pending=client.RequestStorage(requestId,request)!;
+        Assert.Equal("request",pending.Kind);
+        Assert.Null(Receive(host,client.QueryStorage(requestId)!));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,true,_=>true,(_,p)=>outbox.Add(p));
+        var miss=Assert.Single(outbox);
+        Assert.Equal("result",miss.Kind);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),miss.Status);
+        client.Receive(miss,true,Now);
+        Assert.Null(client.StorageResult(requestId));
+        Assert.Equal(0L,f.Store.Read().Revision);
+        Assert.False(f.Coordinator.HasOpenTransaction);
+        Assert.Null(f.GetContainerSlot(f.Chest,0));
+        // 原始申请随后抵达并正常授权执行提交。
+        Assert.Null(Receive(host,client.RequestStorage(requestId,request)!));
+        outbox.Clear();
+        host.Drain(Now,true,true,_=>true,(_,p)=>outbox.Add(p));
+        var authorization=Assert.Single(outbox);
+        Assert.Equal("authorization",authorization.Kind);
+        var report=client.Receive(authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        f.SyncGuestToHost();
+        var reply=Receive(host,report);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(Binding("net"),f.GetContainerSlot(f.Chest,0)!.Binding);
+        Assert.Equal(0L,f.Store.Read().Revision);
+    }
+
+    [Fact]
+    public void LateStorageQueryMissDoesNotOverwriteAuthorizedOrConfirmEvidence()
+    {
+        var f=new Fixture((core,save)=>Fixture.Track(core,save,"net",1));
+        f.SetBoth(0,Fixture.BoundItem("net",1));
+        var (host,client)=ConnectStorageChain(f);
+        string requestId=Fixture.NewId();
+        var request=f.ContainerDeposit(f.Chest,0,0,1);
+        var pending=client.RequestStorage(requestId,request)!;
+        Assert.Null(Receive(host,client.QueryStorage(requestId)!));
+        var outbox=new List<NetworkPacket>();
+        host.Drain(Now,true,true,_=>true,(_,p)=>outbox.Add(p));
+        var miss=Assert.Single(outbox);
+        Assert.Equal(NetworkStatus.Unavailable.ToString(),miss.Status);
+        outbox.Clear();
+        Assert.Null(Receive(host,pending));
+        host.Drain(Now,true,true,_=>true,(_,p)=>outbox.Add(p));
+        var authorization=Assert.Single(outbox);
+        var report=client.Receive(authorization,true,Now)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),report.Status);
+        client.Receive(miss,true,Now);
+        Assert.Equal(NetworkStatus.Authorized,client.StorageResult(requestId));
+        long reconnect=Now+40000;
+        ReconnectStorageClient(host,client,reconnect);
+        var retransmit=client.NextRetransmission(reconnect)!;
+        Assert.Equal(NetworkStatus.Executed.ToString(),retransmit.Status);
+        Assert.Equal(report.RequestId,retransmit.RequestId);
+        f.SyncGuestToHost();
+        var reply=Receive(host,retransmit,now:reconnect);
+        Assert.Equal(NetworkStatus.Committed.ToString(),reply.Status);
+        Assert.Equal(Binding("net"),f.GetContainerSlot(f.Chest,0)!.Binding);
     }
 }

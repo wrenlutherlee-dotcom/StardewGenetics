@@ -48,9 +48,11 @@ internal static class HostPartialHarvestRecoveryPlanner
 
         var events=intent.Core.Events;
         var harvestEvents=events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
-        if(harvestEvents==null||harvestEvents.Length!=1||
+        if(events==null||events.Count!=1||harvestEvents==null||harvestEvents.Length!=1||
             string.IsNullOrWhiteSpace(harvestEvents[0].SubjectId)||
             string.IsNullOrWhiteSpace(harvestEvents[0].Payload))return false;
+        if(intent.Core.Fingerprint!=HarvestPreparation.ComputePayloadFingerprint(harvestEvents[0].Payload))
+            return false;
 
         string plantObjectId,harvestObjectId;
         long maturityCycle;
@@ -77,6 +79,8 @@ internal static class HostPartialHarvestRecoveryPlanner
             payloadPlan.Changes.Any(change=>change.OutputFlowerColor!=null))return false;
 
         var sourceMaterialId=harvestEvents[0].SubjectId;
+        if(intent.Core.Id!=HarvestPreparation.CreateTransactionId(sourceMaterialId,maturityCycle,
+            requiresFlowerColor))return false;
         var sourceSlots=snapshot.Slots.Where(slot=>slot.MaterialId==sourceMaterialId).ToArray();
         if(sourceSlots.Length!=1||sourceSlots[0].Quantity!=1||
             sourceSlots[0].Address.ContainerId==playerContainer||

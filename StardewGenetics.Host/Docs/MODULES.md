@@ -96,7 +96,8 @@ Host 可在没有 Base 的情况下初始化 Core、注册必要定义并运行�
 - 运行时与观察：启动冻结后 `RuntimeRevision` 增加 `rules` 组件承载 `EffectiveRuleFingerprint`，未冻结/无指纹不开放网络会话；`HostNetworkClient` 初始自动观察与主动刷新共用单在途观察入口，不覆盖在途请求身份并保留在途刷新需求。
 - 公共逻辑收敛：新增内部 `HostHarvestPlanPreparation` 统一本地/远端稳定收获产物 ID、单/多产物与花色规划；`ModEntry.TryPrepareHarvestCycleCore` 统一收获成熟周期/授粉回执/候选采集（保留本地位置与远端行动者/地点校验差异）；三个 Remote Service 共用状态映射、查询归一、终态与授权摘要/槽位派生；`HostRemoteStorageService` 抽取 `SettleShipping`/`ExpireBuyback` 共同观察、槽位筛选与材料校验；移除经核查无调用的内部方法（`SmapiInventoryScanner.ScanPlayer`、`SmapiContainerDiscovery.Discover`、`SmapiGrowthBaseline.Project`、`HostRemoteFieldOperations.UsesGuestInventory`、`HostRemoteStorageOperations.ValidContainerKind`、`RemoteStorageObservationRules.MatchesBoundSlot`、`HostNetworkSession.AuthorizeField`）。
 - 有限性能：`SmapiHarvestSlotPreparation.Observe` 输出本次快照/观察，`SmapiHarvestTransaction` 复用首次准备结果移除立即重复扫描（独立写前复核、适配器投影验证、补偿/恢复观察保留）；批量花色规划单次恢复候选 Core。D3 容器地址索引经评估未实施高风险改动；无实机性能数据，不声称 C29 全面完成。
-- 验证：Production Tests 817/817 通过、0 失败/0 跳过，Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机、真实存档与实机验收未完成。
+- A3.7-R1 定向修复：查询未命中（未知/非所属）与受控业务请求排队超时（含重连重复申请）返回非业务终态 `Unavailable`，查询无效/摘要不符/跨操作/外层操作不一致的查询返回非终态 `Conflict`；仅匹配原请求身份/操作/摘要的真实业务裁决形成终态并确认执行证据，查询不推进过期授权状态。花卉联合事务补齐完整遗传结构（含 `Chromosomes` 副本数）、规范事务 ID、事件负载指纹、母株/周期/移除或保留状态、完整授粉回执/子代交付与兼容母株规则指纹校验；候选子代与受精回执仍精确比较身份与完整结构。Host 前向/部分恢复补齐规范身份与负载指纹校验，复用 Core 现有派生/比较方法，不改变事务 ID、存档格式或遗传规则。
+- 验证：Production Tests 838/838 通过、0 失败/0 跳过，Host Release Rebuild 25 个既有 nullable 警告/0 错误；`RealRemoteWritesEnabled=false`，真实双机、真实存档与实机验收未完成。
 
 ## 支持范围与维护
 

@@ -44,21 +44,46 @@ public sealed class JointInventoryTransaction
     {
         if(validateEffects==null||intent.Inventory.Changes==null||
             intent.Inventory.Changes.Count==0||intent.Inventory.Changes.Any(change=>change==null))return false;
-        var events=intent.Core.Events?.Where(item=>item!=null&&item.Type=="core.harvest").ToArray();
-        if(events==null||events.Length!=1||string.IsNullOrWhiteSpace(events[0].SubjectId)||
-            string.IsNullOrWhiteSpace(events[0].Payload))return false;
-        string plantId=events[0].SubjectId;
+        if(intent.Core.Events==null||intent.Core.Events.Count!=1)return false;
+        var harvest=intent.Core.Events[0];
+        if(harvest==null||harvest.Type!="core.harvest"||
+            string.IsNullOrWhiteSpace(harvest.SubjectId)||string.IsNullOrWhiteSpace(harvest.Payload))
+            return false;
+        if(intent.Core.Fingerprint!=HarvestPreparation.ComputePayloadFingerprint(harvest.Payload))return false;
+        string plantId=harvest.SubjectId;
         long cycle;
+        bool regrows;
         try
         {
-            using var document=JsonDocument.Parse(events[0].Payload);
+            using var document=JsonDocument.Parse(harvest.Payload);
             var root=document.RootElement;
             if(root.ValueKind!=JsonValueKind.Object||
                 !root.TryGetProperty("cycle",out var cycleValue)||cycleValue.ValueKind!=JsonValueKind.Number||
                 !cycleValue.TryGetInt64(out cycle)||cycle<0||
+                !root.TryGetProperty("regrows",out var regrowsValue)||
+                regrowsValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)||
                 !root.TryGetProperty("requiresFlowerColor",out var requiresColor)||
                 requiresColor.ValueKind!=JsonValueKind.True||
+                !root.TryGetProperty("adapterId",out var adapterValue)||
+                adapterValue.ValueKind!=JsonValueKind.String||
+                adapterValue.GetString()!=intent.Inventory.AdapterId||
+                !root.TryGetProperty("plantObjectId",out var plantObjectValue)||
+                plantObjectValue.ValueKind!=JsonValueKind.String||
+                string.IsNullOrWhiteSpace(plantObjectValue.GetString())||
+                !root.TryGetProperty("harvestObjectId",out var harvestObjectValue)||
+                harvestObjectValue.ValueKind!=JsonValueKind.String||
+                string.IsNullOrWhiteSpace(harvestObjectValue.GetString())||
+                !root.TryGetProperty("rulesRevision",out var rulesRevisionValue)||
+                rulesRevisionValue.ValueKind!=JsonValueKind.String||
+                string.IsNullOrWhiteSpace(rulesRevisionValue.GetString())||
+                !root.TryGetProperty("time",out var timeValue)||
+                timeValue.ValueKind!=JsonValueKind.Object||
+                !timeValue.TryGetProperty("ClockId",out var clockValue)||
+                clockValue.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(clockValue.GetString())||
+                !timeValue.TryGetProperty("Tick",out var tickValue)||
+                tickValue.ValueKind!=JsonValueKind.Number||!tickValue.TryGetInt64(out var tick)||tick<0||
                 !root.TryGetProperty("plan",out var planValue))return false;
+            regrows=regrowsValue.GetBoolean();
             var payloadPlan=planValue.Deserialize<GeneticInventoryPlan>();
             if(payloadPlan==null||payloadPlan.TransactionId!=intent.Inventory.TransactionId||
                 payloadPlan.AdapterId!=intent.Inventory.AdapterId||
@@ -72,45 +97,67 @@ public sealed class JointInventoryTransaction
         catch(JsonException){return false;}
         catch(NotSupportedException){return false;}
         catch(InvalidOperationException){return false;}
+        if(intent.Core.Id!=HarvestPreparation.CreateTransactionId(plantId,cycle,true))return false;
 
-        if(intent.Inventory.Changes.Any(change=>
+        var changes=intent.Inventory.Changes;
+        if(changes.Any(change=>
             change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)))return false;
-        var outputs=intent.Inventory.Changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
-        if(outputs.Length==0)return false;
+        var removals=changes.Where(change=>change.Before!=null&&change.After==null).ToArray();
+        var outputs=changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
+        if(outputs.Length==0||changes.Count!=outputs.Length+removals.Length||
+            removals.Length!=(regrows?0:1))return false;
+        if(!regrows)
+        {
+            var removal=removals[0];
+            if(removal.Before!.MaterialId!=plantId||removal.Before.Quantity!=1||
+                removal.Before.Address!=removal.Address)return false;
+        }
+
+        if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null)return false;
+        var candidate=restore(next);
+        if(candidate==null)return false;
+        var mother=candidate.Lifecycle.Find(plantId);
+        if(mother==null||mother.State!=(regrows?"core.active":"core.consumed")||mother.Quantity!=1||
+            mother.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+
         string seedId=PollinationOffspringRegistration.MaterialId(plantId,cycle);
-        bool formed=PollinationOffspringReceipt.TryRead(core,plantId,cycle,out var outcome)&&
-            outcome?.Status==ReproductionStatus.Formed&&outcome.Offspring!=null;
+        string transferId=PollinationCycleIdentity.Create(plantId,cycle);
+        bool hasPollination=core.Find(transferId)!=null||core.Find(transferId+":fertilize")!=null;
+        bool terminalWithoutTransfer=hasPollination&&
+            PollinationOffspringReceipt.IsTerminalWithoutTransfer(core,plantId,cycle);
+        ReproductionOutcome? outcome=null;
+        bool hasReceipt=hasPollination&&PollinationOffspringReceipt.TryRead(core,plantId,cycle,out outcome);
+        if(hasPollination&&!terminalWithoutTransfer&&!hasReceipt)return false;
+        bool formed=hasReceipt&&outcome?.Status==ReproductionStatus.Formed&&outcome.Offspring!=null;
         if(formed)
         {
-            if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null)return false;
-            var candidate=restore(next);
-            if(candidate==null)return false;
             var seed=candidate.Lifecycle.Find(seedId);
-            var mother=candidate.Lifecycle.Find(plantId);
-            if(seed==null||seed.State!="core.active"||seed.Quantity!=1||
+            if(seed==null||seed.State!="core.active"||seed.Quantity!=1||seed.Record.Lineage==null||
                 seed.Record.Material.Kind!=GeneticMaterialKind.Individual||
-                seed.Record.Material.Identity!=outcome!.Offspring!.Material.Identity||
-                mother==null||mother.Record.Material.Identity!=seed.Record.Material.Identity||
-                !SameGenotype(seed.Record.Material,outcome.Offspring.Material))return false;
+                !HarvestPreparation.SameExactGeneticMaterial(seed.Record.Material,outcome!.Offspring!.Material)||
+                mother.Record.Material.Identity.SpeciesId!=seed.Record.Material.Identity.SpeciesId||
+                mother.Record.Material.Identity.Schema!=seed.Record.Material.Identity.Schema)return false;
             var offspring=outputs.Where(change=>change.After!.MaterialId==seedId).ToArray();
             if(offspring.Length!=1||offspring[0].After!.Quantity!=1||offspring[0].OutputQuality!=0||
                 offspring[0].OutputFlowerColor!=null)return false;
         }
-        else if(outputs.Any(change=>change.After!.MaterialId==seedId))return false;
-        if(outputs.Any(change=>change.After!.MaterialId!=seedId&&change.OutputFlowerColor==null)||
-            outputs.Count(change=>change.After!.MaterialId!=seedId)!=
-                outputs.Count(change=>change.OutputFlowerColor!=null))return false;
+        else
+        {
+            if(outputs.Any(change=>change.After!.MaterialId==seedId)||
+                candidate.Lifecycle.Find(seedId)!=null)return false;
+        }
+
+        foreach(var change in outputs.Where(change=>change.After!.MaterialId!=seedId))
+        {
+            var output=change.After!;
+            if(output.MaterialId==plantId||change.OutputFlowerColor==null)return false;
+            var material=candidate.Lifecycle.Find(output.MaterialId);
+            if(material==null||material.State!="core.active"||material.Quantity!=output.Quantity||
+                material.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        }
+        if(outputs.Count(change=>change.After!.MaterialId!=seedId)!=
+            outputs.Count(change=>change.OutputFlowerColor!=null))return false;
         return validateEffects(intent);
-    }
-    private static bool SameGenotype(GeneticMaterial left,GeneticMaterial right)
-    {
-        if(left.Identity!=right.Identity||left.Kind!=right.Kind||left.Ploidy!=right.Ploidy||
-            left.Genes.Count!=right.Genes.Count||left.CopyIndices.Count!=right.CopyIndices.Count)return false;
-        foreach(var pair in left.Genes)
-            if(!right.Genes.TryGetValue(pair.Key,out var alleles)||!pair.Value.SequenceEqual(alleles))return false;
-        foreach(var pair in left.CopyIndices)
-            if(!right.CopyIndices.TryGetValue(pair.Key,out var positions)||!pair.Value.SequenceEqual(positions))return false;
-        return true;
     }
     public JointInventoryTransaction(ICoreTransactionStore core,IRecoverableGeneticInventoryAdapter inventory,
         IJointInventoryRecoveryStore journal,Func<CoreSaveSnapshot,CoreSaveState?> restore,
