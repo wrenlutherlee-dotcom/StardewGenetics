@@ -30,7 +30,8 @@ Host 可在没有 Base 的情况下加载 Core 及自有内容包，并运行当
 - Host 采集游戏环境中的授粉候选及上下文（九宫格含自身候选，候选权重原样传递）；亲本资格、配子和融合结果由 Core 判定；B1-R1 官方物种配置自交/授粉、同物种异交/授粉与克隆规则，Host `NaturalPollinationRuleSelector` 按各规则合法候选权重选择本次规则后复用既有 Core 传粉/受精凭证、周期幂等与恢复事务，不开放跨物种；当前新 Host 未实现蜂房权重/天气概率修正，未新增或移除相关既有逻辑。
 - 花色规划由遗传表达结果驱动，Host 将结果投影到原版花朵实体及收获物；B1 通过 `HostEffectContracts` 的 `flower_color` 契约与处理器使花卉映射可正常收获；生长初速由 `growth_speed` 契约驱动现有生长钩子，其余官方表格型效果仅计算未执行。
 - 种植事务在 Core `PlantingPreparation` 候选阶段复用 `DevelopmentRules.Evaluate` 拒绝非存活种子；本地与远端种植均传入现有 `core.Development`，可存活但不育材料仍可种植，拒绝不创建授权/候选且不扣种子，数量守恒与恢复路径不变。
-- 已知能力边界：巨型作物（花椰菜/甜瓜/南瓜/霜瓜/齐瓜）形成时原版 `Crop.TryGrowGiantCrop` 在 `Crop.newDay` 中直接清空 `HoeDirt.crop` 并生成未绑定 GiantCrop，绕过 Host Crop 移除联合事务，遗留 Core 活跃孤立植物材料（现有扫描不因此拒绝，但存在长期一致性缺口；安全修复需改变原版巨型玩法或多实体事务扩展，已暂停待用户决定）；种子制造机特殊产出 770/499 保持原版未绑定；外部来源识别未实现，需后续专项评估/实机验证。
+- 巨型作物临时安全门禁（B1-R2）：原版 `Crop.newDay` 调用 `Crop.TryGrowGiantCrop(bool, Random)` 时直接清空 `HoeDirt.crop` 并生成未绑定 GiantCrop，绕过 Host Crop 移除事务；Host `SmapiGiantCropHook` 在 `Crop.TryGrowGiantCrop` 前置检查 `TryGetGiantCrops` 候选尺寸与 `Crop.tilePosition` 候选矩形，范围内任一 HoeDirt Crop 带 `StardewGenetics.Host/material` 遗传绑定时设置 `__result=false` 并跳过原版巨型化，未受管理候选保持原版机制；`HostGiantCropGate` 承担纯逻辑判定。该门禁不删除/修改/重新登记遗传材料，不影响成熟、自然授粉、收获及再生，不开发完整巨型作物遗传系统或扩大事务架构；属于初版临时兼容策略，完整巨型作物遗传支持留待未来独立拓展。
+- 已知能力边界：巨型作物完整遗传支持尚未实现（B1-R2 初版临时安全门禁仅阻止受管理 Crop 巨型化）；种子制造机特殊产出 770/499 保持原版未绑定；外部来源识别未实现，需后续专项评估/实机验证。
 
 ### 收获与移除
 

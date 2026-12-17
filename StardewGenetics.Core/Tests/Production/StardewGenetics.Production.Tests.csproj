@@ -39,6 +39,7 @@
     <Compile Include="../../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
     <Compile Include="../../../StardewGenetics.Host/NaturalPollinationRuleSelector.cs" Link="Host/NaturalPollinationRuleSelector.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostGiantCropGate.cs" Link="Host/HostGiantCropGate.cs" />
     <Compile Include="../../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../../StardewGenetics.Host/GeneticContentAssetMapping.cs" Link="Host/GeneticContentAssetMapping.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostStartupGate.cs" Link="Host/HostStartupGate.cs" />

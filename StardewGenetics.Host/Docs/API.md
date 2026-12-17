@@ -8,7 +8,7 @@ Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见
 - **存档会话**：按存档身份创建、恢复和关闭独立 Core 会话，管理保存门禁及恢复证据；`SaveSessionChanged` 通知存档会话进入 Available/Saving/Saved/Frozen/Unavailable 状态，不保证跨重启重放。
 - **事件**：`GetEvents(ownerId)` 为已安装所有者返回当前存档事件订阅入口；仅投递成功提交事务的领域事件，订阅者异常不影响提交，不持久化、不提供跨读档重放，恢复/重放不自动触发实时通知。
 - **材料绑定**：维护游戏 Item、Crop 与 Core 材料身份之间的版本化引用；遗传权威数据保存在 Core。
-- **生命周期适配**：将原版种植、成熟、授粉、收获、再生、移除及库存变化转换为 Core 操作和宿主事务；主玩家事务成功提交后发布对应领域事件。B1-R1 起自然授粉由 Host 纯逻辑 `NaturalPollinationRuleSelector` 在物种已注册的自交/同物种异交授粉规则间按合法候选权重选择后复用既有 Core 传粉/受精凭证与事务；种植准备传入 Core `DevelopmentRules` 拒绝非存活种子（可存活但不育仍可种，拒绝在授权/扣种前发生）；不改公共 API 签名与联机权限。
+- **生命周期适配**：将原版种植、成熟、授粉、收获、再生、移除及库存变化转换为 Core 操作和宿主事务；主玩家事务成功提交后发布对应领域事件。B1-R1 起自然授粉由 Host 纯逻辑 `NaturalPollinationRuleSelector` 在物种已注册的自交/同物种异交授粉规则间按合法候选权重选择后复用既有 Core 传粉/受精凭证与事务；种植准备传入 Core `DevelopmentRules` 拒绝非存活种子（可存活但不育仍可种，拒绝在授权/扣种前发生）；不改公共 API 签名与联机权限。B1-R2 起 Host 在 `Crop.TryGrowGiantCrop` 前置按候选矩形内 Crop 遗传绑定实施临时巨型作物安全门禁：存在受管理 Crop 时阻止原版巨型化，未受管理候选保持原版机制，不修改遗传材料、核心规则、公共 API 或普通生命周期。
 - **实体与库存**：观察物理容器、验证槽位和材料指纹、执行实体变更及补偿；内部事务执行器、恢复日志与可写存储不进入公共 API。
 - **正式操作入口**：`SubmitOperation` 仅支持宿主当前能够验证并执行的受限操作：映射背包槽始祖登记、遗传材料堆叠拆分/合并。同存档内重复请求 ID 与相同内容返回 Reused，不同内容返回冲突拒绝；操作受初始化、存档可用性、多人角色与写入能力门禁约束，返回稳定 `HostOperationStatus` 与错误代码。未来育种设备/工程设备需先由 Host 实现权威事务再扩展操作类别，不提供空实现。
 - **只读授权视图**：`GetAuthorizedInventoryView`（按 Core/Physical/View 修订返回所属玩家材料投影，未初始化/过期/无效返回 null）、`RequestAuthorizedInventoryViewRefresh` 与 `AuthorizedInventoryViewChanged`；这些入口不授予任何游戏写入或事务授权。

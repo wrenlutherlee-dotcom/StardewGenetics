@@ -195,6 +195,9 @@ public sealed class ModEntry : Mod
                 {
                     SmapiGrowthHook.Install(harmony,ApplyGrowth);
                     SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
+                    SmapiGiantCropHook.Install(harmony,crop=>Monitor.Log(
+                        $"Giant crop formation blocked for genetically managed crop at {crop.Dirt?.Location?.NameOrUniqueName} ({crop.tilePosition.X},{crop.tilePosition.Y}).",
+                        LogLevel.Trace));
                     SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting);
                     SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
                     SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
