@@ -126,6 +126,7 @@ internal sealed class StartupApi : IGeneticsHostApi
         add=>authorizedInventoryViewChanged+=value;
         remove=>authorizedInventoryViewChanged-=value;
     }
+    /// <summary>启动注册、规则冻结及 Host 运行时初始化全部完成通知；只发布一次。</summary>
     public event Action? RegistrationCompleted
     {
         add=>registrationCompleted+=value;
@@ -189,7 +190,11 @@ internal sealed class StartupApi : IGeneticsHostApi
     }
     internal bool PublishCommitted(TransactionReceipt? receipt)=>receipt!=null&&
         PublishCommitted(new TransactionResult(TransactionStatus.Committed,receipt));
-    internal void Complete(GeneticsCore candidate)
+    /// <summary>
+    /// 执行启动注册回调并冻结规则；可选回调用于在规则冻结后完成 Host 实际运行时初始化，
+    /// 只有该回调成功后才发布查询与完成通知，避免冻结后初始化失败留下虚假就绪状态。
+    /// </summary>
+    internal void Complete(GeneticsCore candidate,Action? onRulesFrozen=null)
     {
         if(closed)throw new InvalidOperationException("Startup already closed.");
         closed=true;
@@ -198,13 +203,26 @@ internal sealed class StartupApi : IGeneticsHostApi
         {
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
             candidate.FreezeRules();
+            if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
+                throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before publishing startup completion.");
+            onRulesFrozen?.Invoke();
             query=candidate.Query;
             NotifyRegistrationCompleted();
+        }
+        catch
+        {
+            query=null;
+            registrationCompleted=null;
+            saveSessionChanged=null;
+            throw;
         }
         finally{session.Close();callbacks.Clear();}
     }
     internal void Abort()
     {
         closed=true;query=null;callbacks.Clear();CloseEvents();
+        registrationCompleted=null;
+        saveSessionChanged=null;
+        authorizedInventoryViewChanged=null;
     }
 }

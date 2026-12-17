@@ -142,4 +142,4 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 
 ## 验收
 
-按 [ROADMAP.md](ROADMAP.md) 推进并执行 [TESTING.md](TESTING.md) 的 A3 测试矩阵；Core 协议测试不证明真实 SMAPI 联机、远端物理库存或无 Mod 客机的安全性。A 阶段已完成，Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1–B0.3 已建立独立工程、最小运行基础、官方最小遗传内容框架及 StardewUI Continued 最小只读 UI（自动化候选，真实游戏、Content Patcher 与 StardewUI Continued 加载待验证），不提前实施 Base 玩法或未来物种；B0.3 只读浏览器仅在本地读取冻结目录，不建立新多人消息协议、不产生网络写入或 Host 权威事务，主机/客机/分屏菜单状态隔离待真实游戏验证，Core/Host 不新增 UI/技能/配置框架依赖（架构与框架选型见 ARCHITECTURE.md），真实远端写入仍保持关闭。
+按 [ROADMAP.md](ROADMAP.md) 推进并执行 [TESTING.md](TESTING.md) 的 A3 测试矩阵；Core 协议测试不证明真实 SMAPI 联机、远端物理库存或无 Mod 客机的安全性。A 阶段已完成，Core/Host 进入开发/基础架构冻结及公共 API 软冻结；Base B0.1–B0.3 及 B0.3-R1 定向收敛已建立独立工程、最小运行基础、官方最小遗传内容框架及 StardewUI Continued 最小只读 UI（自动化候选，真实游戏、Content Patcher 与 StardewUI Continued 加载待验证），不提前实施 Base 玩法或未来物种；B0.3 只读浏览器仅在本地读取冻结目录，不建立新多人消息协议、不产生网络写入或 Host 权威事务，B0.3-R1 已通过 SMAPI `PerScreen` 隔离每屏菜单控制器以避免跨屏幕关闭/释放/阻止菜单，但真实主机/客机/分屏场景仍待实机验证；Core/Host 不新增 UI/技能/配置框架依赖（架构与框架选型见 ARCHITECTURE.md），真实远端写入仍保持关闭。

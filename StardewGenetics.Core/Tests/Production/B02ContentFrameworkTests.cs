@@ -370,7 +370,13 @@ public sealed class B02ContentFrameworkTests
         Assert.Equal(3,timeout.WaitedTicks);
 
         var unavailable=new HostStartupGate(maxWaitTicks:3);
-        Assert.Equal(HostStartupGateDecision.ProceedWithWarning,unavailable.Evaluate(ContentPatcherReadiness.Unavailable));
+        Assert.Equal(HostStartupGateDecision.Wait,unavailable.Evaluate(ContentPatcherReadiness.Unavailable,"API unavailable"));
+        Assert.Equal(HostStartupGateDecision.Wait,unavailable.Evaluate(ContentPatcherReadiness.Unavailable,"API unavailable"));
+        Assert.Equal(HostStartupGateDecision.TimedOut,unavailable.Evaluate(ContentPatcherReadiness.Unavailable,"API unavailable"));
+        Assert.Equal(3,unavailable.WaitedTicks);
+        Assert.Equal(ContentPatcherReadiness.Unavailable,unavailable.LastReadiness);
+        Assert.Equal("API unavailable",unavailable.LastDetail);
+        Assert.Equal(HostStartupGateDecision.AlreadyCompleted,unavailable.Evaluate(ContentPatcherReadiness.Ready));
     }
 
     [Fact]

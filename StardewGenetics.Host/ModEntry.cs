@@ -51,6 +51,7 @@ public sealed class ModEntry : Mod
     private bool pollinationBlocked;
     private SmapiNetworkAdapter? network;
     private string? networkRuntimeRevision;
+    private bool hostRuntimeReady;
     private (int Slot,string Fingerprint)? pendingGuestFounder;
     private int guestFounderWait;
     private SmapiContentPatcherReadiness? patcherReadiness;
@@ -67,7 +68,7 @@ public sealed class ModEntry : Mod
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id),
             ()=>network?.CurrentAuthorizedInventoryView(),
             ()=>network?.RequestInventoryRefresh()==true,
-            ()=>core!=null&&core.RulesFrozen,
+            ()=>hostRuntimeReady,
             ()=>save?.SessionUsable==true&&Context.IsWorldReady&&Context.ScreenId==0,
             ()=>Context.IsWorldReady&&Context.IsMainPlayer&&!blocked&&save?.CanBeginTransaction==true,
             ()=>
@@ -130,7 +131,8 @@ public sealed class ModEntry : Mod
             startupGate=new HostStartupGate();
             patcherReadiness=new SmapiContentPatcherReadiness(Helper);
         }
-        var decision=startupGate!.Evaluate(patcherReadiness!.Probe());
+        var readiness=patcherReadiness!.Probe();
+        var decision=startupGate!.Evaluate(readiness.Readiness,readiness.Detail);
         switch(decision)
         {
             case HostStartupGateDecision.Wait:
@@ -144,15 +146,12 @@ public sealed class ModEntry : Mod
                 core=null;
                 startup?.Abort();
                 Monitor.Log(
-                    $"Genetics host initialization aborted: Content Patcher did not report ready within {startupGate.WaitedTicks} update ticks.",
+                    $"Genetics host initialization aborted: Content Patcher did not report ready within {startupGate.WaitedTicks} update ticks "+
+                    $"(last state: {startupGate.LastReadiness}{(string.IsNullOrWhiteSpace(startupGate.LastDetail)?"":"; "+startupGate.LastDetail)}).",
                     LogLevel.Error);
                 return;
             default:
                 Helper.Events.GameLoop.UpdateTicked-=OnFirstTick;
-                if(decision==HostStartupGateDecision.ProceedWithWarning)
-                    Monitor.Log(
-                        "Content Patcher is installed but its readiness API is unavailable; reading the final genetic content asset without waiting for patcher readiness.",
-                        LogLevel.Warn);
                 InitializeHost();
                 return;
         }
@@ -177,42 +176,69 @@ public sealed class ModEntry : Mod
                 return;
             }
             var candidate=loaded.Core;
-            startup!.Complete(candidate);
-            core=candidate;
-            if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
-                throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before opening network sessions.");
-            networkRuntimeRevision=RuntimeRevision.Compute(loaded.ContentRevision??throw new InvalidOperationException("Missing content revision."),
-                new[] {
-                    new RuntimeComponent("host",ModManifest.Version.ToString(),typeof(ModEntry).Module.ModuleVersionId.ToString("N")),
-                    new RuntimeComponent("core","1",typeof(GeneticsCore).Module.ModuleVersionId.ToString("N")),
-                    new RuntimeComponent("game",Game1.version,Constants.ApiVersion.ToString()),
-                    new RuntimeComponent("rules","1",core.EffectiveRuleFingerprint!)
-                });
-            var harmony=new Harmony(ModManifest.UniqueID);
-            SmapiGrowthHook.Install(harmony,ApplyGrowth);
-            SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
-            SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting);
-            SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
-            SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
-                message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
-                ()=>{save?.BlockTransactions();});
-            SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
-            SmapiMaturityHook.Install(harmony,ApplyMaturity);
-            SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
-            SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
-                InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
-            SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
-                InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight);
+            var contentRevision=loaded.ContentRevision;
+            startup!.Complete(candidate,()=>
+            {
+                core=candidate;
+                if(!core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
+                    throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before opening network sessions.");
+                networkRuntimeRevision=RuntimeRevision.Compute(
+                    contentRevision??throw new InvalidOperationException("Missing content revision."),
+                    new[] {
+                        new RuntimeComponent("host",ModManifest.Version.ToString(),typeof(ModEntry).Module.ModuleVersionId.ToString("N")),
+                        new RuntimeComponent("core","1",typeof(GeneticsCore).Module.ModuleVersionId.ToString("N")),
+                        new RuntimeComponent("game",Game1.version,Constants.ApiVersion.ToString()),
+                        new RuntimeComponent("rules","1",core.EffectiveRuleFingerprint!)
+                    });
+                var harmony=new Harmony(ModManifest.UniqueID);
+                try
+                {
+                    SmapiGrowthHook.Install(harmony,ApplyGrowth);
+                    SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
+                    SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting);
+                    SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
+                    SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
+                        message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
+                        ()=>{save?.BlockTransactions();});
+                    SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
+                    SmapiMaturityHook.Install(harmony,ApplyMaturity);
+                    SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
+                    SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
+                        InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
+                    SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
+                        InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight);
+                }
+                catch
+                {
+                    RollbackHarmonyPatches(harmony);
+                    throw;
+                }
+            });
+            hostRuntimeReady=true;
             Monitor.Log(
-                $"Independent genetics host initialized. Content revision: {loaded.ContentRevision}; rules fingerprint: {core.EffectiveRuleFingerprint}.",
+                $"Independent genetics host initialized. Content revision: {contentRevision}; rules fingerprint: {candidate.EffectiveRuleFingerprint}.",
                 LogLevel.Info);
         }
         catch(Exception ex)
         {
             blocked=true;
             core=null;
+            hostRuntimeReady=false;
+            networkRuntimeRevision=null;
             startup?.Abort();
             Monitor.Log($"Genetics host initialization failed: {ex}",LogLevel.Error);
+        }
+    }
+
+    private void RollbackHarmonyPatches(Harmony harmony)
+    {
+        try
+        {
+            harmony.UnpatchAll(ModManifest.UniqueID);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics host Harmony rollback failed: {ex}",LogLevel.Error);
         }
     }
 

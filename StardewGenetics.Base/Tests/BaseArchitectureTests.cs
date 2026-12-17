@@ -114,6 +114,23 @@ public sealed class BaseArchitectureTests
     }
 
     [Fact]
+    public void BaseUiIsolatesPerScreenStateAndDocumentsStardewUiCompatibilityDiagnostics()
+    {
+        var ui=ReadFile("StardewGenetics.Base","Ui","GeneticsBrowserUi.cs");
+        Assert.Contains("PerScreen<",ui,StringComparison.Ordinal);
+        Assert.DoesNotContain("private IMenuController? activeController;",ui,StringComparison.Ordinal);
+        Assert.Contains("StardewUiMinimumVersion=\"0.6.4-unofficial-mushymato.1\"",ui,StringComparison.Ordinal);
+        Assert.Contains("Nexus Mods 43861",ui,StringComparison.Ordinal);
+        Assert.Contains("original StardewUI shares the same Mod ID",ui,StringComparison.Ordinal);
+        Assert.Contains("DescribeLoadedStardewUi",ui,StringComparison.Ordinal);
+        var contract=ReadFile("StardewGenetics.Base","Ui","IViewEngine.cs");
+        Assert.Contains("void EnableCloseButton",contract,StringComparison.Ordinal);
+        Assert.Contains("event Action Closed",contract,StringComparison.Ordinal);
+        Assert.Contains("void Close();",contract,StringComparison.Ordinal);
+        Assert.Contains("IMenuController : IDisposable",contract,StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ProductionProjectsDoNotDependOnBaseInReverseDirection()
     {
         var coreProject=ReadFile("StardewGenetics.Core","StardewGenetics.Core.csproj");

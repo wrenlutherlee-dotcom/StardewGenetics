@@ -39,8 +39,7 @@ public sealed class ModEntry : Mod
             }
             catch(Exception ex)
             {
-                initializationFailed=true;
-                Monitor.Log($"Base official genetic content asset failed to load: {ex}",LogLevel.Error);
+                FailInitialization($"Base official genetic content asset failed to load: {ex}");
                 throw;
             }
         },AssetLoadPriority.Medium);
@@ -51,8 +50,7 @@ public sealed class ModEntry : Mod
         if(hostApi!=null||initializationFailed)return;
         if(!EnsureBrowserUiInitialized())
         {
-            initializationFailed=true;
-            Monitor.Log("Base initialization failed: StardewUI Continued UI could not be initialized.",LogLevel.Error);
+            FailInitialization("Base initialization failed: StardewUI Continued UI could not be initialized.");
             return;
         }
         try
@@ -61,9 +59,7 @@ public sealed class ModEntry : Mod
             var check=BaseHostApiContract.Evaluate(api);
             if(!check.Success||api==null)
             {
-                initializationFailed=true;
-                hostApi=null;
-                Monitor.Log($"Base initialization failed: {check.Failure}: {check.Message}",LogLevel.Error);
+                FailInitialization($"Base initialization failed: {check.Failure}: {check.Message}");
                 return;
             }
             hostApi=api;
@@ -74,13 +70,12 @@ public sealed class ModEntry : Mod
             api.SaveSessionChanged+=OnHostSaveSessionChanged;
             if(status.IsInitialized)
             {
-                CompleteRuntimeVerification("Host already initialized before Base GameLaunched.");
+                VerifyRuntimeReady("Host already initialized before Base GameLaunched.",requireStartupCallback:false);
                 return;
             }
             if(!api.RegisterStartup(BaseOfficialContent.OwnerId,OnStartupRegistration))
             {
-                initializationFailed=true;
-                Monitor.Log("Base initialization failed: Host startup registration window is closed or rejected this owner.",LogLevel.Error);
+                FailInitialization("Base initialization failed: Host startup registration window is closed or rejected this owner.");
                 return;
             }
             startupRegistrationRequested=true;
@@ -89,9 +84,7 @@ public sealed class ModEntry : Mod
         }
         catch(Exception ex)
         {
-            initializationFailed=true;
-            hostApi=null;
-            Monitor.Log($"Base initialization failed while acquiring Host API: {ex}",LogLevel.Error);
+            FailInitialization($"Base initialization failed while acquiring Host API: {ex}");
         }
     }
 
@@ -109,78 +102,67 @@ public sealed class ModEntry : Mod
         try
         {
             hostApi.RegistrationCompleted-=OnHostRegistrationCompleted;
-            var check=BaseHostApiContract.Evaluate(hostApi);
-            if(!check.Success)
+        }
+        catch(Exception ex)
+        {
+            FailInitialization($"Base initialization failed while detaching Host registration notification: {ex}");
+            return;
+        }
+        VerifyRuntimeReady("Host registration completed.",requireStartupCallback:true);
+    }
+
+    private void VerifyRuntimeReady(string reason,bool requireStartupCallback)
+    {
+        if(initializationFailed||hostApi==null)return;
+        var api=hostApi;
+        try
+        {
+            var check=BaseHostApiContract.Evaluate(api);
+            if(!check.Success||check.Status==null)
             {
-                initializationFailed=true;
-                Monitor.Log($"Base initialization failed after Host startup: {check.Failure}: {check.Message}",LogLevel.Error);
+                FailInitialization($"Base initialization failed after Host startup: {check.Failure}: {check.Message}");
                 return;
             }
-            var status=check.Status!;
+            var status=check.Status;
             if(!status.IsInitialized)
             {
-                initializationFailed=true;
-                Monitor.Log("Base initialization failed: Host registration completed but Host reports not initialized.",LogLevel.Error);
+                FailInitialization(requireStartupCallback
+                    ?"Base initialization failed: Host registration completed but Host reports not initialized."
+                    :"Base initialization failed: Host API reports not initialized.");
                 return;
             }
-            if(!startupRegistrationRequested||!startupCallbackInvoked)
+            if(requireStartupCallback&&(!startupRegistrationRequested||!startupCallbackInvoked))
             {
-                initializationFailed=true;
-                Monitor.Log("Base initialization failed: startup registration callback was not invoked before Host registration completion.",LogLevel.Error);
+                FailInitialization("Base initialization failed: startup registration callback was not invoked before Host registration completion.");
                 return;
             }
-            var catalog=hostApi.GetQuery()?.GetCatalog();
+            var catalog=api.GetQuery()?.GetCatalog();
             var missing=BaseOfficialContent.ValidateCatalog(catalog);
             if(missing!=null)
             {
-                initializationFailed=true;
-                Monitor.Log($"Base initialization failed after Host registration: {missing}",LogLevel.Error);
+                FailInitialization(requireStartupCallback
+                    ?$"Base initialization failed after Host registration: {missing}"
+                    :$"Base initialization failed after Host startup: {missing}");
                 return;
             }
             runtimeReady=true;
-            Monitor.Log(
-                $"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint}).",
-                LogLevel.Info);
+            Monitor.Log(requireStartupCallback
+                ?$"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint})."
+                :$"Base runtime foundation initialized ({reason})",LogLevel.Info);
         }
         catch(Exception ex)
         {
-            initializationFailed=true;
-            Monitor.Log($"Base initialization failed while validating Host startup completion: {ex}",LogLevel.Error);
-        }
-    }
-
-    private void CompleteRuntimeVerification(string reason)
-    {
-        if(initializationFailed||hostApi==null)return;
-        try
-        {
-            var check=BaseHostApiContract.Evaluate(hostApi);
-            if(!check.Success||check.Status==null||!check.Status.IsInitialized)
-            {
-                initializationFailed=true;
-                Monitor.Log($"Base initialization failed after Host startup: {check.Failure}: {check.Message}",LogLevel.Error);
-                return;
-            }
-            var missing=BaseOfficialContent.ValidateCatalog(hostApi.GetQuery()?.GetCatalog());
-            if(missing!=null)
-            {
-                initializationFailed=true;
-                Monitor.Log($"Base initialization failed after Host startup: {missing}",LogLevel.Error);
-                return;
-            }
-            runtimeReady=true;
-            Monitor.Log($"Base runtime foundation initialized ({reason})",LogLevel.Info);
-        }
-        catch(Exception ex)
-        {
-            initializationFailed=true;
-            Monitor.Log($"Base initialization failed while validating Host runtime: {ex}",LogLevel.Error);
+            FailInitialization($"Base initialization failed while validating Host runtime: {ex}");
         }
     }
 
     private void OnHostSaveSessionChanged(HostSaveSessionState state)
     {
-        if(initializationFailed)return;
+        if(initializationFailed||!runtimeReady||hostApi==null)
+        {
+            saveLevelReady=false;
+            return;
+        }
         saveLevelReady=state==HostSaveSessionState.Available;
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
@@ -198,13 +180,12 @@ public sealed class ModEntry : Mod
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
-            if(!check.Success)
+            if(!check.Success||check.Status==null)
             {
-                initializationFailed=true;
-                Monitor.Log($"Base save-level initialization stopped: {check.Failure}: {check.Message}",LogLevel.Error);
+                FailInitialization($"Base save-level initialization stopped: {check.Failure}: {check.Message}");
                 return;
             }
-            var status=check.Status!;
+            var status=check.Status;
             if(!runtimeReady)
             {
                 Monitor.Log("Base save-level foundation not ready: startup registration is not confirmed.",LogLevel.Warn);
@@ -224,9 +205,25 @@ public sealed class ModEntry : Mod
         }
         catch(Exception ex)
         {
-            initializationFailed=true;
-            Monitor.Log($"Base save-level initialization failed: {ex}",LogLevel.Error);
+            FailInitialization($"Base save-level initialization failed: {ex}");
         }
+    }
+
+    private void FailInitialization(string message)
+    {
+        initializationFailed=true;
+        runtimeReady=false;
+        saveLevelReady=false;
+        startupRegistrationRequested=false;
+        startupCallbackInvoked=false;
+        var api=hostApi;
+        hostApi=null;
+        if(api!=null)
+        {
+            try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
+            try{api.SaveSessionChanged-=OnHostSaveSessionChanged;}catch{}
+        }
+        Monitor.Log(message,LogLevel.Error);
     }
 
     private bool EnsureBrowserUiInitialized()

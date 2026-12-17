@@ -40,6 +40,8 @@
     <Compile Include="../../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../../StardewGenetics.Host/GeneticContentAssetMapping.cs" Link="Host/GeneticContentAssetMapping.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostStartupGate.cs" Link="Host/HostStartupGate.cs" />
+    <Compile Include="../../../StardewGenetics.Host/ContentPatcherApiContract.cs" Link="Host/ContentPatcherApiContract.cs" />
+    <Compile Include="../../../StardewGenetics.Host/ContentPatcherReadinessProbe.cs" Link="Host/ContentPatcherReadinessProbe.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveSession.cs" Link="Host/HostSaveSession.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostSaveLifecycle.cs" Link="Host/HostSaveLifecycle.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCheckpointStorage.cs" Link="Host/HostCheckpointStorage.cs" />

@@ -2,7 +2,7 @@
 
 唯一需求状态来源：[REQUIREMENTS.md](REQUIREMENTS.md)。本文件只维护阶段、优先级及交付门禁；历史实现与验证记录以 Git 历史为准。
 
-当前阶段：Base 前置阶段 B0（B0.1 已完成 Base 独立工程与运行基础自动化候选；B0.2 已完成遗传资源与内容框架、正式最终资产 `StardewGenetics.Host/GeneticsContent` 映射、Base 官方最小样本资产与启动注册/冻结参与；B0.3 已完成 StardewUI Continued 0.6.4-unofficial-mushymato.1 Base 层最小 UI 接入、只读遗传资源浏览器、英/中本地化、SpaceCore 1.28.4 能力调查/隔离编译验证与 GMCM 1.16.0 必要性评估，均为自动化验收候选；B0.1–B0.3 真实游戏加载、真实 Content Patcher 集成、真实 StardewUI Continued UI 渲染/输入与后续 B0 持久化/联机边界/打包尚未实施）。Core 进入开发冻结，Host 进入基础架构冻结，公共 API 保持软冻结候选 `0.2.0-alpha`；`RealRemoteWritesEnabled=false` 保持，综合实机验收、真实双机/保存持久化及其他未完成门禁保留。
+当前阶段：Base 前置阶段 B0（B0.1 已完成 Base 独立工程与运行基础自动化候选；B0.2 已完成遗传资源与内容框架、正式最终资产 `StardewGenetics.Host/GeneticsContent` 映射、Base 官方最小样本资产与启动注册/冻结参与；B0.3 已完成 StardewUI Continued 0.6.4-unofficial-mushymato.1 Base 层最小 UI 接入、只读遗传资源浏览器、英/中本地化、SpaceCore 1.28.4 能力调查/隔离编译验证与 GMCM 1.16.0 必要性评估；B0.3-R1 已完成 Content Patcher 就绪门控、Host 启动发布一致性、Base 生命周期清理、UI 分屏状态隔离与 StardewUI 不兼容诊断定向收敛，均为自动化验收候选；B0.1–B0.3 真实游戏加载、真实 Content Patcher 集成、真实 StardewUI Continued UI 渲染/输入/分屏与后续 B0 持久化/联机边界/打包尚未实施）。Core 进入开发冻结，Host 进入基础架构冻结，公共 API 保持软冻结候选 `0.2.0-alpha`；`RealRemoteWritesEnabled=false` 保持，综合实机验收、真实双机/保存持久化及其他未完成门禁保留。
 
 ## A — Core 与 Host 收敛（已完成，开发冻结基线）
 
@@ -35,11 +35,11 @@ A1–A7 软件开发与自动化验收已结束，Core 进入开发冻结、Host
 
 ## B — Base 玩法开发
 
-**当前阶段：B0 — Base 前置（B0.1 Base 工程与运行基础、B0.2 遗传资源与内容框架、B0.3 UI 与玩法框架集成自动化候选完成；B0 后续基础设施与真实游戏/Content Patcher/StardewUI Continued 验证待进行）**
+**当前阶段：B0 — Base 前置（B0.1 Base 工程与运行基础、B0.2 遗传资源与内容框架、B0.3 UI 与玩法框架集成及 B0.3-R1 定向收敛自动化候选完成；B0 后续基础设施与真实游戏/Content Patcher/StardewUI Continued 验证待进行）**
 
 B0 的目标是建立能够进入正式玩法开发的最小有效工程基础。B0 不要求实现完整育种、遗传工程、经济、NPC、品鉴或任务系统，不要求提前完成所有未来第三方兼容，不要求为了未来物种扩展重新启动 Core/Host 大规模重构。
 
-B0.1 已完成自动化验收候选：建立 `StardewGenetics.Base/` 独立工程、SMAPI manifest、ModEntry、Host 公共 API 获取与版本/能力检查、最小生命周期接入、README、独立测试及 `StardewGenetics.sln` 生产构建入口；Base 项目引用 Core/Host 公共契约且不复制 Host/Core 程序集，旧 0.8.x 继续排除于生产构建；Base 不修改游戏实体或遗传状态。B0.2 已完成自动化验收候选：Host 建立正式最终资产 `StardewGenetics.Host/GeneticsContent` 读取/映射与 Content Patcher 就绪门控，保留 Host 自有内容包 `genetics.json` 与启动回调入口；Base 提供 `assets/genetics.json` 最小官方样本（防风草、土豆及临时验证参数，非完整内容库/最终平衡）、参与冻结前 `RegisterStartup` 窗口并在冻结后校验官方目录；兼容 Content Patcher `EditData` 但不引入其强制依赖。B0.3 已完成自动化验收候选：Base 接入 StardewUI Continued 0.6.4-unofficial-mushymato.1（Mod ID `focustense.StardewUI`，官方 `IViewEngine` 接口契约、manifest 必需依赖、`assets/views/GeneticsBrowser.sml`、英/中本地化与 `sg-genetics-browser` 只读开发命令），浏览器仅通过正式 `GetQuery().GetCatalog()` 读取冻结目录并展示物种/结构/染色体/位点/等位基因/映射/规则，不含正式图鉴玩法、材料修改或网络写入；完成 SpaceCore 1.28.4 技能/经验/职业能力调查与隔离编译期验证、GMCM 1.16.0 必要性评估（后两者未接入 Base、不新增依赖）。真实游戏加载（无 Base、含 Base、缺少 Host、退出重进）、真实 Content Patcher 最终资产与冻结时序、真实 StardewUI Continued 加载/渲染/输入/本地化及第三方资源展示尚未执行；Base 独立玩法持久化边界、联机玩法职责验证与统一打包安装结构尚未实施；B0.4 未开始，不存在已完成的真实游戏验收或正式第三方框架实机兼容性验证。
+B0.1 已完成自动化验收候选：建立 `StardewGenetics.Base/` 独立工程、SMAPI manifest、ModEntry、Host 公共 API 获取与版本/能力检查、最小生命周期接入、README、独立测试及 `StardewGenetics.sln` 生产构建入口；Base 项目引用 Core/Host 公共契约且不复制 Host/Core 程序集，旧 0.8.x 继续排除于生产构建；Base 不修改游戏实体或遗传状态。B0.2 已完成自动化验收候选：Host 建立正式最终资产 `StardewGenetics.Host/GeneticsContent` 读取/映射与 Content Patcher 就绪门控，保留 Host 自有内容包 `genetics.json` 与启动回调入口；Base 提供 `assets/genetics.json` 最小官方样本（防风草、土豆及临时验证参数，非完整内容库/最终平衡）、参与冻结前 `RegisterStartup` 窗口并在冻结后校验官方目录；兼容 Content Patcher `EditData` 但不引入其强制依赖。B0.3 已完成自动化验收候选：Base 接入 StardewUI Continued 0.6.4-unofficial-mushymato.1（Mod ID `focustense.StardewUI`，官方 `IViewEngine` 接口契约、manifest 必需依赖、`assets/views/GeneticsBrowser.sml`、英/中本地化与 `sg-genetics-browser` 只读开发命令），浏览器仅通过正式 `GetQuery().GetCatalog()` 读取冻结目录并展示物种/结构/染色体/位点/等位基因/映射/规则，不含正式图鉴玩法、材料修改或网络写入；完成 SpaceCore 1.28.4 技能/经验/职业能力调查与隔离编译期验证、GMCM 1.16.0 必要性评估（后两者未接入 Base、不新增依赖）。B0.3-R1 完成集中审查后定向收敛自动化候选：Content Patcher 通过 SMAPI `GetApi` 最小公开接口契约等待就绪（暂不可用/读取失败不缓存、等待至超时安全拒绝、缺失 CP 正常启动），`StartupApi` 分离规则冻结与 Host 运行时就绪（运行时指纹/补丁安装失败不发布成功并回滚补丁），Base 统一失败清理与事件退订，UI 通过 SMAPI `PerScreen` 隔离菜单状态并补充 StardewUI 共用 Mod ID/最低版本诊断。真实游戏加载（无 Base、含 Base、缺少 Host、退出重进）、真实 Content Patcher 最终资产与冻结时序、真实 StardewUI Continued 加载/渲染/输入/本地化/分屏及第三方资源展示尚未执行；Base 独立玩法持久化边界、联机玩法职责验证与统一打包安装结构尚未实施；B0.4 未开始，不存在已完成的真实游戏验收或正式第三方框架实机兼容性验证。
 
 架构与选型边界以 [ARCHITECTURE.md](ARCHITECTURE.md) 为准：Base 为官方玩法层及独立 SMAPI 模组（初期单一工程，后续按实际职责逐步划分内部模块）；官方默认遗传资源与玩法平衡归属 Base；Base 可按职责直接接入游戏与已确认第三方玩法框架，但受保护实体、遗传材料及联合状态修改必须通过 Host 权威事务/正式公共操作接口；Base 可拥有独立玩法持久化数据但不得成为 Core/Host 第二权威来源；第三方可不安装 Base 独立使用 Core/Host。UI 框架已确认选用 StardewUI Continued（Nexus Mods ID 43861，使用层级 Base，B0.3 完成 0.6.4-unofficial-mushymato.1 最小接入自动化候选，真实游戏验证待执行），不是未经区分的原版 StardewUI；Content Patcher 已按 B0.2 兼容路径接入最终资产映射，SpaceCore 1.28.4 仅完成能力调查与隔离编译期验证，GMCM 1.16.0 已完成必要性评估未接入，Automate 后续按需研究。
 
@@ -48,19 +48,19 @@ B0 后续需要完成：
 2. Core、Host、Base 的实际加载及依赖关系（静态依赖/输出核查与自动化候选完成；真实游戏加载待验证）。
 3. 公共 API 获取及版本检查（B0.1 自动化候选完成；真实游戏加载待验证）。
 4. 默认遗传资源归属、注册及冻结时序（B0.2 自动化候选完成：Base 官方最小内容资产、最终资产映射、启动窗口与冻结后目录校验；真实时序/游戏加载待验证，完整官方内容库与平衡未实施）。
-5. Content Patcher 最终资产映射（B0.2 已实现 H53 自动化候选：`StardewGenetics.Host/GeneticsContent` 最终资产读取、`GeneticContentPack` 映射、`EditData` 兼容与就绪门控；真实 Content Patcher/游戏集成待验证）。
-6. StardewUI Continued（43861）的实际 API、程序集、依赖及最小 UI 接入验证（B0.3 自动化候选完成：0.6.4-unofficial-mushymato.1 API/契约核查、Base manifest 依赖、官方 IViewEngine 契约接入、StarML 视图/绑定/滚动、本地化与最小只读浏览器；真实游戏 UI 验证待执行）。
+5. Content Patcher 最终资产映射（B0.2 已实现 H53 自动化候选：`StardewGenetics.Host/GeneticsContent` 最终资产读取、`GeneticContentPack` 映射、`EditData` 兼容与就绪门控；B0.3-R1 通过 SMAPI `GetApi` 最小公开接口契约等待就绪并超时安全拒绝；真实 Content Patcher/游戏集成待验证）。
+6. StardewUI Continued（43861）的实际 API、程序集、依赖及最小 UI 接入验证（B0.3/B0.3-R1 自动化候选完成：0.6.4-unofficial-mushymato.1 API/契约核查、Base manifest 依赖、官方 IViewEngine 契约接入、StarML 视图/绑定/滚动、本地化、最小只读浏览器、每屏控制器隔离与共用 Mod ID 不兼容诊断；真实游戏 UI/分屏验证待执行）。
 7. SpaceCore 技能及职业框架的能力验证（B0.3 完成安装版本 1.28.4 的 `ISpaceCoreApi`/`SpaceCore.IApi`、`Skills.RegisterSkill`、`Skill`/`Profession`、经验/等级接口、持久化/联机边界调查及隔离编译期验证；未接入 Base 或注册临时技能，正式技能玩法与实机验证待后续）。
 8. GMCM 等可选框架的必要性评估（B0.3 完成 GMCM 1.16.0 API/可选依赖评估；当前无玩家配置需求，未接入且不增加依赖）。
 9. Base 独立玩法持久化边界。
 10. Base 与 Host 的多人联机职责边界。
 11. 不安装 Base 时 Core / Host 的框架使用方式（B0.2 已保留空资产兜底、第三方内容包/最终资产条目/启动回调自动化验证；B0.3 保持 Core/Host 无 StardewUI/SpaceCore/GMCM 依赖；实机待验证）。
-12. 最小真实游戏集成验证（B0.1–B0.3 自动化候选完成，真实游戏、Content Patcher 与 StardewUI Continued UI 场景待执行）。
+12. 最小真实游戏集成验证（B0.1–B0.3 及 B0.3-R1 自动化候选完成，真实游戏、Content Patcher、StardewUI Continued UI 与分屏场景待执行）。
 13. 打包及安装结构。
 
-B0.3 自动化候选完成后的下一方向是完成 B0.1–B0.3 真实游戏与框架加载验证（含真实 Content Patcher、StardewUI Continued、缺失依赖与生命周期场景），再按用户确认推进 B0 后续基础设施（Base 独立玩法持久化边界、Base 与 Host 多人职责验证等）；B0.5 再验证统一打包安装结构。B0.4 的阶段编号/范围尚未确认，本轮不自动进入 B0.4；B0.1–B0.3 自动化候选完成不代表整个 B0 完成。
+B0.3 与 B0.3-R1 自动化候选完成后的下一方向是完成 B0.1–B0.3 真实游戏与框架加载验证（含真实 Content Patcher、StardewUI Continued、缺失依赖、分屏与生命周期场景），再按用户确认推进 B0 后续基础设施（Base 独立玩法持久化边界、Base 与 Host 多人职责验证等）；B0.5 再验证统一打包安装结构。B0.4 的阶段编号/范围尚未确认，本轮不自动进入 B0.4；B0.1–B0.3 及 B0.3-R1 自动化候选完成不代表整个 B0 完成。
 
-B0 准备与门禁：Core 开发冻结、Host 基础架构冻结及公共 API 软冻结保持；综合实机验收、真实双机、保存持久化及其他未完成实机门禁保留，`RealRemoteWritesEnabled=false` 保持；育种工作台/遗传工程设备等受保护操作须先具备 Host 权威事务/公共操作接口，B0 不提前建设完整业务事务；Base 架构与框架选型确认及 B0.1–B0.3 自动化候选不等同于基础设施实机验收通过。B0 详细边界与 StardewUI Continued/SpaceCore/GMCM 核查结果见 ARCHITECTURE.md，持久化/联机/扩展与验收约束见 PERSISTENCE.md、MULTIPLAYER.md、EXTENSIONS.md、TESTING.md。具体玩法需求、开发顺序、概率、数值及平衡规则仍需用户确认；B0.2 最小官方样本参数不是最终平衡。
+B0 准备与门禁：Core 开发冻结、Host 基础架构冻结及公共 API 软冻结保持；综合实机验收、真实双机、保存持久化及其他未完成实机门禁保留，`RealRemoteWritesEnabled=false` 保持；育种工作台/遗传工程设备等受保护操作须先具备 Host 权威事务/公共操作接口，B0 不提前建设完整业务事务；Base 架构与框架选型确认及 B0.1–B0.3/B0.3-R1 自动化候选不等同于基础设施实机验收通过。B0 详细边界与 StardewUI Continued/SpaceCore/GMCM 核查结果见 ARCHITECTURE.md，持久化/联机/扩展与验收约束见 PERSISTENCE.md、MULTIPLAYER.md、EXTENSIONS.md、TESTING.md。具体玩法需求、开发顺序、概率、数值及平衡规则仍需用户确认；B0.2 最小官方样本参数不是最终平衡。
 
 Base 长期玩法方向（规划，非 B0 交付或已实现承诺）：
 - 默认遗传资源、作物内容及玩法平衡；自然育种、人工授粉及遗传工程；育种工作台及相关设备；基因库及遗传材料管理；品种图鉴、家系、世代及品种登记；种子经济及品种价值；品鉴系统；风味、甜度、香气等具有实际用途的遗传性状；烹饪及其他原版玩法联动；遗传学技能、经验、职业及成长体系；NPC 喜好、互动、育种委托及任务系统；第三方内容及玩法扩展。
