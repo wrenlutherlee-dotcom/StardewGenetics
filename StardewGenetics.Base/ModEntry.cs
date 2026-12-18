@@ -21,6 +21,8 @@ public sealed class ModEntry : Mod
     private CodexRuntime? codexRuntime;
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
+    private readonly GeneticsSkillRegistrar skillRegistrar=new();
+    private readonly GeneticsSkillConfig skillConfig=GeneticsSkillConfig.Default();
     private bool browserUiInitialized;
     private bool initializationFailed;
     private bool saveLevelReady;
@@ -53,7 +55,8 @@ public sealed class ModEntry : Mod
         workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
-        breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent);
+        breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
+            ResolveNurseryFeePerItem);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
@@ -226,12 +229,25 @@ public sealed class ModEntry : Mod
                     :$"Base initialization failed after Host startup: {missing}");
                 return;
             }
-            runtimeReady=true;
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
             if(entityInspection!=null&&breedingApi!=null)
                 breedingRuntime?.AttachHost(api,breedingApi,entityInspection);
+            var skillRegistration=skillRegistrar.RegisterOnce(Helper,
+                key=>Helper.Translation.Get(key).ToString(),skillConfig);
+            if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
+            {
+                Monitor.Log(skillRegistration.Message,LogLevel.Info);
+            }
+            else if(skillRegistration.Outcome!=GeneticsSkillRegistrationOutcome.AlreadyAttempted||
+                !skillRegistrar.Registered)
+            {
+                FailInitialization(
+                    $"Base initialization failed: genetics skill registration {skillRegistration.Outcome}: {skillRegistration.Message}");
+                return;
+            }
+            runtimeReady=true;
             Monitor.Log(requireStartupCallback
                 ?$"Base runtime foundation initialized with frozen official genetic content (rulesFingerprint={catalog!.EffectiveRuleFingerprint})."
                 :$"Base runtime foundation initialized ({reason})",LogLevel.Info);
@@ -346,6 +362,10 @@ public sealed class ModEntry : Mod
     {
         if(!TryOpenGeneBank(out var message))Monitor.Log($"Germplasm bank unavailable: {message}",LogLevel.Warn);
     }
+
+    private int ResolveNurseryFeePerItem(int baseFee)=>
+        GeneticsProfessionEffects.ResolveNurseryFeePerItem(baseFee,skillConfig.Effects,
+            skillRegistrar.Registered&&skillRegistrar.HasBreederProfession());
 
     private void OnGeneticsBrowserCommand(string command,string[] args)
     {

@@ -232,6 +232,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly BreedingContentPack config;
     private readonly GeneticsBrowserText text;
     private readonly IBreedingOperations operations;
+    private readonly Func<int,int>? nurseryFeeResolver;
     private readonly bool deferMonteCarlo;
     private readonly BreedingPredictionEngine? predictionEngine;
     private readonly BreedingPredictionCache cache=new(32);
@@ -270,7 +271,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
 
     internal BreedingWorkbenchViewModel(Func<BreedingViewSource> sourceReader,IGeneticsQuery? query,
         GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
-        IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false)
+        IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false,
+        Func<int,int>? nurseryFeeResolver=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -279,6 +281,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.text=text??throw new ArgumentNullException(nameof(text));
         this.operations=operations??throw new ArgumentNullException(nameof(operations));
         this.deferMonteCarlo=deferMonteCarlo;
+        this.nurseryFeeResolver=nurseryFeeResolver;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text);
         pages=new List<BreedingPageOption>
@@ -376,9 +379,24 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 BatchQuantity=parsed;
         }
     }
-    public string NurseryCostPreview=>text.Format("workbench.nursery.cost",
-        FormatMoney(config.NurseryFee),nurseryQuantity.ToString(CultureInfo.InvariantCulture),
-        FormatMoney(config.NurseryFee*nurseryQuantity));
+    public string NurseryCostPreview
+    {
+        get
+        {
+            int feePerItem=NurseryFeePerItem;
+            return text.Format("workbench.nursery.cost",FormatMoney(feePerItem),
+                nurseryQuantity.ToString(CultureInfo.InvariantCulture),FormatMoney(feePerItem*nurseryQuantity));
+        }
+    }
+    private int NurseryFeePerItem
+    {
+        get
+        {
+            int baseFee=Math.Max(0,config.NurseryFee);
+            int adjusted=nurseryFeeResolver==null?baseFee:nurseryFeeResolver(baseFee);
+            return Math.Clamp(adjusted,0,baseFee);
+        }
+    }
     public string BatchDurationPreview=>text.Format("workbench.batch.duration.preview",
         config.BreedingDurationDays.ToString(CultureInfo.InvariantCulture));
     public string ReductionPreview=>text.Format("workbench.batch.reduction.preview",
@@ -1000,7 +1018,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             Quantity:nurseryQuantity,
             ExpectedSourceQuantity:entry.Item.Quantity,
             ExpectedMaterialId:entry.Item.MaterialId,
-            FeePerItem:config.NurseryFee,
+            FeePerItem:NurseryFeePerItem,
             DurationDays:config.BreedingDurationDays,
             TransplantReductionDays:config.TransplantGrowthReductionDays);
         ApplyOperationResult(operations.Submit(request),"workbench.action.nursery.success",

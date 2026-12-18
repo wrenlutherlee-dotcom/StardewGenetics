@@ -738,5 +738,19 @@
   "workbench.title": "育种工作台",
   "breeding.prediction.not_available": "不可用",
   "workbench.prediction.running": "正在分批计算预测...",
-  "workbench.prediction.progress": "模拟进度：{0} / {1} 个样本"
+  "workbench.prediction.progress": "模拟进度：{0} / {1} 个样本",
+  "skill.genetics.name": "遗传学",
+  "skill.genetics.description": "研究作物遗传，检测材料，并谨慎筛选与扩繁改良品种。",
+  "skill.genetics.profession.breeder.name": "育种家",
+  "skill.genetics.profession.breeder.description": "降低传统育种成本。",
+  "skill.genetics.profession.researcher.name": "研究员",
+  "skill.genetics.profession.researcher.description": "降低科研与检测成本。",
+  "skill.genetics.profession.selection_expert.name": "选育专家",
+  "skill.genetics.profession.selection_expert.description": "提高筛选与定向选育效率。",
+  "skill.genetics.profession.propagation_expert.name": "繁育专家",
+  "skill.genetics.profession.propagation_expert.description": "提高优良品种扩繁效率。",
+  "skill.genetics.profession.gene_engineer.name": "基因工程师",
+  "skill.genetics.profession.gene_engineer.description": "降低基因工程操作成本。",
+  "skill.genetics.profession.geneticist.name": "遗传学家",
+  "skill.genetics.profession.geneticist.description": "提高遗传分析与科研效率。"
 }

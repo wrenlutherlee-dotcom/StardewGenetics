@@ -11,14 +11,15 @@ internal enum CodexSessionRole
     Guest
 }
 
-/// <summary>图鉴状态写入结果。</summary>
+/// <summary>图鉴状态写入结果；CapacityExceeded 表示贡献数量或总编码长度已达边界且状态未被修改。</summary>
 internal enum CodexMutationResult
 {
     Applied,
     NoChange,
     DeniedGuestReadOnly,
     DeniedUnavailable,
-    Invalid
+    Invalid,
+    CapacityExceeded
 }
 
 /// <summary>主机向客机同步的只读图鉴状态快照消息；包含数据版本、会话标识、修订与状态编码。</summary>
@@ -36,7 +37,7 @@ internal sealed record CodexSyncMessage
     /// <summary>主机共享状态修订号。</summary>
     public long Revision {get;set;}
 
-    /// <summary>经 CodexSaveStateCodec 编码的图鉴状态 JSON。</summary>
+    /// <summary>经 CodexSaveStateCodec 编码的只读共享知识 v2 状态 JSON（不含个人贡献）。</summary>
     public string StateJson {get;set;}="";
 }
 
@@ -52,11 +53,11 @@ internal sealed class CodexSyncRequest
 
 /// <summary>
 /// Base 存档级图鉴知识会话：主机权威写入与持久化，客机只读接收主机快照；
-/// 难度切换不删除知识，所有写入受权威角色与可写状态约束。
+/// 难度切换不删除知识，所有写入（含个人贡献基础记录）受权威角色与可写状态约束。
 /// </summary>
 internal sealed class CodexSession
 {
-    internal const int SyncProtocolVersion=1;
+    internal const int SyncProtocolVersion=2;
     private const int MaximumStateJsonLength=CodexSaveStateCodec.MaximumJsonLength;
 
     internal CodexSessionRole Role {get;private set;}
@@ -165,11 +166,29 @@ internal sealed class CodexSession
         return CodexMutationResult.NoChange;
     }
 
+    /// <summary>主机记录个人贡献基础事件；不写入经验数值，重复事件去重，客机与只读状态拒绝。</summary>
+    internal CodexMutationResult RecordContribution(string? playerId,ContributionKind kind,string? referenceKey,
+        int gameDay,string? eventDiscriminator=null)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        var outcome=ContributionLedger.Record(State,playerId,kind,referenceKey,gameDay,eventDiscriminator,out _);
+        if(outcome==ContributionOutcome.Added)
+        {
+            Revision++;
+            return CodexMutationResult.Applied;
+        }
+        if(outcome==ContributionOutcome.Duplicate)return CodexMutationResult.NoChange;
+        if(outcome is ContributionOutcome.LimitReached or ContributionOutcome.CapacityExceeded)
+            return CodexMutationResult.CapacityExceeded;
+        return CodexMutationResult.Invalid;
+    }
+
     internal CodexSyncMessage? CreateHostSnapshot()
     {
         if(Role!=CodexSessionRole.Host||State==null||string.IsNullOrWhiteSpace(SessionId))return null;
         string encoded;
-        try{encoded=CodexSaveStateCodec.Encode(State);}
+        try{encoded=CodexSaveStateCodec.EncodeForGuestSnapshot(State);}
         catch(InvalidOperationException){return null;}
         return new CodexSyncMessage
         {
@@ -197,6 +216,7 @@ internal sealed class CodexSession
         }
         if(!CodexSaveStateCodec.TryDecode(message.StateJson,out var decoded)||decoded==null)
             return CodexMutationResult.Invalid;
+        decoded.Contributions.Clear();
         State=decoded;
         SessionId=message.SessionId;
         Revision=message.Revision;

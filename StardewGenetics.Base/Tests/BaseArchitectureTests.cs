@@ -46,17 +46,19 @@ public sealed class BaseArchitectureTests
         Assert.False(rootElement.TryGetProperty("UpdateKeys",out _));
 
         var dependencies=rootElement.GetProperty("Dependencies").EnumerateArray().ToArray();
-        Assert.Equal(2,dependencies.Length);
+        Assert.Equal(3,dependencies.Length);
         var host=Assert.Single(dependencies,dependency=>dependency.GetProperty("UniqueID").GetString()=="StardewGenetics.Host");
         Assert.True(host.GetProperty("IsRequired").GetBoolean());
         var stardewUi=Assert.Single(dependencies,dependency=>
             dependency.GetProperty("UniqueID").GetString()=="focustense.StardewUI");
         Assert.True(stardewUi.GetProperty("IsRequired").GetBoolean());
         Assert.Equal("0.6.4-unofficial-mushymato.1",stardewUi.GetProperty("MinimumVersion").GetString());
+        var spaceCore=Assert.Single(dependencies,dependency=>
+            dependency.GetProperty("UniqueID").GetString()=="spacechase0.SpaceCore");
+        Assert.True(spaceCore.GetProperty("IsRequired").GetBoolean());
+        Assert.Equal("1.28.4",spaceCore.GetProperty("MinimumVersion").GetString());
         Assert.DoesNotContain("StardewGenetics.Core",manifestText,StringComparison.Ordinal);
         Assert.DoesNotContain("Pathoschild.ContentPatcher",manifestText,StringComparison.Ordinal);
-        Assert.DoesNotContain("spacechase0",manifestText,StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("SpaceCore",manifestText,StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("GenericModConfigMenu",manifestText,StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Automate",manifestText,StringComparison.OrdinalIgnoreCase);
 
@@ -80,14 +82,24 @@ public sealed class BaseArchitectureTests
         Assert.Equal("false",core.Attribute("Private")?.Value);
         Assert.Equal("false",hostReference.Attribute("Private")?.Value);
         Assert.Contains("IncludeLegacyReference=false",core.Attribute("AdditionalProperties")?.Value,StringComparison.Ordinal);
-        Assert.Empty(project.Descendants("Reference").ToArray());
-        Assert.Empty(project.Descendants("HintPath").ToArray());
+        var assemblyReferences=project.Descendants("Reference").ToArray();
+        var spaceCoreReference=Assert.Single(assemblyReferences);
+        Assert.Equal("SpaceCore",spaceCoreReference.Attribute("Include")?.Value);
+        var hintPath=Assert.Single(spaceCoreReference.Descendants("HintPath"));
+        Assert.Equal("$(SpaceCorePath)\\SpaceCore.dll",hintPath.Value);
+        Assert.Equal("false",spaceCoreReference.Descendants("Private").Single().Value);
+        Assert.Equal("false",spaceCoreReference.Descendants("SpecificVersion").Single().Value);
+        Assert.Equal("$(GamePath)\\Mods\\SpaceCore",Property(project,"SpaceCorePath"));
+        Assert.Contains("ValidateSpaceCoreReference",ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj"),StringComparison.Ordinal);
+        Assert.DoesNotContain("C:\\",ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj"),StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("storygames",ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj"),StringComparison.OrdinalIgnoreCase);
 
         foreach(var relativeAsset in new[]
                 {
                     "manifest.json","assets/genetics.json","assets/views/GeneticsBrowser.sml",
                     "assets/views/Codex.sml","assets/views/MaterialDetail.sml","assets/views/GeneBank.sml",
                     "assets/sprites/codex.png","assets/sprites/codex.json",
+                    "assets/sprites/genetics_skill.png","assets/sprites/genetics_skill.json",
                     "i18n/default.json","i18n/zh.json"
                 })
         {
@@ -100,11 +112,12 @@ public sealed class BaseArchitectureTests
         var baseProjectText=ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj");
         foreach(var forbidden in new[]
                 {
-                    "Content Patcher","StardewUI.dll","SpaceCore","GenericModConfigMenu","GMCM","Automate"
+                    "Content Patcher","StardewUI.dll","GenericModConfigMenu","GMCM","Automate"
                 })
         {
             Assert.DoesNotContain(forbidden,baseProjectText,StringComparison.OrdinalIgnoreCase);
         }
+        Assert.Contains("SpaceCore",baseProjectText,StringComparison.Ordinal);
         var contract=ReadFile("StardewGenetics.Base","Ui","IViewEngine.cs");
         Assert.Contains("interface IViewEngine",contract,StringComparison.Ordinal);
         Assert.Contains("CreateMenuControllerFromAsset",contract,StringComparison.Ordinal);
@@ -113,6 +126,31 @@ public sealed class BaseArchitectureTests
         Assert.Contains("MIT License",contract,StringComparison.Ordinal);
         Assert.Contains("StardewUI Continued",contract,StringComparison.Ordinal);
         Assert.DoesNotContain("IViewEngine",baseProjectText,StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PackagingExcludesThirdPartyAssembliesAndCoreHostRemainIndependent()
+    {
+        var script=ReadFile("scripts","package-dev.ps1");
+        foreach(var forbidden in new[]
+                {
+                    "SpaceCore.dll","StardewUI.dll","ContentPatcher.dll","GenericModConfigMenu.dll",
+                    "StardewValley.dll","StardewModdingAPI.dll","0Harmony.dll"
+                })
+        {
+            Assert.Contains("'"+forbidden+"'",script,StringComparison.Ordinal);
+        }
+        var baseProject=ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj");
+        Assert.Contains("SpaceCore.dll",baseProject,StringComparison.Ordinal);
+        Assert.Contains("<Private>false</Private>",baseProject,StringComparison.Ordinal);
+        var coreProject=ReadFile("StardewGenetics.Core","StardewGenetics.Core.csproj");
+        var hostProject=ReadFile("StardewGenetics.Host","StardewGenetics.Host.csproj");
+        foreach(var project in new[]{coreProject,hostProject})
+        {
+            Assert.DoesNotContain("SpaceCore",project,StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("StardewUI",project,StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("StardewGenetics.Base",project,StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -188,13 +226,31 @@ public sealed class BaseArchitectureTests
             {
                 Assert.DoesNotContain(legacy,text,StringComparison.Ordinal);
             }
-            foreach(var unusedFramework in new[]
-                    {
-                        "SpaceCore","GenericModConfigMenu","spaceshase0","Automate",
-                        "Pathoschild.ContentPatcher","ContentPatcher"
-                    })
+            bool spaceCoreAdapter=source.EndsWith(Path.Combine("Gameplay","SpaceCoreGeneticsSkillAdapter.cs"),
+                StringComparison.Ordinal);
+            if(!spaceCoreAdapter)
             {
-                Assert.DoesNotContain(unusedFramework,text,StringComparison.OrdinalIgnoreCase);
+                foreach(var unusedFramework in new[]
+                        {
+                            "GenericModConfigMenu","spaceshase0","Automate",
+                            "Pathoschild.ContentPatcher","ContentPatcher",
+                            "using SpaceCore","Skills.RegisterSkill","Skills.Skill","SpaceCore."
+                        })
+                {
+                    Assert.DoesNotContain(unusedFramework,text,StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            else
+            {
+                Assert.Contains("using SpaceCore;",text,StringComparison.Ordinal);
+                Assert.Contains("Skills.RegisterSkill(",text,StringComparison.Ordinal);
+                Assert.Contains("Skills.Skill",text,StringComparison.Ordinal);
+                foreach(var forbidden in new[]
+                        {
+                            "GenericModConfigMenu","ContentPatcher","Automate","AddExperience",
+                            "AddCustomSkillExperience","AddExperienceForCustomSkill"
+                        })
+                    Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
             }
             if(!source.EndsWith(Path.Combine("Ui","SmapiTooltipHook.cs"),StringComparison.Ordinal))
                 Assert.DoesNotContain("HarmonyLib",text,StringComparison.Ordinal);

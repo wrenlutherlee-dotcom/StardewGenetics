@@ -15,7 +15,7 @@ namespace StardewGenetics.Base;
 /// </summary>
 internal sealed class CodexRuntime
 {
-    internal const string SaveDataKey="genetics-codex-v1";
+    internal const string SaveDataKey=CodexSaveMigration.CurrentSaveDataKey;
     internal const string SyncMessageType="StardewGenetics.Base/codex.sync";
     internal const string SyncRequestType="StardewGenetics.Base/codex.request";
     private const int MaximumPendingItems=64;
@@ -387,21 +387,22 @@ internal sealed class CodexRuntime
         bool writable=true;
         try
         {
-            var raw=helper.Data.ReadSaveData<string>(SaveDataKey);
-            if(string.IsNullOrWhiteSpace(raw))
-            {
-                state=new CodexSaveState();
-            }
-            else if(CodexSaveStateCodec.TryDecode(raw,out var decoded)&&decoded!=null)
-            {
-                state=decoded;
-            }
-            else
-            {
-                monitor.Log("Base codex save data is invalid or unsupported; original data is preserved and codex writes are disabled for this save.",LogLevel.Error);
-                state=new CodexSaveState();
-                writable=false;
-            }
+            var loaded=CodexSaveMigration.Load(
+                ()=>helper.Data.ReadSaveData<string>(CodexSaveMigration.CurrentSaveDataKey),
+                ()=>helper.Data.ReadSaveData<string>(CodexSaveMigration.LegacySaveDataKey),
+                encoded=>helper.Data.WriteSaveData(CodexSaveMigration.CurrentSaveDataKey,encoded),
+                ()=>helper.Data.ReadSaveData<string>(CodexSaveMigration.CurrentSaveDataKey));
+            state=loaded.State;
+            writable=loaded.Writable;
+            if(loaded.Status is CodexLoadStatus.CurrentInvalid or CodexLoadStatus.LegacyInvalid or
+                CodexLoadStatus.StorageReadFailed or CodexLoadStatus.MigrationVerificationFailed)
+                monitor.Log(loaded.Diagnostic,LogLevel.Error);
+            else if(loaded.Status==CodexLoadStatus.MigrationWriteFailed)
+                monitor.Log(loaded.Diagnostic,LogLevel.Warn);
+            else if(loaded.Status==CodexLoadStatus.Migrated)
+                monitor.Log(loaded.Diagnostic,LogLevel.Info);
+            else if(loaded.Status==CodexLoadStatus.Fresh)
+                monitor.Log(loaded.Diagnostic,LogLevel.Trace);
         }
         catch(Exception ex)
         {
@@ -493,7 +494,7 @@ internal sealed class CodexRuntime
         try
         {
             var encoded=CodexSaveStateCodec.Encode(session.State);
-            helper.Data.WriteSaveData(SaveDataKey,encoded);
+            helper.Data.WriteSaveData(CodexSaveMigration.CurrentSaveDataKey,encoded);
             if(saveRetry.MarkSuccess())
                 monitor.Log("Base codex save data retry succeeded; pending shared state persisted.",LogLevel.Info);
         }

@@ -20,6 +20,9 @@ internal sealed class SpeciesKnowledgeEntry
     public int SchemaVersion {get;set;}
     public KnowledgeLevel Level {get;set;}=KnowledgeLevel.Observed;
     public List<int> ObservedPloidies {get;set;}=new();
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
 /// <summary>已发现并观察的性状/效果条目。</summary>
@@ -30,6 +33,9 @@ internal sealed class TraitKnowledgeEntry
     public int SchemaVersion {get;set;}
     public string EffectId {get;set;}="";
     public KnowledgeLevel Level {get;set;}=KnowledgeLevel.Observed;
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
 /// <summary>已掌握的等位基因知识条目（需后续检测解锁）。</summary>
@@ -41,6 +47,9 @@ internal sealed class AlleleKnowledgeEntry
     public string LocusId {get;set;}="";
     public string AlleleId {get;set;}="";
     public KnowledgeLevel Level {get;set;}=KnowledgeLevel.Mastered;
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
 /// <summary>已掌握基因型中的单个位点等位基因列表。</summary>
@@ -48,6 +57,9 @@ internal sealed class GenotypeGeneEntry
 {
     public string LocusId {get;set;}="";
     public List<string> Alleles {get;set;}=new();
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
 /// <summary>已掌握的完整基因型知识条目，按规范化遗传结构去重。</summary>
@@ -60,6 +72,9 @@ internal sealed class GenotypeKnowledgeEntry
     public string GenotypeKey {get;set;}="";
     public KnowledgeLevel Level {get;set;}=KnowledgeLevel.Mastered;
     public List<GenotypeGeneEntry> Genes {get;set;}=new();
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
 /// <summary>特定材料的检测掌握记录；仅在检测或满足条件的克隆继承时产生。</summary>
@@ -71,12 +86,15 @@ internal sealed class MaterialDetectionEntry
     public int SchemaVersion {get;set;}
     public string GenotypeKey {get;set;}="";
     public KnowledgeLevel Level {get;set;}=KnowledgeLevel.Mastered;
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
-/// <summary>Base 存档玩法状态：农场共享遗传图鉴知识及主机权威科研难度。</summary>
+/// <summary>Base 存档玩法状态 v2：农场共享遗传图鉴知识、主机权威科研难度及个人贡献引用记录。</summary>
 internal sealed class CodexSaveState
 {
-    internal const int CurrentVersion=1;
+    internal const int CurrentVersion=2;
 
     public int Version {get;set;}=CurrentVersion;
     public ResearchDifficulty Difficulty {get;set;}=ResearchDifficulty.Normal;
@@ -85,13 +103,27 @@ internal sealed class CodexSaveState
     public List<AlleleKnowledgeEntry> Alleles {get;set;}=new();
     public List<GenotypeKnowledgeEntry> Genotypes {get;set;}=new();
     public List<MaterialDetectionEntry> Detections {get;set;}=new();
+    public List<ContributionRecord> Contributions {get;set;}=new();
 }
 
-/// <summary>图鉴存档状态编解码：严格校验版本与结构，失败拒绝而不静默重置原文。</summary>
+/// <summary>科研数据编码结果：成功、结构非法或超过总长度上限。</summary>
+internal enum CodexEncodeStatus
+{
+    Ok,
+    Invalid,
+    SizeLimitExceeded
+}
+
+/// <summary>
+/// 图鉴科研数据编解码：v2 严格校验版本、结构、唯一键与未知字段；
+/// 旧 v1 仅通过专用迁移解码读取，不覆盖旧键；失败拒绝而不静默重置原文。
+/// </summary>
 internal static class CodexSaveStateCodec
 {
-    internal const int MaximumJsonLength=1_000_000;
+    internal const int MaximumJsonLength=4_000_000;
+    internal const int LegacyMaximumJsonLength=1_000_000;
     internal const int MaximumEntriesPerKind=10_000;
+    internal const int MaximumContributions=10_000;
 
     private static readonly JsonSerializerOptions Options=new()
     {
@@ -108,13 +140,32 @@ internal static class CodexSaveStateCodec
         public List<AlleleKnowledgeEntry>? Alleles {get;set;}
         public List<GenotypeKnowledgeEntry>? Genotypes {get;set;}
         public List<MaterialDetectionEntry>? Detections {get;set;}
+        public List<ContributionRecord>? Contributions {get;set;}
+
+        [JsonExtensionData]
+        public Dictionary<string,JsonElement>? Additional {get;set;}
     }
 
-    internal static string Encode(CodexSaveState state)
+    private sealed class LegacySaveDto
     {
-        ArgumentNullException.ThrowIfNull(state);
-        var normalized=Normalize(state);
-        return JsonSerializer.Serialize(new SaveDto
+        public int Version {get;set;}
+        public ResearchDifficulty Difficulty {get;set;}=ResearchDifficulty.Normal;
+        public List<SpeciesKnowledgeEntry>? Species {get;set;}
+        public List<TraitKnowledgeEntry>? Traits {get;set;}
+        public List<AlleleKnowledgeEntry>? Alleles {get;set;}
+        public List<GenotypeKnowledgeEntry>? Genotypes {get;set;}
+        public List<MaterialDetectionEntry>? Detections {get;set;}
+
+        [JsonExtensionData]
+        public Dictionary<string,JsonElement>? Additional {get;set;}
+    }
+
+    internal static CodexEncodeStatus TryEncode(CodexSaveState? state,out string? json)
+    {
+        json=null;
+        if(state==null||!IsValid(state))return CodexEncodeStatus.Invalid;
+        var normalized=NormalizeCore(state,includeContributions:true);
+        string serialized=JsonSerializer.Serialize(new SaveDto
         {
             Version=normalized.Version,
             Difficulty=normalized.Difficulty,
@@ -122,8 +173,24 @@ internal static class CodexSaveStateCodec
             Traits=normalized.Traits,
             Alleles=normalized.Alleles,
             Genotypes=normalized.Genotypes,
-            Detections=normalized.Detections
+            Detections=normalized.Detections,
+            Contributions=normalized.Contributions
         },Options);
+        if(serialized.Length>MaximumJsonLength)return CodexEncodeStatus.SizeLimitExceeded;
+        json=serialized;
+        return CodexEncodeStatus.Ok;
+    }
+
+    internal static string Encode(CodexSaveState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return TryEncode(state,out var json) switch
+        {
+            CodexEncodeStatus.Ok=>json!,
+            CodexEncodeStatus.SizeLimitExceeded=>
+                throw new InvalidOperationException("Codex save state exceeds maximum size."),
+            _=>throw new InvalidOperationException("Invalid codex save state.")
+        };
     }
 
     internal static bool TryDecode(string? json,out CodexSaveState? state)
@@ -138,9 +205,10 @@ internal static class CodexSaveStateCodec
         catch(JsonException){return false;}
         catch(NotSupportedException){return false;}
         catch(ArgumentException){return false;}
-        if(dto==null||dto.Version!=CodexSaveState.CurrentVersion||
+        if(dto==null||!NoExtra(dto.Additional)||dto.Version!=CodexSaveState.CurrentVersion||
             !Enum.IsDefined(typeof(ResearchDifficulty),dto.Difficulty)||
-            dto.Species==null||dto.Traits==null||dto.Alleles==null||dto.Genotypes==null||dto.Detections==null)
+            dto.Species==null||dto.Traits==null||dto.Alleles==null||dto.Genotypes==null||
+            dto.Detections==null||dto.Contributions==null)
             return false;
         var candidate=new CodexSaveState
         {
@@ -150,17 +218,83 @@ internal static class CodexSaveStateCodec
             Traits=dto.Traits,
             Alleles=dto.Alleles,
             Genotypes=dto.Genotypes,
-            Detections=dto.Detections
+            Detections=dto.Detections,
+            Contributions=dto.Contributions
         };
         if(!IsValid(candidate))return false;
         state=Normalize(candidate);
         return true;
     }
 
+    internal static bool TryDecodeLegacyV1(string? json,out CodexSaveState? state)
+    {
+        state=null;
+        if(string.IsNullOrWhiteSpace(json)||json.Length>LegacyMaximumJsonLength)return false;
+        LegacySaveDto? dto;
+        try
+        {
+            dto=JsonSerializer.Deserialize<LegacySaveDto>(json,Options);
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+        catch(ArgumentException){return false;}
+        if(dto==null||!NoExtra(dto.Additional)||dto.Version!=1||
+            !Enum.IsDefined(typeof(ResearchDifficulty),dto.Difficulty)||
+            dto.Species==null||dto.Traits==null||dto.Alleles==null||dto.Genotypes==null||
+            dto.Detections==null)
+            return false;
+        var candidate=new CodexSaveState
+        {
+            Version=1,
+            Difficulty=dto.Difficulty,
+            Species=dto.Species,
+            Traits=dto.Traits,
+            Alleles=dto.Alleles,
+            Genotypes=dto.Genotypes,
+            Detections=dto.Detections,
+            Contributions=new List<ContributionRecord>()
+        };
+        if(!IsValidCore(candidate,includeContributions:false))return false;
+        state=NormalizeCore(candidate,includeContributions:false);
+        return true;
+    }
+
+    internal static CodexSaveState MigrateV1ToCurrent(CodexSaveState legacy)
+    {
+        ArgumentNullException.ThrowIfNull(legacy);
+        if(legacy.Version!=1||!IsValidCore(legacy,includeContributions:false))
+            throw new InvalidOperationException("Invalid legacy codex save state.");
+        var migrated=new CodexSaveState
+        {
+            Version=CodexSaveState.CurrentVersion,
+            Difficulty=legacy.Difficulty,
+            Species=legacy.Species,
+            Traits=legacy.Traits,
+            Alleles=legacy.Alleles,
+            Genotypes=legacy.Genotypes,
+            Detections=legacy.Detections,
+            Contributions=new List<ContributionRecord>()
+        };
+        return Normalize(migrated);
+    }
+
+    internal static string EncodeForGuestSnapshot(CodexSaveState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var normalized=Normalize(state);
+        normalized.Contributions.Clear();
+        return Encode(normalized);
+    }
+
     internal static CodexSaveState Normalize(CodexSaveState state)
     {
         if(!IsValid(state))
             throw new InvalidOperationException("Invalid codex save state.");
+        return NormalizeCore(state,includeContributions:true);
+    }
+
+    private static CodexSaveState NormalizeCore(CodexSaveState state,bool includeContributions)
+    {
         return new CodexSaveState
         {
             Version=state.Version,
@@ -235,14 +369,32 @@ internal static class CodexSaveStateCodec
                     SchemaVersion=entry.SchemaVersion,
                     GenotypeKey=entry.GenotypeKey,
                     Level=entry.Level
-                }).ToList()
+                }).ToList(),
+            Contributions=includeContributions
+                ?state.Contributions
+                    .OrderBy(entry=>entry.EventId,StringComparer.Ordinal)
+                    .Select(entry=>new ContributionRecord
+                    {
+                        EventId=entry.EventId,
+                        PlayerId=entry.PlayerId,
+                        Kind=entry.Kind,
+                        ReferenceKey=entry.ReferenceKey,
+                        GameDay=entry.GameDay
+                    }).ToList()
+                :new List<ContributionRecord>()
         };
     }
 
     private static bool IsValid(CodexSaveState state)
     {
         if(state==null||state.Version!=CodexSaveState.CurrentVersion||
-            !Enum.IsDefined(typeof(ResearchDifficulty),state.Difficulty)||
+            state.Contributions==null)return false;
+        return IsValidCore(state,includeContributions:true);
+    }
+
+    private static bool IsValidCore(CodexSaveState state,bool includeContributions)
+    {
+        if(state==null||!Enum.IsDefined(typeof(ResearchDifficulty),state.Difficulty)||
             state.Species==null||state.Traits==null||state.Alleles==null||
             state.Genotypes==null||state.Detections==null)return false;
         if(state.Species.Count>MaximumEntriesPerKind||state.Traits.Count>MaximumEntriesPerKind||
@@ -251,38 +403,39 @@ internal static class CodexSaveStateCodec
         var speciesKeys=new HashSet<(string,string,int)>();
         foreach(var entry in state.Species)
         {
-            if(entry==null||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||entry.SchemaVersion<=0||
-                !ValidStoredLevel(entry.Level)||entry.ObservedPloidies==null||
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||
+                entry.SchemaVersion<=0||!ValidStoredLevel(entry.Level)||entry.ObservedPloidies==null||
                 entry.ObservedPloidies.Count>64||entry.ObservedPloidies.Any(value=>value<=0)||
                 !speciesKeys.Add((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion)))return false;
         }
         var traitKeys=new HashSet<(string,string,int,string)>();
         foreach(var entry in state.Traits)
         {
-            if(entry==null||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||entry.SchemaVersion<=0||
-                !ValidId(entry.EffectId)||!ValidStoredLevel(entry.Level)||
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||
+                entry.SchemaVersion<=0||!ValidId(entry.EffectId)||!ValidStoredLevel(entry.Level)||
                 !traitKeys.Add((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion,entry.EffectId)))return false;
         }
         var alleleKeys=new HashSet<(string,string,int,string,string)>();
         foreach(var entry in state.Alleles)
         {
-            if(entry==null||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||entry.SchemaVersion<=0||
-                !ValidId(entry.LocusId)||!ValidId(entry.AlleleId)||!ValidStoredLevel(entry.Level)||
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||
+                entry.SchemaVersion<=0||!ValidId(entry.LocusId)||!ValidId(entry.AlleleId)||
+                !ValidStoredLevel(entry.Level)||
                 !alleleKeys.Add((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion,entry.LocusId,entry.AlleleId)))
                 return false;
         }
         var genotypeKeys=new HashSet<(string,string,int,string)>();
         foreach(var entry in state.Genotypes)
         {
-            if(entry==null||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||entry.SchemaVersion<=0||
-                entry.Ploidy<=0||!ValidId(entry.GenotypeKey)||!ValidStoredLevel(entry.Level)||
-                entry.Genes==null||entry.Genes.Count>64||
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||
+                entry.SchemaVersion<=0||entry.Ploidy<=0||!ValidId(entry.GenotypeKey)||
+                !ValidStoredLevel(entry.Level)||entry.Genes==null||entry.Genes.Count>64||
                 !genotypeKeys.Add((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion,entry.GenotypeKey)))
                 return false;
             var loci=new HashSet<string>(StringComparer.Ordinal);
             foreach(var gene in entry.Genes)
             {
-                if(gene==null||!ValidId(gene.LocusId)||!loci.Add(gene.LocusId)||
+                if(gene==null||!NoExtra(gene.Additional)||!ValidId(gene.LocusId)||!loci.Add(gene.LocusId)||
                     gene.Alleles==null||gene.Alleles.Count==0||gene.Alleles.Count>16||
                     gene.Alleles.Any(allele=>!ValidId(allele)))return false;
             }
@@ -290,9 +443,20 @@ internal static class CodexSaveStateCodec
         var detectionKeys=new HashSet<string>(StringComparer.Ordinal);
         foreach(var entry in state.Detections)
         {
-            if(entry==null||!ValidId(entry.MaterialId)||!ValidId(entry.SpeciesId)||!ValidId(entry.SchemaId)||
-                entry.SchemaVersion<=0||!ValidId(entry.GenotypeKey)||!ValidStoredLevel(entry.Level)||
-                !detectionKeys.Add(entry.MaterialId))return false;
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.MaterialId)||!ValidId(entry.SpeciesId)||
+                !ValidId(entry.SchemaId)||entry.SchemaVersion<=0||!ValidId(entry.GenotypeKey)||
+                !ValidStoredLevel(entry.Level)||!detectionKeys.Add(entry.MaterialId))return false;
+        }
+        if(!includeContributions)return true;
+        if(state.Contributions==null||state.Contributions.Count>MaximumContributions)return false;
+        var eventIds=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var entry in state.Contributions)
+        {
+            if(entry==null||!NoExtra(entry.Additional)||!ContributionIdentity.ValidToken(entry.EventId)||
+                !ContributionIdentity.ValidToken(entry.PlayerId)||
+                !Enum.IsDefined(typeof(ContributionKind),entry.Kind)||
+                !ContributionIdentity.ValidToken(entry.ReferenceKey)||entry.GameDay<0||
+                !eventIds.Add(entry.EventId))return false;
         }
         return true;
     }
@@ -301,4 +465,7 @@ internal static class CodexSaveStateCodec
 
     private static bool ValidStoredLevel(KnowledgeLevel level)=>
         Enum.IsDefined(typeof(KnowledgeLevel),level)&&level!=KnowledgeLevel.Unknown;
+
+    private static bool NoExtra(Dictionary<string,JsonElement>? additional)=>
+        additional==null||additional.Count==0;
 }

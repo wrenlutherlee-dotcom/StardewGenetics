@@ -25,6 +25,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private readonly BaseConfig localConfig;
     private readonly CodexRuntime codexRuntime;
     private readonly BaseFinalContentProvider finalContent;
+    private readonly Func<int,int>? nurseryFeeResolver;
     private readonly BreedingGuestSession guestSession=new();
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
@@ -45,13 +46,14 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private long nextHostAttachTick;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
-        BaseFinalContentProvider finalContent)
+        BaseFinalContentProvider finalContent,Func<int,int>? nurseryFeeResolver=null)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
         this.localConfig=localConfig??throw new ArgumentNullException(nameof(localConfig));
         this.codexRuntime=codexRuntime??throw new ArgumentNullException(nameof(codexRuntime));
         this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
+        this.nurseryFeeResolver=nurseryFeeResolver;
     }
 
     internal event Action? StateChanged;
@@ -355,7 +357,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     {
         var text=Text;
         return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,Config,text,this,
-            deferMonteCarlo:true);
+            deferMonteCarlo:true,nurseryFeeResolver:nurseryFeeResolver);
     }
 
     public HostBreedingOperationResult Submit(HostBreedingRequest request)

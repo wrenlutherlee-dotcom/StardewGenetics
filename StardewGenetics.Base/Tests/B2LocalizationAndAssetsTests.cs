@@ -58,7 +58,7 @@ public sealed class B2LocalizationAndAssetsTests
         var english=LoadTranslations("default.json");
         var chinese=LoadTranslations("zh.json");
         var baseDirectory=B2TestSupport.BaseDirectory();
-        var pattern=new Regex("\"((?:codex|material|tooltip|phenotype|lineage|difficulty|console|browser)\\.[A-Za-z0-9._-]+)\"");
+        var pattern=new Regex("\"((?:codex|material|tooltip|phenotype|lineage|difficulty|console|browser|skill)\\.[A-Za-z0-9._-]+)\"");
         var usedKeys=new HashSet<string>(StringComparer.Ordinal);
         foreach(var file in Directory.GetFiles(baseDirectory,"*.cs",SearchOption.AllDirectories)
             .Where(path=>!path.Contains(Path.Combine("Tests",string.Empty),StringComparison.Ordinal))
@@ -138,7 +138,8 @@ public sealed class B2LocalizationAndAssetsTests
 
         var state=new CodexSaveState();
         Assert.Equal(ResearchDifficulty.Normal,state.Difficulty);
-        Assert.Equal(1,state.Version);
+        Assert.Equal(2,CodexSaveState.CurrentVersion);
+        Assert.Equal(2,state.Version);
         Assert.Contains("\"Difficulty\":\"Normal\"",CodexSaveStateCodec.Encode(state),StringComparison.Ordinal);
         Assert.NotNull(typeof(CodexSaveState).GetProperty(nameof(CodexSaveState.Difficulty)));
         var officialText=B2TestSupport.OfficialJson();

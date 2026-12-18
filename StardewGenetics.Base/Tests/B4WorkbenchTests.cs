@@ -16,7 +16,8 @@ public sealed class B4WorkbenchTests
         internal B4ViewModelHarness Harness {get;}
         internal CodexSaveState Mastered {get;}
 
-        internal Fixture(ResearchDifficulty difficulty=ResearchDifficulty.Normal,bool mastered=true)
+        internal Fixture(ResearchDifficulty difficulty=ResearchDifficulty.Normal,bool mastered=true,
+            Func<int,int>? nurseryFeeResolver=null)
         {
             Env=new B4PredictionEnv();
             Record=Env.Record(("A",new[]{"A","a"}),("B",new[]{"B","b"}));
@@ -38,7 +39,7 @@ public sealed class B4WorkbenchTests
                     qualifiedItemId:"(O)DemoB4Seedling"),
                 B4ViewModelHarness.Item(4,"Ordinary Seed",5,false,false,null,null,qualifiedItemId:"(O)100")
             };
-            Harness=new B4ViewModelHarness(Env,items);
+            Harness=new B4ViewModelHarness(Env,nurseryFeeResolver,items);
             Harness.Source=Harness.Source with {CodexState=Mastered,Difficulty=difficulty,
                 SaveGeneration=1,CodexRevision=2};
             Harness.Vm.Refresh();
@@ -108,6 +109,24 @@ public sealed class B4WorkbenchTests
         vm.StartNursery();
         Assert.True(vm.LastActionFailed);
         Assert.Equal("Not enough gold for nursery.",vm.LastErrorLabel);
+    }
+
+    [Fact]
+    public void NurseryCostPreviewAndRequestUseInjectedProfessionFeeResolverWithoutChangingConfig()
+    {
+        var fixture=new Fixture(nurseryFeeResolver:baseFee=>baseFee/2);
+        var vm=fixture.Harness.Vm;
+        vm.SelectFirst(fixture.Entry(0));
+        vm.NurseryQuantity=2;
+        Assert.Contains("10",vm.NurseryCostPreview);
+        Assert.Contains("20",vm.NurseryCostPreview);
+        vm.StartNursery();
+        var request=Assert.Single(fixture.Harness.Operations.Requests);
+        Assert.Equal(HostBreedingAction.Nursery,request.Action);
+        Assert.Equal(10,request.FeePerItem);
+        Assert.Equal(2,request.Quantity);
+        Assert.Equal(20,fixture.Harness.Config.NurseryFee);
+        Assert.False(vm.LastActionFailed);
     }
 
     [Fact]

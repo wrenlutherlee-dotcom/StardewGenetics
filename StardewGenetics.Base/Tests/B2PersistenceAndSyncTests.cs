@@ -37,9 +37,10 @@ public sealed class B2PersistenceAndSyncTests
         Assert.False(CodexSaveStateCodec.TryDecode(string.Empty,out _));
         Assert.False(CodexSaveStateCodec.TryDecode("{",out _));
         Assert.False(CodexSaveStateCodec.TryDecode("{}",out _));
-        Assert.False(CodexSaveStateCodec.TryDecode(first.Replace("\"Version\":1","\"Version\":2",StringComparison.Ordinal),out _));
+        Assert.False(CodexSaveStateCodec.TryDecode(first.Replace("\"Version\":2","\"Version\":3",StringComparison.Ordinal),out _));
+        Assert.False(CodexSaveStateCodec.TryDecode(first.Replace("\"Version\":2","\"Version\":1",StringComparison.Ordinal),out _));
         Assert.False(CodexSaveStateCodec.TryDecode(first.Replace("\"Difficulty\":\"Hard\"","\"Difficulty\":\"UnknownLevel\"",StringComparison.Ordinal),out _));
-        Assert.False(CodexSaveStateCodec.TryDecode("{\"Version\":1,\"Difficulty\":\"Normal\",\"Species\":[{\"SpeciesId\":\"x\",\"SchemaId\":\"s\",\"SchemaVersion\":1,\"Level\":\"Observed\",\"ObservedPloidies\":[2]},{\"SpeciesId\":\"x\",\"SchemaId\":\"s\",\"SchemaVersion\":1,\"Level\":\"Observed\",\"ObservedPloidies\":[2]}],\"Traits\":[],\"Alleles\":[],\"Genotypes\":[],\"Detections\":[]}",out _));
+        Assert.False(CodexSaveStateCodec.TryDecodeLegacyV1("{\"Version\":1,\"Difficulty\":\"Normal\",\"Species\":[{\"SpeciesId\":\"x\",\"SchemaId\":\"s\",\"SchemaVersion\":1,\"Level\":\"Observed\",\"ObservedPloidies\":[2]},{\"SpeciesId\":\"x\",\"SchemaId\":\"s\",\"SchemaVersion\":1,\"Level\":\"Observed\",\"ObservedPloidies\":[2]}],\"Traits\":[],\"Alleles\":[],\"Genotypes\":[],\"Detections\":[]}",out _));
 
         var duplicate=new CodexSaveState();
         duplicate.Species.Add(new SpeciesKnowledgeEntry
@@ -128,7 +129,8 @@ public sealed class B2PersistenceAndSyncTests
         Assert.Equal(CodexMutationResult.NoChange,guest.ApplyGuestSnapshot(snapshot));
         Assert.Equal(guestJson,CodexSaveStateCodec.Encode(guest.State!));
         Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with {Revision=0}));
-        Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with {Version=2}));
+        Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with {Version=1}));
+        Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with {Version=99}));
         Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with {SessionId="session-b"}));
         Assert.Equal(CodexMutationResult.Invalid,guest.ApplyGuestSnapshot(snapshot with
         {

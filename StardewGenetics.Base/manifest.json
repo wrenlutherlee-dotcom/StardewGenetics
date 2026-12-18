@@ -8,6 +8,7 @@
   "MinimumApiVersion": "4.0.0",
   "Dependencies": [
     { "UniqueID": "StardewGenetics.Host", "IsRequired": true },
-    { "UniqueID": "focustense.StardewUI", "MinimumVersion": "0.6.4-unofficial-mushymato.1", "IsRequired": true }
+    { "UniqueID": "focustense.StardewUI", "MinimumVersion": "0.6.4-unofficial-mushymato.1", "IsRequired": true },
+    { "UniqueID": "spacechase0.SpaceCore", "MinimumVersion": "1.28.4", "IsRequired": true }
   ]
 }

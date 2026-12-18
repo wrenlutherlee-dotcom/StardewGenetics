@@ -1,0 +1,12 @@
+{
+  "Texture": "Mods/StardewGenetics.Base/Sprites/genetics_skill",
+  "Sprites": {
+    "skill": { "SourceRect": "0,0,16,16" },
+    "breeder": { "SourceRect": "16,0,16,16" },
+    "researcher": { "SourceRect": "32,0,16,16" },
+    "selection_expert": { "SourceRect": "48,0,16,16" },
+    "propagation_expert": { "SourceRect": "64,0,16,16" },
+    "gene_engineer": { "SourceRect": "80,0,16,16" },
+    "geneticist": { "SourceRect": "96,0,16,16" }
+  }
+}

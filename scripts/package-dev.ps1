@@ -2,7 +2,8 @@
 # Package layout (extract directly into an isolated SMAPI Mods directory):
 #   StardewGenetics.Host/  manifest.json, StardewGenetics.Host.dll, StardewGenetics.Core.dll, StardewGenetics.Host.deps.json
 #   StardewGenetics.Base/  manifest.json, StardewGenetics.Base.dll, StardewGenetics.Base.deps.json, assets/, i18n/
-# Third-party dependencies (StardewUI Continued, optional Content Patcher) are installed separately.
+# Third-party dependencies (StardewUI Continued, SpaceCore, optional Content Patcher) are installed separately.
+# SpaceCore 1.28.4+ is required at runtime and referenced at build time via the configurable SpaceCorePath.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -64,6 +65,8 @@ $baseFiles = @(
     'assets/sprites/seedlings.png',
     'assets/sprites/breeding.png',
     'assets/sprites/breeding.json',
+    'assets/sprites/genetics_skill.png',
+    'assets/sprites/genetics_skill.json',
     'i18n/default.json',
     'i18n/zh.json'
 )
@@ -106,7 +109,11 @@ $uiDependency = @($dependencies | Where-Object { $_.UniqueID -eq 'focustense.Sta
 Assert-Package ($uiDependency.Count -eq 1 -and $uiDependency[0].IsRequired -eq $true -and
     $uiDependency[0].MinimumVersion -eq '0.6.4-unofficial-mushymato.1') `
     "Base manifest must require focustense.StardewUI >= 0.6.4-unofficial-mushymato.1."
-Assert-Package ($dependencies.Count -eq 2) "Base manifest must declare exactly Host and StardewUI Continued dependencies."
+$spaceCoreDependency = @($dependencies | Where-Object { $_.UniqueID -eq 'spacechase0.SpaceCore' })
+Assert-Package ($spaceCoreDependency.Count -eq 1 -and $spaceCoreDependency[0].IsRequired -eq $true -and
+    $spaceCoreDependency[0].MinimumVersion -eq '1.28.4') `
+    "Base manifest must require spacechase0.SpaceCore >= 1.28.4."
+Assert-Package ($dependencies.Count -eq 3) "Base manifest must declare exactly Host, StardewUI Continued and SpaceCore dependencies."
 
 $coreBuiltPath = Join-Path $coreSource 'StardewGenetics.Core.dll'
 $coreInHostPath = Join-Path $hostSource 'StardewGenetics.Core.dll'
@@ -156,6 +163,9 @@ $allNames = @(Get-ChildItem -LiteralPath $stageRoot -Recurse -File | ForEach-Obj
 foreach ($forbidden in @(
     'StardewGenetics.dll',
     'StardewUI.dll',
+    'SpaceCore.dll',
+    'ContentPatcher.dll',
+    'GenericModConfigMenu.dll',
     'StardewValley.dll',
     'StardewModdingAPI.dll',
     '0Harmony.dll',

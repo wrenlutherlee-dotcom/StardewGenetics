@@ -8,6 +8,7 @@
     <EnableModDeploy>false</EnableModDeploy>
     <EnableModZip>false</EnableModZip>
     <EnableHarmony>true</EnableHarmony>
+    <SpaceCorePath Condition="'$(SpaceCorePath)'=='' and '$(GamePath)'!=''">$(GamePath)\Mods\SpaceCore</SpaceCorePath>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
@@ -19,6 +20,8 @@
     <None Update="assets/sprites/seedlings.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/breeding.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/breeding.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/genetics_skill.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/sprites/genetics_skill.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/GeneticsBrowser.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/Codex.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/MaterialDetail.sml" CopyToOutputDirectory="PreserveNewest" />
@@ -28,9 +31,20 @@
     <None Update="i18n/default.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="i18n/zh.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(SpaceCorePath)'!=''">
+    <Reference Include="SpaceCore">
+      <HintPath>$(SpaceCorePath)\SpaceCore.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
     <ProjectReference Include="../StardewGenetics.Core/StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" Private="false" />
     <ProjectReference Include="../StardewGenetics.Host/StardewGenetics.Host.csproj" Private="false" />
   </ItemGroup>
+  <Target Name="ValidateSpaceCoreReference" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(SpaceCorePath)'==''" Text="SpaceCorePath is not configured. Set SpaceCorePath to the local directory containing SpaceCore.dll (for example -p:SpaceCorePath=&lt;GamePath&gt;\Mods\SpaceCore), or set GamePath so the default GamePath\Mods\SpaceCore can be used." />
+    <Error Condition="'$(SpaceCorePath)'!='' and !Exists('$(SpaceCorePath)\SpaceCore.dll')" Text="SpaceCore.dll was not found at '$(SpaceCorePath)\SpaceCore.dll'. Install SpaceCore 1.28.4+ locally or set SpaceCorePath to the directory containing SpaceCore.dll." />
+  </Target>
 </Project>

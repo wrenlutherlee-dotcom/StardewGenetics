@@ -511,11 +511,19 @@ public sealed class B02ContentFrameworkTests
             Assert.DoesNotContain(framework,hostProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,hostManifest,StringComparison.OrdinalIgnoreCase);
         }
-        foreach(var framework in new[]{"ContentPatcher","SpaceCore","GenericModConfigMenu","Automate"})
+        foreach(var framework in new[]{"ContentPatcher","GenericModConfigMenu","Automate"})
         {
             Assert.DoesNotContain(framework,baseProject,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(framework,baseManifest,StringComparison.OrdinalIgnoreCase);
         }
+        Assert.Contains("\"UniqueID\": \"spacechase0.SpaceCore\"",baseManifest,StringComparison.Ordinal);
+        Assert.Contains("\"MinimumVersion\": \"1.28.4\"",baseManifest,StringComparison.Ordinal);
+        Assert.Contains("<Reference Include=\"SpaceCore\">",baseProject,StringComparison.Ordinal);
+        Assert.Contains("<HintPath>$(SpaceCorePath)\\SpaceCore.dll</HintPath>",baseProject,StringComparison.Ordinal);
+        Assert.Contains("<Private>false</Private>",baseProject,StringComparison.Ordinal);
+        Assert.Contains("ValidateSpaceCoreReference",baseProject,StringComparison.Ordinal);
+        Assert.DoesNotContain("C:\\",baseProject,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AppData",baseProject,StringComparison.OrdinalIgnoreCase);
         Assert.Contains("EnableHarmony",baseProject,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewUI.dll",baseProject,StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"UniqueID\": \"focustense.StardewUI\"",baseManifest,StringComparison.Ordinal);

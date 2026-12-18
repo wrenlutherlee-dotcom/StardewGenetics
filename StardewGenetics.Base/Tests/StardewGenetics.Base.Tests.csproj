@@ -22,6 +22,10 @@
     <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
     <Compile Include="../Gameplay/InspectTargetCache.cs" Link="Base/Gameplay/InspectTargetCache.cs" />
     <Compile Include="../Gameplay/CodexSaveState.cs" Link="Base/Gameplay/CodexSaveState.cs" />
+    <Compile Include="../Gameplay/CodexContributions.cs" Link="Base/Gameplay/CodexContributions.cs" />
+    <Compile Include="../Gameplay/CodexSaveMigration.cs" Link="Base/Gameplay/CodexSaveMigration.cs" />
+    <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
+    <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/CodexDiscovery.cs" Link="Base/Gameplay/CodexDiscovery.cs" />
     <Compile Include="../Gameplay/CodexSession.cs" Link="Base/Gameplay/CodexSession.cs" />
     <Compile Include="../Gameplay/CodexPresentation.cs" Link="Base/Gameplay/CodexPresentation.cs" />
