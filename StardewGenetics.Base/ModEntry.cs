@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Content;
 using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
@@ -15,7 +16,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostBreeding? breedingApi;
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
-    private BreedingContentPack breedingConfig=new();
+    private BaseFinalContentProvider? finalContent;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
     private GeneBankRuntime? geneBankRuntime;
@@ -42,21 +43,17 @@ public sealed class ModEntry : Mod
             config.Normalize();
             Monitor.Log($"Base config could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
         }
-        try
-        {
-            var breedingAsset=BaseBreedingConfig.LoadAsset(Helper.DirectoryPath);
-            if(breedingAsset.TryGetValue(BaseOfficialContent.OwnerId,out var loadedBreeding)&&loadedBreeding!=null)
-                breedingConfig=loadedBreeding;
-        }
-        catch(Exception ex)
-        {
-            breedingConfig=new BreedingContentPack();
-            Monitor.Log($"Base breeding content could not be read; defaults used: {ex.GetType().Name}",LogLevel.Warn);
-        }
-        workbenchContent=new WorkbenchContent(helper,Monitor,breedingConfig,Helper.DirectoryPath);
+        finalContent=new BaseFinalContentProvider(
+            ()=>helper.GameContent.Load<Dictionary<string,GeneticContentPack>>(GeneticsContentAsset.Name),
+            ()=>helper.GameContent.Load<Dictionary<string,BreedingContentPack>>(
+                BaseOfficialContent.BreedingContentAssetName),
+            ()=>BaseBreedingConfig.Default(),
+            message=>Monitor.Log(message,LogLevel.Warn));
+        var finalContentState=new WorkbenchFinalContentState(finalContent);
+        workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
-        breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,breedingConfig);
+        breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
@@ -75,6 +72,7 @@ public sealed class ModEntry : Mod
             codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
+        helper.Events.Content.AssetsInvalidated+=workbenchContent.OnAssetsInvalidated;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -410,6 +408,7 @@ public sealed class ModEntry : Mod
 
     private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)
     {
+        workbenchContent?.OnUpdateTicked();
         codexRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();

@@ -92,7 +92,8 @@ public sealed class B4AssetsAndSyncTests
         foreach(var name in new[]{"flask","parent","chart","seed","batch","cycle"})
             Assert.True(spriteData.RootElement.GetProperty("Sprites").TryGetProperty(name,out _),name);
 
-        var content=ReadFile("StardewGenetics.Base","Gameplay","WorkbenchContent.cs");
+        var content=ReadFile("StardewGenetics.Base","Gameplay","WorkbenchContent.cs")+
+            ReadFile("StardewGenetics.Base","Gameplay","FinalContentAssets.cs");
         foreach(var expected in new[]
                 {
                     "Data/Objects","Data/BigCraftables","Data/CraftingRecipes","Data/Crops",

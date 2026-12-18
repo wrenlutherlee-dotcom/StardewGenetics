@@ -15,6 +15,7 @@
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
     <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
     <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
+    <Compile Include="../Gameplay/FinalContentAssets.cs" Link="Base/Gameplay/FinalContentAssets.cs" />
     <Compile Include="../Gameplay/BreedingPrediction.cs" Link="Base/Gameplay/BreedingPrediction.cs" />
     <Compile Include="../Gameplay/BreedingViewModels.cs" Link="Base/Gameplay/BreedingViewModels.cs" />
     <Compile Include="../Gameplay/BreedingGuestSync.cs" Link="Base/Gameplay/BreedingGuestSync.cs" />

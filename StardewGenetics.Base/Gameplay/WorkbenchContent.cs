@@ -22,48 +22,48 @@ internal sealed class WorkbenchContent
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
     private readonly GeneticsBrowserText text;
-    private readonly BreedingContentPack breeding;
+    private readonly WorkbenchFinalContentState finalContent;
     private readonly string modDirectory;
-    private Dictionary<string,string>? seedBySlug;
 
-    internal WorkbenchContent(IModHelper helper,IMonitor monitor,BreedingContentPack breeding,string modDirectory)
+    internal WorkbenchContent(IModHelper helper,IMonitor monitor,WorkbenchFinalContentState finalContent,
+        string modDirectory)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
-        this.breeding=breeding??throw new ArgumentNullException(nameof(breeding));
+        this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
         this.modDirectory=modDirectory??throw new ArgumentNullException(nameof(modDirectory));
         text=new GeneticsBrowserText(key=>helper.Translation.Get(key));
     }
 
-    private Dictionary<string,string> SeedBySlug()
+    /// <summary>接收最终资产失效通知并排队刷新派生游戏资产。</summary>
+    internal void OnAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
     {
-        if(seedBySlug!=null)return seedBySlug;
-        var map=new Dictionary<string,string>(StringComparer.Ordinal);
-        try
+        if(e.NamesWithoutLocale==null)return;
+        finalContent.OnAssetsInvalidated(e.NamesWithoutLocale.Select(name=>name.Name));
+    }
+
+    /// <summary>在更新帧安全失效已排队刷新的派生资产，避免在失效回调中递归失效。</summary>
+    internal void OnUpdateTicked()
+    {
+        foreach(var assetName in finalContent.TakePendingDerivedAssets())
         {
-            var asset=BaseOfficialContent.LoadAsset(modDirectory);
-            if(asset.TryGetValue(BaseOfficialContent.OwnerId,out var pack)&&pack?.Bindings!=null)
+            try
             {
-                foreach(var binding in pack.Bindings)
-                {
-                    if(binding==null||binding.AdapterId!="stardew"||binding.Role!=MaterialRoles.Seed||
-                        binding.CarrierDefinitionId!=null||
-                        binding.ObjectId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,StringComparison.Ordinal))
-                        continue;
-                    if(!binding.SpeciesId.StartsWith(BaseOfficialContent.OwnerId+".species.crop.",StringComparison.Ordinal))
-                        continue;
-                    string slug=binding.SpeciesId[(BaseOfficialContent.OwnerId+".species.crop.").Length..];
-                    map.TryAdd(slug,binding.ObjectId);
-                }
+                helper.GameContent.InvalidateCache(assetName);
+            }
+            catch(Exception ex)
+            {
+                monitor.Log(
+                    $"Base workbench derived asset '{assetName}' could not be invalidated after final content changed: {ex.GetType().Name}",
+                    LogLevel.Warn);
             }
         }
-        catch(Exception ex)
-        {
-            monitor.Log($"Base could not derive seedling crop mappings from official content: {ex.GetType().Name}",
-                LogLevel.Warn);
-        }
-        seedBySlug=map;
-        return map;
+    }
+
+    private void LogDiagnostics(string scope,IReadOnlyList<string> diagnostics)
+    {
+        foreach(var diagnostic in diagnostics)
+            monitor.Log($"Base workbench {scope} diagnostic: {diagnostic}",LogLevel.Warn);
     }
 
     internal void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
@@ -150,21 +150,22 @@ internal sealed class WorkbenchContent
     private void EditCraftingRecipes(IAssetData asset)
     {
         var recipes=asset.AsDictionary<string,string>().Data;
-        var ingredients=breeding.WorkbenchRecipe
-            .Select(item=>item.ItemId+" "+item.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .ToArray();
-        recipes[BaseOfficialContent.WorkbenchRecipeId]=
-            string.Join(" ",ingredients)+"/Home/"+BaseOfficialContent.WorkbenchId+" 1/true/null/"+
-            text.Text("workbench.title");
+        var config=finalContent.Provider.GetBreedingConfig();
+        string recipe=WorkbenchContentResolver.BuildWorkbenchRecipe(config,text.Text("workbench.title"),
+            out var diagnostics);
+        LogDiagnostics("workbench recipe",diagnostics);
+        recipes[BaseOfficialContent.WorkbenchRecipeId]=recipe;
     }
 
     private void EditCrops(IAssetData asset)
     {
         var crops=asset.AsDictionary<string,CropData>().Data;
-        var seeds=SeedBySlug();
+        var resolution=WorkbenchContentResolver.ResolveSeedMappings(
+            finalContent.Provider.GetBaseGeneticsPack(),crops.Keys.ToArray(),BaseOfficialContent.SpeciesSlugs);
+        LogDiagnostics("seedling crop",resolution.Diagnostics);
         foreach(var slug in BaseOfficialContent.SpeciesSlugs)
         {
-            if(!seeds.TryGetValue(slug,out var seedObjectId))continue;
+            if(!resolution.SeedBySlug.TryGetValue(slug,out var seedObjectId))continue;
             string unqualified=seedObjectId.StartsWith("(O)",StringComparison.Ordinal)
                 ?seedObjectId["(O)".Length..]:seedObjectId;
             if(!crops.TryGetValue(unqualified,out var source)||source==null)continue;

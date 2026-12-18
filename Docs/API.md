@@ -96,14 +96,18 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - **预测与查询边界**：Base `BreedingPredictionEngine` 仅调用 Core `IGeneticsQuery.PredictReproduction`（默认保留 4096 组合上限，合法上限 100,000，仅在完整有效分布时标记精确）与 `IGeneticsQuery.SimulateReproduction`（默认 2048 / 高精度 8192 样本，独立随机源，不消耗生产随机、不产生材料/事件/库存/存档副作用）；重组/异常分离/随机发育/突变等返回 `Unsupported`/`LimitExceeded` 时降级为统计估计或受限摘要，不将截断结果当完整概率、不将非精确当作繁殖不可能；第三方自定义物种策略降级不模拟。预测分母区分全部尝试与存活子代，目标组合按同一子代联合统计；可见性复用 B2 `GeneticsVisibility` 与图鉴知识状态（未检测亲本仅展示许可摘要，困难仅摘要/范围，硬核不提供子代预测），完整基因型预测能力保留待 B5 合法检测知识自然解锁。
 - **Base 接口边界**：Base 仅通过 Host `IGeneticsHostBreeding`、`IGeneticsHostEntityInspection`、`IGeneticsHostGeneBank`、`IGeneticsQuery` 与 `GetResources` 组织工作台；`assets/breeding.json` 为官方配置最终资产（`StardewGenetics.Base/BreedingContent`，Content Patcher 可编辑），本地仅保存快捷键/提示等 `config.json` 偏好；育种权威批次/材料/恢复证据在 Host，不在 Base 建立第二权威副本。
 
-## B4-R 契约边界结论（2026-12-18，未修改公共 API）
+## B4-R 契约边界结论（2026-12-18，历史记录）与 B4-R1 同步（2026-12-18）
 
-- 本轮仅文档与调查，公共 API 版本保持 `0.2.0-alpha`，未新增/修改任何 Core 或 Host 公共接口、能力位、错误码或存档格式；`RealRemoteWritesEnabled=false` 保持。Core/Host 冻结与 `0.2.0-alpha` 软冻结不变。
-- B4-R 设计可复用的既有正式契约：`IGeneticsQuery`（`Validate/AssessStructure/EvaluatePhenotype/Equivalent/CheckReproduction/SimulateReproduction/PredictReproduction/EvaluateStability/GetCatalog`，纯查询无副作用）、`IGeneticsResources`（主机经 `GetResources` 只读材料/历史/家系/扩展数据）、`IGeneticsHostApi`（状态/权限/只读映射/事件/受限 `SubmitOperation`/只读授权视图）、`IGeneticsHostEntityInspection`（主玩家只读实体解析，返回只读 `TrackedMaterial`）、`IGeneticsHostGeneBank`（主机权威种质库快照/受限操作）、`IGeneticsHostBreeding`（主机权威育种快照/受限操作）；Base 可拥有独立玩法持久化数据（见 PERSISTENCE），但不得成为 Core/Host 第二权威，不得绕过 Host 事务/权限。
-- 调查确认的契约缺口（仅为待批准建议，不构成 API 承诺，不实现）：
-  - **X01 客机低门槛只读/检测贡献**：`InspectEntity` 对非主玩家 `Unauthorized`，客机 `OnSaveLoaded` 关闭 Core 会话，`TryRegisterRemoteFounders` 受 `RealRemoteWritesEnabled=false` 阻断，Base 只读同步不能提交检测/贡献；是否增加 Host 自身范围只读扩展 + 主机验证贡献通道，或 B5 单人/主机先行，待负责人决策。
-  - **X02 来源化始祖**：Core 物种仅单一 `InitialPopulation`、Host 始祖登记无来源参数；若需旅行货车/沙漠/节日/赠礼/皮埃尔/Joja 来源差异，需批准 Core 内容包可选来源配置与 Host 兼容扩展，未配置时保持既有指纹。
-  - **X03 原版任务/特别订单扣除**：Host 未见 `Quest`/`SpecialOrder` 物品扣除路径接入；Base 委托验收不得绕过 Host 消耗受保护材料，需专项核查与最小受控操作/入口扩展。
-  - **X04 批量只读检查**：优先 Base 有界分批/缓存；B5 实测证明必要时再评估能力位保护的 Host 批量只读扩展。
-- 已确认的 Base 实现缺陷 C-01（不改变 API）：`WorkbenchContent.SeedBySlug`/构造使用磁盘资产而非 Content Patcher 最终资产，影响种子映射生成实验植株与工作台配方；详见 ARCHITECTURE.md 与 REQUIREMENTS.md 调查表，建议 B5 前评估最小修复。
-- 上述缺口在负责人批准前不修改 Core/Host/公共 API；B4-R 未改变 Base 对 Host 的依赖方向、第三方可不安装 Base 使用 Core/Host 的边界及无 Base 运行要求。
+- B4-R 与 B4-R1 均未新增/修改 Core 或 Host 公共接口、能力位、错误码或存档格式；公共 API 版本保持 `0.2.0-alpha`，未改变 Core/Host 冻结与 `0.2.0-alpha` 软冻结，`RealRemoteWritesEnabled=false` 保持。B4-R1 的 C-01 修复仅在 Base 内实现（`FinalContentAssets.cs`/`WorkbenchContent.cs`/`ModEntry.cs`/`BreedingRuntime.cs`），X03-A 调查后未修改 Host。
+- 可复用的既有正式契约：`IGeneticsQuery`（`Validate/AssessStructure/EvaluatePhenotype/Equivalent/CheckReproduction/SimulateReproduction/PredictReproduction/EvaluateStability/GetCatalog`，纯查询无副作用）、`IGeneticsResources`（主机经 `GetResources` 只读材料/历史/家系/扩展数据）、`IGeneticsHostApi`（状态/权限/只读映射/事件/受限 `SubmitOperation`/只读授权视图）、`IGeneticsHostEntityInspection`（主玩家只读实体解析，返回只读 `TrackedMaterial`）、`IGeneticsHostGeneBank`（主机权威种质库快照/受限操作）、`IGeneticsHostBreeding`（主机权威育种快照/受限操作）；Base 可拥有独立玩法持久化数据（见 PERSISTENCE），但不得成为 Core/Host 第二权威，不得绕过 Host 事务/权限。
+- **B4-R1 已确认设计对 API/契约边界的影响（D01–D08）**：
+  - **D01 SpaceCore**：Base 将 SpaceCore 作为必需依赖（B5.1 接入，当前未接入）；Core/Host 不依赖 SpaceCore；SpaceCore 权威管理经验/等级/职业，Base 管理知识/检测/贡献/规则且不重复保存 XP；集中适配边界、不自行分发程序集、不建备用技能系统；B5.1 核查 manifest/csproj/构建/分发/既有架构测试约束。公共 API 仍不暴露 SpaceCore 依赖。
+  - **D02 X01**：B5 完成单人/主机完整科研闭环；农场共享知识/检测记录/种质库，个人独立技能/职业/经验/贡献/收藏；共享知识不共享经验，主机确认新知识，客机不得自行声明贡献；信息受难度/知识/个人能力约束；客机信息同步仅按现有安全能力接入；客机主动检测与经验结算延期独立专项，不开放远端写入。未来 Host 自身范围只读/主机验证结算扩展须另行批准，不预先承诺 API。
+  - **D03 X02**：原则批准同物种多命名初始群体/来源分离（Core 管理可选群体及生成规则，Host 验证群体选择及身份事务，Base 管理渠道映射，第三方可扩展；未配置保持默认；仅新始祖受影响、非性状）；B8 前专项设计/实施、不阻塞 B5，本轮不修改 Core/Host/公共契约。
+  - **D04 X03**：拆分为 X03-A 原版任务/特别订单消耗安全与 X03-B Base 遗传委托。X03-A 已用 Stardew Valley 1.6.15 程序集证据确认 `ItemDeliveryQuest.OnItemOfferedToNpc`/`Inventory.Reduce`、`DeliverObjective.OnItemDelivered`/`SpecialOrder.donatedItems`、`QuestContainerMenu` 直接槽位操作及 `removeFirstOfThisItemFromInventory` 等路径绕过 Host；现有 Host 消耗契约（固定 reason、精确物理槽/既有容器联合事务与恢复白名单）无订单容器/托管与任务状态协调能力，按任务要求停止 X03-A、未修改 Host。安全闭环需新增受批准的 Host 订单容器/托管与消耗/恢复契约（设计建议见 REQUIREMENTS X03-A），并在真实游戏验证；X03-B B8 前按原版兼容任务交互+Base 专有委托逻辑混合模式实施，不建通用任务引擎。
+  - **D05/D06 X05 与多人事业**：D05 版本化科研数据迁移、图鉴统一展示知识不重复事实、知识/检测农场共享、贡献个人独立、SpaceCore 管理技能、基础经验+突破首次额外经验、防刷、满级仍记贡献、迁移保留有效发现/检测/不重置材料/不伪造历史贡献或不补发无法证明 XP、幂等/失败保留原文（具体 schema/键名/跨 SpaceCore 恢复 B5.1 调查，不预先承诺无法验证的原子性）；D06 成果归农场、贡献归个人、项目个人/共享、候选跟随项目、品种身份/名称分离与可证实多贡献者、交付不重复结算、档案聚合；均属 Base 数据/玩法边界，不改公共 API。
+  - **D07 X06**：配置优先、API 补充、自动适配优先、显式覆盖兜底；最终资产/Content Patcher 支持第三方 NPC 偏好/委托/品鉴/加工/来源映射/本地化；Core 资源注册支持物种/基因/性状及未来群体；标准第三方作物自动生成实验植株/育苗映射为后续增强、不阻塞 B5，特殊物种显式覆盖、不安全适配仅禁用对应能力、不硬编码大型模组、不建通用插件框架；版本/命名空间/引用校验/冲突诊断/本地化回退明确，内容缺失不得静默删除材料/历史；公共 API 不新增通用插件/任务框架。
+  - **D08 平衡**：机制先确定、数值逐步收敛；配置优先与有界上限，不绕过身份/事务/安全；公共 API 不固化具体数值。
+- **X04 批量只读检查**：优先 Base 有界迭代/缓存/分批/分页（复用 `InspectionRevision` 与现有缓存失效）；B5 实测证明必要时再评估能力位保护的 Host 批量只读扩展，非 B5 阻塞。
+- **C-01 状态（Base 内修复，无 API 变更）**：B4-R1 已修复工作台最终资产读取不一致，`WorkbenchContent` 通过 `BaseFinalContentProvider` 消费最终 `StardewGenetics.Host/GeneticsContent` 与 `StardewGenetics.Base/BreedingContent`，与 `BreedingRuntime` 共享配置并支持失效刷新/诊断/安全回退；Base Tests 8 项自动化模拟覆盖，真实 CP/SMAPI 时序与游戏内 `Data/Crops`/`Data/CraftingRecipes` 待 B10/专项实机。详见 ARCHITECTURE.md 与 REQUIREMENTS.md。
+- 上述未批准缺口不修改 Core/Host/公共 API；B4-R/B4-R1 未改变 Base 对 Host 的依赖方向、第三方可不安装 Base 使用 Core/Host 的边界及无 Base 运行要求。

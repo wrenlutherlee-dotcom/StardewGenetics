@@ -24,8 +24,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private readonly IMonitor monitor;
     private readonly BaseConfig localConfig;
     private readonly CodexRuntime codexRuntime;
+    private readonly BaseFinalContentProvider finalContent;
     private readonly BreedingGuestSession guestSession=new();
-    private BreedingContentPack breedingConfig;
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
     private IGeneticsHostEntityInspection? inspection;
@@ -45,19 +45,19 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private long nextHostAttachTick;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
-        BreedingContentPack breedingConfig)
+        BaseFinalContentProvider finalContent)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
         this.localConfig=localConfig??throw new ArgumentNullException(nameof(localConfig));
         this.codexRuntime=codexRuntime??throw new ArgumentNullException(nameof(codexRuntime));
-        this.breedingConfig=breedingConfig??throw new ArgumentNullException(nameof(breedingConfig));
+        this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
     }
 
     internal event Action? StateChanged;
     internal Action? OpenGeneBankRequested;
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
-    internal BreedingContentPack Config=>breedingConfig;
+    internal BreedingContentPack Config=>finalContent.GetBreedingConfig();
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostBreeding breedingApi,
         IGeneticsHostEntityInspection inspectionApi)
@@ -83,8 +83,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         hostSyncRevision=0;
         nextGuestRequestTick=tickCounter+60;
         nextHostAttachTick=tickCounter+60;
-        if(!string.IsNullOrWhiteSpace(guestSaveId))
-            breedingConfig=BaseBreedingConfigRuntime.LoadFinal(helper,helper.DirectoryPath,monitor);
+        // 统一从共享最终内容入口读取配置；较早加载失败时在此重试，成功后使用同一缓存。
+        _=finalContent.GetBreedingConfig();
         WorkbenchContent.EnsureRecipeKnown(Game1.player);
         if(!Context.IsMainPlayer)
         {
@@ -354,7 +354,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     internal BreedingWorkbenchViewModel CreateViewModel()
     {
         var text=Text;
-        return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,breedingConfig,text,this,
+        return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,Config,text,this,
             deferMonteCarlo:true);
     }
 
@@ -445,6 +445,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
         }
         try
         {
+            var breedingConfig=Config;
             var request=new HostBreedingRequest(
                 RequestId:Guid.NewGuid().ToString("N"),
                 Action:HostBreedingAction.UprootPlant,
