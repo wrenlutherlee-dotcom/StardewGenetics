@@ -36,6 +36,8 @@ internal sealed class GeneticsBrowserUi
     internal const string GeneBankViewAssetName=ViewAssetPrefix+"/GeneBank";
     /// <summary>正式传统育种工作台视图资产名。</summary>
     internal const string BreedingWorkbenchViewAssetName=ViewAssetPrefix+"/BreedingWorkbench";
+    /// <summary>正式基因工程工作台视图资产名。</summary>
+    internal const string EngineeringWorkbenchViewAssetName=ViewAssetPrefix+"/EngineeringWorkbench";
     /// <summary>模组内相对视图目录。</summary>
     internal const string ViewDirectory="assets/views";
     /// <summary>Base 原创像素精灵资产前缀。</summary>
@@ -50,6 +52,7 @@ internal sealed class GeneticsBrowserUi
         internal MaterialDetailViewModel? Detail;
         internal GeneBankViewModel? GeneBank;
         internal BreedingWorkbenchViewModel? Workbench;
+        internal EngineeringWorkbenchViewModel? EngineeringWorkbench;
     }
 
     private readonly IMonitor monitor;
@@ -150,6 +153,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.GeneBank=null;
             screen.Workbench=null;
+            screen.EngineeringWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return new(GeneticsBrowserAvailability.Ready,
                 "Genetics browser menu created.",viewModel.Species.Count,viewModel.RuleFingerprint);
@@ -188,6 +192,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.GeneBank=null;
             screen.Workbench=null;
+            ReleaseEngineeringWorkbench(screen);
             try{controller.Dispose();}
             catch(Exception ex){monitor.Log($"Base genetics browser cleanup failed: {ex}",LogLevel.Warn);}
         }
@@ -213,6 +218,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.GeneBank=null;
             screen.Workbench=null;
+            screen.EngineeringWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Genetics codex menu created.");
         }
@@ -255,6 +261,7 @@ internal sealed class GeneticsBrowserUi
             screen.Codex=null;
             screen.GeneBank=null;
             screen.Workbench=null;
+            screen.EngineeringWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Material detail menu created.");
         }
@@ -292,6 +299,7 @@ internal sealed class GeneticsBrowserUi
             screen.Codex=null;
             screen.Detail=null;
             screen.Workbench=null;
+            screen.EngineeringWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Germplasm bank menu created.");
         }
@@ -329,6 +337,7 @@ internal sealed class GeneticsBrowserUi
             screen.Codex=null;
             screen.Detail=null;
             screen.GeneBank=null;
+            screen.EngineeringWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Breeding workbench menu created.");
         }
@@ -353,6 +362,59 @@ internal sealed class GeneticsBrowserUi
         catch(Exception ex){monitor.Log($"Base breeding prediction step failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
 
+    /// <summary>打开正式基因工程工作台菜单；仅在 UI 就绪、世界可用且当前屏幕无其他菜单时打开。</summary>
+    internal (bool Success,string Message) OpenEngineeringWorkbench(EngineeringWorkbenchViewModel viewModel,bool worldReady)
+    {
+        if(!IsReady)return (false,"StardewUI Continued UI is not initialized.");
+        if(!worldReady)return (false,"Open the gene engineering workbench after a save has been loaded.");
+        var screen=CurrentScreen();
+        if(screen.Controller!=null||Game1.activeClickableMenu!=null)
+            return (false,"Another menu is already open.");
+        IMenuController? controller=null;
+        try
+        {
+            controller=viewEngine!.CreateMenuControllerFromAsset(EngineeringWorkbenchViewAssetName,viewModel);
+            controller.EnableCloseButton();
+            var created=controller;
+            created.Closed+=()=>OnControllerClosed(screen,created);
+            screen.Controller=created;
+            screen.EngineeringWorkbench=viewModel;
+            screen.Codex=null;
+            screen.Detail=null;
+            screen.GeneBank=null;
+            screen.Workbench=null;
+            Game1.activeClickableMenu=created.Menu;
+            return (true,"Gene engineering workbench menu created.");
+        }
+        catch(Exception ex)
+        {
+            DisposeFailedController(controller,screen);
+            return (false,$"Opening the gene engineering workbench menu failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>刷新当前屏幕打开的基因工程工作台视图模型；不重建菜单控制器。</summary>
+    internal void RefreshActiveEngineeringWorkbench()
+    {
+        try{screens.Value?.EngineeringWorkbench?.Refresh();}
+        catch(Exception ex){monitor.Log($"Base gene engineering workbench refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
+    }
+
+    /// <summary>推进当前屏幕基因工程工作台的短成功动画；不阻塞事务或引入等待。</summary>
+    internal void AdvanceEngineeringWorkbenchWork()
+    {
+        try{screens.Value?.EngineeringWorkbench?.AdvanceAnimation();}
+        catch(Exception ex){monitor.Log($"Base gene engineering workbench animation failed: {ex.GetType().Name}",LogLevel.Warn);}
+    }
+
+    private static void ReleaseEngineeringWorkbench(ScreenState? screen)
+    {
+        if(screen?.EngineeringWorkbench==null)return;
+        try{screen.EngineeringWorkbench.OnClosed();}
+        catch(Exception){}
+        screen.EngineeringWorkbench=null;
+    }
+
     private void DisposeFailedController(IMenuController? controller,ScreenState screen)
     {
         if(controller!=null)
@@ -367,6 +429,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.GeneBank=null;
             screen.Workbench=null;
+            ReleaseEngineeringWorkbench(screen);
         }
     }
 
@@ -378,6 +441,7 @@ internal sealed class GeneticsBrowserUi
         screen.Detail=null;
         screen.GeneBank=null;
         screen.Workbench=null;
+        ReleaseEngineeringWorkbench(screen);
         try{controller.Dispose();}
         catch(Exception ex){monitor.Log($"Base genetics browser cleanup failed: {ex}",LogLevel.Warn);}
     }

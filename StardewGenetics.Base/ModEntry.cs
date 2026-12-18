@@ -14,6 +14,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostEntityInspection? entityInspection;
     private IGeneticsHostGeneBank? geneBankApi;
     private IGeneticsHostBreeding? breedingApi;
+    private IGeneticsHostEngineering? engineeringApi;
     private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
     private bool policyRegistrationFailed;
     private GeneticsBrowserUi? browserUi;
@@ -23,6 +24,7 @@ public sealed class ModEntry : Mod
     private CodexRuntime? codexRuntime;
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
+    private EngineeringRuntime? engineeringRuntime;
     private readonly GeneticsSkillRegistrar skillRegistrar=new();
     private readonly GeneticsSkillConfig skillConfig=GeneticsSkillConfig.Default();
     private bool browserUiInitialized;
@@ -71,14 +73,19 @@ public sealed class ModEntry : Mod
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
         breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
             ResolveBatchCapacity,CurrentGeneticsSkillLevel);
+        engineeringRuntime=new EngineeringRuntime(helper,Monitor,config,codexRuntime,finalContent,
+            ()=>skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null,
+            key=>skillRegistrar.Registered&&skillRegistrar.HasActiveProfession(key));
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
             geneBankRuntime?.OnCodexStateChanged();
             breedingRuntime?.OnCodexStateChanged();
+            engineeringRuntime?.OnCodexStateChanged();
         };
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
         breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
+        engineeringRuntime.StateChanged+=()=>browserUi?.RefreshActiveEngineeringWorkbench();
         codexRuntime.OpenGeneBankRequested=()=>TryOpenGeneBank(out _);
         breedingRuntime.OpenGeneBankRequested=()=>
         {
@@ -164,9 +171,16 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host gameplay policy API is unavailable.");
                 return;
             }
+            var engApi=Helper.ModRegistry.GetApi<IGeneticsHostEngineering>(BaseHostApiContract.HostModId);
+            if(engApi==null)
+            {
+                FailInitialization("Base initialization failed: Host engineering API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
             breedingApi=breedApi;
+            engineeringApi=engApi;
             gameplayPoliciesApi=policyApi;
             var status=check.Status!;
             Monitor.Log(
@@ -295,6 +309,8 @@ public sealed class ModEntry : Mod
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
             if(entityInspection!=null&&breedingApi!=null)
                 breedingRuntime?.AttachHost(api,breedingApi,entityInspection,gameplayPoliciesApi);
+            if(entityInspection!=null&&engineeringApi!=null&&geneBankApi!=null)
+                engineeringRuntime?.AttachHost(api,engineeringApi,geneBankApi,entityInspection);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
                 key=>Helper.Translation.Get(key).ToString(),skillConfig);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
@@ -330,6 +346,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnHostSaveSessionChanged(state);
         geneBankRuntime?.OnHostSaveSessionChanged(state);
         breedingRuntime?.OnHostSaveSessionChanged(state);
+        engineeringRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -346,6 +363,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnSaveLoaded();
         geneBankRuntime?.OnSaveLoaded();
         breedingRuntime?.OnSaveLoaded();
+        engineeringRuntime?.OnSaveLoaded();
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -405,11 +423,13 @@ public sealed class ModEntry : Mod
         entityInspection=null;
         geneBankApi=null;
         breedingApi=null;
+        engineeringApi=null;
         gameplayPoliciesApi=null;
         policyRegistrationFailed=false;
         codexRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
+        engineeringRuntime?.OnReturnedToTitle();
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -501,6 +521,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
+        engineeringRuntime?.OnReturnedToTitle();
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
@@ -512,6 +533,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnDayStarted();
         geneBankRuntime?.OnDayStarted();
         breedingRuntime?.OnDayStarted();
+        engineeringRuntime?.OnDayStarted();
         EnsureGeneEngineeringRecipesUnlocked();
     }
 
@@ -520,6 +542,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnSaving();
         geneBankRuntime?.OnSaving();
         breedingRuntime?.OnSaving();
+        engineeringRuntime?.OnSaving();
     }
 
     private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)
@@ -528,7 +551,9 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();
+        engineeringRuntime?.OnUpdateTicked();
         browserUi?.AdvanceBreedingWorkbenchWork();
+        browserUi?.AdvanceEngineeringWorkbenchWork();
         recipeUnlockTickCounter++;
         if(recipeUnlockTickCounter>=nextGeneRecipeUnlockTick)
         {
@@ -542,6 +567,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnInventoryChanged(e);
         geneBankRuntime?.OnInventoryChanged(e);
         breedingRuntime?.OnInventoryChanged(e);
+        engineeringRuntime?.OnInventoryChanged(e);
     }
 
     private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)
@@ -590,11 +616,18 @@ public sealed class ModEntry : Mod
         }
         if(e.Button.IsActionButton()&&WorkbenchContent.TryGetTargetGeneWorkbench(e,out _))
         {
-            // B6.3 仅提供安全交互入口与明确占位提示；完整统一工作台界面留 B6.4，不在此进行任何状态修改。
             Helper.Input.Suppress(e.Button);
-            var notice=Helper.Translation.Get(EngineeringContent.GeneWorkbenchPendingNoticeKey).ToString();
-            if(!string.IsNullOrWhiteSpace(notice))Game1.addHUDMessage(new HUDMessage(notice));
-            Monitor.Log("Gene engineering workbench interaction placeholder shown; full workbench UI is scheduled for B6.4.",LogLevel.Trace);
+            if(TryOpenGeneWorkbench(out var geneMessage))
+            {
+                Monitor.Log("Gene engineering workbench opened.",LogLevel.Trace);
+            }
+            else
+            {
+                var notice=Helper.Translation.Get(EngineeringContent.GeneWorkbenchPendingNoticeKey).ToString();
+                if(!string.IsNullOrWhiteSpace(notice))Game1.addHUDMessage(new HUDMessage(notice));
+                if(!string.IsNullOrWhiteSpace(geneMessage))
+                    Monitor.Log($"Gene engineering workbench unavailable: {geneMessage}",LogLevel.Trace);
+            }
             return;
         }
         if(MatchKey(config.OpenCodexKey,BaseConfig.DefaultOpenCodexKey,e.Button))
@@ -669,6 +702,25 @@ public sealed class ModEntry : Mod
         }
         var viewModel=breedingRuntime.CreateViewModel();
         var opened=browserUi.OpenBreedingWorkbench(viewModel,Context.IsWorldReady);
+        message=opened.Message;
+        return opened.Success;
+    }
+
+    private bool TryOpenGeneWorkbench(out string message)
+    {
+        message=string.Empty;
+        if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null||engineeringRuntime==null)
+        {
+            message="Base runtime or UI is not initialized.";
+            return false;
+        }
+        if(!Context.IsWorldReady)
+        {
+            message="Open the gene engineering workbench after a save has been loaded.";
+            return false;
+        }
+        var viewModel=engineeringRuntime.CreateViewModel();
+        var opened=browserUi.OpenEngineeringWorkbench(viewModel,Context.IsWorldReady);
         message=opened.Message;
         return opened.Success;
     }

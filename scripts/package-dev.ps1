@@ -59,6 +59,7 @@ $baseFiles = @(
     'assets/views/MaterialDetail.sml',
     'assets/views/GeneBank.sml',
     'assets/views/BreedingWorkbench.sml',
+    'assets/views/EngineeringWorkbench.sml',
     'assets/sprites/codex.png',
     'assets/sprites/codex.json',
     'assets/sprites/workbench.png',

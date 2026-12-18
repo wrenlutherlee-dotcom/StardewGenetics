@@ -28,6 +28,9 @@
     <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
     <Compile Include="../Gameplay/GameplayProfessionPolicies.cs" Link="Base/Gameplay/GameplayProfessionPolicies.cs" />
     <Compile Include="../Gameplay/EngineeringContent.cs" Link="Base/Gameplay/EngineeringContent.cs" />
+    <Compile Include="../Gameplay/EngineeringStructure.cs" Link="Base/Gameplay/EngineeringStructure.cs" />
+    <Compile Include="../Gameplay/EngineeringMaterialSelection.cs" Link="Base/Gameplay/EngineeringMaterialSelection.cs" />
+    <Compile Include="../Gameplay/EngineeringWorkbenchViewModel.cs" Link="Base/Gameplay/EngineeringWorkbenchViewModel.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/ProgressionConfig.cs" Link="Base/Gameplay/ProgressionConfig.cs" />
     <Compile Include="../Gameplay/ProgressionState.cs" Link="Base/Gameplay/ProgressionState.cs" />
