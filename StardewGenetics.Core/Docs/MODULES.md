@@ -40,3 +40,8 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 ## 扩展边界
 
 遗传材料生命周期、发育、生殖资格、授粉概率及遗传结果归 Core；空间环境、实际成熟时机与实体操作归 Host；官方默认遗传资源、玩法平衡、经济、UI 及技能职业归属 Base（见[架构](../../Docs/ARCHITECTURE.md)）。不得强制所有物种遵循作物生命周期。当前 Core 内置项仅为通用领域运行必需定义（材料角色、生命周期状态/转换、基础工程/编辑/分离操作注册及本地化资源），不是官方默认作物内容；旧 0.8.x 内容及旧测试 `genetics.json` 仅为冻结参考或测试夹具，均不构成官方默认资源。扩展核查见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) C31/C32。
+
+## B6.0 基因工程调查同步（2026-12-18，仅文档；未改 Core 源码）
+
+- 生产 Core 的工程模块仍为现有 `Engineering/*` 通用原语：`BasicOperations`、`ChromosomeEditing`、`SparseLocusEditing`、`LocusEditing`、`SegregationOperations`、`OperationRegistry`、`OperationRecipes`、`CarrierService`、`JournaledOperations`；`CarrierService` 只承载整份 `GeneticRecord`/空载体，无单等位基因、来源字段（资源 ID/位点/来源物种/来源材料/日期）或受管承载物身份/等价堆叠。旧 `StardewGenetics/Core` 与旧 `GeneEditingService*` 仍在生产构建排除范围，仅历史参考。
+- D12.1–D12.7 已归档（[BASE_DESIGN.md](../../Docs/BASE_DESIGN.md) 2.7/28、[REQUIREMENTS.md](../../Docs/REQUIREMENTS.md) B6.0）：Core 规划负责单等位基因承载物/空白载体模型、破坏性定向提取与合法编辑（替换/原子多位点/指定副本/Core 合法性下跨物种；结构/倍性编辑延期）、独立新身份/血缘 `Engineering`/溯源与序列化兼容。这些尚未实现，具体字段/新契约/指纹与旧载体兼容待 B6.1 设计并批准；不得以 `CarrierService` 整记录语义或旧版万能配子替代。B6.0 未 build/test，未修改任何 Core 源码或游戏文件。
