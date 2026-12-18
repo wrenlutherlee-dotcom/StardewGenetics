@@ -440,23 +440,30 @@ public sealed class InheritanceEngineeringService
         if (state == null || plan == null) return new(false, InheritanceErrorCodes.InvalidPlan);
         var fresh = PlanExtraction(state, plan.Request);
         if (!fresh.Success || fresh.Plan == null) return new(false, fresh.Error ?? InheritanceErrorCodes.StateConflict);
-        if (!string.Equals(fresh.Plan.Fingerprint, plan.Fingerprint, StringComparison.Ordinal))
-            return new(false, InheritanceErrorCodes.StalePlan);
-        var prefix = EventPrefix(plan.Request.TraceId);
+        var authoritative = fresh.Plan;
+        if (!SameExtractionPlan(plan, authoritative)) return new(false, InheritanceErrorCodes.StalePlan);
+        var prefix = EventPrefix(authoritative.Request.TraceId);
         var sourceEvent = prefix + "source";
         var carrierEvent = prefix + "carrier";
         if (state.Lifecycle.HasEvent(sourceEvent) || state.Lifecycle.HasEvent(carrierEvent))
             return new(false, InheritanceErrorCodes.DuplicateEvent);
-        if (!state.Lifecycle.ConsumeBatch(plan.SourceConsumption.MaterialId,
-            plan.SourceConsumption.Quantity, plan.Request.Time, sourceEvent))
+        if (!state.Lifecycle.CanAppendEvents(sourceEvent, carrierEvent) ||
+            !state.Lifecycle.CanConsumeBatch(authoritative.SourceConsumption.MaterialId,
+                authoritative.SourceConsumption.Quantity, authoritative.Request.Time) ||
+            !state.Lifecycle.CanTrackCarrier(authoritative.Carrier, authoritative.NewCarrierMaterialId, 1,
+                authoritative.Request.Time, carrierEvent, HistoryLevel.Basic, InheritanceOperations.CarrierCreated) ||
+            !state.EngineeringTraces.CanRecord(authoritative.Trace))
             return new(false, InheritanceErrorCodes.StateConflict);
-        if (state.Lifecycle.TrackCarrier(plan.Carrier, plan.NewCarrierMaterialId, 1,
-            plan.Request.Time, carrierEvent, HistoryLevel.Basic, InheritanceOperations.CarrierCreated,
-            plan.Trace.Id) == null)
+        if (!state.Lifecycle.ConsumeBatch(authoritative.SourceConsumption.MaterialId,
+            authoritative.SourceConsumption.Quantity, authoritative.Request.Time, sourceEvent))
             return new(false, InheritanceErrorCodes.StateConflict);
-        if (!state.EngineeringTraces.Record(plan.Trace))
+        if (state.Lifecycle.TrackCarrier(authoritative.Carrier, authoritative.NewCarrierMaterialId, 1,
+            authoritative.Request.Time, carrierEvent, HistoryLevel.Basic, InheritanceOperations.CarrierCreated,
+            authoritative.Trace.Id) == null)
             return new(false, InheritanceErrorCodes.StateConflict);
-        return new(true, Carrier: state.Lifecycle.FindCarrier(plan.NewCarrierMaterialId));
+        if (!state.EngineeringTraces.Record(authoritative.Trace))
+            return new(false, InheritanceErrorCodes.StateConflict);
+        return new(true, Carrier: state.Lifecycle.FindCarrier(authoritative.NewCarrierMaterialId));
     }
 
     /// <summary>在权威候选状态应用编辑计划；全部预校验通过后才消耗来源/载体并登记独立新身份。</summary>
@@ -465,45 +472,62 @@ public sealed class InheritanceEngineeringService
         if (state == null || plan == null) return new(false, InheritanceErrorCodes.InvalidPlan);
         var fresh = PlanEdit(state, plan.Request);
         if (!fresh.Success || fresh.Plan == null) return new(false, fresh.Error ?? InheritanceErrorCodes.StateConflict);
-        if (!string.Equals(fresh.Plan.Fingerprint, plan.Fingerprint, StringComparison.Ordinal))
-            return new(false, InheritanceErrorCodes.StalePlan);
-        var prefix = EventPrefix(plan.Request.TraceId);
+        var authoritative = fresh.Plan;
+        if (!SameEditPlan(plan, authoritative)) return new(false, InheritanceErrorCodes.StalePlan);
+        var prefix = EventPrefix(authoritative.Request.TraceId);
         var targetEvent = prefix + "target";
         var resultEvent = prefix + "result";
-        var carrierEvents = plan.CarrierConsumptions
+        var carrierEvents = authoritative.CarrierConsumptions
             .Select((c, i) => (c.CarrierMaterialId, Event: prefix + "carrier:" + i.ToString(CultureInfo.InvariantCulture)))
             .ToArray();
+        var allEvents = new[] { targetEvent, resultEvent }.Concat(carrierEvents.Select(e => e.Event)).ToArray();
         if (state.Lifecycle.HasEvent(targetEvent) || state.Lifecycle.HasEvent(resultEvent) ||
             carrierEvents.Any(e => state.Lifecycle.HasEvent(e.Event)))
             return new(false, InheritanceErrorCodes.DuplicateEvent);
-        if (!state.Lifecycle.ConsumeBatch(plan.TargetMaterialId, 1, plan.Request.Time, targetEvent))
+        if (!state.Lifecycle.CanAppendEvents(allEvents) ||
+            !state.Lifecycle.CanConsumeBatch(authoritative.TargetMaterialId, 1, authoritative.Request.Time))
             return new(false, InheritanceErrorCodes.StateConflict);
-        foreach (var consumption in plan.CarrierConsumptions)
+        foreach (var consumption in authoritative.CarrierConsumptions)
+            if (!state.Lifecycle.CanConsumeCarriers(consumption.CarrierMaterialId, consumption.Quantity,
+                authoritative.Request.Time))
+                return new(false, InheritanceErrorCodes.StateConflict);
+        var parent = state.Lifecycle.Find(authoritative.TargetMaterialId)?.Record;
+        if (parent == null) return new(false, InheritanceErrorCodes.StateConflict);
+        if (!state.Lineage.TryPlanDescend(authoritative.ResultRecord with { Lineage = null },
+                authoritative.NewLineageNodeId, InheritanceOperations.Edit, LineageOperation.Engineering,
+                new[] { parent }, authoritative.NewFamilyId, HybridFamilyPolicy.NewFamily,
+                out var plannedRecord) || plannedRecord == null)
+            return new(false, InheritanceErrorCodes.LineageInvalid);
+        if (!state.Lifecycle.CanTrackMaterial(plannedRecord, authoritative.NewMaterialId, 1,
+                authoritative.Request.Time, resultEvent, HistoryLevel.Basic) ||
+            !state.EngineeringTraces.CanRecord(authoritative.Trace))
+            return new(false, InheritanceErrorCodes.StateConflict);
+        if (!state.Lifecycle.ConsumeBatch(authoritative.TargetMaterialId, 1, authoritative.Request.Time, targetEvent))
+            return new(false, InheritanceErrorCodes.StateConflict);
+        foreach (var consumption in authoritative.CarrierConsumptions)
         {
             var eventId = carrierEvents.First(e => e.CarrierMaterialId == consumption.CarrierMaterialId).Event;
             if (!state.Lifecycle.ConsumeCarriers(consumption.CarrierMaterialId, consumption.Quantity,
-                plan.Request.Time, eventId))
+                authoritative.Request.Time, eventId))
                 return new(false, InheritanceErrorCodes.StateConflict);
         }
-        var parent = state.Lifecycle.Find(plan.TargetMaterialId)?.Record;
-        if (parent == null) return new(false, InheritanceErrorCodes.StateConflict);
         GeneticRecord attached;
         try
         {
-            attached = state.Lineage.Descend(plan.ResultRecord with { Lineage = null },
-                plan.NewLineageNodeId, InheritanceOperations.Edit, LineageOperation.Engineering,
-                new[] { parent }, plan.NewFamilyId);
+            attached = state.Lineage.Descend(authoritative.ResultRecord with { Lineage = null },
+                authoritative.NewLineageNodeId, InheritanceOperations.Edit, LineageOperation.Engineering,
+                new[] { parent }, authoritative.NewFamilyId);
         }
         catch (ArgumentException) { return new(false, InheritanceErrorCodes.LineageInvalid); }
         try
         {
-            state.Lifecycle.Track(attached, plan.NewMaterialId, 1, plan.Request.Time, resultEvent,
-                HistoryLevel.Basic);
+            state.Lifecycle.Track(attached, authoritative.NewMaterialId, 1, authoritative.Request.Time,
+                resultEvent, HistoryLevel.Basic);
         }
         catch (ArgumentException) { return new(false, InheritanceErrorCodes.StateConflict); }
-        if (!state.EngineeringTraces.Record(plan.Trace))
+        if (!state.EngineeringTraces.Record(authoritative.Trace))
             return new(false, InheritanceErrorCodes.StateConflict);
-        return new(true, Material: state.Lifecycle.Find(plan.NewMaterialId));
+        return new(true, Material: state.Lifecycle.Find(authoritative.NewMaterialId));
     }
 
     private static bool ValidTime(GeneticTime? time) =>
@@ -534,6 +558,43 @@ public sealed class InheritanceEngineeringService
             request, Revision = revision, ResultRecord = resultRecord,
             CarrierConsumptions = carrierConsumptions, Changes = changes, Trace = trace
         });
+
+    private static bool SameExtractionPlan(InheritanceExtractionPlan supplied, InheritanceExtractionPlan authoritative) =>
+        string.Equals(supplied.Fingerprint, authoritative.Fingerprint, StringComparison.Ordinal) &&
+        string.Equals(ComputeExtractionFingerprint(supplied.Request, supplied.RuleRevision, supplied.Carrier,
+            supplied.Trace, supplied.SourceConsumption, supplied.BlankResourceConsumption), supplied.Fingerprint,
+            StringComparison.Ordinal) &&
+        supplied.Request == authoritative.Request &&
+        supplied.RuleRevision == authoritative.RuleRevision &&
+        supplied.CarrierDefinitionId == authoritative.CarrierDefinitionId &&
+        supplied.CarrierResourceId == authoritative.CarrierResourceId &&
+        supplied.BlankResourceId == authoritative.BlankResourceId &&
+        supplied.SourceSpeciesId == authoritative.SourceSpeciesId &&
+        supplied.SourceSchema == authoritative.SourceSchema &&
+        supplied.LocusId == authoritative.LocusId &&
+        supplied.ChromosomeNumber == authoritative.ChromosomeNumber &&
+        supplied.SourceCopyPosition == authoritative.SourceCopyPosition &&
+        supplied.AlleleId == authoritative.AlleleId &&
+        supplied.NewCarrierMaterialId == authoritative.NewCarrierMaterialId &&
+        supplied.Carrier == authoritative.Carrier &&
+        supplied.SourceConsumption == authoritative.SourceConsumption &&
+        supplied.BlankResourceConsumption == authoritative.BlankResourceConsumption;
+
+    private static bool SameEditPlan(InheritanceEditPlan supplied, InheritanceEditPlan authoritative) =>
+        string.Equals(supplied.Fingerprint, authoritative.Fingerprint, StringComparison.Ordinal) &&
+        string.Equals(ComputeEditFingerprint(supplied.Request, supplied.RuleRevision, supplied.ResultRecord,
+            supplied.CarrierConsumptions, supplied.Changes, supplied.Trace), supplied.Fingerprint,
+            StringComparison.Ordinal) &&
+        supplied.RuleRevision == authoritative.RuleRevision &&
+        supplied.TargetMaterialId == authoritative.TargetMaterialId &&
+        supplied.TargetSpeciesId == authoritative.TargetSpeciesId &&
+        supplied.TargetSchema == authoritative.TargetSchema &&
+        supplied.TargetRole == authoritative.TargetRole &&
+        supplied.NewMaterialId == authoritative.NewMaterialId &&
+        supplied.NewLineageNodeId == authoritative.NewLineageNodeId &&
+        supplied.NewFamilyId == authoritative.NewFamilyId &&
+        supplied.MaterialConsumptions != null && authoritative.MaterialConsumptions != null &&
+        supplied.MaterialConsumptions.SequenceEqual(authoritative.MaterialConsumptions);
 
     private static string ComputeFingerprint(string kind, object payload)
     {

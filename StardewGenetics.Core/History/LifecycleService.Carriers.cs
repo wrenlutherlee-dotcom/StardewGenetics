@@ -19,19 +19,35 @@ public sealed partial class LifecycleService
     public TrackedCarrier? FindCarrier(string carrierId) =>
         carrierId != null && carriers.TryGetValue(carrierId, out var carrier) ? carrier : null;
 
+    private bool TryPrepareCarrier(InheritanceCarrier? carrier, string materialId, int quantity,
+        GeneticTime time, string eventId, HistoryLevel level, string operationId,
+        out InheritanceCarrier? snapshot)
+    {
+        snapshot = null;
+        if (inheritance == null || carrier == null || string.IsNullOrWhiteSpace(materialId) ||
+            materials.ContainsKey(materialId) || carriers.ContainsKey(materialId) || quantity <= 0 ||
+            !ValidTime(time) || !ValidEvent(eventId) || !Enum.IsDefined(typeof(HistoryLevel), level) ||
+            string.IsNullOrWhiteSpace(operationId))
+            return false;
+        if (carrier.MaterialId != null && carrier.MaterialId != materialId) return false;
+        var candidate = carrier with { MaterialId = materialId };
+        if (InheritanceCarrierValidation.Validate(candidate, inheritance).Count != 0) return false;
+        snapshot = candidate;
+        return true;
+    }
+
+    internal bool CanTrackCarrier(InheritanceCarrier? carrier, string materialId, int quantity,
+        GeneticTime time, string eventId, HistoryLevel level = HistoryLevel.Basic,
+        string operationId = InheritanceOperations.CarrierCreated) =>
+        TryPrepareCarrier(carrier, materialId, quantity, time, eventId, level, operationId, out _);
+
     /// <summary>登记已装载承载物批次；空白承载物无受管身份、不在此登记。</summary>
     public InheritanceCarrier? TrackCarrier(InheritanceCarrier? carrier, string materialId, int quantity,
         GeneticTime time, string eventId, HistoryLevel level = HistoryLevel.Basic,
         string operationId = InheritanceOperations.CarrierCreated, string? detail = null)
     {
-        if (inheritance == null || carrier == null || string.IsNullOrWhiteSpace(materialId) ||
-            materials.ContainsKey(materialId) || carriers.ContainsKey(materialId) || quantity <= 0 ||
-            !ValidTime(time) || !ValidEvent(eventId) || !Enum.IsDefined(typeof(HistoryLevel), level) ||
-            string.IsNullOrWhiteSpace(operationId))
-            return null;
-        if (carrier.MaterialId != null && carrier.MaterialId != materialId) return null;
-        var snapshot = carrier with { MaterialId = materialId };
-        if (InheritanceCarrierValidation.Validate(snapshot, inheritance).Count != 0) return null;
+        if (!TryPrepareCarrier(carrier, materialId, quantity, time, eventId, level, operationId, out var snapshot) ||
+            snapshot == null) return null;
         carriers.Add(materialId, new(snapshot, "core.active", quantity, level, time, time));
         Append(materialId, eventId, time, operationId, null, "core.active", quantity, detail,
             level != HistoryLevel.Off);
@@ -59,6 +75,9 @@ public sealed partial class LifecycleService
             (carrier.State == "core.active" || carrier.State == "core.stored") &&
             time.ClockId == carrier.UpdatedAt.ClockId && time.Tick >= carrier.UpdatedAt.Tick;
     }
+
+    internal bool CanConsumeCarriers(string id, int quantity, GeneticTime time) =>
+        AvailableCarrier(id, time, out var source) && source != null && quantity > 0 && quantity <= source.Quantity;
 
     private void RecordCarrier(string id, TrackedCarrier old, int amount, string next, GeneticTime time,
         string eventId, string operation, string? detail)

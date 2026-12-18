@@ -45,6 +45,9 @@ public sealed class EngineeringTraceStore
         return true;
     }
 
+    internal bool CanRecord(EngineeringTrace? trace) =>
+        ValidTrace(trace, out var snapshot) && snapshot != null && !byId.ContainsKey(snapshot.Id);
+
     public EngineeringTrace? Find(string id) =>
         id != null && byId.TryGetValue(id, out var trace) ? Snapshot(trace) : null;
 

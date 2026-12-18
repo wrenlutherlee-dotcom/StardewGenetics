@@ -41,8 +41,13 @@ public sealed class CoreSaveState
 
     public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
         Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
-        InheritanceDefinitionRegistry? inheritance=null)
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)=>
+        Create(definitions,saveId,configureLifecycle,createPollination,createOperations,createReproduction,null);
+
+    public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
+        Action<LifecycleService>? configureLifecycle,Func<PollinationService>? createPollination,
+        Func<JournaledOperations>? createOperations,Func<JournaledReproduction>? createReproduction,
+        InheritanceDefinitionRegistry? inheritance)
     {
         if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
         var lifecycle=new LifecycleService(definitions,inheritance);
@@ -59,9 +64,16 @@ public sealed class CoreSaveState
     }
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
-        [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
-        InheritanceDefinitionRegistry? inheritance=null)
+        [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,
+        Func<PollinationService>? createPollination=null,Func<JournaledOperations>? createOperations=null,
+        Func<JournaledReproduction>? createReproduction=null)=>
+        TryRestore(definitions,expectedSaveId,snapshot,out state,configureLifecycle,createPollination,
+            createOperations,createReproduction,null);
+
+    public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
+        [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle,
+        Func<PollinationService>? createPollination,Func<JournaledOperations>? createOperations,
+        Func<JournaledReproduction>? createReproduction,InheritanceDefinitionRegistry? inheritance)
     {
         state=null;
         if(snapshot==null || snapshot.Version!=1 || snapshot.Revision<0 ||

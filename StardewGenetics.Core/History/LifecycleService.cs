@@ -42,7 +42,8 @@ public sealed partial class LifecycleService
     public static IReadOnlyList<LifecycleState> CoreStates=>coreStates;
     /// <summary>内置生命周期转换定义只读快照。</summary>
     public static IReadOnlyList<LifecycleTransition> CoreTransitions=>coreTransitions;
-    public LifecycleService(DefinitionRegistry definitions,InheritanceDefinitionRegistry? inheritance=null)
+    public LifecycleService(DefinitionRegistry definitions):this(definitions,null){}
+    public LifecycleService(DefinitionRegistry definitions,InheritanceDefinitionRegistry? inheritance)
     {
         this.definitions=definitions;
         this.inheritance=inheritance;
@@ -51,6 +52,14 @@ public sealed partial class LifecycleService
         foreach(var transition in coreTransitions)RegisterTransition(transition.From,transition.To);
     }
     internal bool HasEvent(string eventId)=>eventIds.Contains(eventId);
+    internal bool CanAppendEvents(params string[] eventIds)=>BatchEvents(eventIds);
+    internal bool CanConsumeBatch(string id,int quantity,GeneticTime time)=>
+        Available(id,time,out var source)&&source!=null&&quantity>0&&quantity<=source.Quantity;
+    internal bool CanTrackMaterial(GeneticRecord? record,string materialId,int quantity,GeneticTime time,
+        string eventId,HistoryLevel level=HistoryLevel.Basic)=>
+        record!=null&&validation.Validate(record).Count==0&&record.MaterialId==null&&
+        !string.IsNullOrWhiteSpace(materialId)&&!materials.ContainsKey(materialId)&&!carriers.ContainsKey(materialId)&&
+        quantity>0&&ValidTime(time)&&ValidEvent(eventId)&&Enum.IsDefined(typeof(HistoryLevel),level);
     public bool RegisterState(LifecycleState state)=>state!=null && !string.IsNullOrWhiteSpace(state.Id) && states.TryAdd(state.Id,state);
     public bool RegisterTransition(string from,string to)=>states.TryGetValue(from,out var f) && !f.Terminal &&
         states.ContainsKey(to) && transitions.Add((from,to));

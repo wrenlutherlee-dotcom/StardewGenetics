@@ -20,8 +20,13 @@ public static class ProtectedSaveLoader
 {
     public static ProtectedLoadResult Load(DefinitionRegistry definitions,string saveId,string raw,
         Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
-        InheritanceDefinitionRegistry? inheritance=null)
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)=>
+        Load(definitions,saveId,raw,configureLifecycle,createPollination,createOperations,createReproduction,null);
+
+    public static ProtectedLoadResult Load(DefinitionRegistry definitions,string saveId,string raw,
+        Action<LifecycleService>? configureLifecycle,Func<PollinationService>? createPollination,
+        Func<JournaledOperations>? createOperations,Func<JournaledReproduction>? createReproduction,
+        InheritanceDefinitionRegistry? inheritance)
     {
         if(!CoreSaveCodec.TryDecode(raw,out var snapshot))
             return new(ProtectedLoadStatus.InvalidData,raw);
