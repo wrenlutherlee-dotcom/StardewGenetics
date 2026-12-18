@@ -26,6 +26,7 @@
     <Compile Include="../Gameplay/CodexContributions.cs" Link="Base/Gameplay/CodexContributions.cs" />
     <Compile Include="../Gameplay/CodexSaveMigration.cs" Link="Base/Gameplay/CodexSaveMigration.cs" />
     <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
+    <Compile Include="../Gameplay/GameplayProfessionPolicies.cs" Link="Base/Gameplay/GameplayProfessionPolicies.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/ProgressionConfig.cs" Link="Base/Gameplay/ProgressionConfig.cs" />
     <Compile Include="../Gameplay/ProgressionState.cs" Link="Base/Gameplay/ProgressionState.cs" />
@@ -48,6 +49,8 @@
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostBreeding.cs" Link="Host/IGeneticsHostBreeding.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostGameplayPolicies.cs" Link="Host/IGeneticsHostGameplayPolicies.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostGameplayPolicies.cs" Link="Host/HostGameplayPolicies.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
   </ItemGroup>

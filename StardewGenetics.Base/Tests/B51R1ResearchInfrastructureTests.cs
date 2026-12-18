@@ -73,9 +73,10 @@ public sealed class B51R1ResearchInfrastructureTests
         }
         Assert.Equal(6,config.Professions.Select(item=>item.FullId).Distinct(StringComparer.Ordinal).Count());
 
-        Assert.Equal(1.0,config.Effects.TraditionalBreedingCostMultiplier);
+        Assert.Equal(0.75,config.Effects.TraditionalBreedingCostMultiplier);
         Assert.Equal(1.0,config.Effects.SelectionEfficiencyMultiplier);
-        Assert.Equal(1.0,config.Effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(1.25,config.Effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(0.8,config.Effects.NurseryResourceCostMultiplier);
         Assert.Equal(1.0,config.Effects.ResearchAndDetectionCostMultiplier);
         Assert.Equal(1.0,config.Effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,config.Effects.GeneticAnalysisEfficiencyMultiplier);
@@ -86,7 +87,7 @@ public sealed class B51R1ResearchInfrastructureTests
         Assert.Equal(config.SkillId,parsed!.SkillId);
         Assert.Equal(config.ExperienceCurve,parsed.ExperienceCurve);
         Assert.Equal(6,parsed.Professions.Count);
-        Assert.Equal(1.0,parsed.Effects.TraditionalBreedingCostMultiplier);
+        Assert.Equal(0.75,parsed.Effects.TraditionalBreedingCostMultiplier);
     }
 
     [Fact]
@@ -147,6 +148,8 @@ public sealed class B51R1ResearchInfrastructureTests
                     (config=>config.Effects.GeneEngineeringCostMultiplier=double.NaN,"cost NaN"),
                     (config=>config.Effects.SelectionEfficiencyMultiplier=0.99,"efficiency below neutral"),
                     (config=>config.Effects.PropagationEfficiencyMultiplier=4.01,"efficiency above maximum"),
+                    (config=>config.Effects.NurseryResourceCostMultiplier=0.24,"resource cost below minimum"),
+                    (config=>config.Effects.NurseryResourceCostMultiplier=1.01,"resource cost above neutral"),
                     (config=>config.Effects.GeneticAnalysisEfficiencyMultiplier=double.PositiveInfinity,"efficiency infinity")
                 })
         {
@@ -327,8 +330,10 @@ public sealed class B51R1ResearchInfrastructureTests
                 Path.Combine(root,independent,independent+".csproj"));
             Assert.DoesNotContain("SpaceCore",independentProject,StringComparison.OrdinalIgnoreCase);
         }
-        Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.TraditionalBreedingCostMultiplier);
-        Assert.False(GeneticsSkillConfig.Default().Effects.TraditionalBreedingCostMultiplier<1.0);
+        Assert.Equal(0.75,GeneticsSkillConfig.Default().Effects.TraditionalBreedingCostMultiplier);
+        Assert.True(GeneticsSkillConfig.Default().Effects.TraditionalBreedingCostMultiplier>=0.25);
+        Assert.Equal(1.25,GeneticsSkillConfig.Default().Effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(0.8,GeneticsSkillConfig.Default().Effects.NurseryResourceCostMultiplier);
     }
 
     [Fact]

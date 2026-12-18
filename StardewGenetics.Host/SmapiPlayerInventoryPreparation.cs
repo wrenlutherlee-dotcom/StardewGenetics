@@ -52,7 +52,8 @@ internal static class SmapiPlayerInventoryPreparation
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
                 var material=candidate(change.After.MaterialId);
-                if(observed==null||observed.Binding!=null||observed.Quantity!=change.After.Quantity||
+                if(observed==null||observed.Binding!=null||observed.Quantity>change.After.Quantity||
+                    change.After.Quantity>old.maximumStackSize()||
                     string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||mapping==null||
                     mapping.CarrierDefinitionId!=null||material==null||
                     material.State!="core.active"||material.Quantity!=change.After.Quantity||
@@ -67,9 +68,11 @@ internal static class SmapiPlayerInventoryPreparation
                     (resolveSlot!=null&&(old.Stack!=observed.Quantity||
                         SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint)))
                     return null;
+                int? bindQuantity=change.After.Quantity!=observed.Quantity?change.After.Quantity:null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
                     saveId,change.After.MaterialId,mapping.SpeciesId,
-                    StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual,observed.Binding,candidate));
+                    StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual,observed.Binding,candidate,
+                    BindQuantity:bindQuantity));
                 continue;
             }
 

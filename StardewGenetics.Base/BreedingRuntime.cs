@@ -25,13 +25,13 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private readonly BaseConfig localConfig;
     private readonly CodexRuntime codexRuntime;
     private readonly BaseFinalContentProvider finalContent;
-    private readonly Func<int,int>? nurseryFeeResolver;
     private readonly Func<int,int>? batchCapacityResolver;
     private readonly Func<int>? skillLevelProvider;
     private readonly BreedingGuestSession guestSession=new();
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
     private IGeneticsHostEntityInspection? inspection;
+    private IGeneticsHostGameplayPolicies? gameplayPolicies;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
     private bool saveLoaded;
@@ -49,15 +49,14 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private long nextRecipeUnlockCheckTick;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
-        BaseFinalContentProvider finalContent,Func<int,int>? nurseryFeeResolver=null,
-        Func<int,int>? batchCapacityResolver=null,Func<int>? skillLevelProvider=null)
+        BaseFinalContentProvider finalContent,Func<int,int>? batchCapacityResolver=null,
+        Func<int>? skillLevelProvider=null)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
         this.localConfig=localConfig??throw new ArgumentNullException(nameof(localConfig));
         this.codexRuntime=codexRuntime??throw new ArgumentNullException(nameof(codexRuntime));
         this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
-        this.nurseryFeeResolver=nurseryFeeResolver;
         this.batchCapacityResolver=batchCapacityResolver;
         this.skillLevelProvider=skillLevelProvider;
     }
@@ -68,11 +67,12 @@ internal sealed class BreedingRuntime : IBreedingOperations
     internal BreedingContentPack Config=>finalContent.GetBreedingConfig();
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostBreeding breedingApi,
-        IGeneticsHostEntityInspection inspectionApi)
+        IGeneticsHostEntityInspection inspectionApi,IGeneticsHostGameplayPolicies? gameplayPoliciesApi=null)
     {
         hostApi=api;
         this.breedingApi=breedingApi;
         inspection=inspectionApi;
+        gameplayPolicies=gameplayPoliciesApi;
         query=api.GetQuery();
         catalog=query?.GetCatalog();
     }
@@ -369,8 +369,23 @@ internal sealed class BreedingRuntime : IBreedingOperations
     {
         var text=Text;
         return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,Config,text,this,
-            deferMonteCarlo:true,nurseryFeeResolver:nurseryFeeResolver,
-            batchCapacityResolver:batchCapacityResolver);
+            deferMonteCarlo:true,batchCapacityResolver:batchCapacityResolver,
+            policyQuoteProvider:PreviewGameplayOperation);
+    }
+
+    /// <summary>通过 Host 权威策略 API 无副作用预览当前槽位/数量；失败返回 null 由界面降级显示。</summary>
+    private HostGameplayQuoteResult? PreviewGameplayOperation(HostGameplayPreviewRequest request)
+    {
+        if(gameplayPolicies==null)return null;
+        try
+        {
+            return gameplayPolicies.PreviewGameplayOperation(BaseOfficialContent.OwnerId,request);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base gameplay policy preview failed: {ex.GetType().Name}",LogLevel.Trace);
+            return null;
+        }
     }
 
     private void EnsureWorkbenchRecipeUnlocked()

@@ -7,13 +7,15 @@ using StardewGenetics.Core.Transactions;
 namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
-public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding
+public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
+    IGeneticsHostGameplayPolicies
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
         HostApiCapabilities.AuthorizedInventoryView|HostApiCapabilities.EventSubscription|
         HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
-        HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding;
+        HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
+        HostApiCapabilities.GameplayPolicies;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -29,6 +31,11 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation;
     private readonly Func<string,HostBreedingSnapshot>? breedingSnapshot;
     private readonly Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation;
+    private readonly Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview;
+    private readonly HostGameplayPolicyRegistry policies=new();
+    private readonly HostGameplayPolicyAccess policyAccess;
+    private readonly Action<string>? policyLog;
+    private HostGameplayPolicyEngine? gameplayEngine;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
     private readonly Dictionary<string,(string Key,HostOperationResult Result)> operationResults=new(StringComparer.Ordinal);
     private readonly Dictionary<string,(string Key,HostGeneBankOperationResult Result)> geneBankResults=new(StringComparer.Ordinal);
@@ -56,9 +63,14 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<string,HostGeneBankSnapshot>? geneBankSnapshot=null,
         Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation=null,
         Func<string,HostBreedingSnapshot>? breedingSnapshot=null,
-        Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation=null)
+        Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation=null,
+        Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview=null,
+        Action<string>? policyLog=null)
     {
         this.installed=installed;
+        this.gameplayPreview=gameplayPreview;
+        this.policyLog=policyLog;
+        policyAccess=new HostGameplayPolicyAccess(policies,installed);
         this.authorizedView=authorizedView;
         this.requestViewRefresh=requestViewRefresh;
         this.isInitialized=isInitialized;
@@ -306,6 +318,43 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         add=>saveSessionChanged+=value;
         remove=>saveSessionChanged-=value;
     }
+    /// <summary>当前已冻结的玩法策略计算引擎；启动尚未完成或失败时为 null。</summary>
+    internal HostGameplayPolicyEngine? GameplayPolicyEngine=>gameplayEngine;
+    /// <summary>读取已注册基础规则与策略摘要；未授权返回 null。</summary>
+    public HostGameplayPolicySnapshot? GetGameplayPolicies(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return policies.Snapshot();
+    }
+    /// <summary>在规则冻结前注册绑定所有者命名空间的基础规则与调整策略；冻结或中止后拒绝。</summary>
+    public bool RegisterGameplayPolicies(string ownerId,Action<IGeneticsHostPolicyRegistry> register)=>
+        policyAccess.Register(ownerId,register);
+    /// <summary>按 Host 权威上下文无副作用预览玩法费用/消耗/产出；客机、未初始化或无存档安全拒绝。</summary>
+    public HostGameplayQuoteResult PreviewGameplayOperation(string ownerId,HostGameplayPreviewRequest? request)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostGameplayQuoteStatus.Unauthorized,"host.owner.unauthorized");
+        if(request==null)
+            return new(HostGameplayQuoteStatus.InvalidRequest,"host.request.invalid");
+        if(!IsInitialized)
+            return new(HostGameplayQuoteStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new(HostGameplayQuoteStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new(HostGameplayQuoteStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new(HostGameplayQuoteStatus.Unavailable,"host.save.unavailable");
+        if(gameplayPreview==null)
+            return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unsupported");
+        try
+        {
+            return gameplayPreview(ownerId,request)??new(HostGameplayQuoteStatus.Unavailable,
+                "host.gameplay_policy.unavailable");
+        }
+        catch(InvalidOperationException){return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unavailable");}
+        catch(ArgumentException){return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unavailable");}
+    }
     private bool IsInitialized=>query!=null||(isInitialized?.Invoke()??false);
     internal void NotifyAuthorizedInventoryViewChanged()
     {
@@ -376,15 +425,19 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         {
             HostEffectContracts.Register(candidate);
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
+            var frozenEngine=policies.TryFreeze(policyLog);
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before publishing startup completion.");
             onRulesFrozen?.Invoke();
+            gameplayEngine=frozenEngine;
             query=candidate.Query;
             NotifyRegistrationCompleted();
         }
         catch
         {
+            policies.Close();
+            gameplayEngine=null;
             query=null;
             registrationCompleted=null;
             saveSessionChanged=null;
@@ -394,7 +447,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

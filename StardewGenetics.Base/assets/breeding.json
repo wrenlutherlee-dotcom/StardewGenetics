@@ -3,6 +3,7 @@
   "OwnerId": "StardewGenetics.Base",
   "Version": "1.0.0",
   "NurseryFee": 20,
+  "HybridizationFee": 10,
   "MaxBatchAttempts": 10,
   "BreedingDurationDays": 1,
   "PredictionDefaultSamples": 2048,

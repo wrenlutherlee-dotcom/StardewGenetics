@@ -232,8 +232,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly BreedingContentPack config;
     private readonly GeneticsBrowserText text;
     private readonly IBreedingOperations operations;
-    private readonly Func<int,int>? nurseryFeeResolver;
     private readonly Func<int,int>? batchCapacityResolver;
+    private readonly Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider;
     private readonly bool deferMonteCarlo;
     private readonly BreedingPredictionEngine? predictionEngine;
     private readonly BreedingPredictionCache cache=new(32);
@@ -269,11 +269,15 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private BreedingPredictionEngine.BreedingMonteCarloJob? pendingPrediction;
     private CancellationTokenSource? predictionCancellation;
     private string? pendingPredictionKey;
+    private HostGameplayQuoteResult? nurseryQuote;
+    private HostGameplayQuoteResult? batchQuote;
+    private bool showPolicyDetails;
 
     internal BreedingWorkbenchViewModel(Func<BreedingViewSource> sourceReader,IGeneticsQuery? query,
         GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
         IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false,
-        Func<int,int>? nurseryFeeResolver=null,Func<int,int>? batchCapacityResolver=null)
+        Func<int,int>? batchCapacityResolver=null,
+        Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -282,8 +286,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.text=text??throw new ArgumentNullException(nameof(text));
         this.operations=operations??throw new ArgumentNullException(nameof(operations));
         this.deferMonteCarlo=deferMonteCarlo;
-        this.nurseryFeeResolver=nurseryFeeResolver;
         this.batchCapacityResolver=batchCapacityResolver;
+        this.policyQuoteProvider=policyQuoteProvider;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text);
         pages=new List<BreedingPageOption>
@@ -381,23 +385,143 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 BatchQuantity=parsed;
         }
     }
-    public string NurseryCostPreview
+    public string NurseryCostPreview=>BuildQuoteSummary(nurseryQuote,true);
+    public string BatchCostPreview=>BuildQuoteSummary(batchQuote,false);
+    private HostGameplayQuoteResult? CurrentPageQuote=>page==BreedingWorkbenchPage.Nursery?nurseryQuote:
+        page is BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross?batchQuote:null;
+    public bool IsPolicyBlocked=>IsQuoteBlocked(CurrentPageQuote);
+    public string PolicyBlockedLabel=>IsQuoteBlocked(CurrentPageQuote)?BlockedText(CurrentPageQuote):string.Empty;
+    public bool ShowPolicyDetails=>showPolicyDetails;
+    public string PolicyDetailsToggleLabel=>text.Text(showPolicyDetails
+        ?"workbench.policy.details.hide":"workbench.policy.details.show");
+    public string PolicyDetails=>showPolicyDetails?BuildQuoteDetails():string.Empty;
+    public bool HasPolicyDetails=>showPolicyDetails&&!string.IsNullOrWhiteSpace(PolicyDetails);
+
+    private static bool IsQuoteBlocked(HostGameplayQuoteResult? result)=>result!=null&&
+        result.Status is HostGameplayQuoteStatus.Blocked or HostGameplayQuoteStatus.Unavailable or
+            HostGameplayQuoteStatus.Unauthorized or HostGameplayQuoteStatus.Uninitialized or
+            HostGameplayQuoteStatus.InvalidRequest;
+
+    private string BlockedText(HostGameplayQuoteResult? result)=>
+        result==null?text.Text("workbench.error.failed"):ResolveError(result.ErrorCode??"policy_blocked");
+
+    private static string FormatMultiplier(decimal value)=>
+        value.ToString("0.############",CultureInfo.InvariantCulture);
+
+    private string BuildQuoteSummary(HostGameplayQuoteResult? result,bool nursery)
     {
-        get
+        if(result==null)return string.Empty;
+        if(result.Status!=HostGameplayQuoteStatus.Available||result.Quote==null)return BlockedText(result);
+        var quote=result.Quote;
+        var parts=new List<string>
         {
-            int feePerItem=NurseryFeePerItem;
-            return text.Format("workbench.nursery.cost",FormatMoney(feePerItem),
-                nurseryQuantity.ToString(CultureInfo.InvariantCulture),FormatMoney(feePerItem*nurseryQuantity));
-        }
+            text.Format(nursery?"workbench.nursery.cost":"workbench.batch.cost",
+                FormatMoney(quote.GoldBaseCost),FormatMoney(quote.GoldCost),
+                FormatMultiplier(quote.GoldMultiplier))
+        };
+        if(quote.MaterialConsumption is int consumed&&quote.MaterialConsumptionBase is int consumedBase&&
+            consumed!=consumedBase)
+            parts.Add(text.Format("workbench.details.consumption",
+                consumedBase.ToString(CultureInfo.InvariantCulture),
+                consumed.ToString(CultureInfo.InvariantCulture),
+                FormatMultiplier(quote.MaterialConsumptionMultiplier)));
+        if(quote.OutputQuantity is int produced&&quote.OutputQuantityBase is int producedBase&&
+            produced!=producedBase)
+            parts.Add(text.Format("workbench.details.output",
+                producedBase.ToString(CultureInfo.InvariantCulture),
+                produced.ToString(CultureInfo.InvariantCulture),
+                FormatMultiplier(quote.OutputQuantityMultiplier)));
+        var active=quote.Policies.Where(policy=>policy.Active&&policy.Effective)
+            .Select(policy=>text.Format("workbench.policy.badge.active",policy.Name,
+                FormatMultiplier(policy.Multiplier))).ToArray();
+        if(active.Length>0)parts.Add(string.Join(", ",active));
+        var inactive=quote.Policies.Where(policy=>!policy.Active).Select(policy=>policy.Name).ToArray();
+        if(inactive.Length>0)parts.Add(text.Format("workbench.policy.badge.inactive",string.Join(", ",inactive)));
+        return string.Join(" · ",parts);
     }
-    private int NurseryFeePerItem
+
+    private string BuildQuoteDetails()
     {
-        get
+        var result=page==BreedingWorkbenchPage.Nursery?nurseryQuote:batchQuote;
+        if(result==null)return string.Empty;
+        if(result.Status!=HostGameplayQuoteStatus.Available||result.Quote==null)return BlockedText(result);
+        var quote=result.Quote;
+        var lines=new List<string>
         {
-            int baseFee=Math.Max(0,config.NurseryFee);
-            int adjusted=nurseryFeeResolver==null?baseFee:nurseryFeeResolver(baseFee);
-            return Math.Clamp(adjusted,0,baseFee);
+            text.Format("workbench.details.gold",FormatMoney(quote.GoldBaseCost),FormatMoney(quote.GoldCost),
+                FormatMultiplier(quote.GoldMultiplier))
+        };
+        if(quote.MaterialConsumption is int consumed&&quote.MaterialConsumptionBase is int consumedBase)
+            lines.Add(text.Format("workbench.details.consumption",
+                consumedBase.ToString(CultureInfo.InvariantCulture),consumed.ToString(CultureInfo.InvariantCulture),
+                FormatMultiplier(quote.MaterialConsumptionMultiplier)));
+        if(quote.OutputQuantity is int produced&&quote.OutputQuantityBase is int producedBase)
+            lines.Add(text.Format("workbench.details.output",
+                producedBase.ToString(CultureInfo.InvariantCulture),produced.ToString(CultureInfo.InvariantCulture),
+                FormatMultiplier(quote.OutputQuantityMultiplier)));
+        if(quote.Policies.Count==0)
+            lines.Add(text.Text("workbench.policy.none"));
+        foreach(var policy in quote.Policies)
+        {
+            string line=!policy.Active
+                ?text.Format("workbench.policy.inactive",policy.Name)
+                :policy.Effective
+                    ?text.Format("workbench.policy.active",FormatMultiplier(policy.Multiplier),policy.Name)
+                    :text.Format("workbench.policy.neutral",policy.Name);
+            if(!string.IsNullOrWhiteSpace(policy.Description))line=string.Concat(line," — ",policy.Description);
+            if(!string.IsNullOrWhiteSpace(policy.Note))line=string.Concat(line," (",policy.Note,")");
+            lines.Add(line);
         }
+        return string.Join("\n",lines);
+    }
+
+    private HostGameplayQuoteResult ResolveQuote(HostGameplayOperationKind operation,int quantity,
+        int sourceSlot,int secondSlot,bool cross)
+    {
+        var source=Source();
+        if(!source.CanWrite||source.Status!=HostBreedingReadStatus.Available)
+            return new(HostGameplayQuoteStatus.Available,null,GameplayProfessionPolicies.BuildNeutralQuote(
+                operation,quantity,config.NurseryFee,config.HybridizationFee));
+        var request=new HostGameplayPreviewRequest(operation,sourceSlot,secondSlot,quantity,cross);
+        HostGameplayQuoteResult? result=null;
+        if(policyQuoteProvider!=null)
+        {
+            try{result=policyQuoteProvider(request);}
+            catch(Exception){result=null;}
+        }
+        if(result!=null)return result;
+        return new(HostGameplayQuoteStatus.Available,null,GameplayProfessionPolicies.BuildNeutralQuote(
+            operation,quantity,config.NurseryFee,config.HybridizationFee));
+    }
+
+    private void RefreshQuotes()
+    {
+        var nursery=page==BreedingWorkbenchPage.Nursery?SelectedNursery():null;
+        nurseryQuote=nursery==null?null:ResolveQuote(HostGameplayOperationKind.Nursery,nurseryQuantity,
+            nursery.Item.SlotIndex,-1,false);
+        HostGameplayQuoteResult? batch=null;
+        if(page is BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross)
+        {
+            var first=SelectedParent1();
+            if(first!=null)
+            {
+                bool cross=page==BreedingWorkbenchPage.Cross;
+                var second=SelectedParent2();
+                if(!cross||second!=null)
+                    batch=ResolveQuote(HostGameplayOperationKind.ArtificialHybridization,batchQuantity,
+                        first.Item.SlotIndex,cross?second!.Item.SlotIndex:-1,cross);
+            }
+        }
+        batchQuote=batch;
+    }
+
+    public void TogglePolicyDetails()
+    {
+        showPolicyDetails=!showPolicyDetails;
+        OnPropertyChanged(nameof(ShowPolicyDetails));
+        OnPropertyChanged(nameof(PolicyDetailsToggleLabel));
+        OnPropertyChanged(nameof(PolicyDetails));
+        OnPropertyChanged(nameof(HasPolicyDetails));
     }
     private int EffectiveMaxBatchAttempts
     {
@@ -537,6 +661,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         inventory=source.Inventory.Select(item=>new BreedingInventoryEntry(item,FirstParentActionLabel)).ToArray();
         SyncSelections();
         batches=source.Batches.Select(BuildBatch).ToArray();
+        RefreshQuotes();
         if(source.Status!=HostBreedingReadStatus.Available)
             statusMessage=text.Text("workbench.status."+(source.Status==HostBreedingReadStatus.Corrupt
                 ?"corrupt":source.IsGuestReadOnly?"guest":"unavailable"));
@@ -654,6 +779,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             nameof(ShowPredictionControls),nameof(ShowHighPrecisionAction),nameof(ShowTargetSelection),
             nameof(PageDescription),nameof(SelectionText),nameof(CompatibilityText),nameof(PageInfo),
             nameof(NurseryQuantityText),nameof(BatchQuantityText),nameof(NurseryCostPreview),
+            nameof(BatchCostPreview),nameof(IsPolicyBlocked),nameof(PolicyBlockedLabel),
+            nameof(ShowPolicyDetails),nameof(PolicyDetailsToggleLabel),nameof(PolicyDetails),
+            nameof(HasPolicyDetails),
             nameof(BatchDurationPreview),nameof(MaxAttemptsPreview),nameof(ReductionPreview),
             nameof(CanWrite),nameof(IsReadOnly),nameof(IsGuestReadOnly),nameof(ReadOnlyReason),
             nameof(ShowWriteControls),nameof(HasPrediction),nameof(HasNoPrediction),nameof(PredictionHeader),
@@ -675,8 +803,10 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         foreach(var name in new[]
         {
-            nameof(SelectionText),nameof(CompatibilityText),nameof(NurseryCostPreview),nameof(NurseryQuantityText),
-            nameof(BatchQuantityText),nameof(Entries),nameof(StartOperationLabel),nameof(StatusLabel)
+            nameof(SelectionText),nameof(CompatibilityText),nameof(NurseryCostPreview),nameof(BatchCostPreview),
+            nameof(IsPolicyBlocked),nameof(PolicyBlockedLabel),nameof(PolicyDetails),nameof(HasPolicyDetails),
+            nameof(NurseryQuantityText),nameof(BatchQuantityText),nameof(Entries),nameof(StartOperationLabel),
+            nameof(StatusLabel)
         })OnPropertyChanged(name);
     }
 
@@ -687,6 +817,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         foreach(var item in pages)item.Selected=item.Page==page;
         ClearPredictionResult();
         SyncSelections();
+        RefreshQuotes();
         NotifyAll();
     }
 
@@ -768,6 +899,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             if(nurseryQuantity==clamped)return;
             nurseryQuantity=clamped;
             ClearPredictionResult();
+            RefreshQuotes();
             NotifySelection();
         }
     }
@@ -782,6 +914,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             if(batchQuantity==clamped)return;
             batchQuantity=clamped;
             ClearPredictionResult();
+            RefreshQuotes();
             NotifySelection();
         }
     }
@@ -840,6 +973,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         }
         ClearPredictionResult();
         SyncSelections();
+        RefreshQuotes();
         lastError=null;
         statusMessage=SelectionText;
         NotifyAll();
@@ -880,6 +1014,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         parent2Quantity=entry.Item.Quantity;
         ClearPredictionResult();
         SyncSelections();
+        RefreshQuotes();
         lastError=null;
         statusMessage=SelectionText;
         NotifyAll();
@@ -998,7 +1133,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private string ResolveError(string? code)
     {
         if(string.IsNullOrWhiteSpace(code))return text.Text("workbench.error.failed");
-        return text.SafeText("workbench.error."+code.Replace("host.breeding.","",StringComparison.Ordinal),code);
+        string key=code.Replace("host.breeding.","",StringComparison.Ordinal)
+            .Replace("host.gameplay_policy.","",StringComparison.Ordinal);
+        return text.SafeText("workbench.error."+key,code);
     }
 
     private void SetError(string key,string? explicitText=null)
@@ -1020,6 +1157,13 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         var entry=SelectedNursery();
         if(entry==null){SetError("workbench.error.select-harvest");return;}
         if(nurseryQuantity<1||nurseryQuantity>entry.Item.Quantity){SetError("workbench.error.invalid-quantity");return;}
+        var quote=nurseryQuote;
+        if(quote==null||quote.Status!=HostGameplayQuoteStatus.Available||quote.Quote==null)
+        {
+            SetError("workbench.error.policy_blocked",BlockedText(quote));
+            return;
+        }
+        var q=quote.Quote;
         var request=new HostBreedingRequest(
             RequestId:Guid.NewGuid().ToString("N"),
             Action:HostBreedingAction.Nursery,
@@ -1029,16 +1173,31 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             Quantity:nurseryQuantity,
             ExpectedSourceQuantity:entry.Item.Quantity,
             ExpectedMaterialId:entry.Item.MaterialId,
-            FeePerItem:NurseryFeePerItem,
+            FeePerItem:q.GoldBasePerUnit,
             DurationDays:config.BreedingDurationDays,
-            TransplantReductionDays:config.TransplantGrowthReductionDays);
-        ApplyOperationResult(operations.Submit(request),"workbench.action.nursery.success",
-            result=>text.Format("workbench.action.nursery.success",nurseryQuantity.ToString(CultureInfo.InvariantCulture),
-                FormatMoney(result.MoneySpent)));
-        nurserySourceSlot=null;nurserySourceMaterialId=null;
+            TransplantReductionDays:config.TransplantGrowthReductionDays)
+        {
+            ExpectedGoldCost=q.GoldCost,
+            ExpectedMaterialConsumption=q.MaterialConsumption??nurseryQuantity,
+            ExpectedOutputQuantity=q.OutputQuantity??nurseryQuantity
+        };
+        var result=operations.Submit(request);
+        bool previewChanged=HandlePreviewChanged(result);
+        ApplyOperationResult(result,"workbench.action.nursery.success",
+            r=>text.Format("workbench.action.nursery.success",nurseryQuantity.ToString(CultureInfo.InvariantCulture),
+                FormatMoney(r.MoneySpent)));
+        if(previewChanged)lastError=text.Text("workbench.error.preview_changed");
+        if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
+        {
+            nurserySourceSlot=null;nurserySourceMaterialId=null;
+        }
         lastActionMessage=lastError??string.Empty;
         Refresh();
     }
+
+    private bool HandlePreviewChanged(HostBreedingOperationResult result)=>
+        string.Equals(result.ErrorCode,"host.breeding.preview_changed",StringComparison.Ordinal)||
+        string.Equals(result.ErrorCode,"host.breeding.stale",StringComparison.Ordinal);
 
     public void StartBatch()
     {
@@ -1083,6 +1242,13 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             NotifyAll();
             return;
         }
+        var quote=batchQuote;
+        if(quote==null||quote.Status!=HostGameplayQuoteStatus.Available||quote.Quote==null)
+        {
+            SetError("workbench.error.policy_blocked",BlockedText(quote));
+            return;
+        }
+        var q=quote.Quote;
         var request=new HostBreedingRequest(
             RequestId:Guid.NewGuid().ToString("N"),
             Action:self?HostBreedingAction.StartSelfBatch:HostBreedingAction.StartCrossBatch,
@@ -1095,14 +1261,20 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             ExpectedSecondQuantity:self?0:second!.Item.Quantity,
             ExpectedMaterialId:first.Item.MaterialId,
             ExpectedSecondMaterialId:self?null:second!.Item.MaterialId,
+            FeePerItem:q.GoldBasePerUnit,
             DurationDays:config.BreedingDurationDays,
             TransplantReductionDays:config.TransplantGrowthReductionDays,
-            RuleId:ruleId);
+            RuleId:ruleId)
+        {
+            ExpectedGoldCost=q.GoldCost
+        };
         var result=operations.Submit(request);
+        bool previewChanged=HandlePreviewChanged(result);
         ApplyOperationResult(result,"workbench.action.batch.success",
             r=>text.Format("workbench.action.batch.success",
                 Math.Max(0,r.CreatedCount).ToString(CultureInfo.InvariantCulture),
                 r.OutputCount.ToString(CultureInfo.InvariantCulture)));
+        if(previewChanged)lastError=text.Text("workbench.error.preview_changed");
         lastActionMessage=lastError??statusMessage;
         Refresh();
     }

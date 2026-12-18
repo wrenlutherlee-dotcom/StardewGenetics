@@ -121,6 +121,9 @@
                             </lane>
                             <label color="#4a2c10" layout="stretch content" text={NurseryFeeLabel} />
                             <label color="#6b3f19" scale="0.8" layout="stretch content" text={NurseryCostPreview} />
+                            <button layout="content content" margin="0, 2, 0, 0" padding="6, 2"
+                                    text={PolicyDetailsToggleLabel} click=|^TogglePolicyDetails()| />
+                            <label *if={ShowPolicyDetails} color="#7a4a21" scale="0.75" layout="stretch content" text={PolicyDetails} />
                             <label color="#6b3f19" scale="0.8" layout="stretch content" text={ReductionPreview} />
                             <button layout="content content"
                                     margin="0, 6, 0, 0"
@@ -145,6 +148,10 @@
                             </lane>
                             <label color="#4a2c10" layout="stretch content" text={BatchDurationLabel} />
                             <label color="#6b3f19" scale="0.8" layout="stretch content" text={BatchDurationPreview} />
+                            <label color="#6b3f19" scale="0.8" layout="stretch content" text={BatchCostPreview} />
+                            <button layout="content content" margin="0, 2, 0, 0" padding="6, 2"
+                                    text={PolicyDetailsToggleLabel} click=|^TogglePolicyDetails()| />
+                            <label *if={ShowPolicyDetails} color="#7a4a21" scale="0.75" layout="stretch content" text={PolicyDetails} />
                             <label color="#6b3f19" scale="0.8" layout="stretch content" text={ReductionPreview} />
                             <label color="#6b3f19" scale="0.8" layout="stretch content" text={CompatibilityText} />
                             <button layout="content content"

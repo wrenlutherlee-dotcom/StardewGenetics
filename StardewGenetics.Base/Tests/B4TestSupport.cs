@@ -177,18 +177,19 @@ internal sealed class B4ViewModelHarness
     internal GeneticsBrowserText Text {get;}=B2TestSupport.EnglishText();
     private BreedingWorkbenchViewModel? viewModel;
 
-    private readonly Func<int,int>? nurseryFeeResolver;
+    private readonly Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider;
 
     internal B4ViewModelHarness(B4PredictionEnv? env,params BreedingInventoryItem[] items)
         : this(env,null,items)
     {
     }
 
-    internal B4ViewModelHarness(B4PredictionEnv? env,Func<int,int>? nurseryFeeResolver,
+    internal B4ViewModelHarness(B4PredictionEnv? env,
+        Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider,
         params BreedingInventoryItem[] items)
     {
         Env=env;
-        this.nurseryFeeResolver=nurseryFeeResolver;
+        this.policyQuoteProvider=policyQuoteProvider;
         Config=env?.Config??new BreedingContentPack();
         Source=new BreedingViewSource(HostBreedingReadStatus.Available,null,0,0,5,true,false,null,
             Array.Empty<HostBreedingBatchView>(),items,new CodexSaveState(),ResearchDifficulty.Normal,1,1);
@@ -196,7 +197,7 @@ internal sealed class B4ViewModelHarness
 
     internal BreedingWorkbenchViewModel Vm=>viewModel??=
         new BreedingWorkbenchViewModel(()=>Source,Env?.Core.Query,Env?.Catalog,Config,Text,Operations,
-            nurseryFeeResolver:nurseryFeeResolver,batchCapacityResolver:BatchCapacityResolver);
+            batchCapacityResolver:BatchCapacityResolver,policyQuoteProvider:policyQuoteProvider);
 
     internal static BreedingInventoryItem Item(int slot,string name,int quantity,bool nursery,bool parent,
         string? materialId,TrackedMaterial? material=null,string speciesId=B4PredictionEnv.SpeciesId,

@@ -18,6 +18,8 @@ internal sealed class BreedingContentPack
     public string OwnerId {get;set;}=BaseOfficialContent.OwnerId;
     public string Version {get;set;}="1.0.0";
     public int NurseryFee {get;set;}=20;
+    /// <summary>人工自交/杂交批次每尝试的基础费用；由 Base 注册为 Host 权威基础规则。</summary>
+    public int HybridizationFee {get;set;}=10;
     public int MaxBatchAttempts {get;set;}=10;
     public int BreedingDurationDays {get;set;}=1;
     public int PredictionDefaultSamples {get;set;}=2048;
@@ -37,6 +39,7 @@ internal sealed class BreedingContentPack
         OwnerId=OwnerId,
         Version=Version,
         NurseryFee=NurseryFee,
+        HybridizationFee=HybridizationFee,
         MaxBatchAttempts=MaxBatchAttempts,
         BreedingDurationDays=BreedingDurationDays,
         PredictionDefaultSamples=PredictionDefaultSamples,
@@ -53,7 +56,8 @@ internal sealed class BreedingContentPack
     {
         if(FormatVersion!=CurrentFormatVersion||OwnerId!=BaseOfficialContent.OwnerId||
             string.IsNullOrWhiteSpace(Version)||Progression==null||!Progression.Valid())return false;
-        if(NurseryFee<0||NurseryFee>1_000_000||MaxBatchAttempts<1||MaxBatchAttempts>100||
+        if(NurseryFee<0||NurseryFee>1_000_000||HybridizationFee<0||HybridizationFee>1_000_000||
+            MaxBatchAttempts<1||MaxBatchAttempts>100||
             BreedingDurationDays<1||BreedingDurationDays>30||TransplantGrowthReductionDays<0||
             TransplantGrowthReductionDays>7||PredictionDefaultSamples<1||
             PredictionDefaultSamples>PredictionHighPrecisionSamples||

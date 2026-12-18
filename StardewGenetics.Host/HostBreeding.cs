@@ -640,26 +640,62 @@ internal static class HostBreedingIntentValidation
 
     private static bool ValidateNursery(GeneticEventDraft evt,JsonElement root,GeneticInventoryPlan plan)
     {
-        if(evt.SubjectId!=GetString(root,"SourceMaterialId")||plan.Changes.Count<2)return false;
+        if(evt.SubjectId!=GetString(root,"SourceMaterialId"))return false;
         int quantity=GetInt(root,"Quantity");
         int sourceQuantity=GetInt(root,"SourceQuantity");
-        if(quantity<1||sourceQuantity<quantity)return false;
+        if(quantity<1||sourceQuantity<1)return false;
+        int consumed;
+        if(HasPolicyFields(root))
+        {
+            int? gold=GetOptionalInt(root,"GoldCost");
+            int? baseGold=GetOptionalInt(root,"BaseGoldCost");
+            int? material=GetOptionalInt(root,"MaterialConsumption");
+            int? baseMaterial=GetOptionalInt(root,"BaseMaterialConsumption");
+            int? output=GetOptionalInt(root,"OutputQuantity");
+            int? baseOutput=GetOptionalInt(root,"BaseOutputQuantity");
+            int moneyBefore=GetInt(root,"MoneyBefore");
+            int moneyAfter=GetInt(root,"MoneyAfter");
+            int feePerItem=GetInt(root,"FeePerItem");
+            if(gold==null||baseGold==null||material==null||baseMaterial==null||output==null||baseOutput==null||
+                gold<0||baseGold<0||material<0||baseMaterial<1||output<1||baseOutput<1||
+                feePerItem<0||moneyBefore<0||moneyAfter<0||moneyAfter>moneyBefore||
+                moneyBefore-moneyAfter!=gold.Value||output.Value!=quantity||
+                material.Value>sourceQuantity)return false;
+            consumed=material.Value;
+        }
+        else
+        {
+            // 旧日志兼容：无策略字段时保持育苗 1:1 消耗与产出语义。
+            consumed=quantity;
+            if(sourceQuantity<quantity)return false;
+        }
         var sources=plan.Changes.Where(change=>PlayerAddress(change.Address)&&change.Before!=null).ToArray();
         var outputs=plan.Changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
-        if(sources.Length!=1||outputs.Length!=quantity||plan.Changes.Count!=quantity+1)return false;
-        var source=sources[0];
-        if(source.Before==null||source.Before.Address!=source.Address||source.Before.MaterialId!=evt.SubjectId||
-            source.Before.Quantity!=sourceQuantity)return false;
-        if(source.After!=null&&(source.After.Address!=source.Address||
-            source.After.MaterialId!=source.Before.MaterialId||
-            source.After.Quantity!=sourceQuantity-quantity))return false;
-        if(source.After==null&&sourceQuantity!=quantity)return false;
+        if(outputs.Length!=quantity)return false;
+        if(consumed==0)
+        {
+            if(sources.Length!=0||plan.Changes.Count!=quantity)return false;
+        }
+        else
+        {
+            if(sources.Length!=1||plan.Changes.Count!=quantity+1)return false;
+            var source=sources[0];
+            if(source.Before==null||source.Before.Address!=source.Address||source.Before.MaterialId!=evt.SubjectId||
+                source.Before.Quantity!=sourceQuantity)return false;
+            if(consumed>sourceQuantity)return false;
+            if(source.After!=null&&(source.After.Address!=source.Address||
+                source.After.MaterialId!=source.Before.MaterialId||
+                source.After.Quantity!=sourceQuantity-consumed))return false;
+            if(source.After==null&&sourceQuantity!=consumed)return false;
+        }
         var ids=new HashSet<string>(StringComparer.Ordinal);
         foreach(var output in outputs)
         {
-            if(output==source||!PlayerAddress(output.Address)||output.After==null||
+            if(output==null||!PlayerAddress(output.Address)||output.After==null||
+                output.OutputQuality!=null||output.OutputFlowerColor!=null||
                 !Text(output.After.MaterialId)||output.After.Quantity!=1||
-                !ids.Add(output.After.MaterialId)||output.After.MaterialId==source.Before.MaterialId)return false;
+                output.After.Address!=output.Address||
+                !ids.Add(output.After.MaterialId)||output.After.MaterialId==evt.SubjectId)return false;
         }
         return ids.Count==quantity;
     }
@@ -669,6 +705,15 @@ internal static class HostBreedingIntentValidation
         if(evt.SubjectId!=GetString(root,"BatchId")||!Text(GetString(root,"RuleId")))return false;
         int attempts=GetInt(root,"Attempts");
         if(attempts<1||attempts>HostBreeding.MaximumAttemptsPerBatch||plan.Changes.Count<2)return false;
+        if(HasPolicyFields(root))
+        {
+            int? gold=GetOptionalInt(root,"GoldCost");
+            int? baseGold=GetOptionalInt(root,"BaseGoldCost");
+            int moneyBefore=GetInt(root,"MoneyBefore");
+            int moneyAfter=GetInt(root,"MoneyAfter");
+            if(gold==null||baseGold==null||gold<0||baseGold<0||moneyBefore<0||moneyAfter<0||
+                moneyAfter>moneyBefore||moneyBefore-moneyAfter!=gold.Value)return false;
+        }
         var player=plan.Changes.Where(change=>PlayerAddress(change.Address)).ToArray();
         var virtualSlots=plan.Changes.Where(change=>HostBreedingAddress.IsCanonical(change.Address)).ToArray();
         if(player.Length<1||player.Length>2||virtualSlots.Length<1||
@@ -744,6 +789,26 @@ internal static class HostBreedingIntentValidation
             value.ValueKind!=JsonValueKind.Number||!value.TryGetInt32(out int result)||
             value.GetRawText()!=result.ToString(CultureInfo.InvariantCulture))return -1;
         return result;
+    }
+
+    private static int? GetOptionalInt(JsonElement root,string name)
+    {
+        if(root.ValueKind!=JsonValueKind.Object||!root.TryGetProperty(name,out var value)||
+            value.ValueKind==JsonValueKind.Null)return null;
+        if(value.ValueKind!=JsonValueKind.Number||!value.TryGetInt32(out int result)||
+            value.GetRawText()!=result.ToString(CultureInfo.InvariantCulture))return null;
+        return result;
+    }
+
+    private static bool HasPolicyFields(JsonElement root)
+    {
+        if(root.ValueKind!=JsonValueKind.Object)return false;
+        foreach(string name in new[]{"GoldCost","BaseGoldCost","MaterialConsumption",
+            "BaseMaterialConsumption","OutputQuantity","BaseOutputQuantity"})
+        {
+            if(root.TryGetProperty(name,out var value)&&value.ValueKind!=JsonValueKind.Null)return true;
+        }
+        return false;
     }
 }
 

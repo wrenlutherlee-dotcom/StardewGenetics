@@ -352,7 +352,8 @@ public sealed class B4R1FinalAssetContentTests
         Assert.Contains("AssetsInvalidated+=workbenchContent.OnAssetsInvalidated",modEntry,StringComparison.Ordinal);
         Assert.Contains("new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,",modEntry,
             StringComparison.Ordinal);
-        Assert.Contains("ResolveNurseryFeePerItem",modEntry,StringComparison.Ordinal);
+        Assert.Contains("GameplayProfessionPolicies.Register",modEntry,StringComparison.Ordinal);
+        Assert.Contains("RegisterGameplayPolicies",modEntry,StringComparison.Ordinal);
         var runtime=File.ReadAllText(Path.Combine(B2TestSupport.BaseDirectory(),"BreedingRuntime.cs"));
         Assert.DoesNotContain("BaseBreedingConfigRuntime",runtime,StringComparison.Ordinal);
         Assert.Contains("finalContent.GetBreedingConfig()",runtime,StringComparison.Ordinal);

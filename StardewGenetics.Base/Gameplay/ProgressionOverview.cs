@@ -130,6 +130,12 @@ internal static class ProgressionOverviewBuilder
             ?null
             :new HashSet<string>(activeProfessions.Where(key=>!string.IsNullOrWhiteSpace(key)),StringComparer.Ordinal);
         var effects=skill.Effects;
+        int breederReduction=Math.Clamp((int)Math.Round((1.0-effects.TraditionalBreedingCostMultiplier)*100,
+            MidpointRounding.AwayFromZero),0,100);
+        int propagationBonus=Math.Clamp((int)Math.Round((effects.PropagationEfficiencyMultiplier-1.0)*100,
+            MidpointRounding.AwayFromZero),0,400);
+        int nurseryResourceReduction=Math.Clamp((int)Math.Round((1.0-effects.NurseryResourceCostMultiplier)*100,
+            MidpointRounding.AwayFromZero),0,100);
         var lines=new List<string>();
         if(active==null)lines.Add(text.Text("progression.overview.profession.unavailable"));
         foreach(var (key,nameKey) in ProfessionOrder)
@@ -141,13 +147,14 @@ internal static class ProgressionOverviewBuilder
                 text.Text("progression.overview.profession.inactive");
             string effect=key switch
             {
-                "breeder"=>text.Text(isActive?"progression.overview.effect.breeder-active":
-                    "progression.overview.effect.breeder-inactive"),
+                "breeder"=>text.Format(isActive?"progression.overview.effect.breeder-active":
+                    "progression.overview.effect.breeder-inactive",breederReduction),
                 "researcher"=>text.Format(isActive?"progression.overview.effect.researcher-active":
                     "progression.overview.effect.researcher-inactive",effects.ResearcherResearchExperienceBonusPercent),
                 "selection_expert"=>text.Format(isActive?"progression.overview.effect.selection-active":
                     "progression.overview.effect.selection-inactive",effects.SelectionBatchCapacityBonusPercent),
-                "propagation_expert"=>text.Text("progression.overview.effect.propagation"),
+                "propagation_expert"=>text.Format(isActive?"progression.overview.effect.propagation-active":
+                    "progression.overview.effect.propagation-inactive",propagationBonus,nurseryResourceReduction),
                 "gene_engineer"=>text.Text("progression.overview.effect.gene-engineer"),
                 "geneticist"=>text.Text("progression.overview.effect.geneticist"),
                 _=>string.Empty

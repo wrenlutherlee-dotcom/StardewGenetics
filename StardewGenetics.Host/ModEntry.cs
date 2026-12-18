@@ -91,7 +91,10 @@ public sealed class ModEntry : Mod
             geneBankSnapshot:_=>geneBank?.GetSnapshot()??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable"),
             geneBankOperation:(_,request)=>SubmitGeneBankOperation(request),
             breedingSnapshot:_=>breeding?.GetSnapshot()??new(HostBreedingReadStatus.Unavailable,"host.breeding.unavailable"),
-            breedingOperation:(_,request)=>SubmitBreedingOperation(request));
+            breedingOperation:(_,request)=>SubmitBreedingOperation(request),
+            gameplayPreview:(_,request)=>breeding?.PreviewGameplayOperation(request)??new(
+                HostGameplayQuoteStatus.Unavailable,"host.breeding.unavailable"),
+            policyLog:message=>Monitor.Log(message,LogLevel.Warn));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -766,7 +769,8 @@ public sealed class ModEntry : Mod
                 receipt=>PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
             geneBank=new HostGeneBankService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
-            breeding=new HostBreedingService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
+            breeding=new HostBreedingService(core,save,journal,transactionExecutor,hostSecret,Game1.player,
+                startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
@@ -1012,6 +1016,43 @@ public sealed class ModEntry : Mod
         var rules=core.ReproductionRules.ForSpecies(inputMapping.SpeciesId)
             .Where(rule=>rule.Mode==ReproductionMode.Clonal).ToArray();
         if(rules.Length!=1)return false;
+        int outputMaterialQuantity=output.Stack;
+        HostGameplayRemainderState? nextRemainders=null;
+        int remainderRevision=0;
+        bool remainderChanged=false;
+        var gameplayPolicies=startup?.GameplayPolicyEngine;
+        if(gameplayPolicies!=null)
+        {
+            if(!HostGameplayRemainderCodec.TryReadExtension(state,out var remainders,out remainderRevision,
+                out var remainderError)||remainders==null)
+            {
+                Monitor.Log($"Gameplay policy remainder state invalid; clonal production rejected: {remainderError}.",
+                    LogLevel.Warn);
+                return false;
+            }
+            var context=new HostGameplayPolicyContext(Game1.player.UniqueMultiplayerID,saveId,
+                HostGameplayOperationKind.ClonalProduction,amount,inputMapping.SpeciesId,
+                sourceMaterial.Material.Record.MaterialId!,input.QualifiedItemId,machine.QualifiedItemId,
+                Game1.stats.DaysPlayed,Game1.timeOfDay,Game1.currentSeason,null,amount,output.Stack,
+                output.QualifiedItemId);
+            var evaluation=gameplayPolicies.Evaluate(context,0,allowLegacyFallback:false,remainders);
+            if(!evaluation.Success||evaluation.OutputQuantity==null)
+            {
+                Monitor.Log($"Clonal production rejected by gameplay policy: {evaluation.ErrorCode}.",
+                    LogLevel.Warn);
+                return false;
+            }
+            outputMaterialQuantity=evaluation.OutputQuantity.Value;
+            if(outputMaterialQuantity<output.Stack||outputMaterialQuantity>output.maximumStackSize())
+            {
+                Monitor.Log(
+                    $"Clonal production policy output {outputMaterialQuantity} exceeds machine output capacity "+
+                    $"{output.maximumStackSize()} or is below the vanilla base.",LogLevel.Warn);
+                return false;
+            }
+            nextRemainders=evaluation.NextRemainders;
+            remainderChanged=evaluation.RemainderChanged;
+        }
 
         int tileX=(int)machine.TileLocation.X,tileY=(int)machine.TileLocation.Y;
         var machineAddress=HostInventoryAddressEvidence.MachineSlot(location.NameOrUniqueName,tileX,tileY);
@@ -1022,7 +1063,7 @@ public sealed class ModEntry : Mod
         string outputMaterialId=HostStableIdentity.Derive(hostSecret!,"machine-clonal-material",
             saveId,snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
             sourceMaterial.Material.Record.MaterialId!,machineAddress.ContainerId,
-            machineAddress.SlotId,output.QualifiedItemId,output.Stack.ToString(
+            machineAddress.SlotId,output.QualifiedItemId,outputMaterialQuantity.ToString(
                 System.Globalization.CultureInfo.InvariantCulture),
             amount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var time=new GeneticTime("stardew:"+saveId,
@@ -1031,10 +1072,26 @@ public sealed class ModEntry : Mod
             (rule,localSaveId,id,fingerprint,individual,parent)=>
                 core.CreateClonalOutcome(localSaveId,id,fingerprint,rule,individual,parent));
         var prepared=preparation.Prepare(core.EffectiveRuleFingerprint!,snapshot.Revision,
-            scan.Snapshot,sourceAddress,amount,machineAddress,outputMaterialId,output.Stack,
+            scan.Snapshot,sourceAddress,amount,machineAddress,outputMaterialId,outputMaterialQuantity,
             "stardew",input.QualifiedItemId,MaterialRoles.Harvest,output.QualifiedItemId,
-            MaterialRoles.Seed,rules[0].Id,time,quality:output.Quality);
+            MaterialRoles.Seed,rules[0].Id,time,output.Quality,
+            remainderChanged&&nextRemainders!=null
+                ?candidate=>HostGameplayRemainderCodec.TryWriteExtension(candidate,nextRemainders,remainderRevision)
+                :null);
         if(prepared==null)return false;
+        if(remainderChanged&&nextRemainders!=null)
+        {
+            if(!CoreSaveCodec.TryDecode(prepared.Core.CandidateJson,out var candidateSnapshot)||
+                candidateSnapshot==null)
+                return false;
+            var candidateState=restore(candidateSnapshot);
+            if(candidateState==null||
+                !HostGameplayRemainderCodec.TryReadExtension(candidateState,out var writtenRemainders,
+                    out int writtenRevision,out _)||writtenRemainders==null||
+                writtenRevision!=remainderRevision+1||
+                HostGameplayRemainderCodec.Encode(writtenRemainders)!=HostGameplayRemainderCodec.Encode(nextRemainders))
+                return false;
+        }
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
         if(guard==null)return false;
         SmapiPhysicalItemSlot? Resolve(InventoryAddress address)

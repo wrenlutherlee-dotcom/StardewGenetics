@@ -963,8 +963,9 @@ public sealed class B53ProgressionTests
         Assert.Equal(100,GeneticsProfessionEffects.ResolveBatchCapacity(80,effects,true));
         Assert.Equal(12,GeneticsProfessionEffects.ResolveBatchCapacity(10,effects,true,12));
         Assert.Equal(10,GeneticsProfessionEffects.ResolveBatchCapacity(10,invalid.Effects,true));
-        Assert.Equal(1.0,effects.TraditionalBreedingCostMultiplier); // Host fee authority pending; no active fee discount
-        Assert.Equal(1.0,effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(0.75,effects.TraditionalBreedingCostMultiplier);
+        Assert.Equal(1.25,effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(0.8,effects.NurseryResourceCostMultiplier);
         Assert.Equal(1.0,effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,effects.GeneticAnalysisEfficiencyMultiplier);
 
@@ -1095,9 +1096,11 @@ public sealed class B53ProgressionTests
         Assert.Contains("Selection Expert [Active]",professions,StringComparison.Ordinal);
         Assert.Contains("Experiment batch capacity +50%",professions,StringComparison.Ordinal);
         Assert.Contains("Breeder [Not selected]",professions,StringComparison.Ordinal);
-        Assert.Contains("Host-authoritative fee validation",professions,StringComparison.Ordinal);
+        Assert.Contains("Nursery and artificial hybridization fees -25% (requires Breeder; not active)",
+            professions,StringComparison.Ordinal);
         Assert.Contains("Propagation Expert [Not selected]",professions,StringComparison.Ordinal);
-        Assert.Contains("awaits Host-authoritative yield",professions,StringComparison.Ordinal);
+        Assert.Contains("Controlled clonal output +25%, nursery resource consumption -20% (requires Propagation Expert; not active)",
+            professions,StringComparison.Ordinal);
         Assert.Contains("Gene Engineer [Not selected]",professions,StringComparison.Ordinal);
         Assert.Contains("Planned for B6",professions,StringComparison.Ordinal);
         Assert.Contains("Geneticist [Not selected]",professions,StringComparison.Ordinal);
@@ -1191,7 +1194,8 @@ public sealed class B53ProgressionTests
                     {
                         "progression.overview.title","progression.overview.settlement.disabled",
                         "progression.overview.effect.breeder-inactive","progression.overview.effect.researcher-active",
-                        "progression.overview.effect.selection-active","progression.overview.effect.propagation",
+                        "progression.overview.effect.selection-active","progression.overview.effect.propagation-active",
+                        "progression.overview.effect.propagation-inactive",
                         "progression.overview.effect.gene-engineer","progression.overview.effect.geneticist",
                         "progression.overview.tech.line.planned","progression.overview.personal.guest",
                         "progression.overview.recent.guest","progression.research.kind.rare_mutation"

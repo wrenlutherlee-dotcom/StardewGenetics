@@ -14,6 +14,8 @@ public sealed class ModEntry : Mod
     private IGeneticsHostEntityInspection? entityInspection;
     private IGeneticsHostGeneBank? geneBankApi;
     private IGeneticsHostBreeding? breedingApi;
+    private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
+    private bool policyRegistrationFailed;
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
     private BaseFinalContentProvider? finalContent;
@@ -66,7 +68,7 @@ public sealed class ModEntry : Mod
         codexRuntime.BatchOutputsResolver=ResolveBatchOutputs;
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
         breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
-            ResolveNurseryFeePerItem,ResolveBatchCapacity,CurrentGeneticsSkillLevel);
+            ResolveBatchCapacity,CurrentGeneticsSkillLevel);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
@@ -154,9 +156,16 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host breeding API is unavailable.");
                 return;
             }
+            var policyApi=Helper.ModRegistry.GetApi<IGeneticsHostGameplayPolicies>(BaseHostApiContract.HostModId);
+            if(policyApi==null)
+            {
+                FailInitialization("Base initialization failed: Host gameplay policy API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
             breedingApi=breedApi;
+            gameplayPoliciesApi=policyApi;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -185,9 +194,38 @@ public sealed class ModEntry : Mod
     private void OnStartupRegistration(IGeneticsRegistry registry)
     {
         startupCallbackInvoked=true;
+        policyRegistrationFailed=false;
         Monitor.Log(
             $"Base startup registration callback entered before rule freeze; declarative official content is supplied through asset '{GeneticsContentAsset.Name}' and validated by Host/Core.",
             LogLevel.Trace);
+        if(gameplayPoliciesApi==null)
+        {
+            policyRegistrationFailed=true;
+            Monitor.Log("Base gameplay policy registration failed: Host gameplay policy API is unavailable.",LogLevel.Error);
+            return;
+        }
+        try
+        {
+            var breedingConfig=finalContent?.GetBreedingConfig()??BaseBreedingConfig.Default();
+            bool requested=gameplayPoliciesApi.RegisterGameplayPolicies(BaseOfficialContent.OwnerId,policyRegistry=>
+            {
+                if(!GameplayProfessionPolicies.Register(policyRegistry,breedingConfig,skillConfig,
+                    (context,key)=>
+                        Context.IsWorldReady&&Game1.player!=null&&
+                        Game1.player.UniqueMultiplayerID==context.PlayerId&&skillRegistrar.Registered&&
+                        skillRegistrar.HasActiveProfession(key),
+                    key=>Helper.Translation.Get(key).ToString()))
+                    policyRegistrationFailed=true;
+            });
+            if(!requested)policyRegistrationFailed=true;
+            if(policyRegistrationFailed)
+                Monitor.Log("Base gameplay rule/policy registration was rejected or incomplete; Base will not become ready.",LogLevel.Error);
+        }
+        catch(Exception ex)
+        {
+            policyRegistrationFailed=true;
+            Monitor.Log($"Base gameplay rule/policy registration failed: {ex.GetType().Name}: {ex.Message}",LogLevel.Error);
+        }
     }
 
     private void OnHostRegistrationCompleted()
@@ -230,6 +268,11 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: startup registration callback was not invoked before Host registration completion.");
                 return;
             }
+            if(policyRegistrationFailed)
+            {
+                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules or profession policies.");
+                return;
+            }
             var catalog=api.GetQuery()?.GetCatalog();
             var missing=BaseOfficialContent.ValidateCatalog(catalog);
             if(missing!=null)
@@ -243,7 +286,7 @@ public sealed class ModEntry : Mod
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
             if(entityInspection!=null&&breedingApi!=null)
-                breedingRuntime?.AttachHost(api,breedingApi,entityInspection);
+                breedingRuntime?.AttachHost(api,breedingApi,entityInspection,gameplayPoliciesApi);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
                 key=>Helper.Translation.Get(key).ToString(),skillConfig);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
@@ -344,6 +387,8 @@ public sealed class ModEntry : Mod
         entityInspection=null;
         geneBankApi=null;
         breedingApi=null;
+        gameplayPoliciesApi=null;
+        policyRegistrationFailed=false;
         codexRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
@@ -373,10 +418,6 @@ public sealed class ModEntry : Mod
     {
         if(!TryOpenGeneBank(out var message))Monitor.Log($"Germplasm bank unavailable: {message}",LogLevel.Warn);
     }
-
-    private int ResolveNurseryFeePerItem(int baseFee)=>
-        GeneticsProfessionEffects.ResolveNurseryFeePerItem(baseFee,skillConfig.Effects,
-            skillRegistrar.Registered&&skillRegistrar.HasBreederProfession());
 
     private int ResolveBatchCapacity(int baseMaximum)=>
         GeneticsProfessionEffects.ResolveBatchCapacity(baseMaximum,skillConfig.Effects,

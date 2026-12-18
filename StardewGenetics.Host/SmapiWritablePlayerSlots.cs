@@ -11,7 +11,8 @@ internal sealed record PlayerSlotWrite(InventoryAddress Address,Item? ExpectedIt
     string? ExpectedFingerprint,int ExpectedQuantity,Item? Replacement,
     string? BindSaveId=null,string? BindMaterialId=null,string? BindSpeciesId=null,
     GeneticMaterialKind? BindKind=null,string? ExpectedBinding=null,
-    Func<string,TrackedMaterial?>? FindMaterial=null,PlayerSlotStateChange? StateChange=null);
+    Func<string,TrackedMaterial?>? FindMaterial=null,PlayerSlotStateChange? StateChange=null,
+    int? BindQuantity=null);
 
 /// <summary>已验证的在位物品数量及身份变更，保留其他游戏属性。</summary>
 internal sealed record PlayerSlotStateChange(int Quantity,string BeforeBinding,string AfterBinding,string StableFingerprint);
@@ -99,10 +100,16 @@ internal static class SmapiWritablePlayerSlots
             {
                 if(actual==null||write.Replacement!=null||string.IsNullOrWhiteSpace(write.BindSaveId)||
                     string.IsNullOrWhiteSpace(write.BindSpeciesId)||write.BindKind==null||
-                    write.ExpectedBinding!=null||write.FindMaterial==null)return PlayerSlotWriteStatus.Rejected;
+                    write.ExpectedBinding!=null||write.FindMaterial==null||write.StateChange!=null)
+                    return PlayerSlotWriteStatus.Rejected;
+                int targetQuantity=write.BindQuantity??write.ExpectedQuantity;
+                if(write.BindQuantity is int bindQuantity&&
+                    (bindQuantity<=write.ExpectedQuantity||bindQuantity>actual.maximumStackSize()||
+                     actual.modData.ContainsKey(SmapiMaterialBinding.Key)))
+                    return PlayerSlotWriteStatus.Rejected;
                 var material=write.FindMaterial(write.BindMaterialId);
                 if(material==null||material.Record.MaterialId!=write.BindMaterialId||
-                    material.State!="core.active"||material.Quantity!=write.ExpectedQuantity||
+                    material.State!="core.active"||material.Quantity!=targetQuantity||
                     material.Record.Material.Identity.SpeciesId!=write.BindSpeciesId||
                     material.Record.Material.Kind!=write.BindKind)return PlayerSlotWriteStatus.Rejected;
             }
@@ -146,15 +153,54 @@ internal static class SmapiWritablePlayerSlots
             }
             if(write.BindMaterialId!=null)
             {
-                mutations.Add(new HostSlotMutation(
-                    ()=>SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
-                        write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
-                        write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
-                        entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem),
-                    ()=>SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
-                        write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
-                        write.ExpectedFingerprint!)&&
-                        entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem)));
+                if(write.BindQuantity is int bindQuantity)
+                {
+                    var item=write.ExpectedItem!;
+                    bool Available()=>Context.IsMainPlayer&&ReferenceEquals(player,Game1.player)&&
+                        entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),item);
+                    bool resizeAttempted=false;
+                    var resize=new HostSlotMutation(
+                        ()=>{
+                            if(!Available()||item.Stack!=write.ExpectedQuantity||
+                                item.modData.ContainsKey(SmapiMaterialBinding.Key)||
+                                SmapiItemFingerprint.Compute(item)!=write.ExpectedFingerprint)
+                                return false;
+                            resizeAttempted=true;
+                            item.Stack=bindQuantity;
+                            return Available()&&item.Stack==bindQuantity;
+                        },
+                        ()=>{
+                            if(!resizeAttempted)return true;
+                            if(!Available()||SmapiItemFingerprint.Compute(item)!=write.ExpectedFingerprint)
+                                return false;
+                            if(item.Stack==write.ExpectedQuantity)return true;
+                            if(item.Stack!=bindQuantity)return false;
+                            item.Stack=write.ExpectedQuantity;
+                            return item.Stack==write.ExpectedQuantity;
+                        });
+                    var bind=new HostSlotMutation(
+                        ()=>Available()&&item.Stack==bindQuantity&&
+                            SmapiMaterialBinding.TryBind(item,write.BindSaveId!,write.BindMaterialId,
+                                bindQuantity,write.ExpectedFingerprint!,null,write.FindMaterial!,
+                                write.BindSpeciesId!,write.BindKind!.Value)&&
+                            Available()&&item.Stack==bindQuantity,
+                        ()=>SmapiMaterialBinding.TryRollbackNewBinding(item,write.BindSaveId!,
+                            write.BindMaterialId,null,write.ExpectedFingerprint!)&&
+                            item.Stack==bindQuantity&&Available());
+                    mutations.Add(HostSlotMutationBatch.Compose(resize,bind));
+                }
+                else
+                {
+                    mutations.Add(new HostSlotMutation(
+                        ()=>SmapiMaterialBinding.TryBind(write.ExpectedItem!,write.BindSaveId!,
+                            write.BindMaterialId,write.ExpectedQuantity,write.ExpectedFingerprint!,
+                            write.ExpectedBinding,write.FindMaterial!,write.BindSpeciesId!,write.BindKind!.Value)&&
+                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem),
+                        ()=>SmapiMaterialBinding.TryRollbackNewBinding(write.ExpectedItem!,
+                            write.BindSaveId!,write.BindMaterialId,write.ExpectedBinding,
+                            write.ExpectedFingerprint!)&&
+                            entry.Slot.Available()&&ReferenceEquals(entry.Slot.Read(),write.ExpectedItem)));
+                }
                 continue;
             }
 

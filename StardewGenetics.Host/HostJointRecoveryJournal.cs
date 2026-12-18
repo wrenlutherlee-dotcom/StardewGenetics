@@ -1400,7 +1400,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(evidence==null||intent?.Core==null||string.IsNullOrWhiteSpace(evidence.TransactionId)||
             evidence.TransactionId!=intent.Core.Id||evidence.MoneyBefore<0||evidence.MoneyAfter<0||
             evidence.MoneyBefore==evidence.MoneyAfter||intent.Core.Events is not {Count:1} events||
-            events[0] is not {Type:"core.breeding.nursery"} evt||string.IsNullOrWhiteSpace(evt.Payload))
+            events[0] is not {Type:"core.breeding.nursery" or "core.breeding.start"} evt||
+            string.IsNullOrWhiteSpace(evt.Payload))
             return false;
         try
         {
@@ -1411,6 +1412,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 !before.TryGetInt32(out int beforeValue)||beforeValue!=evidence.MoneyBefore||
                 !root.TryGetProperty("MoneyAfter",out var after)||after.ValueKind!=JsonValueKind.Number||
                 !after.TryGetInt32(out int afterValue)||afterValue!=evidence.MoneyAfter)return false;
+            if(root.TryGetProperty("GoldCost",out var cost)&&cost.ValueKind!=JsonValueKind.Null)
+            {
+                if(cost.ValueKind!=JsonValueKind.Number||!cost.TryGetInt32(out int costValue)||
+                    costValue<0||costValue!=beforeValue-afterValue)return false;
+            }
             return true;
         }
         catch(JsonException){return false;}

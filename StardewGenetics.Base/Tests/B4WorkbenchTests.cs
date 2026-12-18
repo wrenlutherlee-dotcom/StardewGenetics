@@ -17,7 +17,7 @@ public sealed class B4WorkbenchTests
         internal CodexSaveState Mastered {get;}
 
         internal Fixture(ResearchDifficulty difficulty=ResearchDifficulty.Normal,bool mastered=true,
-            Func<int,int>? nurseryFeeResolver=null)
+            Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider=null)
         {
             Env=new B4PredictionEnv();
             Record=Env.Record(("A",new[]{"A","a"}),("B",new[]{"B","b"}));
@@ -39,7 +39,7 @@ public sealed class B4WorkbenchTests
                     qualifiedItemId:"(O)DemoB4Seedling"),
                 B4ViewModelHarness.Item(4,"Ordinary Seed",5,false,false,null,null,qualifiedItemId:"(O)100")
             };
-            Harness=new B4ViewModelHarness(Env,nurseryFeeResolver,items);
+            Harness=new B4ViewModelHarness(Env,policyQuoteProvider,items);
             Harness.Source=Harness.Source with {CodexState=Mastered,Difficulty=difficulty,
                 SaveGeneration=1,CodexRevision=2};
             Harness.Vm.Refresh();
@@ -54,6 +54,7 @@ public sealed class B4WorkbenchTests
         var json=File.ReadAllText(Path.Combine(B2TestSupport.BaseDirectory(),"assets","breeding.json"));
         var config=BaseBreedingConfig.ParseSingle(json);
         Assert.Equal(20,config.NurseryFee);
+        Assert.Equal(10,config.HybridizationFee);
         Assert.Equal(10,config.MaxBatchAttempts);
         Assert.Equal(1,config.BreedingDurationDays);
         Assert.Equal(2048,config.PredictionDefaultSamples);
@@ -67,6 +68,8 @@ public sealed class B4WorkbenchTests
             json.Replace("\"OwnerId\": \"StardewGenetics.Base\"","\"OwnerId\": \"Other\"",StringComparison.Ordinal)));
         Assert.Throws<InvalidDataException>(()=>BaseBreedingConfig.ParseAsset(
             json.Replace("\"NurseryFee\": 20","\"NurseryFee\": -1",StringComparison.Ordinal)));
+        Assert.Throws<InvalidDataException>(()=>BaseBreedingConfig.ParseAsset(
+            json.Replace("\"HybridizationFee\": 10","\"HybridizationFee\": -1",StringComparison.Ordinal)));
         var clone=config.Clone();
         clone.WorkbenchRecipe[0].Count=999;
         Assert.Equal(25,config.WorkbenchRecipe[0].Count);
@@ -83,8 +86,8 @@ public sealed class B4WorkbenchTests
         Assert.Contains("Parsnip",vm.SelectionText);
         vm.NurseryQuantity=99;
         Assert.Equal(3,vm.NurseryQuantity);
-        Assert.Contains("20",vm.NurseryCostPreview);
         Assert.Contains("60",vm.NurseryCostPreview);
+        Assert.Contains("×1",vm.NurseryCostPreview);
         vm.DecreaseQuantity();
         Assert.Equal(2,vm.NurseryQuantity);
         Assert.Contains("40",vm.NurseryCostPreview);
@@ -97,6 +100,9 @@ public sealed class B4WorkbenchTests
         Assert.Equal(3,request.ExpectedSourceQuantity);
         Assert.Equal("harvest-1",request.ExpectedMaterialId);
         Assert.Equal(20,request.FeePerItem);
+        Assert.Equal(40,request.ExpectedGoldCost);
+        Assert.Equal(2,request.ExpectedMaterialConsumption);
+        Assert.Equal(2,request.ExpectedOutputQuantity);
         Assert.Equal(20,fixture.Harness.Config.NurseryFee);
         Assert.Equal(1,request.DurationDays);
         Assert.Equal(1,request.TransplantReductionDays);
@@ -112,21 +118,93 @@ public sealed class B4WorkbenchTests
     }
 
     [Fact]
-    public void NurseryCostPreviewAndRequestUseInjectedProfessionFeeResolverWithoutChangingConfig()
+    public void NurseryCostPreviewAndRequestUseHostAuthoritativePolicyQuoteWithoutChangingConfig()
     {
-        var fixture=new Fixture(nurseryFeeResolver:baseFee=>baseFee/2);
+        var quote=new HostGameplayQuote(HostGameplayOperationKind.Nursery,2,20,40,30,0.75m,
+            2,3,0.8m,2,2,1m,new[]
+            {
+                new HostGameplayPolicyLine(GameplayProfessionPolicies.BreederNurseryFeePolicyId,
+                    BaseOfficialContent.OwnerId,HostGameplayPolicyKind.GoldFee,"Breeder: nursery fee",
+                    "Lowers fee by 25%",1,0.75m,true,true,null),
+                new HostGameplayPolicyLine(GameplayProfessionPolicies.PropagationNurseryResourcePolicyId,
+                    BaseOfficialContent.OwnerId,HostGameplayPolicyKind.MaterialConsumption,
+                    "Propagation Expert: nursery resource cost","Reduces consumption by 20%",1,0.8m,true,true,null)
+            });
+        var fixture=new Fixture(policyQuoteProvider:request=>new HostGameplayQuoteResult(
+            HostGameplayQuoteStatus.Available,null,quote,0,0));
         var vm=fixture.Harness.Vm;
         vm.SelectFirst(fixture.Entry(0));
         vm.NurseryQuantity=2;
-        Assert.Contains("10",vm.NurseryCostPreview);
-        Assert.Contains("20",vm.NurseryCostPreview);
+        Assert.Contains("40",vm.NurseryCostPreview);
+        Assert.Contains("30",vm.NurseryCostPreview);
+        Assert.Contains("Breeder",vm.NurseryCostPreview);
+        Assert.Contains("Propagation Expert",vm.NurseryCostPreview);
+        Assert.False(vm.HasPolicyDetails);
+        vm.TogglePolicyDetails();
+        Assert.True(vm.HasPolicyDetails);
+        Assert.Contains("×0.75",vm.PolicyDetails);
+        Assert.Contains("×0.8",vm.PolicyDetails);
         vm.StartNursery();
         var request=Assert.Single(fixture.Harness.Operations.Requests);
         Assert.Equal(HostBreedingAction.Nursery,request.Action);
-        Assert.Equal(10,request.FeePerItem);
+        Assert.Equal(20,request.FeePerItem);
+        Assert.Equal(30,request.ExpectedGoldCost);
+        Assert.Equal(3,request.ExpectedMaterialConsumption);
+        Assert.Equal(2,request.ExpectedOutputQuantity);
         Assert.Equal(2,request.Quantity);
         Assert.Equal(20,fixture.Harness.Config.NurseryFee);
         Assert.False(vm.LastActionFailed);
+    }
+
+    [Fact]
+    public void PreviewChangedResponseRefreshesPreviewAndRequiresNewConfirmation()
+    {
+        int currentFee=40;
+        int previewCalls=0;
+        var fixture=new Fixture(policyQuoteProvider:request=>
+        {
+            previewCalls++;
+            return new HostGameplayQuoteResult(HostGameplayQuoteStatus.Available,null,
+                new HostGameplayQuote(HostGameplayOperationKind.Nursery,request.Quantity,20,40,currentFee,
+                    currentFee==30?0.75m:1m,request.Quantity,request.Quantity,1m,request.Quantity,
+                    request.Quantity,1m,Array.Empty<HostGameplayPolicyLine>()),0,0);
+        });
+        var vm=fixture.Harness.Vm;
+        vm.SelectFirst(fixture.Entry(0));
+        vm.NurseryQuantity=2;
+        Assert.Contains("40",vm.NurseryCostPreview);
+        Assert.True(previewCalls>=1);
+        int callsBeforeSubmit=previewCalls;
+        currentFee=30;
+        fixture.Harness.Operations.Handler=_=>new HostBreedingOperationResult(
+            HostOperationStatus.Rejected,"host.breeding.preview_changed");
+        vm.StartNursery();
+        Assert.True(vm.LastActionFailed);
+        Assert.Equal("Costs or outcome changed. Review the updated preview and confirm again.",vm.LastErrorLabel);
+        Assert.True(previewCalls>callsBeforeSubmit);
+        Assert.Contains("30",vm.NurseryCostPreview);
+        Assert.Single(fixture.Harness.Operations.Requests);
+        Assert.Equal(40,fixture.Harness.Operations.Requests[0].ExpectedGoldCost);
+        fixture.Harness.Operations.Handler=_=>new HostBreedingOperationResult(HostOperationStatus.Completed);
+        vm.StartNursery();
+        Assert.Equal(2,fixture.Harness.Operations.Requests.Count);
+        Assert.Equal(30,fixture.Harness.Operations.Requests[1].ExpectedGoldCost);
+        Assert.False(vm.LastActionFailed);
+    }
+
+    [Fact]
+    public void BlockedPolicyQuoteDisplaysBlockingStateAndPreventsSubmission()
+    {
+        var fixture=new Fixture(policyQuoteProvider:request=>new HostGameplayQuoteResult(
+            HostGameplayQuoteStatus.Blocked,HostGameplayPolicyErrors.BaseConflict,null,0,0));
+        var vm=fixture.Harness.Vm;
+        vm.SelectFirst(fixture.Entry(0));
+        Assert.Contains("Multiple gameplay base rules conflict",vm.NurseryCostPreview);
+        Assert.True(vm.IsPolicyBlocked);
+        vm.StartNursery();
+        Assert.Empty(fixture.Harness.Operations.Requests);
+        Assert.True(vm.LastActionFailed);
+        Assert.Contains("Multiple gameplay base rules conflict",vm.LastErrorLabel);
     }
 
     [Fact]

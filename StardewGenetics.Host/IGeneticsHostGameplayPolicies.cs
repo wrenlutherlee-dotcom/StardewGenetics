@@ -1,0 +1,172 @@
+namespace StardewGenetics.Host;
+
+/// <summary>Host 通用玩法策略适用的权威玩法操作类型。</summary>
+public enum HostGameplayOperationKind
+{
+    /// <summary>传统育苗：消耗成熟收获物并支付金币创建实验植株。</summary>
+    Nursery,
+    /// <summary>人工自交/杂交批次：占用实验植株亲本并支付批次费用。</summary>
+    ArtificialHybridization,
+    /// <summary>受控无性繁殖：原版种子制造机按已注册克隆规则生成遗传材料。</summary>
+    ClonalProduction
+}
+
+/// <summary>Host 通用玩法策略类别；三类策略共享注册规范但具有明确类型约束。</summary>
+public enum HostGameplayPolicyKind
+{
+    /// <summary>金币费用倍率：最终总费用统一取整，不计余数。</summary>
+    GoldFee,
+    /// <summary>材料消耗倍率：不可分割材料采用确定性余数累计。</summary>
+    MaterialConsumption,
+    /// <summary>产出数量倍率：不可分割产出采用确定性余数累计。</summary>
+    OutputQuantity
+}
+
+/// <summary>玩法策略/基础规则初始化注册结果；运行冻结后所有注册返回 Closed。</summary>
+public enum HostGameplayPolicyRegistrationStatus
+{
+    Registered,
+    Closed,
+    Unauthorized,
+    ForeignNamespace,
+    InvalidOrDuplicate,
+    LimitReached
+}
+
+/// <summary>Host 权威玩法策略预览结果状态。</summary>
+public enum HostGameplayQuoteStatus
+{
+    Available,
+    Unavailable,
+    Unauthorized,
+    Uninitialized,
+    InvalidRequest,
+    Blocked
+}
+
+/// <summary>策略/基础规则适用范围：操作、可选物种/物品及人工繁殖模式（self/cross）。</summary>
+public sealed record HostGameplayPolicyScope(
+    HostGameplayOperationKind Operation,
+    string? SpeciesId = null,
+    string? ItemId = null,
+    string? Variant = null);
+
+/// <summary>由玩法所属可信模组注册的基础规则；BaseValue 为单位基础值且不接受玩家请求指定。</summary>
+public sealed record HostGameplayBaseRuleDefinition(
+    string Id,
+    HostGameplayPolicyKind Kind,
+    HostGameplayPolicyScope Scope,
+    int BaseValue,
+    string Name,
+    int Version = 1,
+    string? Description = null);
+
+/// <summary>由可信模组注册的调整策略元数据；ID 必须位于注册者命名空间内且全局唯一。</summary>
+public sealed record HostGameplayPolicyDefinition(
+    string Id,
+    HostGameplayPolicyKind Kind,
+    HostGameplayPolicyScope Scope,
+    string Name,
+    int Version = 1,
+    string? Description = null);
+
+/// <summary>策略返回的受约束倍率；Active=false 表示当前条件未生效（倍率必须为 1）。</summary>
+public readonly record struct HostGameplayPolicyAdjustment(decimal Multiplier, bool Active = true, string? Note = null);
+
+/// <summary>
+/// Host 构建的权威只读上下文：真实玩家身份、操作、数量、相关物种/材料/设备、日期与环境均由宿主读取，
+/// 不信任调用方声明；策略只允许读取上下文并返回倍率，不得直接修改任何实体或存档。
+/// </summary>
+public sealed record HostGameplayPolicyContext(
+    long PlayerId,
+    string SaveId,
+    HostGameplayOperationKind Operation,
+    int Quantity,
+    string? SpeciesId,
+    string? MaterialId,
+    string? ItemId,
+    string? EquipmentId,
+    long GameDay,
+    int TimeOfDay,
+    string? Season,
+    string? Variant = null,
+    int BaseConsumptionQuantity = 0,
+    int BaseOutputQuantity = 0,
+    string? OutputItemId = null);
+
+/// <summary>单条匹配策略的展示与生效明细；未生效或阻塞状态明确标记。</summary>
+public sealed record HostGameplayPolicyLine(
+    string PolicyId,
+    string OwnerId,
+    HostGameplayPolicyKind Kind,
+    string Name,
+    string? Description,
+    int Version,
+    decimal Multiplier,
+    bool Active,
+    bool Effective,
+    string? Note);
+
+/// <summary>一次玩法操作的基础值、最终值、综合倍率及适用策略明细（不含余数原始数值）。</summary>
+public sealed record HostGameplayQuote(
+    HostGameplayOperationKind Operation,
+    int Quantity,
+    int GoldBasePerUnit,
+    int GoldBaseCost,
+    int GoldCost,
+    decimal GoldMultiplier,
+    int? MaterialConsumptionBase,
+    int? MaterialConsumption,
+    decimal MaterialConsumptionMultiplier,
+    int? OutputQuantityBase,
+    int? OutputQuantity,
+    decimal OutputQuantityMultiplier,
+    IReadOnlyList<HostGameplayPolicyLine> Policies);
+
+/// <summary>权威玩法预览结果；Blocked 时携带稳定错误代码且不产生副作用。</summary>
+public sealed record HostGameplayQuoteResult(
+    HostGameplayQuoteStatus Status,
+    string? ErrorCode = null,
+    HostGameplayQuote? Quote = null,
+    long CoreRevision = 0,
+    long BreedingRevision = 0);
+
+/// <summary>育种工作台玩法预览请求：仅提交槽位/数量/操作，由 Host 读取真实实体构建权威上下文。</summary>
+public sealed record HostGameplayPreviewRequest(
+    HostGameplayOperationKind Operation,
+    int SourceSlot,
+    int SecondSlot = -1,
+    int Quantity = 1,
+    bool Cross = false);
+
+/// <summary>当前已注册基础规则与策略的只读摘要（冻结后不可变）。</summary>
+public sealed record HostGameplayPolicySnapshot(
+    bool Frozen,
+    IReadOnlyList<HostGameplayBaseRuleDefinition> BaseRules,
+    IReadOnlyList<HostGameplayPolicyDefinition> Policies);
+
+/// <summary>按注册者命名空间受限的基础规则与三类策略注册入口；不提供任意事务修改能力。</summary>
+public interface IGeneticsHostPolicyRegistry
+{
+    HostGameplayPolicyRegistrationStatus RegisterBaseRule(HostGameplayBaseRuleDefinition rule);
+    HostGameplayPolicyRegistrationStatus RegisterGoldFeePolicy(HostGameplayPolicyDefinition policy,
+        Func<HostGameplayPolicyContext, HostGameplayPolicyAdjustment> evaluate);
+    HostGameplayPolicyRegistrationStatus RegisterMaterialConsumptionPolicy(HostGameplayPolicyDefinition policy,
+        Func<HostGameplayPolicyContext, HostGameplayPolicyAdjustment> evaluate);
+    HostGameplayPolicyRegistrationStatus RegisterOutputQuantityPolicy(HostGameplayPolicyDefinition policy,
+        Func<HostGameplayPolicyContext, HostGameplayPolicyAdjustment> evaluate);
+}
+
+/// <summary>
+/// Host 通用玩法权威策略公共契约：只读策略摘要、无副作用预览与初始化窗口注册；
+/// 不暴露交易执行器、可写存储或任意事务修改入口，Host 不依赖 Base/SpaceCore 或具体职业 ID。
+/// </summary>
+public interface IGeneticsHostGameplayPolicies
+{
+    /// <summary>读取已注册基础规则与策略摘要；未授权返回 null。</summary>
+    HostGameplayPolicySnapshot? GetGameplayPolicies(string ownerId);
+    /// <summary>在规则冻结前的初始化窗口内注册本模组命名空间下的基础规则与策略；冻结后返回 false/Closed。</summary>
+    bool RegisterGameplayPolicies(string ownerId, Action<IGeneticsHostPolicyRegistry> register);
+    /// <summary>按当前权威上下文与已提交余数状态无副作用预览玩法费用/消耗/产出；执行时重新读取可信上下文。</summary>
+    HostGameplayQuoteResult PreviewGameplayOperation(string ownerId, HostGameplayPreviewRequest? request);
+}

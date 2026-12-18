@@ -67,7 +67,13 @@ internal sealed record HostBreedingEventPayload(
     int? TileX,
     int? TileY,
     bool? Pot,
-    string? CropAddress);
+    string? CropAddress,
+    int? GoldCost = null,
+    int? BaseGoldCost = null,
+    int? MaterialConsumption = null,
+    int? BaseMaterialConsumption = null,
+    int? OutputQuantity = null,
+    int? BaseOutputQuantity = null);
 
 internal enum HostBreedingPlanStatus { Prepared, Rejected }
 
@@ -92,6 +98,8 @@ internal sealed class HostBreedingPlanOutcome
     internal int MoneyAfter {get;init;}
     internal int TargetSlot {get;init;}=-1;
     internal IReadOnlyList<string> OutputMaterialIds {get;init;}=Array.Empty<string>();
+    internal HostGameplayRemainderState? AfterRemainders {get;init;}
+    internal int AfterRemainderRevision {get;init;}
 
     internal static HostBreedingPlanOutcome Reject(string code,
         HostOperationStatus status=HostOperationStatus.Rejected)=>
@@ -111,10 +119,11 @@ internal sealed class HostBreedingPlanner
     private readonly string rulesFingerprint;
     private readonly string saveId;
     private readonly string playerContainerId;
+    private readonly HostGameplayPolicyEngine? gameplayPolicies;
 
     internal HostBreedingPlanner(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,
         SpeciesBindings bindings,HostBreedingBindingIndex mappings,string rulesFingerprint,
-        string saveId,string playerContainerId)
+        string saveId,string playerContainerId,HostGameplayPolicyEngine? gameplayPolicies=null)
     {
         this.store=store??throw new ArgumentNullException(nameof(store));
         this.restore=restore??throw new ArgumentNullException(nameof(restore));
@@ -126,13 +135,17 @@ internal sealed class HostBreedingPlanner
         this.rulesFingerprint=rulesFingerprint;
         this.saveId=saveId;
         this.playerContainerId=playerContainerId;
+        this.gameplayPolicies=gameplayPolicies;
     }
 
     private bool LoadCurrent(out CoreSaveSnapshot raw,out CoreSaveState state,out HostBreedingState current,
-        out int stateRevision,out HostBreedingPlanOutcome? failure)
+        out int stateRevision,out HostGameplayRemainderState remainders,out int remainderRevision,
+        out HostBreedingPlanOutcome? failure)
     {
         raw=store.Read();
         failure=null;
+        remainders=HostGameplayRemainderState.Empty;
+        remainderRevision=0;
         var restored=restore(raw);
         if(restored==null)
         {
@@ -153,7 +166,16 @@ internal sealed class HostBreedingPlanner
             failure=HostBreedingPlanOutcome.Reject(error??"host.breeding.corrupt",HostOperationStatus.Unavailable);
             return false;
         }
+        if(!HostGameplayRemainderCodec.TryReadExtension(state,out var decodedRemainders,out int decodedRemainderRevision,
+            out error)||decodedRemainders==null)
+        {
+            current=HostBreedingState.Empty;stateRevision=0;
+            failure=HostBreedingPlanOutcome.Reject(error??HostGameplayPolicyErrors.Corrupt,
+                HostOperationStatus.Unavailable);
+            return false;
+        }
         current=decoded;stateRevision=revision;
+        remainders=decodedRemainders;remainderRevision=decodedRemainderRevision;
         return true;
     }
 
@@ -236,7 +258,8 @@ internal sealed class HostBreedingPlanner
 
     private HostBreedingPlanOutcome PrepareJoint(string transactionId,CoreSaveSnapshot raw,CoreSaveState current,
         HostBreedingState currentState,HostBreedingState? nextState,int stateRevision,
-        GeneticInventorySnapshot inventory,GeneticInventoryPlan plan,HostBreedingEventPayload payload,
+        HostGameplayRemainderState remainderBefore,int remainderRevision,HostGameplayRemainderState remainderAfter,
+        bool remainderChanged,GeneticInventorySnapshot inventory,GeneticInventoryPlan plan,HostBreedingEventPayload payload,
         string eventType,string subjectId,Func<CoreSaveState,bool> applyLifecycle,
         IReadOnlyDictionary<InventoryAddress,HostGeneBankTemplate>? outputTemplates,
         string? batchId,int createdCount,int outputCount,int failedCount,int moneyBefore,int moneyAfter,
@@ -247,8 +270,10 @@ internal sealed class HostBreedingPlanner
         var result=new CoreTransactions(store,restore).Prepare(transactionId,fingerprint,raw.Revision,state=>
         {
             if(!applyLifecycle(state))return false;
-            if(nextState!=null)
-                return HostBreedingStateCodec.TryWriteExtension(state,nextState,stateRevision);
+            if(nextState!=null&&!HostBreedingStateCodec.TryWriteExtension(state,nextState,stateRevision))
+                return false;
+            if(remainderChanged&&!HostGameplayRemainderCodec.TryWriteExtension(state,remainderAfter,remainderRevision))
+                return false;
             return true;
         },out var prepared,events);
         if(result.Status!=TransactionStatus.Prepared||prepared==null)
@@ -272,6 +297,18 @@ internal sealed class HostBreedingPlanner
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         if(!HostBreedingInvariant.Validate(written,candidateState,mappings,out _))
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
+        if(!HostGameplayRemainderCodec.TryReadExtension(candidateState,out var writtenRemainders,
+            out int writtenRemainderRevision,out _)||writtenRemainders==null)
+            return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
+        if(remainderChanged)
+        {
+            if(writtenRemainderRevision!=remainderRevision+1||
+                HostGameplayRemainderCodec.Encode(writtenRemainders)!=HostGameplayRemainderCodec.Encode(remainderAfter))
+                return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
+        }
+        else if(writtenRemainderRevision!=remainderRevision||
+            HostGameplayRemainderCodec.Encode(writtenRemainders)!=HostGameplayRemainderCodec.Encode(remainderBefore))
+            return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         return new HostBreedingPlanOutcome
         {
             Status=HostBreedingPlanStatus.Prepared,
@@ -281,6 +318,8 @@ internal sealed class HostBreedingPlanner
             Projected=projected,
             AfterState=nextState??currentState,
             AfterStateRevision=writtenRevision,
+            AfterRemainders=writtenRemainders,
+            AfterRemainderRevision=writtenRemainderRevision,
             AfterCoreRevision=raw.Revision+1,
             OutputTemplates=outputTemplates,
             BatchId=batchId,
@@ -295,10 +334,27 @@ internal sealed class HostBreedingPlanner
         };
     }
 
+    private bool TryParsePlayerId(out long playerId)
+    {
+        playerId=0;
+        const string prefix="player:";
+        if(!playerContainerId.StartsWith(prefix,StringComparison.Ordinal))return false;
+        string text=playerContainerId[prefix.Length..];
+        return long.TryParse(text,NumberStyles.None,CultureInfo.InvariantCulture,out playerId)&&playerId>=0&&
+            playerId.ToString(CultureInfo.InvariantCulture)==text;
+    }
+
+    private HostGameplayPolicyContext BuildPolicyContext(HostGameplayOperationKind operation,int quantity,
+        string? species,string? materialId,string? itemId,string? equipmentId,string? variant,
+        string? outputItemId,HostGameplayPolicyEnvironment? environment,GeneticTime time,long playerId)=>
+        new(playerId,saveId,operation,quantity,species,materialId,itemId,equipmentId,
+            environment?.GameDay??time.Tick/10000L,environment?.TimeOfDay??(int)(time.Tick%10000),
+            environment?.Season,variant,quantity,quantity,outputItemId);
+
     /// <summary>规划批量育苗：消耗合法成熟收获物、结算金币并创建保留基因型/家系/世代的实验植株。</summary>
     internal HostBreedingPlanOutcome PlanNursery(HostBreedingRequest request,HostBreedingSourceItem source,
         IReadOnlyList<HostBreedingEmptySlot> emptySlots,GeneticInventorySnapshot inventory,
-        HostBreedingIds ids,GeneticTime time,int moneyBefore)
+        HostBreedingIds ids,GeneticTime time,int moneyBefore,HostGameplayPolicyEnvironment? environment=null)
     {
         if(request==null||request.Action!=HostBreedingAction.Nursery||
             string.IsNullOrWhiteSpace(request.RequestId)||source==null||emptySlots==null||
@@ -308,15 +364,13 @@ internal sealed class HostBreedingPlanner
             source.SlotIndex!=request.SourceSlot||source.MaximumStack<=0||source.Quantity<=0||
             source.Quantity>source.MaximumStack||source.Template==null||!source.Template.Valid()||
             ids==null||string.IsNullOrWhiteSpace(ids.TransactionId)||
-            ids.OutputMaterialIds==null||!ValidTime(time)||moneyBefore<0)
+            ids.OutputMaterialIds==null||!ValidTime(time)||moneyBefore<0||
+            request.ExpectedGoldCost<0||request.ExpectedMaterialConsumption<0||request.ExpectedOutputQuantity<0)
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
         if(moneyBefore!=request.ExpectedMoney&&request.ExpectedMoney.HasValue)
             return HostBreedingPlanOutcome.Reject("host.breeding.money_changed");
-        long fee=(long)request.FeePerItem*request.Quantity;
-        if(fee>int.MaxValue||moneyBefore<fee)
-            return HostBreedingPlanOutcome.Reject("host.breeding.insufficient_money");
-        int moneyAfter=moneyBefore-(int)fee;
-        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var failure))
+        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,
+            out var remainders,out int remainderRevision,out var failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.stale");
@@ -332,18 +386,78 @@ internal sealed class HostBreedingPlanner
             !mappings.HasHarvestRole(source.Template.QualifiedItemId,species)||
             mappings.UniqueSpeciesForItem(source.Template.QualifiedItemId)!=species)
             return HostBreedingPlanOutcome.Reject("host.breeding.unsupported_item");
-        if(request.Quantity>source.Quantity)
-            return HostBreedingPlanOutcome.Reject("host.breeding.invalid_quantity",HostOperationStatus.InvalidRequest);
+        string? seedlingItem=mappings.SeedlingItemId(species);
+        if(seedlingItem==null)
+            return HostBreedingPlanOutcome.Reject("host.breeding.unsupported_item");
+        int fee,baseGoldCost,consumption,baseConsumption,outputCount,baseOutput;
+        var nextRemainders=remainders;
+        bool remainderChanged=false;
+        if(gameplayPolicies!=null)
+        {
+            if(!TryParsePlayerId(out long playerId))
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.InvalidContext);
+            var context=new HostGameplayPolicyContext(playerId,saveId,HostGameplayOperationKind.Nursery,
+                request.Quantity,species,source.MaterialId,source.Template.QualifiedItemId,null,
+                environment?.GameDay??time.Tick/10000L,environment?.TimeOfDay??(int)(time.Tick%10000),
+                environment?.Season,null,request.Quantity,request.Quantity,seedlingItem);
+            var evaluation=gameplayPolicies.Evaluate(context,request.FeePerItem,allowLegacyFallback:true,remainders);
+            if(!evaluation.Success||evaluation.Quote==null||evaluation.MaterialConsumption==null||
+                evaluation.OutputQuantity==null)
+                return HostBreedingPlanOutcome.Reject(evaluation.ErrorCode??HostGameplayPolicyErrors.InvalidContext);
+            var quote=evaluation.Quote;
+            if(evaluation.HasGoldBaseRule&&request.FeePerItem!=evaluation.GoldBaseRuleValue)
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.FeeMismatch);
+            if(request.ExpectedGoldCost.HasValue&&request.ExpectedGoldCost.Value!=quote.GoldCost)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedMaterialConsumption.HasValue&&
+                request.ExpectedMaterialConsumption.Value!=evaluation.MaterialConsumption.Value)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedOutputQuantity.HasValue&&
+                request.ExpectedOutputQuantity.Value!=evaluation.OutputQuantity.Value)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            fee=quote.GoldCost;
+            baseGoldCost=quote.GoldBaseCost;
+            consumption=evaluation.MaterialConsumption.Value;
+            baseConsumption=quote.MaterialConsumptionBase??consumption;
+            outputCount=evaluation.OutputQuantity.Value;
+            baseOutput=quote.OutputQuantityBase??outputCount;
+            if(outputCount<1||outputCount>HostBreeding.MaximumAttemptsPerBatch)
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.Overflow);
+            if(consumption<0||consumption>source.Quantity)
+                return HostBreedingPlanOutcome.Reject("host.breeding.insufficient_resources");
+            nextRemainders=evaluation.NextRemainders??remainders;
+            remainderChanged=evaluation.RemainderChanged;
+        }
+        else
+        {
+            long legacyFee=(long)request.FeePerItem*request.Quantity;
+            if(legacyFee>int.MaxValue)
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.Overflow);
+            fee=(int)legacyFee;
+            baseGoldCost=fee;
+            consumption=request.Quantity;
+            baseConsumption=consumption;
+            outputCount=request.Quantity;
+            baseOutput=outputCount;
+            if(request.Quantity>source.Quantity)
+                return HostBreedingPlanOutcome.Reject("host.breeding.invalid_quantity",HostOperationStatus.InvalidRequest);
+            if(request.ExpectedGoldCost.HasValue&&request.ExpectedGoldCost.Value!=fee)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedMaterialConsumption.HasValue&&request.ExpectedMaterialConsumption.Value!=consumption)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedOutputQuantity.HasValue&&request.ExpectedOutputQuantity.Value!=outputCount)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+        }
+        if(moneyBefore<fee)
+            return HostBreedingPlanOutcome.Reject("host.breeding.insufficient_money");
+        int moneyAfter=moneyBefore-fee;
         if(!BreedingMatchesInventory(inventory,state))
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         var sourceSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==source.Address);
         if(sourceSlot==null||sourceSlot.MaterialId!=source.MaterialId||sourceSlot.Quantity!=source.Quantity)
             return HostBreedingPlanOutcome.Reject("host.breeding.source_changed");
-        if(ids.OutputMaterialIds.Length!=request.Quantity)
+        if(ids.OutputMaterialIds.Length<outputCount)
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-        string? seedlingItem=mappings.SeedlingItemId(species);
-        if(seedlingItem==null)
-            return HostBreedingPlanOutcome.Reject("host.breeding.unsupported_item");
         int reductionDays=Math.Clamp(request.TransplantReductionDays,0,HostBreeding.MaximumTransplantReductionDays);
         var seedlingTemplate=new HostGeneBankTemplate(seedlingItem,0,null,new[]
         {
@@ -355,28 +469,32 @@ internal sealed class HostBreedingPlanner
         var targets=emptySlots.Where(slot=>slot!=null).OrderBy(slot=>slot.SlotIndex).ToArray();
         if(targets.Select(slot=>slot.SlotIndex).Distinct().Count()!=targets.Length||
             targets.Any(slot=>!PlayerAddressMatches(slot.Address,slot.SlotIndex)||slot.SlotIndex==source.SlotIndex)||
-            targets.Length<request.Quantity)
+            targets.Length<outputCount)
             return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
-        var chosen=targets.Take(request.Quantity).ToArray();
+        var chosen=targets.Take(outputCount).ToArray();
         foreach(var target in chosen)
         {
             if(inventory.Slots.Any(slot=>slot.Address==target.Address))
                 return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
         }
         var outputIds=new HashSet<string>(StringComparer.Ordinal);
-        for(int i=0;i<request.Quantity;i++)
+        for(int i=0;i<outputCount;i++)
         {
             string id=ids.OutputMaterialIds[i];
             if(!IsFreshMaterialId(id,current,state,inventory)||!outputIds.Add(id))
                 return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         }
-        bool whole=request.Quantity==source.Quantity;
         var changes=new List<InventorySlotChange>();
-        if(whole)changes.Add(new InventorySlotChange(source.Address,sourceSlot,null));
-        else changes.Add(new InventorySlotChange(source.Address,sourceSlot,
-            new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-request.Quantity)));
+        if(consumption>0)
+        {
+            if(consumption==source.Quantity)
+                changes.Add(new InventorySlotChange(source.Address,sourceSlot,null));
+            else
+                changes.Add(new InventorySlotChange(source.Address,sourceSlot,
+                    new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-consumption)));
+        }
         var templates=new Dictionary<InventoryAddress,HostGeneBankTemplate>();
-        for(int i=0;i<request.Quantity;i++)
+        for(int i=0;i<outputCount;i++)
         {
             var target=chosen[i];
             var outputAddress=target.Address;
@@ -386,16 +504,22 @@ internal sealed class HostBreedingPlanner
         }
         var plan=new GeneticInventoryPlan(ids.TransactionId,HostBreeding.AdapterId,inventory.Revision,
             changes.AsReadOnly());
+        var outputIdList=ids.OutputMaterialIds.Take(outputCount).ToArray();
         var payload=new HostBreedingEventPayload("nursery",rulesFingerprint,plan,time,"",species,"",0,
-            source.MaterialId,source.Quantity,request.Quantity,seedlingItem,request.FeePerItem,
-            moneyBefore,moneyAfter,reductionDays,null,null,null,null,null,null);
-        return PrepareJoint(ids.TransactionId,raw,current,state,null,stateRevision,inventory,plan,payload,
+            source.MaterialId,source.Quantity,outputCount,seedlingItem,request.FeePerItem,
+            moneyBefore,moneyAfter,reductionDays,null,null,null,null,null,null,
+            fee,baseGoldCost,consumption,baseConsumption,outputCount,baseOutput);
+        return PrepareJoint(ids.TransactionId,raw,current,state,null,stateRevision,remainders,remainderRevision,
+            nextRemainders,remainderChanged,inventory,plan,payload,
             "core.breeding.nursery",source.MaterialId,state=>
             {
-                string consumeEvent=ids.TransactionId+":consume";
-                if(!state.Lifecycle.ConsumeBatch(source.MaterialId,request.Quantity,time,consumeEvent))
-                    return false;
-                for(int i=0;i<request.Quantity;i++)
+                if(consumption>0)
+                {
+                    string consumeEvent=ids.TransactionId+":consume";
+                    if(!state.Lifecycle.ConsumeBatch(source.MaterialId,consumption,time,consumeEvent))
+                        return false;
+                }
+                for(int i=0;i<outputCount;i++)
                 {
                     string outputId=ids.OutputMaterialIds[i];
                     if(state.Lifecycle.Find(outputId)!=null)return false;
@@ -408,8 +532,8 @@ internal sealed class HostBreedingPlanner
                     catch(InvalidOperationException){return false;}
                 }
                 return true;
-            },templates,null,request.Quantity,0,request.Quantity,moneyBefore,moneyAfter,chosen[0].SlotIndex,
-            ids.OutputMaterialIds.ToArray());
+            },templates,null,outputCount,0,outputCount,moneyBefore,moneyAfter,chosen[0].SlotIndex,
+            outputIdList);
     }
 
     private sealed class ParentPlan
@@ -585,7 +709,8 @@ internal sealed class HostBreedingPlanner
     /// <summary>规划开始人工自交/杂交批次：占用亲本、按 Core 实际结果登记合法子代并持久化批次。</summary>
     internal HostBreedingPlanOutcome PlanStart(HostBreedingRequest request,HostBreedingBatchKind kind,
         IReadOnlyList<HostBreedingSourceItem> sources,IReadOnlyList<HostBreedingComputedAttempt> attempts,
-        GeneticInventorySnapshot inventory,HostBreedingIds ids,GeneticTime time,long currentDay)
+        GeneticInventorySnapshot inventory,HostBreedingIds ids,GeneticTime time,long currentDay,
+        int moneyBefore=0,HostGameplayPolicyEnvironment? environment=null)
     {
         if(request==null||string.IsNullOrWhiteSpace(request.RequestId)||sources==null||attempts==null||
             !HostBreeding.ValidAttemptCount(request.Quantity)||request.Quantity!=attempts.Count||
@@ -593,15 +718,20 @@ internal sealed class HostBreedingPlanner
             request.DurationDays>HostBreeding.MaximumDurationDays||ids==null||
             string.IsNullOrWhiteSpace(ids.TransactionId)||!HostBreeding.ValidIdentifier(ids.BatchId)||
             ids.OutputMaterialIds==null||ids.OutputNodeIds==null||ids.OutputFamilyIds==null||!ValidTime(time)||
+            request.FeePerItem<0||request.FeePerItem>HostBreeding.MaximumFee||moneyBefore<0||
+            request.ExpectedGoldCost<0||request.ExpectedMaterialConsumption<0||request.ExpectedOutputQuantity<0||
             (request.Action!=HostBreedingAction.StartSelfBatch&&request.Action!=HostBreedingAction.StartCrossBatch)||
             (kind==HostBreedingBatchKind.Self)!=(request.Action==HostBreedingAction.StartSelfBatch))
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
+        if(moneyBefore!=request.ExpectedMoney&&request.ExpectedMoney.HasValue)
+            return HostBreedingPlanOutcome.Reject("host.breeding.money_changed");
         if(ids.OutputMaterialIds.Length!=request.Quantity||
             ids.OutputNodeIds.Length!=request.Quantity||ids.OutputFamilyIds.Length!=request.Quantity)
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         if(currentDay>HostBreeding.MaximumAgeDays||currentDay>long.MaxValue-request.DurationDays)
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
-        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var failure))
+        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,
+            out var remainders,out int remainderRevision,out var failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.stale");
@@ -655,6 +785,48 @@ internal sealed class HostBreedingPlanner
                 !mappings.IsSeedlingItem(source.Template.QualifiedItemId))
                 return HostBreedingPlanOutcome.Reject("host.breeding.source_changed");
         }
+        int fee=0,baseGoldCost=0;
+        var nextRemainders=remainders;
+        bool remainderChanged=false;
+        int parentCount=kind==HostBreedingBatchKind.Self?1:2;
+        if(gameplayPolicies!=null)
+        {
+            if(!TryParsePlayerId(out long playerId))
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.InvalidContext);
+            string variant=kind==HostBreedingBatchKind.Self?"self":"cross";
+            var context=new HostGameplayPolicyContext(playerId,saveId,
+                HostGameplayOperationKind.ArtificialHybridization,request.Quantity,species,first.MaterialId,
+                first.Template.QualifiedItemId,null,
+                environment?.GameDay??time.Tick/10000L,environment?.TimeOfDay??(int)(time.Tick%10000),
+                environment?.Season,variant,parentCount,request.Quantity,null);
+            var evaluation=gameplayPolicies.Evaluate(context,request.FeePerItem,allowLegacyFallback:true,
+                remainders);
+            if(!evaluation.Success||evaluation.Quote==null)
+                return HostBreedingPlanOutcome.Reject(evaluation.ErrorCode??HostGameplayPolicyErrors.InvalidContext);
+            var quote=evaluation.Quote;
+            if(evaluation.HasGoldBaseRule&&request.FeePerItem!=evaluation.GoldBaseRuleValue)
+                return HostBreedingPlanOutcome.Reject(HostGameplayPolicyErrors.FeeMismatch);
+            if(request.ExpectedGoldCost.HasValue&&request.ExpectedGoldCost.Value!=quote.GoldCost)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedMaterialConsumption.HasValue&&
+                request.ExpectedMaterialConsumption.Value!=parentCount)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            if(request.ExpectedOutputQuantity.HasValue&&
+                request.ExpectedOutputQuantity.Value!=request.Quantity)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+            fee=quote.GoldCost;
+            baseGoldCost=quote.GoldBaseCost;
+            nextRemainders=evaluation.NextRemainders??remainders;
+            remainderChanged=evaluation.RemainderChanged;
+        }
+        else
+        {
+            if(request.ExpectedGoldCost.HasValue&&request.ExpectedGoldCost.Value!=0)
+                return HostBreedingPlanOutcome.Reject("host.breeding.preview_changed");
+        }
+        if(moneyBefore<fee)
+            return HostBreedingPlanOutcome.Reject("host.breeding.insufficient_money");
+        int moneyAfter=moneyBefore-fee;
         if(!TryPlanParents(request,kind,sources,current,state,inventory,ids,time,ids.TransactionId,
             out var parentPlan,out var parentError)||parentPlan==null)
             return HostBreedingPlanOutcome.Reject(parentError??"host.breeding.plan_invalid");
@@ -726,8 +898,10 @@ internal sealed class HostBreedingPlanner
             changes.AsReadOnly());
         var payload=new HostBreedingEventPayload("start",rulesFingerprint,plan,time,ids.BatchId,species,
             request.RuleId??"",attempts.Count,first.MaterialId,first.Quantity,attempts.Count,canonicalSeed,
-            null,null,null,request.TransplantReductionDays,null,null,null,null,null,null);
-        return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,inventory,plan,payload,
+            request.FeePerItem,moneyBefore,moneyAfter,request.TransplantReductionDays,null,null,null,null,null,null,
+            fee,baseGoldCost,null,null,null,null);
+        return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,remainders,remainderRevision,
+            nextRemainders,remainderChanged,inventory,plan,payload,
             "core.breeding.start",ids.BatchId,core=>
             {
                 foreach(var action in parentPlan.CoreActions)action(core);
@@ -762,7 +936,7 @@ internal sealed class HostBreedingPlanner
                     catch(InvalidOperationException){return false;}
                 }
                 return true;
-            },null,ids.BatchId,0,outputs.Count,attempts.Count-outputs.Count,0,0,-1,
+            },null,ids.BatchId,0,outputs.Count,attempts.Count-outputs.Count,moneyBefore,moneyAfter,-1,
             outputs.Select(output=>output.MaterialId).ToArray());
     }
 
@@ -776,7 +950,8 @@ internal sealed class HostBreedingPlanner
             emptySlots==null||ids==null||string.IsNullOrWhiteSpace(ids.TransactionId)||!ValidTime(time)||
             !HostBreeding.ValidDay(currentDay))
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
-        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var failure))
+        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,
+            out var remainders,out int remainderRevision,out var failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.stale");
@@ -831,7 +1006,8 @@ internal sealed class HostBreedingPlanner
         var payload=new HostBreedingEventPayload("claim",rulesFingerprint,plan,time,batch.BatchId,batch.SpeciesId,
             batch.RuleId,batch.Attempts,null,0,deliveries.Count,null,
             null,null,null,null,null,null,null,null,null,null);
-        return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,inventory,plan,payload,
+        return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,remainders,remainderRevision,
+            remainders,false,inventory,plan,payload,
             "core.breeding.claim",batch.BatchId,core=>true,templates,batch.BatchId,deliveries.Count,
             batch.Outputs.Count,batch.Attempts-batch.Outputs.Count,0,0,chosen[0].SlotIndex,
             batch.Outputs.Select(output=>output.MaterialId).ToArray());
@@ -853,7 +1029,8 @@ internal sealed class HostBreedingPlanner
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
         if(request.ExpectedMaterialId!=null&&!string.Equals(request.ExpectedMaterialId,materialId,StringComparison.Ordinal))
             return HostBreedingPlanOutcome.Reject("host.breeding.source_changed");
-        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var failure))
+        if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,
+            out var remainders,out int remainderRevision,out var failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.stale");
@@ -886,7 +1063,8 @@ internal sealed class HostBreedingPlanner
         var payload=new HostBreedingEventPayload("uproot",rulesFingerprint,plan,time,"",speciesId,"",0,
             materialId,1,1,outputTemplate.QualifiedItemId,null,null,null,reductionDays,plantObjectId,
             request.LocationName,request.TileX,request.TileY,request.Pot,cropAddress.ContainerId+":"+cropAddress.SlotId);
-        return PrepareJoint(ids.TransactionId,raw,current,state,null,stateRevision,inventory,plan,payload,
+        return PrepareJoint(ids.TransactionId,raw,current,state,null,stateRevision,remainders,remainderRevision,
+            remainders,false,inventory,plan,payload,
             "core.breeding.uproot",materialId,core=>true,templates,null,1,0,0,0,0,target.SlotIndex,
             Array.Empty<string>());
     }

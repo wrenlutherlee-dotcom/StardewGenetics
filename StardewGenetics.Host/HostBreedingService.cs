@@ -32,13 +32,14 @@ internal sealed class HostBreedingService
     private readonly string playerContainer;
     private readonly HostBreedingBindingIndex mappings;
     private readonly CalculationRandom calculationRandom;
+    private readonly HostGameplayPolicyEngine? gameplayPolicies;
+    private readonly Action<string>? log;
     private readonly Dictionary<string,string> displayNameCache=new(StringComparer.Ordinal);
     private bool blocked;
-    private int lastMoneyBefore;
-    private int lastMoneyAfter;
 
     internal HostBreedingService(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal,
-        HostJointTransactionExecutor executor,byte[] secret,Farmer player)
+        HostJointTransactionExecutor executor,byte[] secret,Farmer player,
+        HostGameplayPolicyEngine? gameplayPolicies=null,Action<string>? log=null)
     {
         this.core=core??throw new ArgumentNullException(nameof(core));
         this.session=session??throw new ArgumentNullException(nameof(session));
@@ -46,6 +47,8 @@ internal sealed class HostBreedingService
         this.executor=executor??throw new ArgumentNullException(nameof(executor));
         this.secret=secret??throw new ArgumentNullException(nameof(secret));
         this.player=player??throw new ArgumentNullException(nameof(player));
+        this.gameplayPolicies=gameplayPolicies;
+        this.log=log;
         saveId=session.Store.Read().SaveId;
         playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         calculationRandom=new CalculationRandom(secret);
@@ -249,7 +252,9 @@ internal sealed class HostBreedingService
             _=>"core.breeding.unknown:"
         };
         int count=request.Action==HostBreedingAction.ClaimBatch?0:
-            Math.Clamp(request.Quantity,0,HostBreeding.MaximumAttemptsPerBatch);
+            request.Action==HostBreedingAction.Nursery
+                ?HostBreeding.MaximumAttemptsPerBatch
+                :Math.Clamp(request.Quantity,0,HostBreeding.MaximumAttemptsPerBatch);
         var outputs=new string[count];
         var nodes=new string[count];
         var families=new string[count];
@@ -275,16 +280,22 @@ internal sealed class HostBreedingService
     private HostBreedingOperationResult ExecuteOutcome(HostBreedingPlanOutcome? outcome,
         GeneticInventorySnapshot baseline,IReadOnlyList<ObservedInventorySlot> observations,
         HostBreedingState beforeState,IReadOnlyList<ObservedInventorySlot> beforeSlots,
-        IReadOnlyList<ObservedInventorySlot> afterSlots,int moneyBefore,int moneyAfter,
+        IReadOnlyList<ObservedInventorySlot> afterSlots,
         Func<HostJointInventoryContext,HostBreedingPlanOutcome,IRecoverableGeneticInventoryAdapter?>? customFactory=null)
     {
         if(outcome==null)return new(HostOperationStatus.Rejected,"host.breeding.plan_invalid");
         if(outcome.Status!=HostBreedingPlanStatus.Prepared||outcome.Core==null||outcome.Inventory==null||
             outcome.Projected==null)
+        {
+            if(!string.IsNullOrWhiteSpace(outcome.ErrorCode))
+                log?.Invoke($"Breeding operation rejected: {outcome.ErrorCode}.");
             return new(outcome.OperationStatus,outcome.ErrorCode);
+        }
         var guard=PhysicalInventoryGuard.ForPlan(baseline,outcome.Inventory,observations);
         if(guard==null)return new(HostOperationStatus.Rejected,"host.breeding.plan_invalid");
         var afterState=outcome.AfterState??beforeState;
+        int moneyBefore=outcome.MoneyBefore;
+        int moneyAfter=outcome.MoneyAfter;
         var status=executor.Execute(player,outcome.Core,baseline,outcome.Inventory,guard,_=>null,_=>true,
             context=>customFactory!=null?customFactory(context,outcome):
                 new HostBreedingRuntimeAdapter(context,beforeState,afterState,mappings,beforeSlots,afterSlots,
@@ -329,6 +340,11 @@ internal sealed class HostBreedingService
             HostBreedingStateCodec.Encode(written)!=HostBreedingStateCodec.Encode(afterState)||
             !HostBreedingInvariant.Validate(written,state,mappings,out error)||
             !TryReadBankSlots(state,out _,out error))
+            return false;
+        if(!HostGameplayRemainderCodec.TryReadExtension(state,out var remainders,out int remainderRevision,out error)||
+            remainders==null||remainderRevision!=outcome.AfterRemainderRevision||
+            HostGameplayRemainderCodec.Encode(remainders)!=HostGameplayRemainderCodec.Encode(
+                outcome.AfterRemainders??HostGameplayRemainderState.Empty))
             return false;
         if(moneyBefore!=moneyAfter&&player.Money!=moneyAfter)
         {
@@ -470,27 +486,158 @@ internal sealed class HostBreedingService
             nursery:true,out var source,out error)||source==null)
             return Reject(error??"host.breeding.unsupported_item");
         int moneyBefore=player.Money;
-        int moneyAfter=moneyBefore;
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         if(!TryBuildSlots(current,state,state,out var beforeSlots,out var afterSlots,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
-        var planner=new HostBreedingPlanner(session.Store,Restore,core.Bindings,mappings,
-            core.EffectiveRuleFingerprint!,saveId,playerContainer);
+        var planner=CreatePlanner();
         var outcome=planner.PlanNursery(request,source,BuildEmptySlots(),baseline,ids,
-            NowTime(),moneyBefore);
-        if(outcome.Status==HostBreedingPlanStatus.Prepared)
-        {
-            moneyAfter=outcome.MoneyAfter;
-            lastMoneyBefore=moneyBefore;lastMoneyAfter=moneyAfter;
-        }
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,moneyBefore,
-            moneyAfter);
+            NowTime(),moneyBefore,CurrentEnvironment());
+        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
     }
+
+    private HostBreedingPlanner CreatePlanner()=>
+        new(session.Store,Restore,core.Bindings,mappings,core.EffectiveRuleFingerprint!,saveId,playerContainer,
+            gameplayPolicies);
+
+    private HostGameplayPolicyEnvironment CurrentEnvironment()=>
+        new(Game1.stats.DaysPlayed,Game1.timeOfDay,Game1.currentSeason);
 
     private GeneticTime NowTime()=>
         new("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+
+    /// <summary>按真实玩家物品槽与当前权威状态无副作用预览玩法费用/消耗/产出；仅供主机调用。</summary>
+    internal HostGameplayQuoteResult PreviewGameplayOperation(HostGameplayPreviewRequest? request)
+    {
+        if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
+            return new(HostGameplayQuoteStatus.Unauthorized,"host.main_player_required");
+        if(!session.SessionUsable)
+            return new(HostGameplayQuoteStatus.Unavailable,"host.save.unavailable");
+        if(request==null||request.Quantity<1||request.Quantity>HostBreeding.MaximumAttemptsPerBatch||
+            request.SourceSlot<0||request.SourceSlot>=player.Items.Count||
+            !Enum.IsDefined(typeof(HostGameplayOperationKind),request.Operation))
+            return new(HostGameplayQuoteStatus.InvalidRequest,"host.request.invalid");
+        if(gameplayPolicies==null)
+            return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unsupported");
+        if(request.Operation==HostGameplayOperationKind.ClonalProduction)
+            return new(HostGameplayQuoteStatus.InvalidRequest,"host.gameplay_policy.invalid_context");
+        try
+        {
+            var raw=session.Store.Read();
+            var current=Restore(raw);
+            if(current==null)
+                return new(HostGameplayQuoteStatus.Unavailable,"host.breeding.unavailable",null,raw.Revision,0);
+            if(!HostBreedingStateCodec.TryReadExtension(current,out var state,out int stateRevision,out var error)||
+                state==null)
+                return new(HostGameplayQuoteStatus.Unavailable,error??"host.breeding.corrupt",null,raw.Revision,0);
+            if(!HostBreedingInvariant.Validate(state,current,mappings,out error))
+                return new(HostGameplayQuoteStatus.Unavailable,error??"host.breeding.corrupt",null,raw.Revision,stateRevision);
+            if(!HostGameplayRemainderCodec.TryReadExtension(current,out var remainders,out _,out error)||
+                remainders==null)
+                return new(HostGameplayQuoteStatus.Blocked,error??HostGameplayPolicyErrors.Corrupt,null,raw.Revision,
+                    stateRevision);
+            if(!TryParsePlayerId(playerContainer,out long playerId))
+                return new(HostGameplayQuoteStatus.Blocked,HostGameplayPolicyErrors.InvalidContext,null,
+                    raw.Revision,stateRevision);
+            var environment=CurrentEnvironment();
+            HostGameplayPolicyContext context;
+            if(request.Operation==HostGameplayOperationKind.Nursery)
+            {
+                if(request.Cross||request.SecondSlot!=-1||
+                    !TryBuildSource(request.SourceSlot,player.Items[request.SourceSlot],current,
+                        parent:false,nursery:true,out var source,out error)||source==null)
+                    return new(HostGameplayQuoteStatus.InvalidRequest,error??"host.breeding.unsupported_item",
+                        null,raw.Revision,stateRevision);
+                var material=current.Lifecycle.Find(source.MaterialId);
+                if(material==null)
+                    return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.source_changed",null,
+                        raw.Revision,stateRevision);
+                string species=material.Record.Material.Identity.SpeciesId;
+                string? seedling=mappings.SeedlingItemId(species);
+                if(seedling==null)
+                    return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.unsupported_item",null,
+                        raw.Revision,stateRevision);
+                context=new HostGameplayPolicyContext(playerId,saveId,HostGameplayOperationKind.Nursery,
+                    request.Quantity,species,source.MaterialId,source.Template.QualifiedItemId,null,
+                    environment.GameDay,environment.TimeOfDay,environment.Season,null,request.Quantity,
+                    request.Quantity,seedling);
+                return EvaluatePreview(context,remainders,raw.Revision,stateRevision,source.Quantity);
+            }
+            else
+            {
+                if(!TryBuildSource(request.SourceSlot,player.Items[request.SourceSlot],current,parent:true,
+                    nursery:false,out var first,out error)||first==null)
+                    return new(HostGameplayQuoteStatus.InvalidRequest,error??"host.breeding.source_changed",
+                        null,raw.Revision,stateRevision);
+                var material=current.Lifecycle.Find(first.MaterialId);
+                if(material==null)
+                    return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.source_changed",null,
+                        raw.Revision,stateRevision);
+                string species=material.Record.Material.Identity.SpeciesId;
+                int parentCount=1;
+                if(request.Cross)
+                {
+                    parentCount=2;
+                    if(request.SecondSlot==request.SourceSlot)
+                    {
+                        if(first.Quantity<2)
+                            return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.insufficient_individuals",
+                                null,raw.Revision,stateRevision);
+                    }
+                    else
+                    {
+                        if(request.SecondSlot<0||request.SecondSlot>=player.Items.Count)
+                            return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.invalid_request",
+                                null,raw.Revision,stateRevision);
+                        if(!TryBuildSource(request.SecondSlot,player.Items[request.SecondSlot],current,parent:true,
+                            nursery:false,out var second,out error)||second==null)
+                            return new(HostGameplayQuoteStatus.InvalidRequest,error??"host.breeding.source_changed",
+                                null,raw.Revision,stateRevision);
+                        var secondMaterial=current.Lifecycle.Find(second.MaterialId);
+                        if(secondMaterial==null||
+                            secondMaterial.Record.Material.Identity.SpeciesId!=species)
+                            return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.source_changed",
+                                null,raw.Revision,stateRevision);
+                    }
+                }
+                context=new HostGameplayPolicyContext(playerId,saveId,HostGameplayOperationKind.ArtificialHybridization,
+                    request.Quantity,species,first.MaterialId,first.Template.QualifiedItemId,null,
+                    environment.GameDay,environment.TimeOfDay,environment.Season,
+                    request.Cross?"cross":"self",parentCount,request.Quantity,null);
+            }
+            return EvaluatePreview(context,remainders,raw.Revision,stateRevision,null);
+        }
+        catch(Exception ex)
+        {
+            log?.Invoke($"Gameplay preview failed: {ex.GetType().Name}");
+            return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unavailable");
+        }
+    }
+
+    private bool TryParsePlayerId(string container,out long playerId)
+    {
+        playerId=0;
+        const string prefix="player:";
+        if(!container.StartsWith(prefix,StringComparison.Ordinal))return false;
+        string text=container[prefix.Length..];
+        return long.TryParse(text,NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,
+            out playerId)&&playerId>=0&&playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)==text;
+    }
+
+    private HostGameplayQuoteResult EvaluatePreview(HostGameplayPolicyContext context,
+        HostGameplayRemainderState remainders,long coreRevision,int breedingRevision,int? availableSourceQuantity)
+    {
+        var evaluation=gameplayPolicies!.Evaluate(context,0,allowLegacyFallback:false,remainders);
+        if(!evaluation.Success||evaluation.Quote==null)
+            return new(HostGameplayQuoteStatus.Blocked,evaluation.ErrorCode??HostGameplayPolicyErrors.InvalidContext,
+                null,coreRevision,breedingRevision);
+        if(availableSourceQuantity is int available&&evaluation.MaterialConsumption is int needed&&
+            needed>available)
+            return new(HostGameplayQuoteStatus.Blocked,"host.breeding.insufficient_resources",null,
+                coreRevision,breedingRevision);
+        return new(HostGameplayQuoteStatus.Available,null,evaluation.Quote,coreRevision,breedingRevision);
+    }
 
     private HostBreedingOperationResult SubmitStart(HostBreedingRequest request,HostBreedingBatchKind kind)
     {
@@ -594,11 +741,10 @@ internal sealed class HostBreedingService
         var attempts=HostBreedingReproduction.Compute(core.Query,ruleId,firstParent,
             self?firstParent:secondParent,request.Quantity,random);
         var normalized=request with {RuleId=ruleId};
-        var planner=new HostBreedingPlanner(session.Store,Restore,core.Bindings,mappings,
-            core.EffectiveRuleFingerprint!,saveId,playerContainer);
+        var planner=CreatePlanner();
         var outcome=planner.PlanStart(normalized,kind,sources,attempts,baseline,ids,NowTime(),
-            Game1.stats.DaysPlayed);
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,0,0);
+            Game1.stats.DaysPlayed,player.Money,CurrentEnvironment());
+        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
     }
 
     private HostBreedingOperationResult SubmitClaim(HostBreedingRequest request)
@@ -613,11 +759,10 @@ internal sealed class HostBreedingService
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var ids=DeriveIds(request,raw.Revision,stateRevision);
-        var planner=new HostBreedingPlanner(session.Store,Restore,core.Bindings,mappings,
-            core.EffectiveRuleFingerprint!,saveId,playerContainer);
+        var planner=CreatePlanner();
         var outcome=planner.PlanClaim(request,BuildEmptySlots(),baseline,ids,NowTime(),
             Game1.stats.DaysPlayed);
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,0,0);
+        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
     }
 
     private HostBreedingOperationResult SubmitUproot(HostBreedingRequest request)
@@ -690,12 +835,11 @@ internal sealed class HostBreedingService
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var cropAddress=HostPlantSite.Address(location,new Vector2(request.TileX,request.TileY),dirt);
         var ids=DeriveIds(request,raw.Revision,stateRevision);
-        var planner=new HostBreedingPlanner(session.Store,Restore,core.Bindings,mappings,
-            core.EffectiveRuleFingerprint!,saveId,playerContainer);
+        var planner=CreatePlanner();
         var outcome=planner.PlanUproot(request,cropAddress,resolved.Binding.Material.Record.MaterialId!,
             species,seedId,new HostBreedingEmptySlot(PlayerAddress(targetSlot),targetSlot),outputTemplate,
             baseline,ids,NowTime());
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,0,0,
+        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,
             (context,plan)=>HostBreedingUprootAdapterFactory.Create(context,proof,state,mappings,
                 beforeSlots,afterSlots));
     }

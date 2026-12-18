@@ -40,7 +40,20 @@ public sealed class ClonalProductionPreparation
         GeneticInventorySnapshot inventory,InventoryAddress source,int consumedQuantity,
         InventoryAddress output,string outputMaterialId,int outputQuantity,
         string adapterId,string inputObjectId,string inputRole,
-        string outputObjectId,string outputRole,string ruleId,GeneticTime time,int quality=0)
+        string outputObjectId,string outputRole,string ruleId,GeneticTime time,int quality=0)=>
+        Prepare(rulesRevision,coreRevision,inventory,source,consumedQuantity,output,outputMaterialId,
+            outputQuantity,adapterId,inputObjectId,inputRole,outputObjectId,outputRole,ruleId,time,quality,null);
+
+    /// <summary>
+    /// 兼容性扩展重载：允许宿主在同一 Core 候选中附加并校验自身扩展状态（如玩法策略余数），
+    /// 附加回调失败则整个候选准备失败；不改变克隆遗传算法与事务模型。
+    /// </summary>
+    public JointInventoryIntent? Prepare(string rulesRevision,long coreRevision,
+        GeneticInventorySnapshot inventory,InventoryAddress source,int consumedQuantity,
+        InventoryAddress output,string outputMaterialId,int outputQuantity,
+        string adapterId,string inputObjectId,string inputRole,
+        string outputObjectId,string outputRole,string ruleId,GeneticTime time,int quality,
+        Func<CoreSaveState,bool>? applyHostState)
     {
         if(!GeneticInventoryValidation.Valid(inventory)||source==null||output==null||
             source==output||source.AdapterId!=inventory.AdapterId||
@@ -89,7 +102,8 @@ public sealed class ClonalProductionPreparation
         string fingerprint=Hash(payload);
         var result=new CoreTransactions(store,restore).Prepare(plan.TransactionId,fingerprint,
             coreRevision,state=>Apply(state,inventory,sourceSlot,outputMaterialId,outputQuantity,
-                consumedQuantity,inputMapping.SpeciesId,ruleId,time,plan.TransactionId,fingerprint),
+                consumedQuantity,inputMapping.SpeciesId,ruleId,time,plan.TransactionId,fingerprint,
+                applyHostState),
             out var prepared,new[]{new GeneticEventDraft("core.propagation.clonal",
                 outputMaterialId,payload)});
         return result.Status==TransactionStatus.Prepared&&prepared!=null&&
@@ -100,7 +114,7 @@ public sealed class ClonalProductionPreparation
     private bool Apply(CoreSaveState state,GeneticInventorySnapshot inventory,
         GeneticInventorySlot sourceSlot,string outputMaterialId,int outputQuantity,
         int consumedQuantity,string speciesId,string ruleId,GeneticTime time,
-        string transactionId,string fingerprint)
+        string transactionId,string fingerprint,Func<CoreSaveState,bool>? applyHostState)
     {
         if(!GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle)||
             state.Lifecycle.Find(outputMaterialId)!=null)return false;
@@ -131,7 +145,7 @@ public sealed class ClonalProductionPreparation
         catch(ArgumentException){return false;}
         state.Lifecycle.Track(registered,outputMaterialId,outputQuantity,time,
             transactionId+":output",source.Level);
-        return true;
+        return applyHostState==null||applyHostState(state);
     }
 
     private static string Hash<T>(T value)=>Convert.ToHexString(

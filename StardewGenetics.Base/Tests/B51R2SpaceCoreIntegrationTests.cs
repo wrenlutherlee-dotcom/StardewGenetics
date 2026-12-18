@@ -312,10 +312,14 @@ public sealed class B51R2SpaceCoreIntegrationTests
     [Fact]
     public void BreederCostEffectUsesNeutralDefaultsAndBoundedConfiguredMultiplier()
     {
-        var neutral=GeneticsSkillConfig.Default();
-        Assert.Equal(1.0,neutral.Effects.TraditionalBreedingCostMultiplier);
-        Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,neutral.Effects,hasBreeder:true));
-        Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,neutral.Effects,hasBreeder:false));
+        var neutralEffect=new GeneticsProfessionEffectConfig{TraditionalBreedingCostMultiplier=1.0};
+        Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,neutralEffect,hasBreeder:true));
+        Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,neutralEffect,hasBreeder:false));
+
+        var defaultConfig=GeneticsSkillConfig.Default();
+        Assert.Equal(0.75,defaultConfig.Effects.TraditionalBreedingCostMultiplier);
+        Assert.Equal(15,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,defaultConfig.Effects,hasBreeder:true));
+        Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,defaultConfig.Effects,hasBreeder:false));
 
         var configured=GeneticsSkillConfig.Default();
         configured.Effects.TraditionalBreedingCostMultiplier=0.5;
@@ -331,20 +335,23 @@ public sealed class B51R2SpaceCoreIntegrationTests
         Assert.False(invalid.Valid());
         Assert.Equal(20,GeneticsProfessionEffects.ResolveNurseryFeePerItem(20,invalid.Effects,hasBreeder:true));
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.SelectionEfficiencyMultiplier);
-        Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(1.25,GeneticsSkillConfig.Default().Effects.PropagationEfficiencyMultiplier);
+        Assert.Equal(0.8,GeneticsSkillConfig.Default().Effects.NurseryResourceCostMultiplier);
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.ResearchAndDetectionCostMultiplier);
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.GeneticAnalysisEfficiencyMultiplier);
 
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
-        Assert.Contains("ResolveNurseryFeePerItem",entry,StringComparison.Ordinal);
-        Assert.Contains("HasBreederProfession()",entry,StringComparison.Ordinal);
+        Assert.Contains("RegisterGameplayPolicies",entry,StringComparison.Ordinal);
+        Assert.Contains("GameplayProfessionPolicies.Register",entry,StringComparison.Ordinal);
+        Assert.Contains("HasActiveProfession(key)",entry,StringComparison.Ordinal);
         string runtime=ReadFile("StardewGenetics.Base","BreedingRuntime.cs");
-        Assert.Contains("nurseryFeeResolver",runtime,StringComparison.Ordinal);
+        Assert.Contains("PreviewGameplayOperation",runtime,StringComparison.Ordinal);
+        Assert.Contains("policyQuoteProvider",runtime,StringComparison.Ordinal);
         string viewModels=ReadFile("StardewGenetics.Base","Gameplay","BreedingViewModels.cs");
-        Assert.Contains("FeePerItem:NurseryFeePerItem",viewModels,StringComparison.Ordinal);
-        Assert.Contains("int feePerItem=NurseryFeePerItem;",viewModels,StringComparison.Ordinal);
-        Assert.Contains("FormatMoney(feePerItem)",viewModels,StringComparison.Ordinal);
+        Assert.Contains("FeePerItem:q.GoldBasePerUnit",viewModels,StringComparison.Ordinal);
+        Assert.Contains("ExpectedGoldCost=q.GoldCost",viewModels,StringComparison.Ordinal);
+        Assert.Contains("policyQuoteProvider",viewModels,StringComparison.Ordinal);
     }
 
     private static int CountOccurrences(string text,string value)

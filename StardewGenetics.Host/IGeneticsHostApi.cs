@@ -61,7 +61,8 @@ public enum HostApiCapabilities
     Resources=1<<7,
     EntityInspection=1<<8,
     GeneBank=1<<9,
-    Breeding=1<<10
+    Breeding=1<<10,
+    GameplayPolicies=1<<11
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

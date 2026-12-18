@@ -39,14 +39,17 @@ internal sealed class GeneticsProfessionEffectConfig
     internal const int MinimumBonusPercent=0;
     internal const int MaximumBonusPercent=100;
 
-    /// <summary>育种家方向：降低传统育种成本（成本倍率，中性 1.0，范围 0.25..1.0）。</summary>
-    public double TraditionalBreedingCostMultiplier {get;set;}=Neutral;
+    /// <summary>育种家方向：育苗费与人工杂交费倍率（默认 0.75 即 -25%，范围 0.25..1.0）。</summary>
+    public double TraditionalBreedingCostMultiplier {get;set;}=0.75;
 
     /// <summary>选育专家方向：提高筛选与定向选育效率（效率倍率，中性 1.0，范围 1.0..4.0）。</summary>
     public double SelectionEfficiencyMultiplier {get;set;}=Neutral;
 
-    /// <summary>繁育专家方向：提高优良品种扩繁效率（效率倍率，中性 1.0，范围 1.0..4.0）。</summary>
-    public double PropagationEfficiencyMultiplier {get;set;}=Neutral;
+    /// <summary>繁育专家方向：受控无性繁殖产出倍率（默认 1.25 即 +25%，范围 1.0..4.0）。</summary>
+    public double PropagationEfficiencyMultiplier {get;set;}=1.25;
+
+    /// <summary>繁育专家方向：育苗资源消耗倍率（默认 0.8 即 -20%，范围 0.25..1.0）。</summary>
+    public double NurseryResourceCostMultiplier {get;set;}=0.8;
 
     /// <summary>研究员方向：降低科研与检测成本（成本倍率，中性 1.0，范围 0.25..1.0）。</summary>
     public double ResearchAndDetectionCostMultiplier {get;set;}=Neutral;
@@ -68,6 +71,7 @@ internal sealed class GeneticsProfessionEffectConfig
         TraditionalBreedingCostMultiplier=TraditionalBreedingCostMultiplier,
         SelectionEfficiencyMultiplier=SelectionEfficiencyMultiplier,
         PropagationEfficiencyMultiplier=PropagationEfficiencyMultiplier,
+        NurseryResourceCostMultiplier=NurseryResourceCostMultiplier,
         ResearchAndDetectionCostMultiplier=ResearchAndDetectionCostMultiplier,
         GeneEngineeringCostMultiplier=GeneEngineeringCostMultiplier,
         GeneticAnalysisEfficiencyMultiplier=GeneticAnalysisEfficiencyMultiplier,
@@ -79,6 +83,7 @@ internal sealed class GeneticsProfessionEffectConfig
         InRange(TraditionalBreedingCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
         InRange(SelectionEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier)&&
         InRange(PropagationEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier)&&
+        InRange(NurseryResourceCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
         InRange(ResearchAndDetectionCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
         InRange(GeneEngineeringCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
         InRange(GeneticAnalysisEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier)&&

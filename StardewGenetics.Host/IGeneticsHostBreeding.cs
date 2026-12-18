@@ -109,7 +109,15 @@ public sealed record HostBreedingRequest(
     int FeePerItem = 0,
     int DurationDays = 1,
     int TransplantReductionDays = 1,
-    string? RuleId = null);
+    string? RuleId = null)
+{
+    /// <summary>预览时看到的最终金币总费用；提供后执行时若权威费用变化则拒绝并要求重新确认。</summary>
+    public int? ExpectedGoldCost {get;init;}
+    /// <summary>预览时看到的最终材料消耗数量；提供后执行时若变化则拒绝并要求重新确认。</summary>
+    public int? ExpectedMaterialConsumption {get;init;}
+    /// <summary>预览时看到的最终产出数量；提供后执行时若变化则拒绝并要求重新确认。</summary>
+    public int? ExpectedOutputQuantity {get;init;}
+}
 
 /// <summary>育种操作结果；稳定错误代码与非遗传计数用于 UI 反馈。</summary>
 public sealed record HostBreedingOperationResult(
@@ -159,7 +167,10 @@ internal static class HostBreedingRequestFingerprint
             request.FeePerItem,
             request.DurationDays,
             request.TransplantReductionDays,
-            request.RuleId
+            request.RuleId,
+            request.ExpectedGoldCost,
+            request.ExpectedMaterialConsumption,
+            request.ExpectedOutputQuantity
         });
     }
 }

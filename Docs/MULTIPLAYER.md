@@ -233,3 +233,9 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 #### 验证与门禁
 
 - 上述新玩法均未实现（D01–D08 为已确认设计原则，不代表实现完成）；B4-R1 未修改任何多人协议/网络代码，未开放真实远端写入；既有 A3 真实双机、分屏、存档读回门禁保持；新增 Base 只读同步若在后续阶段实现，须沿用主机权威、版本/会话/递增修订/难度/CodexRevision 校验与只读客机约束，真实双机验收集中 B10。B4-R/B4-R1 文档结论不构成多人联机验收或写入门禁开放；`RealRemoteWritesEnabled=false` 保持。
+
+### B5.3-R1 通用玩法策略多人边界（2026-12-18，未开放远端写入）
+
+- **Host 权威身份与拒绝伪造**：`HostGameplayPolicyContext.PlayerId` 由 Host 从真实玩家（`Game1.player.UniqueMultiplayerID`）与真实槽位/材料/设备/日期构建，不接受 `HostBreedingRequest`/预览请求携带玩家身份、职业、等级或基础费用；Base 职业策略回调先核对 `context.PlayerId` 与本机权威玩家一致再读取本地 SpaceCore 真实职业状态，不信任请求声明；伪造 `FeePerItem`（`host.gameplay_policy.fee_mismatch`）、期望费用/消耗/产出与权威计算不符（`host.breeding.preview_changed`）、非法策略/冲突/溢出均拒绝且不改余数/资源/金币。
+- **权限与客机**：`StartupApi.PreviewGameplayOperation`/`SubmitBreedingOperation` 对客机返回 `Unauthorized`（`host.main_player_required`）、未初始化/无存档/未知角色拒绝、未授权所有者返回 `Unauthorized`；`GetBreeding` 客机拒绝；Base 工作台客机保持只读摘要且不调用预览/提交；余数作为 Host/Core 权威检查点状态仅由主机保存，客机不写本地科研/玩法权威副本；同存档重复 RequestId 按规范内容指纹幂等返回 `Reused`，不同内容冲突拒绝；自动化/批量/机器触发仍要求真实主机玩家归属（`InterceptManagedMachineConsumption` 仅主机本地玩家），未知/非本机归属拒绝且不派发。
+- **远端门禁与验证**：未修改 Host 网络协议/远端写服务，`RealRemoteWritesEnabled=false` 保持、不扩展 X01（客机主动贡献/权威策略执行/经验结算仍延期）；不新增跨存档网络日志或通用同步框架；`B5R1GameplayPolicyTests` 覆盖 StartupApi 预览/提交客机与未授权拒绝、重复请求幂等/冲突、真实上下文玩家校验与策略组合；真实双机、分屏、客机只读重连与真实 SpaceCore 职业同步未实机验证，保留 B10/专项门禁。
