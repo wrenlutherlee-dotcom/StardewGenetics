@@ -27,7 +27,10 @@ public static class InventoryTransactionValidation
         {
             if(retained.Contains(slot.MaterialId))continue;
             var material=after.Lifecycle.Find(slot.MaterialId);
-            if(material==null||material.State=="core.active"||material.State=="core.stored")return false;
+            var carrier=material==null?after.Lifecycle.FindCarrier(slot.MaterialId):null;
+            if(material==null&&carrier==null)return false;
+            string state=material?.State??carrier!.State;
+            if(state=="core.active"||state=="core.stored")return false;
         }
         projected=candidate;return true;
     }

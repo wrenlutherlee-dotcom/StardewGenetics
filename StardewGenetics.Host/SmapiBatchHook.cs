@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Input;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Menus;
+using StardewValley.Objects;
 
 namespace StardewGenetics.Host;
 
@@ -19,6 +20,7 @@ internal static class SmapiBatchHook
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true||
         item?.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)==true;
+    internal static bool IsCarrier(Item? item)=>item?.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
         Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,
@@ -100,6 +102,8 @@ internal static class SmapiBatchHook
         if(menu.shippingBin&&menu.lastShippedHolder?.containsPoint(x,y)==true&&
             Game1.getFarm().lastItemShipped is Item last&&IsManaged(last))
         {
+            // B6.3-E：主出货箱不开放已装载载体（双向拒绝）；普通材料撤回保持原语义。
+            if(IsCarrier(last))return false;
             if(!right&&menu.heldItem==null&&shippingMove?.Invoke(player,last,last.Stack,true)==true&&playSound)
                 Game1.playSound("coin");
             return false;
@@ -111,11 +115,20 @@ internal static class SmapiBatchHook
         bool shift=Game1.oldKBState.IsKeyDown(Keys.LeftShift);
         if(menu.shippingBin)
         {
+            // 出货箱（含迷你出货箱）不开放已装载载体；普通遗传材料路径保持既有行为。
+            if(IsCarrier(fromPlayer)||IsCarrier(fromChest))return false;
             if(IsManaged(fromPlayer)&&fromPlayer!=null&&menu.inventory.highlightMethod(fromPlayer))
                 shippingMove?.Invoke(player,fromPlayer,right?(shift?fromPlayer.Stack/2+fromPlayer.Stack%2:1):fromPlayer.Stack,false);
             return false;
         }
-        if(menu.context is not StardewValley.Objects.Chest)return false;
+        if(menu.context is not Chest chest)return false;
+        if(IsCarrier(fromPlayer)||IsCarrier(fromChest))
+        {
+            // 已装载载体仅允许普通箱/大箱子（playerChest、非冰箱、非共享、非迷你出货箱）。
+            if(!chest.playerChest.Value||chest.fridge.Value||chest.GlobalInventoryId!=null||
+                chest.SpecialChestType is not (Chest.SpecialChestTypes.None or Chest.SpecialChestTypes.BigChest))
+                return false;
+        }
         bool withdraw=IsManaged(fromChest);
         var item=withdraw?fromChest:fromPlayer;
         if(item==null)return false;

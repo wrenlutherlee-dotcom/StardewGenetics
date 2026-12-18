@@ -33,7 +33,7 @@ internal static class BaseHostApiContract
         HostApiCapabilities.EventSubscription|HostApiCapabilities.SaveStatus|
         HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
-        HostApiCapabilities.GameplayPolicies;
+        HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering;
 
     /// <summary>校验 Host 公共 API 是否可用且与当前公共契约兼容。</summary>
     internal static BaseHostApiCheck Evaluate(IGeneticsHostApi? api)

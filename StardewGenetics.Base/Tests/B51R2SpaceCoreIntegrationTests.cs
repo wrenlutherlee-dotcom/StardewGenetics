@@ -338,7 +338,7 @@ public sealed class B51R2SpaceCoreIntegrationTests
         Assert.Equal(1.25,GeneticsSkillConfig.Default().Effects.PropagationEfficiencyMultiplier);
         Assert.Equal(0.8,GeneticsSkillConfig.Default().Effects.NurseryResourceCostMultiplier);
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.ResearchAndDetectionCostMultiplier);
-        Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.GeneEngineeringCostMultiplier);
+        Assert.Equal(0.75,GeneticsSkillConfig.Default().Effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,GeneticsSkillConfig.Default().Effects.GeneticAnalysisEfficiencyMultiplier);
 
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");

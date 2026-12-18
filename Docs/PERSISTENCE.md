@@ -195,3 +195,11 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **物理物品绑定**：已装载载体物品使用独立 ModData `StardewGenetics.Host/inheritanceCarrier` 保存 `InheritanceCarrierBindingCodec` v1 `{Version,SaveId,CarrierMaterialId}`，与材料绑定 key 互斥；`SmapiItemFingerprint.Compute(...,excludeBinding:true)` 与 `HostGeneBankTemplate` 排除两绑定键作为稳定模板指纹；数量对照 `TrackedCarrier` 批次；`SmapiBatchHook.IsManaged` 将载体物品纳入拦截防止原版自动合并/拆分绕过 Core（完整手动载体拆分/合并 UI 路径仍留后续/风险如实记录）。
 - **恢复/保存门禁**：`HostJointRecoveryJournal.IsBatchInventoryOnly` 增量识别 `HostEngineeringIntentValidation.IsEngineeringInventoryOnly`（事件/载荷/计划形状白名单）；`HostJointRecoveryJournal.ValidEngineeringResourceEvidence` 校验资源证据与事件载荷一致；加载时 `HostJointRecoveryJournal` 校验证据完整性，`ModEntry.OnSaveLoaded` 对未收敛工程资源证据仅在证明前态未变（或已 Applied 且前向证据一致）时允许继续，否则阻断写入并保留原日志/检查点；不静默清理、不伪造成功；与 `HostSaveSession/HostSaveLifecycle/HostCheckpointStorage` 保存冻结/失败冻结一致；仍不宣称跨存储严格原子/至多一次。
 - **真实边界**：未验证真实 SMAPI Saving/Saved/崩溃窗口、读档重放、真实物品序列化与双机；不将自动化恢复协议/证据测试描述为实机验收通过。
+
+### B6.3 载体管理/规则/内容持久化边界（2026-12-19，自动化验收候选；未实机验证）
+
+- **无新存档系统/格式**：B6.3 不新增持久化存储、扩展键、版本迁移或异步任务字段；继续复用 Core 检查点（`CoreSaveSnapshot`/`LifecycleSnapshot` 的载体与 `Engineering` 可选字段/`EngineeringTrace`）与 Host `gene-bank-v1` 扩展、`CoreTransactions` 回执、`HostJointRecoveryJournal`/`HostSaveSession`/`HostCheckpointStorage`。冻结/暂缓的异步任务/时钟 schema 不恢复。
+- **种质库载体记录**：继续使用现有 `gene-bank-v1` 记录状态，`Carrier=true` 区分已装载载体；为 false 时序列化省略保持旧 JSON 形状，旧档/旧记录按普通遗传材料读取。载体记录与 Core `core.stored` 载体一一对应，恢复/不变量校验数量、资源、定义与无孤儿 stored；整叠/部分存入/取出/合并只产生正常 Core 载体生命周期/合并/拆分事件与种质库记录更新，恢复日志沿用既有 `core.gene_bank.deposit/withdraw/merge` 规范载荷白名单（B6.3 新增载体意图测试覆盖持久化重载/篡改拒绝）。
+- **背包/普通箱载体批次持久化**：载体整叠移动仅迁移物理槽位，不新增 Core 事件；拆分/部分合并复用 `core.batch.split`/`core.batch.merge` 候选与联合事务恢复意图/回执，部分合并新 `LifecycleService.MergeCarriers(...,quantity,...)` 仍写既有 `BatchOrigins`/生命周期记录。未新增独立恢复日志域；测试替身 `SimCarrierInventory`/`MemoryJournal` 覆盖失败→重试→幂等恢复语义，真实 SMAPI `Saving/Saved`/崩溃窗口/物品序列化未验证。
+- **Base 配置/内容持久化**：`assets/breeding.json` 新增默认费用/售价/配方；无新增 Base 专用存档数据或工作台实例状态；空白承载物/工作台为普通物品/可放置内容，已装载载体的权威载荷仍在 Core/Host，不写入第二份 Base 状态；工作台占位交互不产生持久数据，完整 B6.4 UI/档案持久化另行设计。
+- **验证边界**：Production 1077/1077、Base 193/193、Core/Host 0 警告/0 错误、Base/Solution 仅既有 2 个 SpaceCore MSB3277 警告、`git diff --check` 通过；真实游戏保存/读回/崩溃恢复/旧二进制兼容未验证，不宣称严格原子或至多一次，三项门禁保持 false；详见 [TESTING.md](TESTING.md) B6.3。

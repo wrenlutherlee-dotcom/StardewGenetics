@@ -1,6 +1,7 @@
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
@@ -47,6 +48,21 @@ internal static class SmapiPlayerInventoryPreparation
                 sourceSlot.Read() is not Item sourceItem)return null;
             splitSourceItem=sourceItem;
         }
+        bool IsCarrierSlot(InventoryAddress address,out string? binding)
+        {
+            binding=null;
+            var observed=observations.SingleOrDefault(s=>s.Address==address);
+            if(observed==null)return false;
+            if(observed.InheritanceCarrierBinding!=null&&observed.Binding!=null)return false;
+            if(observed.InheritanceCarrierBinding!=null&&inheritance==null)return false;
+            binding=observed.InheritanceCarrierBinding;
+            return binding!=null;
+        }
+        bool IsCarrierOutput(GeneticInventorySlot slot,out TrackedCarrier? tracked)
+        {
+            tracked=carrierCandidate?.Invoke(slot.MaterialId);
+            return tracked?.Carrier?.Payload!=null;
+        }
         var writes=new List<PlayerSlotWrite>();
         foreach(var change in plan.Changes)
         {
@@ -55,6 +71,7 @@ internal static class SmapiPlayerInventoryPreparation
             // 已存在的映射物品原位绑定（始祖或机器产物）只写入 ModData，保留原 Item 实例及全部游戏属性。
             if(change.Before==null&&change.After!=null&&old!=null)
             {
+                if(IsCarrierOutput(change.After,out _))return null;
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
                 var material=candidate(change.After.MaterialId);
@@ -92,20 +109,64 @@ internal static class SmapiPlayerInventoryPreparation
             {
                 if(old==null||change.After.Quantity>old.maximumStackSize())return null;
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
+                bool carrierSlot=IsCarrierSlot(change.Address,out _);
+                var carrierBefore=carrierCurrent?.Invoke(change.Before.MaterialId);
+                var carrierAfter=carrierCandidate?.Invoke(change.After.MaterialId);
+                bool carrierTracked=carrierBefore?.Carrier?.Payload!=null||carrierAfter?.Carrier?.Payload!=null;
+                if(carrierSlot||carrierTracked)
+                {
+                    if(!carrierSlot||observed==null||
+                        string.IsNullOrWhiteSpace(observed.InheritanceCarrierBinding)||
+                        observed.Binding!=null||inheritance==null||IsMissingCarrier(carrierBefore)||
+                        carrierAfter?.Carrier?.Payload==null||
+                        observed.Quantity!=change.Before.Quantity||
+                        string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||
+                        SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint||
+                        old.Stack!=change.Before.Quantity||
+                        change.OutputQuality!=null||change.OutputFlowerColor!=null)
+                        return null;
+                    if(!InheritanceCarrierBindingCodec.TryDecode(observed.InheritanceCarrierBinding,
+                        out var oldCarrierBinding)||oldCarrierBinding==null||
+                        oldCarrierBinding.SaveId!=saveId||
+                        oldCarrierBinding.CarrierMaterialId!=change.Before.MaterialId)
+                        return null;
+                    var beforeResolved=InheritanceCarrierBindingCodec.Resolve(observed.InheritanceCarrierBinding,
+                        saveId,change.Before.Quantity,carrierCurrent!,old.QualifiedItemId);
+                    if(beforeResolved.Status!=InheritanceCarrierBindingStatus.Resolved||
+                        beforeResolved.Carrier?.Carrier?.Payload==null||
+                        beforeResolved.Carrier.State!="core.active")
+                        return null;
+                    string nextBinding=InheritanceCarrierBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
+                    var afterResolved=InheritanceCarrierBindingCodec.Resolve(nextBinding,saveId,
+                        change.After.Quantity,carrierCandidate!,old.QualifiedItemId);
+                    if(afterResolved.Status!=InheritanceCarrierBindingStatus.Resolved||
+                        afterResolved.Carrier?.Carrier?.Payload==null||
+                        afterResolved.Carrier.State!="core.active"||
+                        InheritanceCarrierValidation.Validate(afterResolved.Carrier.Carrier,inheritance).Count!=0)
+                        return null;
+                    string carrierStable=SmapiItemFingerprint.Compute(old,true);
+                    if(string.IsNullOrWhiteSpace(carrierStable))return null;
+                    writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
+                        StateChange:new(change.After.Quantity,observed.InheritanceCarrierBinding,nextBinding,
+                            carrierStable,IsCarrier:true)));
+                    continue;
+                }
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
-                if(observed==null||observed.Binding==null||observed.PhysicalFingerprint==null||
+                if(observed==null||observed.Binding==null||observed.InheritanceCarrierBinding!=null||
+                    observed.PhysicalFingerprint==null||
                     observed.Quantity!=change.Before.Quantity||mapping==null||mapping.CarrierDefinitionId!=null||
                     !MaterialBindingCodec.TryDecode(observed.Binding,out var oldBinding)||
                     oldBinding!.MaterialId!=change.Before.MaterialId||
                     MaterialBindingCodec.Resolve(observed.Binding,saveId,change.Before.Quantity,current,
                         mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
                     return null;
-                var nextBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
-                if(MaterialBindingCodec.Resolve(nextBinding,saveId,change.After.Quantity,candidate,
+                var nextMaterialBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
+                if(MaterialBindingCodec.Resolve(nextMaterialBinding,saveId,change.After.Quantity,candidate,
                     mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
                     return null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
-                    StateChange:new(change.After.Quantity,observed.Binding,nextBinding,SmapiItemFingerprint.Compute(old,true))));
+                    StateChange:new(change.After.Quantity,observed.Binding,nextMaterialBinding,
+                        SmapiItemFingerprint.Compute(old,true))));
                 continue;
             }
 
@@ -114,13 +175,27 @@ internal static class SmapiPlayerInventoryPreparation
             if(change.After!=null)
             {
                 if(old!=null)return null;
-                if(splitSourceItem!=null)
-                    replacement=SmapiGeneticItemFactory.CreateSplit(splitSourceItem,saveId,change.After,bindings,candidate);
+                bool carrierOutput=IsCarrierOutput(change.After,out _);
+                if(carrierOutput&&(change.OutputQuality!=null||change.OutputFlowerColor!=null))
+                    return null;
+                if(carrierOutput)
+                {
+                    if(splitSourceItem==null||splitSourceItem==old||old!=null||
+                        !splitSourceItem.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key))
+                        return null;
+                    replacement=SmapiGeneticItemFactory.CreateCarrierSplit(splitSourceItem,saveId,
+                        change.After,carrierCandidate,inheritance);
+                }
                 else
                 {
-                    var id=outputItemId(change);
-                    if(string.IsNullOrWhiteSpace(id))return null;
-                    replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
+                    if(splitSourceItem!=null)
+                        replacement=SmapiGeneticItemFactory.CreateSplit(splitSourceItem,saveId,change.After,bindings,candidate);
+                    else
+                    {
+                        var id=outputItemId(change);
+                        if(string.IsNullOrWhiteSpace(id))return null;
+                        replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
+                    }
                 }
                 if(replacement==null)return null;
             }
@@ -137,4 +212,7 @@ internal static class SmapiPlayerInventoryPreparation
         }
         return writes.AsReadOnly();
     }
+
+    private static bool IsMissingCarrier(TrackedCarrier? carrier)=>
+        carrier?.Carrier?.Payload==null;
 }

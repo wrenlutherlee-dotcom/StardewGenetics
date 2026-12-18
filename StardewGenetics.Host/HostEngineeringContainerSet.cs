@@ -50,6 +50,26 @@ internal sealed class HostEngineeringContainerSet
         chest!=null&&chest.playerChest.Value&&!chest.fridge.Value&&chest.GlobalInventoryId==null&&
         chest.SpecialChestType is Chest.SpecialChestTypes.None or Chest.SpecialChestTypes.BigChest;
 
+    /// <summary>B6.3-E 载体批次转移专用：仅允许与 B6.2 工程容器白名单一致的合法普通箱访问（打开对应箱子或相邻合法访问）</summary>
+    internal static bool IsAccessibleOrdinaryChest(Farmer player,InventoryAddress address)
+    {
+        if(!Context.IsMainPlayer||player==null||!ReferenceEquals(player,Game1.player))return false;
+        if(!HostInventoryAddressEvidence.TryChestSlot(address,out string locationName,out int x,out int y,out _))
+            return false;
+        var locations=PersistentLocations().Where(map=>map.NameOrUniqueName==locationName).ToArray();
+        if(locations.Length!=1)return false;
+        var location=locations[0];
+        var tile=new Vector2(x,y);
+        if(!location.Objects.TryGetValue(tile,out var obj)||obj is not Chest chest||!IsOrdinaryChest(chest))
+            return false;
+        bool menuAccess=Game1.activeClickableMenu is ItemGrabMenu menu&&
+            ReferenceEquals(menu.context,chest)&&ReferenceEquals(menu.sourceItem,chest)&&
+            ReferenceEquals(player.currentLocation,location);
+        bool near=ReferenceEquals(player.currentLocation,location)&&
+            Vector2.Distance(player.Tile,tile)<=2.5f;
+        return menuAccess||near;
+    }
+
     /// <summary>按请求引用的容器构建受限集合；任何不支持/越权/失效容器返回明确错误</summary>
     internal static bool TryCreate(GeneticsCore core,Farmer player,string saveId,
         HostEngineeringRequest? request,out HostEngineeringContainerSet? set,out string? error)

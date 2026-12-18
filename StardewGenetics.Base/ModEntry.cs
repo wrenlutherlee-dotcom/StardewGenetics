@@ -31,6 +31,8 @@ public sealed class ModEntry : Mod
     private bool startupRegistrationRequested;
     private bool startupCallbackInvoked;
     private bool runtimeReady;
+    private long recipeUnlockTickCounter;
+    private long nextGeneRecipeUnlockTick;
 
     /// <summary>注册生命周期事件、玩家玩法命令与官方遗传内容资产提供回调，不在加载阶段修改受保护游戏状态。</summary>
     public override void Entry(IModHelper helper)
@@ -214,7 +216,13 @@ public sealed class ModEntry : Mod
                         Context.IsWorldReady&&Game1.player!=null&&
                         Game1.player.UniqueMultiplayerID==context.PlayerId&&skillRegistrar.Registered&&
                         skillRegistrar.HasActiveProfession(key),
-                    key=>Helper.Translation.Get(key).ToString()))
+                    key=>Helper.Translation.Get(key).ToString(),
+                    context=>{
+                        if(!Context.IsWorldReady||Game1.player==null||context==null||
+                            context.PlayerId!=Game1.player.UniqueMultiplayerID||!skillRegistrar.Registered)
+                            return null;
+                        return skillRegistrar.ReadProgress()?.Level;
+                    }))
                     policyRegistrationFailed=true;
             });
             if(!requested)policyRegistrationFailed=true;
@@ -365,6 +373,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             saveLevelReady=true;
+            EnsureGeneEngineeringRecipesUnlocked();
             Monitor.Log(
                 $"Base save-level foundation ready (role={status.Role}, canWrite={status.CanWrite}, remoteWrites={status.RemoteWritesEnabled}).",
                 LogLevel.Info);
@@ -373,6 +382,15 @@ public sealed class ModEntry : Mod
         {
             FailInitialization($"Base save-level initialization failed: {ex}");
         }
+    }
+
+    // 技能等级经唯一 SpaceCore 适配边界读取；未注册/未就绪/异常一律视为未知并不学习配方。
+    private void EnsureGeneEngineeringRecipesUnlocked()
+    {
+        if(initializationFailed||!runtimeReady||!Context.IsWorldReady||Game1.player==null)return;
+        int? level=skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;
+        int required=EngineeringContent.RequiredRecipeUnlockLevel(finalContent?.GetBreedingConfig());
+        WorkbenchContent.EnsureGeneEngineeringRecipesUnlocked(Game1.player,level,required);
     }
 
     private void FailInitialization(string message)
@@ -494,6 +512,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnDayStarted();
         geneBankRuntime?.OnDayStarted();
         breedingRuntime?.OnDayStarted();
+        EnsureGeneEngineeringRecipesUnlocked();
     }
 
     private void OnSaving(object? sender,SavingEventArgs e)
@@ -510,6 +529,12 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();
         browserUi?.AdvanceBreedingWorkbenchWork();
+        recipeUnlockTickCounter++;
+        if(recipeUnlockTickCounter>=nextGeneRecipeUnlockTick)
+        {
+            nextGeneRecipeUnlockTick=recipeUnlockTickCounter+60;
+            EnsureGeneEngineeringRecipesUnlocked();
+        }
     }
 
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
@@ -561,6 +586,15 @@ public sealed class ModEntry : Mod
             {
                 Monitor.Log($"Breeding workbench unavailable: {workbenchMessage}",LogLevel.Trace);
             }
+            return;
+        }
+        if(e.Button.IsActionButton()&&WorkbenchContent.TryGetTargetGeneWorkbench(e,out _))
+        {
+            // B6.3 仅提供安全交互入口与明确占位提示；完整统一工作台界面留 B6.4，不在此进行任何状态修改。
+            Helper.Input.Suppress(e.Button);
+            var notice=Helper.Translation.Get(EngineeringContent.GeneWorkbenchPendingNoticeKey).ToString();
+            if(!string.IsNullOrWhiteSpace(notice))Game1.addHUDMessage(new HUDMessage(notice));
+            Monitor.Log("Gene engineering workbench interaction placeholder shown; full workbench UI is scheduled for B6.4.",LogLevel.Trace);
             return;
         }
         if(MatchKey(config.OpenCodexKey,BaseConfig.DefaultOpenCodexKey,e.Button))

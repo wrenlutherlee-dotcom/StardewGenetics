@@ -4,6 +4,7 @@ using StardewValley;
 using StardewValley.Objects;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Host;
@@ -86,6 +87,87 @@ internal static class SmapiGeneticItemFactory
             return null;
         return SmapiMaterialBinding.Resolve(item,saveId,find,mapping.SpeciesId,GeneticMaterialKind.Individual)
             .Status==MaterialBindingStatus.Resolved?item:null;
+    }
+
+    /// <summary>B6.3 从权威种质库模板创建独立已装载载体物品，保留模板属性并写入载体绑定；不提交核心或事务。</summary>
+    internal static Item? CreateCarrierFromTemplate(HostGeneBankTemplate template,string saveId,string carrierId,
+        int quantity,Func<string,TrackedCarrier?>? findCarrier,InheritanceDefinitionRegistry? inheritance)
+    {
+        if(!Context.IsMainPlayer||template==null||!template.Valid()||quantity<=0||
+            string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(carrierId)||
+            findCarrier==null||inheritance==null)return null;
+        var carrier=findCarrier(carrierId);
+        if(carrier?.Carrier?.Payload==null||carrier.State!="core.active"||carrier.Quantity!=quantity||
+            !string.Equals(carrier.Carrier.MaterialId,carrierId,StringComparison.Ordinal)||
+            !string.Equals(carrier.Carrier.Payload.ResourceId,template.QualifiedItemId,StringComparison.Ordinal)||
+            InheritanceCarrierValidation.Validate(carrier.Carrier,inheritance).Count!=0)return null;
+        Item? item;
+        try{item=ItemRegistry.Create(template.QualifiedItemId,quantity,template.Quality);}
+        catch(Exception){return null;}
+        if(item==null||item.QualifiedItemId!=template.QualifiedItemId||item.Stack!=quantity||
+            item.Stack>item.maximumStackSize())return null;
+        if(item is StardewValley.Object obj&&obj.Quality!=template.Quality)return null;
+        if(template.Color!=null)
+        {
+            if(item is not StardewValley.Object coloredSource)return null;
+            var target=new Color(template.Color.Red,template.Color.Green,template.Color.Blue,
+                template.Color.Alpha);
+            var colored=new ColoredObject(coloredSource.ItemId,quantity,target)
+            {
+                Quality=template.Quality
+            };
+            if(colored.QualifiedItemId!=template.QualifiedItemId||colored.Stack!=quantity||
+                colored.color.Value!=target)return null;
+            item=colored;
+        }
+        else if(item is ColoredObject)return null;
+        foreach(var pair in template.ModData)
+        {
+            if(pair.Key==SmapiMaterialBinding.Key||pair.Key==SmapiInheritanceCarrierBinding.Key)return null;
+            item.modData[pair.Key]=pair.Value;
+        }
+        if(item.modData.ContainsKey(SmapiMaterialBinding.Key)||
+            item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key))return null;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
+        if(!SmapiInheritanceCarrierBinding.TryBind(item,saveId,carrierId,quantity,fingerprint,null,
+            findCarrier,template.QualifiedItemId,inheritance))return null;
+        return SmapiInheritanceCarrierBinding.Resolve(item,saveId,findCarrier,template.QualifiedItemId)
+            .Status==InheritanceCarrierBindingStatus.Resolved?item:null;
+    }
+
+    /// <summary>B6.3 从现有载体物品复制独立拆分产物并绑定新载体批次身份；源载体不变，不提交事务。</summary>
+    internal static Item? CreateCarrierSplit(Item source,string saveId,GeneticInventorySlot output,
+        Func<string,TrackedCarrier?>? findCarrier,InheritanceDefinitionRegistry? inheritance)
+    {
+        if(!Context.IsMainPlayer||!SupportsBatchItem(source)||output==null||output.Quantity<=0||
+            output.Quantity>=source.Stack||string.IsNullOrWhiteSpace(saveId)||
+            string.IsNullOrWhiteSpace(output.MaterialId)||findCarrier==null||inheritance==null)
+            return null;
+        var carrier=findCarrier(output.MaterialId);
+        if(carrier?.Carrier?.Payload==null||carrier.State!="core.active"||carrier.Quantity!=output.Quantity||
+            !string.Equals(carrier.Carrier.MaterialId,output.MaterialId,StringComparison.Ordinal)||
+            !string.Equals(carrier.Carrier.Payload.ResourceId,source.QualifiedItemId,StringComparison.Ordinal)||
+            InheritanceCarrierValidation.Validate(carrier.Carrier,inheritance).Count!=0)return null;
+        if(!source.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            source.modData.ContainsKey(SmapiMaterialBinding.Key))return null;
+        int originalQuantity=source.Stack;
+        string original=SmapiItemFingerprint.Compute(source);
+        string stable=SmapiItemFingerprint.Compute(source,true);
+        var item=source.getOne();
+        if(item==null||ReferenceEquals(item,source)||item.GetType()!=source.GetType()||
+            ReferenceEquals(item.modData,source.modData)||source.Stack!=originalQuantity||
+            SmapiItemFingerprint.Compute(source)!=original||
+            SmapiItemFingerprint.Compute(item,true)!=stable||output.Quantity>item.maximumStackSize())
+            return null;
+        item.Stack=output.Quantity;
+        item.modData.Remove(SmapiInheritanceCarrierBinding.Key);
+        item.modData.Remove(SmapiMaterialBinding.Key);
+        if(item.Stack!=output.Quantity||SmapiItemFingerprint.Compute(item,true)!=stable)return null;
+        string fingerprint=SmapiItemFingerprint.Compute(item);
+        if(!SmapiInheritanceCarrierBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,fingerprint,
+            null,findCarrier,carrier.Carrier.Payload.ResourceId,inheritance))return null;
+        return source.Stack==originalQuantity&&SmapiItemFingerprint.Compute(source)==original&&
+            SmapiItemFingerprint.Compute(item,true)==stable?item:null;
     }
 
     internal static Item? Create(string qualifiedItemId,string saveId,GeneticInventorySlot output,

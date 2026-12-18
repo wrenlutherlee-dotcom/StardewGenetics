@@ -62,3 +62,10 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 - `Integration/InventoryScan.cs`：载体槽观察解析/互斥绑定校验/定义校验，可选参数兼容旧扫描；`Integration/GeneticInventory.cs`：库存生命周期校验接受载体批次。
 - `History/LifecycleService.Carriers.cs`：`ExportCarriers()` 只读导出受管载体快照。
 - 不新增 Core 任务/时钟/容器/费用/金币/持久化模块；Host 工程模块通过既有 `InheritanceEngineering` 与 `CoreTransactions` 使用 Core 能力，详见 Host Docs/MODULES.md B6.2。
+
+## B6.3 Core 载体批次与部分合并增补（2026-12-19）
+
+- `History/LifecycleService.Carriers.cs`：新增 `MergeCarriers(..., int quantity, ...)` 部分合并重载（来源剩余/状态保留、接收方消耗、新批次总数与 `BatchOrigins` 实际贡献；非法数量/非等价/状态/事件容量拒绝），旧 7 参数完整合并重载保留；不新增载体/存档字段。
+- `Integration/BatchJointPreparation.cs`：候选识别受管载体后调用 `SplitCarrier`/部分 `MergeCarriers`，载体合并要求 `SameGenotype` 且无 mixedFamily；普通材料路径/旧事件/指纹格式保持。
+- `Integration/InventoryTransactionValidation.cs`/`PhysicalInventoryGuard.cs`：库存投影/lifecycle 匹配接受载体状态；物理守卫接受互斥的载体绑定（`InheritanceCarrierBinding`/`CarrierResourceId`）参与计划前态匹配，但消耗仍拒绝绑定/载体槽。
+- 不新增 Core 任务/时钟/容器/费用/金币/持久化模块；`GeneticsApiVersion.Current=0.2.0-alpha` 与旧签名/旧行为保持。验证：Production 1077/1077、Base 193/193、Core Release Rebuild 0/0；真实游戏/实机未验证，详见仓库 `Docs/TESTING.md` B6.3。

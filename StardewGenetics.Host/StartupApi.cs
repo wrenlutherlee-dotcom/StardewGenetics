@@ -29,6 +29,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<long>? inspectionRevision;
     private readonly Func<string,HostGeneBankSnapshot>? geneBankSnapshot;
     private readonly Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation;
+    private readonly Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery;
     private readonly Func<string,HostBreedingSnapshot>? breedingSnapshot;
     private readonly Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation;
     private readonly Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview;
@@ -70,7 +71,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview=null,
         Action<string>? policyLog=null,
         Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview=null,
-        Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation=null)
+        Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation=null,
+        Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery=null)
     {
         this.installed=installed;
         this.gameplayPreview=gameplayPreview;
@@ -90,6 +92,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         this.inspectionRevision=inspectionRevision;
         this.geneBankSnapshot=geneBankSnapshot;
         this.geneBankOperation=geneBankOperation;
+        this.geneBankCarrierQuery=geneBankCarrierQuery;
         this.breedingSnapshot=breedingSnapshot;
         this.breedingOperation=breedingOperation;
     }
@@ -143,6 +146,25 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         if(geneBankSnapshot==null)
             return new(HostGeneBankReadStatus.Unavailable,"host.bank.unsupported");
         try{return geneBankSnapshot(ownerId)??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+        catch(InvalidOperationException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+        catch(ArgumentException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
+    }
+    /// <summary>B6.3 按可见性档位只读查询/筛选种质库已装载载体；客机/未授权/未就绪安全拒绝。</summary>
+    public HostGeneBankCarrierQueryResult QueryGeneBankCarriers(string ownerId,HostGeneBankCarrierFilter? filter)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostGeneBankReadStatus.Unauthorized,"host.owner.unauthorized");
+        if(!IsInitialized)return new(HostGeneBankReadStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new(HostGeneBankReadStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
+        if(geneBankCarrierQuery==null)
+            return new(HostGeneBankReadStatus.Unavailable,"host.bank.unsupported");
+        try{return geneBankCarrierQuery(ownerId,filter)??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
         catch(InvalidOperationException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
         catch(ArgumentException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
     }

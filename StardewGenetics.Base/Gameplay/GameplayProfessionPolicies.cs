@@ -16,15 +16,27 @@ internal static class GameplayProfessionPolicies
     internal const string NurseryConsumptionRuleId=BaseRulePrefix+"nursery.material_consumption";
     internal const string NurseryOutputRuleId=BaseRulePrefix+"nursery.output_quantity";
     internal const string HybridizationGoldFeeRuleId=BaseRulePrefix+"hybridization.gold_fee";
+    internal const string EngineeringExtractionGoldFeeRuleId=BaseRulePrefix+"engineering.extraction.gold_fee";
+    internal const string EngineeringEditGoldFeeRuleId=BaseRulePrefix+"engineering.gene_editing.gold_fee";
+    internal const string EngineeringEditSurchargeRuleId=BaseRulePrefix+"engineering.gene_editing.modification_surcharge";
+    internal const string EngineeringExtractionUnlockId=BaseRulePrefix+"engineering.unlock.extraction";
+    internal const string EngineeringEditUnlockId=BaseRulePrefix+"engineering.unlock.gene_editing";
     internal const string BreederNurseryFeePolicyId=PolicyPrefix+"breeder.nursery_fee";
     internal const string BreederHybridizationFeePolicyId=PolicyPrefix+"breeder.hybridization_fee";
     internal const string PropagationClonalOutputPolicyId=PolicyPrefix+"propagation_expert.clonal_output";
     internal const string PropagationNurseryResourcePolicyId=PolicyPrefix+"propagation_expert.nursery_resource";
+    internal const string GeneEngineerExtractionFeePolicyId=PolicyPrefix+"gene_engineer.extraction_fee";
+    internal const string GeneEngineerEditFeePolicyId=PolicyPrefix+"gene_engineer.gene_editing_fee";
 
     internal const string RuleNurseryGoldNameKey="gameplay.rule.nursery.gold_fee";
     internal const string RuleNurseryConsumptionNameKey="gameplay.rule.nursery.material_consumption";
     internal const string RuleNurseryOutputNameKey="gameplay.rule.nursery.output_quantity";
     internal const string RuleHybridizationGoldNameKey="gameplay.rule.hybridization.gold_fee";
+    internal const string RuleEngineeringExtractionGoldNameKey="gameplay.rule.engineering.extraction.gold_fee";
+    internal const string RuleEngineeringEditGoldNameKey="gameplay.rule.engineering.gene_editing.gold_fee";
+    internal const string RuleEngineeringEditSurchargeNameKey="gameplay.rule.engineering.gene_editing.modification_surcharge";
+    internal const string RuleEngineeringExtractionUnlockNameKey="gameplay.rule.engineering.unlock.extraction";
+    internal const string RuleEngineeringEditUnlockNameKey="gameplay.rule.engineering.unlock.gene_editing";
     internal const string BreederNurseryFeeNameKey="gameplay.policy.breeder.nursery_fee.name";
     internal const string BreederNurseryFeeDescriptionKey="gameplay.policy.breeder.nursery_fee.description";
     internal const string BreederHybridizationFeeNameKey="gameplay.policy.breeder.hybridization_fee.name";
@@ -33,6 +45,10 @@ internal static class GameplayProfessionPolicies
     internal const string PropagationClonalOutputDescriptionKey="gameplay.policy.propagation_expert.clonal_output.description";
     internal const string PropagationNurseryResourceNameKey="gameplay.policy.propagation_expert.nursery_resource.name";
     internal const string PropagationNurseryResourceDescriptionKey="gameplay.policy.propagation_expert.nursery_resource.description";
+    internal const string GeneEngineerExtractionFeeNameKey="gameplay.policy.gene_engineer.extraction_fee.name";
+    internal const string GeneEngineerExtractionFeeDescriptionKey="gameplay.policy.gene_engineer.extraction_fee.description";
+    internal const string GeneEngineerEditFeeNameKey="gameplay.policy.gene_engineer.gene_editing_fee.name";
+    internal const string GeneEngineerEditFeeDescriptionKey="gameplay.policy.gene_engineer.gene_editing_fee.description";
 
     internal static decimal ToHostMultiplier(double value,double minimum,double maximum)
     {
@@ -60,19 +76,63 @@ internal static class GameplayProfessionPolicies
             new HostGameplayBaseRuleDefinition(HybridizationGoldFeeRuleId,HostGameplayPolicyKind.GoldFee,
                 new HostGameplayPolicyScope(HostGameplayOperationKind.ArtificialHybridization),
                 config.HybridizationFee,localize(RuleHybridizationGoldNameKey),1,
-                localize(RuleHybridizationGoldNameKey))
+                localize(RuleHybridizationGoldNameKey)),
+            new HostGameplayBaseRuleDefinition(EngineeringExtractionGoldFeeRuleId,HostGameplayPolicyKind.GoldFee,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),
+                config.ExtractionFee,localize(RuleEngineeringExtractionGoldNameKey),1,
+                localize(RuleEngineeringExtractionGoldNameKey)),
+            new HostGameplayBaseRuleDefinition(EngineeringEditGoldFeeRuleId,HostGameplayPolicyKind.GoldFee,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),
+                config.GeneEditingFee,localize(RuleEngineeringEditGoldNameKey),1,
+                localize(RuleEngineeringEditGoldNameKey)),
+            new HostGameplayBaseRuleDefinition(EngineeringEditSurchargeRuleId,
+                HostGameplayPolicyKind.ModificationSurcharge,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),
+                config.GeneEditingModificationSurcharge,localize(RuleEngineeringEditSurchargeNameKey),1,
+                localize(RuleEngineeringEditSurchargeNameKey))
         };
+    }
+
+    /// <summary>B6.3 工程操作解锁所需技能等级：提取与制备 Lv.5，精准编辑 Lv.8；无效配置回退官方默认。</summary>
+    internal static int RequiredEngineeringLevel(BreedingContentPack? breeding,HostEngineeringOperation operation)
+    {
+        var config=breeding!=null&&breeding.Valid()?breeding:BaseBreedingConfig.Default();
+        return operation==HostEngineeringOperation.Extraction
+            ?config.Progression.Technology.GeneEngineeringBasic
+            :config.Progression.Technology.GeneEngineeringAdvanced;
     }
 
     internal static bool Register(IGeneticsHostPolicyRegistry? registry,BreedingContentPack? breeding,
         GeneticsSkillConfig? skill,Func<HostGameplayPolicyContext,string,bool>? hasProfession,
-        Func<string,string>? localize=null)
+        Func<string,string>? localize=null,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider=null)
     {
         if(registry==null||hasProfession==null)return false;
         var config=breeding!=null&&breeding.Valid()?breeding:BaseBreedingConfig.Default();
         var skillConfig=skill!=null&&skill.Valid()?skill:GeneticsSkillConfig.Default();
         var effects=skillConfig.Effects;
         localize??=(key=>key);
+
+        // 先注册全部工程解锁规则；任一失败时不注册费用基础规则，Host 将因 BaseMissing 拒绝工程操作，
+        // 避免部分注册失败后缺失解锁规则而绕过 Base 解锁。Host 无 Base 的第三方“无规则默认开放”语义不变。
+        bool extractionUnlock=registry.RegisterEngineeringUnlock(
+            new HostEngineeringUnlockDefinition(EngineeringExtractionUnlockId,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),
+                localize(RuleEngineeringExtractionUnlockNameKey),1,
+                localize(RuleEngineeringExtractionUnlockNameKey)),
+            context=>EvaluateEngineeringUnlock(context,HostEngineeringOperation.Extraction,
+                RequiredEngineeringLevel(config,HostEngineeringOperation.Extraction),skillLevelProvider))
+            ==HostGameplayPolicyRegistrationStatus.Registered;
+        if(!extractionUnlock)return false;
+        bool editUnlock=registry.RegisterEngineeringUnlock(
+            new HostEngineeringUnlockDefinition(EngineeringEditUnlockId,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),
+                localize(RuleEngineeringEditUnlockNameKey),1,
+                localize(RuleEngineeringEditUnlockNameKey)),
+            context=>EvaluateEngineeringUnlock(context,HostEngineeringOperation.GeneEditing,
+                RequiredEngineeringLevel(config,HostEngineeringOperation.GeneEditing),skillLevelProvider))
+            ==HostGameplayPolicyRegistrationStatus.Registered;
+        if(!editUnlock)return false;
+
         bool success=true;
         foreach(var rule in BuildBaseRules(config,localize))
             success&=registry.RegisterBaseRule(rule)==HostGameplayPolicyRegistrationStatus.Registered;
@@ -83,6 +143,8 @@ internal static class GameplayProfessionPolicies
             GeneticsProfessionEffectConfig.MinimumEfficiencyMultiplier,
             GeneticsProfessionEffectConfig.MaximumEfficiencyMultiplier);
         decimal nurseryResourceMultiplier=ToHostMultiplier(effects.NurseryResourceCostMultiplier,
+            GeneticsProfessionEffectConfig.MinimumCostMultiplier,GeneticsProfessionEffectConfig.MaximumCostMultiplier);
+        decimal engineeringCostMultiplier=ToHostMultiplier(effects.GeneEngineeringCostMultiplier,
             GeneticsProfessionEffectConfig.MinimumCostMultiplier,GeneticsProfessionEffectConfig.MaximumCostMultiplier);
 
         HostGameplayPolicyAdjustment BreederAdjustment(HostGameplayPolicyContext context)=>
@@ -96,6 +158,10 @@ internal static class GameplayProfessionPolicies
         HostGameplayPolicyAdjustment PropagationResourceAdjustment(HostGameplayPolicyContext context)=>
             hasProfession(context,"propagation_expert")
                 ?new HostGameplayPolicyAdjustment(nurseryResourceMultiplier,true)
+                :new HostGameplayPolicyAdjustment(1m,false);
+        HostGameplayPolicyAdjustment GeneEngineerAdjustment(HostGameplayPolicyContext context)=>
+            hasProfession(context,"gene_engineer")
+                ?new HostGameplayPolicyAdjustment(engineeringCostMultiplier,true)
                 :new HostGameplayPolicyAdjustment(1m,false);
 
         success&=registry.RegisterGoldFeePolicy(
@@ -120,7 +186,37 @@ internal static class GameplayProfessionPolicies
                 new HostGameplayPolicyScope(HostGameplayOperationKind.Nursery),
                 localize(PropagationNurseryResourceNameKey),1,localize(PropagationNurseryResourceDescriptionKey)),
             PropagationResourceAdjustment)==HostGameplayPolicyRegistrationStatus.Registered;
+        success&=registry.RegisterGoldFeePolicy(
+            new HostGameplayPolicyDefinition(GeneEngineerExtractionFeePolicyId,
+                HostGameplayPolicyKind.GoldFee,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),
+                localize(GeneEngineerExtractionFeeNameKey),1,
+                localize(GeneEngineerExtractionFeeDescriptionKey)),
+            GeneEngineerAdjustment)==HostGameplayPolicyRegistrationStatus.Registered;
+        success&=registry.RegisterGoldFeePolicy(
+            new HostGameplayPolicyDefinition(GeneEngineerEditFeePolicyId,
+                HostGameplayPolicyKind.GoldFee,
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),
+                localize(GeneEngineerEditFeeNameKey),1,
+                localize(GeneEngineerEditFeeDescriptionKey)),
+            GeneEngineerAdjustment)==HostGameplayPolicyRegistrationStatus.Registered;
         return success;
+    }
+
+    /// <summary>
+    /// 工程解锁判定（fail-closed）：技能提供器缺失/异常/返回非法等级、上下文操作不匹配或等级不足均拒绝；
+    /// 不读取客户端 UI 声明，等级由 Base 经唯一 SpaceCore 适配边界按 Host 上下文玩家读取。
+    /// </summary>
+    internal static bool EvaluateEngineeringUnlock(HostEngineeringUnlockContext? context,
+        HostEngineeringOperation operation,int requiredLevel,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider)
+    {
+        if(context==null||!Enum.IsDefined(typeof(HostEngineeringOperation),context.Operation)||
+            context.Operation!=operation||context.PlayerId<0||string.IsNullOrWhiteSpace(context.SaveId)||
+            requiredLevel<0||requiredLevel>GeneticsSkillConfig.MaximumLevel||skillLevelProvider==null)return false;
+        int? level;
+        try{level=skillLevelProvider(context);}
+        catch(Exception){return false;}
+        return level is int value&&value>=requiredLevel&&value<=GeneticsSkillConfig.MaximumLevel;
     }
 
     /// <summary>构造仅用于 Base 界面本地降级/测试的静态报价（无第三方策略时与宿主基础规则一致）。</summary>

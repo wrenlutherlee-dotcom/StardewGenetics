@@ -227,7 +227,7 @@ public sealed class B53ProgressionTests
         Assert.Equal(2,technology.GeneBankRecipe);
         Assert.Equal(3,technology.VarietyResearch);
         Assert.Equal(5,technology.ProfessionTier1);
-        Assert.Equal(6,technology.GeneEngineeringBasic);
+        Assert.Equal(5,technology.GeneEngineeringBasic);
         Assert.Equal(8,technology.GeneEngineeringAdvanced);
         Assert.Equal(10,technology.ProfessionTier2);
         Assert.Equal(0,TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(config,false));
@@ -966,7 +966,7 @@ public sealed class B53ProgressionTests
         Assert.Equal(0.75,effects.TraditionalBreedingCostMultiplier);
         Assert.Equal(1.25,effects.PropagationEfficiencyMultiplier);
         Assert.Equal(0.8,effects.NurseryResourceCostMultiplier);
-        Assert.Equal(1.0,effects.GeneEngineeringCostMultiplier);
+        Assert.Equal(0.75,effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,effects.GeneticAnalysisEfficiencyMultiplier);
 
         var env=new B4PredictionEnv();
@@ -1102,7 +1102,8 @@ public sealed class B53ProgressionTests
         Assert.Contains("Controlled clonal output +25%, nursery resource consumption -20% (requires Propagation Expert; not active)",
             professions,StringComparison.Ordinal);
         Assert.Contains("Gene Engineer [Not selected]",professions,StringComparison.Ordinal);
-        Assert.Contains("Planned for B6",professions,StringComparison.Ordinal);
+        Assert.Contains("total gold fee for genetic extraction and precision gene editing -25%",
+            professions,StringComparison.Ordinal);
         Assert.Contains("Geneticist [Not selected]",professions,StringComparison.Ordinal);
         Assert.Contains("future commissions",professions,StringComparison.Ordinal);
         string technology=string.Join("\n",GroupLines(overview,2));
@@ -1112,7 +1113,7 @@ public sealed class B53ProgressionTests
         Assert.Contains("[Planned] Germplasm bank recipe target level 2",technology,StringComparison.Ordinal);
         Assert.Contains("unrestricted public facility",technology,StringComparison.Ordinal);
         Assert.Contains("[Planned] Variety research target level 3",technology,StringComparison.Ordinal);
-        Assert.Contains("[Planned] Basic gene engineering target level 6",technology,StringComparison.Ordinal);
+        Assert.Contains("[Planned] Basic gene engineering target level 5",technology,StringComparison.Ordinal);
         Assert.Contains("[Planned] Advanced gene engineering target level 8",technology,StringComparison.Ordinal);
         Assert.Contains("[Native] Tier-1 profession available from level 5",technology,StringComparison.Ordinal);
         Assert.Contains("[Native] Tier-2 profession unlocks at level 10",technology,StringComparison.Ordinal);

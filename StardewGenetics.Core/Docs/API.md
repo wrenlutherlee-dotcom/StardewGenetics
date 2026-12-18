@@ -36,3 +36,9 @@ Core 不依赖 Stardew Valley、SMAPI、Harmony、Host、Base 或第三方游戏
 - `InventoryScan.Scan` 追加可选参数 `Func<string,TrackedCarrier?>? findCarrier=null, InheritanceDefinitionRegistry? inheritance=null`（旧调用原签名源兼容）；显式提供时解析/校验已装载承载物绑定/资源/定义并纳入 `GeneticInventorySnapshot`；未提供时跳过载体槽保持旧材料扫描行为。
 - `GeneticInventoryValidation.MatchesLifecycle` 同时接受 `Lifecycle.Find` 与 `Lifecycle.FindCarrier` 的有效受管身份/数量/状态；`LifecycleService.ExportCarriers()` 返回受管载体批次只读快照。
 - 既有 `InheritanceEngineeringService.Plan/Apply*`、`CarrierService`、`MaterialBindingCodec`、`GeneticsApiVersion.Current=0.2.0-alpha` 与遗传算法/规则行为未变。
+
+## B6.3 Core 载体部分合并与批次兼容增量（2026-12-19）
+
+- **新增重载**：`LifecycleService.MergeCarriers(string firstId, string secondId, string newId, int quantity, GeneticTime time, string firstEvent, string secondEvent, string newEvent)` 支持按指定数量部分合并等价载体；`quantity<=0`/超过来源数量/非等价/状态不同/事件容量不足/非活动状态均拒绝且不修改状态。成功时来源保留剩余数量及状态/批次事件、接收方整批消耗、新批次获得 `quantity+接收数量` 及来源 `BatchOrigins` 贡献记录；旧 7 参数整批合并重载保持并由新重载委托。
+- **批次准备/校验**：`BatchJointPreparation` 在候选状态识别受管载体并调用 `SplitCarrier`/部分 `MergeCarriers`（载体合并仅允许 `SameGenotype` 且无 mixedFamily）；`InventoryTransactionValidation`/`PhysicalInventoryGuard` 接受载体绑定/受管载体身份进行前态/计划校验，但消耗/消耗计划仍拒绝载体槽（载体仅可由工程/载体拆分合并/种质库等专用路径处理）。
+- **兼容边界**：无新增存档字段/任务/时钟/异常；`GeneticsApiVersion.Current=0.2.0-alpha` 不变，`CarrierService`/`MaterialBindingCodec`/`InheritanceEngineeringService` 行为不变；B6.5 统一 `0.3.0-alpha` 兼容收敛；自动化与未验证边界见仓库 `Docs/TESTING.md` B6.3。

@@ -7,7 +7,9 @@ public enum HostGeneBankReadStatus
     Unavailable,
     Uninitialized,
     Unauthorized,
-    Corrupt
+    Corrupt,
+    /// <summary>B6.3 只读载体查询筛选条件非法或超出可见性档位允许范围</summary>
+    InvalidRequest
 }
 
 /// <summary>由宿主正式接口校验并执行的种质库受限操作。</summary>
@@ -86,6 +88,44 @@ public sealed record HostGeneBankOperationResult(
     string? ConfirmationToken=null,
     int TargetSlot=-1);
 
+/// <summary>B6.3 种质库已装载载体只读筛选条件；隐藏字段筛选被拒绝，不提供旁路推断。</summary>
+public sealed record HostGeneBankCarrierFilter(
+    HostEngineeringInfoVisibility Visibility = HostEngineeringInfoVisibility.Full,
+    string? SpeciesId = null,
+    string? LocusId = null,
+    string? AlleleId = null,
+    string? DefinitionId = null);
+
+/// <summary>
+/// B6.3 种质库已装载载体只读查询条目；仅暴露当前可见性档位允许的字段，
+/// 隐藏字段为 null，不返回可写存储、事务对象或未授权数据。
+/// </summary>
+public sealed record HostGeneBankCarrierEntry(
+    string RecordId,
+    string MaterialId,
+    int Quantity,
+    string QualifiedItemId,
+    bool Protected,
+    HostEngineeringInfoVisibility Visibility,
+    string SpeciesId,
+    string? DefinitionId = null,
+    string? ResourceId = null,
+    string? LocusId = null,
+    int? SourceCopyPosition = null,
+    string? AlleleId = null,
+    string? SourceMaterialId = null,
+    string? TraceId = null,
+    string? ExtractedAtClockId = null,
+    long? ExtractedAtTick = null);
+
+/// <summary>B6.3 种质库载体只读查询结果；仅 Available 携带已按可见性过滤的条目。</summary>
+public sealed record HostGeneBankCarrierQueryResult(
+    HostGeneBankReadStatus Status,
+    string? ErrorCode = null,
+    long CoreRevision = 0,
+    long BankRevision = 0,
+    IReadOnlyList<HostGeneBankCarrierEntry>? Entries = null);
+
 /// <summary>宿主提供的种质资源库只读查询与受限写入入口。</summary>
 public interface IGeneticsHostGeneBank
 {
@@ -93,6 +133,8 @@ public interface IGeneticsHostGeneBank
     HostGeneBankSnapshot GetGeneBank(string ownerId);
     /// <summary>由主机提交受限种质库操作；重复请求按请求标识与规范化内容幂等，确认要求绑定精确前态。</summary>
     HostGeneBankOperationResult SubmitGeneBankOperation(string ownerId,HostGeneBankRequest? request);
+    /// <summary>B6.3 按可见性档位只读查询/筛选种质库已装载载体（物种/位点/等位基因等），不泄露隐藏字段。</summary>
+    HostGeneBankCarrierQueryResult QueryGeneBankCarriers(string ownerId,HostGeneBankCarrierFilter? filter);
 }
 
 /// <summary>规范化种质库请求内容指纹；用于请求标识幂等冲突检测，不参与遗传权威判断。</summary>

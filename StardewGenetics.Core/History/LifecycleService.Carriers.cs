@@ -112,17 +112,31 @@ public sealed partial class LifecycleService
     public InheritanceCarrier? MergeCarriers(string firstId, string secondId, string newId, GeneticTime time,
         string firstEvent, string secondEvent, string newEvent)
     {
+        if (!AvailableCarrier(firstId, time, out var first) || first == null) return null;
+        return MergeCarriers(firstId, secondId, newId, first.Quantity, time, firstEvent, secondEvent, newEvent);
+    }
+
+    /// <summary>
+    /// 将来源承载物批次的指定数量合入完整接收批次；与材料批次部分合并语义一致，
+    /// 未转入的来源保留原批次身份与数量，载荷不一致/状态不同/非法数量拒绝。
+    /// </summary>
+    public InheritanceCarrier? MergeCarriers(string firstId, string secondId, string newId, int quantity,
+        GeneticTime time, string firstEvent, string secondEvent, string newEvent)
+    {
         if (!AvailableCarrier(firstId, time, out var first) || first == null ||
             !AvailableCarrier(secondId, time, out var second) || second == null ||
             firstId == secondId || first.State != second.State || string.IsNullOrWhiteSpace(newId) ||
             materials.ContainsKey(newId) || carriers.ContainsKey(newId) ||
             !BatchEvents(firstEvent, secondEvent, newEvent) ||
             !InheritanceCarrierRules.Equivalent(first.Carrier, second.Carrier) ||
-            first.Quantity > int.MaxValue - second.Quantity) return null;
+            quantity <= 0 || quantity > first.Quantity ||
+            quantity > int.MaxValue - second.Quantity) return null;
         var child = first.Carrier with { MaterialId = newId };
-        int total = first.Quantity + second.Quantity;
+        int total = quantity + second.Quantity;
         var level = (HistoryLevel)Math.Max((int)first.Level, (int)second.Level);
-        RecordCarrier(firstId, first, first.Quantity, "core.consumed", time, firstEvent,
+        bool all = quantity == first.Quantity;
+        RecordCarrier(firstId, first, all ? first.Quantity : first.Quantity - quantity,
+            all ? "core.consumed" : first.State, time, firstEvent,
             InheritanceOperations.CarrierMerged, newId);
         RecordCarrier(secondId, second, second.Quantity, "core.consumed", time, secondEvent,
             InheritanceOperations.CarrierMerged, newId);
@@ -130,7 +144,7 @@ public sealed partial class LifecycleService
         Append(newId, newEvent, time, InheritanceOperations.CarrierMergeCreated, null, first.State,
             total, System.Text.Json.JsonSerializer.Serialize(new[] { firstId, secondId }),
             level != HistoryLevel.Off);
-        RecordOrigin(newId, BatchOriginKind.Merge, new BatchContribution(firstId, first.Quantity),
+        RecordOrigin(newId, BatchOriginKind.Merge, new BatchContribution(firstId, quantity),
             new BatchContribution(secondId, second.Quantity));
         return child;
     }

@@ -91,6 +91,8 @@ public sealed class ModEntry : Mod
             inspectionRevision:()=>materialInspectionGeneration,
             geneBankSnapshot:_=>geneBank?.GetSnapshot()??new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable"),
             geneBankOperation:(_,request)=>SubmitGeneBankOperation(request),
+            geneBankCarrierQuery:(_,filter)=>geneBank?.QueryCarriers(filter)??new HostGeneBankCarrierQueryResult(
+                HostGeneBankReadStatus.Unavailable,"host.bank.unavailable"),
             breedingSnapshot:_=>breeding?.GetSnapshot()??new(HostBreedingReadStatus.Unavailable,"host.breeding.unavailable"),
             breedingOperation:(_,request)=>SubmitBreedingOperation(request),
             gameplayPreview:(_,request)=>breeding?.PreviewGameplayOperation(request)??new(
@@ -1608,6 +1610,7 @@ public sealed class ModEntry : Mod
         try
         {
             var player=Game1.player;
+            if(!ValidateCarrierBatchTransferBoundary(player,source,target))return false;
             var oldActive=player.ActiveObject;
             var status=groundTransactions.ExecuteTransfer(player,source,target,quantity,
                 StardewGenetics.Core.Materials.MergePolicy.SameGenotype,hostSecret,sideEffect);
@@ -1626,6 +1629,28 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Genetic transfer failed; host writes suspended: {ex}",LogLevel.Error);
             return false;
         }
+    }
+
+    // B6.3-E：仅对涉及已装载载体的批次转移强制主机背包/游标 + 合法普通箱白名单与访问校验；
+    // 普通遗传材料与其他玩法保持 B6.2 既有路径。
+    private bool ValidateCarrierBatchTransferBoundary(Farmer player,SmapiPhysicalItemSlot source,
+        SmapiPhysicalItemSlot target)
+    {
+        if(player==null||source==null||target==null||
+            !ReferenceEquals(player,Game1.player))return false;
+        bool sourceCarrier=SmapiBatchHook.IsCarrier(source.Read());
+        bool targetCarrier=SmapiBatchHook.IsCarrier(target.Read());
+        if(!sourceCarrier&&!targetCarrier)return true;
+        string playerContainer="player:"+player.UniqueMultiplayerID.ToString(
+            System.Globalization.CultureInfo.InvariantCulture);
+        if(!HostCarrierTransferRules.ValidateTransfer(source.Address,target.Address,playerContainer,
+            sourceCarrier,targetCarrier))return false;
+        foreach(var address in new[]{source.Address,target.Address})
+        {
+            if(!HostCarrierTransferRules.IsOrdinaryChestAddress(address))continue;
+            if(!HostEngineeringContainerSet.IsAccessibleOrdinaryChest(player,address))return false;
+        }
+        return true;
     }
 
     private bool InterceptManagedRetirement(SmapiPhysicalItemSlot slot,Item item,int quantity,string reason,

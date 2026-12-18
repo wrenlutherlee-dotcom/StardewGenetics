@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Persistence;
@@ -555,6 +556,116 @@ internal static class HostGeneBankSnapshotBuilder
     }
 }
 
+/// <summary>
+/// B6.3 种质库存入来源分类纯规则：已装载载体必须使用载体绑定并指向活动受管载体；
+/// 空白承载物（无绑定）与普通非遗传物品（无受管绑定）不进入种质库。
+/// </summary>
+internal static class HostGeneBankSourceRules
+{
+    internal static bool IsCarrierBindingPresent(string? materialBindingRaw,string? carrierBindingRaw)=>
+        string.IsNullOrWhiteSpace(materialBindingRaw)&&!string.IsNullOrWhiteSpace(carrierBindingRaw);
+
+    internal static bool TryResolveCarrierSource(string? carrierBindingRaw,string itemId,int quantity,
+        HostGeneBankTemplate? template,string saveId,Func<string,TrackedCarrier?>? findCarrier,
+        InheritanceDefinitionRegistry? inheritance,out string? carrierId)
+    {
+        carrierId=null;
+        if(string.IsNullOrWhiteSpace(carrierBindingRaw)||template==null||!template.Valid()||
+            quantity<=0||string.IsNullOrWhiteSpace(saveId)||findCarrier==null||inheritance==null||
+            !string.Equals(template.QualifiedItemId,itemId,StringComparison.Ordinal))return false;
+        var resolved=InheritanceCarrierBindingCodec.Resolve(carrierBindingRaw,saveId,quantity,findCarrier,itemId);
+        if(resolved.Status!=InheritanceCarrierBindingStatus.Resolved||
+            resolved.Carrier?.Carrier?.Payload==null||resolved.Carrier.State!="core.active"||
+            string.IsNullOrWhiteSpace(resolved.Carrier.Carrier.MaterialId)||
+            InheritanceCarrierValidation.Validate(resolved.Carrier.Carrier,inheritance).Count!=0||
+            !string.Equals(resolved.Carrier.Carrier.Payload.ResourceId,itemId,StringComparison.Ordinal))
+            return false;
+        carrierId=resolved.Carrier.Carrier.MaterialId;
+        return true;
+    }
+}
+
+/// <summary>
+/// B6.3 种质库已装载载体的只读筛选与可见性投影：按四档可见性移除隐藏字段，
+/// 并拒绝用隐藏字段作为筛选条件（避免通过筛选结果推断隐藏遗传信息）。
+/// </summary>
+internal static class HostGeneBankCarrierQuery
+{
+    private static bool ValidFilterValue(string? value)=>
+        value==null||HostGeneBank.ValidIdentifier(value)&&value.Length<=128;
+
+    internal static IReadOnlyList<HostGeneBankCarrierEntry>? Build(HostGeneBankState bank,
+        CoreSaveState core,HostGeneBankCarrierFilter? filter,out string? error)
+    {
+        error=null;
+        var visibility=filter?.Visibility??HostEngineeringInfoVisibility.Full;
+        if(filter==null||!Enum.IsDefined(typeof(HostEngineeringInfoVisibility),visibility)||
+            !ValidFilterValue(filter.SpeciesId)||!ValidFilterValue(filter.LocusId)||
+            !ValidFilterValue(filter.AlleleId)||!ValidFilterValue(filter.DefinitionId))
+        {
+            error="host.bank.invalid_request";
+            return null;
+        }
+        if(filter.LocusId!=null||filter.AlleleId!=null)
+        {
+            if(visibility is not (HostEngineeringInfoVisibility.Full or
+                HostEngineeringInfoVisibility.NoChromosomeStructure))
+            {
+                error="host.bank.filter_restricted";
+                return null;
+            }
+        }
+        if(filter.DefinitionId!=null&&visibility==HostEngineeringInfoVisibility.SpeciesOnly)
+        {
+            error="host.bank.filter_restricted";
+            return null;
+        }
+        if(core==null||bank==null)
+        {
+            error="host.bank.unavailable";
+            return null;
+        }
+        var entries=new List<HostGeneBankCarrierEntry>();
+        foreach(var record in bank.Records)
+        {
+            if(!record.Carrier)continue;
+            var carrier=core.Lifecycle.FindCarrier(record.MaterialId);
+            if(carrier?.Carrier?.Payload==null||carrier.State!="core.stored"||
+                carrier.Quantity!=record.Quantity)
+            {
+                error="host.bank.record_changed";
+                return null;
+            }
+            var payload=carrier.Carrier.Payload;
+            bool full=visibility==HostEngineeringInfoVisibility.Full;
+            bool structure=full||visibility==HostEngineeringInfoVisibility.NoChromosomeStructure;
+            bool allele=structure||visibility==HostEngineeringInfoVisibility.NoAlleleDetails;
+            bool definition=allele;
+            string? definitionId=definition?payload.DefinitionId:null;
+            string? resourceId=allele?payload.ResourceId:null;
+            string? locusId=structure?payload.LocusId:null;
+            int? copy=full?payload.SourceCopyPosition:null;
+            string? alleleId=structure?payload.AlleleId:null;
+            string? sourceMaterial=allele?payload.SourceMaterialId:null;
+            string? trace=allele?payload.TraceId:null;
+            string? clock=allele?payload.ExtractedAt.ClockId:null;
+            long? tick=allele?payload.ExtractedAt.Tick:null;
+            if(filter.SpeciesId!=null&&!string.Equals(filter.SpeciesId,payload.SourceSpeciesId,StringComparison.Ordinal))
+                continue;
+            if(filter.DefinitionId!=null&&!string.Equals(filter.DefinitionId,definitionId,StringComparison.Ordinal))
+                continue;
+            if(filter.LocusId!=null&&!string.Equals(filter.LocusId,locusId,StringComparison.Ordinal))
+                continue;
+            if(filter.AlleleId!=null&&!string.Equals(filter.AlleleId,alleleId,StringComparison.Ordinal))
+                continue;
+            entries.Add(new HostGeneBankCarrierEntry(record.RecordId,record.MaterialId,record.Quantity,
+                record.Template.QualifiedItemId,record.Protected,visibility,payload.SourceSpeciesId,
+                definitionId,resourceId,locusId,copy,alleleId,sourceMaterial,trace,clock,tick));
+        }
+        return entries.AsReadOnly();
+    }
+}
+
 internal static class HostGeneBankConfirmationToken
 {
     internal const string Prefix="gene-bank.confirm.v1";
@@ -614,7 +725,13 @@ internal sealed record HostGeneBankSourceSlot(
     HostGeneBankTemplate Template,
     int MaximumStack,
     string PhysicalFingerprint,
-    string BindingRaw);
+    string BindingRaw)
+{
+    /// <summary>B6.3 来源为已装载载体（而不是普通遗传材料）</summary>
+    public bool IsCarrier {get;init;}
+    /// <summary>载体绑定原文；与材料 BindingRaw 互斥，仅 IsCarrier=true 时使用</summary>
+    public string? CarrierBindingRaw {get;init;}
+}
 
 /// <summary>可选择的取出目标背包槽；空槽或已绑定遗传材料的堆叠。</summary>
 internal sealed record HostGeneBankTargetSlot(
@@ -626,7 +743,13 @@ internal sealed record HostGeneBankTargetSlot(
     HostGeneBankTemplate? Template,
     int MaximumStack,
     string? PhysicalFingerprint,
-    string? BindingRaw);
+    string? BindingRaw)
+{
+    /// <summary>B6.3 目标为已装载载体堆叠</summary>
+    public bool IsCarrier {get;init;}
+    /// <summary>目标载体绑定原文；仅 IsCarrier=true 时使用</summary>
+    public string? CarrierBindingRaw {get;init;}
+}
 
 /// <summary>规划结果类别。</summary>
 internal enum HostGeneBankPlanStatus
@@ -765,8 +888,17 @@ internal sealed class HostGeneBankPlanner
         GeneticInventorySnapshot inventory,string? forbidden)
     {
         if(!HostGeneBank.ValidIdentifier(id)||id==forbidden||state.Lifecycle.Find(id!)!=null||
+            state.Lifecycle.FindCarrier(id!)!=null||
             bank.FindByMaterial(id)!=null)return false;
         return !inventory.Slots.Any(slot=>slot.MaterialId==id);
+    }
+
+    private bool ValidateCarrierTemplate(HostGeneBankTemplate? template,TrackedCarrier? carrier)
+    {
+        if(template==null||!template.Valid()||carrier?.Carrier?.Payload==null||inheritance==null)
+            return false;
+        return string.Equals(carrier.Carrier.Payload.ResourceId,template.QualifiedItemId,StringComparison.Ordinal)&&
+            InheritanceCarrierValidation.Validate(carrier.Carrier,inheritance).Count==0;
     }
 
     private static bool BankMatchesInventory(GeneticInventorySnapshot? inventory,HostGeneBankState bank)
@@ -872,21 +1004,45 @@ internal sealed class HostGeneBankPlanner
         if(!string.Equals(request.ExpectedMaterialId,source.MaterialId,StringComparison.Ordinal)||
             request.ExpectedQuantity!=source.Quantity)
             return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
-        var material=current.Lifecycle.Find(source.MaterialId);
-        if(material==null||material.Record.MaterialId!=source.MaterialId||material.State!="core.active"||
-            material.Quantity!=source.Quantity||material.Record.Material.Kind!=GeneticMaterialKind.Individual)
+        bool carrier=source.IsCarrier;
+        if(carrier!= (source.CarrierBindingRaw!=null))
             return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
-        var speciesId=material.Record.Material.Identity.SpeciesId;
-        if(!ValidateTemplateMapping(source.Template,speciesId)||
-            !string.Equals(source.Template.Fingerprint(),source.PhysicalFingerprint,StringComparison.Ordinal))
-            return HostGeneBankPlanOutcome.Reject("host.bank.unsupported_item");
+        if(carrier)
+        {
+            if(inheritance==null||string.IsNullOrWhiteSpace(source.CarrierBindingRaw))
+                return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+            var trackedCarrier=current.Lifecycle.FindCarrier(source.MaterialId);
+            if(trackedCarrier?.Carrier?.Payload==null||trackedCarrier.State!="core.active"||
+                trackedCarrier.Quantity!=source.Quantity||
+                trackedCarrier.Carrier.MaterialId!=source.MaterialId)
+                return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+            if(!ValidateCarrierTemplate(source.Template,trackedCarrier)||
+                !string.Equals(source.Template.Fingerprint(),source.PhysicalFingerprint,StringComparison.Ordinal))
+                return HostGeneBankPlanOutcome.Reject("host.bank.unsupported_item");
+            var resolvedCarrier=InheritanceCarrierBindingCodec.Resolve(source.CarrierBindingRaw,saveId,
+                source.Quantity,current.Lifecycle.FindCarrier,source.Template.QualifiedItemId);
+            if(resolvedCarrier.Status!=InheritanceCarrierBindingStatus.Resolved||
+                resolvedCarrier.Carrier?.Carrier?.MaterialId!=source.MaterialId)
+                return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+        }
+        else
+        {
+            var material=current.Lifecycle.Find(source.MaterialId);
+            if(material==null||material.Record.MaterialId!=source.MaterialId||material.State!="core.active"||
+                material.Quantity!=source.Quantity||material.Record.Material.Kind!=GeneticMaterialKind.Individual)
+                return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+            var speciesId=material.Record.Material.Identity.SpeciesId;
+            if(!ValidateTemplateMapping(source.Template,speciesId)||
+                !string.Equals(source.Template.Fingerprint(),source.PhysicalFingerprint,StringComparison.Ordinal))
+                return HostGeneBankPlanOutcome.Reject("host.bank.unsupported_item");
+            var resolved=MaterialBindingCodec.Resolve(source.BindingRaw,saveId,source.Quantity,
+                current.Lifecycle.Find,speciesId,GeneticMaterialKind.Individual);
+            if(resolved.Status!=MaterialBindingStatus.Resolved)
+                return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
+        }
         if(request.Quantity>source.Quantity||source.MaximumStack<=0||
             source.Quantity>source.MaximumStack)
             return HostGeneBankPlanOutcome.Reject("host.bank.invalid_quantity",HostOperationStatus.InvalidRequest);
-        var resolved=MaterialBindingCodec.Resolve(source.BindingRaw,saveId,source.Quantity,
-            current.Lifecycle.Find,speciesId,GeneticMaterialKind.Individual);
-        if(resolved.Status!=MaterialBindingStatus.Resolved)
-            return HostGeneBankPlanOutcome.Reject("host.bank.source_changed");
         if(!BankMatchesInventory(inventory,bank))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         var sourceSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==source.Address);
@@ -904,7 +1060,7 @@ internal sealed class HostGeneBankPlanner
             inventory.Slots.Any(slot=>slot.MaterialId==recordId&&!whole))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         var nextBank=bank.With(bank.Records.Append(new HostGeneBankRecordState(recordId,recordId,quantity,
-            source.Template,false)));
+            source.Template,false){Carrier=carrier}));
         if(!HostGeneBankStateCodec.TryValidate(nextBank,out _))
             return HostGeneBankPlanOutcome.Reject("host.bank.payload_invalid");
         var changes=new List<InventorySlotChange>();
@@ -927,12 +1083,20 @@ internal sealed class HostGeneBankPlanner
         string fingerprint=PayloadFingerprint(payload,ids.TransactionId);
         return PrepareJoint(request,raw,current,bank,nextBank,bankRevision,inventory,plan,payload,
             "core.gene_bank.deposit",recordId,ids.TransactionId,fingerprint,
-            state=>whole
-                ?state.Lifecycle.ChangeState(source.MaterialId,"core.stored",time,ids.Event0,ids.OperationId,
-                    "gene-bank.deposit")
-                :state.Lifecycle.SplitBatch(source.MaterialId,ids.NewMaterialId,quantity,time,ids.Event0,ids.Event1)!=null&&
-                    state.Lifecycle.ChangeState(ids.NewMaterialId,"core.stored",time,ids.Event2,ids.OperationId,
-                        "gene-bank.deposit"),
+            state=>carrier
+                ?whole
+                    ?state.Lifecycle.ChangeCarrierState(source.MaterialId,"core.stored",time,ids.Event0,
+                        ids.OperationId,"gene-bank.deposit")
+                    :state.Lifecycle.SplitCarrier(source.MaterialId,ids.NewMaterialId,quantity,time,
+                        ids.Event0,ids.Event1)!=null&&
+                        state.Lifecycle.ChangeCarrierState(ids.NewMaterialId,"core.stored",time,ids.Event2,
+                            ids.OperationId,"gene-bank.deposit")
+                :whole
+                    ?state.Lifecycle.ChangeState(source.MaterialId,"core.stored",time,ids.Event0,ids.OperationId,
+                        "gene-bank.deposit")
+                    :state.Lifecycle.SplitBatch(source.MaterialId,ids.NewMaterialId,quantity,time,ids.Event0,ids.Event1)!=null&&
+                        state.Lifecycle.ChangeState(ids.NewMaterialId,"core.stored",time,ids.Event2,ids.OperationId,
+                            "gene-bank.deposit"),
             source.Template,new[]{recordId},-1);
     }
 
@@ -989,6 +1153,45 @@ internal sealed class HostGeneBankPlanner
         return result.Allowed;
     }
 
+    /// <summary>
+    /// 评估载体取出的目标背包槽：空槽可新建，占用槽必须模板一致且 Core 判定载荷完全等价
+    /// （InheritanceCarrierRules.Equivalent）；绝不按名称或外观猜测合并兼容性。
+    /// </summary>
+    private bool TryEvaluateCarrierWithdrawTarget(HostGeneBankRecordState record,TrackedCarrier recordCarrier,
+        HostGeneBankTargetSlot candidate,CoreSaveState current,int quantity,out WithdrawTargetEvaluation? evaluation)
+    {
+        evaluation=null;
+        if(candidate==null||candidate.SlotIndex<0||
+            !PlayerAddressMatches(candidate.Address,playerContainerId,candidate.SlotIndex)||
+            candidate.Address.ContainerId!=playerContainerId||
+            recordCarrier?.Carrier?.Payload==null||inheritance==null)return false;
+        if(candidate.Empty)
+        {
+            int maximum=maxStack(record.Template);
+            if(maximum<=0||quantity>maximum)return false;
+            evaluation=new WithdrawTargetEvaluation(candidate,false,false);
+            return true;
+        }
+        if(!candidate.IsCarrier||string.IsNullOrWhiteSpace(candidate.CarrierBindingRaw)||
+            candidate.MaterialId==null||candidate.Template==null||candidate.Quantity<=0||
+            !record.Template.Equals(candidate.Template)||candidate.MaximumStack<=0)return false;
+        if((long)candidate.Quantity+quantity>Math.Min(candidate.MaximumStack,maxStack(record.Template)))
+            return false;
+        var targetCarrier=current.Lifecycle.FindCarrier(candidate.MaterialId);
+        if(targetCarrier?.Carrier?.Payload==null||targetCarrier.State!="core.active"||
+            targetCarrier.Quantity!=candidate.Quantity||
+            targetCarrier.Carrier.MaterialId!=candidate.MaterialId||
+            !ValidateCarrierTemplate(candidate.Template,targetCarrier)||
+            !InheritanceCarrierRules.Equivalent(recordCarrier.Carrier,targetCarrier.Carrier))
+            return false;
+        var resolved=InheritanceCarrierBindingCodec.Resolve(candidate.CarrierBindingRaw,saveId,candidate.Quantity,
+            current.Lifecycle.FindCarrier,candidate.Template.QualifiedItemId);
+        if(resolved.Status!=InheritanceCarrierBindingStatus.Resolved||
+            resolved.Carrier?.Carrier?.MaterialId!=candidate.MaterialId)return false;
+        evaluation=new WithdrawTargetEvaluation(candidate,true,false);
+        return true;
+    }
+
     /// <summary>规划从种质库记录取出到背包空槽或兼容堆叠（自动选择或指定目标槽）。</summary>
     internal HostGeneBankPlanOutcome PlanWithdraw(HostGeneBankRequest request,
         IReadOnlyList<HostGeneBankTargetSlot>? targets,GeneticInventorySnapshot inventory,HostGeneBankIds ids,
@@ -1019,13 +1222,30 @@ internal sealed class HostGeneBankPlanner
         if(request.ExpectedQuantity!=record.Quantity||request.Quantity>record.Quantity)
             return HostGeneBankPlanOutcome.Reject("host.bank.invalid_quantity",
                 request.ExpectedQuantity!=record.Quantity?HostOperationStatus.Rejected:HostOperationStatus.InvalidRequest);
-        var recordMaterial=current.Lifecycle.Find(record.MaterialId);
-        if(recordMaterial==null||recordMaterial.State!="core.stored"||
-            recordMaterial.Quantity!=record.Quantity||
-            recordMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual)
-            return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
-        if(!ValidateTemplateMapping(record.Template,recordMaterial.Record.Material.Identity.SpeciesId))
-            return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+        bool carrier=record.Carrier;
+        TrackedMaterial? recordMaterial=null;
+        TrackedCarrier? recordCarrier=null;
+        if(carrier)
+        {
+            if(inheritance==null)return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+            recordCarrier=current.Lifecycle.FindCarrier(record.MaterialId);
+            if(recordCarrier?.Carrier?.Payload==null||recordCarrier.State!="core.stored"||
+                recordCarrier.Quantity!=record.Quantity||
+                recordCarrier.Carrier.MaterialId!=record.MaterialId)
+                return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
+            if(!ValidateCarrierTemplate(record.Template,recordCarrier))
+                return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+        }
+        else
+        {
+            recordMaterial=current.Lifecycle.Find(record.MaterialId);
+            if(recordMaterial==null||recordMaterial.State!="core.stored"||
+                recordMaterial.Quantity!=record.Quantity||
+                recordMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual)
+                return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
+            if(!ValidateTemplateMapping(record.Template,recordMaterial.Record.Material.Identity.SpeciesId))
+                return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+        }
         if(!BankMatchesInventory(inventory,bank))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         var bankAddress=HostGeneBankAddress.Create(record.RecordId);
@@ -1034,6 +1254,11 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
         int quantity=request.Quantity;
         bool whole=quantity==record.Quantity;
+        bool EvaluateTarget(HostGeneBankTargetSlot candidate,out WithdrawTargetEvaluation? evaluation)=>
+            carrier
+                ?TryEvaluateCarrierWithdrawTarget(record,recordCarrier!,candidate,current,quantity,out evaluation)
+                :TryEvaluateWithdrawTarget(record.RecordId,record,recordMaterial!,candidate,current,quantity,
+                    ids.MixedFamilyId,out evaluation);
         var ordered=targets.Where(target=>target!=null).OrderBy(target=>target.SlotIndex).ToArray();
         if(ordered.Select(target=>target.SlotIndex).Distinct().Count()!=ordered.Length||
             ordered.Any(target=>target.Address==null))
@@ -1051,8 +1276,7 @@ internal sealed class HostGeneBankPlanner
             if(candidate.Empty?(!emptyExpected):
                 !(exact&&request.ExpectedTargetMaterialId==candidate.MaterialId))
                 return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
-            if(!TryEvaluateWithdrawTarget(record.RecordId,record,recordMaterial,candidate,current,quantity,
-                ids.MixedFamilyId,out selected)||selected==null)
+            if(!EvaluateTarget(candidate,out selected)||selected==null)
                 return HostGeneBankPlanOutcome.Reject("host.bank.target_unavailable");
         }
         else
@@ -1060,8 +1284,7 @@ internal sealed class HostGeneBankPlanner
             WithdrawTargetEvaluation? mixedCandidate=null;
             foreach(var candidate in ordered)
             {
-                if(!TryEvaluateWithdrawTarget(record.RecordId,record,recordMaterial,candidate,current,quantity,
-                    ids.MixedFamilyId,out var evaluation)||evaluation==null)continue;
+                if(!EvaluateTarget(candidate,out var evaluation)||evaluation==null)continue;
                 if(!evaluation.Merge)
                 {
                     selected=evaluation;
@@ -1100,18 +1323,33 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.confirmation_unexpected");
         string? outputMaterialId=null;
         TrackedMaterial? targetMaterial=null;
+        TrackedCarrier? targetCarrier=null;
         MaterialMergeResult? mergeResult=null;
         if(selected.Merge)
         {
-            targetMaterial=current.Lifecycle.Find(target.MaterialId!);
-            if(targetMaterial==null||targetMaterial.State!="core.active"||
-                targetMaterial.Quantity!=target.Quantity)
-                return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
-            bool same=recordMaterial.Record.Lineage==targetMaterial.Record.Lineage;
-            if(!TryPrepareMergeWithFamily(recordMaterial.Record,targetMaterial.Record,same,ids.MixedFamilyId,
-                out mergeResult,out bool mixed)||mergeResult==null||!mergeResult.Allowed||
-                mixed!=selected.Mixed)
-                return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+            if(carrier)
+            {
+                targetCarrier=current.Lifecycle.FindCarrier(target.MaterialId!);
+                if(targetCarrier?.Carrier?.Payload==null||targetCarrier.State!="core.active"||
+                    targetCarrier.Quantity!=target.Quantity||
+                    targetCarrier.Carrier.MaterialId!=target.MaterialId)
+                    return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
+                if(selected.Mixed||
+                    !InheritanceCarrierRules.Equivalent(recordCarrier!.Carrier,targetCarrier.Carrier))
+                    return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+            }
+            else
+            {
+                targetMaterial=current.Lifecycle.Find(target.MaterialId!);
+                if(targetMaterial==null||targetMaterial.State!="core.active"||
+                    targetMaterial.Quantity!=target.Quantity)
+                    return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
+                bool same=recordMaterial!.Record.Lineage==targetMaterial.Record.Lineage;
+                if(!TryPrepareMergeWithFamily(recordMaterial.Record,targetMaterial.Record,same,ids.MixedFamilyId,
+                    out mergeResult,out bool mixed)||mergeResult==null||!mergeResult.Allowed||
+                    mixed!=selected.Mixed)
+                    return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+            }
             outputMaterialId=ids.NewMaterialId;
             if(!IsFreshMaterialId(outputMaterialId,current,bank,inventory,null))
                 return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
@@ -1172,6 +1410,26 @@ internal sealed class HostGeneBankPlanner
             "core.gene_bank.withdraw",record.RecordId,ids.TransactionId,fingerprint,
             state=>
             {
+                if(carrier)
+                {
+                    if(selected.Merge)
+                    {
+                        if(!state.Lifecycle.ChangeCarrierState(record.MaterialId,"core.active",time,ids.Event0,
+                            ids.OperationId,"gene-bank.withdraw.merge"))return false;
+                        if(state.Lifecycle.MergeCarriers(record.MaterialId,targetCarrier!.Carrier.MaterialId!,
+                            output!,quantity,time,ids.Event1,ids.Event2,ids.Event3)==null)return false;
+                        if(!whole)
+                            return state.Lifecycle.ChangeCarrierState(record.MaterialId,"core.stored",time,ids.Event4,
+                                ids.OperationId,"gene-bank.withdraw.remainder");
+                        return true;
+                    }
+                    if(whole)
+                        return state.Lifecycle.ChangeCarrierState(record.MaterialId,"core.active",time,ids.Event0,
+                            ids.OperationId,"gene-bank.withdraw");
+                    return state.Lifecycle.SplitCarrier(record.MaterialId,output!,quantity,time,ids.Event0,ids.Event1)!=null&&
+                        state.Lifecycle.ChangeCarrierState(output!,"core.active",time,ids.Event2,ids.OperationId,
+                            "gene-bank.withdraw");
+                }
                 if(selected.Merge)
                 {
                     if(!state.Lifecycle.ChangeState(record.MaterialId,"core.active",time,ids.Event0,ids.OperationId,
@@ -1224,23 +1482,46 @@ internal sealed class HostGeneBankPlanner
         int maximum=maxStack(source.Template);
         if(maximum<=0||source.Quantity+target.Quantity>maximum)
             return HostGeneBankPlanOutcome.Reject("host.bank.merge_overflow");
-        var sourceMaterial=current.Lifecycle.Find(source.MaterialId);
-        var targetMaterial=current.Lifecycle.Find(target.MaterialId);
-        if(sourceMaterial==null||targetMaterial==null||sourceMaterial.State!="core.stored"||
-            targetMaterial.State!="core.stored"||sourceMaterial.Quantity!=source.Quantity||
-            targetMaterial.Quantity!=target.Quantity||
-            sourceMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
-            targetMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual)
-            return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
-        if(!ValidateTemplateMapping(source.Template,sourceMaterial.Record.Material.Identity.SpeciesId)||
-            !ValidateTemplateMapping(target.Template,targetMaterial.Record.Material.Identity.SpeciesId))
-            return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+        bool carrier=source.Carrier;
+        if(source.Carrier!=target.Carrier)
+            return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+        bool mixed=false;
+        if(carrier)
+        {
+            if(inheritance==null)
+                return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+            var sourceCarrier=current.Lifecycle.FindCarrier(source.MaterialId);
+            var targetCarrier=current.Lifecycle.FindCarrier(target.MaterialId);
+            if(sourceCarrier?.Carrier?.Payload==null||targetCarrier?.Carrier?.Payload==null||
+                sourceCarrier.State!="core.stored"||targetCarrier.State!="core.stored"||
+                sourceCarrier.Quantity!=source.Quantity||targetCarrier.Quantity!=target.Quantity)
+                return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
+            if(!ValidateCarrierTemplate(source.Template,sourceCarrier)||
+                !ValidateCarrierTemplate(target.Template,targetCarrier))
+                return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+            if(!InheritanceCarrierRules.Equivalent(sourceCarrier.Carrier,targetCarrier.Carrier))
+                return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+        }
+        else
+        {
+            var sourceMaterial=current.Lifecycle.Find(source.MaterialId);
+            var targetMaterial=current.Lifecycle.Find(target.MaterialId);
+            if(sourceMaterial==null||targetMaterial==null||sourceMaterial.State!="core.stored"||
+                targetMaterial.State!="core.stored"||sourceMaterial.Quantity!=source.Quantity||
+                targetMaterial.Quantity!=target.Quantity||
+                sourceMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                targetMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual)
+                return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
+            if(!ValidateTemplateMapping(source.Template,sourceMaterial.Record.Material.Identity.SpeciesId)||
+                !ValidateTemplateMapping(target.Template,targetMaterial.Record.Material.Identity.SpeciesId))
+                return HostGeneBankPlanOutcome.Reject("host.bank.template_mapping");
+            bool sameLineage=sourceMaterial.Record.Lineage==targetMaterial.Record.Lineage;
+            if(!TryPrepareMergeWithFamily(sourceMaterial.Record,targetMaterial.Record,sameLineage,ids.MixedFamilyId,
+                out var mergeResult,out mixed)||mergeResult==null||!mergeResult.Allowed)
+                return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
+        }
         if(!BankMatchesInventory(inventory,bank))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
-        bool sameLineage=sourceMaterial.Record.Lineage==targetMaterial.Record.Lineage;
-        if(!TryPrepareMergeWithFamily(sourceMaterial.Record,targetMaterial.Record,sameLineage,ids.MixedFamilyId,
-            out var mergeResult,out bool mixed)||mergeResult==null||!mergeResult.Allowed)
-            return HostGeneBankPlanOutcome.Reject("host.bank.merge_incompatible");
         var confirmations=mixed?HostGeneBankConfirmationFlags.MixedLineage:HostGeneBankConfirmationFlags.None;
         if(confirmations!=HostGeneBankConfirmationFlags.None)
         {
@@ -1263,7 +1544,10 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         int total=source.Quantity+target.Quantity;
         var nextBank=bank.With(bank.Records.Where(item=>item.RecordId!=source.RecordId&&item.RecordId!=target.RecordId)
-            .Append(new HostGeneBankRecordState(outputMaterialId,outputMaterialId,total,source.Template,false)));
+            .Append(new HostGeneBankRecordState(outputMaterialId,outputMaterialId,total,source.Template,false)
+            {
+                Carrier=carrier
+            }));
         if(!HostGeneBankStateCodec.TryValidate(nextBank,out _))
             return HostGeneBankPlanOutcome.Reject("host.bank.payload_invalid");
         var sourceAddress=HostGeneBankAddress.Create(source.RecordId);
@@ -1288,8 +1572,12 @@ internal sealed class HostGeneBankPlanner
         string fingerprint=PayloadFingerprint(payload,ids.TransactionId);
         return PrepareJoint(request,raw,current,bank,nextBank,bankRevision,inventory,plan,payload,
             "core.gene_bank.merge",outputMaterialId,ids.TransactionId,fingerprint,
-            state=>state.Lifecycle.MergeBatches(source.MaterialId,target.MaterialId,outputMaterialId,merge,
-                MergePolicy.SameGenotype,time,ids.Event0,ids.Event1,ids.Event2,mixed?ids.MixedFamilyId:null)!=null,
+            state=>carrier
+                ?state.Lifecycle.MergeCarriers(source.MaterialId,target.MaterialId,outputMaterialId,time,
+                    ids.Event0,ids.Event1,ids.Event2)!=null
+                :state.Lifecycle.MergeBatches(source.MaterialId,target.MaterialId,outputMaterialId,merge,
+                    MergePolicy.SameGenotype,time,ids.Event0,ids.Event1,ids.Event2,
+                    mixed?ids.MixedFamilyId:null)!=null,
             source.Template,new[]{outputMaterialId},-1);
     }
 

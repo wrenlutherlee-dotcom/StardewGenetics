@@ -178,7 +178,9 @@ internal sealed class HostJointTransactionExecutor
         return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true,
             context=>new SmapiJointPlayerInventory(player,context.SaveId,context.Bindings,context.Journal,
                 context.Baseline,context.Plan,context.Guard,context.Current,context.Candidate,
-                context.OutputItemId,context.Checkpoint,split,Resolve,sideEffect:sideEffect));
+                context.OutputItemId,context.Checkpoint,split,Resolve,sideEffect:sideEffect,
+                carrierCurrent:context.CurrentCarrier,carrierCandidate:context.CandidateCarrier,
+                inheritance:context.Inheritance));
     }
 
     /// <summary>精确背包或游标消耗。</summary>

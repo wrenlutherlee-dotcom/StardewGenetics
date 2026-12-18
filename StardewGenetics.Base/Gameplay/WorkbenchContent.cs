@@ -85,6 +85,18 @@ internal sealed class WorkbenchContent
                 AssetLoadPriority.Exclusive);
             return;
         }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.GeneWorkbenchTextureAsset))
+        {
+            e.LoadFrom(()=>helper.ModContent.Load<Texture2D>("assets/sprites/gene_engineering_workbench.png"),
+                AssetLoadPriority.Exclusive);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.CarrierTextureAsset))
+        {
+            e.LoadFrom(()=>helper.ModContent.Load<Texture2D>("assets/sprites/carriers.png"),
+                AssetLoadPriority.Exclusive);
+            return;
+        }
         if(e.NameWithoutLocale.IsEquivalentTo("Data/Objects"))
         {
             e.Edit(EditObjects,AssetEditPriority.Default);
@@ -130,6 +142,37 @@ internal sealed class WorkbenchContent
             };
             index++;
         }
+        var config=finalContent.Provider.GetBreedingConfig();
+        int carrierPrice=config.Valid()?config.BlankCarrierPrice:1000;
+        objects[BaseOfficialContent.BlankCarrierItemId]=new ObjectData
+        {
+            Name=BaseOfficialContent.BlankCarrierItemId,
+            DisplayName=text.SafeText(EngineeringContent.BlankCarrierNameKey,BaseOfficialContent.BlankCarrierItemId),
+            Description=text.SafeText(EngineeringContent.BlankCarrierDescriptionKey,
+                BaseOfficialContent.BlankCarrierItemId),
+            Type="Basic",
+            Category=0,
+            Price=carrierPrice,
+            Texture=BaseOfficialContent.CarrierTextureAsset,
+            SpriteIndex=EngineeringContent.BlankCarrierTextureIndex,
+            Edibility=-300,
+            CanBeGivenAsGift=false
+        };
+        objects[BaseOfficialContent.LoadedCarrierItemId]=new ObjectData
+        {
+            Name=BaseOfficialContent.LoadedCarrierItemId,
+            DisplayName=text.SafeText(EngineeringContent.LoadedCarrierNameKey,
+                BaseOfficialContent.LoadedCarrierItemId),
+            Description=text.SafeText(EngineeringContent.LoadedCarrierDescriptionKey,
+                BaseOfficialContent.LoadedCarrierItemId),
+            Type="Basic",
+            Category=0,
+            Price=0,
+            Texture=BaseOfficialContent.CarrierTextureAsset,
+            SpriteIndex=EngineeringContent.LoadedCarrierTextureIndex,
+            Edibility=-300,
+            CanBeGivenAsGift=false
+        };
     }
 
     private void EditBigCraftables(IAssetData asset)
@@ -145,6 +188,18 @@ internal sealed class WorkbenchContent
             CanBePlacedIndoors=true,
             CanBePlacedOutdoors=true
         };
+        data[BaseOfficialContent.GeneWorkbenchId]=new BigCraftableData
+        {
+            Name=BaseOfficialContent.GeneWorkbenchId,
+            DisplayName=text.SafeText(EngineeringContent.GeneWorkbenchNameKey,
+                BaseOfficialContent.GeneWorkbenchId),
+            Description=text.SafeText(EngineeringContent.GeneWorkbenchDescriptionKey,
+                BaseOfficialContent.GeneWorkbenchId),
+            Texture=BaseOfficialContent.GeneWorkbenchTextureAsset,
+            SpriteIndex=EngineeringContent.GeneWorkbenchTextureIndex,
+            CanBePlacedIndoors=true,
+            CanBePlacedOutdoors=true
+        };
     }
 
     private void EditCraftingRecipes(IAssetData asset)
@@ -155,6 +210,16 @@ internal sealed class WorkbenchContent
             out var diagnostics);
         LogDiagnostics("workbench recipe",diagnostics);
         recipes[BaseOfficialContent.WorkbenchRecipeId]=recipe;
+        string blankRecipe=EngineeringContent.BuildBlankCarrierRecipe(config,
+            text.SafeText(EngineeringContent.BlankCarrierRecipeTitleKey,BaseOfficialContent.BlankCarrierItemId),
+            out var blankDiagnostics);
+        LogDiagnostics("blank carrier recipe",blankDiagnostics);
+        recipes[BaseOfficialContent.BlankCarrierRecipeId]=blankRecipe;
+        string geneWorkbenchRecipe=EngineeringContent.BuildGeneWorkbenchRecipe(config,
+            text.SafeText(EngineeringContent.GeneWorkbenchRecipeTitleKey,
+                BaseOfficialContent.GeneWorkbenchId),out var geneDiagnostics);
+        LogDiagnostics("gene workbench recipe",geneDiagnostics);
+        recipes[BaseOfficialContent.GeneWorkbenchRecipeId]=geneWorkbenchRecipe;
     }
 
     private void EditCrops(IAssetData asset)
@@ -247,15 +312,41 @@ internal sealed class WorkbenchContent
         return false;
     }
 
+    internal static bool TryGetTargetGeneWorkbench(ButtonPressedEventArgs e,out StardewValley.Object workbench)
+    {
+        workbench=null!;
+        if(!Context.IsWorldReady||Game1.player?.currentLocation is not GameLocation location)return false;
+        var tile=e.Cursor.Tile;
+        if(!location.Objects.TryGetValue(tile,out var value)||value is not StardewValley.Object obj||
+            !obj.bigCraftable.Value)return false;
+        if(obj.QualifiedItemId!=BaseOfficialContent.GeneWorkbenchQualifiedId&&
+            obj.ItemId!=BaseOfficialContent.GeneWorkbenchId)return false;
+        if(!Utility.tileWithinRadiusOfPlayer((int)tile.X,(int)tile.Y,2,Game1.player))return false;
+        workbench=obj;
+        return true;
+    }
+
     /// <summary>判断本地玩家是否已经知道育种工作台配方；只增不减，旧存档已学配方不会被撤销。</summary>
     internal static bool IsRecipeKnown(Farmer? player)=>player!=null&&
         player.craftingRecipes.ContainsKey(BaseOfficialContent.WorkbenchRecipeId);
 
     /// <summary>在调用方确认技术解锁后补齐工作台配方知识；已有记录保持不变。</summary>
-    internal static void EnsureRecipeKnown(Farmer? player)
+    internal static void EnsureRecipeKnown(Farmer? player)=>EnsureRecipeKnown(player,
+        BaseOfficialContent.WorkbenchRecipeId);
+
+    /// <summary>补齐指定配方知识（仅由成功解锁路径调用）；已有记录保持不变，不撤销任何旧配方。</summary>
+    internal static void EnsureRecipeKnown(Farmer? player,string recipeId)
     {
-        if(player==null)return;
-        if(!player.craftingRecipes.ContainsKey(BaseOfficialContent.WorkbenchRecipeId))
-            player.craftingRecipes[BaseOfficialContent.WorkbenchRecipeId]=0;
+        if(player==null||string.IsNullOrWhiteSpace(recipeId))return;
+        if(!player.craftingRecipes.ContainsKey(recipeId))player.craftingRecipes[recipeId]=0;
+    }
+
+    /// <summary>B6.3 技能解锁后补齐基因工程工作台与空白承载物配方；技能未知或未达标不学习。</summary>
+    internal static bool EnsureGeneEngineeringRecipesUnlocked(Farmer? player,int? skillLevel,int requiredLevel)
+    {
+        if(player==null||!EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel))return false;
+        EnsureRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
+        EnsureRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
+        return true;
     }
 }

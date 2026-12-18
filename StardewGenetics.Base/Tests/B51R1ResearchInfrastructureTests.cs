@@ -78,7 +78,7 @@ public sealed class B51R1ResearchInfrastructureTests
         Assert.Equal(1.25,config.Effects.PropagationEfficiencyMultiplier);
         Assert.Equal(0.8,config.Effects.NurseryResourceCostMultiplier);
         Assert.Equal(1.0,config.Effects.ResearchAndDetectionCostMultiplier);
-        Assert.Equal(1.0,config.Effects.GeneEngineeringCostMultiplier);
+        Assert.Equal(0.75,config.Effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,config.Effects.GeneticAnalysisEfficiencyMultiplier);
 
         string json=JsonSerializer.Serialize(config);

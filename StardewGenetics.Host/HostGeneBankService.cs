@@ -4,6 +4,7 @@ using StardewValley;
 using StardewValley.Objects;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
@@ -116,6 +117,37 @@ internal sealed class HostGeneBankService
         }
     }
 
+    /// <summary>B6.3 按可见性档位只读查询种质库已装载载体；不修改实体、Core 或存储。</summary>
+    internal HostGeneBankCarrierQueryResult QueryCarriers(HostGeneBankCarrierFilter? filter)
+    {
+        if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
+            return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
+        if(!session.SessionUsable)
+            return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
+        try
+        {
+            var raw=session.Store.Read();
+            var state=Restore(raw);
+            if(state==null)return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable",raw.Revision,0);
+            if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out int revision,out var error)||bank==null)
+                return new(HostGeneBankReadStatus.Corrupt,error??"host.bank.payload_invalid",raw.Revision,0);
+            if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error,core.InheritanceDefinitions))
+                return new(HostGeneBankReadStatus.Corrupt,error??"host.bank.invariant_failed",raw.Revision,revision);
+            var entries=HostGeneBankCarrierQuery.Build(bank,state,filter,out error);
+            if(entries==null)
+            {
+                var status=error is "host.bank.invalid_request" or "host.bank.filter_restricted"
+                    ?HostGeneBankReadStatus.InvalidRequest:HostGeneBankReadStatus.Corrupt;
+                return new(status,error??"host.bank.payload_invalid",raw.Revision,revision);
+            }
+            return new(HostGeneBankReadStatus.Available,null,raw.Revision,revision,entries);
+        }
+        catch(Exception)
+        {
+            return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");
+        }
+    }
+
     private static string Part(string? value)=>string.IsNullOrWhiteSpace(value)?"-":value;
 
     private HostGeneBankIds CreateIds(HostGeneBankRequest request,long coreRevision,long bankRevision)
@@ -148,10 +180,29 @@ internal sealed class HostGeneBankService
     {
         source=null;
         if(!SmapiGeneticItemFactory.SupportsBatchItem(item))return false;
-        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
-            string.IsNullOrWhiteSpace(raw))return false;
+        bool hasMaterial=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&
+            !string.IsNullOrWhiteSpace(raw);
+        bool hasCarrier=item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierRaw)&&
+            !string.IsNullOrWhiteSpace(carrierRaw);
+        if(hasMaterial==hasCarrier)return false; // 空白承载物/普通物品无绑定不得入库；双绑定拒绝
         var template=ExtractTemplate(item);
         if(!template.Valid())return false;
+        int maximum=item.maximumStackSize();
+        if(item.Stack<=0||item.Stack>maximum)return false;
+        if(hasCarrier)
+        {
+            if(!HostGeneBankSourceRules.IsCarrierBindingPresent(hasMaterial?raw:null,carrierRaw)||
+                !HostGeneBankSourceRules.TryResolveCarrierSource(carrierRaw,item.QualifiedItemId,item.Stack,
+                    template,saveId,state.Lifecycle.FindCarrier,core.InheritanceDefinitions,out var carrierId)||
+                string.IsNullOrWhiteSpace(carrierId))return false;
+            source=new HostGeneBankSourceSlot(address,slot,carrierId,item.Stack,template,maximum,
+                template.Fingerprint(),string.Empty)
+            {
+                IsCarrier=true,
+                CarrierBindingRaw=carrierRaw
+            };
+            return true;
+        }
         var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
         if(mapping==null||mapping.CarrierDefinitionId!=null)return false;
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
@@ -160,10 +211,8 @@ internal sealed class HostGeneBankService
             resolved.Material.State!="core.active"||
             string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))
             return false;
-        int maximum=item.maximumStackSize();
-        if(item.Stack<=0||item.Stack>maximum)return false;
         source=new HostGeneBankSourceSlot(address,slot,resolved.Material.Record.MaterialId,item.Stack,
-            template,maximum,template.Fingerprint(),raw);
+            template,maximum,template.Fingerprint(),raw!);
         return true;
     }
 
@@ -171,12 +220,37 @@ internal sealed class HostGeneBankService
         IReadOnlyDictionary<InventoryAddress,ObservedInventorySlot> observations)
     {
         var address=PlayerSlotAddress(slot);
-        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||string.IsNullOrWhiteSpace(raw)||
-            !observations.TryGetValue(address,out var observed)||observed.Binding!=raw||
-            observed.Quantity!=item.Stack||string.IsNullOrWhiteSpace(observed.PhysicalFingerprint))
-            return null;
+        if(!observations.TryGetValue(address,out var observed)||
+            observed.Quantity!=item.Stack||string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||
+            !SmapiGeneticItemFactory.SupportsBatchItem(item))return null;
         var template=ExtractTemplate(item);
-        if(!template.Valid()||!SmapiGeneticItemFactory.SupportsBatchItem(item))return null;
+        if(!template.Valid())return null;
+        int maximum=item.maximumStackSize();
+        if(maximum<=0)return null;
+        bool hasCarrier=item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierRaw)&&
+            !string.IsNullOrWhiteSpace(carrierRaw);
+        if(hasCarrier)
+        {
+            if(observed.InheritanceCarrierBinding!=carrierRaw||core.InheritanceDefinitions==null)
+                return null;
+            var resolvedCarrier=InheritanceCarrierBindingCodec.Resolve(carrierRaw,saveId,item.Stack,
+                state.Lifecycle.FindCarrier,item.QualifiedItemId);
+            if(resolvedCarrier.Status!=InheritanceCarrierBindingStatus.Resolved||
+                resolvedCarrier.Carrier?.Carrier?.Payload==null||
+                resolvedCarrier.Carrier.State!="core.active"||
+                string.IsNullOrWhiteSpace(resolvedCarrier.Carrier.Carrier.MaterialId)||
+                InheritanceCarrierValidation.Validate(resolvedCarrier.Carrier.Carrier,
+                    core.InheritanceDefinitions).Count!=0)
+                return null;
+            return new HostGeneBankTargetSlot(address,slot,false,resolvedCarrier.Carrier.Carrier.MaterialId,
+                item.Stack,template,maximum,observed.PhysicalFingerprint,string.Empty)
+            {
+                IsCarrier=true,
+                CarrierBindingRaw=carrierRaw
+            };
+        }
+        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||string.IsNullOrWhiteSpace(raw)||
+            observed.Binding!=raw)return null;
         var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
         if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
@@ -184,8 +258,6 @@ internal sealed class HostGeneBankService
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
             resolved.Material.State!="core.active"||
             string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))return null;
-        int maximum=item.maximumStackSize();
-        if(maximum<=0)return null;
         return new HostGeneBankTargetSlot(address,slot,false,resolved.Material.Record.MaterialId,item.Stack,
             template,maximum,observed.PhysicalFingerprint,raw);
     }
@@ -417,11 +489,12 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
             if(!available)return null;
             var item=player.Items[slotIndex];
             if(item==null)
-                return new HostGeneBankPhysicalSlotState(slotIndex,true,false,null,0,0,null,null,null,false);
+                return new HostGeneBankPhysicalSlotState(slotIndex,true,false,null,0,0,null,null,null,false,null);
             return new HostGeneBankPhysicalSlotState(slotIndex,true,true,item.QualifiedItemId,item.Stack,
                 item.maximumStackSize(),HostGeneBankService.ExtractTemplate(item),
                 item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null,
-                SmapiItemFingerprint.Compute(item),SmapiGeneticItemFactory.SupportsBatchItem(item));
+                SmapiItemFingerprint.Compute(item),SmapiGeneticItemFactory.SupportsBatchItem(item),
+                item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierRaw)?carrierRaw:null);
         }
 
         IReadOnlyList<PlayerSlotWrite>? PrepareWrites(GeneticInventoryPlan plan)
@@ -440,7 +513,8 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
                 .Distinct(StringComparer.Ordinal).ToArray();
             if(!guard.Matches(baseline.Revision,observations,covered,baseline.AdapterId))return null;
             var specs=HostGeneBankSlotWriteRules.Prepare(baseline,plan,observations,container,
-                player.Items.Count,ReadSlotState,bindings,context.Candidate,saveId,outputTemplate);
+                player.Items.Count,ReadSlotState,bindings,context.Candidate,saveId,outputTemplate,
+                context.CandidateCarrier,context.Inheritance);
             if(specs==null)return null;
             var list=new List<PlayerSlotWrite>();
             foreach(var spec in specs)
@@ -454,9 +528,13 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
                     case HostGeneBankSlotWriteKind.CreateOutput:
                         if(old!=null||spec.OutputTemplate==null||
                             string.IsNullOrWhiteSpace(spec.AfterMaterialId))return null;
-                        var replacement=SmapiGeneticItemFactory.CreateFromTemplate(spec.OutputTemplate,saveId,
-                            new GeneticInventorySlot(spec.Address,spec.AfterMaterialId,spec.AfterQuantity),
-                            bindings,context.Candidate);
+                        var replacement=spec.IsCarrier
+                            ?SmapiGeneticItemFactory.CreateCarrierFromTemplate(spec.OutputTemplate,saveId,
+                                spec.AfterMaterialId,spec.AfterQuantity,context.CandidateCarrier,
+                                context.Inheritance)
+                            :SmapiGeneticItemFactory.CreateFromTemplate(spec.OutputTemplate,saveId,
+                                new GeneticInventorySlot(spec.Address,spec.AfterMaterialId,spec.AfterQuantity),
+                                bindings,context.Candidate);
                         if(replacement==null||replacement.Stack!=spec.AfterQuantity||
                             !string.Equals(replacement.QualifiedItemId,spec.OutputTemplate.QualifiedItemId,
                                 StringComparison.Ordinal))return null;
@@ -467,25 +545,40 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
                             old.Stack!=spec.ExpectedQuantity||
                             !string.Equals(old.QualifiedItemId,spec.ExpectedItemId,StringComparison.Ordinal)||
                             SmapiItemFingerprint.Compute(old)!=spec.ExpectedFingerprint)return null;
+                        if(spec.IsCarrier)
+                        {
+                            if(string.IsNullOrWhiteSpace(spec.BeforeCarrierBinding)||
+                                !old.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var oldCarrier)||
+                                !string.Equals(oldCarrier,spec.BeforeCarrierBinding,StringComparison.Ordinal)||
+                                old.modData.ContainsKey(SmapiMaterialBinding.Key))return null;
+                        }
+                        else if(!old.modData.TryGetValue(SmapiMaterialBinding.Key,out var oldMaterial)||
+                            old.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+                            !string.Equals(oldMaterial,spec.BeforeBinding,StringComparison.Ordinal))return null;
                         list.Add(new PlayerSlotWrite(spec.Address,old,spec.ExpectedFingerprint,
                             spec.ExpectedQuantity,null));
                         break;
                     case HostGeneBankSlotWriteKind.ReduceQuantity:
                     case HostGeneBankSlotWriteKind.MergeIntoStack:
+                        string? beforeBinding=spec.IsCarrier?spec.BeforeCarrierBinding:spec.BeforeBinding;
+                        string? afterBinding=spec.IsCarrier?spec.AfterCarrierBinding:spec.AfterBinding;
+                        string bindingKey=spec.IsCarrier?SmapiInheritanceCarrierBinding.Key:SmapiMaterialBinding.Key;
+                        string otherKey=spec.IsCarrier?SmapiMaterialBinding.Key:SmapiInheritanceCarrierBinding.Key;
                         if(old==null||string.IsNullOrWhiteSpace(spec.ExpectedFingerprint)||
-                            string.IsNullOrWhiteSpace(spec.BeforeBinding)||
-                            string.IsNullOrWhiteSpace(spec.AfterBinding)||
+                            string.IsNullOrWhiteSpace(beforeBinding)||
+                            string.IsNullOrWhiteSpace(afterBinding)||
                             old.Stack!=spec.ExpectedQuantity||
                             !string.Equals(old.QualifiedItemId,spec.ExpectedItemId,StringComparison.Ordinal)||
                             SmapiItemFingerprint.Compute(old)!=spec.ExpectedFingerprint||
-                            !old.modData.TryGetValue(SmapiMaterialBinding.Key,out var currentBinding)||
-                            !string.Equals(currentBinding,spec.BeforeBinding,StringComparison.Ordinal)||
+                            !old.modData.TryGetValue(bindingKey,out var currentBinding)||
+                            old.modData.ContainsKey(otherKey)||
+                            !string.Equals(currentBinding,beforeBinding,StringComparison.Ordinal)||
                             spec.AfterQuantity<=0||spec.AfterQuantity>old.maximumStackSize())return null;
                         var stable=SmapiItemFingerprint.Compute(old,true);
                         if(string.IsNullOrWhiteSpace(stable))return null;
                         list.Add(new PlayerSlotWrite(spec.Address,old,spec.ExpectedFingerprint,
-                            spec.ExpectedQuantity,null,StateChange:new(spec.AfterQuantity,spec.BeforeBinding,
-                                spec.AfterBinding,stable)));
+                            spec.ExpectedQuantity,null,StateChange:new(spec.AfterQuantity,beforeBinding,
+                                afterBinding,stable,spec.IsCarrier)));
                         break;
                     default:
                         return null;

@@ -69,8 +69,10 @@ public sealed record PhysicalInventoryGuard(long Revision,IReadOnlyList<Physical
                 requirements.Add(new(change.Address,actual));
                 continue;
             }
-            else if(actual==null||actual.Binding==null||actual.Quantity!=change.Before.Quantity||
-                string.IsNullOrWhiteSpace(actual.PhysicalFingerprint))return null;
+            else if(actual==null||actual.Quantity!=change.Before.Quantity||
+                string.IsNullOrWhiteSpace(actual.PhysicalFingerprint)||
+                (actual.Binding==null&&actual.InheritanceCarrierBinding==null)||
+                (actual.Binding!=null&&actual.InheritanceCarrierBinding!=null))return null;
             requirements.Add(new(change.Address,actual));
         }
         return new(snapshot.Revision,requirements.AsReadOnly());
@@ -101,7 +103,7 @@ public sealed record PhysicalInventoryGuard(long Revision,IReadOnlyList<Physical
             if(actual!=requirement.Expected)return false;
             if(actual!=null&&string.IsNullOrWhiteSpace(actual.PhysicalFingerprint))return false;
             if(requirement.Consume>0&&(actual==null||actual.Binding!=null||
-                actual.Quantity<requirement.Consume))return false;
+                actual.InheritanceCarrierBinding!=null||actual.Quantity<requirement.Consume))return false;
         }
         return true;
     }

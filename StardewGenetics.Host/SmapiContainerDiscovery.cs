@@ -274,6 +274,9 @@ internal static class SmapiContainerDiscovery
         if(sourceIndex<0||sourceIndex>=source.Count||source[sourceIndex] is not Item item||
             !SmapiBatchHook.IsManaged(item)||quantity<=0||quantity>item.Stack||
             !(fromChest?menu.ItemsToGrabMenu:menu.inventory).highlightMethod(item))return false;
+        // B6.3-E：已装载载体不开放迷你出货箱；普通箱/大箱子沿用既有访问与互斥锁校验。
+        if(SmapiBatchHook.IsCarrier(item)&&sourceChest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin)
+            return false;
         // 出货箱材料须保持可按实际数量撤回，不自动与既有材料合并。
         bool mini=sourceChest.SpecialChestType==Chest.SpecialChestTypes.MiniShippingBin;
         if(mini&&!fromChest&&!item.canBeShipped())return false;
@@ -300,6 +303,8 @@ internal static class SmapiContainerDiscovery
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!SmapiBatchHook.IsManaged(item)||
             !item.canBeShipped()||quantity<=0||quantity>item.Stack)return false;
+        // B6.3-E：出货箱（主/迷你）不开放已装载载体，保留普通遗传材料既有出货/撤回语义。
+        if(SmapiBatchHook.IsCarrier(item))return false;
         var farm=Game1.getFarm();var stock=MainShipping(player);
         if(withdraw)
         {

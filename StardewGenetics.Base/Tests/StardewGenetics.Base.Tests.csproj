@@ -27,6 +27,7 @@
     <Compile Include="../Gameplay/CodexSaveMigration.cs" Link="Base/Gameplay/CodexSaveMigration.cs" />
     <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
     <Compile Include="../Gameplay/GameplayProfessionPolicies.cs" Link="Base/Gameplay/GameplayProfessionPolicies.cs" />
+    <Compile Include="../Gameplay/EngineeringContent.cs" Link="Base/Gameplay/EngineeringContent.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/ProgressionConfig.cs" Link="Base/Gameplay/ProgressionConfig.cs" />
     <Compile Include="../Gameplay/ProgressionState.cs" Link="Base/Gameplay/ProgressionState.cs" />

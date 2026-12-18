@@ -60,12 +60,23 @@ public sealed class BatchJointPreparation
             :JsonSerializer.Serialize(new {rulesRevision,plan,time,policy,mixedFamilyId,splitQuantity,maximumStack});
         var fingerprint=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
         var result=transactions.Prepare(id,fingerprint,coreRevision,state=>
-            GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle)&&
-            (splitQuantity.HasValue
-                ?state.Lifecycle.SplitBatch(first.MaterialId,outputId,splitQuantity.Value,time,id+":0",id+":1")!=null
-                :state.Lifecycle.MergeBatches(first.MaterialId,second!.MaterialId,outputId,
-                    mergeQuantity??first.Quantity,merge,policy,time,
-                    id+":0",id+":1",id+":2",mixedFamilyId)!=null),
+        {
+            if(!GeneticInventoryValidation.MatchesLifecycle(inventory,state.Lifecycle))return false;
+            bool carrier=state.Lifecycle.Find(first.MaterialId)==null&&state.Lifecycle.FindCarrier(first.MaterialId)!=null;
+            if(splitQuantity.HasValue)
+                return carrier
+                    ?state.Lifecycle.SplitCarrier(first.MaterialId,outputId,splitQuantity.Value,time,
+                        id+":0",id+":1")!=null
+                    :state.Lifecycle.SplitBatch(first.MaterialId,outputId,splitQuantity.Value,time,
+                        id+":0",id+":1")!=null;
+            if(carrier)
+                return policy==MergePolicy.SameGenotype&&mixedFamilyId==null&&
+                    state.Lifecycle.MergeCarriers(first.MaterialId,second!.MaterialId,outputId,
+                        mergeQuantity??first.Quantity,time,id+":0",id+":1",id+":2")!=null;
+            return state.Lifecycle.MergeBatches(first.MaterialId,second!.MaterialId,outputId,
+                mergeQuantity??first.Quantity,merge,policy,time,
+                id+":0",id+":1",id+":2",mixedFamilyId)!=null;
+        },
             out var prepared,new[]{new GeneticEventDraft(splitQuantity.HasValue?"core.batch.split":"core.batch.merge",outputId,payload)});
         if(result.Status!=TransactionStatus.Prepared||prepared==null||
             !InventoryTransactionValidation.TryValidate(current,prepared,inventory,plan,restore,out _))return null;

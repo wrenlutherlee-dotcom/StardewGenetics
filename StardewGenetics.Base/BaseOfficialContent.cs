@@ -25,6 +25,21 @@ internal static class BaseOfficialContent
     internal const string WorkbenchQualifiedId="(BC)StardewGenetics.Base_Workbench";
     internal const string WorkbenchRecipeId="StardewGenetics.Base_Workbench";
     internal const string WorkbenchTextureAsset="Mods/StardewGenetics.Base/Sprites/workbench";
+    /// <summary>B6.3 统一基因工程工作台（可放置设备，完整交互界面留 B6.4）</summary>
+    internal const string GeneWorkbenchId="StardewGenetics.Base_GeneEngineeringWorkbench";
+    internal const string GeneWorkbenchQualifiedId="(BC)StardewGenetics.Base_GeneEngineeringWorkbench";
+    internal const string GeneWorkbenchRecipeId="StardewGenetics.Base_GeneEngineeringWorkbench";
+    internal const string GeneWorkbenchTextureAsset="Mods/StardewGenetics.Base/Sprites/gene_engineering_workbench";
+    /// <summary>B6.3 通用空白承载物（普通可堆叠物品，无受管遗传身份）</summary>
+    internal const string BlankCarrierItemId="StardewGenetics.Base_BlankCarrier";
+    internal const string BlankCarrierQualifiedItemId="(O)StardewGenetics.Base_BlankCarrier";
+    internal const string BlankCarrierRecipeId="StardewGenetics.Base_BlankCarrier";
+    /// <summary>B6.3 通用已装载单等位基因承载物资源（由 Core 工程事务绑定受管身份）</summary>
+    internal const string LoadedCarrierItemId="StardewGenetics.Base_LoadedCarrier";
+    internal const string LoadedCarrierQualifiedItemId="(O)StardewGenetics.Base_LoadedCarrier";
+    internal const string CarrierTextureAsset="Mods/StardewGenetics.Base/Sprites/carriers";
+    /// <summary>B6.3 官方默认遗传承载物定义（资源/空白资源 + 物种能力）</summary>
+    internal const string InheritanceCarrierId=OwnerId+".carrier.generic";
     internal const string SeedlingTextureAsset="Mods/StardewGenetics.Base/Sprites/seedlings";
     internal const string BreedingUiSpriteAsset="Mods/StardewGenetics.Base/Sprites/breeding";
     internal const string BreedingContentAssetName="StardewGenetics.Base/BreedingContent";
@@ -105,6 +120,19 @@ internal static class BaseOfficialContent
             var effect=OwnerId+".effect."+name;
             if(!catalog.Effects.Any(item=>item.Id==effect))
                 missing.Add($"effect '{effect}'");
+        }
+        if(!catalog.InheritanceCarriers.Any(item=>item!=null&&
+            item.Id==InheritanceCarrierId&&
+            item.ResourceId==LoadedCarrierQualifiedItemId&&
+            item.BlankResourceId==BlankCarrierQualifiedItemId))
+            missing.Add($"inheritance carrier '{InheritanceCarrierId}'");
+        var capabilityIds=new HashSet<string>(
+            catalog.InheritanceCapabilities.Where(item=>item!=null).Select(item=>item.SpeciesId),
+            StringComparer.Ordinal);
+        foreach(var slug in SpeciesSlugs)
+        {
+            string species=SpeciesIdFor(slug);
+            if(!capabilityIds.Contains(species))missing.Add($"inheritance capability '{species}'");
         }
         return missing.Count==0
             ?null

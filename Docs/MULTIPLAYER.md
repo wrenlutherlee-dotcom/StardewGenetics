@@ -261,3 +261,9 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **持久幂等/并发**：请求 ID 与规范化载荷指纹绑定 Core 事务回执（随检查点保存）实现跨重载幂等重放/冲突拒绝；同存档串行事务门禁与修订 CAS 防止并发双扣/双产物；不依赖 UI 禁用或仅内存缓存；复用的 `HostJointRecoveryJournal` 在不确定/未收敛时冻结写入，加载核对工程资源证据与受管库存。
 - **第三方/Base**：Core/Host 不依赖 Base/StardewUI/SpaceCore；第三方可在启动窗以自身命名空间注册承载物定义/物种能力/显式跨物种规则、工程费用基础规则/解锁规则/已有 GoldFee 等策略；Base 后续通过同一 Host 工程 API 提供 UI/解锁/职业策略；无 Base 的第三方不自动获得官方默认内容/工作台/职业。Base 本轮仅最小测试契约接入，不新增网络协议/客机写路径。
 - **未验证**：真实双机/分屏/客机拒绝、重连、保存崩溃窗口与真实远端 NetFields 同步保持 B10/专项实机门禁；不以自动化替代。
+
+### B6.3 工程解锁/职业/种质库载体与普通箱载体转移多人边界（2026-12-19，自动化验收候选；未实机验证）
+
+- **权限**：工程解锁与基因工程师策略只按 Host 上下文中的真实玩家身份读取 Base 唯一 SpaceCore 适配边界；Base 职业回调仅在 `Context.IsWorldReady`、`Game1.player.UniqueMultiplayerID==context.PlayerId`、SpaceCore 已注册时生效，其他玩家/客机上下文返回未激活或未解锁。`IGeneticsHostGeneBank.QueryGeneBankCarriers` 与既有种质库读取相同：仅已安装所有者、Host/单机主玩家、初始化且存档可用时返回 `Available`；客机返回 `Unauthorized`（`host.main_player_required`），未初始化/无存档/未支持有明确状态；不提供客机/远端写入或私有载体查询旁路。
+- **载体批次与容器**：载体整叠/拆分/合并仅由主机真实玩家在 `Context.IsMainPlayer`、`ReferenceEquals(player,Game1.player)`、存档可写事务门禁内执行；白名单仅当前主机玩家容器（数字槽/`cursor`）与合法普通箱（`playerChest`、非冰箱、非全局共享、`SpecialChestType` None/BigChest、对应菜单或相邻合法访问）；远程/其他玩家容器、冰箱、全局共享、主/迷你出货箱、商店/祝尼魔/机器/特殊容器与第三方自动化均拒绝或不在白名单；普通遗传材料既有路径/权限语义不变。未支持的原版/自动化路径继续明确拒绝，不宣称已覆盖第三方自动化。
+- **网络/门禁**：不新增网络协议、跨端同步、远端写入授权或远端载体转移；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持；公开查询只读且无副作用。自动化仅覆盖 StartupApi 授权/角色状态、纯规则与模拟持久恢复，真实双机/分屏/客机/普通箱菜单/重连/保存崩溃窗口未实机验证并保留 B10/专项门禁；详见 [TESTING.md](TESTING.md) B6.3。

@@ -26,10 +26,34 @@ internal sealed class BreedingContentPack
     public int PredictionHighPrecisionSamples {get;set;}=8192;
     public int PredictionMaxCombinations {get;set;}=4096;
     public int TransplantGrowthReductionDays {get;set;}=1;
+    /// <summary>B6.3 默认即时提取基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
+    public int ExtractionFee {get;set;}=500;
+    /// <summary>B6.3 默认即时精准编辑基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
+    public int GeneEditingFee {get;set;}=2000;
+    /// <summary>B6.3 默认每项有效改造附加金币费用（合法 1..1000，受 Host ModificationSurcharge 基础值上限约束）</summary>
+    public int GeneEditingModificationSurcharge {get;set;}=1000;
+    /// <summary>B6.3 通用空白承载物建议售价（玩家出售价格；默认不加入商店购买库存）</summary>
+    public int BlankCarrierPrice {get;set;}=1000;
     public List<BreedingRecipeIngredient> WorkbenchRecipe {get;set;}=new()
     {
         new() {ItemId="388",Count=25},
         new() {ItemId="771",Count=10}
+    };
+    /// <summary>B6.3 默认空白承载物配方：精炼石英 1、铜锭 1、纤维 5 → 1</summary>
+    public List<BreedingRecipeIngredient> BlankCarrierRecipe {get;set;}=new()
+    {
+        new() {ItemId="338",Count=1},
+        new() {ItemId="334",Count=1},
+        new() {ItemId="771",Count=5}
+    };
+    /// <summary>B6.3 默认基因工程工作台配方：硬木 20、铁锭 10、金锭 5、精炼石英 10、电池组 1 → 1</summary>
+    public List<BreedingRecipeIngredient> GeneWorkbenchRecipe {get;set;}=new()
+    {
+        new() {ItemId="709",Count=20},
+        new() {ItemId="335",Count=10},
+        new() {ItemId="336",Count=5},
+        new() {ItemId="338",Count=10},
+        new() {ItemId="787",Count=1}
     };
     public ProgressionConfig Progression {get;set;}=ProgressionConfig.Default();
 
@@ -46,7 +70,17 @@ internal sealed class BreedingContentPack
         PredictionHighPrecisionSamples=PredictionHighPrecisionSamples,
         PredictionMaxCombinations=PredictionMaxCombinations,
         TransplantGrowthReductionDays=TransplantGrowthReductionDays,
+        ExtractionFee=ExtractionFee,
+        GeneEditingFee=GeneEditingFee,
+        GeneEditingModificationSurcharge=GeneEditingModificationSurcharge,
+        BlankCarrierPrice=BlankCarrierPrice,
         WorkbenchRecipe=WorkbenchRecipe?.Where(item=>item!=null)
+            .Select(item=>new BreedingRecipeIngredient{ItemId=item.ItemId,Count=item.Count}).ToList()
+            ??new List<BreedingRecipeIngredient>(),
+        BlankCarrierRecipe=BlankCarrierRecipe?.Where(item=>item!=null)
+            .Select(item=>new BreedingRecipeIngredient{ItemId=item.ItemId,Count=item.Count}).ToList()
+            ??new List<BreedingRecipeIngredient>(),
+        GeneWorkbenchRecipe=GeneWorkbenchRecipe?.Where(item=>item!=null)
             .Select(item=>new BreedingRecipeIngredient{ItemId=item.ItemId,Count=item.Count}).ToList()
             ??new List<BreedingRecipeIngredient>(),
         Progression=Progression?.Clone()??ProgressionConfig.Default()
@@ -57,14 +91,23 @@ internal sealed class BreedingContentPack
         if(FormatVersion!=CurrentFormatVersion||OwnerId!=BaseOfficialContent.OwnerId||
             string.IsNullOrWhiteSpace(Version)||Progression==null||!Progression.Valid())return false;
         if(NurseryFee<0||NurseryFee>1_000_000||HybridizationFee<0||HybridizationFee>1_000_000||
+            ExtractionFee<0||ExtractionFee>1_000_000||GeneEditingFee<0||GeneEditingFee>1_000_000||
+            GeneEditingModificationSurcharge<1||GeneEditingModificationSurcharge>1000||
+            BlankCarrierPrice<0||BlankCarrierPrice>1_000_000||
             MaxBatchAttempts<1||MaxBatchAttempts>100||
             BreedingDurationDays<1||BreedingDurationDays>30||TransplantGrowthReductionDays<0||
             TransplantGrowthReductionDays>7||PredictionDefaultSamples<1||
             PredictionDefaultSamples>PredictionHighPrecisionSamples||
             PredictionHighPrecisionSamples>65536||PredictionMaxCombinations<1||
-            PredictionMaxCombinations>100_000||WorkbenchRecipe==null||WorkbenchRecipe.Count==0||
-            WorkbenchRecipe.Count>16)return false;
-        foreach(var item in WorkbenchRecipe)
+            PredictionMaxCombinations>100_000||!ValidRecipe(WorkbenchRecipe)||
+            !ValidRecipe(BlankCarrierRecipe)||!ValidRecipe(GeneWorkbenchRecipe))return false;
+        return true;
+    }
+
+    private static bool ValidRecipe(List<BreedingRecipeIngredient>? recipe)
+    {
+        if(recipe==null||recipe.Count==0||recipe.Count>16)return false;
+        foreach(var item in recipe)
         {
             if(item==null||string.IsNullOrWhiteSpace(item.ItemId)||item.ItemId.Length>64||
                 item.ItemId.Trim()!=item.ItemId||item.Count<1||item.Count>9999)return false;

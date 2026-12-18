@@ -116,7 +116,9 @@ internal sealed class TechnologyUnlockConfig
     public int GeneBankRecipe {get;set;}=2;
     public int VarietyResearch {get;set;}=3;
     public int ProfessionTier1 {get;set;}=5;
-    public int GeneEngineeringBasic {get;set;}=6;
+    /// <summary>B6.3 确认：空白承载物/基因工程工作台配方与提取操作解锁等级 Lv.5</summary>
+    public int GeneEngineeringBasic {get;set;}=5;
+    /// <summary>B6.3 确认：精准等位基因编辑操作解锁等级 Lv.8</summary>
     public int GeneEngineeringAdvanced {get;set;}=8;
     public int ProfessionTier2 {get;set;}=10;
 

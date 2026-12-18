@@ -54,8 +54,8 @@ internal sealed class GeneticsProfessionEffectConfig
     /// <summary>研究员方向：降低科研与检测成本（成本倍率，中性 1.0，范围 0.25..1.0）。</summary>
     public double ResearchAndDetectionCostMultiplier {get;set;}=Neutral;
 
-    /// <summary>基因工程师方向：降低基因工程操作成本（成本倍率，中性 1.0，范围 0.25..1.0）。</summary>
-    public double GeneEngineeringCostMultiplier {get;set;}=Neutral;
+    /// <summary>基因工程师方向：降低基因工程综合金币费用（默认 0.75 即 -25%，范围 0.25..1.0；不折扣承载物消耗）。</summary>
+    public double GeneEngineeringCostMultiplier {get;set;}=0.75;
 
     /// <summary>遗传学家方向：提高遗传分析与科研效率（效率倍率，中性 1.0，范围 1.0..4.0）。</summary>
     public double GeneticAnalysisEfficiencyMultiplier {get;set;}=Neutral;

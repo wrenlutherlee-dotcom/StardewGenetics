@@ -44,9 +44,17 @@ internal sealed class HostEngineeringTestEnv
     internal byte[] Secret {get;}=Enumerable.Repeat((byte)7,32).ToArray();
     internal static readonly HostEngineeringEnvironment Environment=new(42,1,600,"spring");
 
+    private readonly int extractionFee;
+    private readonly int editingFee;
+    private readonly int surcharge;
+
     internal HostEngineeringTestEnv(Action<GeneticsCore,CoreSaveState>? seed=null,
-        Action<IGeneticsHostPolicyRegistry>? configurePolicies=null)
+        Action<IGeneticsHostPolicyRegistry>? configurePolicies=null,int extractionFee=200,
+        int editingFee=500,int surcharge=100)
     {
+        this.extractionFee=extractionFee;
+        this.editingFee=editingFee;
+        this.surcharge=surcharge;
         var schema=new SchemaReference(SchemaId,1);
         var pack=new GeneticContentPack
         {
@@ -104,14 +112,14 @@ internal sealed class HostEngineeringTestEnv
     {
         Assert.Equal(HostGameplayPolicyRegistrationStatus.Registered,Policies.RegisterBaseRule(
             new HostGameplayBaseRuleDefinition(Owner+".rule.extract.fee",HostGameplayPolicyKind.GoldFee,
-                new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),200,"Extraction",1)));
+                new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),extractionFee,"Extraction",1)));
         Assert.Equal(HostGameplayPolicyRegistrationStatus.Registered,Policies.RegisterBaseRule(
             new HostGameplayBaseRuleDefinition(Owner+".rule.edit.fee",HostGameplayPolicyKind.GoldFee,
-                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),500,"Edit",1)));
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),editingFee,"Edit",1)));
         Assert.Equal(HostGameplayPolicyRegistrationStatus.Registered,Policies.RegisterBaseRule(
             new HostGameplayBaseRuleDefinition(Owner+".rule.edit.surcharge",
                 HostGameplayPolicyKind.ModificationSurcharge,
-                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),100,"Surcharge",1)));
+                new HostGameplayPolicyScope(HostGameplayOperationKind.GeneEditing),surcharge,"Surcharge",1)));
     }
 
     internal HostGameplayPolicyEngine Engine()=>PolicyRegistry.TryFreeze()!;

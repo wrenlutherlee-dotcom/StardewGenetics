@@ -31,8 +31,9 @@ public sealed class B5R1GameplayPoliciesTests
         var (engine,registry)=Build();
         var snapshot=registry.Snapshot();
         Assert.True(snapshot.Frozen);
-        Assert.Equal(4,snapshot.BaseRules.Count);
-        Assert.Equal(4,snapshot.Policies.Count);
+        Assert.Equal(7,snapshot.BaseRules.Count);
+        Assert.Equal(6,snapshot.Policies.Count);
+        Assert.Equal(2,snapshot.EngineeringUnlocks.Count);
         Assert.All(snapshot.BaseRules,
             item=>Assert.StartsWith(BaseOfficialContent.OwnerId+".",item.Id,StringComparison.Ordinal));
         Assert.All(snapshot.Policies,
@@ -242,7 +243,7 @@ public sealed class B5R1GameplayPoliciesTests
         Assert.Equal(0.75,effects.TraditionalBreedingCostMultiplier);
         Assert.Equal(1.25,effects.PropagationEfficiencyMultiplier);
         Assert.Equal(0.8,effects.NurseryResourceCostMultiplier);
-        Assert.Equal(1.0,effects.GeneEngineeringCostMultiplier);
+        Assert.Equal(0.75,effects.GeneEngineeringCostMultiplier);
         Assert.Equal(1.0,effects.GeneticAnalysisEfficiencyMultiplier);
         var snapshot=GeneticsSkillConfig.Default();
         Assert.Contains(snapshot.Professions,item=>item.Key=="gene_engineer"&&item.Level==10&&item.ParentKey=="researcher");

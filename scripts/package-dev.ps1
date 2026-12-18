@@ -62,6 +62,8 @@ $baseFiles = @(
     'assets/sprites/codex.png',
     'assets/sprites/codex.json',
     'assets/sprites/workbench.png',
+    'assets/sprites/gene_engineering_workbench.png',
+    'assets/sprites/carriers.png',
     'assets/sprites/seedlings.png',
     'assets/sprites/breeding.png',
     'assets/sprites/breeding.json',

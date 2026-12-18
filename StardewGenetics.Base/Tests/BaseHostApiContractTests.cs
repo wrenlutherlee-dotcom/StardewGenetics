@@ -37,7 +37,10 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.HostOperations,
         HostApiCapabilities.Resources,
         HostApiCapabilities.EntityInspection,
-        HostApiCapabilities.GeneBank
+        HostApiCapabilities.GeneBank,
+        HostApiCapabilities.Breeding,
+        HostApiCapabilities.GameplayPolicies,
+        HostApiCapabilities.Engineering
     };
 
     [Fact]
