@@ -16,7 +16,9 @@ internal sealed record HostJointInventoryContext(
     Farmer Player,string SaveId,SpeciesBindings Bindings,HostJointRecoveryJournal Journal,
     GeneticInventorySnapshot Baseline,GeneticInventoryPlan Plan,PhysicalInventoryGuard Guard,
     Func<string,TrackedMaterial?> Current,Func<string,TrackedMaterial?> Candidate,
-    Func<InventorySlotChange,string?> OutputItemId,string Checkpoint);
+    Func<InventorySlotChange,string?> OutputItemId,string Checkpoint,
+    Func<string,TrackedCarrier?>? CurrentCarrier=null,Func<string,TrackedCarrier?>? CandidateCarrier=null,
+    StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? Inheritance=null);
 
 /// <summary>宿主统一联合事务入口；种植、收获和植株移除均在游戏主线程串行调用。</summary>
 internal sealed class HostJointTransactionExecutor
@@ -116,7 +118,8 @@ internal sealed class HostJointTransactionExecutor
         var current=Restore(snapshot);
         if(current==null)return JointCommitStatus.Rejected;
         var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
-            current.Lifecycle.Find,out var observations);
+            current.Lifecycle.Find,out var observations,null,current.Lifecycle.FindCarrier,
+            core.InheritanceDefinitions);
         if(scan.Snapshot==null)return JointCommitStatus.Rejected;
         var sourceSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==source);
         var targetSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==target);
@@ -135,7 +138,8 @@ internal sealed class HostJointTransactionExecutor
             bool Verify()
             {
                 var after=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
-                    current.Lifecycle.Find,out _);
+                    current.Lifecycle.Find,out _,null,current.Lifecycle.FindCarrier,
+                    core.InheritanceDefinitions);
                 return after.Snapshot!=null&&expected.SetEquals(after.Snapshot.Slots);
             }
             moving=true;
@@ -204,7 +208,8 @@ internal sealed class HostJointTransactionExecutor
         var state=Restore(current);
         if(state==null)return JointCommitStatus.Rejected;
         var scan=SmapiJointInventoryScanner.Scan(player,current.SaveId,0,core.Bindings,
-            state.Lifecycle.Find,out var observations);
+            state.Lifecycle.Find,out var observations,null,state.Lifecycle.FindCarrier,
+            core.InheritanceDefinitions);
         if(scan.Snapshot==null)return JointCommitStatus.Rejected;
         var address=physical.Address;
         var source=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
@@ -295,11 +300,14 @@ internal sealed class HostJointTransactionExecutor
                 var candidate=Restore(next);
                 if(current==null||candidate==null)return JointCommitStatus.Rejected;
                 var context=new HostJointInventoryContext(player,snapshot.SaveId,core.Bindings,journal,
-                    baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint);
+                    baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint,
+                    current.Lifecycle.FindCarrier,candidate.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                 var adapter=inventoryAdapterFactory==null
                     ?new SmapiJointPlayerInventory(player,snapshot.SaveId,core.Bindings,journal,
                         baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint,
-                        prepared.Events?.Any(e=>e!=null&&e.Type=="core.batch.split")==true)
+                        prepared.Events?.Any(e=>e!=null&&e.Type=="core.batch.split")==true,
+                        carrierCurrent:current.Lifecycle.FindCarrier,carrierCandidate:candidate.Lifecycle.FindCarrier,
+                        inheritance:core.InheritanceDefinitions)
                     :inventoryAdapterFactory(context);
                 if(adapter==null||adapter.Id!=plan.AdapterId)return JointCommitStatus.Rejected;
                 var coordinator=new JointInventoryTransaction(session.Store,adapter,

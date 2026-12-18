@@ -71,6 +71,7 @@ internal sealed class HostGeneBankTemplate : IEquatable<HostGeneBankTemplate>
         foreach(var pair in modData)
         {
             if(!HostGeneBank.ValidIdentifier(pair.Key)||pair.Key==HostGeneBank.MaterialBindingKey||
+                pair.Key==HostEngineeringKeys.CarrierBinding||
                 !keys.Add(pair.Key)||pair.Value==null||pair.Value.Length>HostGeneBank.MaximumModDataValueLength)
                 return false;
         }
@@ -111,7 +112,11 @@ internal sealed record HostGeneBankRecordState(
     string MaterialId,
     int Quantity,
     HostGeneBankTemplate Template,
-    bool Protected);
+    bool Protected)
+{
+    /// <summary>B6.2 起种质库可保存已装载单等位基因承载物批次；旧档缺省为普通遗传材料</summary>
+    public bool Carrier {get;init;}
+}
 
 /// <summary>权威种质库不可变状态快照；记录按地址稳定排序。</summary>
 internal sealed class HostGeneBankState
@@ -177,6 +182,8 @@ internal static class HostGeneBankStateCodec
         public ColorDto? Color {get;set;}
         public List<ModDataEntryDto>? ModData {get;set;}
         public bool Protected {get;set;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Carrier {get;set;}
     }
 
     private sealed class PayloadDto
@@ -211,7 +218,8 @@ internal static class HostGeneBankStateCodec
                     Key=pair.Key,
                     Value=pair.Value
                 }).ToList(),
-                Protected=record.Protected
+                Protected=record.Protected,
+                Carrier=record.Carrier
             }).ToList()
         };
         return JsonSerializer.Serialize(payload,Options);
@@ -254,7 +262,7 @@ internal static class HostGeneBankStateCodec
             var template=new HostGeneBankTemplate(record.QualifiedItemId,record.Quality,color,
                 record.ModData.Select(entry=>new KeyValuePair<string,string>(entry.Key,entry.Value)));
             records.Add(new HostGeneBankRecordState(record.RecordId,record.MaterialId,record.Quantity,
-                template,record.Protected));
+                template,record.Protected){Carrier=record.Carrier});
         }
         var candidate=new HostGeneBankState(records);
         if(!TryValidate(candidate,out error))return false;
@@ -338,7 +346,7 @@ internal static class HostGeneBankStateCodec
 internal static class HostGeneBankInvariant
 {
     internal static bool Validate(HostGeneBankState? bank,CoreSaveState? core,SpeciesBindings? bindings,
-        out string? error)
+        out string? error,StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
         error=null;
         if(!HostGeneBankStateCodec.TryValidate(bank,out error)||bank==null)return false;
@@ -350,6 +358,35 @@ internal static class HostGeneBankInvariant
         var recorded=new HashSet<string>(StringComparer.Ordinal);
         foreach(var record in bank.Records)
         {
+            if(record.Carrier)
+            {
+                var carrier=core.Lifecycle.FindCarrier(record.MaterialId);
+                if(carrier?.Carrier?.Payload==null||carrier.Carrier.MaterialId!=record.MaterialId)
+                {
+                    error="host.bank.material_missing";
+                    return false;
+                }
+                if(carrier.State!="core.stored")
+                {
+                    error="host.bank.material_state";
+                    return false;
+                }
+                if(carrier.Quantity!=record.Quantity)
+                {
+                    error="host.bank.quantity_mismatch";
+                    return false;
+                }
+                if(!string.Equals(carrier.Carrier.Payload.ResourceId,record.Template.QualifiedItemId,
+                    StringComparison.Ordinal)||
+                    StardewGenetics.Core.Inheritance.InheritanceCarrierValidation.Validate(
+                        carrier.Carrier,inheritance).Count!=0)
+                {
+                    error="host.bank.template_mapping";
+                    return false;
+                }
+                recorded.Add(record.MaterialId);
+                continue;
+            }
             var material=core.Lifecycle.Find(record.MaterialId);
             if(material==null||material.Record.MaterialId!=record.MaterialId)
             {
@@ -384,6 +421,16 @@ internal static class HostGeneBankInvariant
         {
             if(material==null||material.State!="core.stored")continue;
             string? id=material.Record.MaterialId;
+            if(string.IsNullOrWhiteSpace(id)||!recorded.Contains(id))
+            {
+                error="host.bank.orphan_stored";
+                return false;
+            }
+        }
+        foreach(var carrier in core.Lifecycle.ExportCarriers())
+        {
+            if(carrier==null||carrier.State!="core.stored")continue;
+            string? id=carrier.Carrier?.MaterialId;
             if(string.IsNullOrWhiteSpace(id)||!recorded.Contains(id))
             {
                 error="host.bank.orphan_stored";
@@ -428,6 +475,21 @@ internal static class HostGeneBankObservation
         var result=new List<ObservedInventorySlot>(bank.Records.Count);
         foreach(var record in bank.Records)
         {
+            if(record.Carrier)
+            {
+                result.Add(new ObservedInventorySlot(
+                    HostGeneBankAddress.Create(record.RecordId),
+                    null,
+                    record.Quantity,
+                    PhysicalFingerprint:record.Template.Fingerprint(),
+                    RequireSpeciesMapping:false)
+                {
+                    InheritanceCarrierBinding=StardewGenetics.Core.Inheritance.InheritanceCarrierBindingCodec.Encode(
+                        new(1,saveId,record.MaterialId)),
+                    CarrierResourceId=record.Template.QualifiedItemId
+                });
+                continue;
+            }
             var mapping=bindings.Find("stardew",record.Template.QualifiedItemId,HostGeneBank.ItemRole);
             string? speciesId=mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null;
             string binding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,record.MaterialId));
@@ -449,18 +511,32 @@ internal static class HostGeneBankObservation
 internal static class HostGeneBankSnapshotBuilder
 {
     internal static HostGeneBankSnapshot Build(long coreRevision,HostGeneBankState bank,int bankRevision,
-        string saveId,CoreSaveState core,SpeciesBindings bindings,Func<HostGeneBankTemplate,string>? displayName)
+        string saveId,CoreSaveState core,SpeciesBindings bindings,Func<HostGeneBankTemplate,string>? displayName,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
-        if(!HostGeneBankInvariant.Validate(bank,core,bindings,out var invariantError))
+        if(!HostGeneBankInvariant.Validate(bank,core,bindings,out var invariantError,inheritance))
             return new(HostGeneBankReadStatus.Corrupt,invariantError);
         var records=new List<HostGeneBankRecord>(bank.Records.Count);
         foreach(var record in bank.Records)
         {
-            string binding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,record.MaterialId));
-            var lookup=HostMaterialEntityLookupLogic.ResolveItem(binding,record.Template.QualifiedItemId,
-                record.Quantity,saveId,bindings,core.Lifecycle.Find);
-            if(!lookup.Resolved||lookup.Material==null)
-                return new(HostGeneBankReadStatus.Corrupt,"host.bank.lookup_failed");
+            HostMaterialEntityLookup lookup;
+            if(record.Carrier)
+            {
+                var carrier=core.Lifecycle.FindCarrier(record.MaterialId);
+                if(carrier?.Carrier?.Payload==null)
+                    return new(HostGeneBankReadStatus.Corrupt,"host.bank.lookup_failed");
+                lookup=new HostMaterialEntityLookup(HostMaterialLookupStatus.UnsupportedEntity,
+                    record.MaterialId,carrier.Carrier.Payload.SourceSpeciesId,
+                    record.Template.QualifiedItemId,"carrier",HostMaterialEntityKind.Item);
+            }
+            else
+            {
+                string binding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,record.MaterialId));
+                lookup=HostMaterialEntityLookupLogic.ResolveItem(binding,record.Template.QualifiedItemId,
+                    record.Quantity,saveId,bindings,core.Lifecycle.Find);
+                if(!lookup.Resolved||lookup.Material==null)
+                    return new(HostGeneBankReadStatus.Corrupt,"host.bank.lookup_failed");
+            }
             string name=record.Template.QualifiedItemId;
             try
             {
@@ -472,7 +548,7 @@ internal static class HostGeneBankSnapshotBuilder
             }
             records.Add(new HostGeneBankRecord(record.RecordId,record.MaterialId,record.Quantity,
                 record.Template.QualifiedItemId,name,record.Template.Quality,record.Template.Color,
-                record.Protected,lookup));
+                record.Protected,lookup){IsCarrier=record.Carrier});
         }
         return new HostGeneBankSnapshot(HostGeneBankReadStatus.Available,null,coreRevision,bankRevision,
             records.AsReadOnly());
@@ -616,11 +692,14 @@ internal sealed class HostGeneBankPlanner
     private readonly string saveId;
     private readonly string playerContainerId;
     private readonly Func<HostGeneBankTemplate,int> maxStack;
+    private readonly StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance;
 
     internal HostGeneBankPlanner(ICoreTransactionStore store,Func<CoreSaveSnapshot,CoreSaveState?> restore,
         SpeciesBindings bindings,MaterialMergeService merge,string rulesFingerprint,string saveId,
-        string playerContainerId,Func<HostGeneBankTemplate,int> maxStack)
+        string playerContainerId,Func<HostGeneBankTemplate,int> maxStack,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
+        this.inheritance=inheritance;
         this.store=store??throw new ArgumentNullException(nameof(store));
         this.restore=restore??throw new ArgumentNullException(nameof(restore));
         this.bindings=bindings??throw new ArgumentNullException(nameof(bindings));
@@ -654,7 +733,7 @@ internal sealed class HostGeneBankPlanner
             return false;
         }
         bank=decoded;bankRevision=revision;
-        if(!HostGeneBankInvariant.Validate(bank,state,bindings,out error))
+        if(!HostGeneBankInvariant.Validate(bank,state,bindings,out error,inheritance))
         {
             failure=HostGeneBankPlanOutcome.Reject(error??"host.bank.corrupt",HostOperationStatus.Unavailable);
             return false;
@@ -743,7 +822,7 @@ internal sealed class HostGeneBankPlanner
             !HostGeneBankStateCodec.TryReadExtension(candidateState,out var writtenBank,out int writtenRevision,
                 out _)||writtenBank==null||writtenRevision!=bankRevision+1||
             HostGeneBankStateCodec.Encode(writtenBank)!=HostGeneBankStateCodec.Encode(next)||
-            !HostGeneBankInvariant.Validate(writtenBank,candidateState,bindings,out _))
+            !HostGeneBankInvariant.Validate(writtenBank,candidateState,bindings,out _,inheritance))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         return new HostGeneBankPlanOutcome
         {
@@ -1263,7 +1342,7 @@ internal sealed class HostGeneBankPlanner
             !HostGeneBankStateCodec.TryReadExtension(candidateState,out var writtenBank,out int writtenRevision,
                 out _)||writtenBank==null||writtenRevision!=bankRevision+1||
             HostGeneBankStateCodec.Encode(writtenBank)!=HostGeneBankStateCodec.Encode(nextBank)||
-            !HostGeneBankInvariant.Validate(writtenBank,candidateState,bindings,out _))
+            !HostGeneBankInvariant.Validate(writtenBank,candidateState,bindings,out _,inheritance))
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         return new HostGeneBankPlanOutcome
         {

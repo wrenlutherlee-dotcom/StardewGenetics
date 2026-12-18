@@ -28,11 +28,16 @@ internal sealed class SmapiItemContainer : IInventoryContainer
     internal static ObservedInventorySlot ObserveItem(InventoryAddress address,Item item,SpeciesBindings? bindings)
     {
         var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
+        var carrierRaw=item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierValue)?carrierValue:null;
         var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
         return new(address,raw,item.Stack,
-            SpeciesId:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,
+            SpeciesId:carrierRaw!=null?null:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,
             PhysicalFingerprint:SmapiItemFingerprint.Compute(item),
-            RequireSpeciesMapping:bindings!=null,CarrierDefinitionId:mapping?.CarrierDefinitionId);
+            RequireSpeciesMapping:bindings!=null&&carrierRaw==null,CarrierDefinitionId:mapping?.CarrierDefinitionId)
+        {
+            InheritanceCarrierBinding=carrierRaw,
+            CarrierResourceId=carrierRaw!=null?item.QualifiedItemId:null
+        };
     }
 
     // 游标是同一玩家的临时槽，不混入普通背包索引或始祖发现。
@@ -80,20 +85,34 @@ internal sealed record SmapiPhysicalItemSlot(InventoryAddress Address,Func<bool>
     internal static SmapiPhysicalItemSlot? List(InventoryAddress address,IList<Item> items,int index,
         bool allowAppend,Func<bool> available)
     {
-        int count=items.Count;
-        if(index<0||index>count||index==count&&!allowAppend)return null;
-        bool append=index==count,attempted=false;
-        bool Available()=>available()&&(items.Count==count||append&&attempted&&items.Count==count+1);
+        int originalCount=items.Count;
+        if(index<0||index>originalCount&&!allowAppend)return null;
+        bool attempted=false;
+        bool append=index>=originalCount;
+        int expectedAfter=append?index+1:originalCount;
+        bool Available()=>available()&&(items.Count==originalCount||attempted&&items.Count==expectedAfter);
         Item? Read()=>index<items.Count?items[index]:null;
         void Write(Item? item)
         {
             if(!Available())throw new InvalidOperationException("Physical inventory slot unavailable.");
-            if(append&&item!=null&&items.Count==count)
-            {attempted=true;items.Add(item);}
-            else if(append&&item==null&&items.Count==count+1)items.RemoveAt(index);
-            else if(!append)items[index]=item!;
-            else if(item!=null&&items.Count==count+1)items[index]=item;
-            else if(item!=null)throw new InvalidOperationException("Invalid appended slot write.");
+            if(!append)
+            {
+                items[index]=item!;
+                attempted=true;
+                return;
+            }
+            if(item!=null)
+            {
+                while(items.Count<index)items.Add(null!);
+                if(items.Count==index)items.Add(item);
+                else if(items.Count==index+1)items[index]=item;
+                else throw new InvalidOperationException("Invalid appended slot write.");
+                attempted=true;
+                return;
+            }
+            if(items.Count>index)items.RemoveAt(index);
+            while(items.Count>originalCount)items.RemoveAt(items.Count-1);
+            attempted=true;
         }
         return new(address,Available,Read,Write);
     }

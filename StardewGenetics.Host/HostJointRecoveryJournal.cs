@@ -235,6 +235,13 @@ internal sealed record HostOrdinaryHarvestSaveConfirmation(string CheckpointFing
 /// <summary>育苗金币结算证据；用于证明金币副作用与联合事务意图一致。</summary>
 internal sealed record HostBreedingMoneyEvidence(string TransactionId,int MoneyBefore,int MoneyAfter);
 
+/// <summary>B6.2 工程联合事务金币与普通空白载体资源证据；记录在物理写入前并用于恢复/保存门禁核验</summary>
+internal sealed record HostEngineeringResourceEvidence(
+    string TransactionId,
+    int MoneyBefore,
+    int MoneyAfter,
+    IReadOnlyList<HostEngineeringPlainChange> PlainChanges);
+
 /// <summary>普通种植前的空地块状态及预期植株身份。</summary>
 internal sealed record HostPlantingMutationEvidence(string TransactionId,InventoryAddress CropAddress,
     string PlantMaterialId,string PlantObjectId,int DirtState,string? Fertilizer,int PaddyCache,uint SeedsSown,HostPlantingAfterState? After=null);
@@ -646,7 +653,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         HistoryCursor? ArchivedHistory=null,
         IReadOnlyList<HostOrdinaryHarvestOutputEvidence>? OrdinaryHarvestOutputs=null,
         HostOrdinaryHarvestSaveConfirmation? OrdinarySaveConfirmation=null,
-        HostBreedingMoneyEvidence? BreedingMoney=null)
+        HostBreedingMoneyEvidence? BreedingMoney=null,
+        HostEngineeringResourceEvidence? EngineeringResources=null)
     {
         // 只在当前加载视图中保存各前缀游标，用于原子截断；不写入主日志或历史帧。
         [System.Text.Json.Serialization.JsonIgnore]
@@ -713,6 +721,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     throw new InvalidDataException("Invalid ordinary harvest save confirmation.");
                 if(item.BreedingMoney!=null&&!ValidBreedingMoneyEvidence(item.BreedingMoney,item.Intent))
                     throw new InvalidDataException("Invalid breeding money evidence.");
+                if(item.EngineeringResources!=null&&
+                    !ValidEngineeringResourceEvidence(item.EngineeringResources,item.Intent))
+                    throw new InvalidDataException("Invalid engineering resource evidence.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -819,7 +830,10 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             },
             PlantingMutation=planting,
             OrdinaryHarvestOutputs=item.OrdinaryHarvestOutputs==null?null:
-                Array.AsReadOnly(item.OrdinaryHarvestOutputs.ToArray())
+                Array.AsReadOnly(item.OrdinaryHarvestOutputs.ToArray()),
+            EngineeringResources=item.EngineeringResources==null?null:
+                item.EngineeringResources with {PlainChanges=Array.AsReadOnly(
+                    item.EngineeringResources.PlainChanges.ToArray())}
         };
     }
 
@@ -1155,6 +1169,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
+        if(HostEngineeringIntentValidation.IsEngineeringInventoryOnly(intent))return true;
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
             intent.Inventory is not { } plan||
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
@@ -1433,6 +1448,66 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Persist(entry with {BreedingMoney=evidence});
         return true;
     }
+
+    internal static bool ValidEngineeringResourceEvidence(HostEngineeringResourceEvidence? evidence,
+        JointInventoryIntent intent)
+    {
+        if(evidence==null||intent?.Core==null||string.IsNullOrWhiteSpace(evidence.TransactionId)||
+            evidence.TransactionId!=intent.Core.Id||evidence.MoneyBefore<0||evidence.MoneyAfter<0||
+            evidence.MoneyAfter>evidence.MoneyBefore||evidence.PlainChanges==null||
+            intent.Core.Events is not {Count:1} events||events[0] is not { } evt||
+            evt.Type is not ("core.engineering.extract" or "core.engineering.edit")||
+            string.IsNullOrWhiteSpace(evt.Payload))
+            return false;
+        try
+        {
+            var payload=JsonSerializer.Deserialize<HostEngineeringEventPayload>(evt.Payload);
+            if(payload==null||payload.MoneyBefore!=evidence.MoneyBefore||
+                payload.MoneyAfter!=evidence.MoneyAfter||
+                payload.MoneyBefore-payload.MoneyAfter!=payload.GoldCost||
+                payload.BlankChanges==null||payload.BlankChanges.Count!=evidence.PlainChanges.Count)
+                return false;
+            for(int i=0;i<evidence.PlainChanges.Count;i++)
+            {
+                var actual=evidence.PlainChanges[i];var expected=payload.BlankChanges[i];
+                if(actual==null||expected==null||actual.Address!=expected.Address||
+                    actual.ItemId!=expected.ItemId||actual.BeforeQuantity!=expected.BeforeQuantity||
+                    actual.AfterQuantity!=expected.AfterQuantity||
+                    actual.BeforeFingerprint!=expected.BeforeFingerprint||
+                    actual.AfterFingerprint!=expected.AfterFingerprint)return false;
+            }
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+
+    internal bool RecordEngineeringResourceEvidence(string transactionId,int moneyBefore,int moneyAfter,
+        IReadOnlyList<HostEngineeringPlainChange> plainChanges)
+    {
+        var entry=Load();
+        if(entry==null||entry.Intent.Core.Id!=transactionId||
+            entry.State!=InventoryApplyState.Unknown||entry.CoreCompleted||
+            entry.EngineeringResources!=null)return false;
+        var evidence=new HostEngineeringResourceEvidence(transactionId,moneyBefore,moneyAfter,
+            Array.AsReadOnly((plainChanges??Array.Empty<HostEngineeringPlainChange>()).ToArray()));
+        if(!ValidEngineeringResourceEvidence(evidence,entry.Intent))return false;
+        Persist(entry with {EngineeringResources=evidence});
+        return true;
+    }
+
+    internal bool HasEngineeringResourceEvidence
+    {
+        get
+        {
+            var entry=Load();
+            return entry!=null&&(entry.EngineeringResources!=null||
+                HistoryOf(entry).Any(item=>item.EngineeringResources!=null));
+        }
+    }
+
+    internal HostEngineeringResourceEvidence? CurrentEngineeringResourceEvidence=>Load()?.EngineeringResources;
 
     internal bool HasBreedingMoneyEvidence
     {
@@ -2049,14 +2124,17 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         foreach(var pair in expected)
         {
             var material=saved.Lifecycle.Find(pair.Key);
+            var trackedCarrier=material==null?saved.Lifecycle.FindCarrier(pair.Key):null;
+            int? trackedQuantity=material?.Quantity??trackedCarrier?.Quantity;
+            string? trackedState=material?.State??trackedCarrier?.State;
             var slot=actual.GetValueOrDefault(pair.Key);
             if(pair.Value==null)
             {
-                if(material!=null||slot!=null)return false;
+                if(trackedQuantity!=null||material!=null||trackedCarrier!=null||slot!=null)return false;
             }
-            else if(material==null||material.Quantity!=pair.Value||
+            else if(trackedQuantity!=pair.Value||
                 (HostGeneBankAddress.IsCanonical(slot?.Address)?
-                    material.State!="core.stored":material.State!="core.active")||
+                    trackedState!="core.stored":trackedState!="core.active")||
                 slot==null||slot.Quantity!=pair.Value||
                 !IsPersistentMovableSlot(slot.Address,player)||!addressExists(slot.Address))return false;
         }
@@ -2426,26 +2504,30 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         foreach(var pair in finalByMaterial)
         {
             var material=committed.Lifecycle.Find(pair.Key);
+            var trackedCarrier=material==null?committed.Lifecycle.FindCarrier(pair.Key):null;
             var actual=actualByMaterial.GetValueOrDefault(pair.Key);
-            if(material==null)return false;
+            if(material==null&&trackedCarrier?.Carrier==null)return false;
             if(pair.Value is not { } expected)
             {
-                if(actual!=null||material.State is not ("core.consumed" or "core.dead" or "core.destroyed"))
+                string? terminalState=material?.State??trackedCarrier?.State;
+                if(actual!=null||terminalState is not ("core.consumed" or "core.dead" or "core.destroyed"))
                     return false;
                 continue;
             }
             // 已证明本次保存会省略的普通地面物品不是持久库存。
             // 只允许最终材料对账采用这份证据，不为历史回滚伪造物理槽位。
+            int trackedQuantity=material!=null?material.Quantity:trackedCarrier!.Quantity;
+            string trackedState=material!=null?material.State:trackedCarrier!.State;
             if(omittedByMaterial!=null&&omittedByMaterial.TryGetValue(pair.Key,out var omitted))
             {
                 if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _)||
-                    omitted.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
-                    material.State!="core.active"||
+                    omitted.Quantity!=expected.Quantity||trackedQuantity!=expected.Quantity||
+                    trackedState!="core.active"||
                     (actual!=null&&(actual!=omitted||!addressExists(actual.Address))))return false;
                 continue;
             }
-            if(actual==null||actual.Quantity!=expected.Quantity||material.Quantity!=expected.Quantity||
-                material.State is not ("core.active" or "core.stored")||!addressExists(actual.Address))return false;
+            if(actual==null||actual.Quantity!=expected.Quantity||trackedQuantity!=expected.Quantity||
+                trackedState is not ("core.active" or "core.stored")||!addressExists(actual.Address))return false;
             if(HostPlantSlotAddress.TryParse(expected.Address,out _,out _,out _)||
                 HostInventoryAddressEvidence.TryStockSlot(expected.Address,out var expectedKind,out _,out _)&&
                     expectedKind=="junimo-hut")

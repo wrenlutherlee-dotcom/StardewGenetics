@@ -125,7 +125,8 @@ internal sealed class SmapiFounderBootstrap
                 continue;
 
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,inventoryRevision,
-                core.Bindings,currentState.Lifecycle.Find,out var jointObservations);
+                core.Bindings,currentState.Lifecycle.Find,out var jointObservations,null,
+                currentState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
             if(scan.Snapshot==null)return new(registered,JointCommitStatus.Rejected,scan.Issues);
 
             var materialId=HostStableIdentity.Derive(secret,"founder-material",saveId,

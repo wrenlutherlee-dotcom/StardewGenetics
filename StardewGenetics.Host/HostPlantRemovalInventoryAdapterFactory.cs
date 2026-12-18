@@ -45,7 +45,8 @@ internal static class HostPlantRemovalInventoryAdapterFactory
                 :context.Baseline.Revision;
             var find=physicalApplied?context.Candidate:context.Current;
             var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
-                revision,context.Bindings,find,out var observations);
+                revision,context.Bindings,find,out var observations,null,
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 throw new InvalidOperationException("Plant-removal inventory scan is incomplete.");
 

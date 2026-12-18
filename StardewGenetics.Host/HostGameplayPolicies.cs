@@ -24,7 +24,18 @@ internal static class HostGameplayPolicyErrors
     internal const string Corrupt="host.gameplay_policy.corrupt";
     internal const string Capacity="host.gameplay_policy.capacity";
     internal const string FeeMismatch="host.gameplay_policy.fee_mismatch";
+    internal const string UnlockInvalid="host.gameplay_policy.unlock_invalid";
 }
+
+/// <summary>B6.2 工程解锁规则已冻结注册记录；求值仅返回是否允许，不接触实体或存档</summary>
+internal sealed record HostGameplayPolicyUnlockRegistration(
+    string Id,
+    string OwnerId,
+    HostGameplayPolicyScope Scope,
+    string Name,
+    string? Description,
+    int Version,
+    Func<HostEngineeringUnlockContext,bool> Evaluate);
 
 /// <summary>已冻结的玩法策略注册记录；基础规则与调整策略共用注册规范。</summary>
 internal sealed record HostGameplayPolicyRegistration(
@@ -55,6 +66,7 @@ internal sealed class HostGameplayPolicyRegistry
 
     private readonly object sync=new();
     private readonly List<HostGameplayPolicyRegistration> entries=new();
+    private readonly List<HostGameplayPolicyUnlockRegistration> unlocks=new();
     private readonly HashSet<string> ids=new(StringComparer.Ordinal);
     private HostGameplayPolicyEngine? engine;
     private bool frozen;
@@ -73,9 +85,34 @@ internal sealed class HostGameplayPolicyRegistry
             if(candidate==null||!ValidOwnerId(ownerId))return HostGameplayPolicyRegistrationStatus.Unauthorized;
             if(!ValidScopedId(ownerId,candidate.Id))return HostGameplayPolicyRegistrationStatus.ForeignNamespace;
             if(!ValidateRegistration(ownerId,candidate))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
-            if(entries.Count>=MaximumRegistrations)return HostGameplayPolicyRegistrationStatus.LimitReached;
+            if(entries.Count+unlocks.Count>=MaximumRegistrations)return HostGameplayPolicyRegistrationStatus.LimitReached;
             if(!ids.Add(candidate.Id))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
             entries.Add(candidate);
+            return HostGameplayPolicyRegistrationStatus.Registered;
+        }
+    }
+
+    internal HostGameplayPolicyRegistrationStatus RegisterUnlock(string ownerId,
+        HostGameplayPolicyUnlockRegistration? candidate)
+    {
+        lock(sync)
+        {
+            if(frozen)return HostGameplayPolicyRegistrationStatus.Closed;
+            if(candidate==null||!ValidOwnerId(ownerId))return HostGameplayPolicyRegistrationStatus.Unauthorized;
+            if(!ValidScopedId(ownerId,candidate.Id))return HostGameplayPolicyRegistrationStatus.ForeignNamespace;
+            if(!string.Equals(candidate.OwnerId,ownerId,StringComparison.Ordinal)||
+                candidate.Scope==null||candidate.Scope.Operation is not (HostGameplayOperationKind.Extraction or
+                    HostGameplayOperationKind.GeneEditing)||
+                candidate.Scope.Variant!=null||candidate.Evaluate==null||
+                string.IsNullOrWhiteSpace(candidate.Name)||candidate.Name.Length>MaximumNameLength||
+                candidate.Name.Trim()!=candidate.Name||
+                (candidate.Description!=null&&candidate.Description.Length>MaximumDescriptionLength)||
+                !ValidCondition(candidate.Scope.SpeciesId)||
+                !ValidCondition(candidate.Scope.ItemId)||candidate.Version<1)
+                return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            if(entries.Count+unlocks.Count>=MaximumRegistrations)return HostGameplayPolicyRegistrationStatus.LimitReached;
+            if(!ids.Add(candidate.Id))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            unlocks.Add(candidate);
             return HostGameplayPolicyRegistrationStatus.Registered;
         }
     }
@@ -89,7 +126,8 @@ internal sealed class HostGameplayPolicyRegistry
             if(engine==null)
             {
                 var sorted=entries.OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
-                engine=new HostGameplayPolicyEngine(sorted,log);
+                var unlockSorted=unlocks.OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
+                engine=new HostGameplayPolicyEngine(sorted,log,unlockSorted);
             }
             return engine;
         }
@@ -110,7 +148,10 @@ internal sealed class HostGameplayPolicyRegistry
             var policies=entries.Where(item=>!item.IsBaseRule).OrderBy(item=>item.Id,StringComparer.Ordinal)
                 .Select(item=>new HostGameplayPolicyDefinition(item.Id,item.Kind,item.Scope,item.Name,
                     item.Version,item.Description)).ToArray();
-            return new HostGameplayPolicySnapshot(frozen,rules,policies);
+            var unlockSnapshot=unlocks.OrderBy(item=>item.Id,StringComparer.Ordinal)
+                .Select(item=>new HostEngineeringUnlockDefinition(item.Id,item.Scope,item.Name,
+                    item.Version,item.Description)).ToArray();
+            return new HostGameplayPolicySnapshot(frozen,rules,policies){EngineeringUnlocks=unlockSnapshot};
         }
     }
 
@@ -144,6 +185,9 @@ internal sealed class HostGameplayPolicyRegistry
             HostGameplayPolicyKind.MaterialConsumption or HostGameplayPolicyKind.OutputQuantity,
         HostGameplayOperationKind.ArtificialHybridization=>kind==HostGameplayPolicyKind.GoldFee,
         HostGameplayOperationKind.ClonalProduction=>kind==HostGameplayPolicyKind.OutputQuantity,
+        HostGameplayOperationKind.Extraction=>kind==HostGameplayPolicyKind.GoldFee,
+        HostGameplayOperationKind.GeneEditing=>kind is HostGameplayPolicyKind.GoldFee or
+            HostGameplayPolicyKind.ModificationSurcharge,
         _=>false
     };
 
@@ -152,7 +196,18 @@ internal sealed class HostGameplayPolicyRegistry
         {
             HostGameplayOperationKind.Nursery=>Supports(operation,kind),
             HostGameplayOperationKind.ArtificialHybridization=>kind==HostGameplayPolicyKind.GoldFee,
+            HostGameplayOperationKind.Extraction=>kind==HostGameplayPolicyKind.GoldFee,
+            HostGameplayOperationKind.GeneEditing=>kind is HostGameplayPolicyKind.GoldFee or
+                HostGameplayPolicyKind.ModificationSurcharge,
             _=>false
+        };
+
+    internal static bool SupportsPolicy(HostGameplayOperationKind operation,HostGameplayPolicyKind kind)=>
+        operation switch
+        {
+            HostGameplayOperationKind.Extraction=>kind==HostGameplayPolicyKind.GoldFee,
+            HostGameplayOperationKind.GeneEditing=>kind==HostGameplayPolicyKind.GoldFee,
+            _=>Supports(operation,kind)
         };
 
     private static bool ValidateRegistration(string ownerId,HostGameplayPolicyRegistration item)
@@ -175,7 +230,7 @@ internal sealed class HostGameplayPolicyRegistry
         }
         else
         {
-            if(!Supports(item.Scope.Operation,item.Kind)||item.Evaluate==null||item.BaseValue!=0)return false;
+            if(!SupportsPolicy(item.Scope.Operation,item.Kind)||item.Evaluate==null||item.BaseValue!=0)return false;
         }
         if(!ValidCondition(item.Scope.SpeciesId)||!ValidCondition(item.Scope.ItemId)||!ValidCondition(item.Scope.Variant))
             return false;
@@ -219,6 +274,17 @@ internal sealed class HostGameplayPolicyRegistry
             HostGameplayPolicyDefinition? policy,
             Func<HostGameplayPolicyContext,HostGameplayPolicyAdjustment>? evaluate)=>
             RegisterPolicy(policy,HostGameplayPolicyKind.OutputQuantity,evaluate);
+
+        public HostGameplayPolicyRegistrationStatus RegisterEngineeringUnlock(
+            HostEngineeringUnlockDefinition? definition,
+            Func<HostEngineeringUnlockContext,bool>? evaluate)
+        {
+            if(definition==null||string.IsNullOrWhiteSpace(definition.Id))
+                return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            return owner.RegisterUnlock(ownerId,new HostGameplayPolicyUnlockRegistration(
+                definition.Id,ownerId,definition.Scope,definition.Name??string.Empty,
+                definition.Description,definition.Version,evaluate!));
+        }
 
         private HostGameplayPolicyRegistrationStatus RegisterPolicy(HostGameplayPolicyDefinition? policy,
             HostGameplayPolicyKind expectedKind,
@@ -481,6 +547,22 @@ internal sealed record HostGameplayEvaluation(
         new(false,code,null,null,false,0,null,null,false,0);
 }
 
+/// <summary>B6.2 工程费用权威报价：基础费用 + 有效改造附加费用之和后乘 GoldFee 综合倍率并向上取整</summary>
+internal sealed record HostEngineeringFeeQuote(
+    int BaseCost,
+    int ModificationCount,
+    int ModificationSurchargeTotal,
+    int Subtotal,
+    int FinalCost,
+    decimal Multiplier,
+    IReadOnlyList<HostGameplayPolicyLine> Policies);
+
+internal sealed record HostEngineeringFeeEvaluation(
+    bool Success,string? ErrorCode,HostEngineeringFeeQuote? Quote)
+{
+    internal static HostEngineeringFeeEvaluation Fail(string code)=>new(false,code,null);
+}
+
 /// <summary>
 /// 冻结后的纯玩法策略计算器：稳定排序、固定精度乘法组合、统一取整、溢出与非法值拒绝、
 /// 确定性余数累计；预览与执行共用同一 Evaluate 路径且不直接修改任何实体。
@@ -499,12 +581,16 @@ internal sealed class HostGameplayPolicyEngine
     internal const decimal CombinedMaximum=1_000_000m;
 
     private readonly HostGameplayPolicyRegistration[] entries;
+    private readonly HostGameplayPolicyUnlockRegistration[] unlocks;
     private readonly Action<string>? log;
     private static readonly BigInteger FixedScale=new(RemainderScale);
 
-    internal HostGameplayPolicyEngine(HostGameplayPolicyRegistration[]? entries,Action<string>? log=null)
+    internal HostGameplayPolicyEngine(HostGameplayPolicyRegistration[]? entries,Action<string>? log=null,
+        HostGameplayPolicyUnlockRegistration[]? unlocks=null)
     {
         this.entries=(entries??Array.Empty<HostGameplayPolicyRegistration>())
+            .Where(item=>item!=null).OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
+        this.unlocks=(unlocks??Array.Empty<HostGameplayPolicyUnlockRegistration>())
             .Where(item=>item!=null).OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
         this.log=log;
     }
@@ -513,7 +599,107 @@ internal sealed class HostGameplayPolicyEngine
         entries.Where(item=>item.IsBaseRule).Select(item=>new HostGameplayBaseRuleDefinition(item.Id,item.Kind,
             item.Scope,item.BaseValue,item.Name,item.Version,item.Description)).ToArray(),
         entries.Where(item=>!item.IsBaseRule).Select(item=>new HostGameplayPolicyDefinition(item.Id,item.Kind,
-            item.Scope,item.Name,item.Version,item.Description)).ToArray());
+            item.Scope,item.Name,item.Version,item.Description)).ToArray())
+    {
+        EngineeringUnlocks=unlocks.Select(item=>new HostEngineeringUnlockDefinition(item.Id,item.Scope,
+            item.Name,item.Version,item.Description)).ToArray()
+    };
+
+    /// <summary>按当前权威只读上下文评估全部匹配工程解锁规则；任一项拒绝/异常即锁定，未注册规则默认开放</summary>
+    internal bool EvaluateEngineeringUnlocks(HostEngineeringUnlockContext? context,
+        out IReadOnlyList<string> failed,out string? error)
+    {
+        var list=new List<string>();
+        failed=list;
+        error=null;
+        if(context==null||!Enum.IsDefined(typeof(HostEngineeringOperation),context.Operation)||
+            string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0)
+        {
+            error=HostGameplayPolicyErrors.InvalidContext;
+            return false;
+        }
+        HostGameplayOperationKind operation=context.Operation==HostEngineeringOperation.Extraction
+            ?HostGameplayOperationKind.Extraction:HostGameplayOperationKind.GeneEditing;
+        foreach(var rule in unlocks)
+        {
+            if(rule.Scope==null||rule.Scope.Operation!=operation)continue;
+            if(rule.Scope.SpeciesId!=null&&!string.Equals(rule.Scope.SpeciesId,context.SpeciesId,StringComparison.Ordinal))
+                continue;
+            if(rule.Scope.ItemId!=null&&!string.Equals(rule.Scope.ItemId,context.ItemId,StringComparison.Ordinal))
+                continue;
+            bool allowed;
+            try{allowed=rule.Evaluate(context);}
+            catch(Exception ex)
+            {
+                error=HostGameplayPolicyErrors.UnlockInvalid;
+                Log($"{error}: unlock rule '{rule.Id}' threw {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
+            if(!allowed)list.Add(rule.Id);
+        }
+        return list.Count==0;
+    }
+
+    /// <summary>
+    /// B6.2 工程权威费用计算：基础费用取匹配 GoldFee 基础规则；编辑附加费用取匹配
+    /// ModificationSurcharge 基础规则 × Core 校验后的实际替换数；综合 GoldFee 策略倍率一次向上取整。
+    /// 不写入余数或任何实体状态；非法策略/缺失基础/溢出拒绝。
+    /// </summary>
+    internal HostEngineeringFeeEvaluation EvaluateEngineeringFee(HostGameplayPolicyContext? context)
+    {
+        if(context==null||!Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
+            context.Operation is not (HostGameplayOperationKind.Extraction or HostGameplayOperationKind.GeneEditing)||
+            string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0||context.Quantity<1)
+            return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.InvalidContext);
+        var lines=new List<HostGameplayPolicyLine>();
+        var (rule,active)=ResolveBaseAndPolicies(context,HostGameplayPolicyKind.GoldFee,false,lines,
+            out string? error,out _);
+        if(error!=null)return HostEngineeringFeeEvaluation.Fail(error);
+        if(rule==null)return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.BaseMissing);
+        int baseCost=rule.BaseValue;
+        if(baseCost<0)return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.PolicyInvalid);
+        int modifications=0,surcharge=0;
+        if(context.Operation==HostGameplayOperationKind.GeneEditing)
+        {
+            modifications=context.EffectiveModificationCount;
+            if(modifications<1)return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.InvalidContext);
+            var surchargeLines=new List<HostGameplayPolicyLine>();
+            var (surchargeRule,surchargePolicies)=ResolveBaseAndPolicies(context,
+                HostGameplayPolicyKind.ModificationSurcharge,false,surchargeLines,out error,out _);
+            if(error!=null)return HostEngineeringFeeEvaluation.Fail(error);
+            if(surchargeRule==null||surchargePolicies.Count!=0)
+                return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.BaseMissing);
+            if(surchargeRule.BaseValue<0)
+                return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.PolicyInvalid);
+            try
+            {
+                BigInteger total=(BigInteger)surchargeRule.BaseValue*modifications;
+                if(total>int.MaxValue)return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.Overflow);
+                surcharge=(int)total;
+            }
+            catch(OverflowException)
+            {
+                return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.Overflow);
+            }
+        }
+        var combined=CombineMultipliers(HostGameplayPolicyKind.GoldFee,active,out error);
+        if(error!=null)return HostEngineeringFeeEvaluation.Fail(error);
+        try
+        {
+            BigInteger subtotal=(BigInteger)baseCost+surcharge;
+            if(subtotal>int.MaxValue)return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.Overflow);
+            BigInteger numerator=subtotal*combined.Numerator;
+            BigInteger ceiling=(numerator+combined.Denominator-1)/combined.Denominator;
+            if(ceiling<0||ceiling>int.MaxValue)
+                return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.Overflow);
+            return new(true,null,new HostEngineeringFeeQuote(baseCost,modifications,surcharge,
+                (int)subtotal,(int)ceiling,combined.Display,lines.AsReadOnly()));
+        }
+        catch(OverflowException)
+        {
+            return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.Overflow);
+        }
+    }
 
     /// <summary>
     /// 计算一次玩法操作；legacyGoldFeePerUnit 仅在无基础规则且无匹配策略时用于兼容旧接口费用；
@@ -596,8 +782,10 @@ internal sealed class HostGameplayPolicyEngine
     {
         error=null;
         if(context==null||string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0||
-            !Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||context.Quantity<1||
-            context.BaseConsumptionQuantity<0||context.BaseOutputQuantity<0)
+            !Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
+            context.Operation is not (HostGameplayOperationKind.Nursery or
+                HostGameplayOperationKind.ArtificialHybridization or HostGameplayOperationKind.ClonalProduction)||
+            context.Quantity<1||context.BaseConsumptionQuantity<0||context.BaseOutputQuantity<0)
         {
             error="missing or invalid operation context";
             return false;
@@ -891,7 +1079,8 @@ internal sealed class HostGameplayPolicyEngine
             }
             // 材料消耗与产出数量的 1:1 基础语义是 Host 固有操作规则（且没有玩家可指定字段），
             // 可直接作为基础值；金币费用预览必须存在可信模组注册的基础规则。
-            if(!allowLegacyFallback&&kind==HostGameplayPolicyKind.GoldFee)
+            if(!allowLegacyFallback&&kind is HostGameplayPolicyKind.GoldFee or
+                HostGameplayPolicyKind.ModificationSurcharge)
             {
                 error=HostGameplayPolicyErrors.BaseMissing;
                 Log($"{error}: no authoritative base rule for {context.Operation}/{kind}");

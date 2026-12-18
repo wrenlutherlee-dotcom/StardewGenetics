@@ -17,7 +17,8 @@ internal static class SmapiBatchHook
     private static Func<Farmer,ItemGrabMenu,int,bool,int,bool,bool>? chestMove;
     private static Func<Farmer,Item,int,bool,bool>? shippingMove;
     [ThreadStatic] private static bool checkingCompatibility;
-    internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true;
+    internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true||
+        item?.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)==true;
 
     internal static void Install(Harmony harmony,Func<Farmer,int,int,int,bool,bool> execute,
         Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,

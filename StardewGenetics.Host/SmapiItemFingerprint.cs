@@ -10,7 +10,8 @@ internal static class SmapiItemFingerprint
 {
     internal static string Compute(Item item,bool excludeMaterialBinding=false)
     {
-        var data=item.modData.Pairs.Where(p=>!excludeMaterialBinding||p.Key!=SmapiMaterialBinding.Key)
+        var data=item.modData.Pairs.Where(p=>!excludeMaterialBinding||
+                p.Key!=SmapiMaterialBinding.Key&&p.Key!=SmapiInheritanceCarrierBinding.Key)
             .OrderBy(p=>p.Key,StringComparer.Ordinal)
             .Select(p=>new[]{p.Key,p.Value}).ToArray();
         var bytes=JsonSerializer.SerializeToUtf8Bytes(new {

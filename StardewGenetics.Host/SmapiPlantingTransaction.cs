@@ -73,7 +73,8 @@ internal sealed class SmapiPlantingTransaction
         if(proof==null)return JointCommitStatus.Rejected;
 
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,
-            currentState.Lifecycle.Find,out var observations);
+            currentState.Lifecycle.Find,out var observations,null,currentState.Lifecycle.FindCarrier,
+            core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)
             return JointCommitStatus.Rejected;
 

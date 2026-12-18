@@ -8,7 +8,11 @@ public enum HostGameplayOperationKind
     /// <summary>人工自交/杂交批次：占用实验植株亲本并支付批次费用。</summary>
     ArtificialHybridization,
     /// <summary>受控无性繁殖：原版种子制造机按已注册克隆规则生成遗传材料。</summary>
-    ClonalProduction
+    ClonalProduction,
+    /// <summary>B6.2 即时定向提取：来源材料与空白承载物消耗，独立基础费用</summary>
+    Extraction,
+    /// <summary>B6.2 即时精准编辑：按有效替换数计取附加费用，独立基础费用</summary>
+    GeneEditing
 }
 
 /// <summary>Host 通用玩法策略类别；三类策略共享注册规范但具有明确类型约束。</summary>
@@ -19,7 +23,9 @@ public enum HostGameplayPolicyKind
     /// <summary>材料消耗倍率：不可分割材料采用确定性余数累计。</summary>
     MaterialConsumption,
     /// <summary>产出数量倍率：不可分割产出采用确定性余数累计。</summary>
-    OutputQuantity
+    OutputQuantity,
+    /// <summary>B6.2 编辑有效替换附加费用基础值；仅供可信基础规则注册，按实际替换数累加后乘以 GoldFee 综合倍率</summary>
+    ModificationSurcharge
 }
 
 /// <summary>玩法策略/基础规则初始化注册结果；运行冻结后所有注册返回 Closed。</summary>
@@ -92,7 +98,11 @@ public sealed record HostGameplayPolicyContext(
     string? Variant = null,
     int BaseConsumptionQuantity = 0,
     int BaseOutputQuantity = 0,
-    string? OutputItemId = null);
+    string? OutputItemId = null)
+{
+    /// <summary>B6.2 编辑操作的 Core 校验后实际有效替换数量；提取恒为 0</summary>
+    public int EffectiveModificationCount {get;init;}
+}
 
 /// <summary>单条匹配策略的展示与生效明细；未生效或阻塞状态明确标记。</summary>
 public sealed record HostGameplayPolicyLine(
@@ -143,7 +153,11 @@ public sealed record HostGameplayPreviewRequest(
 public sealed record HostGameplayPolicySnapshot(
     bool Frozen,
     IReadOnlyList<HostGameplayBaseRuleDefinition> BaseRules,
-    IReadOnlyList<HostGameplayPolicyDefinition> Policies);
+    IReadOnlyList<HostGameplayPolicyDefinition> Policies)
+{
+    /// <summary>B6.2 已注册工程解锁规则只读摘要；旧调用方未读取该增量属性时行为不变</summary>
+    public IReadOnlyList<HostEngineeringUnlockDefinition> EngineeringUnlocks {get;init;}=Array.Empty<HostEngineeringUnlockDefinition>();
+}
 
 /// <summary>按注册者命名空间受限的基础规则与三类策略注册入口；不提供任意事务修改能力。</summary>
 public interface IGeneticsHostPolicyRegistry
@@ -155,6 +169,9 @@ public interface IGeneticsHostPolicyRegistry
         Func<HostGameplayPolicyContext, HostGameplayPolicyAdjustment> evaluate);
     HostGameplayPolicyRegistrationStatus RegisterOutputQuantityPolicy(HostGameplayPolicyDefinition policy,
         Func<HostGameplayPolicyContext, HostGameplayPolicyAdjustment> evaluate);
+    /// <summary>B6.2 注册工程操作解锁规则（只读上下文返回是否允许）；冻结后返回 Closed</summary>
+    HostGameplayPolicyRegistrationStatus RegisterEngineeringUnlock(HostEngineeringUnlockDefinition definition,
+        Func<HostEngineeringUnlockContext, bool> evaluate);
 }
 
 /// <summary>

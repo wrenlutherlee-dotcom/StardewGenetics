@@ -10,14 +10,23 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
 {
     private readonly HostJointInventoryAdapter joint;
 
+    private readonly Func<string,TrackedCarrier?>? carrierCurrent;
+    private readonly Func<string,TrackedCarrier?>? carrierCandidate;
+    private readonly StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance;
+
     internal SmapiJointPlayerInventory(Farmer player,string saveId,SpeciesBindings bindings,
         HostJointRecoveryJournal journal,GeneticInventorySnapshot baseline,GeneticInventoryPlan expected,
         PhysicalInventoryGuard guard,Func<string,TrackedMaterial?> current,
         Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint,bool cloneSplit=false,
         Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
         Func<InventorySlotChange,Item?>? ordinaryReplacement=null,HostSlotMutation? sideEffect=null,
-        bool allowControlledClonalOutputIncrease=false)
+        bool allowControlledClonalOutputIncrease=false,
+        Func<string,TrackedCarrier?>? carrierCurrent=null,Func<string,TrackedCarrier?>? carrierCandidate=null,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
+        this.carrierCurrent=carrierCurrent;
+        this.carrierCandidate=carrierCandidate;
+        this.inheritance=inheritance;
         if(journal.ForNext(checkpoint).Read()!=null)
             throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
         if(!GeneticInventoryValidation.TryProject(baseline,expected,out var projected)||projected==null)
@@ -30,7 +39,8 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
                 throw new InvalidOperationException("Inventory session unavailable.");
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,
                 physicalApplied?projected.Revision:baseline.Revision,bindings,
-                physicalApplied?candidate:current,out _);
+                physicalApplied?candidate:current,out _,
+                null,physicalApplied?carrierCandidate:carrierCurrent,inheritance);
             return scan.Snapshot??throw new InvalidOperationException("Invalid physical inventory.");
         }
 
@@ -39,7 +49,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         {
             writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
                 bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement,
-                allowControlledClonalOutputIncrease);
+                allowControlledClonalOutputIncrease,carrierCurrent,carrierCandidate,inheritance);
             return writes!=null;
         }
 
@@ -49,7 +59,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
             bool Verify()
             {
                 var actual=SmapiJointInventoryScanner.Scan(player,saveId,projected.Revision,
-                    bindings,candidate,out _);
+                    bindings,candidate,out _,null,carrierCandidate,inheritance);
                 return actual.Snapshot!=null&&actual.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
             }
             var status=SmapiWritablePlayerSlots.Apply(player,writes,resolveSlot,Verify,sideEffect);

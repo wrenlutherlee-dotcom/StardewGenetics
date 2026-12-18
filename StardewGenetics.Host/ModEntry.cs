@@ -40,6 +40,7 @@ public sealed class ModEntry : Mod
     private HostJointTransactionExecutor? groundTransactions;
     private HostGeneBankService? geneBank;
     private HostBreedingService? breeding;
+    private HostEngineeringService? engineering;
     private HostBreedingBindingIndex? breedingMappings;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
@@ -94,7 +95,9 @@ public sealed class ModEntry : Mod
             breedingOperation:(_,request)=>SubmitBreedingOperation(request),
             gameplayPreview:(_,request)=>breeding?.PreviewGameplayOperation(request)??new(
                 HostGameplayQuoteStatus.Unavailable,"host.breeding.unavailable"),
-            policyLog:message=>Monitor.Log(message,LogLevel.Warn));
+            policyLog:message=>Monitor.Log(message,LogLevel.Warn),
+            engineeringPreview:(_,request)=>SubmitEngineeringPreview(request),
+            engineeringOperation:(_,request)=>SubmitEngineeringOperation(request));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -309,6 +312,23 @@ public sealed class ModEntry : Mod
                     return;
                 }
             }
+            if(journal.HasEngineeringResourceEvidence&&
+                recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
+            {
+                var evidence=journal.CurrentEngineeringResourceEvidence;
+                bool provenBefore=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
+                    evidence!=null&&HostEngineeringRecovery.Matches(evidence,false,Game1.player.Money);
+                bool provenForward=recovery==HostRecoveryStatus.Uncertain&&evidence!=null&&
+                    journal.GetApplyState(evidence.TransactionId)==InventoryApplyState.Applied&&
+                    HostEngineeringRecovery.Matches(evidence,true,Game1.player.Money);
+                if(!provenBefore&&!provenForward)
+                {
+                    Monitor.Log(
+                        $"Genetics engineering resource transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
+                }
+            }
             HostGroundSaveOmissions? loadedOmissions=null;
             string? projectedOmissionsCheckpoint=null;
             if(Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var omissionRaw))
@@ -319,7 +339,8 @@ public sealed class ModEntry : Mod
                     throw new InvalidDataException("Ground omissions lack their saved Core checkpoint.");
                 loadedOmissions=HostGroundSaveOmissions.Decode(omissionRaw,saved,rawState);
                 var loadedScan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                    core.Bindings,rawState.Lifecycle.Find,out _,RecoveryBankSlots(rawState,saveId));
+                    core.Bindings,rawState.Lifecycle.Find,out _,RecoveryBankSlots(rawState,saveId),
+                    rawState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                 if(loadedScan.Snapshot==null||loadedScan.Issues.Count!=0)
                     throw new InvalidDataException("Loaded ground omission inventory unavailable.");
                 CoreSaveState? RestoreOmissions(CoreSaveSnapshot snapshot)=>
@@ -368,12 +389,17 @@ public sealed class ModEntry : Mod
                         var pendingForScan=journal.Read();
                         Func<string,StardewGenetics.Core.History.TrackedMaterial?> scanFind=
                             state.Lifecycle.Find;
+                        Func<string,StardewGenetics.Core.History.TrackedCarrier?> scanCarrierFind=
+                            state.Lifecycle.FindCarrier;
                         if(pendingForScan?.Core!=null&&
                             CoreSaveCodec.TryDecode(pendingForScan.Core.CandidateJson,out var scanCandidateSnapshot)&&
                             scanCandidateSnapshot!=null&&
                             core.TryRestoreSave(saveId,scanCandidateSnapshot,out var scanCandidateState)&&
                             scanCandidateState!=null)
+                        {
                             scanFind=id=>scanCandidateState.Lifecycle.Find(id)??state.Lifecycle.Find(id);
+                            scanCarrierFind=id=>scanCandidateState.Lifecycle.FindCarrier(id)??state.Lifecycle.FindCarrier(id);
+                        }
                         // 批次旧存档的材料数量与候选不同，必须用实际加载的 Core 记录核验。
                         if(recovery==HostRecoveryStatus.CheckpointBeforeIntent&&loadedOmissions==null)
                         {
@@ -383,7 +409,8 @@ public sealed class ModEntry : Mod
                             {
                                 if(!ReferenceEquals(player,Game1.player))return null;
                                 var result=SmapiJointInventoryScanner.Scan(player,saveId,0,
-                                    core.Bindings,state.Lifecycle.Find,out _,RecoveryBankSlots(state,saveId));
+                                    core.Bindings,state.Lifecycle.Find,out _,RecoveryBankSlots(state,saveId),
+                                    state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                                 loadedView=result.Issues.Count==0?result.Snapshot:null;
                                 return loadedView;
                             }
@@ -402,7 +429,8 @@ public sealed class ModEntry : Mod
                         }
                         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
                             core.Bindings,reconciled?state.Lifecycle.Find:scanFind,out _,
-                            RecoveryBankSlots(state,saveId));
+                            RecoveryBankSlots(state,saveId),
+                            reconciled?state.Lifecycle.FindCarrier:scanCarrierFind,core.InheritanceDefinitions);
                         if(!reconciled&&scan.Snapshot!=null&&scan.Issues.Count==0)
                         {
                             if(loadedOmissions!=null&&recovery==HostRecoveryStatus.CheckpointMatches)
@@ -474,7 +502,8 @@ public sealed class ModEntry : Mod
                                     GeneticInventorySnapshot CaptureInventory()
                                     {
                                         var fresh=SmapiJointInventoryScanner.Scan(recoveryPlayer,saveId,0,
-                                            core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
+                                            core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId),
+                                            scanCarrierFind,core.InheritanceDefinitions);
                                         if(fresh.Snapshot==null||fresh.Issues.Count!=0)
                                             throw new InvalidOperationException("Mixed harvest recovery inventory unavailable.");
                                         freshView=fresh.Snapshot;
@@ -600,7 +629,8 @@ public sealed class ModEntry : Mod
                                         GeneticInventorySnapshot? CaptureInventoryForPartial()
                                         {
                                             var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
+                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId),
+                                                scanCarrierFind,core.InheritanceDefinitions);
                                             if(fresh.Snapshot==null||fresh.Issues.Count!=0)return null;
                                             freshView=fresh.Snapshot;
                                             return fresh.Snapshot;
@@ -629,7 +659,8 @@ public sealed class ModEntry : Mod
                                         GeneticInventorySnapshot CaptureInventory()
                                         {
                                             var fresh=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId));
+                                                core.Bindings,scanFind,out _,RecoveryBankSlots(state,saveId),
+                                                scanCarrierFind,core.InheritanceDefinitions);
                                             if(fresh.Snapshot==null||fresh.Issues.Count!=0)
                                                 throw new InvalidOperationException("Joint recovery inventory scan failed.");
                                             return freshView=fresh.Snapshot;
@@ -770,6 +801,8 @@ public sealed class ModEntry : Mod
             groundTransactions=transactionExecutor;
             geneBank=new HostGeneBankService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
             breeding=new HostBreedingService(core,save,journal,transactionExecutor,hostSecret,Game1.player,
+                startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
+            engineering=new HostEngineeringService(core,save,journal,transactionExecutor,hostSecret,Game1.player,
                 startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
@@ -1058,7 +1091,8 @@ public sealed class ModEntry : Mod
         var machineAddress=HostInventoryAddressEvidence.MachineSlot(location.NameOrUniqueName,tileX,tileY);
         var sourceAddress=sourcePhysical.Address;
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,core.Bindings,
-            state.Lifecycle.Find,out var observations);
+            state.Lifecycle.Find,out var observations,null,state.Lifecycle.FindCarrier,
+            core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)return false;
         string outputMaterialId=HostStableIdentity.Derive(hostSecret!,"machine-clonal-material",
             saveId,snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -1664,7 +1698,8 @@ public sealed class ModEntry : Mod
             var snapshot=save.Store.Read();
             return core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)&&state!=null&&
                 SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
-                    state.Lifecycle.Find,out _).Snapshot!=null;
+                    state.Lifecycle.Find,out _,null,state.Lifecycle.FindCarrier,
+                    core.InheritanceDefinitions).Snapshot!=null;
         }
         catch(Exception ex)
         {
@@ -2249,7 +2284,7 @@ public sealed class ModEntry : Mod
             !core.TryRestoreSave(decoded.State.SaveId,decoded.State,out var state)||state==null)
             throw new InvalidDataException("Ground omission checkpoint unavailable.");
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
-            state.Lifecycle.Find,out _);
+            state.Lifecycle.Find,out _,null,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)
             throw new InvalidDataException("Ground omission inventory unavailable.");
         if(!HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot))return null;
@@ -2272,7 +2307,8 @@ public sealed class ModEntry : Mod
             decoded.State.SaveId!=Constants.SaveFolderName||
             !core.TryRestoreSave(decoded.State.SaveId,decoded.State,out var state)||state==null)return false;
         var scan=SmapiJointInventoryScanner.Scan(Game1.player,decoded.State.SaveId,0,core.Bindings,
-            state.Lifecycle.Find,out _,RecoveryBankSlots(state,decoded.State.SaveId));
+            state.Lifecycle.Find,out _,RecoveryBankSlots(state,decoded.State.SaveId),
+            state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         return scan.Snapshot!=null&&scan.Issues.Count==0&&
             (omissions!=null?omissions.MatchesInventory(scan.Snapshot,loaded:false):
                 !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot))&&
@@ -2398,7 +2434,7 @@ public sealed class ModEntry : Mod
         if(core==null)throw new InvalidDataException("Virtual inventory recovery requires frozen core bindings.");
         if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out _,out var error)||bank==null)
             throw new InvalidDataException($"Gene bank recovery state unavailable: {error}");
-        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
+        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error,core.InheritanceDefinitions))
             throw new InvalidDataException($"Gene bank recovery invariant failed: {error}");
         var mappings=BreedingMappings();
         if(!HostBreedingStateCodec.TryReadExtension(state,out var breedingState,out _,out error)||
@@ -2420,6 +2456,49 @@ public sealed class ModEntry : Mod
     }
 
     /// <summary>通过 Host 正式受限育种接口执行操作；事务不确定时冻结写入。</summary>
+    /// <summary>通过 Host 正式工程接口执行权威预览；不产生任何写入或持久化副作用</summary>
+    private HostEngineeringPreviewResult SubmitEngineeringPreview(HostEngineeringRequest? request)
+    {
+        if(blocked||core==null||save==null||engineering==null||!Context.IsWorldReady)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,
+                "host.save.unavailable");
+        if(!Context.IsMainPlayer)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unauthorized,
+                "host.main_player_required");
+        if(!save.SessionUsable)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,
+                "host.transaction_gate_closed");
+        return engineering.Preview(request);
+    }
+
+    /// <summary>通过 Host 正式工程接口即时执行提取/编辑；事务不确定时冻结写入</summary>
+    private HostEngineeringOperationResult SubmitEngineeringOperation(HostEngineeringRequest? request)
+    {
+        if(blocked||core==null||save==null||engineering==null||!Context.IsWorldReady)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(!Context.IsMainPlayer)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(!save.CanBeginTransaction)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
+        try
+        {
+            var result=engineering.Execute(request);
+            if(result.Status==HostOperationStatus.RecoveryRequired)
+            {
+                save.BlockTransactions();
+                Monitor.Log($"Engineering operation requires recovery: {result.ErrorCode}.",LogLevel.Error);
+            }
+            return result;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Engineering operation failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return new HostEngineeringOperationResult(HostOperationStatus.RecoveryRequired,
+                "host.operation.failed");
+        }
+    }
+
     private HostBreedingOperationResult SubmitBreedingOperation(HostBreedingRequest? request)
     {
         if(blocked||core==null||save==null||breeding==null||!Context.IsWorldReady)

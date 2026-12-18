@@ -91,7 +91,7 @@ internal sealed class HostBreedingService
         error=null;
         if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out _,out error)||bank==null)
             return false;
-        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error))
+        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out error,core.InheritanceDefinitions))
         {
             error??="host.bank.corrupt";
             return false;
@@ -143,7 +143,7 @@ internal sealed class HostBreedingService
         out GeneticInventorySnapshot snapshot,out IReadOnlyList<ObservedInventorySlot> observations)
     {
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
-            out observations,extraSlots);
+            out observations,extraSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)
         {
             snapshot=null!;
@@ -352,7 +352,7 @@ internal sealed class HostBreedingService
             return false;
         }
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected!.Revision,core.Bindings,
-            state.Lifecycle.Find,out _,afterSlots);
+            state.Lifecycle.Find,out _,afterSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||!scan.Snapshot.Slots.ToHashSet().SetEquals(outcome.Projected.Slots))
         {
             error="host.breeding.post_commit_inventory";

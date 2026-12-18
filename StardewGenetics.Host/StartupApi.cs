@@ -8,14 +8,14 @@ namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
-    IGeneticsHostGameplayPolicies
+    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
         HostApiCapabilities.AuthorizedInventoryView|HostApiCapabilities.EventSubscription|
         HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
-        HostApiCapabilities.GameplayPolicies;
+        HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -32,6 +32,9 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<string,HostBreedingSnapshot>? breedingSnapshot;
     private readonly Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation;
     private readonly Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview;
+    private readonly Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview;
+    private readonly Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation;
+    private readonly Dictionary<string,(string Key,HostEngineeringOperationResult Result)> engineeringResults=new(StringComparer.Ordinal);
     private readonly HostGameplayPolicyRegistry policies=new();
     private readonly HostGameplayPolicyAccess policyAccess;
     private readonly Action<string>? policyLog;
@@ -65,10 +68,14 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<string,HostBreedingSnapshot>? breedingSnapshot=null,
         Func<string,HostBreedingRequest,HostBreedingOperationResult>? breedingOperation=null,
         Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview=null,
-        Action<string>? policyLog=null)
+        Action<string>? policyLog=null,
+        Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview=null,
+        Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation=null)
     {
         this.installed=installed;
         this.gameplayPreview=gameplayPreview;
+        this.engineeringPreview=engineeringPreview;
+        this.engineeringOperation=engineeringOperation;
         this.policyLog=policyLog;
         policyAccess=new HostGameplayPolicyAccess(policies,installed);
         this.authorizedView=authorizedView;
@@ -355,6 +362,90 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         catch(InvalidOperationException){return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unavailable");}
         catch(ArgumentException){return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unavailable");}
     }
+    /// <summary>B6.2 工程权威无副作用预览；客机、未安装所有者、未初始化或无存档安全拒绝</summary>
+    public HostEngineeringPreviewResult PreviewEngineering(string ownerId,HostEngineeringRequest? request)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unauthorized,"host.owner.unauthorized");
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.InvalidRequest,"host.request.invalid");
+        if(!IsInitialized)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,"host.save.unavailable");
+        if(engineeringPreview==null)
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,"host.engineering.unsupported");
+        try
+        {
+            return engineeringPreview(ownerId,request)??new HostEngineeringPreviewResult(
+                HostEngineeringPreviewStatus.Unavailable,"host.engineering.unavailable");
+        }
+        catch(InvalidOperationException)
+        {
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,"host.engineering.unavailable");
+        }
+        catch(ArgumentException)
+        {
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,"host.engineering.unavailable");
+        }
+    }
+
+    /// <summary>B6.2 工程即时执行；同请求 ID 相同载荷复用已完成回执，不同载荷冲突拒绝</summary>
+    public HostEngineeringOperationResult ExecuteEngineering(string ownerId,HostEngineeringRequest? request)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new HostEngineeringOperationResult(HostOperationStatus.Unauthorized,"host.owner.unauthorized");
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new HostEngineeringOperationResult(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(!IsInitialized)
+            return new HostEngineeringOperationResult(HostOperationStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unavailable,"host.save.unavailable");
+        if(canWrite?.Invoke()!=true)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unavailable,"host.write.unavailable");
+        string key=HostEngineeringRequestFingerprint.Compute(request);
+        lock(engineeringResults)
+        {
+            if(engineeringResults.TryGetValue(request.RequestId,out var previous))
+            {
+                if(previous.Key!=key)
+                    return new HostEngineeringOperationResult(HostOperationStatus.Rejected,"host.request.conflict");
+                return previous.Result with {Status=HostOperationStatus.Reused};
+            }
+        }
+        if(engineeringOperation==null)
+            return new HostEngineeringOperationResult(HostOperationStatus.Unsupported,"host.operation.unsupported");
+        HostEngineeringOperationResult result;
+        try
+        {
+            result=engineeringOperation(ownerId,request)??new HostEngineeringOperationResult(
+                HostOperationStatus.Rejected,"host.operation.empty_result");
+        }
+        catch(Exception)
+        {
+            return new HostEngineeringOperationResult(HostOperationStatus.Rejected,"host.operation.failed");
+        }
+        if(result.Status==HostOperationStatus.Completed)
+        {
+            lock(engineeringResults)
+            {
+                if(engineeringResults.Count>=1024)engineeringResults.Clear();
+                engineeringResults[request.RequestId]=(key,result);
+            }
+        }
+        return result;
+    }
+
     private bool IsInitialized=>query!=null||(isInitialized?.Invoke()??false);
     internal void NotifyAuthorizedInventoryViewChanged()
     {
@@ -386,6 +477,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         operationResults.Clear();
         geneBankResults.Clear();
         breedingResults.Clear();
+        lock(engineeringResults)engineeringResults.Clear();
         if(string.IsNullOrWhiteSpace(saveId))return false;
         eventDispatcher=new GeneticEventDispatcher();
         eventSession=new EventSession(eventDispatcher,
@@ -402,6 +494,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         operationResults.Clear();
         geneBankResults.Clear();
         breedingResults.Clear();
+        lock(engineeringResults)engineeringResults.Clear();
     }
     internal bool PublishCommitted(TransactionResult? result)
     {

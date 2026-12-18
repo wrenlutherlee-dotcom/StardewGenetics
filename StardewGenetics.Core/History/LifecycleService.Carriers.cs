@@ -19,6 +19,10 @@ public sealed partial class LifecycleService
     public TrackedCarrier? FindCarrier(string carrierId) =>
         carrierId != null && carriers.TryGetValue(carrierId, out var carrier) ? carrier : null;
 
+    /// <summary>导出当前受管已装载承载物批次的只读快照；空白承载物无受管身份不在其中</summary>
+    public IReadOnlyList<TrackedCarrier> ExportCarriers() =>
+        Array.AsReadOnly(carriers.Values.OrderBy(c => c.Carrier.MaterialId, StringComparer.Ordinal).ToArray());
+
     private bool TryPrepareCarrier(InheritanceCarrier? carrier, string materialId, int quantity,
         GeneticTime time, string eventId, HistoryLevel level, string operationId,
         out InheritanceCarrier? snapshot)

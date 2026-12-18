@@ -14,7 +14,10 @@ internal static class SmapiPlayerInventoryPreparation
         Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,bool cloneSplit=false,
         Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
         Func<InventorySlotChange,Item?>? ordinaryReplacement=null,
-        bool allowControlledClonalOutputIncrease=false)
+        bool allowControlledClonalOutputIncrease=false,
+        Func<string,TrackedCarrier?>? carrierCurrent=null,
+        Func<string,TrackedCarrier?>? carrierCandidate=null,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
@@ -24,7 +27,7 @@ internal static class SmapiPlayerInventoryPreparation
                 address.ContainerId==container.Id&&SmapiItemContainer.TryPlayerIndex(player,address.SlotId,out int index)
                     ?SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player)):null;
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,
-            bindings,current,out var observations);
+            bindings,current,out var observations,null,carrierCurrent,inheritance);
         if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=snapshot.Slots.Count||
             !scan.Snapshot.Slots.ToHashSet().SetEquals(snapshot.Slots))return null;
         var expected=allowControlledClonalOutputIncrease

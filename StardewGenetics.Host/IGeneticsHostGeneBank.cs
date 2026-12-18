@@ -41,7 +41,11 @@ public sealed record HostGeneBankRecord(
     int Quality,
     HostGeneBankColor? Color,
     bool Protected,
-    HostMaterialEntityLookup Lookup);
+    HostMaterialEntityLookup Lookup)
+{
+    /// <summary>B6.2 起标识该记录保存已装载单等位基因承载物而非普通遗传材料</summary>
+    public bool IsCarrier {get;init;}
+}
 
 /// <summary>当前存档种质库只读快照；仅 Available 携带记录列表。</summary>
 public sealed record HostGeneBankSnapshot(

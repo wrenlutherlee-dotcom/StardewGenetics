@@ -63,7 +63,9 @@ internal static class SmapiJointInventoryScanner
     internal static InventoryScanResult Scan(Farmer player,string saveId,long revision,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
         out IReadOnlyList<ObservedInventorySlot> observations,
-        IReadOnlyList<ObservedInventorySlot>? additionalSlots=null)
+        IReadOnlyList<ObservedInventorySlot>? additionalSlots=null,
+        Func<string,TrackedCarrier?>? findCarrier=null,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
         observations=Array.Empty<ObservedInventorySlot>();
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
@@ -95,6 +97,6 @@ internal static class SmapiJointInventoryScanner
             .ToArray());
 
         return InventoryScan.Scan(SmapiInventoryScanner.AdapterId,revision,saveId,
-            observations,find);
+            observations,find,null,findCarrier,inheritance);
     }
 }

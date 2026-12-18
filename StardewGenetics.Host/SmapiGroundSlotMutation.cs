@@ -137,7 +137,8 @@ internal static class SmapiGroundSlotMutation
             location.debris.Count(value=>ReferenceEquals(value,debris))==1;
         if(!Available()||!core.TryRestoreSave(saveId,current,out var state)||state==null)
             return JointCommitStatus.Rejected;
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,out var observed);
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+            out var observed,null,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)return JointCommitStatus.Rejected;
         var baseline=scan.Snapshot;
         var source=baseline.Slots.SingleOrDefault(slot=>slot.Address==address);
@@ -166,7 +167,8 @@ internal static class SmapiGroundSlotMutation
                 if(!Available())throw new InvalidOperationException("Ground removal location unavailable.");
                 var actual=SmapiJointInventoryScanner.Scan(player,saveId,
                     applied?checked(baseline.Revision+1):baseline.Revision,core.Bindings,
-                    applied?context.Candidate:context.Current,out var observations);
+                    applied?context.Candidate:context.Current,out var observations,null,
+                    applied?context.CandidateCarrier:context.CurrentCarrier,core.InheritanceDefinitions);
                 if(actual.Snapshot==null||actual.Issues.Count!=0)
                     throw new InvalidOperationException("Ground removal inventory unavailable.");
                 if(!applied)
@@ -185,7 +187,8 @@ internal static class SmapiGroundSlotMutation
                 bool Verify()
                 {
                     var after=SmapiJointInventoryScanner.Scan(player,saveId,expected.Revision,
-                        core.Bindings,context.Candidate,out _);
+                        core.Bindings,context.Candidate,out _,null,context.CandidateCarrier,
+                        core.InheritanceDefinitions);
                     return after.Snapshot!=null&&after.Issues.Count==0&&
                         expected.Slots.ToHashSet().SetEquals(after.Snapshot.Slots);
                 }

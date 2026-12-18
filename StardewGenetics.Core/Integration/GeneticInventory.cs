@@ -69,8 +69,10 @@ public static class GeneticInventoryValidation
         foreach(var slot in snapshot.Slots)
         {
             var material=lifecycle.Find(slot.MaterialId);
-            if(material==null||material.Quantity!=slot.Quantity||
-                material.State!="core.active"&&material.State!="core.stored")return false;
+            var carrier=material==null?lifecycle.FindCarrier(slot.MaterialId):null;
+            int quantity=material?.Quantity??carrier?.Quantity??-1;
+            string? state=material?.State??carrier?.State;
+            if(quantity!=slot.Quantity||state is not ("core.active" or "core.stored"))return false;
         }
         return true;
     }

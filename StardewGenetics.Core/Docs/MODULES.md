@@ -56,3 +56,9 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 
 - **事务与契约修复**：`InheritanceEngineeringService.ApplyExtraction/ApplyEdit` 增加调用方计划完整字段/指纹一致性校验与权威重规划结果使用；写入前增加 `LifecycleService` 事件容量/来源或材料消耗/载体登记/材料登记预检与 `EngineeringTraceStore.CanRecord` 预检，失败零部分状态；`LifecycleService` 预检复用既有 `TryPrepareCarrier`/`Available`/`AvailableCarrier` 逻辑，新增 internal 预检方法不改变公开业务语义；`LifecycleService` 旧单参数构造保留并新增双参数构造；`CoreSaveState.Create/TryRestore`、`ProtectedSaveLoader.Load` 旧签名保留并新增含 `InheritanceDefinitionRegistry?` 的重载以降低已有二进制调用风险；`LineageService` 内部重构保持有效路径行为与测试，`IGeneticsRegistry` 新增方法等剩余兼容风险留 B6.5 统一评估。
 - **B6.2 衔接建议（未实现）**：Core 当前仅提供同步候选应用；异步任务提交消耗输入后到期完成需要新增冻结方案完成/结果登记 API（不重新要求输入 active，校验计划/规则修订/定义/唯一结果/trace/家系/幂等，缺依赖阻塞），并需 Host 持久任务/时间/托管槽/容器/策略与恢复日志协同；本轮未增加该 API、未改 Host/Base，详细建议见 [Docs/BASE_DESIGN.md](../../Docs/BASE_DESIGN.md) 28.9 与 [Docs/API.md](../../Docs/API.md) B6.1-R1。验证：新增 5 项 R1 Production 测试（`B6InheritanceR1Tests`），Production 1030/1030、Base 181/181、Core/Host Release Rebuild 0/0、Base/Solution 既有 2 个 SpaceCore MSB3277 警告、`git diff --check` 通过；真实游戏/UI/双机/旧二进制兼容未验证（[TESTING.md](../../Docs/TESTING.md) B6.1-R1）。
+
+## B6.2 Core 模块增补（2026-12-19）
+
+- `Integration/InventoryScan.cs`：载体槽观察解析/互斥绑定校验/定义校验，可选参数兼容旧扫描；`Integration/GeneticInventory.cs`：库存生命周期校验接受载体批次。
+- `History/LifecycleService.Carriers.cs`：`ExportCarriers()` 只读导出受管载体快照。
+- 不新增 Core 任务/时钟/容器/费用/金币/持久化模块；Host 工程模块通过既有 `InheritanceEngineering` 与 `CoreTransactions` 使用 Core 能力，详见 Host Docs/MODULES.md B6.2。

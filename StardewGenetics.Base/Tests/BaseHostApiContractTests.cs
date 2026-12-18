@@ -71,6 +71,25 @@ public sealed class BaseHostApiContractTests
     }
 
     [Fact]
+    public void EngineeringCapabilityIsAdditiveAndRemoteWritesRemainDisabled()
+    {
+        var installed=new HashSet<string>{"StardewGenetics.Base"};
+        var api=new StartupApi(id=>installed.Contains(id),isInitialized:()=>true,
+            saveSessionAvailable:()=>true,canWrite:()=>true,role:()=>HostMultiplayerRole.SinglePlayer);
+        var status=api.GetStatus();
+        Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.Engineering));
+        Assert.False(status.RemoteWritesEnabled);
+        Assert.Equal(BaseHostApiContract.RequiredCapabilities,
+            status.Capabilities&BaseHostApiContract.RequiredCapabilities);
+        var request=new HostEngineeringRequest("base-min-request",HostEngineeringOperation.Extraction,0,
+            new("player","0"),MaterialRoles.Harvest,"Growth",0,"Demo.Carrier");
+        Assert.Equal(HostEngineeringPreviewStatus.Unavailable,
+            api.PreviewEngineering("StardewGenetics.Base",request).Status);
+        Assert.Equal(HostOperationStatus.Unsupported,
+            api.ExecuteEngineering("StardewGenetics.Base",request).Status);
+    }
+
+    [Fact]
     public void EvaluateRejectsMissingHostApi()
     {
         var check=BaseHostApiContract.Evaluate(null);

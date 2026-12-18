@@ -1,11 +1,18 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.Inheritance;
 
 namespace StardewGenetics.Core.Integration;
 
 public sealed record ObservedInventorySlot(InventoryAddress Address,string? Binding,int Quantity,
-    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null,bool RequireSpeciesMapping=false,string? CarrierDefinitionId=null);
+    string? SpeciesId=null,GeneticMaterialKind? Kind=null,string? PhysicalFingerprint=null,bool RequireSpeciesMapping=false,string? CarrierDefinitionId=null)
+{
+    /// <summary>B6.2 起已装载单等位基因承载物的版本化绑定原文；与材料 Binding 互斥</summary>
+    public string? InheritanceCarrierBinding {get;init;}
+    /// <summary>承载物物品的实际资源物品 ID，用于校验载荷 ResourceId 与物品一致</summary>
+    public string? CarrierResourceId {get;init;}
+}
 public sealed record InventoryScanIssue(InventoryAddress Address,string Code);
 public sealed record InventoryScanResult(GeneticInventorySnapshot? Snapshot,IReadOnlyList<InventoryScanIssue> Issues);
 
@@ -55,7 +62,7 @@ public static class InventoryScan
             }
 
             // 已绑定对象由常规扫描器负责解析及验证；通用配子承载物也不是始祖。
-            if(item.Binding!=null||item.CarrierDefinitionId!=null||
+            if(item.Binding!=null||item.InheritanceCarrierBinding!=null||item.CarrierDefinitionId!=null||
                 !item.RequireSpeciesMapping||string.IsNullOrWhiteSpace(item.SpeciesId))
                 continue;
 
@@ -85,7 +92,8 @@ public static class InventoryScan
     }
 
     public static InventoryScanResult Scan(string adapterId,long revision,string saveId,
-        IEnumerable<ObservedInventorySlot> observed,Func<string,TrackedMaterial?> find,CarrierService? carriers=null)
+        IEnumerable<ObservedInventorySlot> observed,Func<string,TrackedMaterial?> find,CarrierService? carriers=null,
+        Func<string,TrackedCarrier?>? findCarrier=null,InheritanceDefinitionRegistry? inheritance=null)
     {
         if(string.IsNullOrWhiteSpace(adapterId)||revision<0||string.IsNullOrWhiteSpace(saveId))
             throw new ArgumentException("Invalid scan scope.");
@@ -100,6 +108,32 @@ public static class InventoryScan
             {issues.Add(new(a,"invalid-address"));continue;}
             if(item.CarrierDefinitionId!=null && (carriers==null || !carriers.IsValid(new GeneticCarrier("scan",item.CarrierDefinitionId))))
             {issues.Add(new(a,"invalid-carrier-definition"));continue;}
+            if(item.Binding!=null&&item.InheritanceCarrierBinding!=null)
+            {issues.Add(new(a,"multiple-bindings"));continue;}
+            if(item.InheritanceCarrierBinding!=null)
+            {
+                // 未提供载体查询的旧调用路径不把已装载载体当作普通材料或空槽；
+                // 需要完整载体守恒的宿主路径必须显式提供服务查询。
+                if(findCarrier==null)continue;
+                if(string.IsNullOrWhiteSpace(item.CarrierResourceId)||string.IsNullOrWhiteSpace(item.PhysicalFingerprint))
+                {issues.Add(new(a,"unmapped-carrier"));continue;}
+                var resolved=InheritanceCarrierBindingCodec.Resolve(item.InheritanceCarrierBinding,saveId,
+                    item.Quantity,findCarrier,item.CarrierResourceId);
+                if(resolved.Status!=InheritanceCarrierBindingStatus.Resolved||resolved.Carrier?.Carrier?.MaterialId==null)
+                {issues.Add(new(a,resolved.Status.ToString()));continue;}
+                if(inheritance!=null&&InheritanceCarrierValidation.Validate(resolved.Carrier.Carrier,inheritance).Count!=0)
+                {issues.Add(new(a,"InvalidCarrier"));continue;}
+                var carrierId=resolved.Carrier.Carrier.MaterialId!;
+                if(identities.TryGetValue(carrierId,out var firstCarrier))
+                {
+                    issues.Add(new(firstCarrier,"duplicate-material"));
+                    issues.Add(new(a,"duplicate-material"));
+                    continue;
+                }
+                identities.Add(carrierId,a);
+                slots.Add(new(a,carrierId,item.Quantity));
+                continue;
+            }
             if(item.Binding==null)continue;
             if(item.RequireSpeciesMapping&&item.CarrierDefinitionId==null&&string.IsNullOrWhiteSpace(item.SpeciesId))
             {issues.Add(new(a,"unmapped-species"));continue;}

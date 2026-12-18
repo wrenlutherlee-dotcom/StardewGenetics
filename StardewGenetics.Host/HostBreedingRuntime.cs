@@ -122,7 +122,8 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
             var revision=physicalApplied?projected.Revision:baseline.Revision;
             var find=physicalApplied?context.Candidate:context.Current;
             var slots=physicalApplied?afterSlots:beforeSlots;
-            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,find,out _,slots);
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,find,out _,slots,
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
             return scan.Snapshot??throw new InvalidOperationException("Invalid breeding physical inventory.");
         }
 
@@ -130,14 +131,15 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
         {
             if(moneyBefore!=moneyAfter&&!MatchesMoney(moneyAfter))return false;
             var revision=projected.Revision;
-            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,context.Candidate,out _,afterSlots);
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,context.Candidate,out _,afterSlots,
+                context.CandidateCarrier,context.Inheritance);
             return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
         }
 
         IReadOnlyList<PlayerSlotWrite>? PrepareWrites(GeneticInventoryPlan plan)
         {
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,baseline.Revision,bindings,context.Current,
-                out var observations,beforeSlots);
+                out var observations,beforeSlots,context.CurrentCarrier,context.Inheritance);
             if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=baseline.Slots.Count||
                 !scan.Snapshot.Slots.ToHashSet().SetEquals(baseline.Slots))return null;
             var expectedGuard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
@@ -362,7 +364,8 @@ internal static class HostBreedingUprootAdapterFactory
             var find=physicalApplied?context.Candidate:context.Current;
             var slots=physicalApplied?afterSlots:beforeSlots;
             var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,revision,
-                context.Bindings,find,out var observations,slots);
+                context.Bindings,find,out var observations,slots,
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 throw new InvalidOperationException("Uproot inventory scan is incomplete.");
             if(!physicalApplied)

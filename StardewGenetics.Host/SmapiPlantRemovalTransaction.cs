@@ -78,7 +78,8 @@ internal sealed class SmapiPlantRemovalTransaction
                 return SmapiPlantRemovalDecision.Blocked;
 
             var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,
-                core.Bindings,currentState.Lifecycle.Find,out var observations);
+                core.Bindings,currentState.Lifecycle.Find,out var observations,null,
+                currentState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 return SmapiPlantRemovalDecision.Blocked;
 

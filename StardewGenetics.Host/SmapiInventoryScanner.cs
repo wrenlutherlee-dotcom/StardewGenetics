@@ -26,7 +26,8 @@ internal static class SmapiInventoryScanner
     internal static SmapiUnboundItemDiscovery DiscoverUnboundPlayer(
         Farmer player,string saveId,long revision,SpeciesBindings bindings,
         Func<string,TrackedMaterial?> find,Func<string,bool> speciesExists,
-        CarrierService? carriers=null)
+        CarrierService? carriers=null,Func<string,StardewGenetics.Core.History.TrackedCarrier?>? findCarrier=null,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
     {
         if(!StardewModdingAPI.Context.IsMainPlayer||
             !ReferenceEquals(player,StardewValley.Game1.player))
@@ -36,7 +37,7 @@ internal static class SmapiInventoryScanner
 
         var container=SmapiItemContainer.Player(player,bindings);
         var observations=container.Read();
-        var bound=InventoryScan.Scan(AdapterId,revision,saveId,observations,find,carriers);
+        var bound=InventoryScan.Scan(AdapterId,revision,saveId,observations,find,carriers,findCarrier,inheritance);
         if(bound.Snapshot==null)
             return new(Array.Empty<SmapiUnboundItemCandidate>(),bound.Issues);
 

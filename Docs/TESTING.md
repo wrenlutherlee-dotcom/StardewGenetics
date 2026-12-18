@@ -764,3 +764,20 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   - `dotnet build StardewGenetics.sln -c Release -t:Rebuild --nologo -m:1`（同 CET 属性 + 只读 `GamePath`/`SpaceCorePath`）→ 0 错误、既有 2 个 MSB3277 警告（退出码 0；未部署/打包）。
   - `git diff --check` → 退出码 0（仅既有 LF/CRLF 提示，无空白错误/冲突标记）。
 - **未验证/边界**：未运行真实游戏内时钟/普通箱/种质库/UI/双机/保存崩溃窗口/第三方真实加载/旧二进制兼容/打包部署；新增 Core 冻结完成 API 与 Host 任务/策略/容器/世界时间仅为 B6.2 衔接建议未实现；不得宣称实机验收通过或提前进入 B6.2。完整最终命令/提交与工作区状态见 R1 交付报告。
+
+### B6.2 Host 即时工程权威执行/资源事务闭环自动化验收记录（2026-12-19，自动化验收候选；实机未验证）
+
+- **起点与边界**：起始分支 `feature/core-extraction-opencode`，起始 HEAD `ca2f53d53f1be2ce365caec04b5522c12c401820`（与 `origin/feature/core-extraction-opencode` 一致，工作区干净）；正式设计变更即时工程替代异步工程（取消 `ProcessingDuration/OperationCapacity/Processing-Ready-Claimed/任务持久化/工程时钟/工作台绑定/并行槽位/排队/取消退款/领取队列/专用暂存/耗时容量职业效果`；历史调查保留），保留 B6.1/R1。仅修改仓库内文件，未部署/打包游戏、未改游戏目录或存档、未查询 Actions、未改/合并 master；三项门禁保持 false。
+- **新增测试（24 项 Production + 1 项 Base 最小契约）**：
+  - `StardewGenetics.Core/Tests/Production/B62HostEngineeringTestSupport.cs`（测试夹具：Core 内容包/载体/能力/绑定、策略/解锁注册、受限容器视图/空槽/箱/种质库构造、规划/提交/恢复辅助）。
+  - `B62HostEngineeringTests.cs` 20 项：提取成功与预览纯净；编辑成功与 Engineering 家系/溯源；多单位堆叠守恒与最多 N 次；多位点聚合同一载体批次消耗/费用；来源/空白载体/已装载载体/金币不足；未解锁规则失败；非法/跨玩家/自动化容器地址拒绝；普通箱与种质库输入输出；显式目标容器满/占用/缺失拒绝无静默回退；消耗后释放槽位/自动输出优先释槽再背包；非法堆叠绑定；预览后费用/材料变化与旧凭证拒绝；伪造费用/凭证不改变权威计算；金币折扣不减少承载物消耗；遗传可见性过滤；种质库输出载体记录与种质库输入材料消耗；跨容器消耗/同槽位结果；重复请求幂等/指纹冲突/并发候选仅一提交；关键写入失败补偿、联合恢复与篡改计划白名单拒绝；持久回执跨恢复防重放；远端/客机/未安装/未就绪/写门禁与 `RemoteWritesEnabled=false`；旧玩法策略/余数回归。
+  - `B62HostEngineeringAdditionalTests` 4 项：已装载载体不足/重复位点/无变化无副作用；费用向上取整/溢出/非法策略/负基础规则/缺失基础规则；种质库载体记录被编辑消耗与显式普通箱输出成功；来源不可用与恢复日志工程资源证据持久化/重载校验/篡改拒绝。
+  - `StardewGenetics.Base/Tests/BaseHostApiContractTests.cs` 1 项：`Engineering` 能力位为增量、Base 原 RequiredCapabilities 匹配、`RemoteWritesEnabled=false`、未注册回调时工程预览/执行安全拒绝。
+- **实际命令与结果**（PowerShell，工作目录 `U:\StardewGenetics`；环境 `.NET SDK 11.0.101`，仓库外 CET 临时编译器属性 `-p:UseSharedCompilation=false -p:CscToolPath=<TEMP>\opencode\roslyn10 -p:CscToolExe=cscwrap.exe -p:RoslynTargetsPath=<TEMP>\opencode\roslyn10`；Host/Base 构建使用只读 `GamePath='C:\storygames\8007\steamapps\common\Stardew Valley'`、`SpaceCorePath='<GamePath>\Mods\SpaceCore'`、`EnableModDeploy=false`、`EnableModZip=false`）：
+  - Production Tests 构建：成功，0 错误；仅保留 3 个既有测试警告（`PollinationTransactionTests` CS8604、`HarvestPhysicalMutationBatchTests` CS0219、`HostRecoveryJournalTests` CS8604），新增测试 0 警告。
+  - `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release --no-build --nologo` → **1054/1054 通过**（0 失败、0 跳过；= 既有 1030 + 本轮新增 24；约 29s）。
+  - Base Tests 构建：成功，0 警告/0 错误；`dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release --no-build --nologo` → **182/182 通过**（0 失败、0 跳过；= 既有 181 + 本轮新增 1；约 3s）。
+  - Core Release Rebuild：成功，**0 警告/0 错误**；Host Release Rebuild：成功，**0 警告/0 错误**；Base Release Rebuild：成功，**0 错误、2 个既有 SpaceCore MSB3277 警告**（System.Reflection.Metadata/System.Collections.Immutable 6.0 vs 8.0 统一，未新增/未屏蔽/未升级依赖）；Solution Release Rebuild（`-m:1`）：成功，**0 错误、2 个既有 SpaceCore MSB3277 警告**。
+  - `git diff --check` → 退出码 0（仅有若干既有/修改文件 LF 将转 CRLF 提示，无空白错误/冲突标记）。
+- **覆盖映射**：任务 28 项最低测试清单对应覆盖：1 提取成功/2 编辑成功/3 多单位堆叠/4 多位点聚合载体/5 来源不足/6 空白载体不足/7 已装载载体不足/8 金币不足/9 未解锁/10 非法容器访问/11 背包-种质库-普通箱输入输出/12 跨容器/13 消耗释放槽位/14 显式目标容量不足/15 自动位置/16 非法堆叠绑定/17 预览无副作用/18 预览后材料变化/19 费用策略变化/20 伪造计划费用结果身份/21 重复请求与指纹冲突/22 并发候选/23 关键写入失败补偿/24 保存恢复防重放/25 金币折扣不影响承载物/26 遗传可见性/27 远端门禁与跨玩家权限/28 同步工程及其他玩法回归均纳入上述自动化用例或既有回归；其中 18/19/20 以计划令牌/预期校验与策略重算验证，23/24 以 `JointInventoryTransaction` 故障注入/恢复与 `HostJointRecoveryJournal` 资源证据重载验证，真实游戏物理槽/金币/保存崩溃窗口不在自动化范围。
+- **未验证/实机限制**：真实 SMAPI 加载与普通箱菜单访问/权限、真实物品创建与金币扣除、真实 Saving/Saved 崩溃窗口与读档重放、真实双机/分屏/客机拒绝、Base StardewUI 工作台与第三方真实加载、旧二进制兼容、性能与 B10 平衡均未实机验证；种质库公开手动操作 `SubmitGeneBankOperation` 对载体的存入/取出/合并未扩展（工程事务支持载体记录读取/消耗/输出）；不宣称严格原子或至多一次，不将本记录描述为实机验收通过。
