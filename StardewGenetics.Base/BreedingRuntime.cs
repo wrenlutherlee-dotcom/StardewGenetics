@@ -26,6 +26,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private readonly CodexRuntime codexRuntime;
     private readonly BaseFinalContentProvider finalContent;
     private readonly Func<int,int>? nurseryFeeResolver;
+    private readonly Func<int,int>? batchCapacityResolver;
+    private readonly Func<int>? skillLevelProvider;
     private readonly BreedingGuestSession guestSession=new();
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
@@ -44,9 +46,11 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private string? hostSyncSessionId;
     private long hostSyncRevision;
     private long nextHostAttachTick;
+    private long nextRecipeUnlockCheckTick;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
-        BaseFinalContentProvider finalContent,Func<int,int>? nurseryFeeResolver=null)
+        BaseFinalContentProvider finalContent,Func<int,int>? nurseryFeeResolver=null,
+        Func<int,int>? batchCapacityResolver=null,Func<int>? skillLevelProvider=null)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
@@ -54,6 +58,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         this.codexRuntime=codexRuntime??throw new ArgumentNullException(nameof(codexRuntime));
         this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
         this.nurseryFeeResolver=nurseryFeeResolver;
+        this.batchCapacityResolver=batchCapacityResolver;
+        this.skillLevelProvider=skillLevelProvider;
     }
 
     internal event Action? StateChanged;
@@ -87,7 +93,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         nextHostAttachTick=tickCounter+60;
         // 统一从共享最终内容入口读取配置；较早加载失败时在此重试，成功后使用同一缓存。
         _=finalContent.GetBreedingConfig();
-        WorkbenchContent.EnsureRecipeKnown(Game1.player);
+        nextRecipeUnlockCheckTick=tickCounter+60;
+        EnsureWorkbenchRecipeUnlocked();
         if(!Context.IsMainPlayer)
         {
             monitor.Log("Base breeding workbench guest session started read-only; awaiting host summary.",LogLevel.Trace);
@@ -125,7 +132,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     internal void OnDayStarted()
     {
         if(!saveLoaded)return;
-        WorkbenchContent.EnsureRecipeKnown(Game1.player);
+        EnsureWorkbenchRecipeUnlocked();
         if(Context.IsMainPlayer)
         {
             if(hostReady&&Context.IsMultiplayer)SendHostSnapshot();
@@ -147,6 +154,11 @@ internal sealed class BreedingRuntime : IBreedingOperations
         {
             pendingUiRefresh=false;
             StateChanged?.Invoke();
+        }
+        if(saveLoaded&&Context.IsWorldReady&&tickCounter>=nextRecipeUnlockCheckTick)
+        {
+            nextRecipeUnlockCheckTick=tickCounter+60;
+            EnsureWorkbenchRecipeUnlocked();
         }
         if(saveLoaded&&Context.IsMainPlayer&&!hostReady&&awaitingHostSave&&tickCounter>=nextHostAttachTick)
         {
@@ -357,7 +369,26 @@ internal sealed class BreedingRuntime : IBreedingOperations
     {
         var text=Text;
         return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,Config,text,this,
-            deferMonteCarlo:true,nurseryFeeResolver:nurseryFeeResolver);
+            deferMonteCarlo:true,nurseryFeeResolver:nurseryFeeResolver,
+            batchCapacityResolver:batchCapacityResolver);
+    }
+
+    private void EnsureWorkbenchRecipeUnlocked()
+    {
+        if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return;
+        try
+        {
+            var progression=Config.Progression;
+            int level=skillLevelProvider?.Invoke()??0;
+            bool settlementEnabled=progression!=null&&progression.RealExperienceSettlementEnabled;
+            bool alreadyKnown=WorkbenchContent.IsRecipeKnown(Game1.player);
+            if(TechnologyUnlockResolver.ShouldLearnWorkbenchRecipe(alreadyKnown,progression,level,settlementEnabled))
+                WorkbenchContent.EnsureRecipeKnown(Game1.player);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base workbench recipe unlock check failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
     }
 
     public HostBreedingOperationResult Submit(HostBreedingRequest request)

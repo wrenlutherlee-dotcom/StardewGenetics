@@ -492,24 +492,31 @@ public sealed class B51ResearchInfrastructureTests
             .Where(path=>!path.Contains(Path.Combine("obj",string.Empty),StringComparison.Ordinal))
             .ToArray();
         Assert.NotEmpty(baseSources);
+        int skillCallSites=0;
         foreach(var source in baseSources)
         {
             string content=File.ReadAllText(source);
             bool adapter=source.EndsWith(Path.Combine("Gameplay","SpaceCoreGeneticsSkillAdapter.cs"),
                 StringComparison.Ordinal);
-            foreach(var forbidden in new[]
-                    {
-                        "AddExperience","AddCustomSkillExperience","AddExperienceForCustomSkill"
-                    })
+            Assert.DoesNotContain("AddExperienceForCustomSkill",content,StringComparison.Ordinal);
+            Assert.DoesNotContain("Skills.AddExperience",content,StringComparison.Ordinal);
+            if(adapter)
             {
-                Assert.DoesNotContain(forbidden,content,StringComparison.OrdinalIgnoreCase);
+                Assert.Equal(1,content.Split("AddCustomSkillExperience(",StringSplitOptions.None).Length-1);
+                skillCallSites++;
             }
-            if(!adapter)
+            else
             {
+                Assert.DoesNotContain("AddCustomSkillExperience",content,StringComparison.Ordinal);
                 foreach(var forbidden in new[]{"using SpaceCore","Skills.RegisterSkill","Skills.Skill","SpaceCore."})
                     Assert.DoesNotContain(forbidden,content,StringComparison.Ordinal);
             }
         }
+        Assert.Equal(1,skillCallSites);
+        var breeding=BaseBreedingConfig.ParseSingle(File.ReadAllText(Path.Combine(root,"StardewGenetics.Base",
+            "assets","breeding.json")));
+        Assert.False(breeding.Progression.RealExperienceSettlementEnabled);
+        Assert.False(breeding.Progression.DailyPracticeSummaryEnabled);
 
         string script=File.ReadAllText(Path.Combine(root,"scripts","package-dev.ps1"));
         foreach(var forbiddenDll in new[]

@@ -119,6 +119,25 @@ internal sealed class CodexEntryItem
     public string DisplayLine=>string.Concat(Data.Title,"  [",Data.StatusLabel,"]");
 }
 
+/// <summary>科研概览行视图模型：仅携带已过滤本地化文本，不暴露内部事实键。</summary>
+internal sealed class ResearchOverviewLineItem
+{
+    internal ResearchOverviewLineItem(string text)=>Text=text;
+    public string Text {get;}
+}
+
+/// <summary>科研概览分组视图模型。</summary>
+internal sealed class ResearchOverviewGroupItem
+{
+    internal ResearchOverviewGroupItem(ProgressionOverviewGroup group)
+    {
+        Title=group.Header;
+        Lines=group.Lines.Select(line=>new ResearchOverviewLineItem(line)).ToArray();
+    }
+    public string Title {get;}
+    public IReadOnlyList<ResearchOverviewLineItem> Lines {get;}
+}
+
 /// <summary>
 /// 正式玩家遗传图鉴视图模型：完全由可见性过滤后的数据构建，
 /// 支持分类、搜索、等级筛选、详情、难度切换、帮助与本地偏好入口。
@@ -133,11 +152,15 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly Action? onSharedStateChanged;
     private readonly Action? onConfigChanged;
     private readonly Action? openGeneBank;
+    private readonly Func<ProgressionOverview>? progressionOverview;
     private readonly CodexCategoryOption[] categories;
     private readonly CodexLevelOption[] levels;
     private readonly CodexDifficultyOption[] difficulties;
     private List<CodexEntryItem> allEntries=new();
     private IReadOnlyList<CodexEntryItem> entries=Array.Empty<CodexEntryItem>();
+    private IReadOnlyList<ResearchOverviewGroupItem> researchOverviewGroups=Array.Empty<ResearchOverviewGroupItem>();
+    private string researchOverviewTitle="";
+    private string researchOverviewSettlement="";
     private CodexCategory? category=null;
     private KnowledgeLevel? levelFilter=null;
     private string searchText="";
@@ -146,7 +169,7 @@ internal sealed class CodexViewModel : ObservableObject
 
     internal CodexViewModel(CodexSession session,GeneticsCatalog? catalog,IGeneticsQuery? query,BaseConfig config,
         GeneticsBrowserText text,Action? onSharedStateChanged=null,Action? onConfigChanged=null,
-        Action? openGeneBank=null)
+        Action? openGeneBank=null,Func<ProgressionOverview>? progressionOverview=null)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.catalog=catalog;
@@ -156,6 +179,7 @@ internal sealed class CodexViewModel : ObservableObject
         this.onSharedStateChanged=onSharedStateChanged;
         this.onConfigChanged=onConfigChanged;
         this.openGeneBank=openGeneBank;
+        this.progressionOverview=progressionOverview;
         Title=text.Text("codex.title");
         Subtitle=text.Text("codex.subtitle");
         SearchPlaceholder=text.Text("codex.search.placeholder");
@@ -226,6 +250,9 @@ internal sealed class CodexViewModel : ObservableObject
     public string EmptyMessage {get;private set;}="";
     public string EntriesHeader=>text.Format("codex.results",entries.Count);
     public bool HasSelection=>selectedEntry!=null;
+    public string ResearchOverviewTitle=>researchOverviewTitle;
+    public string ResearchOverviewSettlement=>researchOverviewSettlement;
+    public IReadOnlyList<ResearchOverviewGroupItem> ResearchOverviewGroups=>researchOverviewGroups;
     public string SelectedEntryTitle=>selectedEntry?.Title??text.Text("codex.detail.empty-title");
     public string SelectedEntrySubtitle=>selectedEntry?.Subtitle??string.Empty;
     public string SelectedEntryStatusLabel=>selectedEntry?.StatusLabel??string.Empty;
@@ -266,9 +293,31 @@ internal sealed class CodexViewModel : ObservableObject
         var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
         allEntries=CodexPresentation.BuildCodexEntries(catalog,query,state,difficulty,text)
             .Select(data=>new CodexEntryItem(data)).ToList();
+        RefreshResearchOverview();
         UpdateOptionSelections(state?.Difficulty);
         ApplyFilters();
         NotifyDynamic();
+    }
+
+    private void RefreshResearchOverview()
+    {
+        ProgressionOverview data;
+        try
+        {
+            data=progressionOverview?.Invoke()??ProgressionOverviewBuilder.Build(session,
+                ProgressionConfig.Default(),GeneticsSkillConfig.Default(),text,null,null,null);
+        }
+        catch(Exception)
+        {
+            data=ProgressionOverviewBuilder.Build(session,ProgressionConfig.Default(),
+                GeneticsSkillConfig.Default(),text,null,null,null);
+        }
+        researchOverviewTitle=data.Title;
+        researchOverviewSettlement=data.SettlementStatus;
+        researchOverviewGroups=data.Groups.Select(group=>new ResearchOverviewGroupItem(group)).ToArray();
+        OnPropertyChanged(nameof(ResearchOverviewTitle));
+        OnPropertyChanged(nameof(ResearchOverviewSettlement));
+        OnPropertyChanged(nameof(ResearchOverviewGroups));
     }
 
     /// <summary>选择图鉴类别筛选项。</summary>

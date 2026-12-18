@@ -6,9 +6,16 @@ using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Base;
 
+/// <summary>可信知识事件处理结果：知识是否变化，以及仅由本次新增知识产生的科研事实（不直接发放经验）。</summary>
+internal sealed record KnowledgeEventResult(bool Changed,IReadOnlyList<ResearchFact> ResearchFacts)
+{
+    internal static readonly KnowledgeEventResult Empty=new(false,Array.Empty<ResearchFact>());
+}
+
 /// <summary>
 /// 正常玩法遗传知识获取入口：仅复用既有观察与克隆继承逻辑，消耗/收获/繁殖事件中不新增检测、
-/// 不自动写入完整掌握结论、不记录科研贡献或经验。有性繁殖子代不继承亲本掌握结论。
+/// 不自动写入完整掌握结论。B5.3 额外返回由本次真实新增知识产生的研究事实，不在此处记录贡献或经验。
+/// 有性繁殖子代不继承亲本掌握结论。
 /// </summary>
 internal static class CodexKnowledgeEvents
 {
@@ -24,51 +31,105 @@ internal static class CodexKnowledgeEvents
     /// 返回是否实际产生了知识变化。
     /// </summary>
     internal static bool Process(CodexSession? session,GeneticsCatalog? catalog,IGeneticsQuery? query,
-        Func<string?,TrackedMaterial?>? findMaterial,string? eventType,string? subjectId,string? payload)
+        Func<string?,TrackedMaterial?>? findMaterial,string? eventType,string? subjectId,string? payload)=>
+        ProcessDetailed(session,catalog,query,findMaterial,eventType,subjectId,payload).Changed;
+
+    /// <summary>
+    /// 处理一条已提交的宿主/核心事件并返回新增知识事实；无效、只读或客机会话返回空结果。
+    /// 科研奖励的归属、去重、递减与结算由上层进度逻辑独立完成。
+    /// </summary>
+    internal static KnowledgeEventResult ProcessDetailed(CodexSession? session,GeneticsCatalog? catalog,
+        IGeneticsQuery? query,Func<string?,TrackedMaterial?>? findMaterial,string? eventType,
+        string? subjectId,string? payload)
     {
         if(session==null||catalog==null||query==null||findMaterial==null||
             string.IsNullOrWhiteSpace(eventType)||string.IsNullOrWhiteSpace(subjectId)||
-            string.IsNullOrWhiteSpace(payload)||payload.Length>MaximumPayloadLength)return false;
-        if(!session.CanWriteSharedState)return false;
+            string.IsNullOrWhiteSpace(payload)||payload.Length>MaximumPayloadLength)return KnowledgeEventResult.Empty;
+        if(!session.CanWriteSharedState)return KnowledgeEventResult.Empty;
         try
         {
+            var collector=new FactCollector();
+            bool changed;
             switch(eventType)
             {
                 case GeneticEventTypes.Planting:
-                    return ProcessPlanting(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessPlanting(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case GeneticEventTypes.Maturity:
-                    return Observe(session,findMaterial(subjectId),catalog,query);
+                    changed=Observe(session,findMaterial(subjectId),catalog,query,collector);
+                    break;
                 case GeneticEventTypes.ClonalPropagated:
-                    return ProcessClonal(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessClonal(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case GeneticEventTypes.Harvest:
-                    return ProcessHarvest(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessHarvest(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case GeneticEventTypes.BatchSplit:
                 case GeneticEventTypes.BatchMerge:
-                    return ProcessEquivalentRekey(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessEquivalentRekey(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case NurseryEventType:
-                    return ProcessNursery(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessNursery(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case GeneBankDepositEventType:
                 case GeneBankWithdrawEventType:
                 case GeneBankMergeEventType:
-                    return ProcessGeneBank(session,catalog,query,findMaterial,subjectId,payload);
+                    changed=ProcessGeneBank(session,catalog,query,findMaterial,subjectId,payload,collector);
+                    break;
                 case BreedingStartEventType:
-                    // 人工有性繁殖批次的子代为新的有性结果，不继承亲本掌握结论，也不在批次创建时自动掌握。
-                    return false;
+                    // 人工有性繁殖批次的子代为新的有性结果，不继承亲本掌握结论，也不在批次创建时自动观察。
+                    changed=false;
+                    break;
                 default:
-                    return false;
+                    changed=false;
+                    break;
             }
+            return changed||collector.Count>0?new KnowledgeEventResult(changed,collector.Facts):KnowledgeEventResult.Empty;
         }
         catch(Exception)
         {
-            return false;
+            return KnowledgeEventResult.Empty;
+        }
+    }
+
+    private sealed class FactCollector
+    {
+        private readonly List<ResearchFact> facts=new();
+        private readonly HashSet<string> seen=new(StringComparer.Ordinal);
+        internal int Count=>facts.Count;
+        internal IReadOnlyList<ResearchFact> Facts=>facts.Count==0?Array.Empty<ResearchFact>():facts.AsReadOnly();
+
+        internal void Add(DiscoveryChange change)
+        {
+            if(change.SpeciesDiscovered&&!string.IsNullOrWhiteSpace(change.SpeciesId)&&
+                !string.IsNullOrWhiteSpace(change.SchemaId))
+            {
+                AddFact(ResearchKind.Species,ContributionIdentity.SpeciesReference(
+                    change.SpeciesId,change.SchemaId,change.SchemaVersion));
+            }
+            if(!string.IsNullOrWhiteSpace(change.SpeciesId)&&!string.IsNullOrWhiteSpace(change.SchemaId))
+            {
+                foreach(var effectId in change.TraitsAdded)
+                {
+                    if(string.IsNullOrWhiteSpace(effectId))continue;
+                    AddFact(ResearchKind.Trait,ContributionIdentity.TraitReference(
+                        change.SpeciesId,change.SchemaId,change.SchemaVersion,effectId));
+                }
+            }
+        }
+
+        private void AddFact(ResearchKind kind,string factKey)
+        {
+            string key=((int)kind).ToString(System.Globalization.CultureInfo.InvariantCulture)+"|"+factKey;
+            if(seen.Add(key))facts.Add(new ResearchFact(kind,factKey));
         }
     }
 
     private static bool ProcessPlanting(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         var material=findMaterial(subjectId);
-        bool changed=Observe(session,material,catalog,query);
+        bool changed=Observe(session,material,catalog,query,collector);
         if(material!=null&&TryParseParentMaterialIds(payload,out var parents))
         {
             foreach(var parentId in parents)
@@ -81,11 +142,11 @@ internal static class CodexKnowledgeEvents
     }
 
     private static bool ProcessEquivalentRekey(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         var material=findMaterial(subjectId);
         if(material==null||!TryParseParentMaterialIds(payload,out var parents))return false;
-        bool changed=Observe(session,material,catalog,query);
+        bool changed=Observe(session,material,catalog,query,collector);
         foreach(var parentId in parents)
         {
             if(string.Equals(parentId,subjectId,StringComparison.Ordinal))continue;
@@ -95,12 +156,12 @@ internal static class CodexKnowledgeEvents
     }
 
     private static bool ProcessGeneBank(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         if(!TryParseGeneBankTarget(payload,subjectId,out var targetId,out var parents))return false;
         var material=findMaterial(targetId);
         if(material==null)return false;
-        bool changed=Observe(session,material,catalog,query);
+        bool changed=Observe(session,material,catalog,query,collector);
         foreach(var parentId in parents)
         {
             if(string.Equals(parentId,targetId,StringComparison.Ordinal))continue;
@@ -110,17 +171,17 @@ internal static class CodexKnowledgeEvents
     }
 
     private static bool ProcessClonal(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         if(!TryParseClonalPayload(payload,subjectId,out var parentId))return false;
         var child=findMaterial(subjectId);
         bool changed=InheritClone(session,parentId,subjectId,child,catalog,query);
-        if(Observe(session,child,catalog,query))changed=true;
+        if(Observe(session,child,catalog,query,collector))changed=true;
         return changed;
     }
 
     private static bool ProcessHarvest(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         if(!TryParseHarvestPayload(subjectId,payload,out var outputs,out var sexualOffspringId))
             return false;
@@ -138,13 +199,13 @@ internal static class CodexKnowledgeEvents
             {
                 changed=true;
             }
-            if(Observe(session,material,catalog,query))changed=true;
+            if(Observe(session,material,catalog,query,collector))changed=true;
         }
         return changed;
     }
 
     private static bool ProcessNursery(CodexSession session,GeneticsCatalog catalog,IGeneticsQuery query,
-        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload)
+        Func<string?,TrackedMaterial?> findMaterial,string subjectId,string payload,FactCollector collector)
     {
         if(!TryParseNurseryPayload(payload,subjectId,out var sourceId,out var outputs))return false;
         bool changed=false;
@@ -153,16 +214,19 @@ internal static class CodexKnowledgeEvents
             var material=findMaterial(outputId);
             if(material==null)continue;
             if(InheritClone(session,sourceId,outputId,material,catalog,query))changed=true;
-            if(Observe(session,material,catalog,query))changed=true;
+            if(Observe(session,material,catalog,query,collector))changed=true;
         }
         return changed;
     }
 
     private static bool Observe(CodexSession session,TrackedMaterial? material,GeneticsCatalog catalog,
-        IGeneticsQuery query)
+        IGeneticsQuery query,FactCollector collector)
     {
         if(material==null)return false;
-        return session.ObserveMaterial(material,ObserveMode.Observe,catalog,query)==CodexMutationResult.Applied;
+        var result=session.ObserveMaterialTracked(material,ObserveMode.Observe,catalog,query,out var change);
+        if(result!=CodexMutationResult.Applied)return false;
+        collector.Add(change);
+        return true;
     }
 
     private static bool InheritClone(CodexSession session,string? parentMaterialId,string cloneMaterialId,

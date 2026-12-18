@@ -172,6 +172,7 @@ internal sealed class B4ViewModelHarness
     internal BreedingViewSource Source {get;set;}
     internal B4FakeBreedingOperations Operations {get;}=new();
     internal BreedingContentPack Config {get;}
+    internal Func<int,int>? BatchCapacityResolver {get;set;}
     internal B4PredictionEnv? Env {get;}
     internal GeneticsBrowserText Text {get;}=B2TestSupport.EnglishText();
     private BreedingWorkbenchViewModel? viewModel;
@@ -195,7 +196,7 @@ internal sealed class B4ViewModelHarness
 
     internal BreedingWorkbenchViewModel Vm=>viewModel??=
         new BreedingWorkbenchViewModel(()=>Source,Env?.Core.Query,Env?.Catalog,Config,Text,Operations,
-            nurseryFeeResolver:nurseryFeeResolver);
+            nurseryFeeResolver:nurseryFeeResolver,batchCapacityResolver:BatchCapacityResolver);
 
     internal static BreedingInventoryItem Item(int slot,string name,int quantity,bool nursery,bool parent,
         string? materialId,TrackedMaterial? material=null,string speciesId=B4PredictionEnv.SpeciesId,

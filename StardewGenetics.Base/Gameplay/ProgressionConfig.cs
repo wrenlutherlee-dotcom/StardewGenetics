@@ -1,0 +1,250 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace StardewGenetics.Base;
+
+/// <summary>B5.3 技术解锁项稳定键；4/7/9 不强行填充。</summary>
+internal enum TechnologyKey
+{
+    Codex=0,
+    Observation=1,
+    VanillaGenetics=2,
+    BreedingWorkbench=3,
+    ArtificialHybridization=4,
+    GeneBankRecipe=5,
+    VarietyResearch=6,
+    ProfessionTier1=7,
+    GeneEngineeringBasic=8,
+    GeneEngineeringAdvanced=9,
+    ProfessionTier2=10
+}
+
+/// <summary>B5.3 科研经验基础值配置；最终数值在 B10 平衡，不随难度变化。</summary>
+internal sealed class ResearchExperienceConfig
+{
+    internal const int MaximumBaseExperience=100_000;
+    public int Species {get;set;}=25;
+    public int Allele {get;set;}=20;
+    public int Trait {get;set;}=40;
+    public int Structure {get;set;}=100;
+    public int RareMutation {get;set;}=150;
+    public int CrossSpeciesHybrid {get;set;}=250;
+    public int StableVariety {get;set;}=300;
+    public int CommissionMinimum {get;set;}=50;
+    public int CommissionMaximum {get;set;}=500;
+    public int GeneEngineeringMinimum {get;set;}=50;
+    public int GeneEngineeringMaximum {get;set;}=200;
+
+    internal ResearchExperienceConfig Clone()=>new()
+    {
+        Species=Species,
+        Allele=Allele,
+        Trait=Trait,
+        Structure=Structure,
+        RareMutation=RareMutation,
+        CrossSpeciesHybrid=CrossSpeciesHybrid,
+        StableVariety=StableVariety,
+        CommissionMinimum=CommissionMinimum,
+        CommissionMaximum=CommissionMaximum,
+        GeneEngineeringMinimum=GeneEngineeringMinimum,
+        GeneEngineeringMaximum=GeneEngineeringMaximum
+    };
+
+    internal bool Valid()=>
+        InRange(Species)&&InRange(Allele)&&InRange(Trait)&&InRange(Structure)&&
+        InRange(RareMutation)&&InRange(CrossSpeciesHybrid)&&InRange(StableVariety)&&
+        InRange(CommissionMinimum)&&InRange(CommissionMaximum)&&
+        CommissionMinimum<=CommissionMaximum&&
+        InRange(GeneEngineeringMinimum)&&InRange(GeneEngineeringMaximum)&&
+        GeneEngineeringMinimum<=GeneEngineeringMaximum;
+
+    private static bool InRange(int value)=>value>=0&&value<=MaximumBaseExperience;
+}
+
+/// <summary>
+/// B5.3 实践经验与每日递减配置：前 T1 基础值 100%，T1..T2 为第二档，超过 T2 为第三档；
+/// 倍率使用整数百分比和百分之一经验固定精度累计，避免逐次取整误差。
+/// </summary>
+internal sealed class PracticeExperienceConfig
+{
+    internal const int MaximumThreshold=1_000_000;
+    internal const int MaximumMultiplierPercent=1000;
+    internal const int MaximumDailyBaseCap=1_000_000;
+    public int Sexual {get;set;}=5;
+    public int Asexual {get;set;}=1;
+    public int Nursery {get;set;}=2;
+    public List<int> Thresholds {get;set;}=new(){50,150};
+    public List<int> MultipliersPercent {get;set;}=new(){100,50,10};
+    public int DailyBaseCap {get;set;}=10000;
+
+    internal PracticeExperienceConfig Clone()=>new()
+    {
+        Sexual=Sexual,
+        Asexual=Asexual,
+        Nursery=Nursery,
+        Thresholds=Thresholds?.ToList()??new List<int>(),
+        MultipliersPercent=MultipliersPercent?.ToList()??new List<int>(),
+        DailyBaseCap=DailyBaseCap
+    };
+
+    internal bool Valid()
+    {
+        if(Sexual<0||Sexual>10_000||Asexual<0||Asexual>10_000||Nursery<0||Nursery>10_000||
+            DailyBaseCap<1||DailyBaseCap>MaximumDailyBaseCap||Thresholds==null||
+            Thresholds.Count!=2||MultipliersPercent==null||MultipliersPercent.Count!=3)
+            return false;
+        int first=Thresholds[0],second=Thresholds[1];
+        if(first<=0||second<=first||second>MaximumThreshold)return false;
+        for(int index=0;index<MultipliersPercent.Count;index++)
+        {
+            int multiplier=MultipliersPercent[index];
+            if(multiplier<0||multiplier>MaximumMultiplierPercent)return false;
+            if(index>0&&multiplier>MultipliersPercent[index-1])return false;
+        }
+        return true;
+    }
+}
+
+/// <summary>B5.3 技术解锁等级配置；观察和原版遗传固定 0 级，基础工作台/人工杂交在经验关闭时安全覆盖为 0 级。</summary>
+internal sealed class TechnologyUnlockConfig
+{
+    public int Codex {get;set;}=0;
+    public int Observation {get;set;}=0;
+    public int VanillaGenetics {get;set;}=0;
+    public int BreedingWorkbench {get;set;}=1;
+    public int ArtificialHybridization {get;set;}=1;
+    public int GeneBankRecipe {get;set;}=2;
+    public int VarietyResearch {get;set;}=3;
+    public int ProfessionTier1 {get;set;}=5;
+    public int GeneEngineeringBasic {get;set;}=6;
+    public int GeneEngineeringAdvanced {get;set;}=8;
+    public int ProfessionTier2 {get;set;}=10;
+
+    internal TechnologyUnlockConfig Clone()=>new()
+    {
+        Codex=Codex,
+        Observation=Observation,
+        VanillaGenetics=VanillaGenetics,
+        BreedingWorkbench=BreedingWorkbench,
+        ArtificialHybridization=ArtificialHybridization,
+        GeneBankRecipe=GeneBankRecipe,
+        VarietyResearch=VarietyResearch,
+        ProfessionTier1=ProfessionTier1,
+        GeneEngineeringBasic=GeneEngineeringBasic,
+        GeneEngineeringAdvanced=GeneEngineeringAdvanced,
+        ProfessionTier2=ProfessionTier2
+    };
+
+    internal int LevelFor(TechnologyKey key)=>key switch
+    {
+        TechnologyKey.Codex=>Codex,
+        TechnologyKey.Observation=>Observation,
+        TechnologyKey.VanillaGenetics=>VanillaGenetics,
+        TechnologyKey.BreedingWorkbench=>BreedingWorkbench,
+        TechnologyKey.ArtificialHybridization=>ArtificialHybridization,
+        TechnologyKey.GeneBankRecipe=>GeneBankRecipe,
+        TechnologyKey.VarietyResearch=>VarietyResearch,
+        TechnologyKey.ProfessionTier1=>ProfessionTier1,
+        TechnologyKey.GeneEngineeringBasic=>GeneEngineeringBasic,
+        TechnologyKey.GeneEngineeringAdvanced=>GeneEngineeringAdvanced,
+        TechnologyKey.ProfessionTier2=>ProfessionTier2,
+        _=>0
+    };
+
+    internal bool Valid()
+    {
+        if(Codex!=0||Observation!=0||VanillaGenetics!=0)return false;
+        int[] values=
+        {
+            Codex,Observation,VanillaGenetics,BreedingWorkbench,ArtificialHybridization,GeneBankRecipe,
+            VarietyResearch,ProfessionTier1,GeneEngineeringBasic,GeneEngineeringAdvanced,ProfessionTier2
+        };
+        int previous=0;
+        foreach(int value in values)
+        {
+            if(value<previous||value>GeneticsSkillConfig.MaximumLevel)return false;
+            previous=value;
+        }
+        return true;
+    }
+}
+
+/// <summary>B5.3 完整成长配置：真实经验开关默认关闭、科研/实践经验、递减阈值、技术等级与每日汇总开关。</summary>
+internal sealed class ProgressionConfig
+{
+    internal const int CurrentFormatVersion=1;
+    public int FormatVersion {get;set;}=CurrentFormatVersion;
+    public bool RealExperienceSettlementEnabled {get;set;}=false;
+    public bool DailyPracticeSummaryEnabled {get;set;}=false;
+    public ResearchExperienceConfig Research {get;set;}=new();
+    public PracticeExperienceConfig Practice {get;set;}=new();
+    public TechnologyUnlockConfig Technology {get;set;}=new();
+
+    internal static ProgressionConfig Default()=>new();
+
+    internal ProgressionConfig Clone()=>new()
+    {
+        FormatVersion=FormatVersion,
+        RealExperienceSettlementEnabled=RealExperienceSettlementEnabled,
+        DailyPracticeSummaryEnabled=DailyPracticeSummaryEnabled,
+        Research=Research?.Clone()??new ResearchExperienceConfig(),
+        Practice=Practice?.Clone()??new PracticeExperienceConfig(),
+        Technology=Technology?.Clone()??new TechnologyUnlockConfig()
+    };
+
+    internal bool Valid()=>FormatVersion==CurrentFormatVersion&&Research!=null&&Practice!=null&&
+        Technology!=null&&Research.Valid()&&Practice.Valid()&&Technology.Valid();
+
+    /// <summary>校验配置文本并返回独立副本；不合法时返回 false，调用方使用安全默认值。</summary>
+    internal static bool TryParse(string? json,out ProgressionConfig? config)
+    {
+        config=null;
+        if(string.IsNullOrWhiteSpace(json)||json.Length>100_000)return false;
+        ProgressionConfig? parsed;
+        try
+        {
+            parsed=JsonSerializer.Deserialize<ProgressionConfig>(json,new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive=true
+            });
+        }
+        catch(JsonException){return false;}
+        catch(NotSupportedException){return false;}
+        catch(ArgumentException){return false;}
+        if(parsed==null||!parsed.Valid())return false;
+        config=parsed.Clone();
+        return true;
+    }
+}
+
+/// <summary>技术解锁与实际生效等级的纯解析：经验结算关闭时基础工作台/人工杂交安全保持 0 级，避免默认关闭导致死锁。</summary>
+internal static class TechnologyUnlockResolver
+{
+    internal static int ConfiguredWorkbenchLevel(TechnologyUnlockConfig? config)
+    {
+        if(config==null||!config.Valid())config=ProgressionConfig.Default().Technology;
+        return Math.Max(config.BreedingWorkbench,config.ArtificialHybridization);
+    }
+
+    /// <summary>当前配置下实际用于工作台配方解锁的等级；真实经验关闭时强制 0 级（不撤销已学配方）。</summary>
+    internal static int EffectiveWorkbenchUnlockLevel(ProgressionConfig? config)=>
+        EffectiveWorkbenchUnlockLevel(config,config?.RealExperienceSettlementEnabled==true);
+
+    internal static int EffectiveWorkbenchUnlockLevel(ProgressionConfig? config,bool settlementEnabled)
+    {
+        var safe=config!=null&&config.Valid()?config:ProgressionConfig.Default();
+        return settlementEnabled?ConfiguredWorkbenchLevel(safe.Technology):0;
+    }
+
+    internal static bool IsConfiguredUnlocked(TechnologyUnlockConfig? config,TechnologyKey key,int level)
+    {
+        if(config==null||!config.Valid())config=ProgressionConfig.Default().Technology;
+        return level>=config.LevelFor(key);
+    }
+
+    internal static bool IsWorkbenchRecipeUnlocked(ProgressionConfig? config,int level,bool settlementEnabled)=>
+        level>=EffectiveWorkbenchUnlockLevel(config,settlementEnabled);
+
+    internal static bool ShouldLearnWorkbenchRecipe(bool alreadyKnown,ProgressionConfig? config,int level,bool settlementEnabled)=>
+        alreadyKnown||IsWorkbenchRecipeUnlocked(config,level,settlementEnabled);
+}

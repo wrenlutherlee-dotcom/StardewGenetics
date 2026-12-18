@@ -117,18 +117,23 @@ internal sealed class CodexSession
     }
 
     internal CodexMutationResult ObserveMaterial(TrackedMaterial? material,ObserveMode mode,
-        GeneticsCatalog? catalog,IGeneticsQuery? query)
+        GeneticsCatalog? catalog,IGeneticsQuery? query)=>ObserveMaterialTracked(material,mode,catalog,query,out _);
+
+    /// <summary>与 ObserveMaterial 相同的观察写入，同时输出去重后的知识增量供可信事件科研贡献分析。</summary>
+    internal CodexMutationResult ObserveMaterialTracked(TrackedMaterial? material,ObserveMode mode,
+        GeneticsCatalog? catalog,IGeneticsQuery? query,out DiscoveryChange change)
     {
+        change=DiscoveryChange.Invalid;
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
         if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
         if(catalog==null||query==null)return CodexMutationResult.Invalid;
-        var outcome=CodexDiscovery.Observe(State,material,mode,State.Difficulty,catalog,query);
-        if(outcome==DiscoveryOutcome.Changed)
+        change=CodexDiscovery.ObserveTracked(State,material,mode,State.Difficulty,catalog,query);
+        if(change.Outcome==DiscoveryOutcome.Changed)
         {
             Revision++;
             return CodexMutationResult.Applied;
         }
-        return outcome==DiscoveryOutcome.Unchanged?CodexMutationResult.NoChange:CodexMutationResult.Invalid;
+        return change.Outcome==DiscoveryOutcome.Unchanged?CodexMutationResult.NoChange:CodexMutationResult.Invalid;
     }
 
     internal CodexMutationResult RecordDetection(string? materialId,TrackedMaterial? material,
@@ -184,6 +189,58 @@ internal sealed class CodexSession
         return CodexMutationResult.Invalid;
     }
 
+    /// <summary>
+    /// 主机以预检后的候选状态原子替换科研进度状态：先验证完整编码与容量，再递增修订；
+    /// 失败时不修改当前状态且调用方不得继续发放经验。
+    /// </summary>
+    internal CodexMutationResult TryApplyProgression(CodexSaveState? candidate)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(candidate==null)return CodexMutationResult.Invalid;
+        var status=CodexSaveStateCodec.TryEncode(candidate,out _);
+        if(status==CodexEncodeStatus.SizeLimitExceeded)return CodexMutationResult.CapacityExceeded;
+        if(status!=CodexEncodeStatus.Ok)return CodexMutationResult.Invalid;
+        State=candidate;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    /// <summary>
+    /// 单次 SpaceCore 调用返回后更新登记状态：仅将本次 Attempted 记录更新为 Granted；
+    /// 不修改/补发已经处于 Unsettled 或 Granted 的记录，也不重算或保存任何经验数值。
+    /// </summary>
+    internal bool MarkResearchSettlementOutcome(IEnumerable<string>? awardIds,bool granted)
+    {
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable||awardIds==null)return false;
+        var ids=new HashSet<string>(awardIds.Where(id=>!string.IsNullOrWhiteSpace(id)),StringComparer.Ordinal);
+        if(ids.Count==0)return false;
+        bool changed=false;
+        foreach(var award in State.ResearchAwards)
+        {
+            if(award==null||award.RewardState!=ResearchRewardState.Attempted||!ids.Contains(award.AwardId))continue;
+            award.RewardState=granted?ResearchRewardState.Granted:ResearchRewardState.Attempted;
+            if(granted)changed=true;
+        }
+        if(changed)Revision++;
+        return changed;
+    }
+
+    /// <summary>清理日期早于当前游戏日的实践累计与近期幂等记录；研究永久成果不删除。</summary>
+    internal CodexMutationResult PruneProgression(int currentDay)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(currentDay<0)return CodexMutationResult.Invalid;
+        if(State.PracticeStates.All(item=>item.GameDay>=currentDay)&&
+            State.RecentPracticeEvents.All(item=>item.GameDay>=currentDay))
+            return CodexMutationResult.NoChange;
+        var candidate=CodexSaveStateCodec.Normalize(State);
+        candidate.PracticeStates.RemoveAll(item=>item.GameDay<currentDay);
+        candidate.RecentPracticeEvents.RemoveAll(item=>item.GameDay<currentDay);
+        return TryApplyProgression(candidate);
+    }
+
     internal CodexSyncMessage? CreateHostSnapshot()
     {
         if(Role!=CodexSessionRole.Host||State==null||string.IsNullOrWhiteSpace(SessionId))return null;
@@ -217,6 +274,9 @@ internal sealed class CodexSession
         if(!CodexSaveStateCodec.TryDecode(message.StateJson,out var decoded)||decoded==null)
             return CodexMutationResult.Invalid;
         decoded.Contributions.Clear();
+        decoded.ResearchAwards.Clear();
+        decoded.PracticeStates.Clear();
+        decoded.RecentPracticeEvents.Clear();
         State=decoded;
         SessionId=message.SessionId;
         Revision=message.Revision;

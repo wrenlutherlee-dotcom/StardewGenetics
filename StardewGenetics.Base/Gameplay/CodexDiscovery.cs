@@ -77,31 +77,48 @@ internal static class GenotypeSignature
     }
 }
 
+/// <summary>一次自动发现产生的知识变化增量：仅用于真实玩法事件的科研贡献分析，不包含材料实例身份。</summary>
+internal sealed record DiscoveryChange(
+    DiscoveryOutcome Outcome,
+    bool SpeciesDiscovered,
+    string? SpeciesId,
+    string? SchemaId,
+    int SchemaVersion,
+    IReadOnlyList<string> TraitsAdded)
+{
+    internal static readonly DiscoveryChange Invalid=new(DiscoveryOutcome.InvalidMaterial,false,null,null,0,
+        Array.Empty<string>());
+}
+
 /// <summary>自动发现与知识继承规则：不伪造未检测等位基因/基因型发现，不删除已获知识。</summary>
 internal static class CodexDiscovery
 {
     internal static DiscoveryOutcome Observe(CodexSaveState? state,TrackedMaterial? material,ObserveMode mode,
+        ResearchDifficulty difficulty,GeneticsCatalog? catalog,IGeneticsQuery? query)=>
+        ObserveTracked(state,material,mode,difficulty,catalog,query).Outcome;
+
+    internal static DiscoveryChange ObserveTracked(CodexSaveState? state,TrackedMaterial? material,ObserveMode mode,
         ResearchDifficulty difficulty,GeneticsCatalog? catalog,IGeneticsQuery? query)
     {
         if(state==null||material?.Record?.Material==null||string.IsNullOrWhiteSpace(material.Record.MaterialId)||
-            catalog==null||!catalog.RulesFrozen||query==null)return DiscoveryOutcome.InvalidMaterial;
-        if(mode!=ObserveMode.Encounter&&mode!=ObserveMode.Observe)return DiscoveryOutcome.InvalidMaterial;
-        if(material.State is not ("core.active" or "core.stored"))return DiscoveryOutcome.InvalidMaterial;
+            catalog==null||!catalog.RulesFrozen||query==null)return DiscoveryChange.Invalid;
+        if(mode!=ObserveMode.Encounter&&mode!=ObserveMode.Observe)return DiscoveryChange.Invalid;
+        if(material.State is not ("core.active" or "core.stored"))return DiscoveryChange.Invalid;
         var record=material.Record;
         var genetic=record.Material;
         if(string.IsNullOrWhiteSpace(genetic.Identity.SpeciesId)||genetic.Identity.Schema==null)
-            return DiscoveryOutcome.InvalidMaterial;
+            return DiscoveryChange.Invalid;
         var species=catalog.Species.FirstOrDefault(item=>
             string.Equals(item.Id,genetic.Identity.SpeciesId,StringComparison.Ordinal));
-        if(species==null||species.Schema!=genetic.Identity.Schema)return DiscoveryOutcome.InvalidMaterial;
-        if(!catalog.Schemas.Any(schema=>schema.Identity==species.Schema))return DiscoveryOutcome.InvalidMaterial;
+        if(species==null||species.Schema!=genetic.Identity.Schema)return DiscoveryChange.Invalid;
+        if(!catalog.Schemas.Any(schema=>schema.Identity==species.Schema))return DiscoveryChange.Invalid;
         try
         {
-            if(query.Validate(record).Count!=0)return DiscoveryOutcome.InvalidMaterial;
+            if(query.Validate(record).Count!=0)return DiscoveryChange.Invalid;
         }
         catch(Exception)
         {
-            return DiscoveryOutcome.InvalidMaterial;
+            return DiscoveryChange.Invalid;
         }
         var phenotype=new List<string>();
         if(mode==ObserveMode.Observe&&genetic.Kind==GeneticMaterialKind.Individual)
@@ -118,10 +135,12 @@ internal static class CodexDiscovery
             }
             catch(Exception)
             {
-                return DiscoveryOutcome.InvalidMaterial;
+                return DiscoveryChange.Invalid;
             }
         }
         bool changed=false;
+        bool speciesDiscovered=false;
+        var traitsAdded=new List<string>();
         var entry=state.Species.FirstOrDefault(item=>
             string.Equals(item.SpeciesId,genetic.Identity.SpeciesId,StringComparison.Ordinal)&&
             string.Equals(item.SchemaId,genetic.Identity.Schema.Id,StringComparison.Ordinal)&&
@@ -137,11 +156,14 @@ internal static class CodexDiscovery
             };
             state.Species.Add(entry);
             changed=true;
+            speciesDiscovered=true;
         }
         else if(mode==ObserveMode.Observe&&entry.Level<KnowledgeLevel.Observed)
         {
             entry.Level=KnowledgeLevel.Observed;
             changed=true;
+            // 初始化/库存接触仅产生 Encountered；首次真实玩法观察或种植才构成科研发现事实。
+            speciesDiscovered=true;
         }
         if(mode==ObserveMode.Observe)
         {
@@ -168,6 +190,7 @@ internal static class CodexDiscovery
                         EffectId=effectId,
                         Level=KnowledgeLevel.Observed
                     });
+                    traitsAdded.Add(effectId);
                     changed=true;
                 }
                 else if(trait.Level<KnowledgeLevel.Observed)
@@ -177,7 +200,9 @@ internal static class CodexDiscovery
                 }
             }
         }
-        return changed?DiscoveryOutcome.Changed:DiscoveryOutcome.Unchanged;
+        return new DiscoveryChange(changed?DiscoveryOutcome.Changed:DiscoveryOutcome.Unchanged,speciesDiscovered,
+            genetic.Identity.SpeciesId,genetic.Identity.Schema.Id,genetic.Identity.Schema.Version,
+            traitsAdded.AsReadOnly());
     }
 
     internal static bool RecordDetection(CodexSaveState? state,string? materialId,TrackedMaterial? material,

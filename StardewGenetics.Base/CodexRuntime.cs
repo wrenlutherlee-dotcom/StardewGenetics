@@ -1,3 +1,4 @@
+using System.Globalization;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
@@ -23,7 +24,8 @@ internal sealed class CodexRuntime
     private const int MaximumPendingKnowledgeEvents=128;
     private const int MaximumPendingKnowledgePayloadChars=2_000_000;
 
-    private sealed record KnowledgeEvent(string Type,string SubjectId,string Payload);
+    private sealed record KnowledgeEvent(string Type,string SubjectId,string Payload,string TransactionId,int Index,
+        string? CandidateOwnerId,int EventDay);
 
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
@@ -49,6 +51,10 @@ internal sealed class CodexRuntime
     private long tickCounter;
     private long nextGuestSyncRequestTick;
     private int pendingDelayTicks;
+    private int dayPracticeExperience;
+    private int? lastObservedSkillLevel;
+    private string? lastProgressionWarning;
+    private long nextSkillObservationTick;
 
     internal CodexRuntime(IModHelper helper,IMonitor monitor,BaseConfig config)
     {
@@ -62,6 +68,15 @@ internal sealed class CodexRuntime
     internal Action? OpenGeneBankRequested;
     internal event Action? StateChanged;
     internal CodexSession Session=>session;
+    internal Func<ProgressionConfig> ProgressionConfigProvider {get;set;}=()=>ProgressionConfig.Default();
+    internal GeneticsSkillConfig SkillConfig {get;set;}=GeneticsSkillConfig.Default();
+    internal ISkillExperienceGateway? SkillGateway {get;set;}
+    internal Func<ProgressionOverview>? OverviewProvider {get;set;}
+    internal Func<SkillProgressSnapshot?>? SkillProgressProvider {get;set;}
+    internal Func<string,IReadOnlyList<string>?>? BatchOutputsResolver {get;set;}
+    internal string? CurrentPlayerId=>Context.IsWorldReady&&Game1.player!=null
+        ?Game1.player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture)
+        :null;
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostEntityInspection inspectionApi)
@@ -86,6 +101,10 @@ internal sealed class CodexRuntime
         ClearCaches();
         DetachKnowledgeEvents();
         knowledgeEventOverflowLogged=false;
+        dayPracticeExperience=0;
+        lastObservedSkillLevel=null;
+        lastProgressionWarning=null;
+        nextSkillObservationTick=tickCounter+60;
         session.Close();
         if(!Context.IsMainPlayer)
         {
@@ -118,12 +137,17 @@ internal sealed class CodexRuntime
         pendingItems.Clear();
         Hover.Clear();
         ClearCaches();
+        dayPracticeExperience=0;
+        lastObservedSkillLevel=null;
+        lastProgressionWarning=null;
     }
 
     internal void OnDayStarted()
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
         ObserveInventoryEncounter();
+        ShowDailyPracticeSummary();
+        PruneExpiredProgression();
         if(saveRetry.Dirty)saveRetry.ForceAttempt();
     }
 
@@ -170,6 +194,11 @@ internal sealed class CodexRuntime
         if(saveLoaded&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState&&
             knowledgeEventSource==null&&tickCounter%60==0)
             SubscribeKnowledgeEvents();
+        if(saveLoaded&&tickCounter>=nextSkillObservationTick)
+        {
+            nextSkillObservationTick=tickCounter+60;
+            ObserveSkillProgress();
+        }
         if(saveLoaded&&session.Role==CodexSessionRole.Guest&&!session.IsSynchronized&&
             Context.IsWorldReady&&tickCounter>=nextGuestSyncRequestTick)
         {
@@ -247,7 +276,7 @@ internal sealed class CodexRuntime
             return null;
         }
         var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig,
-            ()=>OpenGeneBankRequested?.Invoke());
+            ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider);
         message="Genetics codex view model created.";
         return viewModel;
     }
@@ -452,7 +481,14 @@ internal sealed class CodexRuntime
             }
             return;
         }
-        pendingKnowledgeEvents.Enqueue(new KnowledgeEvent(e.Type,e.SubjectId??string.Empty,e.Payload));
+        string? candidateOwner=Context.IsMainPlayer&&Context.IsWorldReady&&Game1.player!=null
+            ?Game1.player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture)
+            :null;
+        int eventDay=Context.IsWorldReady
+            ?(int)Math.Min(int.MaxValue,(long)Game1.stats.DaysPlayed)
+            :0;
+        pendingKnowledgeEvents.Enqueue(new KnowledgeEvent(e.Type,e.SubjectId??string.Empty,e.Payload,
+            e.TransactionId??string.Empty,e.Index,candidateOwner,eventDay));
         pendingKnowledgePayloadChars+=e.Payload.Length;
     }
 
@@ -473,6 +509,17 @@ internal sealed class CodexRuntime
         try{resources=hostApi.GetResources(BaseOfficialContent.OwnerId);}
         catch(Exception){resources=null;}
         if(resources==null)return;
+        var progressionConfig=ProgressionConfigProvider?.Invoke();
+        if(progressionConfig==null||!progressionConfig.Valid())
+        {
+            progressionConfig=ProgressionConfig.Default();
+            LogProgressionIssue("Base progression configuration is missing or invalid; safe defaults are used and no experience is settled unless enabled.");
+        }
+        bool settlementEnabled=progressionConfig.RealExperienceSettlementEnabled;
+        var gateway=SkillGateway;
+        bool gatewayAvailable=gateway!=null&&SafeGatewayAvailable(gateway);
+        int currentDay=(int)Math.Min(int.MaxValue,(long)Game1.stats.DaysPlayed);
+        string? currentPlayerId=CurrentPlayerId;
         bool changed=false;
         int processed=0;
         while(pendingKnowledgeEvents.Count>0&&processed<32)
@@ -480,15 +527,166 @@ internal sealed class CodexRuntime
             var item=pendingKnowledgeEvents.Dequeue();
             pendingKnowledgePayloadChars=Math.Max(0,pendingKnowledgePayloadChars-item.Payload.Length);
             processed++;
-            bool outcome=CodexKnowledgeEvents.Process(session,catalog,query,id=>
+            TrackedMaterial? FindMaterial(string? id)
             {
                 if(string.IsNullOrWhiteSpace(id))return null;
                 try{return resources.FindMaterial(id);}
                 catch(Exception){return null;}
-            },item.Type,item.SubjectId,item.Payload);
+            }
+            var knowledge=CodexKnowledgeEvents.ProcessDetailed(session,catalog,query,FindMaterial,item.Type,
+                item.SubjectId,item.Payload);
+            bool outcome=knowledge.Changed;
+            try
+            {
+                var input=ProgressionEventReader.Read(item.Type,item.SubjectId,item.Payload,item.TransactionId,
+                    item.Index,item.CandidateOwnerId,item.EventDay,currentDay,knowledge,FindMaterial,catalog,query,
+                    BatchOutputsResolver);
+                if(input!=null&&currentPlayerId!=null&&
+                    string.Equals(input.OwnerPlayerId,currentPlayerId,StringComparison.Ordinal))
+                {
+                    bool hasResearcher=false;
+                    if(gatewayAvailable&&gateway!=null)
+                    {
+                        try{hasResearcher=gateway.HasProfession("researcher");}
+                        catch(Exception){hasResearcher=false;}
+                    }
+                    var plan=ProgressionEngine.Plan(session.State,progressionConfig,SkillConfig.Effects,
+                        settlementEnabled,gatewayAvailable,input,hasResearcher);
+                    if(plan.Status==ProgressionPlanStatus.Prepared&&plan.CandidateState!=null)
+                    {
+                        if(!string.IsNullOrEmpty(plan.Error))
+                            LogProgressionIssue($"Base progression practice settlement was skipped ({plan.Error}); permanent research facts in the same event remain eligible.");
+                        var execution=ProgressionSettlementCoordinator.Execute(session,plan,gateway);
+                        if(execution.Registered)
+                        {
+                            outcome=true;
+                            bool callSucceeded=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
+                            if(execution.Called&&!callSucceeded)
+                                LogProgressionIssue($"Base progression experience settlement was not confirmed ({execution.CallResult}); registered state is retained and no automatic retry or compensation will be attempted.");
+                            if(execution.Called&&callSucceeded&&!execution.MarkedGranted)
+                                LogProgressionIssue("Base progression settlement result could not be marked as granted; reward remains consumed at-most-once.");
+                            if(plan.PracticeExperience>0&&(!execution.Called||callSucceeded))
+                                dayPracticeExperience=(int)Math.Min(int.MaxValue,(long)dayPracticeExperience+plan.PracticeExperience);
+                            DeliverProgressionFeedback(plan,execution.Called,callSucceeded,settlementEnabled);
+                            pendingUiRefresh=true;
+                        }
+                        else
+                        {
+                            LogProgressionIssue($"Base progression registration was not applied ({execution.Registration}); experience settlement was skipped from this event.");
+                        }
+                    }
+                    else if(plan.Status is ProgressionPlanStatus.LimitReached or ProgressionPlanStatus.Unavailable)
+                    {
+                        LogProgressionIssue($"Base progression event was not settled ({plan.Status}:{plan.Error}); no experience was granted.");
+                    }
+                }
+            }
+            catch(Exception ex)
+            {
+                LogProgressionIssue($"Base progression event processing failed safely: {ex.GetType().Name}.");
+            }
             if(outcome)changed=true;
         }
         if(changed)MarkSharedDirty();
+    }
+
+    private void LogProgressionIssue(string message)
+    {
+        if(string.Equals(lastProgressionWarning,message,StringComparison.Ordinal))return;
+        lastProgressionWarning=message;
+        monitor.Log(message,LogLevel.Warn);
+    }
+
+    private static bool SafeGatewayAvailable(ISkillExperienceGateway gateway)
+    {
+        try{return gateway.IsAvailable;}
+        catch(Exception){return false;}
+    }
+
+    private void DeliverProgressionFeedback(ProgressionPlan plan,bool called,bool callSucceeded,bool settlementEnabled)
+    {
+        if(plan.NewAwards.Count<=0)return;
+        try
+        {
+            bool major=plan.NewAwards.Any(award=>ProgressionEngine.IsMajorBreakthrough(award.Kind));
+            string key=!settlementEnabled
+                ?(major?"progression.notice.breakthrough-disabled":"progression.notice.research-disabled")
+                :(major?"progression.notice.breakthrough":"progression.notice.research");
+            ShowHud(Text.Format(key,plan.NewAwards.Count));
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base progression feedback failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+
+    private void ShowDailyPracticeSummary()
+    {
+        int earned=dayPracticeExperience;
+        dayPracticeExperience=0;
+        if(earned<=0)return;
+        try
+        {
+            var progressionConfig=ProgressionConfigProvider?.Invoke();
+            if(progressionConfig!=null&&progressionConfig.Valid()&&
+                progressionConfig.DailyPracticeSummaryEnabled)
+                ShowHud(Text.Format("progression.notice.practice-summary",earned));
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base daily practice summary failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+
+    private void PruneExpiredProgression()
+    {
+        try
+        {
+            int currentDay=(int)Math.Min(int.MaxValue,(long)Game1.stats.DaysPlayed);
+            if(session.PruneProgression(currentDay)==CodexMutationResult.Applied)
+            {
+                pendingUiRefresh=true;
+                MarkSharedDirty();
+            }
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base progression cleanup failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+
+    private void ObserveSkillProgress()
+    {
+        if(!saveLoaded||!Context.IsWorldReady||SkillProgressProvider==null)return;
+        SkillProgressSnapshot? progress;
+        try{progress=SkillProgressProvider();}
+        catch(Exception){progress=null;}
+        if(progress==null)return;
+        if(lastObservedSkillLevel==null)
+        {
+            lastObservedSkillLevel=progress.Level;
+            return;
+        }
+        if(progress.Level==lastObservedSkillLevel.Value)return;
+        int previous=lastObservedSkillLevel.Value;
+        lastObservedSkillLevel=progress.Level;
+        pendingUiRefresh=true;
+        if(progress.Level>previous&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState)
+        {
+            var progressionConfig=ProgressionConfigProvider?.Invoke();
+            if(progressionConfig==null||!progressionConfig.Valid())return;
+            int unlock=TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(progressionConfig,
+                progressionConfig.RealExperienceSettlementEnabled);
+            if(unlock>0&&previous<unlock&&progress.Level>=unlock)
+                ShowHud(Text.Text("progression.notice.unlock-workbench"));
+        }
+    }
+
+    private void ShowHud(string message)
+    {
+        if(string.IsNullOrWhiteSpace(message))return;
+        try{Game1.addHUDMessage(new HUDMessage(message));}
+        catch(Exception ex){monitor.Log($"Base HUD notification failed: {ex.GetType().Name}",LogLevel.Trace);}
     }
 
     private void StartGuestSession()

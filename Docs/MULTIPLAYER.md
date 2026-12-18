@@ -182,6 +182,13 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - 主机事件订阅与 `CodexKnowledgeEvents` 仅在主机可写状态（`CodexSessionRole.Host` 且 `CanWriteSharedState`）处理；客机/只读状态直接忽略，不产生共享知识写入或本地存档写入；新增知识经既有 `codex.sync` 只读快照同步，快照仍清空 `Contributions` 且协议/会话/修订/难度/CodexRevision 校验不变。
 - 自动化回归覆盖客机事件处理拒绝、观察/难度修改拒绝、快照共享知识同步且不含贡献/不泄露隐藏字段；未验证真实双机、分屏、重连或保存读回，继续保留 B10/专项实机门禁，不以自动化结果宣称联机实机通过。
 
+### B5.3 科研贡献/实践/结算多人边界（2026-12-18，开发完成、自动化验收通过、实机验收待完成；未实机）
+
+- **权限与门禁不变**：Host 权威、客机只读、`RealRemoteWritesEnabled=false`、既有 `codex.sync`/`bank.sync`/`breeding.sync` 协议与校验均未修改；客机不订阅/不处理进度结算（`CodexRuntime.OnKnowledgeEvent`/`ProcessPendingKnowledgeEvents` 仅主机可写状态），`CodexSession.TryApplyProgression`/`MarkResearchSettlementOutcome`/`PruneProgression` 对客机返回 `DeniedGuestReadOnly`、只读主机返回 `DeniedUnavailable`。
+- **归属规则**：进度结算读取 Host 已提交事件载荷与本地主机提交上下文；载荷存在 `player:<id>` 容器时要求唯一且等于候选玩家，冲突/多玩家/不匹配返回无归属并不发奖/不计实践；无显式容器时仅接受主机本地提交上下文候选，客机/未知/缺失上下文不推断、不默认给其他玩家；不向全员重复发放。自动化和批量按已提交实际成功成果计数，语义与手动一致；失败/回滚不产生事件，归属不明不结算。客机主动贡献与客机经验结算继续按 D02/X01 延期独立专项，不开放远端写入。
+- **隐私与概览**：`CodexSaveStateCodec.EncodeForGuestSnapshot`/`ApplyGuestSnapshot` 清空 `Contributions/ResearchAwards/PracticeStates/RecentPracticeEvents`，主机快照不含个人 AwardId/FactKey/事件键；`ProgressionOverviewBuilder` 在客机视图隐藏个人成果/近期贡献并提示私有数据不同步，仅显示本地 SpaceCore 档案进度与共享技术/计划状态；四档难度下均不输出稳定事实键/内部标识/固定奖励表；科研成果归农场事实一次、贡献归实际发现者，新玩家加入不重置首次成果，个人等级/职业/实践累计独立（自动化验证；真实双机/重连/分屏/SpaceCore 技能同步待实机）。
+- **验证边界**：`B53ProgressionTests` 覆盖客机 ApplyGuestSnapshot 清空新字段、客机/只读写入拒绝、未知/冲突归属拒绝、跨玩家不重复事实、客机概览不泄露私有数据与源码门禁；未执行真实双机/专线/分屏/保存读回，保留 B10 与专项实机门禁，不将自动化结果表述为联机实机通过。
+
 ### B4-R 沉浸感玩法多人边界（2026-12-18；B4-R1 同步已确认设计，未实现）
 
 > 本节记录 B4-R 新玩法（B18–B46）的多人边界调查与 **B4-R1（2026-12-18）已确认设计 D02/D04/D06/D07**；不修改既有 A1–A7 权限/事务/网络契约，不新增 Base 远端写入；`RealRemoteWritesEnabled=false` 保持。D02：多人数据模型先行，B5 完成单人/主机完整科研闭环，农场共享知识/检测记录/种质库，个人独立技能/职业/经验/贡献/收藏，共享知识不共享经验，主机确认新知识，客机不得自行声明贡献，信息受难度/知识/个人能力约束；客机信息同步仅按现有安全能力接入，**客机主动检测与经验结算延期独立专项**；D06：成果归农场、贡献归个人（见下方归属表）；D04：X03-A 已确认缺陷但当前阻塞，X03-B 在 B8 前按原版兼容任务交互与 Base 专有委托逻辑混合模式实施；D07：配置优先、最终资产/CP 支持第三方 NPC 偏好/委托/品鉴/加工/来源/本地化，校验/冲突诊断/本地化回退明确，内容缺失不得静默删除材料/历史。需求状态见 [REQUIREMENTS.md](REQUIREMENTS.md)，数据归属见 [PERSISTENCE.md](PERSISTENCE.md)。

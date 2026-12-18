@@ -69,6 +69,23 @@
                         <label color="#5a3a1a" scale="0.78" layout="stretch content" margin="0, 0, 0, 4" text={HelpLine2} />
                         <label color="#5a3a1a" scale="0.78" layout="stretch content" margin="0, 0, 0, 4" text={HelpLine3} />
                         <label color="#5a3a1a" scale="0.78" layout="stretch content" margin="0, 0, 0, 4" text={HelpLine4} />
+                        <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 12, 0, 4">
+                            <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:notebook} layout="28px 28px" margin="0, 0, 6, 0" />
+                            <label font="dialogue" color="#4a2c10" text={ResearchOverviewTitle} />
+                        </lane>
+                        <label color="#7a4a21" scale="0.74" layout="stretch content" margin="0, 0, 0, 6" text={ResearchOverviewSettlement} />
+                        <lane *repeat={ResearchOverviewGroups}
+                              orientation="vertical"
+                              layout="stretch content"
+                              margin="0, 0, 0, 8">
+                            <label font="dialogue" color="#6b3f19" scale="0.86" layout="stretch content" text={Title} />
+                            <label *repeat={Lines}
+                                   color="#4a2c10"
+                                   scale="0.74"
+                                   layout="stretch content"
+                                   margin="6, 0, 0, 2"
+                                   text={Text} />
+                        </lane>
                     </lane>
                 </scrollable>
             </lane>

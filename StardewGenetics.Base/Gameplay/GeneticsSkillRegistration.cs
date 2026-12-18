@@ -236,6 +236,36 @@ internal static class GeneticsProfessionEffects
         int discounted=(int)Math.Round(baseFee*(decimal)multiplier,MidpointRounding.AwayFromZero);
         return Math.Clamp(discounted,0,baseFee);
     }
+
+    /// <summary>
+    /// 计算选育专家激活时的实验批次最大值：仅按配置加成百分比向上限内扩展并向下取整，
+    /// 不修改基础配置、不超过 Host 允许的最大尝试数（默认 100）；配置无效或职业未激活时回退基础值。
+    /// </summary>
+    internal static int ResolveBatchCapacity(int baseMaximum,GeneticsProfessionEffectConfig? effects,
+        bool hasSelectionExpert,int hostMaximum=100)
+    {
+        int safeBase=Math.Clamp(baseMaximum,1,Math.Max(1,hostMaximum));
+        if(!hasSelectionExpert||effects==null||!effects.Valid())return safeBase;
+        int bonus=effects.SelectionBatchCapacityBonusPercent;
+        if(bonus<=0)return safeBase;
+        long expanded=(long)safeBase*(100L+bonus)/100L;
+        return (int)Math.Clamp(expanded,safeBase,hostMaximum);
+    }
+
+    /// <summary>
+    /// 计算研究员激活时的科研经验加成：基础值乘 (100+百分比)/100 后向下取整，单次结算只取整一次；
+    /// 不作用于实践经验。配置无效或职业未激活时返回基础值。
+    /// </summary>
+    internal static int ResolveResearchExperience(int baseExperience,GeneticsProfessionEffectConfig? effects,
+        bool hasResearcher)
+    {
+        int safeBase=Math.Max(0,baseExperience);
+        if(!hasResearcher||effects==null||!effects.Valid())return safeBase;
+        int bonus=effects.ResearcherResearchExperienceBonusPercent;
+        if(bonus<=0)return safeBase;
+        long adjusted=(long)safeBase*(100L+bonus)/100L;
+        return (int)Math.Clamp(adjusted,0,10_000_000);
+    }
 }
 
 /// <summary>技能图标切片布局：112×16 原图含技能与六职业 16×16 图块，技能页图标按 10×10 最近邻采样。</summary>

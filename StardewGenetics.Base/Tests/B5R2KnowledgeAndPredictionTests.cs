@@ -611,9 +611,18 @@ public sealed class B5R2KnowledgeAndPredictionTests
         foreach(var file in productionFiles)
         {
             string source=File.ReadAllText(file);
-            Assert.DoesNotContain("AddExperience",source,StringComparison.Ordinal);
-            Assert.DoesNotContain("AddCustomSkillExperience",source,StringComparison.Ordinal);
+            bool spaceCoreAdapter=file.EndsWith(Path.Combine("Gameplay","SpaceCoreGeneticsSkillAdapter.cs"),
+                StringComparison.Ordinal);
             Assert.DoesNotContain("AddExperienceForCustomSkill",source,StringComparison.Ordinal);
+            Assert.DoesNotContain("Skills.AddExperience",source,StringComparison.Ordinal);
+            if(!spaceCoreAdapter)
+            {
+                Assert.DoesNotContain("AddCustomSkillExperience",source,StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(1,source.Split("AddCustomSkillExperience(",StringSplitOptions.None).Length-1);
+            }
             string name=Path.GetFileName(file);
             if(name is not ("CodexSession.cs" or "CodexContributions.cs"))
             {
@@ -637,7 +646,8 @@ public sealed class B5R2KnowledgeAndPredictionTests
             .Select(property=>property.Name).OrderBy(name=>name,StringComparer.Ordinal).ToArray();
         Assert.Equal(new[]
         {
-            "Alleles","Contributions","Detections","Difficulty","Genotypes","Species","Traits","Version"
+            "Alleles","Contributions","Detections","Difficulty","Genotypes","PracticeStates",
+            "RecentPracticeEvents","ResearchAwards","Species","Traits","Version"
         },properties);
         Assert.Equal(2,CodexSaveState.CurrentVersion);
 

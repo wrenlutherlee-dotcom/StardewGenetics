@@ -230,7 +230,10 @@ public sealed class B51R2SpaceCoreIntegrationTests
         Assert.Contains("GameStateQuery.Exists",adapter,StringComparison.Ordinal);
         Assert.Contains("Skills.GetSkillList",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("SkillsByName",adapter,StringComparison.Ordinal);
-        Assert.DoesNotContain("AddExperience",adapter,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Skills.AddExperience",adapter,StringComparison.Ordinal);
+        Assert.DoesNotContain("AddExperienceForCustomSkill",adapter,StringComparison.Ordinal);
+        Assert.Equal(1,CountOccurrences(adapter,"AddCustomSkillExperience("));
+        Assert.Contains("TryAddExperienceOnce",adapter,StringComparison.Ordinal);
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
         Assert.Equal(1,CountOccurrences(entry,"skillRegistrar.RegisterOnce("));
         Assert.Contains("GeneticsSkillRegistrationOutcome.Registered",entry,StringComparison.Ordinal);

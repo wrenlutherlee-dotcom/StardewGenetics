@@ -27,6 +27,10 @@
     <Compile Include="../Gameplay/CodexSaveMigration.cs" Link="Base/Gameplay/CodexSaveMigration.cs" />
     <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
+    <Compile Include="../Gameplay/ProgressionConfig.cs" Link="Base/Gameplay/ProgressionConfig.cs" />
+    <Compile Include="../Gameplay/ProgressionState.cs" Link="Base/Gameplay/ProgressionState.cs" />
+    <Compile Include="../Gameplay/ProgressionEngine.cs" Link="Base/Gameplay/ProgressionEngine.cs" />
+    <Compile Include="../Gameplay/ProgressionOverview.cs" Link="Base/Gameplay/ProgressionOverview.cs" />
     <Compile Include="../Gameplay/CodexDiscovery.cs" Link="Base/Gameplay/CodexDiscovery.cs" />
     <Compile Include="../Gameplay/CodexKnowledgeEvents.cs" Link="Base/Gameplay/CodexKnowledgeEvents.cs" />
     <Compile Include="../Gameplay/CodexSession.cs" Link="Base/Gameplay/CodexSession.cs" />

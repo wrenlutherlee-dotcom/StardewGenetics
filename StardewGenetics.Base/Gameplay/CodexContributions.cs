@@ -83,6 +83,24 @@ internal static class ContributionIdentity
 
     internal static string DetectionReference(string materialId)=>CreateReference("detection",materialId);
 
+    internal static string MutationReference(string speciesId,string schemaId,int schemaVersion,
+        string triggerId,string mutationRuleId,string locusId,string fromAllele,string toAllele)=>CreateReference(
+            "mutation",speciesId,schemaId,schemaVersion.ToString(CultureInfo.InvariantCulture),triggerId,
+            mutationRuleId,locusId,fromAllele,toAllele);
+
+    internal static string CrossSpeciesReference(string firstSpeciesId,string secondSpeciesId)
+    {
+        if(string.IsNullOrWhiteSpace(firstSpeciesId)||string.IsNullOrWhiteSpace(secondSpeciesId))
+            throw new ArgumentException("Canonical parent species pair required.");
+        string first=firstSpeciesId,second=secondSpeciesId;
+        if(string.CompareOrdinal(first,second)>0)(first,second)=(second,first);
+        return CreateReference("cross_species",first,second);
+    }
+
+    internal static string StableVarietyReference(string speciesId,string schemaId,int schemaVersion,
+        string genotypeKey)=>CreateReference("stable_variety",speciesId,schemaId,
+            schemaVersion.ToString(CultureInfo.InvariantCulture),genotypeKey);
+
     internal static string CreateEventId(ContributionKind kind,string playerId,string referenceKey,string? discriminator=null)
     {
         if(!Enum.IsDefined(typeof(ContributionKind),kind)||!ValidToken(playerId)||!ValidToken(referenceKey))
@@ -138,7 +156,10 @@ internal static class ContributionLedger
             Alleles=state.Alleles,
             Genotypes=state.Genotypes,
             Detections=state.Detections,
-            Contributions=new List<ContributionRecord>(state.Contributions){candidate}
+            Contributions=new List<ContributionRecord>(state.Contributions){candidate},
+            ResearchAwards=state.ResearchAwards,
+            PracticeStates=state.PracticeStates,
+            RecentPracticeEvents=state.RecentPracticeEvents
         };
         var status=CodexSaveStateCodec.TryEncode(trial,out _);
         if(status==CodexEncodeStatus.SizeLimitExceeded)return ContributionOutcome.CapacityExceeded;

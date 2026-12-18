@@ -233,6 +233,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly GeneticsBrowserText text;
     private readonly IBreedingOperations operations;
     private readonly Func<int,int>? nurseryFeeResolver;
+    private readonly Func<int,int>? batchCapacityResolver;
     private readonly bool deferMonteCarlo;
     private readonly BreedingPredictionEngine? predictionEngine;
     private readonly BreedingPredictionCache cache=new(32);
@@ -272,7 +273,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     internal BreedingWorkbenchViewModel(Func<BreedingViewSource> sourceReader,IGeneticsQuery? query,
         GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
         IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false,
-        Func<int,int>? nurseryFeeResolver=null)
+        Func<int,int>? nurseryFeeResolver=null,Func<int,int>? batchCapacityResolver=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -282,6 +283,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.operations=operations??throw new ArgumentNullException(nameof(operations));
         this.deferMonteCarlo=deferMonteCarlo;
         this.nurseryFeeResolver=nurseryFeeResolver;
+        this.batchCapacityResolver=batchCapacityResolver;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text);
         pages=new List<BreedingPageOption>
@@ -397,12 +399,21 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             return Math.Clamp(adjusted,0,baseFee);
         }
     }
+    private int EffectiveMaxBatchAttempts
+    {
+        get
+        {
+            int baseMaximum=Math.Clamp(config.MaxBatchAttempts,1,100);
+            int adjusted=batchCapacityResolver==null?baseMaximum:batchCapacityResolver(baseMaximum);
+            return Math.Clamp(adjusted,baseMaximum,100);
+        }
+    }
     public string BatchDurationPreview=>text.Format("workbench.batch.duration.preview",
         config.BreedingDurationDays.ToString(CultureInfo.InvariantCulture));
     public string ReductionPreview=>text.Format("workbench.batch.reduction.preview",
         config.TransplantGrowthReductionDays.ToString(CultureInfo.InvariantCulture));
     public string MaxAttemptsPreview=>text.Format("workbench.batch.max",
-        config.MaxBatchAttempts.ToString(CultureInfo.InvariantCulture));
+        EffectiveMaxBatchAttempts.ToString(CultureInfo.InvariantCulture));
     public bool HasPrediction=>prediction!=null;
     public bool HasNoPrediction=>prediction==null;
     public string NoPredictionText=>text.Text("workbench.prediction.empty");
@@ -725,10 +736,10 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private int ComputeBatchMax()
     {
         if(page==BreedingWorkbenchPage.Nursery)
-            return Math.Min(config.MaxBatchAttempts,SelectedNursery()?.Item.Quantity??0);
+            return Math.Min(EffectiveMaxBatchAttempts,SelectedNursery()?.Item.Quantity??0);
         var first=SelectedParent1();
         if(first==null||!first.Item.CanParent)return 0;
-        int max=Math.Min(config.MaxBatchAttempts,first.Item.Quantity);
+        int max=Math.Min(EffectiveMaxBatchAttempts,first.Item.Quantity);
         if(page==BreedingWorkbenchPage.Cross)
         {
             var second=SelectedParent2();

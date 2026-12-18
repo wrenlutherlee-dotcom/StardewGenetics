@@ -239,16 +239,23 @@ public sealed class BaseArchitectureTests
                 {
                     Assert.DoesNotContain(unusedFramework,text,StringComparison.OrdinalIgnoreCase);
                 }
+                foreach(var forbiddenCall in new[]
+                        {
+                            "AddCustomSkillExperience","Skills.AddExperience","AddExperienceForCustomSkill"
+                        })
+                    Assert.DoesNotContain(forbiddenCall,text,StringComparison.Ordinal);
             }
             else
             {
                 Assert.Contains("using SpaceCore;",text,StringComparison.Ordinal);
                 Assert.Contains("Skills.RegisterSkill(",text,StringComparison.Ordinal);
                 Assert.Contains("Skills.Skill",text,StringComparison.Ordinal);
+                Assert.Equal(1,text.Split("AddCustomSkillExperience(",StringSplitOptions.None).Length-1);
+                Assert.Contains("ISkillExperienceGateway.TryAddExperienceOnce",text,StringComparison.Ordinal);
                 foreach(var forbidden in new[]
                         {
-                            "GenericModConfigMenu","ContentPatcher","Automate","AddExperience",
-                            "AddCustomSkillExperience","AddExperienceForCustomSkill"
+                            "GenericModConfigMenu","ContentPatcher","Automate","AddExperienceForCustomSkill",
+                            "Skills.AddExperience","SkillsByName"
                         })
                     Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
             }

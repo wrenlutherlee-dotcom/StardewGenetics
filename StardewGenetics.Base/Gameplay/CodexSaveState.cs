@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -91,7 +92,11 @@ internal sealed class MaterialDetectionEntry
     public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
-/// <summary>Base 存档玩法状态 v2：农场共享遗传图鉴知识、主机权威科研难度及个人贡献引用记录。</summary>
+/// <summary>
+/// Base 存档玩法状态 v2：农场共享遗传图鉴知识、主机权威科研难度、既有个人贡献引用，
+/// 以及 B5.3 兼容扩展的个人永久科研成果、有界每日实践累计与近期实践幂等记录。
+/// 不保存权威经验/等级/职业，那些状态由 SpaceCore 管理。
+/// </summary>
 internal sealed class CodexSaveState
 {
     internal const int CurrentVersion=2;
@@ -104,6 +109,9 @@ internal sealed class CodexSaveState
     public List<GenotypeKnowledgeEntry> Genotypes {get;set;}=new();
     public List<MaterialDetectionEntry> Detections {get;set;}=new();
     public List<ContributionRecord> Contributions {get;set;}=new();
+    public List<ResearchAwardRecord> ResearchAwards {get;set;}=new();
+    public List<PracticeStateRecord> PracticeStates {get;set;}=new();
+    public List<RecentPracticeEventRecord> RecentPracticeEvents {get;set;}=new();
 }
 
 /// <summary>科研数据编码结果：成功、结构非法或超过总长度上限。</summary>
@@ -124,6 +132,11 @@ internal static class CodexSaveStateCodec
     internal const int LegacyMaximumJsonLength=1_000_000;
     internal const int MaximumEntriesPerKind=10_000;
     internal const int MaximumContributions=10_000;
+    internal const int MaximumResearchAwards=10_000;
+    internal const int MaximumPracticeStates=16;
+    internal const int MaximumRecentPracticeEvents=512;
+    internal const int MaximumStoredPracticeBase=1_000_000;
+    internal const int PracticeUnitScale=100;
 
     private static readonly JsonSerializerOptions Options=new()
     {
@@ -141,6 +154,9 @@ internal static class CodexSaveStateCodec
         public List<GenotypeKnowledgeEntry>? Genotypes {get;set;}
         public List<MaterialDetectionEntry>? Detections {get;set;}
         public List<ContributionRecord>? Contributions {get;set;}
+        public List<ResearchAwardRecord>? ResearchAwards {get;set;}
+        public List<PracticeStateRecord>? PracticeStates {get;set;}
+        public List<RecentPracticeEventRecord>? RecentPracticeEvents {get;set;}
 
         [JsonExtensionData]
         public Dictionary<string,JsonElement>? Additional {get;set;}
@@ -174,7 +190,10 @@ internal static class CodexSaveStateCodec
             Alleles=normalized.Alleles,
             Genotypes=normalized.Genotypes,
             Detections=normalized.Detections,
-            Contributions=normalized.Contributions
+            Contributions=normalized.Contributions,
+            ResearchAwards=normalized.ResearchAwards,
+            PracticeStates=normalized.PracticeStates,
+            RecentPracticeEvents=normalized.RecentPracticeEvents
         },Options);
         if(serialized.Length>MaximumJsonLength)return CodexEncodeStatus.SizeLimitExceeded;
         json=serialized;
@@ -197,6 +216,7 @@ internal static class CodexSaveStateCodec
     {
         state=null;
         if(string.IsNullOrWhiteSpace(json)||json.Length>MaximumJsonLength)return false;
+        if(HasExplicitNullProgressionField(json))return false;
         SaveDto? dto;
         try
         {
@@ -219,11 +239,30 @@ internal static class CodexSaveStateCodec
             Alleles=dto.Alleles,
             Genotypes=dto.Genotypes,
             Detections=dto.Detections,
-            Contributions=dto.Contributions
+            Contributions=dto.Contributions,
+            ResearchAwards=dto.ResearchAwards??new List<ResearchAwardRecord>(),
+            PracticeStates=dto.PracticeStates??new List<PracticeStateRecord>(),
+            RecentPracticeEvents=dto.RecentPracticeEvents??new List<RecentPracticeEventRecord>()
         };
         if(!IsValid(candidate))return false;
         state=Normalize(candidate);
         return true;
+    }
+
+    private static bool HasExplicitNullProgressionField(string json)
+    {
+        try
+        {
+            using var document=JsonDocument.Parse(json);
+            if(document.RootElement.ValueKind!=JsonValueKind.Object)return false;
+            foreach(var name in new[]{"ResearchAwards","PracticeStates","RecentPracticeEvents"})
+            {
+                if(document.RootElement.TryGetProperty(name,out var value)&&
+                    value.ValueKind==JsonValueKind.Null)return true;
+            }
+            return false;
+        }
+        catch(JsonException){return true;}
     }
 
     internal static bool TryDecodeLegacyV1(string? json,out CodexSaveState? state)
@@ -252,7 +291,10 @@ internal static class CodexSaveStateCodec
             Alleles=dto.Alleles,
             Genotypes=dto.Genotypes,
             Detections=dto.Detections,
-            Contributions=new List<ContributionRecord>()
+            Contributions=new List<ContributionRecord>(),
+            ResearchAwards=new List<ResearchAwardRecord>(),
+            PracticeStates=new List<PracticeStateRecord>(),
+            RecentPracticeEvents=new List<RecentPracticeEventRecord>()
         };
         if(!IsValidCore(candidate,includeContributions:false))return false;
         state=NormalizeCore(candidate,includeContributions:false);
@@ -273,7 +315,10 @@ internal static class CodexSaveStateCodec
             Alleles=legacy.Alleles,
             Genotypes=legacy.Genotypes,
             Detections=legacy.Detections,
-            Contributions=new List<ContributionRecord>()
+            Contributions=new List<ContributionRecord>(),
+            ResearchAwards=new List<ResearchAwardRecord>(),
+            PracticeStates=new List<PracticeStateRecord>(),
+            RecentPracticeEvents=new List<RecentPracticeEventRecord>()
         };
         return Normalize(migrated);
     }
@@ -282,8 +327,16 @@ internal static class CodexSaveStateCodec
     {
         ArgumentNullException.ThrowIfNull(state);
         var normalized=Normalize(state);
-        normalized.Contributions.Clear();
+        ClearPersonal(normalized);
         return Encode(normalized);
+    }
+
+    private static void ClearPersonal(CodexSaveState state)
+    {
+        state.Contributions.Clear();
+        state.ResearchAwards.Clear();
+        state.PracticeStates.Clear();
+        state.RecentPracticeEvents.Clear();
     }
 
     internal static CodexSaveState Normalize(CodexSaveState state)
@@ -381,14 +434,50 @@ internal static class CodexSaveStateCodec
                         ReferenceKey=entry.ReferenceKey,
                         GameDay=entry.GameDay
                     }).ToList()
-                :new List<ContributionRecord>()
+                :new List<ContributionRecord>(),
+            ResearchAwards=includeContributions
+                ?state.ResearchAwards
+                    .OrderBy(entry=>entry.AwardId,StringComparer.Ordinal)
+                    .Select(entry=>new ResearchAwardRecord
+                    {
+                        AwardId=entry.AwardId,
+                        PlayerId=entry.PlayerId,
+                        Kind=entry.Kind,
+                        FactKey=entry.FactKey,
+                        GameDay=entry.GameDay,
+                        RewardState=entry.RewardState
+                    }).ToList()
+                :new List<ResearchAwardRecord>(),
+            PracticeStates=includeContributions
+                ?state.PracticeStates
+                    .OrderBy(entry=>entry.PlayerId,StringComparer.Ordinal)
+                    .ThenBy(entry=>entry.GameDay)
+                    .Select(entry=>new PracticeStateRecord
+                    {
+                        PlayerId=entry.PlayerId,
+                        GameDay=entry.GameDay,
+                        BaseAccumulated=entry.BaseAccumulated,
+                        PendingUnits=entry.PendingUnits
+                    }).ToList()
+                :new List<PracticeStateRecord>(),
+            RecentPracticeEvents=includeContributions
+                ?state.RecentPracticeEvents
+                    .OrderBy(entry=>entry.EventId,StringComparer.Ordinal)
+                    .Select(entry=>new RecentPracticeEventRecord
+                    {
+                        EventId=entry.EventId,
+                        PlayerId=entry.PlayerId,
+                        GameDay=entry.GameDay
+                    }).ToList()
+                :new List<RecentPracticeEventRecord>()
         };
     }
 
     private static bool IsValid(CodexSaveState state)
     {
         if(state==null||state.Version!=CodexSaveState.CurrentVersion||
-            state.Contributions==null)return false;
+            state.Contributions==null||state.ResearchAwards==null||state.PracticeStates==null||
+            state.RecentPracticeEvents==null)return false;
         return IsValidCore(state,includeContributions:true);
     }
 
@@ -457,6 +546,38 @@ internal static class CodexSaveStateCodec
                 !Enum.IsDefined(typeof(ContributionKind),entry.Kind)||
                 !ContributionIdentity.ValidToken(entry.ReferenceKey)||entry.GameDay<0||
                 !eventIds.Add(entry.EventId))return false;
+        }
+        if(state.ResearchAwards==null||state.PracticeStates==null||state.RecentPracticeEvents==null||
+            state.ResearchAwards.Count>MaximumResearchAwards||
+            state.PracticeStates.Count>MaximumPracticeStates||
+            state.RecentPracticeEvents.Count>MaximumRecentPracticeEvents)return false;
+        var awardIds=new HashSet<string>(StringComparer.Ordinal);
+        var researchFacts=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var entry in state.ResearchAwards)
+        {
+            if(entry==null||!NoExtra(entry.Additional)||!ContributionIdentity.ValidToken(entry.AwardId)||
+                !ContributionIdentity.ValidToken(entry.PlayerId)||
+                !Enum.IsDefined(typeof(ResearchKind),entry.Kind)||
+                !ContributionIdentity.ValidToken(entry.FactKey)||entry.GameDay<0||
+                !Enum.IsDefined(typeof(ResearchRewardState),entry.RewardState)||
+                !awardIds.Add(entry.AwardId)||
+                !researchFacts.Add(((int)entry.Kind).ToString(CultureInfo.InvariantCulture)+"|"+entry.FactKey))
+                return false;
+        }
+        var practiceKeys=new HashSet<(string,int)>();
+        foreach(var entry in state.PracticeStates)
+        {
+            if(entry==null||!NoExtra(entry.Additional)||!ContributionIdentity.ValidToken(entry.PlayerId)||
+                entry.GameDay<0||entry.BaseAccumulated<0||entry.BaseAccumulated>MaximumStoredPracticeBase||
+                entry.PendingUnits<0||entry.PendingUnits>=PracticeUnitScale||
+                !practiceKeys.Add((entry.PlayerId,entry.GameDay)))return false;
+        }
+        var practiceEventIds=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var entry in state.RecentPracticeEvents)
+        {
+            if(entry==null||!NoExtra(entry.Additional)||!ContributionIdentity.ValidToken(entry.EventId)||
+                !ContributionIdentity.ValidToken(entry.PlayerId)||entry.GameDay<0||
+                !practiceEventIds.Add(entry.EventId))return false;
         }
         return true;
     }

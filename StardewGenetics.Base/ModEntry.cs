@@ -54,9 +54,19 @@ public sealed class ModEntry : Mod
         var finalContentState=new WorkbenchFinalContentState(finalContent);
         workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
+        codexRuntime.SkillConfig=skillConfig;
+        codexRuntime.ProgressionConfigProvider=()=>finalContent.GetBreedingConfig().Progression;
+        codexRuntime.SkillGateway=skillRegistrar;
+        codexRuntime.SkillProgressProvider=()=>skillRegistrar.Registered?skillRegistrar.ReadProgress():null;
+        codexRuntime.OverviewProvider=()=>ProgressionOverviewBuilder.Build(codexRuntime.Session,
+            finalContent.GetBreedingConfig().Progression,skillConfig,
+            new GeneticsBrowserText(key=>Helper.Translation.Get(key)),codexRuntime.CurrentPlayerId,
+            skillRegistrar.Registered?skillRegistrar.ReadProgress():null,
+            skillRegistrar.Registered?skillRegistrar.GetActiveProfessionKeys():null);
+        codexRuntime.BatchOutputsResolver=ResolveBatchOutputs;
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
         breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
-            ResolveNurseryFeePerItem);
+            ResolveNurseryFeePerItem,ResolveBatchCapacity,CurrentGeneticsSkillLevel);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
@@ -334,6 +344,7 @@ public sealed class ModEntry : Mod
         entityInspection=null;
         geneBankApi=null;
         breedingApi=null;
+        codexRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         if(api!=null)
@@ -366,6 +377,31 @@ public sealed class ModEntry : Mod
     private int ResolveNurseryFeePerItem(int baseFee)=>
         GeneticsProfessionEffects.ResolveNurseryFeePerItem(baseFee,skillConfig.Effects,
             skillRegistrar.Registered&&skillRegistrar.HasBreederProfession());
+
+    private int ResolveBatchCapacity(int baseMaximum)=>
+        GeneticsProfessionEffects.ResolveBatchCapacity(baseMaximum,skillConfig.Effects,
+            skillRegistrar.Registered&&skillRegistrar.HasActiveProfession("selection_expert"));
+
+    private int CurrentGeneticsSkillLevel()=>
+        skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level??0:0;
+
+    private IReadOnlyList<string>? ResolveBatchOutputs(string batchId)
+    {
+        if(string.IsNullOrWhiteSpace(batchId)||breedingApi==null)return null;
+        try
+        {
+            var snapshot=breedingApi.GetBreeding(BaseOfficialContent.OwnerId);
+            if(snapshot.Status!=HostBreedingReadStatus.Available||snapshot.Batches==null)return null;
+            var batch=snapshot.Batches.FirstOrDefault(item=>
+                string.Equals(item.BatchId,batchId,StringComparison.Ordinal));
+            if(batch?.Outputs==null)return null;
+            return batch.Outputs.Select(output=>output.MaterialId).ToArray();
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
 
     private void OnGeneticsBrowserCommand(string command,string[] args)
     {

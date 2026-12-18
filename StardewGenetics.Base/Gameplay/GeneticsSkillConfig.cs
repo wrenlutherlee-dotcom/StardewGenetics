@@ -36,6 +36,8 @@ internal sealed class GeneticsProfessionEffectConfig
     internal const double MaximumCostMultiplier=1.0;
     internal const double MinimumEfficiencyMultiplier=1.0;
     internal const double MaximumEfficiencyMultiplier=4.0;
+    internal const int MinimumBonusPercent=0;
+    internal const int MaximumBonusPercent=100;
 
     /// <summary>育种家方向：降低传统育种成本（成本倍率，中性 1.0，范围 0.25..1.0）。</summary>
     public double TraditionalBreedingCostMultiplier {get;set;}=Neutral;
@@ -55,6 +57,12 @@ internal sealed class GeneticsProfessionEffectConfig
     /// <summary>遗传学家方向：提高遗传分析与科研效率（效率倍率，中性 1.0，范围 1.0..4.0）。</summary>
     public double GeneticAnalysisEfficiencyMultiplier {get;set;}=Neutral;
 
+    /// <summary>B5.3 研究员已接线效果：仅科研经验加成百分比（0..100，默认 25），不作用于实践。</summary>
+    public int ResearcherResearchExperienceBonusPercent {get;set;}=25;
+
+    /// <summary>B5.3 选育专家已接线效果：实验批次尝试容量加成百分比（0..100，默认 50），Host 仍校验上限。</summary>
+    public int SelectionBatchCapacityBonusPercent {get;set;}=50;
+
     internal GeneticsProfessionEffectConfig Clone()=>new()
     {
         TraditionalBreedingCostMultiplier=TraditionalBreedingCostMultiplier,
@@ -62,7 +70,9 @@ internal sealed class GeneticsProfessionEffectConfig
         PropagationEfficiencyMultiplier=PropagationEfficiencyMultiplier,
         ResearchAndDetectionCostMultiplier=ResearchAndDetectionCostMultiplier,
         GeneEngineeringCostMultiplier=GeneEngineeringCostMultiplier,
-        GeneticAnalysisEfficiencyMultiplier=GeneticAnalysisEfficiencyMultiplier
+        GeneticAnalysisEfficiencyMultiplier=GeneticAnalysisEfficiencyMultiplier,
+        ResearcherResearchExperienceBonusPercent=ResearcherResearchExperienceBonusPercent,
+        SelectionBatchCapacityBonusPercent=SelectionBatchCapacityBonusPercent
     };
 
     internal bool Valid()=>
@@ -71,7 +81,11 @@ internal sealed class GeneticsProfessionEffectConfig
         InRange(PropagationEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier)&&
         InRange(ResearchAndDetectionCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
         InRange(GeneEngineeringCostMultiplier,MinimumCostMultiplier,MaximumCostMultiplier)&&
-        InRange(GeneticAnalysisEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier);
+        InRange(GeneticAnalysisEfficiencyMultiplier,MinimumEfficiencyMultiplier,MaximumEfficiencyMultiplier)&&
+        ResearcherResearchExperienceBonusPercent>=MinimumBonusPercent&&
+        ResearcherResearchExperienceBonusPercent<=MaximumBonusPercent&&
+        SelectionBatchCapacityBonusPercent>=MinimumBonusPercent&&
+        SelectionBatchCapacityBonusPercent<=MaximumBonusPercent;
 
     private static bool InRange(double value,double minimum,double maximum)=>
         double.IsFinite(value)&&value>=minimum&&value<=maximum;

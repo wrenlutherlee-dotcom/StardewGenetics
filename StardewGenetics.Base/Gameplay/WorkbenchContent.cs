@@ -247,6 +247,11 @@ internal sealed class WorkbenchContent
         return false;
     }
 
+    /// <summary>判断本地玩家是否已经知道育种工作台配方；只增不减，旧存档已学配方不会被撤销。</summary>
+    internal static bool IsRecipeKnown(Farmer? player)=>player!=null&&
+        player.craftingRecipes.ContainsKey(BaseOfficialContent.WorkbenchRecipeId);
+
+    /// <summary>在调用方确认技术解锁后补齐工作台配方知识；已有记录保持不变。</summary>
     internal static void EnsureRecipeKnown(Farmer? player)
     {
         if(player==null)return;

@@ -29,6 +29,7 @@ internal sealed class BreedingContentPack
         new() {ItemId="388",Count=25},
         new() {ItemId="771",Count=10}
     };
+    public ProgressionConfig Progression {get;set;}=ProgressionConfig.Default();
 
     internal BreedingContentPack Clone()=>new()
     {
@@ -44,13 +45,14 @@ internal sealed class BreedingContentPack
         TransplantGrowthReductionDays=TransplantGrowthReductionDays,
         WorkbenchRecipe=WorkbenchRecipe?.Where(item=>item!=null)
             .Select(item=>new BreedingRecipeIngredient{ItemId=item.ItemId,Count=item.Count}).ToList()
-            ??new List<BreedingRecipeIngredient>()
+            ??new List<BreedingRecipeIngredient>(),
+        Progression=Progression?.Clone()??ProgressionConfig.Default()
     };
 
     internal bool Valid()
     {
         if(FormatVersion!=CurrentFormatVersion||OwnerId!=BaseOfficialContent.OwnerId||
-            string.IsNullOrWhiteSpace(Version))return false;
+            string.IsNullOrWhiteSpace(Version)||Progression==null||!Progression.Valid())return false;
         if(NurseryFee<0||NurseryFee>1_000_000||MaxBatchAttempts<1||MaxBatchAttempts>100||
             BreedingDurationDays<1||BreedingDurationDays>30||TransplantGrowthReductionDays<0||
             TransplantGrowthReductionDays>7||PredictionDefaultSamples<1||

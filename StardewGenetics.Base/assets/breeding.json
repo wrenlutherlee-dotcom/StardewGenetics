@@ -18,5 +18,44 @@
       "ItemId": "771",
       "Count": 10
     }
-  ]
+  ],
+  "Progression": {
+    "FormatVersion": 1,
+    "RealExperienceSettlementEnabled": false,
+    "DailyPracticeSummaryEnabled": false,
+    "Research": {
+      "Species": 25,
+      "Allele": 20,
+      "Trait": 40,
+      "Structure": 100,
+      "RareMutation": 150,
+      "CrossSpeciesHybrid": 250,
+      "StableVariety": 300,
+      "CommissionMinimum": 50,
+      "CommissionMaximum": 500,
+      "GeneEngineeringMinimum": 50,
+      "GeneEngineeringMaximum": 200
+    },
+    "Practice": {
+      "Sexual": 5,
+      "Asexual": 1,
+      "Nursery": 2,
+      "Thresholds": [ 50, 150 ],
+      "MultipliersPercent": [ 100, 50, 10 ],
+      "DailyBaseCap": 10000
+    },
+    "Technology": {
+      "Codex": 0,
+      "Observation": 0,
+      "VanillaGenetics": 0,
+      "BreedingWorkbench": 1,
+      "ArtificialHybridization": 1,
+      "GeneBankRecipe": 2,
+      "VarietyResearch": 3,
+      "ProfessionTier1": 5,
+      "GeneEngineeringBasic": 6,
+      "GeneEngineeringAdvanced": 8,
+      "ProfessionTier2": 10
+    }
+  }
 }

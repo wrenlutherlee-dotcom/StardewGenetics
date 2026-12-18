@@ -10,7 +10,7 @@ namespace StardewGenetics.Base;
 /// SpaceCore 1.28.4+ 唯一适配边界：真实技能/职业注册、图标切片、稳定字符串/整数标识校验与职业状态读取。
 /// 仅在完整预检通过后调用一次静态注册；失败不重试，不写入经验或绕过 Base/Host 事务。
 /// </summary>
-internal sealed class GeneticsSkillRegistrar
+internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
 {
     internal const string SpaceCoreModId="spacechase0.SpaceCore";
     internal const string MinimumSpaceCoreVersion="1.28.4";
@@ -228,6 +228,68 @@ internal sealed class GeneticsSkillRegistrar
 
     /// <summary>读取当前本地玩家是否拥有育种家职业；供已批准的传统育种成本入口安全使用。</summary>
     internal bool HasBreederProfession()=>HasActiveProfession(BreederKey);
+
+    bool ISkillExperienceGateway.IsAvailable=>Registered&&Context.IsWorldReady&&Game1.player!=null;
+
+    bool ISkillExperienceGateway.HasProfession(string key)=>HasActiveProfession(key);
+
+    /// <summary>
+    /// 单次 SpaceCore 经验写入边界：仅在已注册、世界就绪、本地玩家存在且经验值为合法正数时调用一次；
+    /// 不读取/比较总经验推断结果，不重试，不直接写 SpaceCore 存档，不重复发放精通或新增精通等级。
+    /// 正常返回 Applied；异常/不确定返回 Uncertain 且由调用方保留已登记状态、不自动补发。
+    /// </summary>
+    ExperienceApplyResult ISkillExperienceGateway.TryAddExperienceOnce(int amount)
+    {
+        var activeSkill=registeredSkill;
+        if(!Registered||activeSkill==null||!Context.IsWorldReady||Game1.player==null)
+            return ExperienceApplyResult.Unavailable;
+        if(amount<=0||amount>ProgressionEngine.MaximumExperiencePerSettlement)
+            return ExperienceApplyResult.Rejected;
+        try
+        {
+            string skillId=activeSkill.Id;
+            if(!string.Equals(skillId,GeneticsSkillConfig.StableSkillId,StringComparison.Ordinal))
+                return ExperienceApplyResult.Rejected;
+            Game1.player.AddCustomSkillExperience(skillId,amount);
+            return ExperienceApplyResult.Applied;
+        }
+        catch(Exception)
+        {
+            return ExperienceApplyResult.Uncertain;
+        }
+    }
+
+    /// <summary>读取当前本地玩家由 SpaceCore 权威维护的遗传学等级与经验；未注册或异常时返回 null，不估算。</summary>
+    internal SkillProgressSnapshot? ReadProgress()
+    {
+        var activeSkill=registeredSkill;
+        if(!Registered||activeSkill==null||!Context.IsWorldReady||Game1.player==null)return null;
+        try
+        {
+            int level=Skills.GetSkillLevel(Game1.player,activeSkill.Id);
+            int experience=Skills.GetExperienceFor(Game1.player,activeSkill.Id);
+            var snapshot=new SkillProgressSnapshot(level,experience,activeSkill.ExperienceCurve.Length,
+                activeSkill.ExperienceCurve.ToArray());
+            return snapshot.Valid()?snapshot:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>读取当前本地玩家实际拥有的遗传学职业键；仅用于展示实际生效/未生效效果。</summary>
+    internal IReadOnlyCollection<string> GetActiveProfessionKeys()
+    {
+        var result=new List<string>();
+        if(!Registered||!Context.IsWorldReady||Game1.player==null)
+            return result.AsReadOnly();
+        foreach(string key in GeneticsSkillRegistrationPlan.RequiredProfessionOrder)
+        {
+            if(HasActiveProfession(key))result.Add(key);
+        }
+        return result.AsReadOnly();
+    }
 
     private static GeneticsSkillRegistrationResult Failure(GeneticsSkillRegistrationOutcome outcome,string message,
         string? dependencyVersion,IReadOnlyDictionary<string,int>? professionIds=null)=>
