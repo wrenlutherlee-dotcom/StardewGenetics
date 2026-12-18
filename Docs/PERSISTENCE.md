@@ -203,3 +203,9 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **背包/普通箱载体批次持久化**：载体整叠移动仅迁移物理槽位，不新增 Core 事件；拆分/部分合并复用 `core.batch.split`/`core.batch.merge` 候选与联合事务恢复意图/回执，部分合并新 `LifecycleService.MergeCarriers(...,quantity,...)` 仍写既有 `BatchOrigins`/生命周期记录。未新增独立恢复日志域；测试替身 `SimCarrierInventory`/`MemoryJournal` 覆盖失败→重试→幂等恢复语义，真实 SMAPI `Saving/Saved`/崩溃窗口/物品序列化未验证。
 - **Base 配置/内容持久化**：`assets/breeding.json` 新增默认费用/售价/配方；无新增 Base 专用存档数据或工作台实例状态；空白承载物/工作台为普通物品/可放置内容，已装载载体的权威载荷仍在 Core/Host，不写入第二份 Base 状态；工作台占位交互不产生持久数据，完整 B6.4 UI/档案持久化另行设计。
 - **验证边界**：Production 1077/1077、Base 193/193、Core/Host 0 警告/0 错误、Base/Solution 仅既有 2 个 SpaceCore MSB3277 警告、`git diff --check` 通过；真实游戏保存/读回/崩溃恢复/旧二进制兼容未验证，不宣称严格原子或至多一次，三项门禁保持 false；详见 [TESTING.md](TESTING.md) B6.3。
+
+### B6.5 版本收敛与只读投影持久化边界（2026-12-19，自动化验收候选；未实机验证）
+
+- **无新增持久化字段/格式**：B6.5 未新增或改变 `CoreSaveSnapshot`（仍版本 1）、`TransactionCheckpoint`（版本 1）、`gene-bank-v1`、`breeding-v1`、`gameplay-policy-remainders-v1`、恢复日志结构/领域、Base 存档数据键或同步协议版本；不恢复已暂缓的异步任务/时钟 schema。
+- **只读投影不落盘**：`HostEngineeringCarrierProjection`/`QueryPlayerCarriers` 与 `HostEngineeringPhenotypeProjection`/`PredictedPhenotype` 均为调用期只读投影，不写入 Core 检查点、扩展数据、恢复日志或事务回执，不改变修订/随机状态/资源；Base 种质库载体界面复用既有 `SubmitGeneBankOperation` 与 `gene-bank-v1`/Core 载体生命周期，不保存第二份权威载体/种质库副本。Base 客机只读共享记录新增 `IsCarrier`/`CarrierSummary` 为可选增量 JSON 字段（协议版本仍 1，旧消息缺省安全）。
+- **验证边界**：版本统一 `0.3.0-alpha` 不改变存档兼容版本；Production 1082/1082、Base 212/212、构建与 `git diff --check` 结果见 [TESTING.md](TESTING.md) B6.5；真实 SMAPI 保存/读回/崩溃恢复/双机未验证，三项门禁保持 false。

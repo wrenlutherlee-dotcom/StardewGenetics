@@ -77,6 +77,8 @@ internal sealed record EngineeringViewSource(
     IReadOnlyList<EngineeringMaterialEntry> Entries,
     string? CarrierQueryErrorCode = null)
 {
+    /// <summary>B6.5 背包载体只读投影状态；非空表示旧 Host/查询失败，界面按未知候选处理。</summary>
+    internal string? BackpackCarrierQueryErrorCode {get;init;}
     internal static EngineeringViewSource Unavailable(string? code = null) =>
         new(EngineeringWorkbenchAccess.Unavailable, code, null, false, false, false, false, 0, 0, 0, 0, 0,
             ResearchDifficulty.Normal, null, false, false, Array.Empty<EngineeringMaterialEntry>());
@@ -1242,7 +1244,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 }
                 else
                 {
-                    autoMatchStatus = auto.HasUnverified
+                    autoMatchStatus = auto.RequiresManual
                         ? text.Text("engineering.status.carrier-manual")
                         : text.Text("engineering.status.carrier-none");
                 }
@@ -1257,7 +1259,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         }
     }
 
-    private (EngineeringMaterialEntry? Entry, bool HasUnverified) AutoMatchCarrier(string locusId, int copyPosition,
+    private (EngineeringMaterialEntry? Entry, bool RequiresManual) AutoMatchCarrier(string locusId, int copyPosition,
         string? excludeDraftKey)
     {
         var context = CarrierContextFor(locusId, copyPosition);
@@ -1278,7 +1280,8 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             if (!candidates.Any(item => string.Equals(item.Key, entry.Key, StringComparison.Ordinal)))
                 candidates.Add(entry);
         }
-        return candidates.Count == 1 ? (candidates[0], hasUnverified) : (null, hasUnverified);
+        // 多个已确认候选同样必须手动选择，不能误报为“没有合法载体”。
+        return candidates.Count == 1 ? (candidates[0], hasUnverified) : (null, hasUnverified || candidates.Count > 1);
     }
 
     public void SelectModification(EngineeringModificationDraft? draft)
@@ -2345,62 +2348,33 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             }
         }
         previewChanges = changes.AsReadOnly();
-        // Predicted traits: apply Host-authoritative visible changes to a display-only candidate and use public phenotype query.
-        if (expected.Changes != null && expected.Changes.Count > 0 && targetEntry?.Record?.Material != null && catalog != null && query != null)
+        // B6.5 预测性状仅展示 Host 权威表型投影；Base 不再重建候选或调用本地表型计算。
+        var prediction = result.PredictedPhenotype;
+        if (prediction == null)
         {
-            var candidate = ApplyChangesForPreview(targetEntry.Record, catalog, expected.Changes);
-            if (candidate != null)
-            {
-                previewTraits = EngineeringStructureBuilder.BuildPredictedTraits(targetEntry.Record, candidate,
-                    catalog, query, source.Difficulty, text);
-                if (previewTraits.Count == 0)
-                    previewTraitsNotice = text.Text("engineering.preview.predicted-traits-restricted");
-            }
-            else previewTraitsNotice = text.Text("engineering.preview.predicted-traits-restricted");
+            previewTraitsNotice = text.Text("engineering.preview.predicted-traits-unknown");
+            return;
         }
-        else
+        switch (prediction.Status)
         {
-            previewTraitsNotice = text.Text("engineering.preview.predicted-traits-restricted");
+            case HostEngineeringPhenotypePredictionStatus.Restricted:
+                previewTraitsNotice = text.Text("engineering.preview.predicted-traits-restricted");
+                break;
+            case HostEngineeringPhenotypePredictionStatus.Unknown:
+                previewTraitsNotice = text.Text("engineering.preview.predicted-traits-unknown");
+                break;
+            case HostEngineeringPhenotypePredictionStatus.Known:
+                previewTraits = EngineeringStructureBuilder.BuildPredictedTraits(targetEntry?.Record, prediction,
+                    catalog, source.Difficulty, text);
+                previewTraitsNotice = previewTraits.Count > 0
+                    ? text.Text("engineering.preview.predicted-traits-deterministic")
+                    : text.Text("engineering.preview.predicted-traits-none");
+                break;
+            default:
+                previewTraitsNotice = text.Text("engineering.preview.predicted-traits-unknown");
+                break;
         }
         _ = showStructure;
-    }
-
-    private static GeneticRecord? ApplyChangesForPreview(GeneticRecord record, GeneticsCatalog catalog,
-        IReadOnlyList<HostEngineeringChangePreview> changes)
-    {
-        if (record?.Material == null) return null;
-        var schema = catalog.Schemas.FirstOrDefault(item => item?.Identity == record.Material.Identity.Schema);
-        if (schema == null) return null;
-        var material = record.Material;
-        var genes = material.Genes.ToDictionary(pair => pair.Key,
-            pair => (IReadOnlyList<string>)pair.Value.ToArray(), StringComparer.Ordinal);
-        foreach (var change in changes)
-        {
-            if (change == null || string.IsNullOrWhiteSpace(change.LocusId) || string.IsNullOrWhiteSpace(change.AfterAllele))
-                return null;
-            var locus = schema.Loci.FirstOrDefault(item => string.Equals(item.Id, change.LocusId, StringComparison.Ordinal));
-            if (locus == null) return null;
-            if (!genes.TryGetValue(change.LocusId, out var alleles)) return null;
-            if (!CopyPositions.TryGet(material, change.LocusId, locus.Chromosome, out var positions) ||
-                positions == null || positions.Count != alleles.Count) return null;
-            int index = -1;
-            for (int i = 0; i < positions.Count; i++)
-                if (positions[i] == change.CopyPosition) { index = i; break; }
-            if (index < 0) return null;
-            if (!locus.Alleles.Any(allele => string.Equals(allele.Id, change.AfterAllele, StringComparison.Ordinal)))
-                return null;
-            var updated = alleles.ToArray();
-            updated[index] = change.AfterAllele;
-            genes[change.LocusId] = updated;
-            if (!string.Equals(alleles[index], change.BeforeAllele, StringComparison.Ordinal))
-            {
-                // Host 预览为权威前后态；若与本地只读快照不一致仍保留 Host 结果展示，不自行改算遗传。
-            }
-        }
-        var readonlyGenes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<string>>(
-            genes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal));
-        var candidate = record with { Material = material with { Genes = readonlyGenes } };
-        return candidate;
     }
 
     private string FormatTarget(HostEngineeringSlotRef slot)
@@ -2450,7 +2424,8 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             .Append('|').Append(source.SkillLevel?.ToString(CultureInfo.InvariantCulture) ?? "null")
             .Append('|').Append(source.SkillAvailable ? 1 : 0)
             .Append('|').Append(source.GeneEngineerActive ? 1 : 0)
-            .Append('|').Append(source.CarrierQueryErrorCode ?? string.Empty);
+            .Append('|').Append(source.CarrierQueryErrorCode ?? string.Empty)
+            .Append('|').Append(source.BackpackCarrierQueryErrorCode ?? string.Empty);
         foreach (var entry in (source.Entries ?? Array.Empty<EngineeringMaterialEntry>())
             .Where(item => item != null).OrderBy(item => item.Key, StringComparer.Ordinal))
         {

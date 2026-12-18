@@ -43,8 +43,8 @@ internal enum EngineeringSourceFilter
 }
 
 /// <summary>
-/// 已装载载体可见载荷投影：背包载体载荷不经 Host 公开读取，字段为未知并标注；
-/// 种质库载体字段严格按 Host 可见性查询返回值填充，隐藏字段保持 null。
+/// 已装载载体可见载荷投影：背包与种质库载体字段均严格按 Host 权威只读投影填充，
+/// Base 不读取内部绑定或猜测载荷；未知或受限字段保持 null 并明确标注。
 /// </summary>
 internal sealed record EngineeringCarrierInfo(
     string CarrierMaterialId,
@@ -289,6 +289,42 @@ internal static class EngineeringMaterialRules
         return EngineeringEligibility.Ok();
     }
 
+    /// <summary>
+    /// B6.5 将 Host 背包载体只读投影映射为 Base 可见载体信息；按声明可见性再次防御性遮蔽隐藏字段，
+    /// 未知可见性按最严格档位处理；不读取绑定内部存储或猜测载荷。
+    /// </summary>
+    internal static EngineeringCarrierInfo CarrierInfoFromHost(HostEngineeringCarrierEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var visibility = Enum.IsDefined(typeof(HostEngineeringInfoVisibility), entry.Visibility)
+            ? entry.Visibility
+            : HostEngineeringInfoVisibility.SpeciesOnly;
+        bool full = visibility == HostEngineeringInfoVisibility.Full;
+        bool structure = full || visibility == HostEngineeringInfoVisibility.NoChromosomeStructure;
+        bool allele = structure || visibility == HostEngineeringInfoVisibility.NoAlleleDetails;
+        bool definition = allele;
+        string? locusId = structure ? entry.LocusId : null;
+        string? alleleId = structure ? entry.AlleleId : null;
+        bool payloadKnown = !string.IsNullOrWhiteSpace(locusId) && !string.IsNullOrWhiteSpace(alleleId);
+        bool restricted = visibility is HostEngineeringInfoVisibility.NoAlleleDetails or
+            HostEngineeringInfoVisibility.SpeciesOnly;
+        return new EngineeringCarrierInfo(
+            entry.CarrierMaterialId ?? string.Empty,
+            payloadKnown,
+            entry.SpeciesId,
+            definition ? entry.DefinitionId : null,
+            allele ? entry.ResourceId : null,
+            locusId,
+            full ? entry.SourceCopyPosition : null,
+            alleleId,
+            allele ? entry.SourceMaterialId : null,
+            allele ? entry.TraceId : null,
+            allele ? entry.ExtractedAtClockId : null,
+            allele ? entry.ExtractedAtTick : null,
+            false,
+            restricted);
+    }
+
     private static EngineeringEligibility EvaluateCarrier(EngineeringMaterialEntry entry, GeneticsCatalog catalog,
         GeneticsBrowserText text, EngineeringCarrierMatchContext? context)
     {
@@ -299,15 +335,15 @@ internal static class EngineeringMaterialRules
                 EngineeringMaterialKind.BlankCarrier => "engineering.picker.reason.blank-not-carrier",
                 _ => "engineering.picker.reason.not-carrier"
             }));
-        if (string.IsNullOrWhiteSpace(entry.CarrierMaterialId) && entry.Carrier == null)
-            return EngineeringEligibility.Denied(text.Text("engineering.picker.reason.carrier-payload-unknown"));
         if (context == null)
             return EngineeringEligibility.Denied(text.Text("engineering.picker.reason.select-address-first"));
         if (!entry.FromGeneBank && entry.Carrier == null)
         {
-            // 背包已装载载体的单等位基因载荷没有公开 Host 读取投影；仅作为需手动选择并由 Host 预览校验的候选。
+            // 投影不可用或旧 Host 未提供合法载荷时保留未知候选，仅手动选择并由 Host 权威预览校验。
             return EngineeringEligibility.Pending(text.Text("engineering.picker.carrier-unverified"));
         }
+        if (string.IsNullOrWhiteSpace(entry.CarrierMaterialId) && entry.Carrier == null)
+            return EngineeringEligibility.Denied(text.Text("engineering.picker.reason.carrier-payload-unknown"));
         var info = entry.Carrier;
         if (info == null)
             return EngineeringEligibility.Denied(text.Text("engineering.picker.reason.carrier-payload-unknown"));

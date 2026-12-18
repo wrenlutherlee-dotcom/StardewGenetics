@@ -591,31 +591,22 @@ internal static class HostGeneBankSourceRules
 /// </summary>
 internal static class HostGeneBankCarrierQuery
 {
-    private static bool ValidFilterValue(string? value)=>
-        value==null||HostGeneBank.ValidIdentifier(value)&&value.Length<=128;
-
     internal static IReadOnlyList<HostGeneBankCarrierEntry>? Build(HostGeneBankState bank,
         CoreSaveState core,HostGeneBankCarrierFilter? filter,out string? error)
     {
         error=null;
         var visibility=filter?.Visibility??HostEngineeringInfoVisibility.Full;
-        if(filter==null||!Enum.IsDefined(typeof(HostEngineeringInfoVisibility),visibility)||
-            !ValidFilterValue(filter.SpeciesId)||!ValidFilterValue(filter.LocusId)||
-            !ValidFilterValue(filter.AlleleId)||!ValidFilterValue(filter.DefinitionId))
+        if(filter==null||!HostCarrierVisibilityProjection.ValidVisibility(visibility)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.SpeciesId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.LocusId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.AlleleId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.DefinitionId))
         {
             error="host.bank.invalid_request";
             return null;
         }
-        if(filter.LocusId!=null||filter.AlleleId!=null)
-        {
-            if(visibility is not (HostEngineeringInfoVisibility.Full or
-                HostEngineeringInfoVisibility.NoChromosomeStructure))
-            {
-                error="host.bank.filter_restricted";
-                return null;
-            }
-        }
-        if(filter.DefinitionId!=null&&visibility==HostEngineeringInfoVisibility.SpeciesOnly)
+        if(HostCarrierVisibilityProjection.RestrictedFilter(visibility,filter.LocusId,
+            filter.AlleleId,filter.DefinitionId))
         {
             error="host.bank.filter_restricted";
             return null;
@@ -636,31 +627,20 @@ internal static class HostGeneBankCarrierQuery
                 error="host.bank.record_changed";
                 return null;
             }
-            var payload=carrier.Carrier.Payload;
-            bool full=visibility==HostEngineeringInfoVisibility.Full;
-            bool structure=full||visibility==HostEngineeringInfoVisibility.NoChromosomeStructure;
-            bool allele=structure||visibility==HostEngineeringInfoVisibility.NoAlleleDetails;
-            bool definition=allele;
-            string? definitionId=definition?payload.DefinitionId:null;
-            string? resourceId=allele?payload.ResourceId:null;
-            string? locusId=structure?payload.LocusId:null;
-            int? copy=full?payload.SourceCopyPosition:null;
-            string? alleleId=structure?payload.AlleleId:null;
-            string? sourceMaterial=allele?payload.SourceMaterialId:null;
-            string? trace=allele?payload.TraceId:null;
-            string? clock=allele?payload.ExtractedAt.ClockId:null;
-            long? tick=allele?payload.ExtractedAt.Tick:null;
-            if(filter.SpeciesId!=null&&!string.Equals(filter.SpeciesId,payload.SourceSpeciesId,StringComparison.Ordinal))
+            var visible=HostCarrierVisibilityProjection.Project(carrier.Carrier.Payload,visibility);
+            if(filter.SpeciesId!=null&&!string.Equals(filter.SpeciesId,visible.SpeciesId,StringComparison.Ordinal))
                 continue;
-            if(filter.DefinitionId!=null&&!string.Equals(filter.DefinitionId,definitionId,StringComparison.Ordinal))
+            if(filter.DefinitionId!=null&&!string.Equals(filter.DefinitionId,visible.DefinitionId,StringComparison.Ordinal))
                 continue;
-            if(filter.LocusId!=null&&!string.Equals(filter.LocusId,locusId,StringComparison.Ordinal))
+            if(filter.LocusId!=null&&!string.Equals(filter.LocusId,visible.LocusId,StringComparison.Ordinal))
                 continue;
-            if(filter.AlleleId!=null&&!string.Equals(filter.AlleleId,alleleId,StringComparison.Ordinal))
+            if(filter.AlleleId!=null&&!string.Equals(filter.AlleleId,visible.AlleleId,StringComparison.Ordinal))
                 continue;
             entries.Add(new HostGeneBankCarrierEntry(record.RecordId,record.MaterialId,record.Quantity,
-                record.Template.QualifiedItemId,record.Protected,visibility,payload.SourceSpeciesId,
-                definitionId,resourceId,locusId,copy,alleleId,sourceMaterial,trace,clock,tick));
+                record.Template.QualifiedItemId,record.Protected,visibility,visible.SpeciesId,
+                visible.DefinitionId,visible.ResourceId,visible.LocusId,visible.SourceCopyPosition,
+                visible.AlleleId,visible.SourceMaterialId,visible.TraceId,visible.ExtractedAtClockId,
+                visible.ExtractedAtTick));
         }
         return entries.AsReadOnly();
     }

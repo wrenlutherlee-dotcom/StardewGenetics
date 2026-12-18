@@ -267,3 +267,9 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **权限**：工程解锁与基因工程师策略只按 Host 上下文中的真实玩家身份读取 Base 唯一 SpaceCore 适配边界；Base 职业回调仅在 `Context.IsWorldReady`、`Game1.player.UniqueMultiplayerID==context.PlayerId`、SpaceCore 已注册时生效，其他玩家/客机上下文返回未激活或未解锁。`IGeneticsHostGeneBank.QueryGeneBankCarriers` 与既有种质库读取相同：仅已安装所有者、Host/单机主玩家、初始化且存档可用时返回 `Available`；客机返回 `Unauthorized`（`host.main_player_required`），未初始化/无存档/未支持有明确状态；不提供客机/远端写入或私有载体查询旁路。
 - **载体批次与容器**：载体整叠/拆分/合并仅由主机真实玩家在 `Context.IsMainPlayer`、`ReferenceEquals(player,Game1.player)`、存档可写事务门禁内执行；白名单仅当前主机玩家容器（数字槽/`cursor`）与合法普通箱（`playerChest`、非冰箱、非全局共享、`SpecialChestType` None/BigChest、对应菜单或相邻合法访问）；远程/其他玩家容器、冰箱、全局共享、主/迷你出货箱、商店/祝尼魔/机器/特殊容器与第三方自动化均拒绝或不在白名单；普通遗传材料既有路径/权限语义不变。未支持的原版/自动化路径继续明确拒绝，不宣称已覆盖第三方自动化。
 - **网络/门禁**：不新增网络协议、跨端同步、远端写入授权或远端载体转移；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持；公开查询只读且无副作用。自动化仅覆盖 StartupApi 授权/角色状态、纯规则与模拟持久恢复，真实双机/分屏/客机/普通箱菜单/重连/保存崩溃窗口未实机验证并保留 B10/专项门禁；详见 [TESTING.md](TESTING.md) B6.3。
+
+### B6.5 工程只读投影与客机载体展示多人边界（2026-12-19，自动化验收候选；未实机验证）
+
+- **Host 权限**：`QueryPlayerCarriers` 仅安装所有者+初始化+主机/单机主玩家+可用存档可读；客机 `Unauthorized`（`host.main_player_required`）、未安装所有者/未初始化/无存档/未支持安全拒绝；仅投影当前主机玩家自己的背包，不接受其他玩家/容器参数，不提供跨玩家旁路。`PreviewEngineering` 仍仅主机本地，`PredictedPhenotype` 遵循 `Visibility`（NoAlleleDetails/SpeciesOnly 返回 Restricted 且无 Effects）；不新增写入或远端执行授权。
+- **Base 客机只读**：工程工作台客机保持只读空视图，不调用玩家载体投影/执行；Base 种质库界面客机仅接收主机过滤后的只读共享展示，`IsCarrier`/`CarrierSummary` 为可选增量字段（Base 私有同步协议版本仍 1，旧消息缺省 false/空），不授予写入/合并/取出权限；客机本地仍不能读取 Host 绑定或权威载体载荷。公共 Host 网络协议/`RealRemoteWritesEnabled=false` 不变。
+- **未验证**：真实双机/分屏/客机投影权限/载体共享展示/重连/保存崩溃窗口未实机验证，保留 B10/专项门禁；自动化边界见 [TESTING.md](TESTING.md) B6.5。

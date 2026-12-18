@@ -210,7 +210,8 @@ internal sealed class B64FakeOperations : IEngineeringOperations
     internal static HostEngineeringPreviewResult DefaultPreview(HostEngineeringRequest request,
         int goldBase = 500, int surcharge = 0, decimal multiplier = 1m, int goldCost = 500,
         IReadOnlyList<HostGameplayPolicyLine>? policies = null, HostEngineeringResultPreview? expected = null,
-        HostEngineeringSlotRef? target = null, string planToken = "plan-token-1")
+        HostEngineeringSlotRef? target = null, string planToken = "plan-token-1",
+        HostEngineeringPhenotypePrediction? prediction = null)
     {
         return new HostEngineeringPreviewResult(
             HostEngineeringPreviewStatus.Available,
@@ -234,19 +235,34 @@ internal sealed class B64FakeOperations : IEngineeringOperations
                     BaseOfficialContent.LoadedCarrierQualifiedItemId, null, request.LocusId, null)
                 : new HostEngineeringResultPreview("GeneticMaterial",
                     BaseOfficialContent.ParsnipSpeciesId, 2, null, null, Array.Empty<HostEngineeringChangePreview>())),
-            planToken);
+            planToken)
+        {
+            PredictedPhenotype = prediction
+        };
+    }
+
+    internal static HostEngineeringPhenotypePrediction DefaultEditPrediction()
+    {
+        var before = new HostEngineeringPhenotypeValue(1.0, null, false);
+        var after = new HostEngineeringPhenotypeValue(1.2, null, false);
+        return new HostEngineeringPhenotypePrediction(HostEngineeringPhenotypePredictionStatus.Known, null,
+            new[]
+            {
+                new HostEngineeringPhenotypeEffect("StardewGenetics.Host.effect.growth_speed", before, after, true)
+            });
     }
 
     internal static HostEngineeringPreviewResult EditPreview(HostEngineeringRequest request,
         IReadOnlyList<HostEngineeringChangePreview> changes, int goldBase = 2000, int surcharge = 1000,
         decimal multiplier = 1m, int goldCost = 3000, IReadOnlyList<HostGameplayPolicyLine>? policies = null,
-        string planToken = "edit-token-1", int targetSlot = 0)
+        string planToken = "edit-token-1", int targetSlot = 0,
+        HostEngineeringPhenotypePrediction? prediction = null)
     {
         var expected = new HostEngineeringResultPreview("GeneticMaterial", BaseOfficialContent.ParsnipSpeciesId, 2,
             null, null, changes);
         return DefaultPreview(request, goldBase, surcharge, multiplier, goldCost, policies, expected,
             new HostEngineeringSlotRef("player", targetSlot.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            planToken);
+            planToken, prediction ?? DefaultEditPrediction());
     }
 }
 

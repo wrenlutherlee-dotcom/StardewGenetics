@@ -214,9 +214,9 @@ public sealed class B6InheritanceR1Tests
     }
 
     [Fact]
-    public void LegacyPublicSignaturesAndOldOverloadsRemainAvailableWithApiVersionUnchanged()
+    public void LegacyPublicSignaturesAndOldOverloadsRemainAvailableWithUnifiedReleaseVersion()
     {
-        Assert.Equal("0.2.0-alpha", GeneticsApiVersion.Current);
+        Assert.Equal("0.3.0-alpha", GeneticsApiVersion.Current);
         Assert.Equal(1 << 10, (int)GeneticsCapability.StabilityEvaluation);
         Assert.Equal(1 << 11, (int)GeneticsCapability.InheritanceEngineering);
         Assert.NotNull(typeof(LifecycleService).GetConstructor(new[] { typeof(DefinitionRegistry) }));

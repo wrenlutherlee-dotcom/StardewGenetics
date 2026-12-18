@@ -8,7 +8,7 @@ namespace StardewGenetics.Core.Api;
 /// <summary>当前候选公共 API 版本标识；不是存档或规则指纹版本。</summary>
 public static class GeneticsApiVersion
 {
-    public const string Current="0.2.0-alpha";
+    public const string Current="0.3.0-alpha";
     /// <summary>纯繁殖精确预测的默认组合上限；调用方可请求更小上限。</summary>
     public const int DefaultMaxPredictionCombinations=4096;
 }

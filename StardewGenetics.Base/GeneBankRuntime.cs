@@ -30,6 +30,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostGeneBank? bankApi;
     private IGeneticsHostEntityInspection? inspection;
+    private IGeneticsHostEngineering? engineeringApi;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
     private GeneBankFavoritesState favorites=new();
@@ -63,11 +64,12 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostGeneBank geneBankApi,
-        IGeneticsHostEntityInspection inspectionApi)
+        IGeneticsHostEntityInspection inspectionApi,IGeneticsHostEngineering? engineering=null)
     {
         hostApi=api;
         bankApi=geneBankApi;
         inspection=inspectionApi;
+        engineeringApi=engineering;
         query=api.GetQuery();
         catalog=query?.GetCatalog();
     }
@@ -317,17 +319,40 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         }
         var state=codexRuntime.Session.State;
         long codexRevision=codexRuntime.Session.Revision;
-        int difficulty=(int)(state?.Difficulty??ResearchDifficulty.Normal);
+        int difficultyRank=(int)(state?.Difficulty??ResearchDifficulty.Normal);
         if(cachedCore==snapshot.CoreRevision&&cachedBank==snapshot.BankRevision&&
-            cachedCodexRevision==codexRevision&&cachedDifficulty==difficulty)
+            cachedCodexRevision==codexRevision&&cachedDifficulty==difficultyRank)
             return cachedHostViews;
+        var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
+        IReadOnlyList<HostGeneBankCarrierEntry>? carrierEntries=null;
+        bool carrierQueryComplete=true;
+        if(snapshot.Records!=null&&snapshot.Records.Any(record=>record?.IsCarrier==true)&&bankApi!=null)
+        {
+            try
+            {
+                var carrierQuery=bankApi.QueryGeneBankCarriers(BaseOfficialContent.OwnerId,
+                    new HostGeneBankCarrierFilter(Visibility:EngineeringContent.HostVisibilityFor(difficulty)));
+                if(carrierQuery.Status==HostGeneBankReadStatus.Available)
+                    carrierEntries=carrierQuery.Entries;
+                else
+                    carrierQueryComplete=false;
+            }
+            catch(Exception ex)
+            {
+                carrierQueryComplete=false;
+                monitor.Log($"Base gene bank carrier query failed: {ex.GetType().Name}",LogLevel.Trace);
+            }
+        }
         var views=GeneBankPresentation.BuildRecords(snapshot.Records,catalog,query,state,
-            state?.Difficulty??ResearchDifficulty.Normal,Text);
-        cachedCore=snapshot.CoreRevision;
-        cachedBank=snapshot.BankRevision;
-        cachedCodexRevision=codexRevision;
-        cachedDifficulty=difficulty;
-        cachedHostViews=views;
+            difficulty,Text,carrierEntries);
+        if(carrierQueryComplete)
+        {
+            cachedCore=snapshot.CoreRevision;
+            cachedBank=snapshot.BankRevision;
+            cachedCodexRevision=codexRevision;
+            cachedDifficulty=difficultyRank;
+            cachedHostViews=views;
+        }
         return views;
     }
 
@@ -338,23 +363,36 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         catch(Exception){return new(HostMaterialLookupStatus.Unavailable);}
     }
 
-    private IReadOnlyList<GeneBankInventoryItem> BuildInventory()
+    private IReadOnlyList<GeneBankInventoryItem> BuildInventory(
+        HostEngineeringCarrierQueryResult? playerCarriers=null)
     {
         if(!Context.IsMainPlayer||!Context.IsWorldReady||Game1.player?.Items==null)
             return Array.Empty<GeneBankInventoryItem>();
         var text=Text;
         var result=new List<GeneBankInventoryItem>();
+        var carriers=new Dictionary<int,HostEngineeringCarrierEntry>();
+        if(playerCarriers?.Status==HostEngineeringCarrierQueryStatus.Available&&playerCarriers.Entries!=null)
+            foreach(var entry in playerCarriers.Entries)
+                if(entry!=null&&entry.SlotIndex>=0)carriers.TryAdd(entry.SlotIndex,entry);
         for(int slot=0;slot<Game1.player.Items.Count;slot++)
         {
             var item=Game1.player.Items[slot];
             if(item==null)continue;
+            int quality=item is StardewValley.Object obj?obj.Quality:0;
+            if(carriers.TryGetValue(slot,out var carrier)&&carrier.Resolved&&
+                !string.IsNullOrWhiteSpace(carrier.CarrierMaterialId))
+            {
+                result.Add(new GeneBankInventoryItem(slot,item.DisplayName,carrier.Quantity,quality,
+                    GeneBankPresentation.QualityLabel(quality,text),true,carrier.CarrierMaterialId,
+                    text.Text("bank.carrier.role")));
+                continue;
+            }
             var lookup=SafeInspect(item);
             bool eligible=lookup.Resolved&&lookup.EntityKind==HostMaterialEntityKind.Item&&
                 lookup.Role!=MaterialRoles.Plant&&
                 !item.QualifiedItemId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,StringComparison.Ordinal)&&
                 lookup.Material?.Record.Material.Kind==
                     GeneticMaterialKind.Individual&&lookup.Material.State is "core.active" or "core.stored";
-            int quality=item is StardewValley.Object obj?obj.Quality:0;
             result.Add(new GeneBankInventoryItem(slot,item.DisplayName,item.Stack,quality,
                 GeneBankPresentation.QualityLabel(quality,text),eligible,
                 eligible?lookup.MaterialId:null,text.RoleName(lookup.Role)));
@@ -397,7 +435,21 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
                 Array.Empty<GeneBankRecordView>(),Array.Empty<GeneBankInventoryItem>(),false,false,null);
         MaintainHostFavorites(snapshot);
         var views=BuildHostViews(snapshot,observeMaterials:true);
-        var inventory=BuildInventory();
+        HostEngineeringCarrierQueryResult? playerCarriers=null;
+        if(engineeringApi!=null&&status.Capabilities.HasFlag(HostApiCapabilities.EngineeringCarrierProjection))
+        {
+            try
+            {
+                var difficulty=codexRuntime.Session.State?.Difficulty??ResearchDifficulty.Normal;
+                playerCarriers=engineeringApi.QueryPlayerCarriers(BaseOfficialContent.OwnerId,
+                    new HostEngineeringCarrierFilter(Visibility:EngineeringContent.HostVisibilityFor(difficulty)));
+            }
+            catch(Exception ex)
+            {
+                monitor.Log($"Base gene bank player carrier query failed: {ex.GetType().Name}",LogLevel.Trace);
+            }
+        }
+        var inventory=BuildInventory(playerCarriers);
         bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
         return new(HostGeneBankReadStatus.Available,null,snapshot.CoreRevision,snapshot.BankRevision,
             views,inventory,canWrite,false,null);

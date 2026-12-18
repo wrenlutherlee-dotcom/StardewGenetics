@@ -5,6 +5,7 @@ using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
@@ -368,6 +369,7 @@ internal sealed class HostEngineeringPlan
     internal HostEngineeringInventoryView? BeforeView {get;init;}
     internal HostEngineeringInventoryView? AfterView {get;init;}
     internal HostEngineeringRequest? Request {get;init;}
+    internal HostEngineeringPhenotypePrediction? PhenotypePrediction {get;init;}
     internal HostGeneBankState? Bank=>BeforeBank;
 }
 
@@ -404,5 +406,243 @@ internal static class HostEngineeringExpectations
             !string.Equals(request.ExpectedPlanToken,plan.PlanToken,StringComparison.Ordinal))
             return HostEngineeringErrors.PlanChanged;
         return null;
+    }
+}
+
+/// <summary>
+/// B6.5 载体只读投影的共享可见性规则；种质库与背包查询共用同一遮蔽表，避免两处投影漂移或侧漏。
+/// </summary>
+internal sealed record HostCarrierVisibleFields(
+    HostEngineeringInfoVisibility Visibility,
+    string SpeciesId,
+    string? DefinitionId,
+    string? ResourceId,
+    string? LocusId,
+    int? SourceCopyPosition,
+    string? AlleleId,
+    string? SourceMaterialId,
+    string? TraceId,
+    string? ExtractedAtClockId,
+    long? ExtractedAtTick);
+
+internal static class HostCarrierVisibilityProjection
+{
+    internal static HostCarrierVisibleFields Project(InheritanceCarrierPayload payload,
+        HostEngineeringInfoVisibility visibility)
+    {
+        if(payload==null)throw new ArgumentNullException(nameof(payload));
+        bool full=visibility==HostEngineeringInfoVisibility.Full;
+        bool structure=full||visibility==HostEngineeringInfoVisibility.NoChromosomeStructure;
+        bool allele=structure||visibility==HostEngineeringInfoVisibility.NoAlleleDetails;
+        bool definition=allele;
+        return new HostCarrierVisibleFields(visibility,payload.SourceSpeciesId,
+            definition?payload.DefinitionId:null,allele?payload.ResourceId:null,
+            structure?payload.LocusId:null,full?payload.SourceCopyPosition:null,
+            structure?payload.AlleleId:null,allele?payload.SourceMaterialId:null,
+            allele?payload.TraceId:null,allele?payload.ExtractedAt.ClockId:null,
+            allele?payload.ExtractedAt.Tick:null);
+    }
+
+    internal static bool ValidVisibility(HostEngineeringInfoVisibility visibility)=>
+        Enum.IsDefined(typeof(HostEngineeringInfoVisibility),visibility);
+
+    internal static bool ValidFilterValue(string? value)=>
+        value==null||HostGeneBank.ValidIdentifier(value)&&value.Length<=128;
+
+    internal static bool RestrictedFilter(HostEngineeringInfoVisibility visibility,string? locusId,
+        string? alleleId,string? definitionId)=>
+        ((locusId!=null||alleleId!=null)&&
+            visibility is not (HostEngineeringInfoVisibility.Full or HostEngineeringInfoVisibility.NoChromosomeStructure))||
+        (definitionId!=null&&visibility==HostEngineeringInfoVisibility.SpeciesOnly);
+}
+
+/// <summary>
+/// B6.5 Host 对当前玩家背包槽位的只读观察输入；由 Host 从真实物品与 ModData 绑定读取，
+/// 纯投影器从不接触游戏实体或 Base，并始终回到权威 Core 记录校验。
+/// </summary>
+internal sealed record HostEngineeringCarrierObservation(
+    int SlotIndex,
+    string QualifiedItemId,
+    int Quantity,
+    bool HasCarrierBinding,
+    bool HasMaterialBinding,
+    bool BindingDecoded,
+    int BindingVersion=0,
+    string? BindingSaveId=null,
+    string? BindingCarrierMaterialId=null);
+
+/// <summary>
+/// B6.5 背包已装载载体只读投影：仅解析权威 Core 载体记录，隐藏字段按共享四档表置空，
+/// 无法确认的槽位返回 Resolved=false 且不携带身份/载荷；隐藏筛选条件与非法请求安全拒绝。
+/// </summary>
+internal static class HostEngineeringCarrierProjection
+{
+    internal const string InvalidRequest="host.engineering.invalid_request";
+    internal const string FilterRestricted="host.engineering.filter_restricted";
+    internal const string Unavailable="host.engineering.carrier_unavailable";
+    internal const string InvalidState="host.engineering.invalid_state";
+
+    internal static IReadOnlyList<HostEngineeringCarrierEntry>? Build(CoreSaveState? state,string? saveId,
+        IEnumerable<HostEngineeringCarrierObservation>? observations,InheritanceDefinitionRegistry? definitions,
+        HostEngineeringCarrierFilter? filter,out string? error)
+    {
+        error=null;
+        if(filter==null||!HostCarrierVisibilityProjection.ValidVisibility(filter.Visibility)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.SpeciesId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.LocusId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.AlleleId)||
+            !HostCarrierVisibilityProjection.ValidFilterValue(filter.DefinitionId))
+        {
+            error=InvalidRequest;
+            return null;
+        }
+        if(HostCarrierVisibilityProjection.RestrictedFilter(filter.Visibility,filter.LocusId,
+            filter.AlleleId,filter.DefinitionId))
+        {
+            error=FilterRestricted;
+            return null;
+        }
+        if(state==null||definitions==null||string.IsNullOrWhiteSpace(saveId))
+        {
+            error=Unavailable;
+            return null;
+        }
+        var source=observations?.ToArray()??Array.Empty<HostEngineeringCarrierObservation>();
+        if(source.Any(item=>item==null))
+        {
+            error=InvalidState;
+            return null;
+        }
+        var entries=new List<HostEngineeringCarrierEntry>();
+        var seenSlots=new HashSet<int>();
+        foreach(var observation in source.OrderBy(item=>item.SlotIndex))
+        {
+            if(observation.SlotIndex<0||observation.Quantity<=0||
+                string.IsNullOrWhiteSpace(observation.QualifiedItemId)||
+                !seenSlots.Add(observation.SlotIndex))
+            {
+                error=InvalidState;
+                return null;
+            }
+            var carrier=Resolve(state,saveId,definitions,observation);
+            if(carrier==null)
+            {
+                // 带可见载荷筛选时，无法确认的槽位不匹配任何筛选；无筛选时保留槽位与数量，载荷字段为空。
+                if(filter.SpeciesId==null&&filter.LocusId==null&&filter.AlleleId==null&&
+                    filter.DefinitionId==null)
+                    entries.Add(new HostEngineeringCarrierEntry(observation.SlotIndex,false,null,
+                        observation.Quantity,observation.QualifiedItemId,filter.Visibility));
+                continue;
+            }
+            var payload=carrier.Carrier.Payload!;
+            var visible=HostCarrierVisibilityProjection.Project(payload,filter.Visibility);
+            if(filter.SpeciesId!=null&&!string.Equals(filter.SpeciesId,visible.SpeciesId,StringComparison.Ordinal))
+                continue;
+            if(filter.DefinitionId!=null&&!string.Equals(filter.DefinitionId,visible.DefinitionId,StringComparison.Ordinal))
+                continue;
+            if(filter.LocusId!=null&&!string.Equals(filter.LocusId,visible.LocusId,StringComparison.Ordinal))
+                continue;
+            if(filter.AlleleId!=null&&!string.Equals(filter.AlleleId,visible.AlleleId,StringComparison.Ordinal))
+                continue;
+            entries.Add(new HostEngineeringCarrierEntry(observation.SlotIndex,true,carrier.Carrier.MaterialId,
+                observation.Quantity,observation.QualifiedItemId,filter.Visibility,visible.SpeciesId,
+                visible.DefinitionId,visible.ResourceId,visible.LocusId,visible.SourceCopyPosition,
+                visible.AlleleId,visible.SourceMaterialId,visible.TraceId,visible.ExtractedAtClockId,
+                visible.ExtractedAtTick));
+        }
+        return entries.AsReadOnly();
+    }
+
+    private static TrackedCarrier? Resolve(CoreSaveState state,string saveId,
+        InheritanceDefinitionRegistry definitions,HostEngineeringCarrierObservation observation)
+    {
+        if(!observation.HasCarrierBinding||observation.HasMaterialBinding||
+            !observation.BindingDecoded||observation.BindingVersion!=1||
+            string.IsNullOrWhiteSpace(observation.BindingSaveId)||
+            !string.Equals(observation.BindingSaveId,saveId,StringComparison.Ordinal)||
+            string.IsNullOrWhiteSpace(observation.BindingCarrierMaterialId))return null;
+        var tracked=state.Lifecycle.FindCarrier(observation.BindingCarrierMaterialId);
+        if(tracked?.Carrier?.Payload==null||tracked.Carrier.MaterialId!=observation.BindingCarrierMaterialId||
+            tracked.State is not ("core.active" or "core.stored")||tracked.Quantity!=observation.Quantity||
+            !string.Equals(tracked.Carrier.Payload.ResourceId,observation.QualifiedItemId,StringComparison.Ordinal)||
+            InheritanceCarrierValidation.Validate(tracked.Carrier,definitions).Count!=0)return null;
+        return tracked;
+    }
+}
+
+/// <summary>
+/// B6.5 工程预览表型投影：直接对目标与 Core 规划产生的权威候选记录调用现有 PhenotypeService，
+/// 不实现第二套遗传算法；仅在可见性允许且候选可评估时返回 Known，不保证随机或环境结果。
+/// </summary>
+internal static class HostEngineeringPhenotypeProjection
+{
+    internal const string ExtractionRequiresRecipient="extraction_requires_recipient";
+    internal const string VisibilityRestricted="visibility_restricted";
+    internal const string PredictionUnavailable="prediction_unavailable";
+
+    internal static HostEngineeringPhenotypePrediction Build(GeneticsCore? core,
+        HostEngineeringOperation operation,GeneticRecord? before,GeneticRecord? candidate,
+        HostEngineeringInfoVisibility visibility)
+    {
+        if(visibility is HostEngineeringInfoVisibility.NoAlleleDetails or HostEngineeringInfoVisibility.SpeciesOnly)
+            return new(HostEngineeringPhenotypePredictionStatus.Restricted,VisibilityRestricted);
+        if(operation==HostEngineeringOperation.Extraction)
+            return new(HostEngineeringPhenotypePredictionStatus.Unknown,ExtractionRequiresRecipient);
+        if(core?.Phenotypes==null||candidate?.Material==null||
+            candidate.Material.Kind!=GeneticMaterialKind.Individual)
+            return new(HostEngineeringPhenotypePredictionStatus.Unknown,PredictionUnavailable);
+        try
+        {
+            var beforeEffects=before?.Material!=null&&before.Material.Kind==GeneticMaterialKind.Individual
+                ?core.Phenotypes.Evaluate(before):Array.Empty<PhenotypeEffect>();
+            var afterEffects=core.Phenotypes.Evaluate(candidate);
+            var beforeById=new Dictionary<string,HostEngineeringPhenotypeValue>(StringComparer.Ordinal);
+            foreach(var effect in beforeEffects)
+                if(effect!=null&&!string.IsNullOrWhiteSpace(effect.EffectId))
+                    beforeById[effect.EffectId]=ToValue(effect);
+            var afterById=new Dictionary<string,HostEngineeringPhenotypeValue>(StringComparer.Ordinal);
+            foreach(var effect in afterEffects)
+                if(effect!=null&&!string.IsNullOrWhiteSpace(effect.EffectId))
+                    afterById[effect.EffectId]=ToValue(effect);
+            var ids=beforeById.Keys.Concat(afterById.Keys).Distinct(StringComparer.Ordinal)
+                .OrderBy(id=>id,StringComparer.Ordinal).ToArray();
+            var projection=new List<HostEngineeringPhenotypeEffect>(ids.Length);
+            foreach(var id in ids)
+            {
+                beforeById.TryGetValue(id,out var previous);
+                afterById.TryGetValue(id,out var next);
+                bool changed=!ValueEquals(previous,next);
+                projection.Add(new HostEngineeringPhenotypeEffect(id,previous,next,changed));
+            }
+            return new HostEngineeringPhenotypePrediction(HostEngineeringPhenotypePredictionStatus.Known,null,
+                projection.AsReadOnly());
+        }
+        catch(Exception)
+        {
+            return new HostEngineeringPhenotypePrediction(HostEngineeringPhenotypePredictionStatus.Unknown,
+                PredictionUnavailable);
+        }
+    }
+
+    private static HostEngineeringPhenotypeValue ToValue(PhenotypeEffect effect)
+    {
+        IReadOnlyList<string>? discrete=null;
+        if(effect.DiscreteValues!=null&&effect.DiscreteValues.Count>0)
+        {
+            var copy=new string[effect.DiscreteValues.Count];
+            for(int i=0;i<copy.Length;i++)copy[i]=effect.DiscreteValues[i];
+            discrete=Array.AsReadOnly(copy);
+        }
+        return new HostEngineeringPhenotypeValue(effect.Blocked?null:effect.NumericValue,discrete,effect.Blocked);
+    }
+
+    private static bool ValueEquals(HostEngineeringPhenotypeValue? first,HostEngineeringPhenotypeValue? second)
+    {
+        if(ReferenceEquals(first,second))return true;
+        if(first==null||second==null)return false;
+        if(first.Blocked!=second.Blocked||first.NumericValue!=second.NumericValue)return false;
+        var left=first.DiscreteValues??Array.Empty<string>();
+        var right=second.DiscreteValues??Array.Empty<string>();
+        return left.SequenceEqual(right,StringComparer.Ordinal);
     }
 }

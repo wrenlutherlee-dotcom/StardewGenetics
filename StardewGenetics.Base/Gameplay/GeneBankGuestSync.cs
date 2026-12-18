@@ -52,6 +52,8 @@ internal sealed class GeneBankSharedRecord
     public string PhenotypeSignature {get;set;}="";
     public string SearchText {get;set;}="";
     public string DetailNote {get;set;}="";
+    public bool IsCarrier {get;set;}
+    public string CarrierSummary {get;set;}="";
     public List<GeneBankSharedSection> Sections {get;set;}=new();
 }
 
@@ -153,6 +155,7 @@ internal static class GeneBankSharedSync
             !Text(record.GenotypeText)||!Text(record.AlleleText)||!Text(record.LineageText)||
             !Text(record.GenerationText)||!Text(record.PhenotypeSignature)||
             !Text(record.SearchText,GeneBankGuestSession.MaximumSearchLength)||!Text(record.DetailNote)||
+            !Text(record.CarrierSummary)||
             record.Traits==null||record.Traits.Count>GeneBankGuestSession.MaximumTraits||
             record.Sections==null||record.Sections.Count>GeneBankGuestSession.MaximumSections)return false;
         if(record.GenotypeKey!=null&&!ValidToken(record.GenotypeKey))return false;
@@ -201,7 +204,9 @@ internal static class GeneBankSharedSync
             GenerationText=view.VisibleGenerationText,
             PhenotypeSignature=view.PhenotypeSignature,
             SearchText=view.SearchText,
-            DetailNote=view.Detail.Note
+            DetailNote=view.Detail.Note,
+            IsCarrier=view.IsCarrier,
+            CarrierSummary=view.CarrierSummary
         };
         record.Traits.AddRange(view.VisibleTraits.Select(trait=>new GeneBankSharedTrait
         {
@@ -273,6 +278,8 @@ internal static class GeneBankSharedSync
             VisibleGenerationText=record.GenerationText,
             PhenotypeSignature=record.PhenotypeSignature,
             SearchText=record.SearchText,
+            IsCarrier=record.IsCarrier,
+            CarrierSummary=record.CarrierSummary??string.Empty,
             Detail=detail
         };
     }

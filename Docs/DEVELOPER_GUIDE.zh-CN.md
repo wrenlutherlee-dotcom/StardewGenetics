@@ -2,9 +2,9 @@
 
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 
-> **对应源码基线（Git SHA）：** `3e47ae6cbd97d7b276268ce3bb32c9d5100a06b8`（`feature/core-extraction-opencode`，B6.3）
-> **框架预览版本：** `0.1.0-alpha`（`StardewGenetics.Host` 与 `StardewGenetics.Base` 的 manifest/工程版本）
-> **公共 API 版本：** `0.2.0-alpha`（`GeneticsApiVersion.Current`、`IGeneticsHostApi.ApiVersion`、`HostApiStatus.ApiVersion`）
+> **对应源码基线（Git SHA）：** `f218a78004fbb090f4664fec8eac0384635acc47`（`feature/core-extraction-opencode`，B6.4 基线；本指南包含其上的 B6.5 变更）
+> **框架预览版本：** `0.3.0-alpha`（`StardewGenetics.Core`/`Host`/`Base` 工程版本与 `Host`/`Base` manifest 版本）
+> **公共 API 版本：** `0.3.0-alpha`（`GeneticsApiVersion.Current`、`IGeneticsHostApi.ApiVersion`、`HostApiStatus.ApiVersion`）
 > **状态：** Framework Developer Preview（框架开发者预览）——API、DTO、内容格式及存档格式可能变化，不承诺长期源码/二进制兼容。
 > **最后核查日期：** 2026-12-19
 
@@ -63,8 +63,8 @@ Core/Host 提供的是**通用遗传规则、权威宿主集成与公共契约**
 | 层级 | 交付物 | 职责 | 依赖与边界 |
 |---|---|---|---|
 | **Core** | `StardewGenetics.Core.dll`（net6.0 类库，随 Host 目录一并分发） | 领域契约/DTO、定义与校验、繁殖/分离/融合、表达/突变/表型、遗传承载物与工程规划/应用、生命周期/家系/历史、持久化快照/事务、Core 公共 API 契约 | 不依赖 Stardew Valley、SMAPI、Harmony、Host、Base 或第三方玩法框架；不是独立 SMAPI 模组。`GeneticsCore` 是供可信 Host 集成的内部组合根，不是稳定的第三方玩法入口。 |
-| **Host** | `StardewGenetics.Host` SMAPI 模组（`UniqueID` = `StardewGenetics.Host`，版本 `0.1.0-alpha`，`MinimumApiVersion` `4.0.0`） | 加载内容包/最终资产；拥有 SMAPI 生命周期钩子与游戏实体/库存绑定；权威联合事务与恢复；保存门禁；种质资源库、育种、工程、玩法策略；通过 `GetApi()` 返回公共 API 对象 | 依赖 Core。不得依赖 Base、SpaceCore、StardewUI、GMCM 或 Content Patcher 程序集。Content Patcher 仅为可选最终资产扩展与就绪探测路径（通过最小 SMAPI API 契约）。不内置官方默认内容或平衡。 |
-| **Base**（可选） | `StardewGenetics.Base` SMAPI 模组（`UniqueID` = `StardewGenetics.Base`，版本 `0.1.0-alpha`） | 官方默认内容与玩法（图鉴、种质库 UI、育种工作台、工程工作台、基于 SpaceCore 的技能、Base 自有玩法持久化） | 依赖 Host、StardewUI Continued（`focustense.StardewUI` >= `0.6.4-unofficial-mushymato.1`）与 SpaceCore（`spacechase0.SpaceCore` >= `1.28.4`）。使用 Core/Host 公共 API。不是 Core、Host 或第三方模组的必需依赖。 |
+| **Host** | `StardewGenetics.Host` SMAPI 模组（`UniqueID` = `StardewGenetics.Host`，版本 `0.3.0-alpha`，`MinimumApiVersion` `4.0.0`） | 加载内容包/最终资产；拥有 SMAPI 生命周期钩子与游戏实体/库存绑定；权威联合事务与恢复；保存门禁；种质资源库、育种、工程、玩法策略；通过 `GetApi()` 返回公共 API 对象 | 依赖 Core。不得依赖 Base、SpaceCore、StardewUI、GMCM 或 Content Patcher 程序集。Content Patcher 仅为可选最终资产扩展与就绪探测路径（通过最小 SMAPI API 契约）。不内置官方默认内容或平衡。 |
+| **Base**（可选） | `StardewGenetics.Base` SMAPI 模组（`UniqueID` = `StardewGenetics.Base`，版本 `0.3.0-alpha`） | 官方默认内容与玩法（图鉴、种质库 UI、育种工作台、工程工作台、基于 SpaceCore 的技能、Base 自有玩法持久化） | 依赖 Host、StardewUI Continued（`focustense.StardewUI` >= `0.6.4-unofficial-mushymato.1`）与 SpaceCore（`spacechase0.SpaceCore` >= `1.28.4`）。使用 Core/Host 公共 API。不是 Core、Host 或第三方模组的必需依赖。 |
 | **第三方模组 / 内容包** | 你的 SMAPI 模组和/或内容包 | 提供自有定义、内容、游戏物品、玩法循环/UI、策略与持久化；使用公共 Core/Host 契约 | 使用 Host 时在 manifest 中声明对 `StardewGenetics.Host` 的依赖。不要把 `StardewGenetics.Core` 声明为 SMAPI 模组依赖；不要将 Host/Core DLL 复制进你的模组；不得绕过 Host 权威修改受保护实体/材料。 |
 
 依赖方向：
@@ -87,7 +87,7 @@ Host never depends on Base or SpaceCore and does not recognize Base profession I
   - `IGeneticsHostGeneBank`（权威种质库快照、受限操作、载体查询）
   - `IGeneticsHostBreeding`（权威育种快照与受限操作）
   - `IGeneticsHostGameplayPolicies`（读取策略、启动窗口注册策略、预览报价）
-  - `IGeneticsHostEngineering`（权威工程预览/执行）
+  - `IGeneticsHostEngineering`（权威工程预览/执行、背包已装载载体只读投影与预览表型预测投影）
   - `IGeneticsHostPolicyRegistry`（仅在 `RegisterGameplayPolicies` 回调中传入）
 - **内容注册入口：**
   - `ContentPackFor.UniqueID = "StardewGenetics.Host"` 且根目录含 `genetics.json` 的 SMAPI 内容包；或
@@ -355,8 +355,8 @@ public sealed class ModEntry : Mod
 ### 4.3 快速入门示例说明了什么
 
 1. **API 获取：** `Helper.ModRegistry.GetApi<IGeneticsHostApi>("StardewGenetics.Host")` 在 Host 缺失或未能发布 API 时返回 `null`。示例做了空检查并安全禁用自身。
-2. **API 版本检查：** `GeneticsApiVersion.Current` 为 `0.2.0-alpha`。同时以区分大小写的精确比较检查 `IGeneticsHostApi.ApiVersion` 与 `HostApiStatus.ApiVersion`。版本不匹配时禁用接入，而不是调用可能不兼容的契约。
-3. **Host 能力检测：** 从 `GetStatus().Capabilities` 检查所需 `HostApiCapabilities` 标志位。可选接口（`IGeneticsHostEntityInspection`、`IGeneticsHostGeneBank`、`IGeneticsHostBreeding`、`IGeneticsHostGameplayPolicies`、`IGeneticsHostEngineering`）同样应通过 `GetApi<T>("StardewGenetics.Host")` 获取，**并**用对应能力位 + 空检查限制使用。
+2. **API 版本检查：** `GeneticsApiVersion.Current` 为 `0.3.0-alpha`。同时以区分大小写的精确比较检查 `IGeneticsHostApi.ApiVersion` 与 `HostApiStatus.ApiVersion`。版本不匹配时禁用接入，而不是调用可能不兼容的契约。
+3. **Host 能力检测：** 从 `GetStatus().Capabilities` 检查所需 `HostApiCapabilities` 标志位。可选接口（`IGeneticsHostEntityInspection`、`IGeneticsHostGeneBank`、`IGeneticsHostBreeding`、`IGeneticsHostGameplayPolicies`、`IGeneticsHostEngineering`）同样应通过 `GetApi<T>("StardewGenetics.Host")` 获取，**并**用对应能力位 + 空检查限制使用。工程只读投影另声明 `EngineeringCarrierProjection`（`1<<13`）与 `EngineeringPhenotypePrediction`（`1<<14`）；缺少能力位或 `PredictedPhenotype` 为 null 时必须按未知/不支持处理，不得假定可用。
 4. **初始化时机：** Host 在 `GameLaunched` 之后的早期更新帧初始化。如果 `status.IsInitialized` 已为 `true`，示例立即使用 `GetQuery()`。否则先订阅 `RegistrationCompleted`，**再**调用 `RegisterStartup`，因为完成通知只会在规则冻结与运行时初始化完成后触发一次。Host 已完成后再注册会返回 `false`。
 5. **启动注册：** 回调在冻结前收到所有者作用域的 `IGeneticsRegistry`，是注册代码定义内容的位置（见第 6 节），并在 `RegistrationCompleted` 之前执行。所有者 ID 必须等于已安装 manifest 的 `UniqueID`，否则 `RegisterStartup` 返回 `false`。
 6. **Core 查询能力检测：** 注册完成后，仅当 Host 启动失败或未完成时 `GetQuery()` 才为 `null`。`IGeneticsQuery.Capabilities` 报告 API 版本、`GeneticsCapability` 能力位、`RulesFrozen` 与有效规则指纹。使用前检查你依赖的具体能力位（示例中为 `ReproductionPrediction`）。
@@ -856,9 +856,10 @@ public static class SampleRegistration
 - `InspectEntity(ownerId, entity)`——把真实 `Item`/`Crop` 只读解析为已提交材料绑定；不修改状态。
 - `GetAuthorizedInventoryView()` / `RequestAuthorizedInventoryViewRefresh()`——客机侧自有材料只读投影/修订/刷新；不是事务回执或写入授权。
 - `GetGeneBank(ownerId)`、`QueryGeneBankCarriers(ownerId, filter)`——只读种质库快照（无副作用）。
+- `QueryPlayerCarriers(ownerId, filter)`（位于 `IGeneticsHostEngineering`）——当前主机玩家背包已装载载体的权威只读投影（`Resolved`/身份/数量/按 `HostEngineeringInfoVisibility` 过滤的可见载荷与来源字段）；无法确认的槽位不携带猜测载荷；无副作用或写入能力。Base 用它进行工作台匹配/筛选与种质库存入资格判定，而不是读取 ModData 绑定。
 - `GetBreeding(ownerId)`——只读权威育种批次/亲本/尝试/产物。
 - `GetGameplayPolicies(ownerId)`、`PreviewGameplayOperation(ownerId, request)`——已注册策略摘要及无副作用费用/消耗/产出报价。
-- `PreviewEngineering(ownerId, request)`——权威无副作用工程预览，含金币报价、策略明细、解锁结果、按可见性过滤的预期结果与 `PlanToken`；不消耗资源、不创建身份、不推进修订或占用槽位。
+- `PreviewEngineering(ownerId, request)`——权威无副作用工程预览，含金币报价、策略明细、解锁结果、按可见性过滤的预期结果、`PlanToken` 及可选 `PredictedPhenotype` 投影（`Known`/`Unknown`/`Restricted`）；不消耗资源、不创建身份、不推进修订、不占用槽位、不改变随机状态。`Known` 表示 Host 通过既有 `PhenotypeService` 对与执行相同的 Core 权威候选记录求值；`Restricted` 在隐藏档位不返回效应条目；`Unknown` 表示该操作无法提供权威表型（例如提取只产生承载物，其表型取决于受体）。投影仅代表确定性遗传表达，不保证随机突变或环境相关结果。
 
 ### 7.3 Core 日志化计算与批次原语（`IGeneticsOperations`）
 
@@ -879,7 +880,7 @@ public static class SampleRegistration
 | **材料合并** | `SubmitOperation(..., MergeInventoryMaterial, SourceSlot, TargetSlot, Quantity)` | 将来源堆叠部分/全部合并到非空兼容目标背包堆叠，使用 `SameGenotype` 策略；按 Core 合并规则保留/设置家系。 | 目标必须为非空兼容受管堆叠（类型/模板匹配）；来源/目标为同存档玩家背包；混合家系内部生成新混合家系 ID；执行等价与注释校验。 |
 | **有性繁殖（权威）** | `IGeneticsHostBreeding.SubmitBreedingOperation(ownerId, HostBreedingRequest)`：`Nursery`、`StartSelfBatch`、`StartCrossBatch`、`ClaimBatch`、`UprootPlant` | `Nursery`：消耗已映射收获物与金币创建实验植株。`StartSelfBatch`/`StartCrossBatch`：占用实验植株亲本堆叠，以 Core 模拟与确定性种子计算尝试结果，经策略收费，并把批次/子代保存到 Host 虚拟槽。`ClaimBatch`：将可领取批次的亲本/产物交付到空背包槽。`UprootPlant`：把当前已加载位置的实验植株作物（玩家 1 格内、当前场景、盆/地块、生长阶段合法、未授粉/未占用）转为带移栽减免数据的实验植株物品。 | 仅主机；背包槽及（移栽时）当前已加载位置地块/盆；需要 `seedling`/`plant`/`seed` 映射与有性规则；限制：尝试 1..100、费用 0..1,000,000、耗时 1..30 日、移栽减免 0..7 日、当前批次 ≤64/历史 ≤8、最大天数 36500；确定性产物；会话内幂等缓存；`RecoveryRequired` 冻结写入。 |
 | **种质资源库** | `IGeneticsHostGeneBank.SubmitGeneBankOperation(ownerId, HostGeneBankRequest)`：`DepositInventory`、`WithdrawToInventory`、`MergeRecords`、`SetProtection` | 从玩家背包槽整叠/部分存入权威种质库记录（普通材料或已装载载体）；取出到显式/自动玩家背包槽；合并两条整记录（兼容材料/载体/模板且同基因型；载体要求完整载荷等价）；保护是记录上的共享布尔标记。 | 仅主机；来源/目标槽为玩家背包或种质库记录；存入要求预期来源材料/数量；取出/混合要求预期目标/材料/数量及修订；受保护记录不可合并（`host.bank.protected_merge_forbidden`）；受保护手动取出需 `ManualOperation=true` + 确认令牌；混合家系合并需令牌；部分存入/取出通过 Core 拆分生成新 ID；模板保留 QualifiedItemId/品质/RGBA 花色/非遗传 ModData；普通材料模板须匹配已有 `item` 角色映射，载体须匹配载体定义/模板；请求幂等 + 修订校验。 |
-| **基因工程（定向提取 / 精准编辑）** | `IGeneticsHostEngineering.PreviewEngineering(ownerId, request)` / `ExecuteEngineering(ownerId, request)` | `Extraction`：破坏性消耗 1 来源材料 + 1 空白承载物 + 金币，立即交付唯一已装载单等位基因载体。`GeneEditing`：消耗 1 目标材料 + 每个替换对应的已装载载体 + 金币，立即交付唯一新身份材料，并记录 `Engineering` 家系/溯源；支持原子多位点/指定副本替换及显式跨物种兼容规则。 | 仅主机；容器仅 `"player"`（主机当前玩家背包）、`"gene-bank"` 或显式选择可访问普通箱 `"chest:<location>:<x>,<y>"`；其他玩家/冰箱/出货箱/商店/机器/特殊容器拒绝；预览无副作用并在 `Visibility` 下返回 `PlanToken`/预期结果；执行重新规划并要求匹配 `ExpectedCoreRevision`、`ExpectedGoldCost`/`ExpectedPlanToken`（如提供）；相同 `RequestId` + 规范化指纹持久回执重放为 `Reused`，不同载荷冲突；无异步任务/队列/时间；失败/不确定返回 `RecoveryRequired` 并冻结写入。 |
+| **基因工程（定向提取 / 精准编辑）** | `IGeneticsHostEngineering.PreviewEngineering(ownerId, request)` / `ExecuteEngineering(ownerId, request)` | `Extraction`：破坏性消耗 1 来源材料 + 1 空白承载物 + 金币，立即交付唯一已装载单等位基因载体。`GeneEditing`：消耗 1 目标材料 + 每个替换对应的已装载载体 + 金币，立即交付唯一新身份材料，并记录 `Engineering` 家系/溯源；支持原子多位点/指定副本替换及显式跨物种兼容规则。 | 仅主机；容器仅 `"player"`（主机当前玩家背包）、`"gene-bank"` 或显式选择可访问普通箱 `"chest:<location>:<x>,<y>"`；其他玩家/冰箱/出货箱/商店/机器/特殊容器拒绝；预览无副作用并在 `Visibility` 下返回 `PlanToken`/预期结果及可选 `PredictedPhenotype`；执行重新规划并要求匹配 `ExpectedCoreRevision`、`ExpectedGoldCost`/`ExpectedPlanToken`（如提供）；相同 `RequestId` + 规范化指纹持久回执重放为 `Reused`，不同载荷冲突；无异步任务/队列/时间；失败/不确定返回 `RecoveryRequired` 并冻结写入。 |
 | **玩法策略预览** | `IGeneticsHostGameplayPolicies.PreviewGameplayOperation(ownerId, HostGameplayPreviewRequest)` | 基于真实玩家槽位与当前策略/余数状态，为 Nursery/ArtificialHybridization 计算权威报价（通过该请求路径预览 ClonalProduction 会被判为无效/不支持）。 | 仅主机；无副作用；返回 `HostGameplayQuoteResult`（`Blocked`/`InvalidRequest`/`Unauthorized`/`Unavailable`）；执行时仍会重新读取状态并校验预期字段。 |
 
 ### 7.5 纯查询示例
@@ -938,6 +939,9 @@ public static class EngineeringSample
             Visibility: HostEngineeringInfoVisibility.Full);
         HostEngineeringPreviewResult preview = engineering.PreviewEngineering(ownerId, request);
         if (preview.Status != HostEngineeringPreviewStatus.Available) return;
+        HostEngineeringPhenotypePrediction? phenotype = preview.PredictedPhenotype;
+        HostEngineeringCarrierQueryResult carriers = engineering.QueryPlayerCarriers(ownerId,
+            new HostEngineeringCarrierFilter(HostEngineeringInfoVisibility.Full));
         request = request with
         {
             ExpectedGoldCost = preview.GoldCost,
@@ -972,7 +976,8 @@ public static class EngineeringSample
 - **绑定：** Host 使用版本化、按存档隔离且保存在 ModData 中的绑定（`StardewGenetics.Host/material`、`StardewGenetics.Host/inheritanceCarrier`）把物理 `Item`/`Crop` 关联到受管材料/载体 ID。Host 校验 SaveId、材料/载体存在性、状态（`core.active`/`core.stored`）、物品数量等于受管数量、物品/作物映射与物理指纹。使用 `IGeneticsHostEntityInspection.InspectEntity(ownerId, itemOrCrop)` 安全读取绑定；`HostMaterialLookupStatus` 取值为 `Available`、`UnsupportedEntity`、`Unbound`、`InvalidBinding`、`ForeignSave`、`MissingMaterial`、`InactiveMaterial`、`QuantityMismatch`、`MappingMismatch`、`Unauthorized`、`Unavailable`。只有 `Available`（`Resolved == true`）携带只读 `TrackedMaterial`。
 - **库存/种质库事务：** 通过 Host API 存入/取出/合并/拆分时，材料身份、数量、物品模板（种质库模板保留 QualifiedItemId、品质、完整 RGBA 花色与非遗传 ModData）以及生命周期状态（`core.active` ↔ `core.stored`）的变更，与玩家背包物理写入处于同一个 Core 候选与联合事务中。种质库权威记录保存在 Host 自有的 Core 扩展键 `StardewGenetics.Host/gene-bank-v1`；每条记录与 `core.stored` 材料或已装载载体一一对应；损坏/未知载荷被拒绝并保留原文，不会静默重置。
 - **保护与确认：** `Protected` 是种质库记录上的共享标记。受保护记录不可合并。受保护记录手动取出需要 `ManualOperation = true` 以及绑定记录、材料、数量、目标槽、前态指纹、保护/混合标记与修订的 `ConfirmationToken`。混合家系记录合并也需要令牌（`HostGeneBankConfirmationFlags.MixedLineage`）。首次不带令牌的请求返回 `HostOperationStatus.ConfirmationRequired` 与令牌；随后携带令牌重新提交同一意图。任何状态/数量/修订变化都会使令牌失效（`host.bank.confirmation_stale`）；不得复用旧令牌或将其缓存用于其他操作。无需确认却携带意外令牌会被拒绝（`host.bank.confirmation_unexpected`）。
-- **种质库载体查询：** `QueryGeneBankCarriers(ownerId, HostGeneBankCarrierFilter)` 仅返回 `Carrier=true` 且与 `core.stored` 载体状态一致的记录。`HostEngineeringInfoVisibility` 控制暴露字段：`Full` 暴露全部；`NoChromosomeStructure` 隐藏 `SourceCopyPosition`；`NoAlleleDetails` 进一步隐藏 `LocusId`/`AlleleId`；`SpeciesOnly` 仅返回基础记录信息与 `SpeciesId`。用隐藏字段筛选返回 `InvalidRequest`（`host.bank.filter_restricted`）；null/非法筛选返回 `InvalidRequest`（`host.bank.invalid_request`）。不要通过筛选或计数旁路推断隐藏字段。
+- **种质库载体查询：** `QueryGeneBankCarriers(ownerId, HostGeneBankCarrierFilter)` 仅返回 `Carrier=true` 且与 `core.stored` 载体状态一致的记录。`HostEngineeringInfoVisibility` 控制暴露字段：`Full` 暴露全部；`NoChromosomeStructure` 隐藏 `SourceCopyPosition`；`NoAlleleDetails` 进一步隐藏 `LocusId`/`AlleleId`；`SpeciesOnly` 仅返回基础记录信息与 `SpeciesId`。用隐藏字段筛选返回 `InvalidRequest`（`host.bank.filter_restricted`）；null/非法筛选返回 `InvalidRequest`（`host.bank.invalid_request`）。不要通过筛选或计数旁路推断隐藏字段。Base 种质库界面消费该查询与 `QueryPlayerCarriers` 以展示载体记录并启用现有手动整叠/单个存入（拆分）、整叠/1 个/按数量取出（拆分）与一键等价合并流程；客机接收过滤后的只读展示字段（`IsCarrier`/`CarrierSummary` 为既有 Base 私有同步协议 v1 的可选增量字段）。
+- **背包载体查询：** `IGeneticsHostEngineering.QueryPlayerCarriers(ownerId, HostEngineeringCarrierFilter?)` 仅查询当前主机玩家背包，返回 `HostEngineeringCarrierQueryResult(Status, ErrorCode?, CoreRevision, Entries?)`。Host 以真实物品/绑定对照已提交 Core 生命周期载体记录校验；已解析条目暴露可见载荷/来源/数量字段，陈旧/伪造/缺失/失活/数量或资源不符/双绑定条目返回 `Resolved=false` 且无身份/载荷。隐藏字段筛选返回 `InvalidRequest`（`host.engineering.filter_restricted`），非法/null 筛选返回 `InvalidRequest`（`host.engineering.invalid_request`）；不要通过计数/顺序/错误推断隐藏数据。不可解析或不可用的投影必须按未知处理；不要直接读取 `StardewGenetics.Host/inheritanceCarrier` ModData。
 
 ### 8.3 操作失败、重复请求、过期预览与恢复
 
@@ -1160,12 +1165,12 @@ public static class PolicySample
 
 ### 11.1 约定、版本与共享枚举
 
-- `GeneticsApiVersion.Current = "0.2.0-alpha"`；`GeneticsApiVersion.DefaultMaxPredictionCombinations = 4096`。
-- Host `ApiVersion` 与 `HostApiStatus.ApiVersion` 均暴露 `GeneticsApiVersion.Current`。当前 Host/Base manifest/工程版本为 `0.1.0-alpha`；Core 程序集没有独立 SMAPI ID/版本。
+- `GeneticsApiVersion.Current = "0.3.0-alpha"`；`GeneticsApiVersion.DefaultMaxPredictionCombinations = 4096`。
+- Host `ApiVersion` 与 `HostApiStatus.ApiVersion` 均暴露 `GeneticsApiVersion.Current`。当前 Core/Host/Base 工程版本与 Host/Base manifest 版本均为 `0.3.0-alpha`；Core 程序集没有独立 SMAPI ID。
 - 请在 SMAPI 主线程调用游戏实体/Host API。`ownerId` 必须是已安装模组/内容包 ID。Request ID 必须非空、在校验处 ≤200 字符、去除首尾空白且不含控制字符；仅在同一会话内对相同规范化载荷复用。
 - 有效规则指纹（`sg-effective-v2:...`）随定义/规则（以及配置时的可选继承定义、突变门槛、扩展生命周期定义、物种核）变化；缺少/不兼容定义的历史记录恢复 fail-closed。
 - **Core `GeneticsCapability` 能力位：** `None = 0`、`MaterialValidation = 1<<0`、`StructureAssessment = 1<<1`、`DevelopmentAssessment = 1<<2`、`PhenotypeEvaluation = 1<<3`、`LocusExpression = 1<<4`、`GeneticEquivalence = 1<<5`、`DefinitionCatalog = 1<<6`、`ReproductionCompatibility = 1<<7`、`ReproductionSimulation = 1<<8`、`ReproductionPrediction = 1<<9`、`StabilityEvaluation = 1<<10`、`InheritanceEngineering = 1<<11`。当前查询实现声明全部标志；请检查 `Capabilities.RulesFrozen` 与你使用的具体能力位。
-- **Host `HostApiCapabilities` 能力位：** `None = 0`、`Query = 1<<0`、`Definitions = 1<<1`、`StartupRegistration = 1<<2`、`AuthorizedInventoryView = 1<<3`、`EventSubscription = 1<<4`、`SaveStatus = 1<<5`、`HostOperations = 1<<6`、`Resources = 1<<7`、`EntityInspection = 1<<8`、`GeneBank = 1<<9`、`Breeding = 1<<10`、`GameplayPolicies = 1<<11`、`Engineering = 1<<12`。当前 `StartupApi.SupportedCapabilities` 包含全部这些位；为了前向/后向兼容，仍应检查 `GetStatus().Capabilities` 与接口获取结果。
+- **Host `HostApiCapabilities` 能力位：** `None = 0`、`Query = 1<<0`、`Definitions = 1<<1`、`StartupRegistration = 1<<2`、`AuthorizedInventoryView = 1<<3`、`EventSubscription = 1<<4`、`SaveStatus = 1<<5`、`HostOperations = 1<<6`、`Resources = 1<<7`、`EntityInspection = 1<<8`、`GeneBank = 1<<9`、`Breeding = 1<<10`、`GameplayPolicies = 1<<11`、`Engineering = 1<<12`、`EngineeringCarrierProjection = 1<<13`、`EngineeringPhenotypePrediction = 1<<14`。当前 `StartupApi.SupportedCapabilities` 包含全部这些位；为了前向/后向兼容，仍应检查 `GetStatus().Capabilities` 与接口获取结果。Base `RequiredCapabilities` 在既有必需位之外同时要求 B6.5 两个工程投影能力位。
 - **Host 枚举：** `HostMultiplayerRole { Unknown, SinglePlayer, Host, Guest }`；`HostSaveSessionState { Unavailable, Available, Saving, Saved, Frozen }`；`HostOperationKind { RegisterInventoryFounder, SplitInventoryMaterial, MergeInventoryMaterial }`；`HostOperationStatus { Completed, Reused, Rejected, Unavailable, Uninitialized, Unauthorized, Unsupported, InvalidRequest, RecoveryRequired, ConfirmationRequired }`；`HostMaterialEntityKind { Unknown, Item, Plant }`；`HostMaterialLookupStatus { Available, UnsupportedEntity, Unbound, InvalidBinding, ForeignSave, MissingMaterial, InactiveMaterial, QuantityMismatch, MappingMismatch, Unauthorized, Unavailable }`；`GeneticsCapability` 与上述 Host 能力位。
 - **Core 状态枚举：** `RegistrationStatus { Registered, Closed, ForeignNamespace, InvalidOrDuplicate }`；`TransactionStatus { Prepared, Committed, Reused, Conflict, Rejected }`；`CalculationStatus { Calculated, Reused, Conflict, InProgress }`；以及 Core 中声明的 `MaterialError`、`ContractError`、`ReproductionError`、`ReproductionStatus`、`FusionStatus`。
 
@@ -1177,7 +1182,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 | 成员 | 签名 | 说明 |
 |---|---|---|
-| 版本 | `string ApiVersion { get; }` | 返回 `GeneticsApiVersion.Current`（`0.2.0-alpha`）。 |
+| 版本 | `string ApiVersion { get; }` | 返回 `GeneticsApiVersion.Current`（`0.3.0-alpha`）。 |
 | 查询 | `IGeneticsQuery Genetics { get; }` | 纯查询/预测表面。 |
 | 注册 | `IGeneticsRegistry Registry { get; }` | 启动外为空/关闭；`GeneticsApiSession` 作用域运行期使用 `ClosedRegistry`。 |
 | 操作 | `IGeneticsOperations Operations { get; }` | 供可信宿主会话使用的日志化计算/批次原语。 |
@@ -1246,7 +1251,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 | 成员 | 签名 | 前置条件/副作用/错误/限制 | 能力位 |
 |---|---|---|---|
-| ApiVersion | `string ApiVersion { get; }` | 返回 `0.2.0-alpha`；精确比较。 | — |
+| ApiVersion | `string ApiVersion { get; }` | 返回 `0.3.0-alpha`；精确比较。 | — |
 | GetStatus | `HostApiStatus GetStatus()` | 纯查询；返回 `HostApiStatus(ApiVersion, Capabilities, IsInitialized, IsSaveSessionAvailable, CanWrite, Role, RemoteWritesEnabled)`；`RemoteWritesEnabled` 始终 `false`。 | `SaveStatus` |
 | RegisterStartup | `bool RegisterStartup(string ownerId, Action<IGeneticsRegistry> register)` | 必须在完成/冻结前；owner 为已安装模组 ID；重复 owner、窗口关闭或空回调返回 `false`；回调按 owner 排序执行一次；回调异常中止 Host 启动。 | `StartupRegistration` |
 | GetQuery | `IGeneticsQuery? GetQuery()` | 初始化前或启动失败时为 `null`；只读。 | `Query` |
@@ -1305,12 +1310,13 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 | 成员 | 签名 | 前置条件/副作用/错误/限制 |
 |---|---|---|
-| PreviewEngineering | `HostEngineeringPreviewResult PreviewEngineering(string ownerId, HostEngineeringRequest? request)` | 主机主玩家、已安装 owner、已初始化、世界/存档可用（预览需 `SessionUsable`，不要求完整写入门禁）；无副作用；返回 `HostEngineeringPreviewResult(Status, ErrorCode, Operation?, CoreRevision, SourceMaterialCost, BlankCarrierCost, LoadedCarrierCost, GoldBaseCost, ModificationSurcharge, GoldCost, GoldMultiplier, Policies?, TargetSlot?, Unlocked, FailedUnlocks?, ExpectedResult?, PlanToken?)`；`HostEngineeringPreviewStatus { Available, Unavailable, Unauthorized, Uninitialized, InvalidRequest, Blocked }`；预期结果按 `Visibility` 过滤（`HostEngineeringInfoVisibility { Full, NoChromosomeStructure, NoAlleleDetails, SpeciesOnly }`）；阻断原因包括 `host.engineering.locked` + `FailedUnlocks`、`gold_insufficient`、`carrier_insufficient`、`blank_carrier_insufficient`、`no_output_space`、策略错误、Core 继承错误。 |
+| PreviewEngineering | `HostEngineeringPreviewResult PreviewEngineering(string ownerId, HostEngineeringRequest? request)` | 主机主玩家、已安装 owner、已初始化、世界/存档可用（预览需 `SessionUsable`，不要求完整写入门禁）；无副作用；返回 `HostEngineeringPreviewResult(Status, ErrorCode, Operation?, CoreRevision, SourceMaterialCost, BlankCarrierCost, LoadedCarrierCost, GoldBaseCost, ModificationSurcharge, GoldCost, GoldMultiplier, Policies?, TargetSlot?, Unlocked, FailedUnlocks?, ExpectedResult?, PlanToken?)` 及 init 属性 `PredictedPhenotype?`（`HostEngineeringPhenotypePrediction(Status, ReasonCode?, Effects?)`；`Status { Known, Unknown, Restricted }`，效应仅暴露 `EffectId`、前后 `HostEngineeringPhenotypeValue(NumericValue?, DiscreteValues?, Blocked)` 与 `Changed`）。`HostEngineeringPreviewStatus { Available, Unavailable, Unauthorized, Uninitialized, InvalidRequest, Blocked }`；预期结果按 `Visibility` 过滤（`HostEngineeringInfoVisibility { Full, NoChromosomeStructure, NoAlleleDetails, SpeciesOnly }`）；Full/NoChromosomeStructure 预测为 `Known`，NoAlleleDetails/SpeciesOnly 为 `Restricted`（无 Effects），提取为 `Unknown`（`extraction_requires_recipient`），评估不可用为 `Unknown`（`prediction_unavailable`）。仅代表确定性遗传表达，不保证随机/环境结果。阻断原因包括 `host.engineering.locked` + `FailedUnlocks`、`gold_insufficient`、`carrier_insufficient`、`blank_carrier_insufficient`、`no_output_space`、策略错误、Core 继承错误。 |
 | ExecuteEngineering | `HostEngineeringOperationResult ExecuteEngineering(string ownerId, HostEngineeringRequest? request)` | 主机主玩家 + 写入门禁；重新规划/校验权威状态、修订、金币/预期费用、计划令牌、库存/容器；在单个联合事务中即时提交（无异步任务/队列/存储时间）；结果 `HostEngineeringOperationResult(Status, ErrorCode?, TransactionId?, ResultId?, ResultKind?, ResultSpeciesId?, ResultItemId?, TraceId?, GoldSpent, TargetSlot?, PlanToken?)`；`Status` 使用 `HostOperationStatus`（`Completed`、`Reused`、`Rejected`、`Unavailable`、`Uninitialized`、`Unauthorized`、`Unsupported`、`InvalidRequest`、`RecoveryRequired`）；相同 `RequestId` + 规范化指纹持久回执重放为 `Reused`；不同载荷 `host.request.conflict`；预期修订过期 `host.engineering.stale_revision`；费用/计划变化 `host.engineering.plan_changed`/`preview_stale`；容器/角色/容量/金币/解锁/策略错误见列表；异常/不匹配返回 `RecoveryRequired` 并冻结写入。 |
+| QueryPlayerCarriers | `HostEngineeringCarrierQueryResult QueryPlayerCarriers(string ownerId, HostEngineeringCarrierFilter? filter)` | 只读查询当前主机玩家背包已装载载体投影；接口默认实现为旧实现方返回 `Unavailable`（`host.engineering.carrier_query.unsupported`）。要求已安装 owner、Host 已初始化、主机/主玩家、存档可用；状态 `HostEngineeringCarrierQueryStatus { Available, Unavailable, Uninitialized, Unauthorized, Corrupt, InvalidRequest }`；筛选 `HostEngineeringCarrierFilter(Visibility = Full, SpeciesId?, LocusId?, AlleleId?, DefinitionId?)`；条目 `HostEngineeringCarrierEntry(SlotIndex, Resolved, CarrierMaterialId?, Quantity, QualifiedItemId, Visibility, SpeciesId?, DefinitionId?, ResourceId?, LocusId?, int? SourceCopyPosition?, AlleleId?, SourceMaterialId?, TraceId?, ExtractedAtClockId?, long? ExtractedAtTick?)`；隐藏/非法筛选 => `InvalidRequest`（`host.engineering.filter_restricted`/`host.engineering.invalid_request`）；未解析条目无身份/载荷；无副作用或写入能力。 |
 
 请求类型：`HostEngineeringSlotRef(string Container, string Slot = "")`——容器仅接受 `"player"`、`"gene-bank"` 或规范 `"chest:<location>:<x>,<y>"`；Slot 为背包/箱子数字索引（字符串）或种质库记录 ID；输出空 Slot 表示自动选择/新建记录。`HostEngineeringReplacement(string LocusId, int CopyPosition, HostEngineeringSlotRef Carrier)`；`HostEngineeringRequest(string RequestId, HostEngineeringOperation Operation, long ExpectedCoreRevision, HostEngineeringSlotRef Source, string Role, string? LocusId = null, int CopyPosition = -1, string? CarrierDefinitionId = null, IReadOnlyList<HostEngineeringReplacement>? Replacements = null, HostEngineeringSlotRef? BlankCarrier = null, HostEngineeringSlotRef? Output = null, HostEngineeringInfoVisibility Visibility = Full, int? ExpectedGoldCost = null, string? ExpectedPlanToken = null)`。`HostEngineeringOperation { Extraction, GeneEditing }`。Extraction 要求 `LocusId`、`CopyPosition >= 0`、`CarrierDefinitionId`，不得有 Replacements；`BlankCarrier` 可选（省略时依次在玩家、来源容器中自动查找空白载体；种质库中空白载体不允许）。GeneEditing 要求非空 `Replacements`，禁止 `LocusId`/`CopyPosition`/`CarrierDefinitionId`/`BlankCarrier`；目标角色必须可编辑；植株被拒绝（`PlantNotAllowed`）；输出可为 `"player"`/`"gene-bank"`/可访问普通箱；自动输出顺序为：先释放的来源/目标/载体/空白槽位，其次玩家背包，否则 `no_output_space`。可见性不改变执行结果或存储数据；隐藏预览字段为 null。
 
-`HostEngineeringResultPreview(string Kind, string SpeciesId, int? Ploidy = null, string? DefinitionId = null, string? ResourceId = null, IReadOnlyList<HostEngineeringChangePreview>? Changes = null, string? LocusId = null, string? AlleleId = null)`；`HostEngineeringChangePreview(string LocusId, int CopyPosition, string BeforeAllele, string AfterAllele)`；`HostEngineeringUnlockDefinition(string Id, HostGameplayPolicyScope Scope, string Name, int Version = 1, string? Description = null)`；`HostEngineeringUnlockContext(long PlayerId, string SaveId, HostEngineeringOperation Operation, string? SpeciesId, string? MaterialId, string? ItemId, string? CarrierDefinitionId, string? EquipmentId, long GameDay, int TimeOfDay, string? Season)`。
+`HostEngineeringResultPreview(string Kind, string SpeciesId, int? Ploidy = null, string? DefinitionId = null, string? ResourceId = null, IReadOnlyList<HostEngineeringChangePreview>? Changes = null, string? LocusId = null, string? AlleleId = null)`；`HostEngineeringChangePreview(string LocusId, int CopyPosition, string BeforeAllele, string AfterAllele)`；`HostEngineeringPhenotypeValue(double? NumericValue, IReadOnlyList<string>? DiscreteValues, bool Blocked)`；`HostEngineeringPhenotypeEffect(string EffectId, HostEngineeringPhenotypeValue? Before, HostEngineeringPhenotypeValue? After, bool Changed)`；`HostEngineeringPhenotypePrediction(HostEngineeringPhenotypePredictionStatus Status, string? ReasonCode = null, IReadOnlyList<HostEngineeringPhenotypeEffect>? Effects = null)`；`HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus Status, string? ErrorCode = null, long CoreRevision = 0, IReadOnlyList<HostEngineeringCarrierEntry>? Entries = null)`；`HostEngineeringUnlockDefinition(string Id, HostGameplayPolicyScope Scope, string Name, int Version = 1, string? Description = null)`；`HostEngineeringUnlockContext(long PlayerId, string SaveId, HostEngineeringOperation Operation, string? SpeciesId, string? MaterialId, string? ItemId, string? CarrierDefinitionId, string? EquipmentId, long GameDay, int TimeOfDay, string? Season)`。
 
 #### 公共内容资产常量
 
@@ -1327,7 +1333,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 | 种质资源库 | `host.bank.unavailable`、`host.bank.payload_invalid`、`host.bank.invariant_failed`、`host.bank.stale`、`host.bank.invalid_request`、`host.bank.filter_restricted`、`host.bank.source_changed`、`host.bank.target_changed`、`host.bank.record_missing`、`host.bank.record_changed`、`host.bank.unsupported_item`、`host.bank.invalid_quantity`、`host.bank.duplicate_record`、`host.bank.target_unavailable`、`host.bank.no_space`、`host.bank.merge_incompatible`、`host.bank.merge_overflow`、`host.bank.protected_merge_forbidden`、`host.bank.manual_operation_required`、`host.bank.confirmation_required`、`host.bank.confirmation_stale`、`host.bank.confirmation_unexpected`、`host.bank.plan_invalid`、`host.bank.transaction_rejected`、`host.bank.post_commit_mismatch`、`host.bank.inventory_unavailable`、`host.bank.corrupt` |
 | 育种 | `host.breeding.unavailable`、`host.breeding.corrupt`、`host.breeding.invalid_request`、`host.breeding.stale`、`host.breeding.source_changed`、`host.breeding.unsupported_item`、`host.breeding.seedling_required`、`host.breeding.harvest_not_viable`、`host.breeding.insufficient_individuals`、`host.breeding.rule_missing`、`host.breeding.incompatible`、`host.breeding.incompatible_parents`、`host.breeding.parent_infertile`、`host.breeding.parent_not_viable`、`host.breeding.preview_changed`、`host.breeding.insufficient_resources`、`host.breeding.insufficient_money`、`host.breeding.invalid_quantity`、`host.breeding.no_space`、`host.breeding.crop_unavailable`、`host.breeding.too_far`、`host.breeding.crop_busy`、`host.breeding.crop_unsupported`、`host.breeding.unsupported_species`、`host.breeding.growth_too_early`、`host.breeding.crop_pollinated`、`host.breeding.template_mapping`、`host.breeding.plan_invalid`、`host.breeding.transaction_rejected`、`host.breeding.post_commit_mismatch` |
 | 玩法策略 | `host.gameplay_policy.invalid_context`、`base_conflict`、`base_missing`、`policy_invalid`、`too_many_policies`、`overflow`、`remainder_capacity`、`corrupt`、`capacity`、`fee_mismatch`、`unlock_invalid`（均以 `host.gameplay_policy.` 为前缀） |
-| 基因工程 | `host.engineering.invalid_request`、`invalid_state`、`inventory_invalid`、`source_changed`、`target_changed`、`role_invalid`、`carrier_changed`、`carrier_insufficient`、`blank_carrier_insufficient`、`invalid_stack_binding`、`container_unsupported`、`container_forbidden`、`container_unavailable`、`target_invalid`、`no_output_space`、`gold_insufficient`、`locked`、`policy_unavailable`、`plan_changed`、`preview_stale`、`stale_revision`、`transaction_rejected`、`internal`、`post_commit_mismatch`（均以 `host.engineering.` 为前缀），以及 `host.request.conflict` |
+| 基因工程 | `host.engineering.invalid_request`、`invalid_state`、`inventory_invalid`、`source_changed`、`target_changed`、`role_invalid`、`carrier_changed`、`carrier_insufficient`、`blank_carrier_insufficient`、`invalid_stack_binding`、`container_unsupported`、`container_forbidden`、`container_unavailable`、`target_invalid`、`no_output_space`、`gold_insufficient`、`locked`、`policy_unavailable`、`plan_changed`、`preview_stale`、`stale_revision`、`transaction_rejected`、`internal`、`post_commit_mismatch`、`filter_restricted`、`carrier_unavailable`、`carrier_query.unsupported`（均以 `host.engineering.` 为前缀），以及 `host.request.conflict` |
 | Core 继承工程 | `core.inheritance.invalid_request`、`rules_not_frozen`、`invalid_plan`、`stale_plan`、`missing_material`、`forged_material`、`invalid_material`、`inactive_material`、`unsupported_source`、`unsupported_target`、`source_role_not_allowed`、`target_role_not_allowed`、`plant_not_allowed`、`unknown_definition`、`missing_dependency`、`unknown_locus`、`invalid_selection`、`phase_unknown`、`structure_change_forbidden`、`unknown_allele`、`cross_species_forbidden`、`cross_species_allele_forbidden`、`carrier_not_material`、`material_not_carrier`、`missing_carrier`、`invalid_carrier`、`inactive_carrier`、`carrier_mismatch`、`carrier_insufficient`、`duplicate_target`、`no_change`、`duplicate_identity`、`duplicate_trace`、`duplicate_event`、`invalid_time`、`lineage_invalid`、`invalid_result`、`state_conflict`、`insufficient_material`（均以 `core.inheritance.` 为前缀） |
 | Core 预测/合并/操作 | `core.prediction.unknown_rule`、`core.prediction.parent_infertile`、`core.prediction.incompatible_parents`；`core.merge.structure`、`core.merge.annotations`、`core.merge.lineage`、`core.merge.origin`、`core.merge.custom`、`core.merge.mixed_id`；`core.operation.unknown`、`core.operation.invalid_input`、`core.operation.invalid_output`、`core.operation.failed`；`core.recipe.unknown`、`core.recipe.invalid_inputs`、`core.recipe.insufficient_resources`、`core.recipe.output_count`、`core.recipe.invalid_output` |
 
@@ -1337,7 +1343,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 ### 12.1 开发者预览状态
 
-- 当前为 **Framework Developer Preview**（包/manifest `0.1.0-alpha`，公共 API `0.2.0-alpha`）。API、DTO、枚举值、JSON 内容形状、存档/检查点形状、错误码与行为可能变化，不承诺长期兼容。
+- 当前为 **Framework Developer Preview**（包/manifest/公共 API `0.3.0-alpha`）。API、DTO、枚举值、JSON 内容形状、存档/检查点形状、错误码与行为可能变化，不承诺长期兼容；B6.5 将 Core/Host/Base 版本统一为 `0.3.0-alpha`，属于源码级基线，不承诺与旧构建的二进制兼容。
 - 公共 API 软冻结文档描述的是兼容意图，不是源码/二进制稳定承诺；外部自行实现 `IGeneticsRegistry`、`IGeneticsHostGeneBank` 或 `IGeneticsHostPolicyRegistry` 等接口的代码在未来新增成员时需要重新编译。请消费 Host 提供的实现，而不是自行实现 Host 接口。
 - 现有文档可能包含历史声明；本指南与基线源码保持一致。旧文档与源码冲突时以源码为准。
 
@@ -1350,6 +1356,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 - 自动化测试、纯逻辑规划器、内存存储与隔离构建不等于实机验收。真实《星露谷物语》加载、Content Patcher 就绪/时序、StardewUI Continued 渲染/输入、Harmony 补丁交互、真实存档读回与崩溃窗口恢复、性能、长期存档及多人联机在基线记录中仍未验证。请将实机行为视为预览/未验证，并在游戏中自行测试你的模组。
 - 已知具体玩法限制：受遗传管理的作物会被阻止原版巨型作物形成（临时安全门禁；完整巨型作物遗传尚未实现）；种子制造机特殊产出克隆/来源识别存在已知缺口；Host 仅执行 `growth_speed`/`flower_color` 两个内置效果，其他效应仅计算；Base 独立检测玩法延期；Base 真实 XP 结算关闭/未开放；Base 玩法平衡/功能并非最终版本。
+- B6.5 工程范围限制：工程仍仅支持即时预览/执行（异步任务/队列/工程时钟/并行工作台槽位/耗时容量职业效果/档案页按 B6.2 决策暂缓）；提取保持单目标限制；工作台输出为容器级选择（自动/背包/种质库），不含普通箱或指定槽位 UI；`PredictedPhenotype` 只覆盖 Core 确定性表型表达，不保证随机突变或环境相关结果；`QueryPlayerCarriers` 为背包只读投影，未解析/陈旧/伪造载体保持未知或不可用，须由 Host 预览/执行校验。B6.5 真实游戏、UI 渲染/输入、存读档、双机联机、SpaceCore 实机职业、第三方加载与 B10 平衡仍未验证。
 
 ### 12.4 旧版本存档迁移状态
 
@@ -1376,8 +1383,8 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 | 症状/日志 | 可能原因 | 处理方式 |
 |---|---|---|
 | `GetApi<IGeneticsHostApi>("StardewGenetics.Host")` 返回 `null`；日志 "Host API is unavailable" | Host 模组缺失/被禁用、manifest 依赖缺失、Host 启动失败，或加载了旧 `StardewGenetics.Core` 模组 | 确认已安装 `StardewGenetics.Host/`，manifest 声明对 `StardewGenetics.Host` 的必需依赖，移除任何旧 `StardewGenetics.Core` 模组。检查 SMAPI 日志中的 `Legacy preview detected`、`Genetics host initialization failed`、`Content error` 或 Content Patcher 超时（`Genetics host initialization aborted: Content Patcher did not report ready...`）。修复/移除出错内容包或 CP 就绪问题；Host 被阻断时不要继续使用。 |
-| 版本不匹配（`Host API version '...' does not match expected '0.2.0-alpha'`） | Host 构建版本错误，或模组检查了不同 API 版本 | 使 Host 分发与编译期 Core/Host 契约处于同一预览基线；同时把 `api.ApiVersion` 与 `GetStatus().ApiVersion` 与 `GeneticsApiVersion.Current` 精确比较。不匹配后不要调用 API；更新模组或 Host。 |
-| `Host API is missing required capabilities: ...` 或 `GetApi<IGeneticsHostEngineering>` 返回 `null` | Host 构建缺少可选能力位/接口，或未在转换前检查能力位 | 检查 `GetStatus().Capabilities` 标志位（`EntityInspection`、`GeneBank`、`Breeding`、`GameplayPolicies`、`Engineering`）并对 `GetApi<T>` 做空检查；降级/禁用对应功能。当前基线 `StartupApi` 实现全部六个接口并声明全部能力位，但其他/未来版本可能不同。 |
+| 版本不匹配（`Host API version '...' does not match expected '0.3.0-alpha'`） | Host 构建版本错误，或模组检查了不同 API 版本 | 使 Host 分发与编译期 Core/Host 契约处于同一 `0.3.0-alpha` 基线；同时把 `api.ApiVersion` 与 `GetStatus().ApiVersion` 与 `GeneticsApiVersion.Current` 精确比较。不匹配后不要调用 API；更新模组或 Host。 |
+| `Host API is missing required capabilities: ...` 或 `GetApi<IGeneticsHostEngineering>` 返回 `null` | Host 构建缺少可选能力位/接口，或未在转换前检查能力位 | 检查 `GetStatus().Capabilities` 标志位（`EntityInspection`、`GeneBank`、`Breeding`、`GameplayPolicies`、`Engineering`、`EngineeringCarrierProjection`、`EngineeringPhenotypePrediction`）并对 `GetApi<T>` 做空检查；降级/禁用对应功能。当前基线 `StartupApi` 实现全部六个接口并声明全部能力位，但其他/未来版本可能不同；B6.5 只读投影缺少能力位/方法或 `PredictedPhenotype` 为 null 时必须按未知/不支持处理，不得猜测。 |
 | `RegisterStartup` 返回 `false` | Host 已完成初始化/冻结、同一 owner 重复注册、owner ID 未安装/与 manifest UniqueID 不符、回调为 null | 在 Host 首次完成前的 `GameLaunched` 调用 `RegisterStartup`（或 `status.IsInitialized == false` 时）；传入已安装的 `ModManifest.UniqueID`；仅注册一次。若 `status.IsInitialized` 已为 true，直接使用 `GetQuery()`。 |
 | 注册返回 `ForeignNamespace` | 资源 ID 或必需目标（schema/species/carrier/species kernel）未以 `<ownerId>.` 开头；owner ID 为 `core`/`core.*` 或含非法字符 | 将所有 ID 改为 `<YourManifestUniqueID>.<名称>`，仅使用以点分隔的 `A-Za-z0-9_-` 段，并仅为你自己的物种/载体注册绑定/规则。 |
 | 注册返回 `InvalidOrDuplicate`；内容错误 `OwnerId / Stage / Index / Code / ResourceId` | 重复 ID/键、缺失引用的 schema/物种/效应/等位基因/操作、模板/倍性/位点/副本地址非法、生命周期转换非法、稳定性门槛/能力/兼容重复、缺少 `genetics.json`/OwnerId 不匹配/FormatVersion!=1/Version 不可解析/依赖环 | 阅读每条内容错误日志并修复重复/缺失/非法定义；确保 `OwnerId == manifest UniqueID`、`FormatVersion = 1`、`Version` 合法、依赖存在且无环。不存在部分启动：内容有效前 Host 保持 fail-closed。 |

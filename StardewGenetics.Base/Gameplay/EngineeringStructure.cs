@@ -4,6 +4,7 @@ using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
+using StardewGenetics.Host;
 
 namespace StardewGenetics.Base;
 
@@ -635,90 +636,76 @@ internal static class EngineeringStructureBuilder
             message, Array.Empty<EngineeringLocusRow>(), Array.Empty<EngineeringAddressRow>(), message,
             Array.Empty<EngineeringTraitRow>(), message, false, string.Empty);
 
-    /// <summary>构建仅性状行（用于编辑预览的预测性状）；按同一可见性规则格式化，不泄露隐藏信息。</summary>
-    internal static IReadOnlyList<EngineeringTraitRow> BuildPredictedTraits(GeneticRecord? before,
-        GeneticRecord? candidate, GeneticsCatalog? catalog, IGeneticsQuery? query, ResearchDifficulty difficulty,
+    /// <summary>
+    /// B6.5 仅按 Host 权威表型预测投影构建展示行；Base 不再本地重建候选或重新计算表型，
+    /// 仅做可见性格式化与本地化，不泄露隐藏信息。
+    /// </summary>
+    internal static IReadOnlyList<EngineeringTraitRow> BuildPredictedTraits(GeneticRecord? reference,
+        HostEngineeringPhenotypePrediction? prediction, GeneticsCatalog? catalog, ResearchDifficulty difficulty,
         GeneticsBrowserText text)
     {
-        if (candidate?.Material == null || catalog == null || query == null)
+        if (prediction == null || prediction.Status != HostEngineeringPhenotypePredictionStatus.Known ||
+            prediction.Effects == null || catalog == null)
             return Array.Empty<EngineeringTraitRow>();
-        var species = catalog.Species.FirstOrDefault(item =>
-            string.Equals(item.Id, candidate.Material.Identity.SpeciesId, StringComparison.Ordinal));
-        var schema = catalog.Schemas.FirstOrDefault(item => item.Identity == candidate.Material.Identity.Schema);
-        if (species == null || schema == null || species.Schema != candidate.Material.Identity.Schema)
+        var species = reference?.Material != null
+            ? catalog.Species.FirstOrDefault(item =>
+                string.Equals(item.Id, reference.Material.Identity.SpeciesId, StringComparison.Ordinal))
+            : null;
+        var schema = reference?.Material != null
+            ? catalog.Schemas.FirstOrDefault(item => item.Identity == reference.Material.Identity.Schema)
+            : null;
+        if (reference?.Material != null && (species == null || schema == null ||
+            species.Schema != reference.Material.Identity.Schema ||
+            reference.Material.Kind != GeneticMaterialKind.Individual))
             return Array.Empty<EngineeringTraitRow>();
-        if (candidate.Material.Kind != GeneticMaterialKind.Individual)
-            return Array.Empty<EngineeringTraitRow>();
-        IReadOnlyList<PhenotypeEffect> baselineEffects;
-        try
+        bool showConditions = GeneticsVisibility.Allows(difficulty, GeneticInfoAccess.TraitConditions);
+        var rows = new List<EngineeringTraitRow>();
+        foreach (var effect in prediction.Effects
+            .Where(item => item != null && !string.IsNullOrWhiteSpace(item.EffectId))
+            .OrderBy(item => text.EffectName(item.EffectId), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.EffectId, StringComparer.Ordinal))
         {
-            baselineEffects = before?.Material != null && before.Material.Kind == GeneticMaterialKind.Individual
-                ? query.EvaluatePhenotype(before)
-                : Array.Empty<PhenotypeEffect>();
+            var sample = effect.After ?? effect.Before;
+            if (sample == null) continue;
+            string name = text.EffectName(effect.EffectId);
+            string description = text.EffectDescription(effect.EffectId);
+            string typeLabel = sample.DiscreteValues != null && sample.DiscreteValues.Count > 0
+                ? text.Text("engineering.structure.trait.type.discrete")
+                : sample.NumericValue.HasValue
+                    ? text.Text("engineering.structure.trait.type.numeric")
+                    : text.Text("engineering.structure.trait.type.none");
+            string valueLabel = effect.After != null
+                ? FormatPhenotypeValue(effect.EffectId, effect.After, difficulty, text)
+                : text.Text("phenotype.value.none");
+            bool changed = effect.Changed;
+            string changedLabel = !changed ? string.Empty
+                : effect.After == null ? text.Text("engineering.preview.lost") : text.Text("engineering.preview.changed");
+            var related = showConditions && species != null && schema != null
+                ? RelatedLoci(catalog, schema, species.Id, effect.EffectId)
+                : Array.Empty<string>();
+            string relatedLabel = showConditions
+                ? related.Count == 0
+                    ? text.Text("engineering.structure.no-related-loci")
+                    : text.Format("engineering.structure.related-loci",
+                        string.Join(text.Text("tooltip.separator"), related.Select(text.LocusName)))
+                : text.Text("codex.state.restricted");
+            string polygenic = showConditions && related.Count > 1
+                ? text.Format("engineering.structure.polygenic", related.Count.ToString(CultureInfo.InvariantCulture))
+                : string.Empty;
+            rows.Add(new EngineeringTraitRow(effect.EffectId, name, text.EffectCategoryName(effect.EffectId),
+                description, typeLabel, valueLabel, relatedLabel, polygenic, false, string.Empty,
+                false, changed, changedLabel, related));
         }
-        catch (Exception)
-        {
-            baselineEffects = Array.Empty<PhenotypeEffect>();
-        }
-        var baseline = baselineEffects.Where(item => item != null)
-            .GroupBy(item => item.EffectId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var access = GeneticsVisibility.AccessFor(difficulty);
-        bool showConditions = access.HasFlag(GeneticInfoAccess.TraitConditions);
-        try
-        {
-            var rows = new List<EngineeringTraitRow>();
-            var candidateEffects = query.EvaluatePhenotype(candidate)
-                .Where(item => item != null && !string.IsNullOrWhiteSpace(item.EffectId))
-                .GroupBy(item => item.EffectId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-            var effectIds = baseline.Keys.Concat(candidateEffects.Keys).Distinct(StringComparer.Ordinal)
-                .OrderBy(id => text.EffectName(id), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(id => id, StringComparer.Ordinal)
-                .ToArray();
-            foreach (string effectId in effectIds)
-            {
-                candidateEffects.TryGetValue(effectId, out var effect);
-                baseline.TryGetValue(effectId, out var previous);
-                var sample = effect ?? previous;
-                if (sample == null) continue;
-                string name = text.EffectName(effectId);
-                string description = text.EffectDescription(effectId);
-                string typeLabel = sample.DiscreteValues != null && sample.DiscreteValues.Count > 0
-                    ? text.Text("engineering.structure.trait.type.discrete")
-                    : sample.NumericValue.HasValue
-                        ? text.Text("engineering.structure.trait.type.numeric")
-                        : text.Text("engineering.structure.trait.type.none");
-                string valueLabel = effect != null
-                    ? FormatPhenotypeValue(effect, difficulty, text)
-                    : text.Text("phenotype.value.none");
-                string? baselineLabel = previous != null ? FormatPhenotypeValue(previous, difficulty, text) : null;
-                bool changed = effect == null || baselineLabel == null ||
-                    !string.Equals(baselineLabel, valueLabel, StringComparison.Ordinal);
-                string changedLabel = !changed ? string.Empty
-                    : effect == null ? text.Text("engineering.preview.lost") : text.Text("engineering.preview.changed");
-                var related = showConditions
-                    ? RelatedLoci(catalog, schema, species.Id, effectId)
-                    : Array.Empty<string>();
-                string relatedLabel = showConditions
-                    ? related.Count == 0
-                        ? text.Text("engineering.structure.no-related-loci")
-                        : text.Format("engineering.structure.related-loci",
-                            string.Join(text.Text("tooltip.separator"), related.Select(text.LocusName)))
-                    : text.Text("codex.state.restricted");
-                string polygenic = showConditions && related.Count > 1
-                    ? text.Format("engineering.structure.polygenic", related.Count.ToString(CultureInfo.InvariantCulture))
-                    : string.Empty;
-                rows.Add(new EngineeringTraitRow(effectId, name, text.EffectCategoryName(effectId),
-                    description, typeLabel, valueLabel, relatedLabel, polygenic, false, string.Empty,
-                    false, changed, changedLabel, related));
-            }
-            return rows.AsReadOnly();
-        }
-        catch (Exception)
-        {
-            return Array.Empty<EngineeringTraitRow>();
-        }
+        return rows.AsReadOnly();
+    }
+
+    /// <summary>按难度可见性格式化 Host 权威表型值；不重新计算或补全预测。</summary>
+    internal static string FormatPhenotypeValue(string effectId, HostEngineeringPhenotypeValue? value,
+        ResearchDifficulty difficulty, GeneticsBrowserText text)
+    {
+        if (value == null) return text.Text("phenotype.value.none");
+        return FormatPhenotypeValueCore(effectId, value.NumericValue, value.DiscreteValues, value.Blocked,
+            difficulty, text);
     }
 
     /// <summary>按难度可见性格式化表现值：数值不强制百分比，乘数使用倍率，离散使用本地化值，受限时降级定性描述。</summary>
@@ -726,16 +713,24 @@ internal static class EngineeringStructureBuilder
         GeneticsBrowserText text)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        if (effect.Blocked) return text.Text("phenotype.blocked");
-        string shortId = GeneticsBrowserText.ShortId(effect.EffectId);
-        if (effect.DiscreteValues != null && effect.DiscreteValues.Count > 0)
+        return FormatPhenotypeValueCore(effect.EffectId, effect.NumericValue, effect.DiscreteValues, effect.Blocked,
+            difficulty, text);
+    }
+
+    private static string FormatPhenotypeValueCore(string effectId, double? numericValue,
+        IReadOnlyList<string>? discreteValues, bool blocked, ResearchDifficulty difficulty,
+        GeneticsBrowserText text)
+    {
+        if (blocked) return text.Text("phenotype.blocked");
+        string shortId = GeneticsBrowserText.ShortId(effectId);
+        if (discreteValues != null && discreteValues.Count > 0)
         {
             if (string.Equals(shortId, "flower_color", StringComparison.Ordinal))
-                return string.Join(text.Text("tooltip.separator"), effect.DiscreteValues.Select(value => text.ColorName(value)));
-            return string.Join(text.Text("tooltip.separator"), effect.DiscreteValues);
+                return string.Join(text.Text("tooltip.separator"), discreteValues.Select(value => text.ColorName(value)));
+            return string.Join(text.Text("tooltip.separator"), discreteValues);
         }
-        if (!effect.NumericValue.HasValue) return text.Text("phenotype.value.none");
-        double value = effect.NumericValue.Value;
+        if (!numericValue.HasValue) return text.Text("phenotype.value.none");
+        double value = numericValue.Value;
         bool multiplier = MultiplierEffects.Contains(shortId, StringComparer.Ordinal);
         if (!GeneticsVisibility.Allows(difficulty, GeneticInfoAccess.PhenotypeValues))
         {

@@ -86,9 +86,44 @@ public sealed record HostEngineeringResultPreview(
     string? LocusId = null,
     string? AlleleId = null);
 
+/// <summary>B6.5 工程预览表型预测状态；明确区分权威已知、不可确认的未知与可见性受限。</summary>
+public enum HostEngineeringPhenotypePredictionStatus
+{
+    /// <summary>Host 使用与执行相同的 Core 候选与表型规则得到确定结果。</summary>
+    Known = 0,
+    /// <summary>当前操作或环境无法提供权威预测（例如提取只产生承载物）；不代表失败。</summary>
+    Unknown = 1,
+    /// <summary>当前可见性档位禁止返回预测载荷，避免反推隐藏位点、等位基因或表型。</summary>
+    Restricted = 2
+}
+
+/// <summary>单个预测表型值；仅包含显示所需的数值、离散值或受抑标记，不携带隐藏规则细节。</summary>
+public sealed record HostEngineeringPhenotypeValue(
+    double? NumericValue,
+    IReadOnlyList<string>? DiscreteValues,
+    bool Blocked);
+
+/// <summary>单个性状效应在编辑前后的权威表型预测；不包含贡献位点、等位基因或互作内部规则。</summary>
+public sealed record HostEngineeringPhenotypeEffect(
+    string EffectId,
+    HostEngineeringPhenotypeValue? Before,
+    HostEngineeringPhenotypeValue? After,
+    bool Changed);
+
+/// <summary>
+/// B6.5 工程预览只读表型预测投影：由 Host 在真实目标与 Core 权威候选记录上计算，
+/// 与执行共享同一表型规则与配置；仅代表确定性遗传表达，不保证随机突变或环境相关结果。
+/// 非 Known 状态不返回 Effects，避免经数量或内容侧漏。
+/// </summary>
+public sealed record HostEngineeringPhenotypePrediction(
+    HostEngineeringPhenotypePredictionStatus Status,
+    string? ReasonCode = null,
+    IReadOnlyList<HostEngineeringPhenotypeEffect>? Effects = null);
+
 /// <summary>
 /// 权威工程预览结果：操作类型、材料/承载物数量、最终金币费用、策略明细、目标槽位、
 /// 权限解锁、合法预期结果与计划凭证；不扣资源、不登记结果、不推进修订、不产生实际身份。
+/// B6.5 起兼容追加只读 PredictedPhenotype，旧调用方未读取时行为不变。
 /// </summary>
 public sealed record HostEngineeringPreviewResult(
     HostEngineeringPreviewStatus Status,
@@ -107,7 +142,11 @@ public sealed record HostEngineeringPreviewResult(
     bool Unlocked = true,
     IReadOnlyList<string>? FailedUnlocks = null,
     HostEngineeringResultPreview? ExpectedResult = null,
-    string? PlanToken = null);
+    string? PlanToken = null)
+{
+    /// <summary>B6.5 Host 权威表型预测；为空表示旧 Host 未提供或预览不可用，Base 必须按未知处理。</summary>
+    public HostEngineeringPhenotypePrediction? PredictedPhenotype {get;init;}
+}
 
 /// <summary>即时工程执行结果；Reused 表示相同请求指纹的持久事务回执重放，不重复扣费或生成身份</summary>
 public sealed record HostEngineeringOperationResult(
@@ -122,6 +161,54 @@ public sealed record HostEngineeringOperationResult(
     int GoldSpent = 0,
     HostEngineeringSlotRef? TargetSlot = null,
     string? PlanToken = null);
+
+/// <summary>B6.5 当前主机玩家背包已装载载体只读投影状态；不开放任何写入能力。</summary>
+public enum HostEngineeringCarrierQueryStatus
+{
+    Available,
+    Unavailable,
+    Uninitialized,
+    Unauthorized,
+    Corrupt,
+    InvalidRequest
+}
+
+/// <summary>B6.5 背包已装载载体只读筛选条件；隐藏字段筛选被拒绝，不提供旁路推断。</summary>
+public sealed record HostEngineeringCarrierFilter(
+    HostEngineeringInfoVisibility Visibility = HostEngineeringInfoVisibility.Full,
+    string? SpeciesId = null,
+    string? LocusId = null,
+    string? AlleleId = null,
+    string? DefinitionId = null);
+
+/// <summary>
+/// B6.5 当前主机玩家背包已装载载体的只读投影条目：Host 根据真实背包物品、绑定与权威 Core 载体记录解析；
+/// Resolved=false 仅表示该槽位载体资源无法权威确认，绝不携带猜测载荷。隐藏字段为 null。
+/// </summary>
+public sealed record HostEngineeringCarrierEntry(
+    int SlotIndex,
+    bool Resolved,
+    string? CarrierMaterialId,
+    int Quantity,
+    string QualifiedItemId,
+    HostEngineeringInfoVisibility Visibility,
+    string? SpeciesId = null,
+    string? DefinitionId = null,
+    string? ResourceId = null,
+    string? LocusId = null,
+    int? SourceCopyPosition = null,
+    string? AlleleId = null,
+    string? SourceMaterialId = null,
+    string? TraceId = null,
+    string? ExtractedAtClockId = null,
+    long? ExtractedAtTick = null);
+
+/// <summary>B6.5 背包载体只读查询结果；仅 Available 携带按可见性过滤的条目。</summary>
+public sealed record HostEngineeringCarrierQueryResult(
+    HostEngineeringCarrierQueryStatus Status,
+    string? ErrorCode = null,
+    long CoreRevision = 0,
+    IReadOnlyList<HostEngineeringCarrierEntry>? Entries = null);
 
 /// <summary>第三方/Base 注册的工程解锁规则定义；ID 须位于注册者命名空间且全局唯一</summary>
 public sealed record HostEngineeringUnlockDefinition(
@@ -155,6 +242,12 @@ public interface IGeneticsHostEngineering
     HostEngineeringPreviewResult PreviewEngineering(string ownerId,HostEngineeringRequest? request);
     /// <summary>重新规划并校验权威状态后即时执行工程；相同请求指纹持久幂等，冲突拒绝</summary>
     HostEngineeringOperationResult ExecuteEngineering(string ownerId,HostEngineeringRequest? request);
+    /// <summary>
+    /// B6.5 只读查询当前主机玩家背包已装载载体并返回合法可见载荷、身份、来源与数量；
+    /// 默认实现返回 Unavailable 以保持既有第三方实现方源/二进制兼容。
+    /// </summary>
+    HostEngineeringCarrierQueryResult QueryPlayerCarriers(string ownerId,HostEngineeringCarrierFilter? filter) =>
+        new(HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_query.unsupported");
 }
 
 /// <summary>规范化工程请求内容指纹；用于同请求 ID 不同载荷冲突拒绝与持久回执校验</summary>

@@ -16,8 +16,6 @@ namespace StardewGenetics.Base;
 /// </summary>
 internal sealed class EngineeringRuntime : IEngineeringOperations
 {
-    internal const string CarrierBindingKey = "StardewGenetics.Host/inheritanceCarrier";
-
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
     private readonly CodexRuntime codexRuntime;
@@ -298,19 +296,41 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         string? carrierQueryError = carrierQuery.Status == HostGeneBankReadStatus.Available
             ? null
             : carrierQuery.ErrorCode ?? "host.bank.unavailable";
+        HostEngineeringCarrierQueryResult? backpackCarriers = null;
+        string? backpackCarrierError = null;
+        if (status.Capabilities.HasFlag(HostApiCapabilities.EngineeringCarrierProjection))
+        {
+            try
+            {
+                backpackCarriers = engineeringApi.QueryPlayerCarriers(BaseOfficialContent.OwnerId,
+                    new HostEngineeringCarrierFilter(Visibility: visibility));
+                if (backpackCarriers == null ||
+                    backpackCarriers.Status != HostEngineeringCarrierQueryStatus.Available)
+                    backpackCarrierError = backpackCarriers?.ErrorCode ?? "host.engineering.carrier_unavailable";
+            }
+            catch (Exception ex)
+            {
+                monitor.Log($"Base gene engineering workbench player carrier query failed: {ex.GetType().Name}", LogLevel.Trace);
+                backpackCarrierError = "host.engineering.carrier_unavailable";
+            }
+        }
+        else backpackCarrierError = "host.engineering.carrier_query.unsupported";
         var entries = new List<EngineeringMaterialEntry>();
         var definitions = catalog.InheritanceCarriers ?? Array.Empty<InheritanceCarrierDefinition>();
         var blankIds = new HashSet<string>(definitions.Where(item => item != null)
             .Select(item => item.BlankResourceId), StringComparer.Ordinal);
         var resourceIds = new HashSet<string>(definitions.Where(item => item != null)
             .Select(item => item.ResourceId), StringComparer.Ordinal);
-        BuildInventoryEntries(entries, text, blankIds, resourceIds);
+        BuildInventoryEntries(entries, text, blankIds, resourceIds, backpackCarriers);
         BuildGeneBankEntries(entries, bankSnapshot.Records, carrierQuery, visibility, text);
         bool canWrite = status.CanWrite && Context.IsMainPlayer && status.Role != HostMultiplayerRole.Guest;
         var access = canWrite ? EngineeringWorkbenchAccess.Available : EngineeringWorkbenchAccess.ReadOnly;
         return new EngineeringViewSource(access, null, canWrite ? null : text.Text("engineering.readonly.default"),
             canWrite, true, true, false, coreRevision, bankRevision, money, saveGeneration, codexRevision,
-            difficulty, skillLevel, skillAvailable, geneEngineerActive, entries.AsReadOnly(), carrierQueryError);
+            difficulty, skillLevel, skillAvailable, geneEngineerActive, entries.AsReadOnly(), carrierQueryError)
+        {
+            BackpackCarrierQueryErrorCode = backpackCarrierError
+        };
     }
 
     private static EngineeringViewSource UnavailableWithContext(GeneticsBrowserText text, string errorCode,
@@ -332,10 +352,20 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         };
 
     private void BuildInventoryEntries(List<EngineeringMaterialEntry> entries, GeneticsBrowserText text,
-        HashSet<string> blankIds, HashSet<string> resourceIds)
+        HashSet<string> blankIds, HashSet<string> resourceIds, HostEngineeringCarrierQueryResult? carrierProjection)
     {
         var items = Game1.player?.Items;
         if (items == null) return;
+        var projectedBySlot = new Dictionary<int, HostEngineeringCarrierEntry>();
+        if (carrierProjection?.Status == HostEngineeringCarrierQueryStatus.Available &&
+            carrierProjection.Entries != null)
+        {
+            foreach (var projected in carrierProjection.Entries)
+            {
+                if (projected == null || projected.SlotIndex < 0) continue;
+                projectedBySlot.TryAdd(projected.SlotIndex, projected);
+            }
+        }
         for (int slot = 0; slot < items.Count; slot++)
         {
             var item = items[slot];
@@ -344,25 +374,23 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
             string displayName = string.IsNullOrWhiteSpace(item.DisplayName)
                 ? text.Text("engineering.picker.summary.ordinary")
                 : item.DisplayName;
-            string? carrierRaw = item.modData.TryGetValue(CarrierBindingKey, out var raw) ? raw : null;
-            bool hasCarrierBinding = !string.IsNullOrWhiteSpace(carrierRaw);
-            if (hasCarrierBinding)
+            if (projectedBySlot.TryGetValue(slot, out var projected))
             {
-                if (InheritanceCarrierBindingCodec.TryDecode(carrierRaw, out var binding) && binding != null &&
-                    resourceIds.Contains(item.QualifiedItemId))
+                if (projected.Resolved && !string.IsNullOrWhiteSpace(projected.CarrierMaterialId))
                 {
                     entries.Add(new EngineeringMaterialEntry
                     {
                         Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
-                            EngineeringMaterialKind.LoadedCarrier, binding.CarrierMaterialId),
+                            EngineeringMaterialKind.LoadedCarrier, projected.CarrierMaterialId),
                         Source = EngineeringMaterialSource.Backpack,
                         Slot = slotRef,
                         Kind = EngineeringMaterialKind.LoadedCarrier,
-                        ItemId = item.QualifiedItemId,
-                        DisplayName = DisplayNameForCarrier(item.QualifiedItemId, item.DisplayName, text),
-                        Quantity = item.Stack,
-                        CarrierMaterialId = binding.CarrierMaterialId,
-                        Carrier = null
+                        ItemId = projected.QualifiedItemId,
+                        DisplayName = DisplayNameForCarrier(projected.QualifiedItemId, item.DisplayName, text),
+                        Quantity = projected.Quantity,
+                        CarrierMaterialId = projected.CarrierMaterialId,
+                        Carrier = EngineeringMaterialRules.CarrierInfoFromHost(projected),
+                        SpeciesId = projected.SpeciesId
                     });
                 }
                 else
@@ -374,14 +402,29 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                         Source = EngineeringMaterialSource.Backpack,
                         Slot = slotRef,
                         Kind = EngineeringMaterialKind.LoadedCarrier,
-                        ItemId = item.QualifiedItemId,
-                        DisplayName = displayName,
-                        Quantity = item.Stack,
-                        UnavailableReason = text.Text(resourceIds.Contains(item.QualifiedItemId)
-                            ? "engineering.picker.reason.carrier-binding-invalid"
-                            : "engineering.picker.reason.carrier-resource-no-binding")
+                        ItemId = projected.QualifiedItemId,
+                        DisplayName = DisplayNameForCarrier(projected.QualifiedItemId, item.DisplayName, text),
+                        Quantity = projected.Quantity,
+                        UnavailableReason = text.Text("engineering.picker.reason.carrier-binding-invalid")
                     });
                 }
+                continue;
+            }
+            if (resourceIds.Contains(item.QualifiedItemId))
+            {
+                // 投影不可用或槽位未能确认时保留未知候选，不读取 ModData 绑定或猜测载荷；仅手动选择并由 Host 预览校验。
+                entries.Add(new EngineeringMaterialEntry
+                {
+                    Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
+                        EngineeringMaterialKind.LoadedCarrier, "unknown:" + slot.ToString(CultureInfo.InvariantCulture)),
+                    Source = EngineeringMaterialSource.Backpack,
+                    Slot = slotRef,
+                    Kind = EngineeringMaterialKind.LoadedCarrier,
+                    ItemId = item.QualifiedItemId,
+                    DisplayName = DisplayNameForCarrier(item.QualifiedItemId, item.DisplayName, text),
+                    Quantity = item.Stack,
+                    Carrier = null
+                });
                 continue;
             }
             var lookup = SafeInspect(item);
@@ -420,22 +463,6 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     ItemId = item.QualifiedItemId,
                     DisplayName = displayName,
                     Quantity = item.Stack
-                });
-                continue;
-            }
-            if (lookup.Status == HostMaterialLookupStatus.Unbound && resourceIds.Contains(item.QualifiedItemId))
-            {
-                entries.Add(new EngineeringMaterialEntry
-                {
-                    Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
-                        EngineeringMaterialKind.LoadedCarrier, "unbound:" + slot.ToString(CultureInfo.InvariantCulture)),
-                    Source = EngineeringMaterialSource.Backpack,
-                    Slot = slotRef,
-                    Kind = EngineeringMaterialKind.LoadedCarrier,
-                    ItemId = item.QualifiedItemId,
-                    DisplayName = DisplayNameForCarrier(item.QualifiedItemId, item.DisplayName, text),
-                    Quantity = item.Stack,
-                    UnavailableReason = text.Text("engineering.picker.reason.carrier-resource-no-binding")
                 });
                 continue;
             }

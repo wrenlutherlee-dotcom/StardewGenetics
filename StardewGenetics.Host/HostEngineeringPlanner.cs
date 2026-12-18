@@ -347,12 +347,14 @@ internal sealed class HostEngineeringPlanner
                 return false;
             return true;
         };
+        var phenotype=HostEngineeringPhenotypeProjection.Build(core,HostEngineeringOperation.Extraction,
+            null,null,request.Visibility);
         return Finalize(request,raw,view,baseline,projected,inventoryPlan,target,outputSlot,
             resultId,"InheritanceCarrier",extraction.CarrierResourceId,speciesId,traceId,time,
             transactionId,payloadJson,txFingerprint,fee,moneyBefore,plainChanges,physicalWrites,
             Array.Empty<HostEngineeringCarrierConsumptionPayload>(),details,apply,
             "core.engineering.extract",resultId,bank,nextBank,bankRevision,bankChanges.Changed,
-            1,1,0,requestFingerprint);
+            1,1,0,requestFingerprint,phenotype);
     }
 
     private bool IsBlankCarrierSlot(HostEngineeringSlotData? slot,string blankResourceId)
@@ -678,6 +680,8 @@ internal sealed class HostEngineeringPlanner
             return Reject(request,planned.Error??InheritanceErrorCodes.StateConflict,blocked:true,
                 coreError:planned.Error,revision:raw.Revision,requestFingerprint:requestFingerprint);
         var edit=planned.Plan;
+        var phenotype=HostEngineeringPhenotypeProjection.Build(core,HostEngineeringOperation.GeneEditing,
+            target.Record,edit.ResultRecord,request.Visibility);
         var expectedConsumptions=carrierUsage.OrderBy(p=>p.Key,StringComparer.Ordinal)
             .Select(p=>new HostEngineeringCarrierConsumptionPayload(p.Key,p.Value)).ToArray();
         var plannedConsumptions=edit.CarrierConsumptions.OrderBy(c=>c.CarrierMaterialId,StringComparer.Ordinal)
@@ -820,7 +824,7 @@ internal sealed class HostEngineeringPlanner
             edit.ResultRecord.Material.Identity.SpeciesId,traceId,time,transactionId,payloadJson,
             txFingerprint,fee,moneyBefore,Array.Empty<HostEngineeringPlainChange>(),physicalWrites,
             expectedConsumptions,details,apply,"core.engineering.edit",resultId,bank,nextBank,
-            bankRevision,bankChanges.Changed,1,0,carrierUsage.Values.Sum(),requestFingerprint);
+            bankRevision,bankChanges.Changed,1,0,carrierUsage.Values.Sum(),requestFingerprint,phenotype);
     }
 
     private IReadOnlyList<HostEngineeringPhysicalWrite>? BuildEditPhysicalWrites(
@@ -870,7 +874,8 @@ internal sealed class HostEngineeringPlanner
         IReadOnlyList<HostEngineeringCarrierConsumptionPayload> carrierConsumptions,
         HostEngineeringResultDetails details,Func<CoreSaveState,bool> apply,string eventType,
         string subjectId,HostGeneBankState bank,HostGeneBankState nextBank,int bankRevision,
-        bool bankChanged,int sourceCost,int blankCost,int carrierCost,string requestFingerprint)
+        bool bankChanged,int sourceCost,int blankCost,int carrierCost,string requestFingerprint,
+        HostEngineeringPhenotypePrediction? phenotypePrediction=null)
     {
         if(!core.TryRestoreSave(saveId,raw,out var candidate)||candidate==null)
             return Reject(request,HostEngineeringErrors.InvalidState,fee:fee,revision:raw.Revision,
@@ -923,7 +928,7 @@ internal sealed class HostEngineeringPlanner
             CarrierConsumptions=carrierConsumptions,BeforeBank=bank,
             AfterBank=bankChanged?nextBank:bank,BankRevision=bankRevision,BankChanged=bankChanged,
             AfterBankRevision=bankRevision+(bankChanged?1:0),BeforeView=view,AfterView=view,
-            Request=request
+            Request=request,PhenotypePrediction=phenotypePrediction
         };
     }
 

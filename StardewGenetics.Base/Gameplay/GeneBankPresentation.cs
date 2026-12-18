@@ -51,6 +51,8 @@ internal sealed class GeneBankRecordView
     internal string VisibleGenerationText {get;init;}="";
     internal string PhenotypeSignature {get;init;}="";
     internal string SearchText {get;init;}="";
+    internal bool IsCarrier {get;init;}
+    internal string CarrierSummary {get;init;}="";
     internal MaterialDetailViewModel Detail {get;init;}=new("","","","",Array.Empty<PresentationSection>(),"");
 }
 
@@ -70,17 +72,140 @@ internal static class GeneBankPresentation
 
     internal static IReadOnlyList<GeneBankRecordView> BuildRecords(
         IReadOnlyList<HostGeneBankRecord>? records,GeneticsCatalog? catalog,IGeneticsQuery? query,
-        CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text)
+        CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
+        IReadOnlyList<HostGeneBankCarrierEntry>? carrierEntries=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if(records==null||records.Count==0)return Array.Empty<GeneBankRecordView>();
+        var carriers=new Dictionary<string,HostGeneBankCarrierEntry>(StringComparer.Ordinal);
+        if(carrierEntries!=null)
+            foreach(var entry in carrierEntries)
+                if(entry!=null&&!string.IsNullOrWhiteSpace(entry.RecordId))carriers.TryAdd(entry.RecordId,entry);
         var result=new List<GeneBankRecordView>(records.Count);
         foreach(var record in records)
         {
             if(record==null||string.IsNullOrWhiteSpace(record.RecordId))continue;
-            result.Add(BuildOne(record,catalog,query,state,difficulty,text));
+            result.Add(record.IsCarrier
+                ?BuildCarrierOne(record,carriers.GetValueOrDefault(record.RecordId),text)
+                :BuildOne(record,catalog,query,state,difficulty,text));
         }
         return result.AsReadOnly();
+    }
+
+    private static GeneBankRecordView BuildCarrierOne(HostGeneBankRecord record,
+        HostGeneBankCarrierEntry? carrier,GeneticsBrowserText text)
+    {
+        string itemName=string.IsNullOrWhiteSpace(record.DisplayName)
+            ?text.Text("bank.carrier.role")
+            :record.DisplayName;
+        string speciesId=carrier?.SpeciesId??record.Lookup?.SpeciesId??string.Empty;
+        string speciesName=string.IsNullOrWhiteSpace(speciesId)
+            ?text.Text("species.unknown")
+            :text.DisplaySpeciesName(speciesId);
+        string roleLabel=text.Text("bank.carrier.role");
+        string knowledgeLabel=text.Text("bank.carrier.knowledge");
+        string qualityLabel=QualityLabel(record.Quality,text);
+        var rows=new List<PresentationRow>();
+        string? definitionId=null,resourceId=null,locusId=null,alleleId=null,sourceMaterialId=null,traceId=null,clockId=null;
+        int? copyPosition=null;
+        long? tick=null;
+        if(carrier!=null)
+        {
+            var visibility=Enum.IsDefined(typeof(HostEngineeringInfoVisibility),carrier.Visibility)
+                ?carrier.Visibility:HostEngineeringInfoVisibility.SpeciesOnly;
+            bool full=visibility==HostEngineeringInfoVisibility.Full;
+            bool structure=full||visibility==HostEngineeringInfoVisibility.NoChromosomeStructure;
+            bool allele=structure||visibility==HostEngineeringInfoVisibility.NoAlleleDetails;
+            definitionId=allele?carrier.DefinitionId:null;
+            resourceId=allele?carrier.ResourceId:null;
+            locusId=structure?carrier.LocusId:null;
+            copyPosition=full?carrier.SourceCopyPosition:null;
+            alleleId=structure?carrier.AlleleId:null;
+            sourceMaterialId=allele?carrier.SourceMaterialId:null;
+            traceId=allele?carrier.TraceId:null;
+            clockId=allele?carrier.ExtractedAtClockId:null;
+            tick=allele?carrier.ExtractedAtTick:null;
+            void Add(string? value,string labelKey)
+            {
+                if(!string.IsNullOrWhiteSpace(value))rows.Add(new PresentationRow(text.Text(labelKey),value!));
+            }
+            Add(definitionId,"bank.carrier.field.definition");
+            Add(resourceId,"bank.carrier.field.resource");
+            if(!string.IsNullOrWhiteSpace(locusId))
+                rows.Add(new PresentationRow(text.Text("bank.carrier.field.locus"),text.LocusName(locusId!)));
+            if(copyPosition is int copy)
+                rows.Add(new PresentationRow(text.Text("bank.carrier.field.copy"),
+                    text.Format("engineering.structure.copy-label",
+                        copy.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            Add(alleleId,"bank.carrier.field.allele");
+            Add(sourceMaterialId,"bank.carrier.field.source");
+            Add(traceId,"bank.carrier.field.trace");
+            if(!string.IsNullOrWhiteSpace(clockId)||tick.HasValue)
+                rows.Add(new PresentationRow(text.Text("bank.carrier.field.extracted"),
+                    string.Concat(clockId??string.Empty,
+                        tick.HasValue?" @ "+tick.Value.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture):string.Empty)));
+        }
+        string restrictedNote=text.Text("bank.carrier.restricted");
+        string carrierSummary=rows.Count>0
+            ?string.Join(text.Text("tooltip.separator"),rows.Select(row=>string.Concat(
+                row.Label,text.Text("tooltip.pair-separator"),row.Value)))
+            :restrictedNote;
+        var sections=rows.Count>0
+            ?new[]{new PresentationSection(text.Text("bank.carrier.section"),rows.ToArray())}
+            :Array.Empty<PresentationSection>();
+        var detail=new MaterialDetailViewModel(text.Text("material.title"),itemName,knowledgeLabel,
+            rows.Count>0?string.Empty:restrictedNote,sections,text.Text("material.help"));
+        var searchParts=new List<string>{itemName,speciesName,roleLabel,knowledgeLabel,qualityLabel,
+            record.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture),carrierSummary};
+        foreach(var row in rows)
+        {
+            searchParts.Add(row.Label);
+            searchParts.Add(row.Value);
+        }
+        string signature=carrier!=null
+            ?string.Join("|",new[]{carrier.SpeciesId??string.Empty,definitionId??string.Empty,
+                resourceId??string.Empty,locusId??string.Empty,
+                copyPosition?.ToString(System.Globalization.CultureInfo.InvariantCulture)??string.Empty,
+                alleleId??string.Empty,sourceMaterialId??string.Empty,traceId??string.Empty,
+                clockId??string.Empty,
+                tick?.ToString(System.Globalization.CultureInfo.InvariantCulture)??string.Empty})
+            :"carrier-unresolved";
+        string notApplicable=text.Text("codex.state.not-applicable");
+        return new GeneBankRecordView
+        {
+            RecordId=record.RecordId,
+            MaterialId=record.MaterialId,
+            ItemName=itemName,
+            Quantity=record.Quantity,
+            Quality=record.Quality,
+            QualityLabel=qualityLabel,
+            Protected=record.Protected,
+            SpeciesId=speciesId,
+            SpeciesName=speciesName,
+            RoleLabel=roleLabel,
+            Knowledge=KnowledgeLevel.Encountered,
+            KnowledgeLabel=knowledgeLabel,
+            VisibleTraits=Array.Empty<GeneBankVisibleTrait>(),
+            PloidyVisible=false,
+            VisiblePloidy=null,
+            VisiblePloidyText=notApplicable,
+            MasteredAllowed=false,
+            GenotypeMasteredVisible=false,
+            VisibleGenotypeKey=null,
+            VisibleGenotypeText=notApplicable,
+            VisibleAlleleText=notApplicable,
+            LineageAllowed=false,
+            VisibleLineageKey=string.Empty,
+            VisibleLineageText=notApplicable,
+            VisibleGeneration=null,
+            VisibleGenerationText=notApplicable,
+            PhenotypeSignature=signature,
+            SearchText=string.Join("\n",searchParts.Where(part=>!string.IsNullOrWhiteSpace(part))),
+            IsCarrier=true,
+            CarrierSummary=carrierSummary,
+            Detail=detail
+        };
     }
 
     private static GeneBankRecordView BuildOne(HostGeneBankRecord record,GeneticsCatalog? catalog,
@@ -257,6 +382,9 @@ internal static class GeneBankPresentation
 
     private static string FormatTraits(GeneBankRecordView view,GeneticsBrowserText text)
     {
+        if(view.IsCarrier)
+            return string.IsNullOrWhiteSpace(view.CarrierSummary)
+                ?text.Text("bank.carrier.restricted"):view.CarrierSummary;
         if(view.VisibleTraits.Count==0)return text.Text("material.value.no-phenotype");
         return string.Join(text.Text("tooltip.list-separator"),
             view.VisibleTraits.Select(row=>string.Concat(row.Label,text.Text("tooltip.pair-separator"),row.Value)));
@@ -285,6 +413,9 @@ internal static class GeneBankGrouping
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(text);
+        if(view.IsCarrier)
+            return string.Concat(view.SpeciesName," · ",text.Text("bank.carrier.role")," · ",
+                string.IsNullOrWhiteSpace(view.CarrierSummary)?text.Text("bank.carrier.restricted"):view.CarrierSummary);
         return mode switch
         {
             GeneBankGroupMode.VisiblePhenotype=>

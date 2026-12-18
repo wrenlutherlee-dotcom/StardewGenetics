@@ -40,7 +40,9 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.GeneBank,
         HostApiCapabilities.Breeding,
         HostApiCapabilities.GameplayPolicies,
-        HostApiCapabilities.Engineering
+        HostApiCapabilities.Engineering,
+        HostApiCapabilities.EngineeringCarrierProjection,
+        HostApiCapabilities.EngineeringPhenotypePrediction
     };
 
     [Fact]
@@ -81,6 +83,8 @@ public sealed class BaseHostApiContractTests
             saveSessionAvailable:()=>true,canWrite:()=>true,role:()=>HostMultiplayerRole.SinglePlayer);
         var status=api.GetStatus();
         Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.Engineering));
+        Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.EngineeringCarrierProjection));
+        Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.EngineeringPhenotypePrediction));
         Assert.False(status.RemoteWritesEnabled);
         Assert.Equal(BaseHostApiContract.RequiredCapabilities,
             status.Capabilities&BaseHostApiContract.RequiredCapabilities);

@@ -256,7 +256,7 @@ public sealed class B4AssetsAndSyncTests
         Assert.True(api.GetStatus().Capabilities.HasFlag(HostApiCapabilities.Breeding));
         Assert.Contains(nameof(IGeneticsHostBreeding),api.GetType().GetInterfaces().Select(item=>item.Name));
         var status=api.GetStatus();
-        Assert.Equal("0.2.0-alpha",status.ApiVersion);
+        Assert.Equal("0.3.0-alpha",status.ApiVersion);
         Assert.True(BaseHostApiContract.Evaluate(api).Success);
 
         var snapshot=api.GetBreeding(BaseOfficialContent.OwnerId);

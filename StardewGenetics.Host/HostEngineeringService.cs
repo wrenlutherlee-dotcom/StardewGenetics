@@ -94,7 +94,85 @@ internal sealed class HostEngineeringService
             plan.SourceMaterialCost,plan.BlankCarrierCost,plan.LoadedCarrierCost,
             plan.Fee?.BaseCost??0,plan.Fee?.ModificationSurchargeTotal??0,plan.Fee?.FinalCost??0,
             plan.Fee?.Multiplier??1m,plan.Fee?.Policies,plan.Target,true,null,
-            FilterResult(plan.ResultDetails,request.Visibility),plan.PlanToken);
+            FilterResult(plan.ResultDetails,request.Visibility),plan.PlanToken)
+        {
+            PredictedPhenotype=plan.PhenotypePrediction
+        };
+    }
+
+    /// <summary>
+    /// B6.5 只读查询当前主机玩家背包已装载载体：仅观察真实物品/绑定并回到当前权威 Core 记录解析，
+    /// 按四档可见性遮蔽并拒绝隐藏字段筛选；不修改实体、Core、存储或回执。
+    /// </summary>
+    internal HostEngineeringCarrierQueryResult QueryPlayerCarriers(HostEngineeringCarrierFilter? filter)
+    {
+        if(blocked||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unauthorized,
+                "host.main_player_required");
+        if(!session.SessionUsable)
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
+                "host.save.unavailable");
+        try
+        {
+            var raw=session.Store.Read();
+            var state=Restore(raw);
+            if(state==null)
+                return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
+                    HostEngineeringCarrierProjection.Unavailable,raw.Revision);
+            var observations=BuildBackpackCarrierObservations();
+            var entries=HostEngineeringCarrierProjection.Build(state,saveId,observations,
+                core.InheritanceDefinitions,filter,out string? error);
+            if(entries==null)
+            {
+                var status=error is HostEngineeringCarrierProjection.InvalidRequest or
+                        HostEngineeringCarrierProjection.FilterRestricted
+                    ?HostEngineeringCarrierQueryStatus.InvalidRequest
+                    :error==HostEngineeringCarrierProjection.InvalidState
+                        ?HostEngineeringCarrierQueryStatus.Corrupt
+                        :HostEngineeringCarrierQueryStatus.Unavailable;
+                return new HostEngineeringCarrierQueryResult(status,
+                    error??HostEngineeringCarrierProjection.Unavailable,raw.Revision);
+            }
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Available,
+                null,raw.Revision,entries);
+        }
+        catch(Exception ex)
+        {
+            log?.Invoke($"Engineering player carrier query failed: {ex.GetType().Name}: {ex.Message}");
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
+                HostEngineeringCarrierProjection.Unavailable);
+        }
+    }
+
+    private IReadOnlyList<HostEngineeringCarrierObservation> BuildBackpackCarrierObservations()
+    {
+        var resourceIds=new HashSet<string>(core.InheritanceDefinitions.ExportCarriers()
+            .Select(definition=>definition.ResourceId),StringComparer.Ordinal);
+        var observations=new List<HostEngineeringCarrierObservation>();
+        for(int slot=0;slot<player.Items.Count;slot++)
+        {
+            var item=player.Items[slot];
+            if(item==null)continue;
+            bool hasCarrierBinding=item.modData.TryGetValue(HostEngineeringKeys.CarrierBinding,out var carrierRaw)&&
+                !string.IsNullOrWhiteSpace(carrierRaw);
+            bool hasMaterialBinding=item.modData.TryGetValue(HostEngineeringKeys.MaterialBinding,out var materialRaw)&&
+                !string.IsNullOrWhiteSpace(materialRaw);
+            if(!hasCarrierBinding&&!resourceIds.Contains(item.QualifiedItemId))continue;
+            bool decoded=false;
+            int version=0;
+            string? bindingSaveId=null;
+            string? bindingCarrierId=null;
+            if(hasCarrierBinding&&InheritanceCarrierBindingCodec.TryDecode(carrierRaw,out var binding)&&binding!=null)
+            {
+                decoded=true;
+                version=binding.Version;
+                bindingSaveId=binding.SaveId;
+                bindingCarrierId=binding.CarrierMaterialId;
+            }
+            observations.Add(new HostEngineeringCarrierObservation(slot,item.QualifiedItemId,item.Stack,
+                hasCarrierBinding,hasMaterialBinding,decoded,version,bindingSaveId,bindingCarrierId));
+        }
+        return observations.AsReadOnly();
     }
 
     /// <summary>权威无副作用预览；不扣资源、不推进修订、不登记结果或写入日志/回执</summary>

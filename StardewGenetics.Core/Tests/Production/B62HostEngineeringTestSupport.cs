@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using StardewGenetics.Core.Content;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
@@ -85,6 +86,22 @@ internal sealed class HostEngineeringTestEnv
                 new SpeciesBinding("stardew",HarvestItem,MaterialRoles.Item,SpeciesId),
                 new SpeciesBinding("stardew",VegItem,MaterialRoles.Vegetative,SpeciesId),
                 new SpeciesBinding("stardew",VegItem,MaterialRoles.Item,SpeciesId)
+            },
+            Effects=new[]
+            {
+                new EffectDefinition(Owner+".effect.growth",EffectAggregation.Sum,0,100),
+                new EffectDefinition(Owner+".effect.color",EffectAggregation.DiscreteSet)
+            },
+            Traits=new[]
+            {
+                new TraitRule(Owner+".trait.growth.A",schema,Owner+".effect.growth",
+                    new[]{new AlleleCondition("Growth","A",1)},10,NumericValue:1.5),
+                new TraitRule(Owner+".trait.growth.noA",schema,Owner+".effect.growth",
+                    new[]{new AlleleCondition("Growth","A",0,0)},10,NumericValue:1.0),
+                new TraitRule(Owner+".trait.color.R",schema,Owner+".effect.color",
+                    new[]{new AlleleCondition("Color","R",1)},10,DiscreteValue:"Red"),
+                new TraitRule(Owner+".trait.color.noR",schema,Owner+".effect.color",
+                    new[]{new AlleleCondition("Color","R",0,0)},10,DiscreteValue:"White")
             },
             InheritanceCarriers=new[]{new InheritanceCarrierDefinition(CarrierId,LoadedCarrierItem,BlankCarrierItem)},
             InheritanceCapabilities=new[]

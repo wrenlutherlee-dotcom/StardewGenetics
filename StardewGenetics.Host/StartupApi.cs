@@ -15,7 +15,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.AuthorizedInventoryView|HostApiCapabilities.EventSubscription|
         HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
-        HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering;
+        HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
+        HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -35,6 +36,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<string,HostGameplayPreviewRequest?,HostGameplayQuoteResult>? gameplayPreview;
     private readonly Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview;
     private readonly Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation;
+    private readonly Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery;
     private readonly Dictionary<string,(string Key,HostEngineeringOperationResult Result)> engineeringResults=new(StringComparer.Ordinal);
     private readonly HostGameplayPolicyRegistry policies=new();
     private readonly HostGameplayPolicyAccess policyAccess;
@@ -72,12 +74,14 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Action<string>? policyLog=null,
         Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview=null,
         Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation=null,
-        Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery=null)
+        Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery=null,
+        Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery=null)
     {
         this.installed=installed;
         this.gameplayPreview=gameplayPreview;
         this.engineeringPreview=engineeringPreview;
         this.engineeringOperation=engineeringOperation;
+        this.playerCarrierQuery=playerCarrierQuery;
         this.policyLog=policyLog;
         policyAccess=new HostGameplayPolicyAccess(policies,installed);
         this.authorizedView=authorizedView;
@@ -168,6 +172,42 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         catch(InvalidOperationException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
         catch(ArgumentException){return new(HostGeneBankReadStatus.Unavailable,"host.bank.unavailable");}
     }
+    /// <summary>
+    /// B6.5 只读查询当前主机玩家背包已装载载体；客机、未安装所有者、未初始化、无存档或未支持时安全拒绝。
+    /// </summary>
+    public HostEngineeringCarrierQueryResult QueryPlayerCarriers(string ownerId,HostEngineeringCarrierFilter? filter)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return new(HostEngineeringCarrierQueryStatus.Unauthorized,"host.owner.unauthorized");
+        if(!IsInitialized)
+            return new(HostEngineeringCarrierQueryStatus.Uninitialized,"host.api.uninitialized");
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+            return new(HostEngineeringCarrierQueryStatus.Unauthorized,"host.main_player_required");
+        if(currentRole==HostMultiplayerRole.Unknown)
+            return new(HostEngineeringCarrierQueryStatus.Unavailable,"host.world.unavailable");
+        if(saveSessionAvailable?.Invoke()!=true)
+            return new(HostEngineeringCarrierQueryStatus.Unavailable,"host.save.unavailable");
+        if(playerCarrierQuery==null)
+            return new(HostEngineeringCarrierQueryStatus.Unavailable,
+                "host.engineering.carrier_query.unsupported");
+        try
+        {
+            return playerCarrierQuery(filter)??new HostEngineeringCarrierQueryResult(
+                HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_unavailable");
+        }
+        catch(InvalidOperationException)
+        {
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
+                "host.engineering.carrier_unavailable");
+        }
+        catch(ArgumentException)
+        {
+            return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
+                "host.engineering.carrier_unavailable");
+        }
+    }
+
     /// <summary>提交受验证的种质库操作；重复请求按请求标识与规范化内容幂等。</summary>
     public HostGeneBankOperationResult SubmitGeneBankOperation(string ownerId,HostGeneBankRequest? request)
     {

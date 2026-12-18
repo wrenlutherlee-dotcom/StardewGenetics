@@ -42,3 +42,9 @@ Core 不依赖 Stardew Valley、SMAPI、Harmony、Host、Base 或第三方游戏
 - **新增重载**：`LifecycleService.MergeCarriers(string firstId, string secondId, string newId, int quantity, GeneticTime time, string firstEvent, string secondEvent, string newEvent)` 支持按指定数量部分合并等价载体；`quantity<=0`/超过来源数量/非等价/状态不同/事件容量不足/非活动状态均拒绝且不修改状态。成功时来源保留剩余数量及状态/批次事件、接收方整批消耗、新批次获得 `quantity+接收数量` 及来源 `BatchOrigins` 贡献记录；旧 7 参数整批合并重载保持并由新重载委托。
 - **批次准备/校验**：`BatchJointPreparation` 在候选状态识别受管载体并调用 `SplitCarrier`/部分 `MergeCarriers`（载体合并仅允许 `SameGenotype` 且无 mixedFamily）；`InventoryTransactionValidation`/`PhysicalInventoryGuard` 接受载体绑定/受管载体身份进行前态/计划校验，但消耗/消耗计划仍拒绝载体槽（载体仅可由工程/载体拆分合并/种质库等专用路径处理）。
 - **兼容边界**：无新增存档字段/任务/时钟/异常；`GeneticsApiVersion.Current=0.2.0-alpha` 不变，`CarrierService`/`MaterialBindingCodec`/`InheritanceEngineeringService` 行为不变；B6.5 统一 `0.3.0-alpha` 兼容收敛；自动化与未验证边界见仓库 `Docs/TESTING.md` B6.3。
+
+## B6.5 Core 版本对齐与复用边界（2026-12-19）
+
+- `GeneticsApiVersion.Current = "0.3.0-alpha"`，`StardewGenetics.Core.csproj` `<Version>0.3.0-alpha</Version>`；Core 公共接口/记录签名、遗传算法、规则、表型服务、存档/检查点/规则指纹与旧枚举值未修改。
+- B6.5 Host 背包载体只读投影与工程表型预测分别在 Host 层实现：前者仅调用 Core 公共生命周期/载体校验原语；后者直接复用 `PhenotypeService.Evaluate` 与 `InheritanceEngineering.PlanEdit` 的权威候选记录，不在 Core 新增第二套表型/工程 API。存档格式版本（`CoreSaveSnapshot.Version=1`）不变。
+- 自动化与实机边界见仓库 `Docs/TESTING.md` B6.5；真实游戏/UI/双机/旧二进制兼容未验证。

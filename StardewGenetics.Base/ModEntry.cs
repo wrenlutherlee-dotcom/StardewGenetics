@@ -306,7 +306,7 @@ public sealed class ModEntry : Mod
             }
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
-                geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection);
+                geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection,engineeringApi);
             if(entityInspection!=null&&breedingApi!=null)
                 breedingRuntime?.AttachHost(api,breedingApi,entityInspection,gameplayPoliciesApi);
             if(entityInspection!=null&&engineeringApi!=null&&geneBankApi!=null)

@@ -180,10 +180,12 @@ internal sealed class GeneBankRecordItem : ObservableObject
         View.Protected?string.Concat(" [",Text.Text("bank.marker.protected"),"]"):string.Empty);
     public string Summary=>BuildSummary();
     public string ProtectionLabel=>GeneBankPresentation.ProtectionLabel(View.Protected,Text);
-    public string CoverageLabel=>View.VisibleTraits.Count==0
-        ?Text.Text("material.value.no-phenotype")
-        :string.Join(Text.Text("tooltip.list-separator"),
-            View.VisibleTraits.Select(row=>string.Concat(row.Label,Text.Text("tooltip.pair-separator"),row.Value)));
+    public string CoverageLabel=>View.IsCarrier
+        ?(string.IsNullOrWhiteSpace(View.CarrierSummary)?Text.Text("bank.carrier.restricted"):View.CarrierSummary)
+        :View.VisibleTraits.Count==0
+            ?Text.Text("material.value.no-phenotype")
+            :string.Join(Text.Text("tooltip.list-separator"),
+                View.VisibleTraits.Select(row=>string.Concat(row.Label,Text.Text("tooltip.pair-separator"),row.Value)));
     public string PloidyLine=>string.Concat(Text.Text("material.field.ploidy"),Text.Text("tooltip.pair-separator"),
         View.VisiblePloidyText);
     public string GenotypeLine=>string.Concat(Text.Text("material.field.genotype"),Text.Text("tooltip.pair-separator"),
@@ -235,6 +237,12 @@ internal sealed class GeneBankRecordItem : ObservableObject
     {
         var parts=new List<string>{View.SpeciesName};
         if(!string.IsNullOrWhiteSpace(View.RoleLabel))parts.Add(View.RoleLabel);
+        if(View.IsCarrier)
+        {
+            parts.Add(string.IsNullOrWhiteSpace(View.CarrierSummary)
+                ?Text.Text("bank.carrier.restricted"):View.CarrierSummary);
+            return string.Join(Text.Text("tooltip.separator"),parts);
+        }
         if(View.VisibleTraits.Count>0)
             parts.Add(string.Join(Text.Text("tooltip.list-separator"),
                 View.VisibleTraits.Select(row=>string.Concat(row.Label,Text.Text("tooltip.pair-separator"),row.Value))));

@@ -63,7 +63,11 @@ public enum HostApiCapabilities
     GeneBank=1<<9,
     Breeding=1<<10,
     GameplayPolicies=1<<11,
-    Engineering=1<<12
+    Engineering=1<<12,
+    /// <summary>B6.5 当前主机玩家背包已装载载体 Host 权威只读投影</summary>
+    EngineeringCarrierProjection=1<<13,
+    /// <summary>B6.5 工程预览 Host 权威只读表型预测投影</summary>
+    EngineeringPhenotypePrediction=1<<14
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

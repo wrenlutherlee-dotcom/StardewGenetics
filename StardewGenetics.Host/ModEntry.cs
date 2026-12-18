@@ -99,7 +99,9 @@ public sealed class ModEntry : Mod
                 HostGameplayQuoteStatus.Unavailable,"host.breeding.unavailable"),
             policyLog:message=>Monitor.Log(message,LogLevel.Warn),
             engineeringPreview:(_,request)=>SubmitEngineeringPreview(request),
-            engineeringOperation:(_,request)=>SubmitEngineeringOperation(request));
+            engineeringOperation:(_,request)=>SubmitEngineeringOperation(request),
+            playerCarrierQuery:filter=>engineering?.QueryPlayerCarriers(filter)??new HostEngineeringCarrierQueryResult(
+                HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_unavailable"));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,

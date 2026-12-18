@@ -1,6 +1,6 @@
 # 公共 API（Alpha）
 
-当前公共 API 版本为 `0.2.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）。版本号只标识本轮候选契约，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，A7 完成集中审查与最终收敛，保持 `0.2.0-alpha` 并建立 Core/Host 冻结候选基线；正式冻结与长期兼容承诺须经用户综合实机验收确认。
+当前公共 API 与发行版本统一为 `0.3.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`，Core/Host/Base 程序集与 Host/Base manifest 同步）。版本号只标识候选契约与发行基线，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，A7 完成集中审查与最终收敛；B6.5 统一升级至 `0.3.0-alpha` 并仅保证本轮源码级契约兼容，不承诺旧二进制长期兼容；正式冻结与长期兼容承诺须经用户综合实机验收确认。下文 B6.1–B6.3 等历史小节中的 `0.2.0-alpha` 记录保留为历史基线。
 
 IStardewGeneticsApi 包含五组能力：
 - Genetics：IGeneticsQuery 提供材料校验、结构合法性、发育评估、位点表达、表型计算、遗传等价、能力/定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测与独立稳定性门槛查询；所有返回集合为只读快照，不暴露可变组合根。
@@ -193,4 +193,25 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - **可见性与筛选规则**：`HostEngineeringInfoVisibility` 四档映射保持 `Full/NoChromosomeStructure/NoAlleleDetails/SpeciesOnly`；隐藏字段必须为 `null`，且不得作为筛选条件（如 NoAlleleDetails/SpeciesOnly 下传 `LocusId`/`AlleleId`、SpeciesOnly 下传 `DefinitionId` 返回 `InvalidRequest` + `host.bank.filter_restricted`）；非法或缺失筛选（含 `null` filter）返回 `InvalidRequest` + `host.bank.invalid_request`；查询仅返回种质库中 `Carrier=true` 且与 Core `core.stored` 载体不变量一致的记录，损坏/变更返回 `Corrupt`。
 - **Base 契约**：`BaseHostApiContract.RequiredCapabilities` 追加 `HostApiCapabilities.Engineering`（B6.3 Base 需配套 B6.2+ Host；能力位/版本不提前升级）；Base 工程默认配置、解锁、职业策略与内容/配方为 Base 内部/资产契约（`EngineeringContent`/`WorkbenchContent`/`GameplayProfessionPolicies`），不改 Host 版本。宿主仍不依赖 Base/SpaceCore、不识别职业 ID。
 - **Core 扩展**：`StardewGenetics.Core.History.LifecycleService.MergeCarriers` 新增公开重载 `MergeCarriers(string firstId, string secondId, string newId, int quantity, GeneticTime time, string firstEvent, string secondEvent, string newEvent)` 支持部分合并（来源保留剩余数量与状态、接收方消耗并产生新批次/来源批次记录）；旧 7 参数完整合并重载保留且委托新重载。`BatchJointPreparation` 识别载体拆分/部分合并；`InventoryTransactionValidation`/`PhysicalInventoryGuard` 接受载体绑定但消耗仍拒绝载体槽；不新增任务/时钟/持久化字段。
-- **兼容影响**：`GeneticsApiVersion.Current` 与 Host API 版本保持 `0.2.0-alpha`，不提前 B6.5 升级；外部自行实现 `IGeneticsHostGeneBank` 的模组需补 `QueryGeneBankCarriers`（源/二进制变更记录，留 B6.5 统一兼容评估）；旧种质库 JSON/记录无 `Carrier` 时形状不变；新查询直接复用 B6.2 Host 工程可见性枚举，不新增可见性系统。自动化与未验证边界见 [TESTING.md](TESTING.md) B6.3；真实游戏/第三方/旧二进制兼容未验证。
+- **兼容影响**：B6.3 当时保持 `0.2.0-alpha`（现由 B6.5 统一升级为 `0.3.0-alpha`，见下节）；外部自行实现 `IGeneticsHostGeneBank` 的模组需补 `QueryGeneBankCarriers`（源/二进制变更记录，B6.5 已明确不承诺旧二进制兼容）；旧种质库 JSON/记录无 `Carrier` 时形状不变；新查询直接复用 B6.2 Host 工程可见性枚举，不新增可见性系统。自动化与未验证边界见 [TESTING.md](TESTING.md) B6.3；真实游戏/第三方/旧二进制兼容未验证。
+
+## B6.5 最终收敛：背包载体投影、权威表型预测与 `0.3.0-alpha` 契约（2026-12-19）
+
+- **版本与能力位**：`GeneticsApiVersion.Current = "0.3.0-alpha"`；Core/Host/Base 工程 `<Version>` 与 Host/Base `manifest.json` 统一为 `0.3.0-alpha`。`HostApiCapabilities` 追加 `EngineeringCarrierProjection = 1<<13`、`EngineeringPhenotypePrediction = 1<<14`（旧位数值不变）；`StartupApi.SupportedCapabilities` 与 `BaseHostApiContract.RequiredCapabilities` 同步包含；`RemoteWritesEnabled` 始终 false。未修改独立存档/检查点/同步协议版本或第三方依赖版本。
+
+- **背包已装载载体只读投影（A，增量只读）**：
+  - `IGeneticsHostEngineering` 追加 `HostEngineeringCarrierQueryResult QueryPlayerCarriers(string ownerId, HostEngineeringCarrierFilter? filter)`；接口提供默认实现返回 `Unavailable` + `host.engineering.carrier_query.unsupported`，保持旧第三方自实现方源/二进制兼容。
+  - 新类型：`HostEngineeringCarrierQueryStatus { Available, Unavailable, Uninitialized, Unauthorized, Corrupt, InvalidRequest }`；`HostEngineeringCarrierFilter(Visibility = Full, SpeciesId?, LocusId?, AlleleId?, DefinitionId?)`；`HostEngineeringCarrierEntry(SlotIndex, Resolved, CarrierMaterialId?, Quantity, QualifiedItemId, Visibility, SpeciesId?, DefinitionId?, ResourceId?, LocusId?, int? SourceCopyPosition?, AlleleId?, SourceMaterialId?, TraceId?, ExtractedAtClockId?, long? ExtractedAtTick?)`；`HostEngineeringCarrierQueryResult(Status, ErrorCode?, CoreRevision, Entries?)`。
+  - Host 仅观察当前主机玩家真实背包物品/绑定并回到当前权威 Core `Lifecycle` 载体记录解析；`Resolved=false` 表示该槽位无法确认（无绑定、绑定损坏/跨档、缺失/失活、数量或资源不符、双绑定、有效载荷无效等），绝不携带身份或载荷，不泄露具体失败原因。按与种质库相同的四档可见性表遮蔽（Full 全部；NoChromosomeStructure 隐藏来源副本；NoAlleleDetails 再隐藏位点/等位基因；SpeciesOnly 仅保留槽位、数量、物品与物种）；隐藏字段筛选返回 `InvalidRequest`（`host.engineering.filter_restricted`），非法/缺失筛选返回 `InvalidRequest`（`host.engineering.invalid_request`）；带载荷筛选时不返回无法确认槽位；不修改实体、Core、存储或回执。Base 不再读取 `modData` 绑定或猜测载荷；对该投影缺失/旧 Host 回退为未知手动选择，由 Host 预览/执行权威校验。
+
+- **工程预览表型预测投影（B，增量只读）**：
+  - 新增 `HostEngineeringPhenotypePredictionStatus { Known, Unknown, Restricted }`、`HostEngineeringPhenotypeValue(double? NumericValue, IReadOnlyList<string>? DiscreteValues, bool Blocked)`、`HostEngineeringPhenotypeEffect(string EffectId, HostEngineeringPhenotypeValue? Before, HostEngineeringPhenotypeValue? After, bool Changed)`、`HostEngineeringPhenotypePrediction(Status, ReasonCode?, Effects?)`。
+  - `HostEngineeringPreviewResult` 兼容追加 init 属性 `PredictedPhenotype`（旧构造签名不变）。Host 直接使用 Core 规划产生的权威候选记录（`edit.ResultRecord`）与现有 `PhenotypeService` 计算前后表型，不实现第二套遗传算法，不返回贡献位点/等位基因/互作内部规则；`Full`/`NoChromosomeStructure` 返回 `Known` 及效应前后值；`NoAlleleDetails`/`SpeciesOnly` 返回 `Restricted` 且不返回 `Effects`；提取返回 `Unknown`（`extraction_requires_recipient`，表型取决于受体）；评估不可用/异常返回 `Unknown`（`prediction_unavailable`）。投影仅代表确定性遗传表达，不保证随机突变或环境相关结果。预览不写入、不消耗、不改变随机状态，既有 `PlanToken`/修订/预期费用校验不变。
+  - Base 预览仅展示权威 `PredictedPhenotype`，已删除本地候选重建 `ApplyChangesForPreview` 与预览路径重复表型计算；Known/Unknown/Restricted 分别显示确定性说明、未知或受限提示，不伪造结果。
+
+- **全链路收敛、Base 种质库载体界面与清理（C）**：
+  - Base `EngineeringRuntime` 接入 `QueryPlayerCarriers`，映射时按投影可见性再次防御性遮蔽隐藏字段；`EngineeringWorkbenchViewModel` 修复多合法候选时误报“没有合法载体”的缺陷并提示手动选择；`EngineeringMaterialRules.CarrierInfoFromHost` 对未知可见性按最严 SpeciesOnly 处理。
+  - Base `GeneBankRuntime` 使用 `QueryGeneBankCarriers` 构建载体记录展示并按可见性过滤，使用 `QueryPlayerCarriers` 使背包合法已装载载体可经现有种质库界面整叠/单个存入、拆分取出、按数量取出与一键合并；客机只读共享快照增量携带 `IsCarrier`/`CarrierSummary`（协议版本仍 1，旧消息缺省安全）；空白承载物/普通物品/未确认载体仍不可存入，不开放新写 API 或容器。
+  - 仅修复已证实缺陷并清理冗余本地候选重建；保留单目标提取限制、异步工程暂缓决策、无批量提取/普通箱或指定槽位 UI/队列/能源/耗时/第三方自动化。
+
+- **兼容影响（源码级）**：`IGeneticsHostEngineering` 新增带默认实现的方法（旧实现方无需补方法但调用会得到 Unsupported/Unavailable）；`HostEngineeringPreviewResult` init 属性、新枚举/记录/Capability 位为增量；`HostGeneBankCarrierQuery` 内部改为与背包投影共用同一可见性投影表，公共行为不变；`GeneticsApiVersion.Current` 从 `0.2.0-alpha` 升至 `0.3.0-alpha`，Base 精确版本校验需 Core/Host/Base 同步升级；不承诺旧二进制兼容。`HostApiCapabilities.EngineeringCarrierProjection`/`EngineeringPhenotypePrediction` 可用于能力检测；Base 仍对未知预测（null/旧 Host）降级为 Unknown。真实游戏/UI/保存/双机/第三方加载与旧二进制兼容未验证，详见 [TESTING.md](TESTING.md) B6.5。
