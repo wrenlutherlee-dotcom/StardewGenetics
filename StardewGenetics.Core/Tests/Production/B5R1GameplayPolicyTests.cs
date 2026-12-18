@@ -125,8 +125,15 @@ public sealed class B5R1GameplayPolicyTests
         });
         var observations=new[]{sourceObservation,baselineObservation};
 
-        // 普通守卫保持严格等量：未绑定实体槽不能借普通计划增加数量。
+        // 普通守卫保持严格等量：未绑定实体槽不能借普通计划、单输出计划或已绑定物品增加数量。
         Assert.Null(PhysicalInventoryGuard.ForPlan(snapshot,clonalPlan,observations));
+        var singleIncreasePlan=new GeneticInventoryPlan("ordinary-increase","game",3,new[]
+        {
+            new InventorySlotChange(address,null,new GeneticInventorySlot(address,"clone",2))
+        });
+        Assert.Null(PhysicalInventoryGuard.ForPlan(snapshot,singleIncreasePlan,new[]{baselineObservation}));
+        Assert.Null(PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,singleIncreasePlan,
+            new[]{baselineObservation}));
         // 仅受控克隆专用守卫允许一个来源消耗 + 一个未绑定实体输出按计划增加。
         var guard=PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,clonalPlan,observations);
         Assert.NotNull(guard);
@@ -135,6 +142,23 @@ public sealed class B5R1GameplayPolicyTests
         Assert.True(guard.Matches(3,observations,new[]{"player","machine"},"game"));
         var increased=baselineObservation with{Quantity=2};
         Assert.False(guard.Matches(3,new[]{sourceObservation,increased},new[]{"player","machine"},"game"));
+        Assert.Null(PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,clonalPlan,
+            new[]{sourceObservation,baselineObservation with{Binding="bound"}}));
+        Assert.Null(PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,clonalPlan,
+            new[]{sourceObservation with{Binding=null},baselineObservation}));
+        Assert.Null(PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,
+            new GeneticInventoryPlan("same-material","game",3,new[]
+            {
+                new InventorySlotChange(sourceAddress,beforeSource,
+                    new GeneticInventorySlot(sourceAddress,"source",3)),
+                new InventorySlotChange(address,null,new GeneticInventorySlot(address,"source",2))
+            }),observations));
+        Assert.Null(PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,
+            new GeneticInventoryPlan("unreduced-source","game",3,new[]
+            {
+                new InventorySlotChange(sourceAddress,beforeSource,beforeSource),
+                new InventorySlotChange(address,null,new GeneticInventorySlot(address,"clone",2))
+            }),observations));
         Assert.False(guard.Matches(3,new[]{sourceObservation,baselineObservation with{Binding="bound"}},
             new[]{"player","machine"},"game"));
         Assert.False(guard.Matches(3,new[]{sourceObservation,baselineObservation with{PhysicalFingerprint="changed"}},

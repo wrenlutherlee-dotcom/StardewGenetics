@@ -694,11 +694,9 @@ internal sealed class HostGameplayPolicyEngine
             bool hasActive=active.Count>0;
             if(!hasActive)
             {
-                // 未匹配到有效倍率策略时保持基础规则，不触碰余数状态（清理不可能非零的旧基础键）。
+                // 未匹配到有效倍率策略时保持基础规则，不触碰余数状态；
+                // 当前未匹配/策略暂失/卸载不能证明条目永久失效，非零余额必须冻结保留。
                 string baseKey=CombinationKey(context,kind,baseDescriptor,baseVersion,baseRuleValue,active);
-                var stale=state.Find(context.PlayerId,context.Operation,kind,ResourceKey(context,kind),baseKey);
-                if(stale!=null){nextState=nextState.Remove(context.PlayerId,context.Operation,kind,
-                    ResourceKey(context,kind),baseKey);changed=true;}
                 return new KindResult(basePerUnit,(int)baseTotal,(int)baseTotal,1m,baseKey,false);
             }
             BigInteger unitFixed=(BigInteger)basePerUnit*combined.Numerator*FixedScale/combined.Denominator;
@@ -775,11 +773,8 @@ internal sealed class HostGameplayPolicyEngine
                 "host.inherent",1,0,active);
             if(!hasActive)
             {
-                var stale=state.Find(context.PlayerId,context.Operation,HostGameplayPolicyKind.OutputQuantity,
-                    ResourceKey(context,HostGameplayPolicyKind.OutputQuantity),combinationKey);
-                if(stale!=null){nextState=nextState.Remove(context.PlayerId,context.Operation,
-                    HostGameplayPolicyKind.OutputQuantity,
-                    ResourceKey(context,HostGameplayPolicyKind.OutputQuantity),combinationKey);changed=true;}
+                // 无生效产出策略时仅按基础产出执行，冻结保留旧非零余额，
+                // 不因当前未匹配/策略暂失/卸载或版本变化而静默丢弃。
                 return new KindResult(baseOutput,baseOutput,baseOutput,1m,combinationKey,false);
             }
             BigInteger unitFixed=(BigInteger)baseOutput*combined.Numerator*FixedScale/combined.Denominator;

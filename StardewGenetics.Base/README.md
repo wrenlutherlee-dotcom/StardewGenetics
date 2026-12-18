@@ -79,5 +79,5 @@
 ### B5.3-R2 定向收敛记录（2026-12-18，开发完成、自动化验收通过、实机验收待完成；Base 玩法语义未改）
 
 - Base 源码与默认配置未修改：保留 `TraditionalBreedingCostMultiplier=0.75`、`PropagationEfficiencyMultiplier=1.25`、`NurseryResourceCostMultiplier=0.8`、研究员科研 +25%、选育专家批次容量 +50% 与延期职业标记；`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false`、`RealRemoteWritesEnabled=false` 保持；无新职业/玩法/检测/延期内容。
-- 同步 Host/Core 收敛：余数保留可恢复冻结与 256 上限、容量满诊断/不自动清理（主动废弃余额维护语义待用户确认）；R1 `PhysicalInventoryGuard.ForPlan` 的增量放宽已收窄为仅受控克隆专用 `ForControlledClonalOutput`，普通库存/已绑定路径严格等量；`ClonalProductionPreparation` 宿主回调仅可写 `Extensions`。
-- 验证：Production 1003/1003、Base 181/181（0 失败/0 跳过；新增 7 项 Production 定向回归）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution 0 错误与既有 2 个 MSB3277 警告、打包/JSON/i18n/`git diff --check` 通过；真实游戏/保存崩溃窗口/双机/SpaceCore/StardewUI 未实机验证，保留 B10/专项门禁；详见仓库 `Docs/TESTING.md` B5.3-R2 节、`Docs/PERSISTENCE.md`、`Docs/API.md` 与 `Docs/REQUIREMENTS.md`。
+- 同步 Host/Core 收敛：余数保留可恢复冻结与 256 上限、容量满诊断/不自动清理且无生效策略分支不删除基础组合键非零条目（主动废弃余额维护语义待用户确认）；R1 `PhysicalInventoryGuard.ForPlan` 的增量放宽已收窄为仅受控克隆专用 `ForControlledClonalOutput`，普通库存/已绑定路径严格等量；`ClonalProductionPreparation` 宿主回调仅可写 `Extensions`。
+- 验证：Production 1005/1005、Base 181/181（0 失败/0 跳过；新增 9 项 Production 定向回归）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution 0 错误与既有 2 个 MSB3277 警告、打包/JSON/i18n/`git diff --check` 通过；真实游戏/保存崩溃窗口/双机/SpaceCore/StardewUI 未实机验证，保留 B10/专项门禁；详见仓库 `Docs/TESTING.md` B5.3-R2 节、`Docs/PERSISTENCE.md`、`Docs/API.md` 与 `Docs/REQUIREMENTS.md`。

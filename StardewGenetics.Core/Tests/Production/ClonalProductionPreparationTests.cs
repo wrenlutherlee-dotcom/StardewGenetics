@@ -194,6 +194,23 @@ public sealed class ClonalProductionPreparationTests
         Assert.Null(afterMutation.Lifecycle.Find("clone-mutated"));
         Assert.Null(afterMutation.Extensions.Read("Test.Owner","state"));
 
+        var lineageFixture=new Fixture();
+        Assert.Null(lineageFixture.Preparation.Prepare("rules",0,lineageFixture.Inventory(),
+            lineageFixture.Source,1,lineageFixture.Output,"clone-lineage",1,"game",Fixture.InputObject,
+            MaterialRoles.Harvest,Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1),0,
+            candidate=>{
+                candidate.Extensions.TryWrite("Test.Owner","state",1,"{\"ok\":true}",0);
+                candidate.Lineage.Found(lineageFixture.Core.InitialMaterials.Create("pack.plant"),
+                    "tamper-node","tamper-family");
+                return true;
+            }));
+        Assert.Equal(0,lineageFixture.Store.Read().Revision);
+        var afterLineage=lineageFixture.Restore(lineageFixture.Store.Read())!;
+        Assert.Equal(3,afterLineage.Lifecycle.Find("source")!.Quantity);
+        Assert.Null(afterLineage.Lifecycle.Find("clone-lineage"));
+        Assert.Null(afterLineage.Extensions.Read("Test.Owner","state"));
+        Assert.False(afterLineage.Lineage.TryGet("tamper-node",out _));
+
         var failFixture=new Fixture();
         Assert.Null(failFixture.Preparation.Prepare("rules",0,failFixture.Inventory(),failFixture.Source,1,
             failFixture.Output,"clone-failed",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
@@ -204,6 +221,17 @@ public sealed class ClonalProductionPreparationTests
             }));
         Assert.Equal(0,failFixture.Store.Read().Revision);
         Assert.Equal(3,failFixture.Restore(failFixture.Store.Read())!.Lifecycle.Find("source")!.Quantity);
+
+        var throwFixture=new Fixture();
+        Assert.Null(throwFixture.Preparation.Prepare("rules",0,throwFixture.Inventory(),throwFixture.Source,1,
+            throwFixture.Output,"clone-threw",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1),0,candidate=>{
+                candidate.Extensions.TryWrite("Test.Owner","state",1,"{\"ok\":true}",0);
+                throw new InvalidOperationException("callback failure");
+            }));
+        Assert.Equal(0,throwFixture.Store.Read().Revision);
+        Assert.Equal(3,throwFixture.Restore(throwFixture.Store.Read())!.Lifecycle.Find("source")!.Quantity);
+        Assert.Null(throwFixture.Restore(throwFixture.Store.Read())!.Lifecycle.Find("clone-threw"));
     }
 
     [Fact]

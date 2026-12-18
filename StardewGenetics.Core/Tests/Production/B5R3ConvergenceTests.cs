@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
@@ -27,6 +29,23 @@ public sealed class B5R3ConvergenceTests
     private static HostGameplayPolicyContext ClonalContext(int baseOutput=1,long playerId=42)=>
         new(playerId,"save-b5r3",HostGameplayOperationKind.ClonalProduction,1,"species.crop","mat-harvest",
             "(O)101","(BC)25",4,1200,"spring",null,1,baseOutput,"(O)102");
+
+    private static string ExpectedCombinationKey(HostGameplayOperationKind operation,HostGameplayPolicyKind kind,
+        string baseDescriptor,int baseVersion,int baseValue,
+        params (string Id,int Version,long Units)[] policies)
+    {
+        var builder=new StringBuilder();
+        builder.Append("stardew-genetics-gameplay-policy-v1|op=").Append((int)operation)
+            .Append("|kind=").Append((int)kind)
+            .Append("|base=").Append(baseDescriptor)
+            .Append("|version=").Append(baseVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append("|value=").Append(baseValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach(var item in policies.OrderBy(entry=>entry.Id,StringComparer.Ordinal))
+            builder.Append("|p=").Append(item.Id).Append(':')
+                .Append(item.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':')
+                .Append(item.Units.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
 
     private static HostGameplayPolicyEngine NurseryEngine(bool withPropagation,Action<string>? log=null)
     {
@@ -122,6 +141,93 @@ public sealed class B5R3ConvergenceTests
         Assert.Equal(1,evaluation.MaterialConsumption); // 基础 1:1 不触碰旧策略组合
         Assert.Equal(before,HostGameplayRemainderCodec.Encode(evaluation.NextRemainders!));
         Assert.Equal(800_000_000_000L,Assert.Single(evaluation.NextRemainders!.Entries).Units);
+    }
+
+    [Fact]
+    public void FrozenBaseKeyNonzeroRemainderIsPreservedWhenNoPolicyIsActive()
+    {
+        const string baseResource="species:species.crop|resource:(O)101";
+        string nurseryKey=ExpectedCombinationKey(HostGameplayOperationKind.Nursery,
+            HostGameplayPolicyKind.MaterialConsumption,Owner+".rule.nursery.material",1,1);
+        var nurseryEntry=new HostGameplayRemainderEntry(42,HostGameplayOperationKind.Nursery,
+            HostGameplayPolicyKind.MaterialConsumption,baseResource,nurseryKey,800_000_000_000L);
+        var nurseryState=new HostGameplayRemainderState(new[]{nurseryEntry});
+        string nurseryBefore=HostGameplayRemainderCodec.Encode(nurseryState);
+        var nurseryEvaluation=NurseryEngine(withPropagation:false)
+            .Evaluate(NurseryContext(),0,true,nurseryState);
+        Assert.True(nurseryEvaluation.Success,nurseryEvaluation.ErrorCode);
+        Assert.Equal(1,nurseryEvaluation.MaterialConsumption);
+        Assert.False(nurseryEvaluation.RemainderChanged);
+        Assert.Equal(nurseryBefore,HostGameplayRemainderCodec.Encode(nurseryEvaluation.NextRemainders!));
+
+        const string outputResource="species:species.crop|output:(O)102";
+        string clonalKey=ExpectedCombinationKey(HostGameplayOperationKind.ClonalProduction,
+            HostGameplayPolicyKind.OutputQuantity,"host.inherent",1,0);
+        var clonalEntry=new HostGameplayRemainderEntry(42,HostGameplayOperationKind.ClonalProduction,
+            HostGameplayPolicyKind.OutputQuantity,outputResource,clonalKey,250_000_000_000L);
+        var clonalState=new HostGameplayRemainderState(new[]{clonalEntry});
+        string clonalBefore=HostGameplayRemainderCodec.Encode(clonalState);
+        var clonalEvaluation=new HostGameplayPolicyRegistry().TryFreeze()!
+            .Evaluate(ClonalContext(),0,false,clonalState);
+        Assert.True(clonalEvaluation.Success,clonalEvaluation.ErrorCode);
+        Assert.Equal(1,clonalEvaluation.OutputQuantity);
+        Assert.False(clonalEvaluation.RemainderChanged);
+        Assert.Equal(clonalBefore,HostGameplayRemainderCodec.Encode(clonalEvaluation.NextRemainders!));
+    }
+
+    [Fact]
+    public void ZeroRemainderCleanupIsNotPersistedWhenNurseryPlanIsRejected()
+    {
+        var engine=NurseryEngine(withPropagation:true);
+        const string resource="species:"+BreedingTestEnv.SpeciesId+"|resource:(O)101";
+        string combination=ExpectedCombinationKey(HostGameplayOperationKind.Nursery,
+            HostGameplayPolicyKind.MaterialConsumption,Owner+".rule.nursery.material",1,1,
+            (Owner+".policy.nursery.resource",1,8000));
+        var remainderEntry=new HostGameplayRemainderEntry(42,HostGameplayOperationKind.Nursery,
+            HostGameplayPolicyKind.MaterialConsumption,resource,combination,200_000_000_000L);
+        var env=new BreedingTestEnv(seed:(core,save)=>{
+            var found=save.Lineage.Found(BreedingTestEnv.Record(core),"node-r2-zero","family-r2-zero");
+            save.Lifecycle.Track(found,"harvest-1",1,BreedingTestEnv.Time,"create-r2-zero");
+            Assert.True(HostGameplayRemainderCodec.TryWriteExtension(save,
+                new HostGameplayRemainderState(new[]{remainderEntry}),0));
+        });
+        var planner=new HostBreedingPlanner(env.Store,env.Restore,env.Core.Bindings,env.Mappings,
+            env.Core.EffectiveRuleFingerprint!,BreedingTestEnv.SaveId,BreedingTestEnv.PlayerContainer,engine);
+        var inventory=env.Snapshot(HostBreedingState.Empty,
+            new GeneticInventorySlot(env.PlayerSlot(0),"harvest-1",1));
+        var source=env.SourceItem(0,"harvest-1",1,999,BreedingTestEnv.HarvestItemId,harvestEligible:true);
+        string beforeCore=HostGameplayRemainderCodec.Encode(env.Current().Extensions
+            .Read(HostGameplayRemainderCodec.OwnerId,HostGameplayRemainderCodec.ExtensionKey) is { } extension
+                ? DecodeRemainders(extension.Payload) : HostGameplayRemainderState.Empty);
+        var evaluation=engine.Evaluate(new HostGameplayPolicyContext(42,BreedingTestEnv.SaveId,
+            HostGameplayOperationKind.Nursery,1,BreedingTestEnv.SpeciesId,"harvest-1",BreedingTestEnv.HarvestItemId,
+            null,10,0,null,null,1,1,BreedingTestEnv.SeedlingItemId),0,false,
+            DecodeRemainders(env.Current().Extensions.Read(HostGameplayRemainderCodec.OwnerId,
+                HostGameplayRemainderCodec.ExtensionKey)!.Payload));
+        Assert.True(evaluation.Success,evaluation.ErrorCode);
+        Assert.Equal(1,evaluation.MaterialConsumption);
+        Assert.Empty(evaluation.NextRemainders!.Entries); // 本次评估的 0.2+0.8=1.0 会使余数归零
+
+        var request=new HostBreedingRequest("r2-zero-reject",HostBreedingAction.Nursery,0,0,
+            SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,ExpectedMaterialId:"harvest-1",
+            FeePerItem:20,DurationDays:1,TransplantReductionDays:1);
+        var rejected=planner.PlanNursery(request,source,Array.Empty<HostBreedingEmptySlot>(),
+            inventory,env.Ids("r2-zero-reject",1),BreedingTestEnv.Time,1000);
+        Assert.Equal("host.breeding.no_space",rejected.ErrorCode);
+        Assert.Equal(0,env.Store.Read().Revision);
+        var stored=env.Current();
+        Assert.True(HostGameplayRemainderCodec.TryReadExtension(stored,out var remainders,
+            out int revision,out _));
+        Assert.Equal(1,revision);
+        var kept=Assert.Single(remainders.Entries);
+        Assert.Equal(200_000_000_000L,kept.Units);
+        Assert.Equal(beforeCore,HostGameplayRemainderCodec.Encode(remainders));
+
+        static HostGameplayRemainderState DecodeRemainders(string payload)
+        {
+            Assert.True(HostGameplayRemainderCodec.TryDecode(payload,out var decoded,out _));
+            return decoded!;
+        }
     }
 
     [Fact]
