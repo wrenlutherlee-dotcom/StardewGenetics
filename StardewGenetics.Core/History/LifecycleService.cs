@@ -1,6 +1,7 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.Inheritance;
 
 namespace StardewGenetics.Core.History;
 
@@ -20,6 +21,8 @@ public sealed record TrackedMaterial(GeneticRecord Record,string State,int Quant
 public sealed partial class LifecycleService
 {
     private readonly MaterialValidation validation;
+    private readonly DefinitionRegistry definitions;
+    private readonly InheritanceDefinitionRegistry? inheritance;
     private readonly Dictionary<string,LifecycleState> states=new(StringComparer.Ordinal);
     private readonly HashSet<(string From,string To)> transitions=new();
     private readonly Dictionary<string,TrackedMaterial> materials=new(StringComparer.Ordinal);
@@ -39,12 +42,15 @@ public sealed partial class LifecycleService
     public static IReadOnlyList<LifecycleState> CoreStates=>coreStates;
     /// <summary>内置生命周期转换定义只读快照。</summary>
     public static IReadOnlyList<LifecycleTransition> CoreTransitions=>coreTransitions;
-    public LifecycleService(DefinitionRegistry definitions)
+    public LifecycleService(DefinitionRegistry definitions,InheritanceDefinitionRegistry? inheritance=null)
     {
+        this.definitions=definitions;
+        this.inheritance=inheritance;
         validation=new(definitions);
         foreach(var state in coreStates)RegisterState(state);
         foreach(var transition in coreTransitions)RegisterTransition(transition.From,transition.To);
     }
+    internal bool HasEvent(string eventId)=>eventIds.Contains(eventId);
     public bool RegisterState(LifecycleState state)=>state!=null && !string.IsNullOrWhiteSpace(state.Id) && states.TryAdd(state.Id,state);
     public bool RegisterTransition(string from,string to)=>states.TryGetValue(from,out var f) && !f.Terminal &&
         states.ContainsKey(to) && transitions.Add((from,to));
@@ -62,8 +68,8 @@ public sealed partial class LifecycleService
         HistoryLevel level=HistoryLevel.Basic)
     {
         if(validation.Validate(record).Count!=0 || record.MaterialId!=null || string.IsNullOrWhiteSpace(materialId) ||
-            materials.ContainsKey(materialId) || quantity<=0 || !ValidTime(time) || !ValidEvent(eventId) ||
-            !Enum.IsDefined(typeof(HistoryLevel),level)) throw new ArgumentException("Invalid material registration.");
+            materials.ContainsKey(materialId) || carriers.ContainsKey(materialId) || quantity<=0 || !ValidTime(time) ||
+            !ValidEvent(eventId) || !Enum.IsDefined(typeof(HistoryLevel),level)) throw new ArgumentException("Invalid material registration.");
         var tracked=OperationRegistry.Snapshot(record with {MaterialId=materialId});
         materials.Add(materialId,new(tracked,"core.active",quantity,level,time,time));
         Append(materialId,eventId,time,"core.lifecycle.created",null,"core.active",quantity,null,level!=HistoryLevel.Off);

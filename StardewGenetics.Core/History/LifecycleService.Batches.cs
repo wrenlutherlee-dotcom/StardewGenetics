@@ -15,7 +15,7 @@ public sealed partial class LifecycleService
     }
     private bool BatchEvents(params string[] ids)=>sequence<=long.MaxValue-ids.Length&&
         ids.Distinct(StringComparer.Ordinal).Count()==ids.Length&&ids.All(ValidEvent);
-    private bool NewBatch(string id)=>!string.IsNullOrWhiteSpace(id)&&!materials.ContainsKey(id);
+    private bool NewBatch(string id)=>!string.IsNullOrWhiteSpace(id)&&!materials.ContainsKey(id)&&!carriers.ContainsKey(id);
     private void RecordBatch(string id,TrackedMaterial old,int amount,string next,GeneticTime time,string eventId,string operation,string? detail)
     {
         materials[id]=old with {Quantity=amount,State=next,UpdatedAt=time};

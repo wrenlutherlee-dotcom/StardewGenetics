@@ -5,6 +5,7 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Integration;
@@ -35,6 +36,12 @@ public sealed record GeneticContentPack
     public IReadOnlyList<DosageTraitRule> Dosage {get;init;}=Array.Empty<DosageTraitRule>();
     public IReadOnlyList<CarrierDefinition> Carriers {get;init;}=Array.Empty<CarrierDefinition>();
     public IReadOnlyList<OperationRecipe> Recipes {get;init;}=Array.Empty<OperationRecipe>();
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InheritanceCarrierDefinition>? InheritanceCarriers {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SpeciesInheritanceCapability>? InheritanceCapabilities {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CrossSpeciesInheritanceRule>? InheritanceCompatibility {get;init;}
 }
 
 public sealed record ContentPackSource(string OwnerId,string Json);
@@ -114,6 +121,9 @@ public static class ContentPackLoader
             EffectDefinition effect=>effect.Id,
             CarrierDefinition definition=>definition.Id,
             OperationRecipe recipe=>recipe.Id,
+            InheritanceCarrierDefinition definition=>definition.Id,
+            SpeciesInheritanceCapability capability=>capability.SpeciesId,
+            CrossSpeciesInheritanceRule rule=>rule.Id,
             _=>null
         };
         void Stage<T>(string name,Func<GeneticContentPack,IReadOnlyList<T>> select,
@@ -163,6 +173,12 @@ public static class ContentPackLoader
             Stage("Dosage",p=>p.Dosage,(r,v)=>r.RegisterDosage(v));
             if(errors.Count!=0)return Fail();
             Stage("Carriers",p=>p.Carriers,(r,v)=>r.RegisterCarrier(v));
+            if(errors.Count!=0)return Fail();
+            Stage("InheritanceCarriers",p=>p.InheritanceCarriers??Array.Empty<InheritanceCarrierDefinition>(),(r,v)=>r.RegisterInheritanceCarrier(v));
+            if(errors.Count!=0)return Fail();
+            Stage("InheritanceCapabilities",p=>p.InheritanceCapabilities??Array.Empty<SpeciesInheritanceCapability>(),(r,v)=>r.RegisterInheritanceCapability(v));
+            if(errors.Count!=0)return Fail();
+            Stage("InheritanceCompatibility",p=>p.InheritanceCompatibility??Array.Empty<CrossSpeciesInheritanceRule>(),(r,v)=>r.RegisterInheritanceCompatibility(v));
             if(errors.Count!=0)return Fail();
             Stage("Bindings",p=>p.Bindings,(r,v)=>r.RegisterBinding(v));
             if(errors.Count!=0)return Fail();

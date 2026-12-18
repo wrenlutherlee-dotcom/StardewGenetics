@@ -46,7 +46,7 @@ internal sealed class GeneticsQuery : IGeneticsQuery
         GeneticsCapability.LocusExpression|GeneticsCapability.GeneticEquivalence|
         GeneticsCapability.DefinitionCatalog|GeneticsCapability.ReproductionCompatibility|
         GeneticsCapability.ReproductionSimulation|GeneticsCapability.ReproductionPrediction|
-        GeneticsCapability.StabilityEvaluation;
+        GeneticsCapability.StabilityEvaluation|GeneticsCapability.InheritanceEngineering;
     private readonly GeneticsCore core;
     private readonly StructureAssessment structure;
     private readonly AlleleExpression expression;
@@ -114,7 +114,12 @@ internal sealed class GeneticsQuery : IGeneticsQuery
         Array.AsReadOnly(Integration.MaterialRoles.All.ToArray()),
         core.ExportSpeciesKernels(),
         core.LifecycleDefinitions.ExportStates(),
-        core.LifecycleDefinitions.ExportTransitions());
+        core.LifecycleDefinitions.ExportTransitions())
+    {
+        InheritanceCarriers=core.InheritanceDefinitions.ExportCarriers(),
+        InheritanceCapabilities=core.InheritanceDefinitions.ExportCapabilities(),
+        InheritanceCompatibility=core.InheritanceDefinitions.ExportCompatibility()
+    };
 
     public ReproductionCompatibility CheckReproduction(string ruleId,ReproductionParent first,
         ReproductionParent? second=null)=>core.Predictor.CheckCompatibility(ruleId,first,second);

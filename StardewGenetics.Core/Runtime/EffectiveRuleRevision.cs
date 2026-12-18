@@ -48,6 +48,17 @@ public static class EffectiveRuleRevision
         }
         var kernels=core.ExportSpeciesKernels();
         if(kernels.Count>0)Node()["SpeciesKernels"]=JsonSerializer.SerializeToNode(kernels);
+        if(core.InheritanceDefinitions.AnyRegistered)
+        {
+            Node()["InheritanceCarriers"]=JsonSerializer.SerializeToNode(core.InheritanceDefinitions.ExportCarriers());
+            Node()["InheritanceCapabilities"]=JsonSerializer.SerializeToNode(core.InheritanceDefinitions.ExportCapabilities());
+            Node()["InheritanceCompatibility"]=JsonSerializer.SerializeToNode(core.InheritanceDefinitions
+                .ExportCompatibility().Select(r=>new {
+                    r.Id,r.DonorSpeciesId,r.DonorLocusId,r.RecipientSpeciesId,r.RecipientLocusId,
+                    AlleleMapping=r.AlleleMapping?.OrderBy(p=>p.Key,StringComparer.Ordinal)
+                        .Select(p=>new{p.Key,p.Value}).ToArray()
+                }).ToArray());
+        }
         if(node!=null)element=JsonSerializer.SerializeToElement(node);
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))

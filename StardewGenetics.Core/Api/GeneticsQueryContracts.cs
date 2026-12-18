@@ -3,6 +3,7 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Reproduction;
 
@@ -23,7 +24,8 @@ public enum GeneticsCapability
     ReproductionCompatibility=1<<7,
     ReproductionSimulation=1<<8,
     ReproductionPrediction=1<<9,
-    StabilityEvaluation=1<<10
+    StabilityEvaluation=1<<10,
+    InheritanceEngineering=1<<11
 }
 
 /// <summary>公共查询版本、能力与规则冻结状态；规则指纹仅在冻结后提供。</summary>
@@ -55,7 +57,12 @@ public sealed record GeneticsCatalog(
     IReadOnlyList<string> MaterialRoles,
     IReadOnlyList<SpeciesKernelDescriptor> SpeciesKernels,
     IReadOnlyList<LifecycleState> LifecycleStates,
-    IReadOnlyList<LifecycleTransition> LifecycleTransitions);
+    IReadOnlyList<LifecycleTransition> LifecycleTransitions)
+{
+    public IReadOnlyList<InheritanceCarrierDefinition> InheritanceCarriers {get;init;}=Array.Empty<InheritanceCarrierDefinition>();
+    public IReadOnlyList<SpeciesInheritanceCapability> InheritanceCapabilities {get;init;}=Array.Empty<SpeciesInheritanceCapability>();
+    public IReadOnlyList<CrossSpeciesInheritanceRule> InheritanceCompatibility {get;init;}=Array.Empty<CrossSpeciesInheritanceRule>();
+}
 
 /// <summary>亲本兼容性判断结果；TransferRequired 仅表示需要先完成花粉传递，不否定遗传兼容。</summary>
 public sealed record ReproductionCompatibility(string RuleId,bool Compatible,

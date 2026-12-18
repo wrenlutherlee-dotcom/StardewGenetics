@@ -1,13 +1,17 @@
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Engineering;
 
 namespace StardewGenetics.Core.Persistence;
 
 public enum ProtectedLoadStatus { Ready, MissingDefinitions, InvalidData, WrongSave }
-public sealed record DefinitionProblem(string Location,string SpeciesId,IReadOnlyList<MaterialError> Errors);
+public sealed record DefinitionProblem(string Location,string SpeciesId,IReadOnlyList<MaterialError> Errors)
+{
+    public IReadOnlyList<InheritanceCarrierError>? InheritanceErrors {get;init;}
+}
 public sealed record ProtectedLoadResult(ProtectedLoadStatus Status,string Original,
     CoreSaveState? State=null,IReadOnlyList<DefinitionProblem>? Problems=null);
 
@@ -16,7 +20,8 @@ public static class ProtectedSaveLoader
 {
     public static ProtectedLoadResult Load(DefinitionRegistry definitions,string saveId,string raw,
         Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
+        InheritanceDefinitionRegistry? inheritance=null)
     {
         if(!CoreSaveCodec.TryDecode(raw,out var snapshot))
             return new(ProtectedLoadStatus.InvalidData,raw);
@@ -45,6 +50,42 @@ public static class ProtectedSaveLoader
         }
         foreach(var m in snapshot.Lifecycle.Materials)
             Check("material:"+m?.Record?.MaterialId,m?.Record);
+        foreach(var c in snapshot.Lifecycle.Carriers??Array.Empty<TrackedCarrier>())
+        {
+            if(c?.Carrier==null || c.Carrier.Payload==null){invalid=true;continue;}
+            var location="carrier:"+c.Carrier.MaterialId;
+            var speciesId=c.Carrier.Payload.SourceSpeciesId;
+            if(inheritance==null)
+            {
+                problems.Add(new(location,speciesId,Array.Empty<MaterialError>())
+                {
+                    InheritanceErrors=new[]{InheritanceCarrierError.UnknownDefinition}
+                });
+                continue;
+            }
+            var errors=InheritanceCarrierValidation.Validate(c.Carrier,inheritance);
+            if(errors.Count==0) continue;
+            if(errors.Any(e=>e is InheritanceCarrierError.UnknownDefinition or InheritanceCarrierError.UnknownSpecies
+                or InheritanceCarrierError.UnknownSchema or InheritanceCarrierError.SpeciesSchemaMismatch
+                or InheritanceCarrierError.UnknownLocus or InheritanceCarrierError.UnknownAllele))
+            {
+                var mapped=errors.Where(e=>e is InheritanceCarrierError.UnknownSpecies or InheritanceCarrierError.UnknownSchema
+                    or InheritanceCarrierError.UnknownLocus or InheritanceCarrierError.UnknownAllele or
+                    InheritanceCarrierError.SpeciesSchemaMismatch).Select(e=>e switch
+                {
+                    InheritanceCarrierError.UnknownSpecies=>MaterialError.UnknownSpecies,
+                    InheritanceCarrierError.UnknownSchema=>MaterialError.UnknownSchema,
+                    InheritanceCarrierError.SpeciesSchemaMismatch=>MaterialError.SpeciesSchemaMismatch,
+                    InheritanceCarrierError.UnknownLocus=>MaterialError.UnknownLocus,
+                    _=>MaterialError.UnknownAllele
+                }).Distinct().ToArray();
+                problems.Add(new(location,speciesId,Array.AsReadOnly(mapped))
+                {
+                    InheritanceErrors=errors
+                });
+            }
+            else invalid=true;
+        }
         foreach(var e in snapshot.Lifecycle.GeneticChanges)
         {
             Check("before:"+e?.EventId,e?.Before);
@@ -63,7 +104,7 @@ public static class ProtectedSaveLoader
         foreach(var record in JournalSaveValidation.Records(snapshot)) Check("journal",record);
         if(invalid) return new(ProtectedLoadStatus.InvalidData,raw,Problems:problems.AsReadOnly());
         if(problems.Count!=0) return new(ProtectedLoadStatus.MissingDefinitions,raw,Problems:problems.AsReadOnly());
-        return CoreSaveState.TryRestore(definitions,saveId,snapshot,out var state,configureLifecycle,createPollination,createOperations,createReproduction)
+        return CoreSaveState.TryRestore(definitions,saveId,snapshot,out var state,configureLifecycle,createPollination,createOperations,createReproduction,inheritance)
             ?new(ProtectedLoadStatus.Ready,raw,state)
             :new(ProtectedLoadStatus.InvalidData,raw);
     }

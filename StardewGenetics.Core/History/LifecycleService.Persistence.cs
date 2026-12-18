@@ -1,4 +1,7 @@
+using System.Text.Json.Serialization;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.Inheritance;
 
 namespace StardewGenetics.Core.History;
 
@@ -7,6 +10,8 @@ public sealed record LifecycleSnapshot(int Version,long Sequence,IReadOnlyList<T
     IReadOnlyList<GeneticChangeEntry> GeneticChanges)
 {
     public IReadOnlyList<BatchOrigin> BatchOrigins {get;init;}=Array.Empty<BatchOrigin>();
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<TrackedCarrier>? Carriers {get;init;}
 }
 
 public sealed partial class LifecycleService
@@ -20,15 +25,21 @@ public sealed partial class LifecycleService
         Array.AsReadOnly(materials.OrderBy(p=>p.Key,StringComparer.Ordinal)
             .Select(p=>p.Value).ToArray()),
         Array.AsReadOnly(eventIds.OrderBy(x=>x,StringComparer.Ordinal).ToArray()),
-        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.ToArray())) {BatchOrigins=Array.AsReadOnly(batchOrigins.Values.OrderBy(x=>x.Sequence).ToArray())};
+        Array.AsReadOnly(history.ToArray()),Array.AsReadOnly(geneticChanges.ToArray()))
+    {
+        BatchOrigins=Array.AsReadOnly(batchOrigins.Values.OrderBy(x=>x.Sequence).ToArray()),
+        Carriers=carriers.Count==0?null:Array.AsReadOnly(carriers.OrderBy(p=>p.Key,StringComparer.Ordinal)
+            .Select(p=>p.Value).ToArray())
+    };
 
     /// <summary>仅向空服务恢复；先完整验证并复制，再提交。自定义状态须提前注册。</summary>
     public bool Restore(LifecycleSnapshot snapshot)
     {
-        if(snapshot==null || snapshot.Version!=1 || sequence!=0 || materials.Count!=0 ||
+        if(snapshot==null || snapshot.Version!=1 || sequence!=0 || materials.Count!=0 || carriers.Count!=0 ||
             eventIds.Count!=0 || history.Count!=0 || geneticChanges.Count!=0 ||
             snapshot.Sequence<0 || snapshot.Materials==null || snapshot.EventIds==null ||
             snapshot.History==null || snapshot.GeneticChanges==null ||
+            snapshot.Carriers is {Count:>0} && inheritance==null ||
             snapshot.EventIds.Count!=snapshot.Sequence) return false;
         var ids=new HashSet<string>(StringComparer.Ordinal);
         foreach(var id in snapshot.EventIds)
@@ -41,10 +52,25 @@ public sealed partial class LifecycleService
                 string.IsNullOrWhiteSpace(m.State)||!states.ContainsKey(m.State) ||
                 !Enum.IsDefined(typeof(HistoryLevel),m.Level) ||
                 !Enum.IsDefined(typeof(BiologicalStatus),m.BiologicalStatus) ||
-                m.BiologicalStatus!=BiologicalStatus.Unknown && (m.Quantity!=1 || m.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual) ||
+                m.BiologicalStatus!=BiologicalStatus.Unknown && (m.Quantity!=1 || m.Record.Material.Kind!=GeneticMaterialKind.Individual) ||
                 !ValidTime(m.CreatedAt)||!ValidTime(m.UpdatedAt) ||
                 m.CreatedAt.ClockId!=m.UpdatedAt.ClockId || m.CreatedAt.Tick>m.UpdatedAt.Tick ||
                 !restored.TryAdd(m.Record.MaterialId,m with {Record=OperationRegistry.Snapshot(m.Record)}))
+                return false;
+        }
+        var restoredCarriers=new Dictionary<string,TrackedCarrier>(StringComparer.Ordinal);
+        foreach(var c in snapshot.Carriers??Array.Empty<TrackedCarrier>())
+        {
+            if(c==null || c.Carrier==null || c.Carrier.Payload==null ||
+                string.IsNullOrWhiteSpace(c.Carrier.MaterialId) ||
+                restored.ContainsKey(c.Carrier.MaterialId) || c.Quantity<=0 ||
+                string.IsNullOrWhiteSpace(c.State) || !states.ContainsKey(c.State) ||
+                !Enum.IsDefined(typeof(HistoryLevel),c.Level) ||
+                !ValidTime(c.CreatedAt)||!ValidTime(c.UpdatedAt) ||
+                c.CreatedAt.ClockId!=c.UpdatedAt.ClockId || c.CreatedAt.Tick>c.UpdatedAt.Tick ||
+                InheritanceCarrierValidation.Validate(c.Carrier,inheritance).Count!=0 ||
+                !restored.ContainsKey(c.Carrier.Payload.SourceMaterialId) ||
+                !restoredCarriers.TryAdd(c.Carrier.MaterialId!,c))
                 return false;
         }
         var byEvent=new Dictionary<string,MaterialHistoryEntry>(StringComparer.Ordinal);
@@ -53,9 +79,17 @@ public sealed partial class LifecycleService
         {
             if(e==null || string.IsNullOrWhiteSpace(e.EventId)||!ids.Contains(e.EventId) ||
                 e.Sequence<=last || e.Sequence>snapshot.Sequence ||
-                string.IsNullOrWhiteSpace(e.MaterialId)||!restored.TryGetValue(e.MaterialId,out var m) ||
-                m.Level==HistoryLevel.Off || e.Quantity<=0 || !ValidTime(e.Time) ||
-                e.Time.ClockId!=m.CreatedAt.ClockId || e.Time.Tick<m.CreatedAt.Tick || e.Time.Tick>m.UpdatedAt.Tick ||
+                string.IsNullOrWhiteSpace(e.MaterialId)) return false;
+            HistoryLevel level;
+            GeneticTime created;
+            GeneticTime updated;
+            if(restored.TryGetValue(e.MaterialId,out var m))
+            { level=m.Level; created=m.CreatedAt; updated=m.UpdatedAt; }
+            else if(restoredCarriers.TryGetValue(e.MaterialId,out var c))
+            { level=c.Level; created=c.CreatedAt; updated=c.UpdatedAt; }
+            else return false;
+            if(level==HistoryLevel.Off || e.Quantity<=0 || !ValidTime(e.Time) ||
+                e.Time.ClockId!=created.ClockId || e.Time.Tick<created.Tick || e.Time.Tick>updated.Tick ||
                 string.IsNullOrWhiteSpace(e.OperationId)||string.IsNullOrWhiteSpace(e.State)||!states.ContainsKey(e.State) ||
                 e.PreviousState!=null && !transitions.Contains((e.PreviousState,e.State)) ||
                 !byEvent.TryAdd(e.EventId,e)) return false;
@@ -78,9 +112,10 @@ public sealed partial class LifecycleService
                 return false;
             changes.Add(CopyChange(e));last=e.Sequence;
         }
-        if(!ValidateOrigins(snapshot.BatchOrigins,restored,snapshot.Sequence,out var origins))return false;
+        if(!ValidateOrigins(snapshot.BatchOrigins,restored,restoredCarriers,snapshot.Sequence,out var origins))return false;
         foreach(var p in origins)batchOrigins.Add(p.Key,p.Value);
         foreach(var p in restored) materials.Add(p.Key,p.Value);
+        foreach(var p in restoredCarriers) carriers.Add(p.Key,p.Value);
         eventIds.UnionWith(ids);
         history.AddRange(byEvent.Values.OrderBy(e=>e.Sequence));
         geneticChanges.AddRange(changes);

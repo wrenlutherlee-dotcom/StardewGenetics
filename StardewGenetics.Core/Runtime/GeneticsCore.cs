@@ -7,6 +7,7 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Operations;
@@ -31,6 +32,7 @@ public sealed class GeneticsCore
         Development.Freeze();
         Permissions.Freeze();
         Engineering.Freeze();
+        InheritanceDefinitions.Freeze();
         Carriers.Freeze();
         Recipes.Freeze();
         Mutations.Freeze();
@@ -50,6 +52,10 @@ public sealed class GeneticsCore
     public TraitEffectHandlers EffectHandlers {get;}=new();
     public EffectExecution Effects {get;}
     public DefinitionRegistry Definitions {get;}=new();
+    /// <summary>单等位基因遗传承载物定义、物种能力与跨物种兼容规则注册表。</summary>
+    public InheritanceDefinitionRegistry InheritanceDefinitions {get;}
+    /// <summary>Core 提取/编辑纯规划与权威状态应用入口；不处理库存、金币或游戏时钟。</summary>
+    public InheritanceEngineeringService InheritanceEngineering {get;}
     /// <summary>核心级生命周期状态与转换定义注册表。</summary>
     public LifecycleRegistry LifecycleDefinitions {get;}=new();
     private readonly Dictionary<string,SpeciesKernelRegistration> speciesKernels=new(StringComparer.Ordinal);
@@ -80,6 +86,7 @@ public sealed class GeneticsCore
     {
         this.calculationRandom=calculationRandom;
         Logger=logger??NullGeneticsLogger.Instance;
+        InheritanceDefinitions=new(Definitions);
         Carriers=new(Definitions);
         Bindings=new(Definitions,Carriers);
         Effects=new(EffectHandlers,Logger);
@@ -87,6 +94,7 @@ public sealed class GeneticsCore
         this.segregationOptions=segregationOptions??(_=>new(SegregationMode.SingleGamete));
         this.birthMutationTrigger=birthMutationTrigger;
         Validation=new(Definitions);InitialMaterials=new(Definitions);
+        InheritanceEngineering=new(Definitions,InheritanceDefinitions,Validation,()=>EffectiveRuleFingerprint);
         ReproductionRules=new(Definitions);Development=new(Definitions);
         Interactions=new(Definitions);Mutations=new(Definitions);
         Traits=new(Definitions);Dosage=new(Definitions);
@@ -206,14 +214,14 @@ public sealed class GeneticsCore
         lifecycle=>{LifecycleDefinitions.Apply(lifecycle);configure?.Invoke(lifecycle);};
 
     public CoreSaveState CreateSave(string saveId,Action<LifecycleService>? configureLifecycle=null)=>
-        CoreSaveState.Create(Definitions,saveId,LifecycleConfiguration(configureLifecycle),()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+        CoreSaveState.Create(Definitions,saveId,LifecycleConfiguration(configureLifecycle),()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId),InheritanceDefinitions);
 
     public bool TryRestoreSave(string saveId,CoreSaveSnapshot snapshot,[NotNullWhen(true)] out CoreSaveState? state,
         Action<LifecycleService>? configureLifecycle=null)=>
         CoreSaveState.TryRestore(Definitions,saveId,snapshot,out state,LifecycleConfiguration(configureLifecycle),
-            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId),InheritanceDefinitions);
 
     public ProtectedLoadResult LoadSave(string saveId,string raw,Action<LifecycleService>? configureLifecycle=null)=>
         ProtectedSaveLoader.Load(Definitions,saveId,raw,LifecycleConfiguration(configureLifecycle),
-            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId));
+            ()=>CreatePollination(saveId),()=>CreateOperations(saveId),()=>CreateReproduction(saveId),InheritanceDefinitions);
 }

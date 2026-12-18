@@ -29,19 +29,46 @@ public sealed partial class LineageService
         IReadOnlyList<GeneticRecord> parents,string? newFamilyId=null,
         HybridFamilyPolicy hybridPolicy=HybridFamilyPolicy.NewFamily)
     {
-        if(operation==LineageOperation.Initial || !Enum.IsDefined(typeof(LineageOperation),operation) ||
-            !Enum.IsDefined(typeof(HybridFamilyPolicy),hybridPolicy) || parents==null ||
-            parents.Count!=(operation==LineageOperation.Sexual?2:1))
+        if(!TryPrepareDescend(child,nodeId,ruleId,operation,parents,newFamilyId,hybridPolicy,
+            out var result,out var node) || result==null || node==null)
             throw new ArgumentException("Invalid lineage operation.");
-        var references=parents.Select(p=>{
-            if(validation.Validate(p).Count!=0) throw new ArgumentException("Invalid parent.");
+        nodes.Add(node.Id,node);
+        return result;
+    }
+
+    /// <summary>纯预览校验 Engineering 等单亲家系挂接；不修改节点集合。</summary>
+    internal bool TryPlanDescend(GeneticRecord? child,string? nodeId,string? ruleId,LineageOperation operation,
+        IReadOnlyList<GeneticRecord>? parents,string? newFamilyId,HybridFamilyPolicy hybridPolicy,
+        out GeneticRecord? result)
+    {
+        result=null;
+        if(!TryPrepareDescend(child,nodeId,ruleId,operation,parents,newFamilyId,hybridPolicy,out var prepared,out _))
+            return false;
+        result=prepared;
+        return true;
+    }
+
+    private bool TryPrepareDescend(GeneticRecord? child,string? nodeId,string? ruleId,LineageOperation operation,
+        IReadOnlyList<GeneticRecord>? parents,string? newFamilyId,HybridFamilyPolicy hybridPolicy,
+        out GeneticRecord? result,out LineageNode? node)
+    {
+        result=null; node=null;
+        if(child==null || string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(ruleId) ||
+            operation==LineageOperation.Initial || !Enum.IsDefined(typeof(LineageOperation),operation) ||
+            !Enum.IsDefined(typeof(HybridFamilyPolicy),hybridPolicy) || parents==null ||
+            parents.Count!=(operation==LineageOperation.Sexual?2:1) ||
+            validation.Validate(child).Count!=0 || nodes.ContainsKey(nodeId)) return false;
+        var references=new LineageReference?[parents.Count];
+        for(int i=0;i<parents.Count;i++)
+        {
+            var p=parents[i];
+            if(p==null || validation.Validate(p).Count!=0) return false;
             var reference=p.Lineage;
             if(reference?.NodeId!=null && (!nodes.TryGetValue(reference.NodeId,out var n) ||
                 n.FamilyId!=reference.FamilyId || n.Generation!=reference.Generation || n.Status!=reference.Status ||
-                n.SpeciesId!=p.Material.Identity.SpeciesId))
-                throw new ArgumentException("Unresolved parent node.");
-            return reference;
-        }).ToArray();
+                n.SpeciesId!=p.Material.Identity.SpeciesId)) return false;
+            references[i]=reference;
+        }
         bool known=references.All(p=>p is {Status:LineageStatus.Known,NodeId:not null,Generation:not null});
         bool mixed=references.Any(p=>p?.Status==LineageStatus.Mixed);
         var status=known?LineageStatus.Known:mixed?LineageStatus.Mixed:LineageStatus.Unknown;
@@ -49,12 +76,21 @@ public sealed partial class LineageService
         bool hybrid=families.Length>1;
         string? family=known && (!hybrid || hybridPolicy==HybridFamilyPolicy.FirstParent)
             ?references[0]!.FamilyId:newFamilyId;
-        if(string.IsNullOrWhiteSpace(family)) throw new ArgumentException("New family ID required.");
+        if(string.IsNullOrWhiteSpace(family)) return false;
         if((!known || hybrid && hybridPolicy==HybridFamilyPolicy.NewFamily) && nodes.Values.Any(n=>n.FamilyId==family))
-            throw new ArgumentException("New family ID already exists.");
-        int? generation=known?checked(references.Max(p=>p!.Generation!.Value)+(operation==LineageOperation.Sexual?1:0)):null;
-        return Attach(child,new(nodeId,family,child.Material.Identity.SpeciesId,operation,ruleId,
-            Array.AsReadOnly(references.Where(p=>p?.NodeId!=null).Select(p=>p!.NodeId!).ToArray()),generation,status));
+            return false;
+        int? generation;
+        try
+        {
+            generation=known?checked(references.Max(p=>p!.Generation!.Value)+(operation==LineageOperation.Sexual?1:0)):null;
+        }
+        catch(OverflowException){return false;}
+        var prepared=new LineageNode(nodeId!,family,child.Material.Identity.SpeciesId,operation,ruleId!,
+            Array.AsReadOnly(references.Where(p=>p?.NodeId!=null).Select(p=>p!.NodeId!).ToArray()),generation,status);
+        var attached=child with { Lineage=new(prepared.FamilyId,prepared.Id,prepared.Generation,prepared.Status) };
+        if(validation.Validate(attached).Count!=0) return false;
+        result=attached; node=prepared;
+        return true;
     }
 
     private GeneticRecord Attach(GeneticRecord record,LineageNode node)

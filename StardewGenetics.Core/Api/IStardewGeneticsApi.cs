@@ -80,5 +80,8 @@ public sealed class GeneticsApiSession
         public RegistrationStatus RegisterSpeciesKernel(Reproduction.SpeciesKernelRegistration registration)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterLifecycleState(History.LifecycleState state)=>RegistrationStatus.Closed;
         public RegistrationStatus RegisterLifecycleTransition(History.LifecycleTransition transition)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterInheritanceCarrier(Inheritance.InheritanceCarrierDefinition definition)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterInheritanceCapability(Inheritance.SpeciesInheritanceCapability capability)=>RegistrationStatus.Closed;
+        public RegistrationStatus RegisterInheritanceCompatibility(Inheritance.CrossSpeciesInheritanceRule rule)=>RegistrationStatus.Closed;
     }
 }

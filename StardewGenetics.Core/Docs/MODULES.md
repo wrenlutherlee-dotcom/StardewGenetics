@@ -7,7 +7,8 @@ Core 是独立遗传学引擎，不依赖游戏、SMAPI、Harmony、Host 或 Bas
 | Contracts / Definitions | 身份、遗传结构、染色体、位点、等位基因、物种及规则定义与校验；拒绝重复位点坐标、空白模板标识及配子倍性/内容不一致，零倍体空配子规范化。 |
 | Reproduction | 配子形成、染色体分离与重组、融合、子代形成、发育评估、克隆及授粉遗传结果；支持纯化空万能配子互补、确定性供体排序/重复拒绝与克隆深复制；支持启动期注册物种特定 `IGeneticKernel` 策略并复用默认核。 |
 | Expression | 基因表达、剂量、条件表达、互作、突变及表型聚合；可选 `MutationStabilityRule` 自然突变门槛、物种限定突变/互作、纯稳定性概率计算及冻结前表达引用校验。 |
-| Engineering | 对已登记遗传材料执行受约束的复制、编辑、分离及其他工程操作；稀疏删除全部位点输出合法零倍体空配子，配方校验操作与输入契约。 |
+| Engineering | 对已登记遗传材料执行受约束的复制、编辑、分离及其他工程操作；稀疏删除全部位点输出合法零倍体空配子，配方校验操作与输入契约。旧 `CarrierService`/`GeneticCarrier` 仍为整份 `GeneticRecord` 载体，保留旧语义不用于 B6.1 单等位基因承载物。 |
+| Inheritance（B6.1 新增） | 独立单等位基因遗传承载物定义/载荷/快照/版本化编解码/载荷指纹/全字段等价/绑定 v1；物种提取/编辑能力契约与显式跨物种兼容规则；纯提取/精准编辑规划与候选状态应用（指定副本/多倍体/原子多位点/真实等位基因/每替换按实际数量消耗匹配载体/无变化与结构倍性表型拒绝/独立新身份/Engineering 家系/EngineeringTrace）；`InheritanceDefinitionRegistry` 启动注册/冻结与 `EngineeringTraceStore` 溯源；不接触库存/金币/职业/游戏时钟/工作台/UI。 |
 | Materials / Lineage / History | 材料身份、批次数量、生命周期、亲本、世代、家系及历史来源；核心级生命周期状态/转换注册并应用到各存档，恢复校验已知非有性后代与亲本家系一致，查询/导出复用内部不可变快照。 |
 | Persistence | 存档快照、版本/规则指纹、计算日志、提交回执及恢复候选验证；稳定键序遗传快照，可选稳定性门槛、扩展生命周期定义或物种策略配置参与有效规则指纹（未配置时保持既有格式）。 |
 | Operations / Transactions | 计算请求幂等、候选状态准备、权威提交、材料授权及事务边界。 |
@@ -45,3 +46,8 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 
 - 生产 Core 的工程模块仍为现有 `Engineering/*` 通用原语：`BasicOperations`、`ChromosomeEditing`、`SparseLocusEditing`、`LocusEditing`、`SegregationOperations`、`OperationRegistry`、`OperationRecipes`、`CarrierService`、`JournaledOperations`；`CarrierService` 只承载整份 `GeneticRecord`/空载体，无单等位基因、来源字段（资源 ID/位点/来源物种/来源材料/日期）或受管承载物身份/等价堆叠。旧 `StardewGenetics/Core` 与旧 `GeneEditingService*` 仍在生产构建排除范围，仅历史参考。
 - D12.1–D12.7 已归档（[BASE_DESIGN.md](../../Docs/BASE_DESIGN.md) 2.7/28、[REQUIREMENTS.md](../../Docs/REQUIREMENTS.md) B6.0）：Core 规划负责单等位基因承载物/空白载体模型、破坏性定向提取与合法编辑（替换/原子多位点/指定副本/Core 合法性下跨物种；结构/倍性编辑延期）、独立新身份/血缘 `Engineering`/溯源与序列化兼容。这些尚未实现，具体字段/新契约/指纹与旧载体兼容待 B6.1 设计并批准；不得以 `CarrierService` 整记录语义或旧版万能配子替代。B6.0 未 build/test，未修改任何 Core 源码或游戏文件。
+
+## B6.1 Core 实施同步（2026-12-18，Core 自动化验收候选；E1–E7 已补充归档）
+
+- **新增模块与文件**：`Inheritance/` 下 `InheritanceCarrier.cs`（载荷/快照/结构校验/等价规则）、`InheritanceCarrierCodec.cs`（编解码/载荷指纹）、`InheritanceDefinitionRegistry.cs`（载体定义/物种能力/跨物种兼容注册与引用校验）、`InheritanceEngineeringService.cs`（纯 `PlanExtraction`/`PlanEdit`、`ApplyExtraction`/`ApplyEdit`、错误码/请求/计划/指纹）、`EngineeringTraceStore.cs`（`EngineeringTrace` 溯源/变化记录与可选快照）、`InheritanceCarrierBindingCodec.cs`（v1 绑定/解析）；`History/LifecycleService.Carriers.cs` 与 `LifecycleService.Persistence.cs` 增量支持 `TrackedCarrier`（共享状态机/事件/历史/批次来源/恢复，ID 与材料互斥）；`Lineage/LineageService.cs` 抽取 `TryPlanDescend` 纯预览并保持 `Descend` 行为；`Persistence/CoreSaveState.cs`/`ProtectedSaveLoader.cs` 可选 `Carriers`/`Engineering` 字段、`EngineeringTraces` 与可选 `InheritanceDefinitionRegistry` 恢复校验；`Runtime/GeneticsCore.cs`/`EffectiveRuleRevision.cs`/`Api/*`/`Content/GeneticContentPack.cs` 增量注册面、能力位、目录、内容包新阶段与条件规则指纹。旧 `Engineering/*` 原语、`CarrierService` 完整记录语义、生产排除旧引擎（`AssemblyBoundaryTests`）保持不变；未引入游戏/SMAPI/Host/Base/第三方依赖，未引入金币/职业/时钟/工作台/UI。
+- **边界与后续**：E1 空白普通耗材/已装载独立模型；E7 Core 注册/能力/目录/可选快照/条件指纹最小增量扩展与旧调用兼容；E2–E6 的费用/解锁/配方/并行槽/世界时间/普通箱/四页 UI、Host 工程任务/事务/持久化/策略扩展与 B6.5 `0.3.0-alpha` 版本统一不在 Core B6.1 实现；Host API/能力位/策略枚举未改。验证：新增 20 项 Production 测试，Production 1025/1025、Base 181/181、Core/Host Release Rebuild 0/0、Base/Solution 既有 2 个 SpaceCore MSB3277 警告、`git diff --check` 通过；真实游戏/UI/双机/旧二进制兼容/第三方真实加载未验证，详见 [TESTING.md](../../Docs/TESTING.md) B6.1 与 [API.md](../../Docs/API.md) B6.1。

@@ -2,6 +2,7 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Integration;
@@ -32,6 +33,12 @@ public interface IGeneticsRegistry
     RegistrationStatus RegisterLifecycleState(LifecycleState state);
     /// <summary>注册扩展生命周期转换；转换至少一端须位于调用者命名空间，且起始状态须为非终止状态。</summary>
     RegistrationStatus RegisterLifecycleTransition(LifecycleTransition transition);
+    /// <summary>注册单等位基因遗传承载物定义；定义 ID 须位于调用者命名空间。</summary>
+    RegistrationStatus RegisterInheritanceCarrier(InheritanceCarrierDefinition definition);
+    /// <summary>注册物种级工程能力契约；物种 ID 须位于调用者命名空间。</summary>
+    RegistrationStatus RegisterInheritanceCapability(SpeciesInheritanceCapability capability);
+    /// <summary>注册显式跨物种单等位基因兼容规则；规则 ID 须位于调用者命名空间。</summary>
+    RegistrationStatus RegisterInheritanceCompatibility(CrossSpeciesInheritanceRule rule);
 }
 
 /// <summary>宿主控制注册阶段；关闭后所有已发出的注册能力同时失效。</summary>
@@ -97,5 +104,11 @@ public sealed class RegistrationSession
             return core.LifecycleDefinitions.RegisterTransition(transition)
                 ?RegistrationStatus.Registered:RegistrationStatus.InvalidOrDuplicate;
         }
+        public RegistrationStatus RegisterInheritanceCarrier(InheritanceCarrierDefinition definition)=>
+            Add(definition?.Id,()=>core.InheritanceDefinitions.RegisterCarrier(definition!));
+        public RegistrationStatus RegisterInheritanceCapability(SpeciesInheritanceCapability capability)=>
+            Add(capability?.SpeciesId,()=>core.InheritanceDefinitions.RegisterCapability(capability!));
+        public RegistrationStatus RegisterInheritanceCompatibility(CrossSpeciesInheritanceRule rule)=>
+            Add(rule?.Id,()=>core.InheritanceDefinitions.RegisterCompatibility(rule!));
     }
 }

@@ -1,8 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
+using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Lineage;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Engineering;
@@ -18,6 +20,8 @@ public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
     public PollinationSnapshot? Pollination {get;init;}
     public IReadOnlyList<FulfillmentReceipt> Fulfillments {get;init;}=Array.Empty<FulfillmentReceipt>();
     public ExtensionDataSnapshot Extensions {get;init;}=new(1,Array.Empty<ExtensionData>());
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public EngineeringSnapshot? Engineering {get;init;}
 }
 
 /// <summary>统一恢复边界：候选服务全部通过验证后才返回，宿主负责替换及原子写入。</summary>
@@ -31,15 +35,17 @@ public sealed class CoreSaveState
     public PollinationService? Pollination {get;}
     public ExtensionDataStore Extensions {get;}=new();
     public CalculationFulfillment Fulfillments {get;}=new();
+    public EngineeringTraceStore EngineeringTraces {get;}=new();
     private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination,JournaledOperations? operations,JournaledReproduction? reproduction)
     {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;Operations=operations;Reproduction=reproduction;}
 
     public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
         Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
+        InheritanceDefinitionRegistry? inheritance=null)
     {
         if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
-        var lifecycle=new LifecycleService(definitions);
+        var lifecycle=new LifecycleService(definitions,inheritance);
         configureLifecycle?.Invoke(lifecycle);
         return new(saveId,new LineageService(definitions),lifecycle,createPollination?.Invoke(),createOperations?.Invoke(),createReproduction?.Invoke());
     }
@@ -47,20 +53,22 @@ public sealed class CoreSaveState
     public CoreSaveSnapshot Export(long revision)
     {
         if(revision<0) throw new ArgumentOutOfRangeException(nameof(revision));
-        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export(),OperationJournal=Operations?.Export(),ReproductionJournal=Reproduction?.Export(),Fulfillments=Fulfillments.Export()};
+        var snapshot=new CoreSaveSnapshot(1,SaveId,revision,Lineage.Export(),Lifecycle.Export()) {Extensions=Extensions.Export(),Pollination=Pollination?.Export(),OperationJournal=Operations?.Export(),ReproductionJournal=Reproduction?.Export(),Fulfillments=Fulfillments.Export(),Engineering=EngineeringTraces.Count==0?null:EngineeringTraces.ExportSnapshot()};
         if(!ReferencesValid(snapshot,Lineage)) throw new InvalidOperationException("Unresolved lineage references.");
         return snapshot;
     }
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
         [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
-        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null)
+        Func<JournaledOperations>? createOperations=null,Func<JournaledReproduction>? createReproduction=null,
+        InheritanceDefinitionRegistry? inheritance=null)
     {
         state=null;
         if(snapshot==null || snapshot.Version!=1 || snapshot.Revision<0 ||
             string.IsNullOrWhiteSpace(expectedSaveId) || snapshot.SaveId!=expectedSaveId) return false;
-        var candidate=Create(definitions,expectedSaveId,configureLifecycle,createPollination,createOperations,createReproduction);
+        var candidate=Create(definitions,expectedSaveId,configureLifecycle,createPollination,createOperations,createReproduction,inheritance);
         if(!candidate.Lineage.Restore(snapshot.Lineage) || !candidate.Lifecycle.Restore(snapshot.Lifecycle) ||
+            !candidate.EngineeringTraces.Restore(snapshot.Engineering) ||
             !candidate.Extensions.Restore(snapshot.Extensions) || !ReferencesValid(snapshot,candidate.Lineage)) return false;
         if(snapshot.Pollination!=null && (candidate.Pollination==null ||
             !candidate.Pollination.Restore(snapshot.Pollination))) return false;
@@ -83,8 +91,28 @@ public sealed class CoreSaveState
                 node.FamilyId==reference.FamilyId && node.SpeciesId==record.Material.Identity.SpeciesId &&
                 node.Generation==reference.Generation && node.Status==reference.Status;
         }
+        var materialIds=snapshot.Lifecycle.Materials.Where(m=>m?.Record?.MaterialId!=null)
+            .Select(m=>m.Record.MaterialId!).ToHashSet(StringComparer.Ordinal);
+        var carrierIds=(snapshot.Lifecycle.Carriers??Array.Empty<TrackedCarrier>())
+            .Where(c=>c?.Carrier?.MaterialId!=null).Select(c=>c.Carrier.MaterialId!).ToHashSet(StringComparer.Ordinal);
+        bool TraceReferencesValid(EngineeringTrace trace)
+        {
+            if(trace.SourceMaterialId==null || !materialIds.Contains(trace.SourceMaterialId)) return false;
+            if(trace.Kind==EngineeringTraceKind.Extraction)
+            {
+                if(trace.ResultMaterialId==null || !carrierIds.Contains(trace.ResultMaterialId)) return false;
+            }
+            else if(trace.ResultMaterialId==null || !materialIds.Contains(trace.ResultMaterialId)) return false;
+            if(trace.ConsumedCarriers.Any(c=>!carrierIds.Contains(c.CarrierMaterialId))) return false;
+            if(trace.Changes.Any(c=>!carrierIds.Contains(c.CarrierMaterialId))) return false;
+            if(trace.LineageNodeId!=null && !lineage.TryGet(trace.LineageNodeId,out _)) return false;
+            return true;
+        }
         return snapshot.Lifecycle.Materials.All(m=>Valid(m.Record)) &&
             snapshot.Lifecycle.GeneticChanges.All(e=>Valid(e.Before)&&Valid(e.After)) &&
+            (snapshot.Lifecycle.Carriers??Array.Empty<TrackedCarrier>()).All(c=>c?.Carrier!=null &&
+                c.Carrier.Payload!=null && materialIds.Contains(c.Carrier.Payload.SourceMaterialId)) &&
+            (snapshot.Engineering==null || snapshot.Engineering.Traces.All(TraceReferencesValid)) &&
             JournalSaveValidation.Records(snapshot).All(Valid) &&
             (snapshot.Pollination==null || snapshot.Pollination.Pending!=null &&
                 snapshot.Pollination.Pending.All(t=>t!=null && t.Pollen!=null && Valid(t.Pollen)));
