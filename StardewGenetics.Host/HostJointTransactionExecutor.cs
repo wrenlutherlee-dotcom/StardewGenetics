@@ -63,11 +63,16 @@ internal sealed class HostJointTransactionExecutor
         Func<InventoryAddress,SmapiPhysicalItemSlot?> resolveSlot,
         Func<InventorySlotChange,string?> outputItemId)
     {
-        if(resolveSlot==null||outputItemId==null)return JointCommitStatus.Rejected;
+        if(resolveSlot==null||outputItemId==null||prepared==null||plan==null||
+            prepared.Events is not {Count:1} events||
+            events[0] is not {Type:"core.propagation.clonal"}||
+            !HostJointRecoveryJournal.IsBatchInventoryOnly(new JointInventoryIntent(prepared,plan))||
+            guard==null)return JointCommitStatus.Rejected;
         return Execute(player,prepared,baseline,plan,guard,outputItemId,_=>true,
             context=>new SmapiJointPlayerInventory(context.Player,context.SaveId,context.Bindings,
                 context.Journal,context.Baseline,context.Plan,context.Guard,context.Current,
-                context.Candidate,context.OutputItemId,context.Checkpoint,false,resolveSlot));
+                context.Candidate,context.OutputItemId,context.Checkpoint,false,resolveSlot,
+                allowControlledClonalOutputIncrease:true));
     }
 
     /// <summary>主机背包及游标复用统一容器批次执行入口。</summary>

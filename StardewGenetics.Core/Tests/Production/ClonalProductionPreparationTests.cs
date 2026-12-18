@@ -164,6 +164,49 @@ public sealed class ClonalProductionPreparationTests
     }
 
     [Fact]
+    public void HostStateCallbackMayOnlyModifyExtensionsAndFailureLeavesCandidateUnchanged()
+    {
+        var fixture=new Fixture();
+        var inventory=fixture.Inventory();
+        var extensionOnly=fixture.Preparation.Prepare("rules",0,inventory,fixture.Source,1,
+            fixture.Output,"clone-ext",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1),0,
+            candidate=>candidate.Extensions.TryWrite("Test.Owner","state",1,"{\"ok\":true}",0));
+        Assert.NotNull(extensionOnly);
+        Assert.Equal(TransactionStatus.Committed,
+            new CoreTransactions(fixture.Store,fixture.Restore).Commit(extensionOnly!.Core).Status);
+        Assert.Equal("{\"ok\":true}",fixture.Restore(fixture.Store.Read())!.Extensions
+            .Read("Test.Owner","state")!.Payload);
+
+        var domainFixture=new Fixture();
+        var domainInventory=domainFixture.Inventory();
+        // 回调即使写入扩展并返回 true，也不能绕过生命周期/其他领域状态校验。
+        Assert.Null(domainFixture.Preparation.Prepare("rules",0,domainInventory,domainFixture.Source,1,
+            domainFixture.Output,"clone-mutated",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1),0,candidate=>
+            {
+                candidate.Extensions.TryWrite("Test.Owner","state",1,"{\"ok\":true}",0);
+                return candidate.Lifecycle.ConsumeBatch("source",1,new GeneticTime("game",9),"tamper");
+            }));
+        Assert.Equal(0,domainFixture.Store.Read().Revision);
+        var afterMutation=domainFixture.Restore(domainFixture.Store.Read())!;
+        Assert.Equal(3,afterMutation.Lifecycle.Find("source")!.Quantity);
+        Assert.Null(afterMutation.Lifecycle.Find("clone-mutated"));
+        Assert.Null(afterMutation.Extensions.Read("Test.Owner","state"));
+
+        var failFixture=new Fixture();
+        Assert.Null(failFixture.Preparation.Prepare("rules",0,failFixture.Inventory(),failFixture.Source,1,
+            failFixture.Output,"clone-failed",1,"game",Fixture.InputObject,MaterialRoles.Harvest,
+            Fixture.OutputObject,MaterialRoles.Seed,"pack.clone",new("game",1),0,candidate=>
+            {
+                candidate.Extensions.TryWrite("Test.Owner","state",1,"{\"ok\":false}",0);
+                return false;
+            }));
+        Assert.Equal(0,failFixture.Store.Read().Revision);
+        Assert.Equal(3,failFixture.Restore(failFixture.Store.Read())!.Lifecycle.Find("source")!.Quantity);
+    }
+
+    [Fact]
     public void PreparedTransactionIsIdempotentAndConflictingReplayIsRejected()
     {
         var fixture=new Fixture();

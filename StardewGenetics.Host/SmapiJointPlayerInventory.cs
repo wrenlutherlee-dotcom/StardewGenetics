@@ -15,7 +15,8 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         PhysicalInventoryGuard guard,Func<string,TrackedMaterial?> current,
         Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,string checkpoint,bool cloneSplit=false,
         Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
-        Func<InventorySlotChange,Item?>? ordinaryReplacement=null,HostSlotMutation? sideEffect=null)
+        Func<InventorySlotChange,Item?>? ordinaryReplacement=null,HostSlotMutation? sideEffect=null,
+        bool allowControlledClonalOutputIncrease=false)
     {
         if(journal.ForNext(checkpoint).Read()!=null)
             throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
@@ -37,7 +38,8 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         bool PreparePhysical(GeneticInventoryPlan plan)
         {
             writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
-                bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement);
+                bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement,
+                allowControlledClonalOutputIncrease);
             return writes!=null;
         }
 

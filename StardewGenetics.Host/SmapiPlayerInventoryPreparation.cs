@@ -13,7 +13,8 @@ internal static class SmapiPlayerInventoryPreparation
         SpeciesBindings bindings,Func<string,TrackedMaterial?> current,
         Func<string,TrackedMaterial?> candidate,Func<InventorySlotChange,string?> outputItemId,bool cloneSplit=false,
         Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
-        Func<InventorySlotChange,Item?>? ordinaryReplacement=null)
+        Func<InventorySlotChange,Item?>? ordinaryReplacement=null,
+        bool allowControlledClonalOutputIncrease=false)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
@@ -26,7 +27,9 @@ internal static class SmapiPlayerInventoryPreparation
             bindings,current,out var observations);
         if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=snapshot.Slots.Count||
             !scan.Snapshot.Slots.ToHashSet().SetEquals(snapshot.Slots))return null;
-        var expected=PhysicalInventoryGuard.ForPlan(snapshot,plan,observations);
+        var expected=allowControlledClonalOutputIncrease
+            ?PhysicalInventoryGuard.ForControlledClonalOutput(snapshot,plan,observations)
+            :PhysicalInventoryGuard.ForPlan(snapshot,plan,observations);
         if(expected==null||guard.Revision!=expected.Revision||
             !guard.Requirements.ToHashSet().SetEquals(expected.Requirements)||
             !guard.Matches(snapshot.Revision,observations,
@@ -52,8 +55,13 @@ internal static class SmapiPlayerInventoryPreparation
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
                 var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
                 var material=candidate(change.After.MaterialId);
-                if(observed==null||observed.Binding!=null||observed.Quantity>change.After.Quantity||
+                if(observed==null||observed.Binding!=null||
+                    (allowControlledClonalOutputIncrease
+                        ?observed.Quantity>change.After.Quantity
+                        :observed.Quantity!=change.After.Quantity)||
                     change.After.Quantity>old.maximumStackSize()||
+                    old.Stack!=observed.Quantity||
+                    SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint||
                     string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||mapping==null||
                     mapping.CarrierDefinitionId!=null||material==null||
                     material.State!="core.active"||material.Quantity!=change.After.Quantity||
@@ -64,11 +72,10 @@ internal static class SmapiPlayerInventoryPreparation
                         expectedId.Length>0&&old.QualifiedItemId!=expectedId)||
                     (change.OutputQuality is int expectedQuality&&
                         (old is StardewValley.Object qualityObject?qualityObject.Quality:0)!=expectedQuality)||
-                    change.OutputFlowerColor!=null||
-                    (resolveSlot!=null&&(old.Stack!=observed.Quantity||
-                        SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint)))
+                    change.OutputFlowerColor!=null)
                     return null;
-                int? bindQuantity=change.After.Quantity!=observed.Quantity?change.After.Quantity:null;
+                int? bindQuantity=allowControlledClonalOutputIncrease&&change.After.Quantity>observed.Quantity
+                    ?change.After.Quantity:null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
                     saveId,change.After.MaterialId,mapping.SpeciesId,
                     StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual,observed.Binding,candidate,

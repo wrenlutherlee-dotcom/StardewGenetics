@@ -232,7 +232,11 @@ internal sealed class HostGameplayPolicyRegistry
     }
 }
 
-/// <summary>Host 管理的余数记录：按玩家、操作、资源/产物类型、有效策略组合与版本隔离。</summary>
+/// <summary>
+/// Host 管理的余数记录：按玩家、操作、资源/产物类型、有效策略组合与版本隔离。
+/// 当前组合键匹配时为活跃；当前未匹配、职业暂失、模组暂卸载、配置改变或版本升级仅视为可恢复冻结，
+/// 现有契约无法从当前注册表证明永久失效，因此不存在自动废弃路径。
+/// </summary>
 internal sealed record HostGameplayRemainderEntry(
     long PlayerId,
     HostGameplayOperationKind Operation,
@@ -241,7 +245,7 @@ internal sealed record HostGameplayRemainderEntry(
     string CombinationKey,
     long Units);
 
-/// <summary>不可变、规范排序的有界余数状态；非零余数不会被自动逐出，容量满时拒绝新状态。</summary>
+/// <summary>不可变、规范排序的有界余数状态；零余数仅在匹配评估中删除，非零余数不会被自动逐出，容量满时拒绝新状态。</summary>
 internal sealed class HostGameplayRemainderState
 {
     internal static readonly HostGameplayRemainderState Empty=new(Array.Empty<HostGameplayRemainderEntry>());
@@ -726,7 +730,7 @@ internal sealed class HostGameplayPolicyEngine
                 if(existing==null&&nextState.Count>=HostGameplayRemainderCodec.MaximumEntries)
                 {
                     error=HostGameplayPolicyErrors.RemainderCapacity;
-                    Log($"{error}: remainder capacity reached for {context.Operation}/{kind}");
+                    LogRemainderCapacity(context,kind,resourceKey,nextState,combinationKey);
                     return new KindResult(0,0,0,1m,combinationKey,true);
                 }
                 var entry=new HostGameplayRemainderEntry(context.PlayerId,context.Operation,kind,resourceKey,
@@ -807,7 +811,8 @@ internal sealed class HostGameplayPolicyEngine
                 if(existing==null&&nextState.Count>=HostGameplayRemainderCodec.MaximumEntries)
                 {
                     error=HostGameplayPolicyErrors.RemainderCapacity;
-                    Log($"{error}: remainder capacity reached for clonal production");
+                    LogRemainderCapacity(context,HostGameplayPolicyKind.OutputQuantity,
+                        resourceKey,nextState,combinationKey);
                     return new KindResult(0,0,0,1m,combinationKey,true);
                 }
                 var entry=new HostGameplayRemainderEntry(context.PlayerId,context.Operation,
@@ -1007,6 +1012,28 @@ internal sealed class HostGameplayPolicyEngine
                 .Append(item.Units.ToString(CultureInfo.InvariantCulture));
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    /// <summary>
+    /// 容量满时输出可诊断信息：不把当前未匹配/暂失/卸载/配置或版本变化误判为永久失效，
+    /// 不逐出任何非零余额；主动废弃必须由另行批准的显式授权维护操作完成。
+    /// </summary>
+    private void LogRemainderCapacity(HostGameplayPolicyContext context,HostGameplayPolicyKind kind,
+        string resourceKey,HostGameplayRemainderState state,string requestedCombinationKey)
+    {
+        int samePlayer=state.Entries.Count(entry=>entry.PlayerId==context.PlayerId);
+        int sameResourceFrozen=state.Entries.Count(entry=>
+            entry.PlayerId==context.PlayerId&&entry.Operation==context.Operation&&entry.Kind==kind&&
+            string.Equals(entry.ResourceKey,resourceKey,StringComparison.Ordinal)&&
+            !string.Equals(entry.CombinationKey,requestedCombinationKey,StringComparison.Ordinal));
+        int distinctPlayers=state.Entries.Select(entry=>entry.PlayerId).Distinct().Count();
+        Log($"{HostGameplayPolicyErrors.RemainderCapacity}: capacity {state.Count}/"+
+            $"{HostGameplayRemainderCodec.MaximumEntries} reached for player {context.PlayerId} "+
+            $"{context.Operation}/{kind} resource '{resourceKey}'; retained nonzero entries={state.Count}, "+
+            $"samePlayer={samePlayer}, sameResourceFrozen={sameResourceFrozen}, "+
+            $"distinctPlayers={distinctPlayers}, zero=0; nonzero remainders are not evicted, "+
+            "permanent invalidity cannot be proven from the current registry, automatic cleanup is disabled, "+
+            "and abandoning balances requires an explicitly authorized maintenance operation.");
     }
 
     private void Log(string message)

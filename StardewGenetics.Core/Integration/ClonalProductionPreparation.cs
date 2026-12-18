@@ -46,7 +46,8 @@ public sealed class ClonalProductionPreparation
 
     /// <summary>
     /// 兼容性扩展重载：允许宿主在同一 Core 候选中附加并校验自身扩展状态（如玩法策略余数），
-    /// 附加回调失败则整个候选准备失败；不改变克隆遗传算法与事务模型。
+    /// 回调只可修改 Extensions 扩展区；任何对生命周期/家系/授粉/日志等无关领域状态的修改、
+    /// 回调异常或返回 false 都会使整个候选准备失败，不改变克隆遗传算法与事务模型。
     /// </summary>
     public JointInventoryIntent? Prepare(string rulesRevision,long coreRevision,
         GeneticInventorySnapshot inventory,InventoryAddress source,int consumedQuantity,
@@ -145,7 +146,34 @@ public sealed class ClonalProductionPreparation
         catch(ArgumentException){return false;}
         state.Lifecycle.Track(registered,outputMaterialId,outputQuantity,time,
             transactionId+":output",source.Level);
-        return applyHostState==null||applyHostState(state);
+        if(applyHostState==null)return true;
+        string before;
+        try{before=NonExtensionState(state);}
+        catch(Exception){return false;}
+        bool accepted;
+        try{accepted=applyHostState(state);}
+        catch(Exception){return false;}
+        if(!accepted)return false;
+        try{return NonExtensionState(state)==before;}
+        catch(Exception){return false;}
+    }
+
+    // 仅允许宿主回调修改扩展区；其他领域状态必须与克隆准备完成时逐字节一致。
+    private static string NonExtensionState(CoreSaveState state)
+    {
+        var snapshot=state.Export(0);
+        return JsonSerializer.Serialize(new
+        {
+            snapshot.Version,
+            snapshot.SaveId,
+            snapshot.Revision,
+            snapshot.Lineage,
+            snapshot.Lifecycle,
+            snapshot.OperationJournal,
+            snapshot.ReproductionJournal,
+            snapshot.Pollination,
+            snapshot.Fulfillments
+        });
     }
 
     private static string Hash<T>(T value)=>Convert.ToHexString(

@@ -1092,7 +1092,7 @@ public sealed class ModEntry : Mod
                 HostGameplayRemainderCodec.Encode(writtenRemainders)!=HostGameplayRemainderCodec.Encode(nextRemainders))
                 return false;
         }
-        var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
+        var guard=PhysicalInventoryGuard.ForControlledClonalOutput(scan.Snapshot,prepared.Inventory,observations);
         if(guard==null)return false;
         SmapiPhysicalItemSlot? Resolve(InventoryAddress address)
         {
