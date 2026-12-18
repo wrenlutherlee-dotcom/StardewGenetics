@@ -95,3 +95,15 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
   - 说明：育苗费、批次耗时/尝试上限、预测样本/组合上限、移栽减免天数等初版平衡参数由 Base 官方 `assets/breeding.json` 提供并在请求中传值，Host 仅校验安全范围（费用 0..1,000,000、耗时 1..30、移栽减免 0..7、尝试 1..100、批次模板/标识不变量）；异步恢复/持久化细节由 Host 内部维护，不暴露给调用方。
 - **预测与查询边界**：Base `BreedingPredictionEngine` 仅调用 Core `IGeneticsQuery.PredictReproduction`（默认保留 4096 组合上限，合法上限 100,000，仅在完整有效分布时标记精确）与 `IGeneticsQuery.SimulateReproduction`（默认 2048 / 高精度 8192 样本，独立随机源，不消耗生产随机、不产生材料/事件/库存/存档副作用）；重组/异常分离/随机发育/突变等返回 `Unsupported`/`LimitExceeded` 时降级为统计估计或受限摘要，不将截断结果当完整概率、不将非精确当作繁殖不可能；第三方自定义物种策略降级不模拟。预测分母区分全部尝试与存活子代，目标组合按同一子代联合统计；可见性复用 B2 `GeneticsVisibility` 与图鉴知识状态（未检测亲本仅展示许可摘要，困难仅摘要/范围，硬核不提供子代预测），完整基因型预测能力保留待 B5 合法检测知识自然解锁。
 - **Base 接口边界**：Base 仅通过 Host `IGeneticsHostBreeding`、`IGeneticsHostEntityInspection`、`IGeneticsHostGeneBank`、`IGeneticsQuery` 与 `GetResources` 组织工作台；`assets/breeding.json` 为官方配置最终资产（`StardewGenetics.Base/BreedingContent`，Content Patcher 可编辑），本地仅保存快捷键/提示等 `config.json` 偏好；育种权威批次/材料/恢复证据在 Host，不在 Base 建立第二权威副本。
+
+## B4-R 契约边界结论（2026-12-18，未修改公共 API）
+
+- 本轮仅文档与调查，公共 API 版本保持 `0.2.0-alpha`，未新增/修改任何 Core 或 Host 公共接口、能力位、错误码或存档格式；`RealRemoteWritesEnabled=false` 保持。Core/Host 冻结与 `0.2.0-alpha` 软冻结不变。
+- B4-R 设计可复用的既有正式契约：`IGeneticsQuery`（`Validate/AssessStructure/EvaluatePhenotype/Equivalent/CheckReproduction/SimulateReproduction/PredictReproduction/EvaluateStability/GetCatalog`，纯查询无副作用）、`IGeneticsResources`（主机经 `GetResources` 只读材料/历史/家系/扩展数据）、`IGeneticsHostApi`（状态/权限/只读映射/事件/受限 `SubmitOperation`/只读授权视图）、`IGeneticsHostEntityInspection`（主玩家只读实体解析，返回只读 `TrackedMaterial`）、`IGeneticsHostGeneBank`（主机权威种质库快照/受限操作）、`IGeneticsHostBreeding`（主机权威育种快照/受限操作）；Base 可拥有独立玩法持久化数据（见 PERSISTENCE），但不得成为 Core/Host 第二权威，不得绕过 Host 事务/权限。
+- 调查确认的契约缺口（仅为待批准建议，不构成 API 承诺，不实现）：
+  - **X01 客机低门槛只读/检测贡献**：`InspectEntity` 对非主玩家 `Unauthorized`，客机 `OnSaveLoaded` 关闭 Core 会话，`TryRegisterRemoteFounders` 受 `RealRemoteWritesEnabled=false` 阻断，Base 只读同步不能提交检测/贡献；是否增加 Host 自身范围只读扩展 + 主机验证贡献通道，或 B5 单人/主机先行，待负责人决策。
+  - **X02 来源化始祖**：Core 物种仅单一 `InitialPopulation`、Host 始祖登记无来源参数；若需旅行货车/沙漠/节日/赠礼/皮埃尔/Joja 来源差异，需批准 Core 内容包可选来源配置与 Host 兼容扩展，未配置时保持既有指纹。
+  - **X03 原版任务/特别订单扣除**：Host 未见 `Quest`/`SpecialOrder` 物品扣除路径接入；Base 委托验收不得绕过 Host 消耗受保护材料，需专项核查与最小受控操作/入口扩展。
+  - **X04 批量只读检查**：优先 Base 有界分批/缓存；B5 实测证明必要时再评估能力位保护的 Host 批量只读扩展。
+- 已确认的 Base 实现缺陷 C-01（不改变 API）：`WorkbenchContent.SeedBySlug`/构造使用磁盘资产而非 Content Patcher 最终资产，影响种子映射生成实验植株与工作台配方；详见 ARCHITECTURE.md 与 REQUIREMENTS.md 调查表，建议 B5 前评估最小修复。
+- 上述缺口在负责人批准前不修改 Core/Host/公共 API；B4-R 未改变 Base 对 Host 的依赖方向、第三方可不安装 Base 使用 Core/Host 的边界及无 Base 运行要求。

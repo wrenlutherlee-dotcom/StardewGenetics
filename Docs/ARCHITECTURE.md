@@ -75,3 +75,34 @@ Core 物种无关，负责遗传材料生命周期、发育、生殖资格、突
 - **Host 职责**：新增纯逻辑 `HostBreeding`（`breeding-v1` 状态/编解码/不变量/模板/虚拟槽观察/恢复意图白名单/生长规则/收获资格）、`HostBreedingPlanner`、`HostBreedingReproduction` 与游戏适配 `HostBreedingService`、`HostBreedingRuntimeAdapter`、`HostBreedingUprootProof`/`SmapiBreedingUprootMutation`；育苗/取苗/移栽（复用种植与取苗清除补偿）/自交/杂交/领取全部经既有 Host 联合库存事务、Core 检查点、恢复日志与保存门禁，不新建恢复框架；`HostBreedingService` 在 `ExtensionDataStore` 权威保存批次、亲本/产物模板与尝试结果，与 Core 生命周期和虚拟槽 `stardew.inventory/breeding/<materialId>` 联合校验；自然授粉/种植/收获与取苗已适配实验植株映射，育金子代保持常规种子及既有家系/世代语义；公共 API 兼容扩展 `IGeneticsHostBreeding`/`HostApiCapabilities.Breeding`（保持 `0.2.0-alpha` 与 `RealRemoteWritesEnabled=false`）。
 - **Base 职责**：`Gameplay/WorkbenchContent.cs` 通过 SMAPI `AssetRequested` 提供育种工作台实体/配方与专用贴图、46 物种实验植株物品与 `Data/Crops` 克隆；`Gameplay/BreedingConfig.cs` 与 `assets/breeding.json` 提供官方玩法候选配置（最终资产可供 Content Patcher 处理）；`Gameplay/BreedingPrediction.cs` 仅消费 Core `IGeneticsQuery` 组织精确/蒙特卡洛/受限预测、有界缓存、分批任务与可见性过滤，不复制遗传算法；`Gameplay/BreedingViewModels.cs` 与 `assets/views/BreedingWorkbench.sml` 提供四页正式 StardewUI Continued 界面、成本/耗时/兼容性/批次/目标性状与概率分布展示；`BreedingRuntime.cs` 经 Host 公共接口读快照/提交受限操作并组织客机只读过滤摘要；`Ui/GeneticsBrowserUi.cs` 与 `ModEntry` 接入输入、快捷键与每屏隔离菜单；Core 未修改，Base 不直接修改受保护实体/库存/Core 状态。
 - **真实游戏与性能边界**：物品贴图/`Data/Crops` 克隆、工作台输入接管、通过输入抑制打开菜单、StardewUI 渲染/缩放/手柄/分屏、Content Patcher 最终资产覆盖、第三方物种映射及实际预测耗时/内存/存档增长仍需在 B10 与玩家预览阶段实机验证；自动化通过不代表实机验收。
+
+### B4-R 沉浸感专项架构与契约边界（2026-12-18，仅调查/设计；无源码修改）
+
+> 详细需求见 [REQUIREMENTS.md](REQUIREMENTS.md) B18–B46，产品设计见 [BASE_DESIGN.md](BASE_DESIGN.md) 第 2/22 节，状态归属见 [PERSISTENCE.md](PERSISTENCE.md)，多人待决策见 [MULTIPLAYER.md](MULTIPLAYER.md)。本节只固定职责边界与已确认契约缺口，不新增 Core/Host 抽象、接口或依赖。
+
+- **职责归属（不改变三层边界）**：
+  - **Core**：继续只提供遗传领域模型/规则/表型/等价/稳定性/纯预测/模拟/注册/资源/事件契约；不引入具体玩法（项目、NPC、委托、登记、品鉴、经济、任务、技能）。B4-R 不要求修改 Core 遗传算法；B5 检测/批量检测复用 `IGeneticsQuery.EvaluatePhenotype/Equivalent/AssessStructure/CheckReproduction/PredictReproduction/SimulateReproduction/EvaluateStability` 与 Base 既有 `CodexDiscovery.RecordDetection/InheritCloneDetection` 能力，不复制第二套遗传算法；来源化初始群体（X02）若确需扩展必须另行批准并保持未配置时指纹/行为不变。
+  - **Host**：继续只做游戏实体身份、生命周期、权威事务、库存/恢复、持久化、多人权威、公共 API 与游戏效果适配；不承担 Base 玩法（项目/候选/需求/委托/登记/采用/历史/商业/档案/UI）。B4-R 新玩法复用 Host 既有 `IGeneticsHostEntityInspection`（只读实体检查）、`IGeneticsHostGeneBank`（种质库）、`IGeneticsHostBreeding`（育种）、`IGeneticsHostApi`（只读资源/映射/视图/事件/受限操作）与联合事务/恢复/保存门禁；不新建平行持久化/事务/恢复框架。
+  - **Base**：承担官方玩法数据与表现：B5 检测/科研/技能（SpaceCore 按批准接入）、B3/B4 增量项目/候选/目标筛选/推荐/批量、B7 多用途评价/品鉴/加工性状传递、B8 NPC 偏好/隐性需求/显性委托/采用/伙伴/世界记忆、B9 登记/历史/商业/采购/档案/外部商业种质、B10 教学与表现层少量代表场景。Base 拥有独立玩法持久化数据（见 PERSISTENCE）但不成为 Core/Host 第二权威；受保护材料/实体修改必须经 Host 正式公共操作/权威事务；可直接使用 SMAPI、游戏 API、Harmony、Content Patcher、StardewUI Continued、SpaceCore（B5 接入后）等已确认框架，须明确与 Host 补丁职责边界（如 NPC 礼物、商店/出货、任务交付、对话/信件/展示不得绕过 Host 消耗与事务）。
+  - **第三方/无 Base**：Core/Host 继续保持无 Base 独立运行；Base 数据驱动 NPC 偏好/需求/委托/用途/来源配置应走官方 JSON 与 Content Patcher 可扩展最终资产；第三方 NPC 不强制依赖 SVE/RSV/East Scarp/AI 模组，第三方物种实验植株由内容包提供 `seedling` 映射（Host `HostBreedingBindingIndex` 已支持，Base 仅自动生成官方 46 物种）；Base 不成为通用玩法框架，不新增通用任务/持久化/网络/插件框架。
+
+- **跨玩法架构约束（B4-R 设计冻结，具体实现待阶段）**：
+  1. **单一权威/引用而非复制**：项目、候选标记、品种登记、采用、品种历史、商业关系、品鉴、贡献与档案只通过稳定 ID 引用 Core/Host 权威材料/记录/批次或 Base 权威自身领域记录，不复制基因型、数量、库存、保护、XP；档案为派生聚合/可重建缓存，不重复持久化事实（详见 PERSISTENCE）。
+  2. **评价共享**：B7 多用途/感官评价作为 NPC 偏好（B29）、显性委托（B31）、商业采购（B35）、推荐与品鉴（B43）共用能力，Base 配置数据驱动（范围/公式待确认）；不建立多套平行评分或统一综合战力。
+  3. **知识与可见性统一**：所有新 UI/筛选/搜索/推荐/项目/检测/贡献/登记/委托复用 B2 `GeneticsVisibility`/`CodexPresentation`/B3 `GeneBankPresentation`/B4 预测过滤的同一可见性规则，隐藏/未检测信息不进入模型/搜索/计数/推荐/原因；知识/难度/规则/存档变化使派生缓存失效。
+  4. **操作减负不绕过约束**：批量检测/杂交/归档/整理、目标筛选、候选标记、推荐、受控重复均为 Base 对既有 Host 权威操作/Core 纯查询的组合与编排，不新增遗传引擎/任务引擎，不实现无人值守自动优化，不自动花费/消耗/绕过材料/成本/时间/事务/权限/恢复门禁；非目标成果仍可正常使用，不发放失败补偿。
+  5. **世界反馈轻量事件驱动**：采用、采购、销售、科研贡献、历史与条件对话/信件/少量表现层场景使用轻量品种引用（品种 ID/名称/代表性状），不要求 NPC 完整遗传库存或自主农业，不建立持续世界模拟；场景修改/兼容风险按 P2 控制，不新增独立竞赛。
+  6. **渐进与旧档安全**：新增系统须遵守 Host 生命周期、Base 数据版本化/损坏 fail-closed 与 Codex v1→v2（若引入）迁移；不强制重开/不批量重置旧档；旧档未受管理旧作物按原版安全运行，新功能默认不启用不存在的数据覆盖。
+  7. **多人门禁**：延续主机权威、客机只读、Base 只读同步校验模式与 `RealRemoteWritesEnabled=false`；新玩法多人语义未确认前不冻结、不开放远端写入（见 MULTIPLAYER）。
+
+- **已确认的明确缺陷（静态源码证据，本轮不修改）**：
+  - **C-01 最终资产读取不一致**：`StardewGenetics.Base/Gameplay/WorkbenchContent.cs` 的 `SeedBySlug()` 调用 `BaseOfficialContent.LoadAsset(modDirectory)` 直接读磁盘 `assets/genetics.json`，且 `ModEntry.Entry` 以磁盘 `BaseBreedingConfig.LoadAsset` 得到的 `breedingConfig` 构造 `WorkbenchContent`（`ModEntry.cs` 47–56 行）；`BreedingRuntime.OnSaveLoaded` 才使用 `BaseBreedingConfigRuntime.LoadFinal` 读取最终资产。结果：Content Patcher 对最终遗传资产中种子映射或 `StardewGenetics.Base/BreedingContent`（`WorkbenchRecipe`）的合法编辑不会反映到 `Data/Crops` 实验植株克隆与 `Data/CraftingRecipes` 配方，与 B4 文档“支持 Content Patcher 最终资产编辑”的完整承诺存在缺口。建议 B5 前评估最小修复（读取最终资产并验证与 SMAPI 资产请求/CP 就绪时序的先后，避免冷启动顺序问题），本轮仅记录、不修改源码、不声称真实 CP 行为已验证。
+
+- **已确认的契约局限与待批准最小扩展建议（仅记录，不实施、不构成公共 API 承诺）**：
+  - **X01 客机低门槛只读检查/检测贡献**：`Host/ModEntry.cs::InspectMaterialEntity` 对 `!Context.IsMainPlayer` 返回 `Unauthorized`；`OnSaveLoaded` 客机直接 `CloseSave` 仅开网络；`TryRegisterRemoteFounders` 受 `CanSubmitFieldRequest`（含 `RealRemoteWritesEnabled`）阻断；Base 客机只读快照不能提交检测/贡献。Base 无法绕过 Host 权限或直接读 Host 存档/ModData。最小建议见 REQUIREMENTS X01（方向 A：Host 能力位保护的自身范围只读扩展 + Base 主机验证请求/结算；方向 B：B5 先主机/单人、客机只读并延期）；涉及权限/隐私/同步/存档高风险，需批准与双机验收。
+  - **X02 来源化始祖/外部种质**：Core 物种仅单一 `InitialPopulation`，Host `SmapiFounderBootstrap`/`HostFounderCandidateSelection`/`InitialMaterialFactory.Select` 无来源维度，Base 无法选择来源基因型。最小建议：Core 内容包可选命名初始群体/来源配置（未配置时指纹不变）+ Host 始祖登记可选来源提示（未知回退默认）+ Base 来源映射与商店/事件接入。
+  - **X03 原版任务/特别订单交付受保护材料**：`SmapiConsumptionHook` 覆盖机器/商店/出货/食用/礼物/丢弃/种制机等，但源码未见 `Quest`/`SpecialOrder` 物品扣除路径 Host 接入；Base 不能绕过 Host 消耗受保护材料。最小建议：先专项核查原版扣除调用点，再按实际增加 Host 受控消耗/转移操作或窄化入口供 Base 委托验收使用，不建设通用任务引擎。
+  - **X04 批量只读检查（评估项，非 B5 阻塞）**：`IGeneticsHostEntityInspection.InspectEntity` 为逐实体调用；先由 Base 有界迭代/缓存/分批/分页（复用 `InspectionRevision` 与现有缓存失效）解决，B5 实测确有必要再评估 Host 批量只读能力位接口。
+  - **X05/X06 Base 内设计前置**：`CodexSaveState` v1 无贡献者/贡献记录 → B5 需设计版本化贡献/知识 schema 与 SpaceCore 经验边界（不重复存 XP/知识）；第三方 NPC 偏好数据格式/本地化及第三方物种显示名回退（`GeneticsBrowserText.DisplaySpeciesName` 缺失翻译回退 `species.unknown`）需在 B8 前数据驱动设计，不进入 Core/Host 依赖。
+
+- **Base 现有可复用骨架（B4-R 调查确认）**：`CodexRuntime`（`genetics-codex-v1`、`SaveRetryGate`、主客只读同步、`CodexDiscovery`、`CodexPresentation`、`GeneticsVisibility`）；`GeneBankRuntime`/`Gameplay/GeneBank*`（Host 权威存储/过滤/批量/收藏/保护）；`BreedingRuntime`/`Gameplay/BreedingPrediction.cs`/`BreedingViewModels.cs`/`WorkbenchContent`（批次/实验植株/三级预测/可见性/工作台 UI）；`Ui/GeneticsBrowserUi.cs` 每屏菜单与 `SmapiTooltipHook`；`BaseOfficialContent`/`BaseBreedingConfigRuntime` 最终资产入口；`assets/genetics.json`（46 物种/3 结构/367 映射/138 繁殖）与 `assets/breeding.json` 配置。新玩法复用这些骨架与 Host 契约，不重写组件或绕过公共 API。
