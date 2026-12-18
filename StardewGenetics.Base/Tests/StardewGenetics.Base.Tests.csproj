@@ -17,6 +17,7 @@
     <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
     <Compile Include="../Gameplay/FinalContentAssets.cs" Link="Base/Gameplay/FinalContentAssets.cs" />
     <Compile Include="../Gameplay/BreedingPrediction.cs" Link="Base/Gameplay/BreedingPrediction.cs" />
+    <Compile Include="../Gameplay/BreedingPredictionPresentation.cs" Link="Base/Gameplay/BreedingPredictionPresentation.cs" />
     <Compile Include="../Gameplay/BreedingViewModels.cs" Link="Base/Gameplay/BreedingViewModels.cs" />
     <Compile Include="../Gameplay/BreedingGuestSync.cs" Link="Base/Gameplay/BreedingGuestSync.cs" />
     <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
@@ -27,6 +28,7 @@
     <Compile Include="../Gameplay/GeneticsSkillConfig.cs" Link="Base/Gameplay/GeneticsSkillConfig.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/CodexDiscovery.cs" Link="Base/Gameplay/CodexDiscovery.cs" />
+    <Compile Include="../Gameplay/CodexKnowledgeEvents.cs" Link="Base/Gameplay/CodexKnowledgeEvents.cs" />
     <Compile Include="../Gameplay/CodexSession.cs" Link="Base/Gameplay/CodexSession.cs" />
     <Compile Include="../Gameplay/CodexPresentation.cs" Link="Base/Gameplay/CodexPresentation.cs" />
     <Compile Include="../Gameplay/CodexViewModels.cs" Link="Base/Gameplay/CodexViewModels.cs" />

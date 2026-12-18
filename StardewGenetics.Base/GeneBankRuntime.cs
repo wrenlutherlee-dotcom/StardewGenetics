@@ -307,22 +307,20 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         cachedHostViews=Array.Empty<GeneBankRecordView>();
     }
 
-    private IReadOnlyList<GeneBankRecordView> BuildHostViews(HostGeneBankSnapshot snapshot)
+    private IReadOnlyList<GeneBankRecordView> BuildHostViews(HostGeneBankSnapshot snapshot,bool observeMaterials)
     {
+        // 仅在玩家实际打开/刷新种质库视图时记录可观察知识；难度切换或后台共享快照不得自动产生永久知识。
+        if(observeMaterials&&snapshot.Records!=null)
+        {
+            foreach(var record in snapshot.Records)
+                codexRuntime.ObserveBankMaterial(record?.Lookup?.Material);
+        }
         var state=codexRuntime.Session.State;
         long codexRevision=codexRuntime.Session.Revision;
         int difficulty=(int)(state?.Difficulty??ResearchDifficulty.Normal);
         if(cachedCore==snapshot.CoreRevision&&cachedBank==snapshot.BankRevision&&
             cachedCodexRevision==codexRevision&&cachedDifficulty==difficulty)
             return cachedHostViews;
-        if(snapshot.Records!=null)
-        {
-            foreach(var record in snapshot.Records)
-                codexRuntime.ObserveBankMaterial(record?.Lookup?.Material);
-            state=codexRuntime.Session.State;
-            codexRevision=codexRuntime.Session.Revision;
-            difficulty=(int)(state?.Difficulty??ResearchDifficulty.Normal);
-        }
         var views=GeneBankPresentation.BuildRecords(snapshot.Records,catalog,query,state,
             state?.Difficulty??ResearchDifficulty.Normal,Text);
         cachedCore=snapshot.CoreRevision;
@@ -398,7 +396,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             return new(snapshot.Status,snapshot.ErrorCode,snapshot.CoreRevision,snapshot.BankRevision,
                 Array.Empty<GeneBankRecordView>(),Array.Empty<GeneBankInventoryItem>(),false,false,null);
         MaintainHostFavorites(snapshot);
-        var views=BuildHostViews(snapshot);
+        var views=BuildHostViews(snapshot,observeMaterials:true);
         var inventory=BuildInventory();
         bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
         return new(HostGeneBankReadStatus.Available,null,snapshot.CoreRevision,snapshot.BankRevision,
@@ -563,7 +561,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         try
         {
             MaintainHostFavorites(snapshot);
-            var views=BuildHostViews(snapshot);
+            var views=BuildHostViews(snapshot,observeMaterials:false);
             var codexState=codexRuntime.Session.State;
             hostSyncRevision=checked(hostSyncRevision+1);
             string session=hostSyncSessionId??=Guid.NewGuid().ToString("N");

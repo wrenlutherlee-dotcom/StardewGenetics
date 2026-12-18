@@ -222,10 +222,6 @@ internal sealed class BreedingPredictionEngine
         return rows.AsReadOnly();
     }
 
-    private bool HasMastered(CodexSaveState? state,string? materialId,GeneticRecord record)=>
-        !string.IsNullOrWhiteSpace(materialId)&&
-        CodexPresentation.FindMasteredGenotype(state,materialId,record,catalog)!=null;
-
     internal BreedingPredictionResult Analyze(BreedingPredictionInput input)
     {
         var job=CreateJob(input,out var immediate);
@@ -263,39 +259,13 @@ internal sealed class BreedingPredictionEngine
             immediateResult=Restricted(input,compatibility,code,"breeding.prediction.reason."+code,false,summary);
             return null;
         }
-        if(input.Difficulty==ResearchDifficulty.Hardcore)
+        var policy=BreedingPredictionPolicy.Evaluate(input.Difficulty);
+        if(!policy.ExactAllowed)
         {
-            immediateResult=Restricted(input,compatibility,"difficulty_hardcore",
-                "breeding.prediction.reason.difficulty_hardcore",false,summary);
+            immediateResult=Restricted(input,compatibility,policy.RestrictedReasonCode??"difficulty_restricted",
+                policy.RestrictedReasonKey??"breeding.prediction.reason.difficulty_restricted",false,summary);
             return null;
         }
-        if(input.Difficulty==ResearchDifficulty.Hard)
-        {
-            immediateResult=Restricted(input,compatibility,"difficulty_hard",
-                "breeding.prediction.reason.difficulty_hard",false,summary);
-            return null;
-        }
-        bool exactAllowed=GeneticsVisibility.Allows(input.Difficulty,GeneticInfoAccess.ExactOffspringPrediction);
-        if(!exactAllowed)
-        {
-            immediateResult=Restricted(input,compatibility,"difficulty_restricted",
-                "breeding.prediction.reason.difficulty_restricted",false,summary);
-            return null;
-        }
-        bool firstKnown=HasMastered(input.State,input.FirstMaterialId,input.First.Record);
-        bool secondKnown=second==null||HasMastered(input.State,input.SecondMaterialId??input.FirstMaterialId,second.Record);
-        if(!firstKnown||!secondKnown)
-        {
-            immediateResult=Restricted(input,compatibility,"unknown_parents",
-                "breeding.prediction.reason.unknown_parents",false,summary);
-            return null;
-        }
-        bool showGenotype=GeneticsVisibility.Allows(input.Difficulty,GeneticInfoAccess.MasteredGenetics);
-        bool showAlleles=showGenotype;
-        bool showChromosome=GeneticsVisibility.Allows(input.Difficulty,GeneticInfoAccess.ChromosomeStructure);
-        bool showPloidy=GeneticsVisibility.Allows(input.Difficulty,GeneticInfoAccess.MaterialPloidy);
-        bool showPhenotype=GeneticsVisibility.Allows(input.Difficulty,GeneticInfoAccess.ObservablePhenotype);
-        bool showTargets=showPhenotype;
         int maxCombinations=Math.Clamp(config.PredictionMaxCombinations,1,100_000);
         ReproductionPrediction prediction;
         try
@@ -314,8 +284,8 @@ internal sealed class BreedingPredictionEngine
                 immediateResult=Restricted(input,compatibility,"invalid_prediction",
                     "breeding.prediction.reason.invalid_prediction",false,summary);
             else
-                immediateResult=AnalyzeExact(input,prediction,compatibility,second,showGenotype,showAlleles,
-                    showChromosome,showPloidy,showPhenotype,showTargets,maxCombinations,totalCombinations,summary);
+                immediateResult=AnalyzeExact(input,prediction,compatibility,policy,maxCombinations,
+                    totalCombinations,summary);
             return null;
         }
         string limitation=prediction.Limitation??"core.prediction.unsupported";
@@ -331,8 +301,8 @@ internal sealed class BreedingPredictionEngine
                 false,summary);
             return null;
         }
-        return new BreedingMonteCarloJob(this,input,prediction,compatibility,second,showGenotype,showAlleles,
-            showChromosome,showPloidy,showPhenotype,showTargets,maxCombinations,summary);
+        return new BreedingMonteCarloJob(this,input,prediction,compatibility,second,policy,
+            maxCombinations,summary);
     }
 
     private bool IsCustomKernel(BreedingPredictionInput input,ReproductionParent first)
@@ -398,8 +368,7 @@ internal sealed class BreedingPredictionEngine
     }
 
     private BreedingPredictionResult AnalyzeExact(BreedingPredictionInput input,ReproductionPrediction prediction,
-        ReproductionCompatibility compatibility,ReproductionParent? second,bool showGenotype,bool showAlleles,
-        bool showChromosome,bool showPloidy,bool showPhenotype,bool showTargets,int maxCombinations,
+        ReproductionCompatibility compatibility,BreedingPredictionPolicy policy,int maxCombinations,
         long totalCombinations,IReadOnlyList<PresentationRow> parentSummary)
     {
         var schema=ResolveSchema(input.First.Record,catalog);
@@ -506,7 +475,7 @@ internal sealed class BreedingPredictionEngine
         }
         string viableText=FormatPercent(viableMass);
         string? fertilityText=viableMass>0?FormatPercent(fertileMass/viableMass):null;
-        return new BreedingPredictionResult
+        var raw=new BreedingPredictionResult
         {
             Mode=BreedingPredictionMode.Exact,
             IsComplete=true,
@@ -520,14 +489,14 @@ internal sealed class BreedingPredictionEngine
             ValidSamples=0,
             TotalCombinations=totalCombinations,
             MaxCombinations=maxCombinations,
-            ShowGenotype=showGenotype,
-            ShowAlleles=showAlleles,
-            ShowChromosome=showChromosome,
-            ShowPloidy=showPloidy,
-            ShowPhenotype=showPhenotype,
+            ShowGenotype=true,
+            ShowAlleles=true,
+            ShowChromosome=true,
+            ShowPloidy=true,
+            ShowPhenotype=true,
             ShowViability=true,
             ShowFertility=true,
-            ShowTargets=showTargets&&targets.Count>0,
+            ShowTargets=targets.Count>0,
             ViableRate=viableMass,
             FertilityRate=viableMass>0?fertileMass/viableMass:null,
             TargetCombinationProbability=targetProbability,
@@ -535,16 +504,17 @@ internal sealed class BreedingPredictionEngine
             FertilityRateText=fertilityText??text.Text("breeding.prediction.not_available"),
             TargetCombinationText=targetText,
             OutcomeRows=outcomeRows,
-            GenotypeRows=showGenotype?genotypeRows:Array.Empty<BreedingPredictionRow>(),
-            PhenotypeRows=showPhenotype?phenotypeRows:Array.Empty<BreedingPredictionRow>(),
-            PloidyRows=showPloidy?ploidyRows:Array.Empty<BreedingPredictionRow>(),
-            ChromosomeRows=showChromosome?chromosomeRows:Array.Empty<BreedingPredictionRow>(),
-            LinkageRows=showChromosome?linkageRows:Array.Empty<BreedingPredictionRow>(),
+            GenotypeRows=genotypeRows,
+            PhenotypeRows=phenotypeRows,
+            PloidyRows=ploidyRows,
+            ChromosomeRows=chromosomeRows,
+            LinkageRows=linkageRows,
             TargetRows=targetRows,
             ParentSummary=parentSummary,
             DenominatorAttemptsLabel=text.Text("breeding.denominator.attempts"),
             DenominatorOffspringLabel=text.Text("breeding.denominator.offspring")
         };
+        return BreedingPredictionPresentation.Apply(raw,policy);
     }
 
     private static IReadOnlyList<string> NormalizeTargets(IReadOnlyList<string>? targets)=>
@@ -561,12 +531,7 @@ internal sealed class BreedingPredictionEngine
         private readonly ReproductionPrediction prediction;
         private readonly ReproductionCompatibility compatibility;
         private readonly ReproductionParent? second;
-        private readonly bool showGenotype;
-        private readonly bool showAlleles;
-        private readonly bool showChromosome;
-        private readonly bool showPloidy;
-        private readonly bool showPhenotype;
-        private readonly bool showTargets;
+        private readonly BreedingPredictionPolicy policy;
         private readonly int maxCombinations;
         private readonly IReadOnlyList<PresentationRow> parentSummary;
         private readonly IReadOnlyList<string> targets;
@@ -595,20 +560,14 @@ internal sealed class BreedingPredictionEngine
 
         internal BreedingMonteCarloJob(BreedingPredictionEngine engine,BreedingPredictionInput input,
             ReproductionPrediction prediction,ReproductionCompatibility compatibility,ReproductionParent? second,
-            bool showGenotype,bool showAlleles,bool showChromosome,bool showPloidy,bool showPhenotype,
-            bool showTargets,int maxCombinations,IReadOnlyList<PresentationRow> parentSummary)
+            BreedingPredictionPolicy policy,int maxCombinations,IReadOnlyList<PresentationRow> parentSummary)
         {
             this.engine=engine;
             this.input=input;
             this.prediction=prediction;
             this.compatibility=compatibility;
             this.second=second;
-            this.showGenotype=showGenotype;
-            this.showAlleles=showAlleles;
-            this.showChromosome=showChromosome;
-            this.showPloidy=showPloidy;
-            this.showPhenotype=showPhenotype;
-            this.showTargets=showTargets;
+            this.policy=policy;
             this.maxCombinations=maxCombinations;
             this.parentSummary=parentSummary;
             targets=NormalizeTargets(input.TargetEffectIds);
@@ -742,7 +701,7 @@ internal sealed class BreedingPredictionEngine
                 "core.prediction.random_development"=>"breeding.prediction.reason.random_development",
                 _=>"breeding.prediction.reason.approximate"
             };
-            Result=new BreedingPredictionResult
+            var raw=new BreedingPredictionResult
             {
                 Mode=BreedingPredictionMode.Approximate,
                 IsComplete=true,
@@ -755,14 +714,14 @@ internal sealed class BreedingPredictionEngine
                 ValidSamples=samples,
                 TotalCombinations=prediction.TotalCombinations,
                 MaxCombinations=maxCombinations,
-                ShowGenotype=showGenotype,
-                ShowAlleles=showAlleles,
-                ShowChromosome=showChromosome,
-                ShowPloidy=showPloidy,
-                ShowPhenotype=showPhenotype,
+                ShowGenotype=true,
+                ShowAlleles=true,
+                ShowChromosome=true,
+                ShowPloidy=true,
+                ShowPhenotype=true,
                 ShowViability=true,
                 ShowFertility=true,
-                ShowTargets=showTargets&&targets.Count>0,
+                ShowTargets=targets.Count>0,
                 ViableRate=viable/(double)samples,
                 FertilityRate=viable>0?fertile/(double)viable:null,
                 TargetCombinationProbability=targetProbability,
@@ -772,16 +731,17 @@ internal sealed class BreedingPredictionEngine
                 TargetCombinationText=targetText,
                 UncertaintyNote=engine.text.Format("breeding.prediction.estimate.note",samples),
                 OutcomeRows=outcomeRows,
-                GenotypeRows=showGenotype?genotypeRows:Array.Empty<BreedingPredictionRow>(),
-                PhenotypeRows=showPhenotype?phenotypeRows:Array.Empty<BreedingPredictionRow>(),
-                PloidyRows=showPloidy?ploidyRows:Array.Empty<BreedingPredictionRow>(),
-                ChromosomeRows=showChromosome?chromosomeRows:Array.Empty<BreedingPredictionRow>(),
-                LinkageRows=showChromosome?linkageRows:Array.Empty<BreedingPredictionRow>(),
+                GenotypeRows=genotypeRows,
+                PhenotypeRows=phenotypeRows,
+                PloidyRows=ploidyRows,
+                ChromosomeRows=chromosomeRows,
+                LinkageRows=linkageRows,
                 TargetRows=targetRows,
                 ParentSummary=parentSummary,
                 DenominatorAttemptsLabel=engine.text.Text("breeding.denominator.attempts"),
                 DenominatorOffspringLabel=engine.text.Text("breeding.denominator.offspring")
             };
+            Result=BreedingPredictionPresentation.Apply(raw,policy);
         }
     }
 

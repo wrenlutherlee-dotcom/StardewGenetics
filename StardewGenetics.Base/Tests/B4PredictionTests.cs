@@ -63,41 +63,61 @@ public sealed class B4PredictionTests
     }
 
     [Fact]
-    public void UntestedParentsAndRestrictedDifficultiesExposeNoHiddenProbabilities()
+    public void PredictionUsesAllowedInformationWithoutDetectionAndRestrictedDifficultiesExposeNoHiddenProbabilities()
     {
         var (env,record,parent)=Setup();
+        var untestedState=new CodexSaveState();
+        string beforeUntested=CodexSaveStateCodec.Encode(untestedState);
         var normalUntested=env.Engine().Analyze(env.Input(B4PredictionEnv.SelfRule,parent,parent,
-            new CodexSaveState(),ResearchDifficulty.Normal,"mat-1",
+            untestedState,ResearchDifficulty.Normal,"mat-1",
             targets:new[]{B4PredictionEnv.EffectA}));
-        Assert.Equal(BreedingPredictionMode.Restricted,normalUntested.Mode);
-        Assert.False(normalUntested.IsComplete);
-        Assert.Equal("unknown_parents",normalUntested.ReasonCode);
+        Assert.Equal(BreedingPredictionMode.Exact,normalUntested.Mode);
+        Assert.True(normalUntested.IsComplete);
         Assert.True(normalUntested.Compatible);
-        Assert.Empty(normalUntested.GenotypeRows);
-        Assert.Empty(normalUntested.PhenotypeRows);
-        Assert.Empty(normalUntested.PloidyRows);
-        Assert.Empty(normalUntested.TargetRows);
-        Assert.Null(normalUntested.ViableRate);
-        Assert.Null(normalUntested.TargetCombinationProbability);
-        Assert.DoesNotContain(normalUntested.OutcomeRows,row=>row.Probability>0);
+        Assert.Equal(3,normalUntested.GenotypeRows.Count);
+        Assert.NotEmpty(normalUntested.PhenotypeRows);
+        Assert.Single(normalUntested.PloidyRows);
+        Assert.Single(normalUntested.TargetRows);
+        Assert.Equal(1d,normalUntested.ViableRate!.Value,6);
+        Assert.Equal(0.75,normalUntested.TargetCombinationProbability!.Value,6);
+        Assert.True(normalUntested.ShowGenotype);
+        Assert.False(normalUntested.ShowChromosome);
+        Assert.Empty(normalUntested.ChromosomeRows);
+        Assert.Equal(beforeUntested,CodexSaveStateCodec.Encode(untestedState));
+        Assert.Empty(untestedState.Detections);
+        Assert.Empty(untestedState.Genotypes);
+        Assert.Empty(untestedState.Contributions);
 
         var state=env.MasterState(ResearchDifficulty.Hard,("mat-1",record));
         var hard=env.Engine().Analyze(env.Input(B4PredictionEnv.SelfRule,parent,parent,state,
             ResearchDifficulty.Hard,"mat-1",targets:new[]{B4PredictionEnv.EffectA}));
         Assert.Equal(BreedingPredictionMode.Restricted,hard.Mode);
         Assert.Equal("difficulty_hard",hard.ReasonCode);
+        Assert.True(hard.Compatible);
+        Assert.NotEmpty(hard.ParentSummary);
+        Assert.Empty(hard.OutcomeRows);
         Assert.Empty(hard.GenotypeRows);
         Assert.Empty(hard.PhenotypeRows);
+        Assert.Empty(hard.PloidyRows);
+        Assert.Empty(hard.TargetRows);
+        Assert.Null(hard.ViableRate);
         Assert.Null(hard.TargetCombinationProbability);
         Assert.False(hard.IsComplete);
+        Assert.DoesNotContain(hard.ParentSummary,row=>row.Value.Contains("A / a",StringComparison.Ordinal));
 
         var hardcoreState=env.MasterState(ResearchDifficulty.Hardcore,("mat-1",record));
         var hardcore=env.Engine().Analyze(env.Input(B4PredictionEnv.SelfRule,parent,parent,hardcoreState,
-            ResearchDifficulty.Hardcore,"mat-1"));
+            ResearchDifficulty.Hardcore,"mat-1",targets:new[]{B4PredictionEnv.EffectA}));
         Assert.Equal(BreedingPredictionMode.Restricted,hardcore.Mode);
         Assert.Equal("difficulty_hardcore",hardcore.ReasonCode);
+        Assert.NotEmpty(hardcore.ParentSummary);
+        Assert.Empty(hardcore.OutcomeRows);
         Assert.Empty(hardcore.GenotypeRows);
+        Assert.Empty(hardcore.PhenotypeRows);
+        Assert.Empty(hardcore.TargetRows);
         Assert.Null(hardcore.ViableRate);
+        Assert.Null(hardcore.TargetCombinationProbability);
+        Assert.DoesNotContain(hardcore.ParentSummary,row=>row.Value.Contains("%",StringComparison.Ordinal));
     }
 
     [Fact]

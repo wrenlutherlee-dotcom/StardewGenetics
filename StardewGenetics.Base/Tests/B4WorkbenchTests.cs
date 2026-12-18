@@ -180,7 +180,7 @@ public sealed class B4WorkbenchTests
     }
 
     [Fact]
-    public void PredictionFiltersByKnowledgeAndDifficultyAndInvalidatesOnChanges()
+    public void PredictionFiltersByDifficultyAndInvalidatesOnChangesWithoutDetectionRequirement()
     {
         var fixture=new Fixture(mastered:true);
         var vm=fixture.Harness.Vm;
@@ -222,15 +222,20 @@ public sealed class B4WorkbenchTests
             ?vm.CurrentPrediction.ReasonCode:"");
         Assert.Empty(vm.PredictionGenotypeRows);
 
-        // Untested parents never expose probabilities.
+        // Normal no longer requires a missing detection entry: prediction uses permitted information only.
+        var emptyState=new CodexSaveState();
         fixture.Harness.Source=fixture.Harness.Source with {Difficulty=ResearchDifficulty.Normal,CodexRevision=5,
-            CodexState=new CodexSaveState()};
+            CodexState=emptyState};
         vm.Refresh();
         vm.RunPrediction();
-        Assert.Equal(BreedingPredictionMode.Restricted,vm.CurrentPrediction!.Mode);
-        Assert.Equal("unknown_parents",vm.CurrentPrediction.ReasonCode);
-        Assert.Empty(vm.PredictionGenotypeRows);
-        Assert.False(vm.HasPredictionGenotypes);
+        Assert.Equal(BreedingPredictionMode.Exact,vm.CurrentPrediction!.Mode);
+        Assert.Equal(3,vm.PredictionGenotypeRows.Count);
+        Assert.True(vm.HasPredictionGenotypes);
+        Assert.Empty(emptyState.Detections);
+        Assert.Empty(emptyState.Genotypes);
+        Assert.Empty(emptyState.Contributions);
+        Assert.Empty(emptyState.Species);
+        Assert.Empty(emptyState.Traits);
 
         // Save generation switch invalidates selection-bound result.
         fixture.Harness.Source=fixture.Harness.Source with {SaveGeneration=2,CodexState=fixture.Mastered,

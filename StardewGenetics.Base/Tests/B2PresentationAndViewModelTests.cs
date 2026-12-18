@@ -46,13 +46,13 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Contains("Genetic Stability",allText);
         Assert.Contains("50%",allText);
         Assert.Contains("2n",allText);
-        Assert.Contains("Not tested yet (requires gene testing)",allText);
+        Assert.Contains("Not yet mastered",allText);
         Assert.Contains("Unknown",allText);
         Assert.DoesNotContain(allText,value=>value.Contains("StardewGenetics.",StringComparison.Ordinal));
         Assert.NotNull(presentation.TooltipSuffix);
         Assert.Contains("Species: Parsnip",presentation.TooltipSuffix,StringComparison.Ordinal);
         Assert.Contains("Ploidy: 2n",presentation.TooltipSuffix,StringComparison.Ordinal);
-        Assert.Contains("Genotype: Not tested yet",presentation.TooltipSuffix,StringComparison.Ordinal);
+        Assert.Contains("Genotype: Not yet mastered",presentation.TooltipSuffix,StringComparison.Ordinal);
         Assert.Contains("Press F8 for details",presentation.TooltipSuffix,StringComparison.Ordinal);
     }
 

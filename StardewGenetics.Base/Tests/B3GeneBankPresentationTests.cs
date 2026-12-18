@@ -144,7 +144,7 @@ public sealed class B3GeneBankPresentationTests
         Assert.True(view.MasteredAllowed);
         Assert.False(view.GenotypeMasteredVisible);
         Assert.Null(view.VisibleGenotypeKey);
-        Assert.Equal("Not tested yet (requires gene testing)",view.VisibleGenotypeText);
+        Assert.Equal("Not yet mastered",view.VisibleGenotypeText);
         Assert.Equal(view.VisibleGenotypeText,view.VisibleAlleleText);
         var key=GeneBankGrouping.GroupKey(view,GeneBankGroupMode.MasteredGenotype);
         Assert.Contains("genotype-untested",key,StringComparison.Ordinal);
@@ -171,9 +171,9 @@ public sealed class B3GeneBankPresentationTests
 
         var rows=GeneBankPresentation.BuildComparison(new[]{view,view},fixture.Text);
         Assert.Contains(rows,row=>row.Label=="Genotype"&&row.Values.All(value=>
-            value.Contains("Not tested",StringComparison.Ordinal)));
+            value.Contains("Not yet mastered",StringComparison.Ordinal)));
         Assert.All(rows,row=>Assert.DoesNotContain(row.Values,
-            value=>value.Contains("Not tested",StringComparison.Ordinal)&&row.Label!="Genotype"&&
+            value=>value.Contains("Not yet mastered",StringComparison.Ordinal)&&row.Label!="Genotype"&&
                 row.Label!="Alleles"));
     }
 

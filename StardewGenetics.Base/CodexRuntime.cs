@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
 using StardewGenetics.Host;
 using StardewModdingAPI;
@@ -19,6 +20,10 @@ internal sealed class CodexRuntime
     internal const string SyncMessageType="StardewGenetics.Base/codex.sync";
     internal const string SyncRequestType="StardewGenetics.Base/codex.request";
     private const int MaximumPendingItems=64;
+    private const int MaximumPendingKnowledgeEvents=128;
+    private const int MaximumPendingKnowledgePayloadChars=2_000_000;
+
+    private sealed record KnowledgeEvent(string Type,string SubjectId,string Payload);
 
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
@@ -26,7 +31,12 @@ internal sealed class CodexRuntime
     private readonly CodexSession session=new();
     private readonly InspectCache<Item> tooltipCache=new();
     private readonly List<Item> pendingItems=new();
+    private readonly Queue<KnowledgeEvent> pendingKnowledgeEvents=new();
+    private readonly List<string> knowledgeEventSubscriptions=new();
     private readonly SaveRetryGate saveRetry=new(300);
+    private IGeneticsEvents? knowledgeEventSource;
+    private int pendingKnowledgePayloadChars;
+    private bool knowledgeEventOverflowLogged;
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostEntityInspection? inspection;
     private GeneticsCatalog? catalog;
@@ -74,6 +84,8 @@ internal sealed class CodexRuntime
         pendingItems.Clear();
         Hover.Clear();
         ClearCaches();
+        DetachKnowledgeEvents();
+        knowledgeEventOverflowLogged=false;
         session.Close();
         if(!Context.IsMainPlayer)
         {
@@ -96,6 +108,7 @@ internal sealed class CodexRuntime
 
     internal void OnReturnedToTitle()
     {
+        DetachKnowledgeEvents();
         session.Close();
         saveLoaded=false;
         awaitingHostSave=false;
@@ -114,10 +127,11 @@ internal sealed class CodexRuntime
         if(saveRetry.Dirty)saveRetry.ForceAttempt();
     }
 
-    /// <summary>SMAPI 保存生命周期节点：对尚未落盘的共享状态尝试一次受节流重试。</summary>
+    /// <summary>SMAPI 保存生命周期节点：先消费待处理知识事件，再对尚未落盘的共享状态尝试一次受节流重试。</summary>
     internal void OnSaving()
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
+        ProcessPendingKnowledgeEvents();
         if(saveRetry.Dirty)FlushSharedState(forceAttempt:true);
     }
 
@@ -148,10 +162,14 @@ internal sealed class CodexRuntime
                 pendingDelayTicks--;
                 if(pendingDelayTicks==0)ProcessPendingItems();
             }
+            if(pendingKnowledgeEvents.Count>0)ProcessPendingKnowledgeEvents();
             if(saveRetry.Dirty&&saveRetry.ShouldAttempt(tickCounter))FlushSharedState();
         }
         if(saveLoaded&&awaitingHostSave&&session.Role==CodexSessionRole.None&&tickCounter%60==0)
             TryAttachHostSave();
+        if(saveLoaded&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState&&
+            knowledgeEventSource==null&&tickCounter%60==0)
+            SubscribeKnowledgeEvents();
         if(saveLoaded&&session.Role==CodexSessionRole.Guest&&!session.IsSynchronized&&
             Context.IsWorldReady&&tickCounter>=nextGuestSyncRequestTick)
         {
@@ -363,6 +381,116 @@ internal sealed class CodexRuntime
         return suffix;
     }
 
+    private void SubscribeKnowledgeEvents()
+    {
+        DetachKnowledgeEvents();
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||hostApi==null)return;
+        IGeneticsEvents? events;
+        try{events=hostApi.GetEvents(BaseOfficialContent.OwnerId);}
+        catch(Exception ex)
+        {
+            monitor.Log($"Base codex event subscription failed: {ex.GetType().Name}",LogLevel.Trace);
+            return;
+        }
+        if(events==null)return;
+        knowledgeEventSource=events;
+        var subscriptions=new[]
+        {
+            ("sg.codex.planting",GeneticEventTypes.Planting),
+            ("sg.codex.maturity",GeneticEventTypes.Maturity),
+            ("sg.codex.harvest",GeneticEventTypes.Harvest),
+            ("sg.codex.clonal",GeneticEventTypes.ClonalPropagated),
+            ("sg.codex.batch.split",GeneticEventTypes.BatchSplit),
+            ("sg.codex.batch.merge",GeneticEventTypes.BatchMerge),
+            ("sg.codex.bank.deposit",CodexKnowledgeEvents.GeneBankDepositEventType),
+            ("sg.codex.bank.withdraw",CodexKnowledgeEvents.GeneBankWithdrawEventType),
+            ("sg.codex.bank.merge",CodexKnowledgeEvents.GeneBankMergeEventType),
+            ("sg.codex.breeding.nursery",CodexKnowledgeEvents.NurseryEventType),
+            ("sg.codex.breeding.start",CodexKnowledgeEvents.BreedingStartEventType)
+        };
+        foreach(var (id,type) in subscriptions)
+        {
+            try
+            {
+                if(events.Subscribe(id,type,OnKnowledgeEvent))knowledgeEventSubscriptions.Add(id);
+            }
+            catch(Exception ex)
+            {
+                monitor.Log($"Base codex event subscription '{type}' failed: {ex.GetType().Name}",LogLevel.Trace);
+            }
+        }
+    }
+
+    private void DetachKnowledgeEvents()
+    {
+        var source=knowledgeEventSource;
+        if(source!=null)
+        {
+            foreach(var id in knowledgeEventSubscriptions)
+            {
+                try{source.Unsubscribe(id);}catch(Exception){}
+            }
+        }
+        knowledgeEventSource=null;
+        knowledgeEventSubscriptions.Clear();
+        pendingKnowledgeEvents.Clear();
+        pendingKnowledgePayloadChars=0;
+    }
+
+    /// <summary>宿主提交事件仅入有界队列，主线程稍后按权威只读资源解析材料，避免在事务回调内重入。</summary>
+    private void OnKnowledgeEvent(GeneticEvent e)
+    {
+        if(e==null||!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
+        if(e.Payload==null||e.Payload.Length>CodexKnowledgeEvents.MaximumPayloadLength)return;
+        if(pendingKnowledgeEvents.Count>=MaximumPendingKnowledgeEvents||
+            pendingKnowledgePayloadChars+e.Payload.Length>MaximumPendingKnowledgePayloadChars)
+        {
+            if(!knowledgeEventOverflowLogged)
+            {
+                knowledgeEventOverflowLogged=true;
+                monitor.Log("Base codex knowledge event queue reached its bounded limit; later events are ignored until space is available.",LogLevel.Warn);
+            }
+            return;
+        }
+        pendingKnowledgeEvents.Enqueue(new KnowledgeEvent(e.Type,e.SubjectId??string.Empty,e.Payload));
+        pendingKnowledgePayloadChars+=e.Payload.Length;
+    }
+
+    private void ProcessPendingKnowledgeEvents()
+    {
+        if(pendingKnowledgeEvents.Count==0)return;
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState||
+            session.State==null||catalog==null||query==null||hostApi==null||!Context.IsWorldReady)
+        {
+            if(session.Role==CodexSessionRole.Guest||saveLoaded&&!session.CanWriteSharedState)
+            {
+                pendingKnowledgeEvents.Clear();
+                pendingKnowledgePayloadChars=0;
+            }
+            return;
+        }
+        IGeneticsResources? resources;
+        try{resources=hostApi.GetResources(BaseOfficialContent.OwnerId);}
+        catch(Exception){resources=null;}
+        if(resources==null)return;
+        bool changed=false;
+        int processed=0;
+        while(pendingKnowledgeEvents.Count>0&&processed<32)
+        {
+            var item=pendingKnowledgeEvents.Dequeue();
+            pendingKnowledgePayloadChars=Math.Max(0,pendingKnowledgePayloadChars-item.Payload.Length);
+            processed++;
+            bool outcome=CodexKnowledgeEvents.Process(session,catalog,query,id=>
+            {
+                if(string.IsNullOrWhiteSpace(id))return null;
+                try{return resources.FindMaterial(id);}
+                catch(Exception){return null;}
+            },item.Type,item.SubjectId,item.Payload);
+            if(outcome)changed=true;
+        }
+        if(changed)MarkSharedDirty();
+    }
+
     private void StartGuestSession()
     {
         session.LoadGuest();
@@ -413,6 +541,7 @@ internal sealed class CodexRuntime
         session.LoadHost(state,writable,Guid.NewGuid().ToString("N"));
         awaitingHostSave=false;
         ClearCaches();
+        SubscribeKnowledgeEvents();
         ObserveInventoryEncounter();
         if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
         monitor.Log($"Base codex session loaded (writable={writable}).",LogLevel.Info);
