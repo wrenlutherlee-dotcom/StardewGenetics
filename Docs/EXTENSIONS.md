@@ -226,3 +226,29 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
   ```
 - **标识、语义与解析优先级**：来源类型与可选来源标识遵循 `HostFounderSourceIdentifier` 规范（1–128 字符点分段，段字符仅字母/数字/`_`/`-`，Ordinal 区分大小写，不自动 trim）；配置中 `SourceType` 必填且不得为空/空白，`SourceId` 省略/null 为通用键，非 null 必须为合法标识（空串/空白/非法字符拒绝，不视作 null）。允许同一来源对应不同物种、同一物种多个来源、多个来源共享同一命名群体；映射键以 `(Species, SourceType, SourceId?)` 唯一，允许同一 `(Species, SourceType)` 同时存在通用键与精确键。解析优先级由 Host/映射表确定：调用方显式 `FounderPopulation`（非法/未知拒绝不回退）→ 物种+来源类型+来源标识精确匹配 → 物种+来源类型通用匹配 → 既有默认初始化；无来源/无法识别/无匹配走默认路径不猜测来源，物种之间互不命中且禁止跨物种群体引用。
 - **校验、发布与诊断**：沿用 Base 最终资产/`AssetRequested`（Medium 优先级）/`AssetsInvalidated` 刷新路径及 `BaseOfficialContent` 资产名规范，不新增通用插件或渠道注册框架。映射校验在 `GeneticsCatalog.RulesFrozen` 后执行：最多 256 个内容包、每包最多 1024 条映射；拒绝缺少官方 Base 包、键与 `OwnerId` 不一致、未知格式版本、空/非法 `Version`、未知字段、重复映射键（同包与**跨内容包**均不静默覆盖）、未知物种、未知或跨物种群体引用、空/空白/非法来源类型或来源标识。任一项非法或资产加载失败/目录未冻结时整组映射不可信且 `Table=null`（不部分生效），保留明确排序诊断并记录到日志；来源映射请求随后 fail-closed（解析失败、Host 拒绝且不产生部分写入），无来源默认初始化不受影响。合法资产按精确→通用解析并在资产失效后清缓存重读重校验。第三方内容包无需安装额外运行时组件即可通过最终资产提供映射；无 Base 的第三方仍直接使用 X02 显式 `FounderPopulation` 入口，不需来源映射层。真实 Content Patcher 最终资产编辑/失效时序未实机验证。
+
+### B8.1 `stardew.shop` 商店来源契约与最小示例（2026-12-19；未进入 B8.4 官方平衡）
+
+- **来源标识契约**：B8.1 是 X03 的首个真实来源类型消费者，固定 `SourceType="stardew.shop"`。Host 使用 `ShopMenu.ShopId` 原始值生成批次键；仅当该原始值满足 `HostFounderSourceIdentifier.IsValid`（1–128 字符点分段，段字符仅字母/数字/`_`/`-`，Ordinal 区分大小写）时作为映射 `SourceId` 参与精确匹配；否则（含空格、斜杠、点段非法、超长等）以 `SourceId=null` 送往既有解析器，只允许命中 `SourceId=null` 的通用映射或默认，不做 trim、大小写折叠、转义或哈希规范化，因此不会与精确条目碰撞或伪造精确映射。无匹配走默认初始群体；Base 配置非法/解析器失败/异常在扣款前 fail-closed。`HostFounderSourceIdentifier.IsValid` 同时作为 Base 映射条目 `SourceType`/`SourceId` 校验规则，故含非法字符的 `SourceId` 不能声明为精确键。
+- **最小测试配置示例**（仅契约示意；官方 `StardewGenetics.Base/assets/founder_sources.json` 仍为空映射，不新增官方默认商店群体或平衡数值）：
+  ```json
+  {
+    "FormatVersion": 1,
+    "OwnerId": "Example.ShopMappings",
+    "Version": "1.0.0",
+    "FounderSourceMappings": [
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.shop",
+        "SourceId": "SeedShop",
+        "Population": "Example.ThirdParty.population.parsnip.heirloom"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.shop",
+        "Population": "Example.ThirdParty.population.parsnip.wild"
+      }
+    ]
+  }
+  ```
+  对合法 ShopId 如 `"SeedShop"` 先精确命中 `heirloom`，对 `"Joja"`/`"Traveler"`/合法金币节日/第三方 ShopId 精确未命中后回退通用 `wild`；`" SeedShop "`/`"SeedShop/Other"` 等非法值仅走通用 `wild` 或默认。第三方标准金币 `ShopMenu` 按能力判定接入，无需 Base 或 Host 新增 API；复杂商店/交易物/特殊货币/回调/非种子/远端不接管。实际规则/恢复/测试边界见 [BASE_DESIGN.md](BASE_DESIGN.md) 三十八、[ARCHITECTURE.md](ARCHITECTURE.md) B8.1 与 [TESTING.md](TESTING.md) B8.1。

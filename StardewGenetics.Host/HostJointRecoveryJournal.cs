@@ -724,6 +724,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(item.EngineeringResources!=null&&
                     !ValidEngineeringResourceEvidence(item.EngineeringResources,item.Intent))
                     throw new InvalidDataException("Invalid engineering resource evidence.");
+                if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(item.Intent.Core.Events)&&
+                    !HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _))
+                    throw new InvalidDataException("Invalid shop purchase evidence.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -1146,12 +1149,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
             item.Intent.Inventory.Changes is not {Count:1} changes||
             changes[0] is not {Before:null,After:{ } after} change||
-            change.OutputQuality!=null||change.OutputFlowerColor!=null||
+            change.OutputQuality!=null||
             change.Address==null||change.Address.AdapterId!="stardew.inventory"||
             after.Address!=change.Address||after.MaterialId!=founder.SubjectId||after.Quantity<=0)
             return false;
         var address=change.Address;
         if(!IsCanonicalPlayerSlot(address))return false;
+        // B8.1 商店购买证据严格绑定同一事件载荷、库存计划、金额/库存算术及可选花色。
+        if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(founder.Type,founder.Payload))
+            return HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _);
+        if(change.OutputFlowerColor!=null)return false;
         try
         {
             using var payload=JsonDocument.Parse(founder.Payload);
@@ -1520,6 +1527,51 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     internal HostBreedingMoneyEvidence? CurrentBreedingMoneyEvidence=>Load()?.BreedingMoney;
+
+    /// <summary>读取当前日志尾项的 B8.1 商店购买恢复证据；非商店事务或无效载荷返回 null。</summary>
+    internal HostShopPurchaseEvidence? CurrentShopPurchaseEvidence
+    {
+        get
+        {
+            var entry=Load();
+            return entry!=null&&HostShopPurchaseEvidenceCodec.TryReadFromIntent(entry.Intent,out var evidence)
+                ?evidence:null;
+        }
+    }
+
+    /// <summary>日志链中是否包含任一商店购买证据（含历史项）。</summary>
+    internal bool HasShopPurchaseEvidence
+    {
+        get
+        {
+            var entry=Load();
+            if(entry==null)return false;
+            return HistoryOf(entry).Append(entry).Any(item=>
+                HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _));
+        }
+    }
+
+    /// <summary>
+    /// 以已加载检查点边界定位第一条尚未持久化的商店购买证据；连续购买允许多条历史/尾部意图，
+    /// 仅核对边界之后第一笔商店事务的前态，不将尾项证据误用于更早存档边界。
+    /// </summary>
+    internal bool TryGetFirstUnpersistedShopPurchaseEvidence(string saved,out int persistedBoundary,
+        out HostShopPurchaseEvidence? evidence)
+    {
+        persistedBoundary=-1;
+        evidence=null;
+        var entry=Load();
+        if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted,out _))return false;
+        persistedBoundary=persisted;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        for(int i=persisted;i<chain.Length;i++)
+            if(HostShopPurchaseEvidenceCodec.TryReadFromIntent(chain[i].Intent,out var current)&&current!=null)
+            {
+                evidence=current;
+                return true;
+            }
+        return true;
+    }
 
     /// <summary>在调用原版种植前持久化空地块证据。</summary>
     internal bool RecordPlantingMutationEvidence(HostPlantingMutationEvidence proof)
@@ -2088,7 +2140,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 IsTransientStock(slot.Address)))
             return false;
         var tail=HistoryOf(entry).Append(entry).Skip(boundary).ToArray();
-        if(tail.Length==0||!tail.Any(item=>IsBatchInventoryOnly(item.Intent)))return false;
+        if(tail.Length==0||!tail.Any(item=>IsBatchInventoryOnly(item.Intent)||IsFounderInventoryOnly(item)))return false;
         var expected=new Dictionary<string,int?>(StringComparer.Ordinal);
         var projected=new Dictionary<string,int?>(StringComparer.Ordinal);
         for(int i=0;i<tail.Length;i++)

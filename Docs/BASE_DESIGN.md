@@ -1283,3 +1283,30 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 - **B8.0-R 修复记录**：基线 HEAD `dfb7be03390335505c8fc9700b19b5be1aa87d81`（`feature/core-extraction-opencode`，工作区起始干净；上游一致）。修复同槽旧材料消耗/移走后新未绑定同属性物品复用旧 `materialId`/`transactionId` 被旧回执 `Reused` 短路的问题：Host internal `HostFounderBootstrapPlanner`（`SmapiFounderBootstrap` 与 `HostRemoteFieldService` 共用）在写入前完成 X02/X03 群体/来源解析，从代次 0 起以 `Lifecycle.Find`/`FindCarrier`/`Store.Find` 探测首个未占用代次；代次 0 兼容旧公式，代次 >0 追加代次 HMAC 输入；`MaterialId`=具体材料身份、`TransactionId`=唯一首次登记逻辑事务；历史存活/终态材料与旧回执保留且不碰撞；未提交失败重试确定性复用同身份/同冻结候选基因型，已提交/绑定重复提交沿用既有 `Reused`/`already_bound`/Core 幂等，未完成联合事务恢复使用持久化冻结候选不重抽/不重放/不重扣；无新增持久化字段/序列/迁移/公共 API/能力位/版本变化，旧存档/绑定/回执/恢复日志兼容。Production Tests **1114/1114**（既有 1105 + `B80FounderIdentityRegressionTests` 9 项）、Base Tests **390/390**；Core/Host Release Rebuild 0 警告/0 错误，Base/Solution Release Rebuild 0 错误并保留既有 2 个 SpaceCore MSB3277 警告；`git diff --check` 与隔离本地开发打包校验通过；真实游戏/实机背包/存档/多人/恢复未验证；变更未提交/未推送。
 - **B8.1 已冻结决策（仅记录，未进入/未实现；B8.2–B8.5 未进入）**：① 不新增商店批次持久化，配置变更可改变同日后续批次；② Host 采用选项 D，直接接管安全子集的标准金币种子购买至背包并保持原版经济；③ 接管购买中未映射物品使用默认路径，非法配置或解析失败在扣费前 fail-closed；④ 复杂交易/回调不接管。未开放商店拦截/经济改写/新持久化或 B8.1 玩法；三项安全门禁 false、版本 `0.3.0-alpha` 保持。
 - **验证与未实机风险**：Production Tests **1105/1105**（`X03FounderSourceMappingTests` 6 项 = X03 5 + X03-R1 1：来源优先级/通用回退/物种隔离/默认路径/显式优先与非法拒绝、标识/解析失败 fail-closed、StartupApi 来源校验/幂等/冲突、无 Base 注册表与非法结果、来源语义指纹/旧指纹兼容/已提交回执与冻结候选复用/失败无部分写入，以及 X03-R1 解析器异常下默认/显式路径隔离、未生成候选零写入、冻结候选提交不重解析/不重抽、已提交回执复用/冲突不触碰与数量守恒）；Base Tests **390/390**（`X03FounderSourceTests` 6 项 = X03 5 + X03-R1 1 + Host 能力位理论数据 1 项：精确/通用/物种隔离/自定义类型、同包与跨包重复键与非法引用整组拒绝、畸形内容包诊断、冻结目录后 provider 缓存/失效/失败 fail-closed、官方空资产与 Core 指纹/序列化/Host 能力位，以及 X03-R1 非法第三方映射/目录未冻结/资产加载失败/解析器异常下默认与显式群体隔离和修正配置+资产失效后恢复）；Core/Host Release Rebuild 0 警告/0 错误，Base/Solution Release Rebuild 0 错误并保留既有 2 个 SpaceCore MSB3277 警告，`git diff --check` 通过；`scripts/package-dev.ps1` 隔离本地开发打包通过，确认 `assets/founder_sources.json` 包含于 Base 构建目录、打包目录与 ZIP（源/构建/打包 SHA-256 一致；未部署、未修改游戏 Mods/存档）。**X03-R1 定向自审未发现生产源码缺陷，无生产源码/公共 API/版本/门禁改动，仅补充测试与文档**。真实游戏/SMAPI/Content Patcher 最终资产加载与失效时序、真实 Host 背包扫描/事务恢复、多人/分屏/UI、实际商店/野外采集/NPC 赠礼/科研奖励渠道识别均未实现或未实机验证，不将自动化候选描述为玩法完成。
+
+## 三十八、B8.1 标准金币商店种子渠道与 `stardew.shop` 契约示例（2026-12-19，自动化验收候选）
+
+- **范围与 Base 职责**：落地冻结方案 D 的首个真实渠道——Host 直接接管安全子集的标准金币未绑定种子购买并写入空背包槽。Base 不直接改库存/金币，仅继续通过既有 `StardewGenetics.Base/FounderSourceContent`（`assets/founder_sources.json`）解析 `SourceType="stardew.shop"` 的精确/通用/默认映射；官方资产保持**空映射**，不新增官方默认商店映射、官方大规模始祖群或平衡数值（留 B8.4 决定）。本轮新增 Base 测试 `B81ShopSeedSourceTests` 2 项，用最小测试配置（`SeedShop → parsnip.heirloom` 精确、`null → parsnip.wild` 通用，及 Test.Strawberry 无映射默认）联合真实 `FounderSourceContentProvider` 与生产 `HostShopSeedPurchasePlanner` 验证，不写入官方资产。
+- **接入能力与来源约定**：所有标准金币 `ShopMenu`（SeedShop、Joja、Traveler、金币节日商店及第三方标准金币商店）按同一判定接入；非零货币（星币/Qi 币/Qi 宝石等）、交易物、`onPurchase`/`ActionsOnPurchase` 回调、存储商店、回购/转售、`ItemToSyncStack`、配方、自定义 `ShopMenu` 子类、非主玩家/远端、非种子/未映射商品及非普通种子品质/modData 均不接管并保留既有路径；受管遗传材料回购/转售由既有受管分支优先处理。`stardew.shop` 的 `SourceId` 使用原始 `ShopId` 且仅当符合 X03 标识契约（1–128 字符点分段字母/数字/`_`/`-`，不做 trim/大小写折叠）时参与精确匹配；非法来源标识（如 `" SeedShop "`、`"SeedShop/Other"`）仅以 null 走通用/默认，不能碰撞精确映射。无映射正常使用默认初始群体，非法映射/解析失败在扣款前拒绝。
+- **批次与恢复边界**：批次键/随机源/身份/联合事务和恢复证据详见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.1 与 [PERSISTENCE.md](PERSISTENCE.md) B8.1；不新增存档字段/恢复日志 Entry 字段/迁移/公共 API/能力位/版本，`0.3.0-alpha`、Base 内容 `1.3.0`、三项安全门禁 false 保持。官方/第三方商店映射示例（仅契约示意，非官方平衡配置）：
+  ```json
+  {
+    "FormatVersion": 1,
+    "OwnerId": "Example.ShopMappings",
+    "Version": "1.0.0",
+    "FounderSourceMappings": [
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.shop",
+        "SourceId": "SeedShop",
+        "Population": "Example.ThirdParty.population.parsnip.heirloom"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.shop",
+        "Population": "Example.ThirdParty.population.parsnip.wild"
+      }
+    ]
+  }
+  ```
+  `Joja`/`Traveler`/金币节日商店等合法但未精确声明的 ShopId 会落到通用条目；含空格/斜杠等非法 ShopId 由 Host 规范化为 null 后同样只命中通用/默认，不伪造精确键。详细状态、测试和实机清单见 [REQUIREMENTS.md](REQUIREMENTS.md) B8.1、[TESTING.md](TESTING.md) B8.1 与 [EXTENSIONS.md](EXTENSIONS.md) X03。

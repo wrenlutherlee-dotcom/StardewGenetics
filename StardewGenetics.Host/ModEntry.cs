@@ -5,6 +5,7 @@ using StardewGenetics.Core.History;
 using StardewModdingAPI;
 using HarmonyLib;
 using StardewValley;
+using StardewValley.Menus;
 using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
 using StardewModdingAPI.Events;
@@ -232,7 +233,8 @@ public sealed class ModEntry : Mod
                     SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
                         InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
-                        InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight);
+                        InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
+                        TryPurchaseShopSeed);
                 }
                 catch
                 {
@@ -329,6 +331,39 @@ public sealed class ModEntry : Mod
                 {
                     Monitor.Log(
                         $"Genetics engineering resource transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
+                }
+            }
+            if(journal.HasShopPurchaseEvidence&&
+                recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
+            {
+                bool shopEvidenceProven=false;
+                if(recovery==HostRecoveryStatus.CheckpointBeforeIntent)
+                {
+                    if(saved!=null&&journal.TryGetFirstUnpersistedShopPurchaseEvidence(saved,out _,out var boundaryEvidence))
+                    {
+                        if(boundaryEvidence==null)shopEvidenceProven=true;
+                        else
+                        {
+                            HostShopSeedStock.TryCreateReader(out var readBoundaryStock);
+                            shopEvidenceProven=HostShopPurchaseRecovery.Matches(boundaryEvidence,false,
+                                Game1.player.Money,readBoundaryStock);
+                        }
+                    }
+                }
+                else if(recovery==HostRecoveryStatus.Uncertain&&
+                    journal.CurrentShopPurchaseEvidence is { } shopEvidence&&
+                    journal.GetApplyState(shopEvidence.TransactionId)==InventoryApplyState.Applied)
+                {
+                    HostShopSeedStock.TryCreateReader(out var readShopStock);
+                    shopEvidenceProven=HostShopPurchaseRecovery.Matches(shopEvidence,true,
+                        Game1.player.Money,readShopStock);
+                }
+                if(!shopEvidenceProven)
+                {
+                    Monitor.Log(
+                        $"Genetics shop seed purchase requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
                         LogLevel.Error);
                     return;
                 }
@@ -1558,6 +1593,16 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Genetic batch transaction failed: {ex}",LogLevel.Error);
             return false;
         }
+    }
+
+    /// <summary>B8.1 标准金币种子购买接管；null 表示不适用，非 null 表示已接管并阻止原版再次执行。</summary>
+    private HostShopSeedTakeoverResult? TryPurchaseShopSeed(ShopMenu shop,ISalable item,ISalable heldItem,
+        ItemStockInformation info,int stockToBuy)
+    {
+        Func<HostFounderSourceRequest,HostFounderSourceResolution>? resolver=
+            startup==null?null:startup.ResolveFounderSource;
+        return SmapiShopSeedPurchaseHook.TryPurchase(shop,item,heldItem,info,stockToBuy,core,save,
+            groundTransactions,hostSecret,resolver,blocked,message=>Monitor.Log(message,LogLevel.Warn));
     }
 
     private bool InterceptManagedConsumption(Farmer player,int index,Item item,int quantity,string reason)

@@ -21,6 +21,7 @@ internal static class SmapiConsumptionHook
     private static Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool>? retire;
     private static Func<Farmer,Item,int,bool,bool>? shippingMove;
     private static Func<bool>? settle;
+    private static Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? shopSeedPurchase;
     private static readonly Dictionary<ShopMenu,SmapiContainerDiscovery.Stock> buybacks=new(ReferenceEqualityComparer.Instance);
     [ThreadStatic] private static GiftScope? gift;
     [ThreadStatic] private static SaleScope? sale;
@@ -50,11 +51,13 @@ internal static class SmapiConsumptionHook
     internal static void Install(Harmony harmony,Func<Farmer,int,Item,int,string,bool> execute,Action onUncertain,
         Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool> executeTransfer,
         Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool> executeRetirement,
-        Func<Farmer,Item,int,bool,bool> executeShipping,Func<bool> settleBeforeNight)
+        Func<Farmer,Item,int,bool,bool> executeShipping,Func<bool> settleBeforeNight,
+        Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? executeShopSeedPurchase=null)
     {
         consume=execute??throw new ArgumentNullException(nameof(execute));
         block=onUncertain??throw new ArgumentNullException(nameof(onUncertain));
         transfer=executeTransfer;retire=executeRetirement;shippingMove=executeShipping;settle=settleBeforeNight;
+        shopSeedPurchase=executeShopSeedPurchase;
         void Patch(Type type,string name,Type[] args,string prefix,string? finalizer=null)
         {
             var target=AccessTools.Method(type,name,args)??throw new InvalidOperationException(
@@ -359,7 +362,14 @@ internal static class SmapiConsumptionHook
         var shop=__instance;
         if(!shop.itemPriceAndStock.TryGetValue(item,out var info))return !SmapiBatchHook.IsManaged(item as Item);
         var actual=info.ItemToSyncStack as Item;
-        if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))return true;
+        if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))
+        {
+            // B8.1 标准金币未绑定种子与既有受管回购/转售严格互斥：只看非受管分支。
+            var handled=shopSeedPurchase?.Invoke(shop,item,held_item,info,stockToBuy);
+            if(handled==null)return true;
+            __result=handled.Exhausted;
+            return false;
+        }
         __result=false;
         var player=Game1.player;
         int rowIndex=shop.forSale.IndexOf(item);
