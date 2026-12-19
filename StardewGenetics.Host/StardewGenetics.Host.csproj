@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>StardewGenetics.Host</AssemblyName>
-    <Version>0.3.0-alpha</Version>
+    <Version>1.0.0-alphha.1</Version>
     <EnableModDeploy>false</EnableModDeploy>
     <EnableModZip>false</EnableModZip>
     <EnableHarmony>true</EnableHarmony>

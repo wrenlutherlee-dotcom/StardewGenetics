@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-set /p "VERSION=1.0.0-alpha.1"
+set /p "VERSION=Enter new version (e.g. 1.0.0-alpha.1): "
 if not defined VERSION exit /b 1
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
