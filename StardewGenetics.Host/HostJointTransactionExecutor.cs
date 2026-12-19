@@ -29,6 +29,7 @@ internal sealed class HostJointTransactionExecutor
     private readonly HostTransactionExecutionGate gate=new();
     private readonly Action<TransactionReceipt>? committedReceipt;
     private bool moving;
+    internal bool TransactionGateBlocked=>gate.IsBlocked;
     internal HostJointTransactionExecutor(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal,
         Action<TransactionReceipt>? committedReceipt=null)
     {this.core=core;this.session=session;this.journal=journal;this.committedReceipt=committedReceipt;}

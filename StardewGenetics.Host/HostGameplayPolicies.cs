@@ -467,7 +467,7 @@ internal static class HostGameplayRemainderCodec
         var keys=new HashSet<(long,HostGameplayOperationKind,HostGameplayPolicyKind,string,string)>();
         foreach(var entry in state.Entries)
         {
-            if(entry==null||entry.PlayerId<0||
+            if(entry==null||
                 !Enum.IsDefined(typeof(HostGameplayOperationKind),entry.Operation)||
                 !Enum.IsDefined(typeof(HostGameplayPolicyKind),entry.Kind)||
                 !HostGameplayPolicyRegistry.Supports(entry.Operation,entry.Kind)||
@@ -613,7 +613,7 @@ internal sealed class HostGameplayPolicyEngine
         failed=list;
         error=null;
         if(context==null||!Enum.IsDefined(typeof(HostEngineeringOperation),context.Operation)||
-            string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0)
+            string.IsNullOrWhiteSpace(context.SaveId))
         {
             error=HostGameplayPolicyErrors.InvalidContext;
             return false;
@@ -649,7 +649,7 @@ internal sealed class HostGameplayPolicyEngine
     {
         if(context==null||!Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
             context.Operation is not (HostGameplayOperationKind.Extraction or HostGameplayOperationKind.GeneEditing)||
-            string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0||context.Quantity<1)
+            string.IsNullOrWhiteSpace(context.SaveId)||context.Quantity<1)
             return HostEngineeringFeeEvaluation.Fail(HostGameplayPolicyErrors.InvalidContext);
         var lines=new List<HostGameplayPolicyLine>();
         var (rule,active)=ResolveBaseAndPolicies(context,HostGameplayPolicyKind.GoldFee,false,lines,
@@ -781,7 +781,7 @@ internal sealed class HostGameplayPolicyEngine
     private bool ValidContext(HostGameplayPolicyContext? context,out string? error)
     {
         error=null;
-        if(context==null||string.IsNullOrWhiteSpace(context.SaveId)||context.PlayerId<0||
+        if(context==null||string.IsNullOrWhiteSpace(context.SaveId)||
             !Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
             context.Operation is not (HostGameplayOperationKind.Nursery or
                 HostGameplayOperationKind.ArtificialHybridization or HostGameplayOperationKind.ClonalProduction)||

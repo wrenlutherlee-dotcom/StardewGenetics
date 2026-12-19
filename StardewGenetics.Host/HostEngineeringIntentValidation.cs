@@ -16,8 +16,8 @@ internal static class HostEngineeringIntentValidation
         if(address.ContainerId==null||!address.ContainerId.StartsWith("player:",StringComparison.Ordinal))
             return false;
         string id=address.ContainerId["player:".Length..];
-        return long.TryParse(id,NumberStyles.Integer,CultureInfo.InvariantCulture,out long parsed)&&
-            parsed>=0&&parsed.ToString(CultureInfo.InvariantCulture)==id&&
+        return long.TryParse(id,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long parsed)&&
+            parsed.ToString(CultureInfo.InvariantCulture)==id&&
             HostEngineeringAddress.TryParseSlotIndex(address.SlotId,out _);
     }
 

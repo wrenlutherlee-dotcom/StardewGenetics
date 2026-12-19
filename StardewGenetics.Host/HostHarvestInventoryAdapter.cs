@@ -82,6 +82,7 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
         if(result)applied=true;
         return result;
     }
+    public bool WasRejectedCleanly(string transactionId)=>inventory.WasRejectedCleanly(transactionId);
 
     /// <summary>联合 Core 与库存事务完成后清除再生 Crop 上的持久化恢复标记。</summary>
     public bool TryComplete()

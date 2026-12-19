@@ -60,7 +60,7 @@ internal sealed class HostEngineeringPlanner
             request.Source==null||string.IsNullOrWhiteSpace(request.Role)||
             view==null||current==null||raw==null||string.IsNullOrWhiteSpace(request.Source.Container))
             return Reject(request,HostEngineeringErrors.InvalidRequest,revision:raw?.Revision??0);
-        if(moneyBefore<0||env==null||env.PlayerId<0||env.GameDay<0||env.TimeOfDay<0)
+        if(moneyBefore<0||env==null||env.GameDay<0||env.TimeOfDay<0)
             return Reject(request,HostEngineeringErrors.InvalidRequest,revision:raw.Revision);
         string fingerprint=HostEngineeringRequestFingerprint.Compute(request);
         if(view.Revision!=0)

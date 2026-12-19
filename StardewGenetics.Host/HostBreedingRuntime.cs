@@ -242,6 +242,7 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
     public GeneticInventorySnapshot Read()=>joint.Read();
     public InventoryApplyState GetApplyState(string transactionId)=>joint.GetApplyState(transactionId);
     public bool TryApply(GeneticInventoryPlan plan)=>joint.TryApply(plan);
+    public bool WasRejectedCleanly(string transactionId)=>joint.WasRejectedCleanly(transactionId);
 }
 
 /// <summary>田间取苗的精确作物与产物证明。</summary>

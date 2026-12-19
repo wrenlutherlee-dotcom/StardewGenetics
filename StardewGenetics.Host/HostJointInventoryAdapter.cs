@@ -9,6 +9,8 @@ internal interface IHostPlantingJournal
     InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint);
     void MarkApplying(string transactionId);
     void MarkApplied(string transactionId);
+    /// <summary>实体写入已证明补偿且原库存未变时，撤销本笔尚未完成的持久化意图；默认拒绝。</summary>
+    bool TryCancelUnapplied(string transactionId,string checkpoint,GeneticInventorySnapshot baseline)=>false;
 }
 
 /// <summary>为不同田间实体生命周期事务提供统一的可恢复联合库存适配器。</summary>
@@ -24,6 +26,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
     private readonly Func<GeneticInventoryPlan,bool>? preparePhysical;
     private bool applied;
     private bool faulted;
+    private bool rejectedCleanly;
 
     internal HostJointInventoryAdapter(GeneticInventorySnapshot baseline,
         GeneticInventoryPlan expected,string checkpoint,IHostPlantingJournal journal,
@@ -84,16 +87,22 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         try
         {
             var before=Read();
-            if(!before.Slots.ToHashSet().SetEquals(baseline.Slots)||
+            if(!GeneticInventoryValidation.Valid(before)||
+                !before.Slots.ToHashSet().SetEquals(baseline.Slots)||
                 (preparePhysical!=null&&!preparePhysical(expected)))
+            {
+                CancelUnapplied(plan.TransactionId);
                 return false;
+            }
 
             // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。
             journal.MarkApplying(plan.TransactionId);
             var status=applyPhysical(expected);
             if(status!=PlayerSlotWriteStatus.Applied)
             {
-                faulted=true;
+                if(status==PlayerSlotWriteStatus.Rejected&&InventoryIsBaseline(before))
+                    CancelUnapplied(plan.TransactionId);
+                if(!rejectedCleanly)faulted=true;
                 return false;
             }
 
@@ -113,6 +122,37 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
         catch
         {
             faulted=true;
+            throw;
+        }
+    }
+
+    public bool WasRejectedCleanly(string transactionId)=>
+        rejectedCleanly&&transactionId==expected.TransactionId;
+
+    private bool InventoryIsBaseline(GeneticInventorySnapshot before)
+    {
+        if(!GeneticInventoryValidation.Valid(before)||
+            before.AdapterId!=baseline.AdapterId||before.Revision!=baseline.Revision||
+            !before.Slots.ToHashSet().SetEquals(baseline.Slots))return false;
+        try
+        {
+            var restored=Read();
+            return GeneticInventoryValidation.Valid(restored)&&restored.Revision==baseline.Revision&&
+                restored.Slots.ToHashSet().SetEquals(baseline.Slots);
+        }
+        catch{return false;}
+    }
+
+    private void CancelUnapplied(string transactionId)
+    {
+        try
+        {
+            if(journal.TryCancelUnapplied(transactionId,checkpoint,baseline))
+                rejectedCleanly=true;
+        }
+        catch
+        {
+            rejectedCleanly=false;
             throw;
         }
     }

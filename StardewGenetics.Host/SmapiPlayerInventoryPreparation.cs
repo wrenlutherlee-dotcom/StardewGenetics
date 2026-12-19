@@ -74,7 +74,7 @@ internal static class SmapiPlayerInventoryPreparation
             {
                 if(IsCarrierOutput(change.After,out _))return null;
                 var observed=observations.SingleOrDefault(s=>s.Address==change.Address);
-                var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
+                string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,old.QualifiedItemId);
                 var material=candidate(change.After.MaterialId);
                 if(observed==null||observed.Binding!=null||
                     (allowControlledClonalOutputIncrease
@@ -83,12 +83,12 @@ internal static class SmapiPlayerInventoryPreparation
                     change.After.Quantity>old.maximumStackSize()||
                     old.Stack!=observed.Quantity||
                     SmapiItemFingerprint.Compute(old)!=observed.PhysicalFingerprint||
-                    string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||mapping==null||
-                    mapping.CarrierDefinitionId!=null||material==null||
+                    string.IsNullOrWhiteSpace(observed.PhysicalFingerprint)||string.IsNullOrWhiteSpace(species)||
+                    material==null||
                     material.State!="core.active"||material.Quantity!=change.After.Quantity||
                     material.Record.MaterialId!=change.After.MaterialId||
                     material.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
-                    material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
+                    material.Record.Material.Identity.SpeciesId!=species||
                     (resolveSlot!=null&&outputItemId(change) is { } expectedId&&
                         expectedId.Length>0&&old.QualifiedItemId!=expectedId)||
                     (change.OutputQuality is int expectedQuality&&
@@ -98,7 +98,7 @@ internal static class SmapiPlayerInventoryPreparation
                 int? bindQuantity=allowControlledClonalOutputIncrease&&change.After.Quantity>observed.Quantity
                     ?change.After.Quantity:null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
-                    saveId,change.After.MaterialId,mapping.SpeciesId,
+                    saveId,change.After.MaterialId,species,
                     StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual,observed.Binding,candidate,
                     BindQuantity:bindQuantity));
                 continue;
@@ -152,18 +152,18 @@ internal static class SmapiPlayerInventoryPreparation
                             carrierStable,IsCarrier:true)));
                     continue;
                 }
-                var mapping=bindings.Find("stardew",old.QualifiedItemId,"item");
+                string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,old.QualifiedItemId);
                 if(observed==null||observed.Binding==null||observed.InheritanceCarrierBinding!=null||
                     observed.PhysicalFingerprint==null||
-                    observed.Quantity!=change.Before.Quantity||mapping==null||mapping.CarrierDefinitionId!=null||
+                    observed.Quantity!=change.Before.Quantity||string.IsNullOrWhiteSpace(species)||
                     !MaterialBindingCodec.TryDecode(observed.Binding,out var oldBinding)||
                     oldBinding!.MaterialId!=change.Before.MaterialId||
                     MaterialBindingCodec.Resolve(observed.Binding,saveId,change.Before.Quantity,current,
-                        mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                        species,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
                     return null;
                 var nextMaterialBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
                 if(MaterialBindingCodec.Resolve(nextMaterialBinding,saveId,change.After.Quantity,candidate,
-                    mapping.SpeciesId,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                    species,StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
                     return null;
                 writes.Add(new(change.Address,old,observed.PhysicalFingerprint,observed.Quantity,null,
                     StateChange:new(change.After.Quantity,observed.Binding,nextMaterialBinding,

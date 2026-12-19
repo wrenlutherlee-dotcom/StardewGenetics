@@ -279,10 +279,10 @@ internal sealed class HostBreedingService
     }
 
     private HostBreedingOperationResult ExecuteOutcome(HostBreedingPlanOutcome? outcome,
-        GeneticInventorySnapshot baseline,IReadOnlyList<ObservedInventorySlot> observations,
+        CoreSaveState current,GeneticInventorySnapshot baseline,IReadOnlyList<ObservedInventorySlot> observations,
         HostBreedingState beforeState,IReadOnlyList<ObservedInventorySlot> beforeSlots,
-        IReadOnlyList<ObservedInventorySlot> afterSlots,
-        Func<HostJointInventoryContext,HostBreedingPlanOutcome,IRecoverableGeneticInventoryAdapter?>? customFactory=null)
+        Func<HostJointInventoryContext,HostBreedingPlanOutcome,IReadOnlyList<ObservedInventorySlot>,
+            IRecoverableGeneticInventoryAdapter?>? customFactory=null)
     {
         if(outcome==null)return new(HostOperationStatus.Rejected,"host.breeding.plan_invalid");
         if(outcome.Status!=HostBreedingPlanStatus.Prepared||outcome.Core==null||outcome.Inventory==null||
@@ -295,10 +295,12 @@ internal sealed class HostBreedingService
         var guard=PhysicalInventoryGuard.ForPlan(baseline,outcome.Inventory,observations);
         if(guard==null)return new(HostOperationStatus.Rejected,"host.breeding.plan_invalid");
         var afterState=outcome.AfterState??beforeState;
+        if(!TryBuildSlots(current,beforeState,afterState,out _,out var afterSlots,out var slotError))
+            return new(HostOperationStatus.Rejected,slotError??"host.breeding.unavailable");
         int moneyBefore=outcome.MoneyBefore;
         int moneyAfter=outcome.MoneyAfter;
         var status=executor.Execute(player,outcome.Core,baseline,outcome.Inventory,guard,_=>null,_=>true,
-            context=>customFactory!=null?customFactory(context,outcome):
+            context=>customFactory!=null?customFactory(context,outcome,afterSlots):
                 new HostBreedingRuntimeAdapter(context,beforeState,afterState,mappings,beforeSlots,afterSlots,
                     outcome.OutputTemplates,moneyBefore,moneyAfter));
         if(status==JointCommitStatus.Committed)
@@ -466,10 +468,15 @@ internal sealed class HostBreedingService
                 _=>Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest)
             };
         }
-        catch(Exception)
+        catch(Exception ex)
         {
-            session.BlockTransactions();
-            return new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+            log?.Invoke($"Breeding operation failed: {ex.GetType().Name}.");
+            if(executor.TransactionGateBlocked)
+            {
+                session.BlockTransactions();
+                return new(HostOperationStatus.RecoveryRequired,"host.operation.failed");
+            }
+            return new(HostOperationStatus.Rejected,"host.operation.failed");
         }
     }
 
@@ -488,14 +495,14 @@ internal sealed class HostBreedingService
             return Reject(error??"host.breeding.unsupported_item");
         int moneyBefore=player.Money;
         var ids=DeriveIds(request,raw.Revision,stateRevision);
-        if(!TryBuildSlots(current,state,state,out var beforeSlots,out var afterSlots,out error))
+        if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var planner=CreatePlanner();
         var outcome=planner.PlanNursery(request,source,BuildEmptySlots(),baseline,ids,
             NowTime(),moneyBefore,CurrentEnvironment());
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
 
     private HostBreedingPlanner CreatePlanner()=>
@@ -622,8 +629,8 @@ internal sealed class HostBreedingService
         const string prefix="player:";
         if(!container.StartsWith(prefix,StringComparison.Ordinal))return false;
         string text=container[prefix.Length..];
-        return long.TryParse(text,NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,
-            out playerId)&&playerId>=0&&playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)==text;
+        return long.TryParse(text,NumberStyles.AllowLeadingSign,System.Globalization.CultureInfo.InvariantCulture,
+            out playerId)&&playerId.ToString(System.Globalization.CultureInfo.InvariantCulture)==text;
     }
 
     private HostGameplayQuoteResult EvaluatePreview(HostGameplayPolicyContext context,
@@ -669,7 +676,7 @@ internal sealed class HostBreedingService
         string species=current.Lifecycle.Find(firstSource.MaterialId)?.Record.Material.Identity.SpeciesId??string.Empty;
         if(string.IsNullOrWhiteSpace(species)||!mappings.SupportsExperimentalPlant(species))
             return Reject("host.breeding.unsupported_item");
-        if(!TryBuildSlots(current,state,state,out var beforeSlots,out var afterSlots,out error))
+        if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
@@ -745,7 +752,7 @@ internal sealed class HostBreedingService
         var planner=CreatePlanner();
         var outcome=planner.PlanStart(normalized,kind,sources,attempts,baseline,ids,NowTime(),
             Game1.stats.DaysPlayed,player.Money,CurrentEnvironment());
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
 
     private HostBreedingOperationResult SubmitClaim(HostBreedingRequest request)
@@ -755,7 +762,7 @@ internal sealed class HostBreedingService
         if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out var failure))return failure!;
-        if(!TryBuildSlots(current,state,state,out var beforeSlots,out var afterSlots,out error))
+        if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
@@ -763,7 +770,7 @@ internal sealed class HostBreedingService
         var planner=CreatePlanner();
         var outcome=planner.PlanClaim(request,BuildEmptySlots(),baseline,ids,NowTime(),
             Game1.stats.DaysPlayed);
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
 
     private HostBreedingOperationResult SubmitUproot(HostBreedingRequest request)
@@ -830,7 +837,7 @@ internal sealed class HostBreedingService
         var proof=new HostBreedingUprootProof(player,location,new Vector2(request.TileX,request.TileY),
             dirt,crop,saveId,resolved.Binding.Material.Record.MaterialId!,species,seedId,rawBinding,
             targetSlot,outputTemplate);
-        if(!TryBuildSlots(current,state,state,out var beforeSlots,out var afterSlots,out error))
+        if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
@@ -840,8 +847,8 @@ internal sealed class HostBreedingService
         var outcome=planner.PlanUproot(request,cropAddress,resolved.Binding.Material.Record.MaterialId!,
             species,seedId,new HostBreedingEmptySlot(PlayerAddress(targetSlot),targetSlot),outputTemplate,
             baseline,ids,NowTime());
-        return ExecuteOutcome(outcome,baseline,observations,state,beforeSlots,afterSlots,
-            (context,plan)=>HostBreedingUprootAdapterFactory.Create(context,proof,state,mappings,
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots,
+            (context,plan,afterSlots)=>HostBreedingUprootAdapterFactory.Create(context,proof,state,mappings,
                 beforeSlots,afterSlots));
     }
 }

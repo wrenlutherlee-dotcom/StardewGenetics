@@ -613,4 +613,5 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
     public GeneticInventorySnapshot Read()=>joint.Read();
     public InventoryApplyState GetApplyState(string transactionId)=>joint.GetApplyState(transactionId);
     public bool TryApply(GeneticInventoryPlan plan)=>joint.TryApply(plan);
+    public bool WasRejectedCleanly(string transactionId)=>joint.WasRejectedCleanly(transactionId);
 }

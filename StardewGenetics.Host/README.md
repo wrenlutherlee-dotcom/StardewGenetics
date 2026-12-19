@@ -28,3 +28,9 @@ B5.3-R1 起 Host 提供通用玩法权威策略基础设施：`IGeneticsHostGame
 B7.2（2026-12-19，B7.2-R1 定向自审后自动化验收候选）：Host 仅做内部纯逻辑最小提取 `HostStackContract`（`HostStackView`/原版静态堆叠字段兼容/稳定物品指纹/合并兼容），由 `SmapiItemFingerprint` 与 `HostJointTransactionExecutor` 生产复用并保持原指纹字节与堆叠语义；`HostGeneBank`/`HostEngineering` 绑定键常量引用同源。B7.2-R1 新增 `B72HostStackContractTests` 3 项（固定历史 SHA-256 字节形状、全静态字段兼容、合并不变式）锁定兼容，复核 `GeneticEquivalence`/`MaterialMergeService(SameGenotype)` 与 Base 指纹双向一致；Host 生产实现无需变更。未修改 Core/Host 公共 API、能力位、API 版本、存档/恢复/同步协议或现有 `SmapiConsumptionHook.EatPrefix` 消耗事务；Base 通过既有只读检查/查询与沿用 `reason="food"` 消耗完成原版食用品鉴，不新增同步协议；Base R1 在 `Item.canStackWith` 上读取 Harmony 补丁归属并拒绝外来源 owner/探针不符的品鉴记录（Host 既有前缀保持为唯一允许 owner，普通食用与 Host 消耗不变；非 Harmony detour 无法可靠识别）。真实游戏/双机/存档读回、运行期 Harmony 探针与 B10 平衡未实机验证；详见 [TESTING.md](../Docs/TESTING.md) B7.2/B7.2-R1 与 [BASE_DESIGN.md](../Docs/BASE_DESIGN.md) 31。
 
 [架构](../Docs/ARCHITECTURE.md) · [需求](../Docs/REQUIREMENTS.md) · [测试与构建](../Docs/TESTING.md) · [公共 API](../Docs/API.md)
+
+## Alpha R05-R1 更新（2026-12-20，自动化验收候选；待实机复验）
+
+- 实验植株堆叠/拆分/合并统一通过 `HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies` 解析显式非载体角色映射（不依赖缺失的 `item` 角色），保留移植天数/已移植等玩法属性；不同基因型继续由 Core 合并校验拒绝。
+- 育种提交在 `ExecuteOutcome` 中按 `outcome.AfterState` 重建 `afterSlots`；可拒绝且完整补偿的育种/规范批次事务通过恢复日志 `TryCancelUnapplied` 与 `WasRejectedCleanly` 净收敛，不再保留 `Applying` 意向或错误冻结会话/清空材料列表；真正不确定仍 fail-closed。`Submit` 异常仅在事务门禁已隔离时冻结。
+- 全 Host 单人玩家 ID 路径支持有符号 `long`（负 `UniqueMultiplayerID` 合法），单人育种路径不依赖多人会话/网络/远端协调器；多人仍明确暂停写入。Production **1247/1247**、Base **488/488**；真实游戏未实机验证。

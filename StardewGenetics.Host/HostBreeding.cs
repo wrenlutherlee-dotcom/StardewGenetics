@@ -600,7 +600,7 @@ internal static class HostBreedingIntentValidation
         if(address==null||address.AdapterId!=HostBreeding.AdapterId||address.ContainerId==null||
             !address.ContainerId.StartsWith("player:",StringComparison.Ordinal))return false;
         var id=address.ContainerId["player:".Length..];
-        return long.TryParse(id,NumberStyles.Integer,CultureInfo.InvariantCulture,out long parsed)&&
+        return long.TryParse(id,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long parsed)&&
             parsed.ToString(CultureInfo.InvariantCulture)==id&&
             int.TryParse(address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int slot)&&slot>=0&&
             slot.ToString(CultureInfo.InvariantCulture)==address.SlotId;

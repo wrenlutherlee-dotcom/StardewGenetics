@@ -212,8 +212,9 @@ internal sealed class HostEngineeringService
     private static long? TryParsePlayerId(string container)
     {
         if(!container.StartsWith("player:",StringComparison.Ordinal))return null;
-        return long.TryParse(container["player:".Length..],NumberStyles.Integer,CultureInfo.InvariantCulture,
-            out long id)&&id>=0?id:null;
+        string text=container["player:".Length..];
+        return long.TryParse(text,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long id)&&
+            id.ToString(CultureInfo.InvariantCulture)==text?id:null;
     }
 
     private static HostEngineeringOperationResult? TryReplayReceipt(TransactionReceipt receipt,
@@ -639,6 +640,7 @@ internal sealed class HostEngineeringRuntimeAdapter : IRecoverableGeneticInvento
     public GeneticInventorySnapshot Read()=>joint.Read();
     public InventoryApplyState GetApplyState(string transactionId)=>joint.GetApplyState(transactionId);
     public bool TryApply(GeneticInventoryPlan plan)=>joint.TryApply(plan);
+    public bool WasRejectedCleanly(string transactionId)=>joint.WasRejectedCleanly(transactionId);
 }
 
 /// <summary>恢复加载前对工程普通资源证据的只读核对；不进行实体写入，不确定时阻断会话</summary>

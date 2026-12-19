@@ -17,7 +17,7 @@ internal static class HostGeneBankIntentValidation
         if(address==null||address.AdapterId!=HostGeneBank.AdapterId||address.ContainerId==null||
             !address.ContainerId.StartsWith("player:",StringComparison.Ordinal))return false;
         var id=address.ContainerId["player:".Length..];
-        if(!long.TryParse(id,NumberStyles.Integer,CultureInfo.InvariantCulture,out long parsed)||
+        if(!long.TryParse(id,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long parsed)||
             parsed.ToString(CultureInfo.InvariantCulture)!=id)return false;
         if(string.IsNullOrWhiteSpace(address.SlotId)||address.SlotId=="cursor")return false;
         return int.TryParse(address.SlotId,NumberStyles.None,CultureInfo.InvariantCulture,out int slot)&&

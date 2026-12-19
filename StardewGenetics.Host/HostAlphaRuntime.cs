@@ -27,7 +27,7 @@ internal static class HostAlphaRuntime
     {
         if(!worldReady||screenId!=0||!isMainPlayer||!isLocalPlayer||isMultiplayer||!samePlayerReference)
             return false;
-        if(localPlayerId<0||sessionPlayerId<0||localPlayerId!=sessionPlayerId)return false;
+        if(localPlayerId!=sessionPlayerId)return false;
         if(string.IsNullOrWhiteSpace(sessionSaveId)||string.IsNullOrWhiteSpace(currentSaveId))
             return false;
         return string.Equals(currentSaveId,sessionSaveId,StringComparison.Ordinal);

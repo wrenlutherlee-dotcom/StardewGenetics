@@ -361,3 +361,8 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **暂缓非永久取消**：保留既有 A3/A4/A6 多人基础设施、协议/会话/协调器/远端执行适配/只读同步/恢复与保存冻结实现及全部安全回归测试，不删除、不破坏性重构、不改变默认关闭门禁；本轮不宣称多人玩法完成或实机验收。`RealRemoteWritesEnabled=false` 保持。
 - **恢复多人前置条件**：① 完成代码与资源审查/用户明确授权独立多人专项；② 具备稳定真实双机/分屏环境并执行完整实机验收（Host/Guest 身份与会话、握手/租期/限速/去重、库存/田间/容器/商店事务、失败回滚与恢复、保存/重载持久化、迟到与断线证据）；③ 逐项复核并仅在明确配置下开启 `RealRemoteWritesEnabled` 及对应写入门禁，保持 fail-closed 默认值；④ 验证单人上下文门禁不误伤或绕过多人授权、多人暂停状态下所有写入/同步/恢复/保存路径均已覆盖；⑤ 保持既有测试不弱化并补齐真实场景回归；未满足前继续保持 Alpha 单人唯一支持与多人只读暂停。
 - **验证与未验证**：Production `AlphaR05SinglePlayerRuntimeTests`/Base `AlphaR05SinglePlayerBaseTests` 覆盖单人上下文、多人只读/暂停、运行时接线与既有门禁保持；Production **1242/1242**、Base **485/485**、构建与开发包校验通过（详见 [TESTING.md](TESTING.md) Alpha R05 续）。真实多人主机/客机加载、运行中单人切多人、只读提示与恢复流程**未实机验证**。
+
+## Alpha R05-R1 多人边界补充（2026-12-20，自动化验收候选；未实机）
+
+- **单人路径与有符号玩家 ID**：本轮修复 `HostAlphaRuntime`/`HostBreedingService`/`HostBreedingPlanner`/`HostGameplayPolicies`/`HostEngineeringPlanner`/`HostEngineeringService`/`HostEngineeringIntentValidation` 与 Base `GameplayProfessionPolicies` 对负 `UniqueMultiplayerID` 的拒绝；`Farmer.UniqueMultiplayerID` 为有符号随机 `long`，负值必须是合法本地身份。单人 `ModEntry.OnSaveLoaded` 仍关闭网络、不创建远端协调器/客机同步，仅注册本地 `SinglePlayerContextActive()` external gate；`HostBreedingService` 及联合库存/日志路径不引用网络或远端授权组件，育种/自交/杂交/领取只依赖本地玩家、存档会话与 Host 事务/恢复门禁。
+- **多人限制不变**：支持有符号 ID 不等于开放多人写入；多人主机/客机/本地分屏仍由 Host `host.alpha.single_player_only` 与 Base `runtime.alpha.single-player-only`/各界只读状态明确拒绝写入与同步，`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持；既有 A3/A4/A6 多人基础设施、只读客机快照协议与安全回归保留，不新增协议字段/客机入口/远端写权限；真实双机/分屏/重连/保存窗口未实机验证，不宣称联机安全验收通过。

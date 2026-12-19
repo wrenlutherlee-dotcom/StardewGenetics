@@ -340,7 +340,7 @@ internal sealed class HostBreedingPlanner
         const string prefix="player:";
         if(!playerContainerId.StartsWith(prefix,StringComparison.Ordinal))return false;
         string text=playerContainerId[prefix.Length..];
-        return long.TryParse(text,NumberStyles.None,CultureInfo.InvariantCulture,out playerId)&&playerId>=0&&
+        return long.TryParse(text,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out playerId)&&
             playerId.ToString(CultureInfo.InvariantCulture)==text;
     }
 

@@ -24,8 +24,8 @@ internal static class SmapiGeneticItemFactory
         int originalQuantity=source.Stack;
         string original=SmapiItemFingerprint.Compute(source);
         string stable=SmapiItemFingerprint.Compute(source,true);
-        var mapping=bindings.Find("stardew",source.QualifiedItemId,"item");
-        if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
+        string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,source.QualifiedItemId);
+        if(string.IsNullOrWhiteSpace(species))return null;
         var item=source.getOne();
         if(item==null||ReferenceEquals(item,source)||item.GetType()!=source.GetType()||
             ReferenceEquals(item.modData,source.modData)||
@@ -36,7 +36,7 @@ internal static class SmapiGeneticItemFactory
         item.modData.Remove(SmapiMaterialBinding.Key);
         if(item.Stack!=output.Quantity||SmapiItemFingerprint.Compute(item,true)!=stable||
             !SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
-                SmapiItemFingerprint.Compute(item),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+                SmapiItemFingerprint.Compute(item),null,find,species,GeneticMaterialKind.Individual))
             return null;
         return source.Stack==originalQuantity&&SmapiItemFingerprint.Compute(source)==original&&
             SmapiItemFingerprint.Compute(item,true)==stable?item:null;
@@ -49,13 +49,13 @@ internal static class SmapiGeneticItemFactory
         if(!Context.IsMainPlayer||template==null||!template.Valid()||output==null||output.Quantity<=0||
             string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(output.MaterialId)||
             bindings==null||find==null)return null;
-        var mapping=bindings.Find("stardew",template.QualifiedItemId,HostGeneBank.ItemRole);
+        string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,template.QualifiedItemId);
         var material=find(output.MaterialId);
-        if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
+        if(string.IsNullOrWhiteSpace(species)||material==null||
             material.State!="core.active"||material.Quantity!=output.Quantity||
             material.Record.MaterialId!=output.MaterialId||
             material.Record.Material.Kind!=GeneticMaterialKind.Individual||
-            material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId)return null;
+            material.Record.Material.Identity.SpeciesId!=species)return null;
         Item? item=null;
         try{item=ItemRegistry.Create(template.QualifiedItemId,output.Quantity,template.Quality);}
         catch(Exception){return null;}
@@ -83,9 +83,9 @@ internal static class SmapiGeneticItemFactory
         }
         if(item.modData.ContainsKey(SmapiMaterialBinding.Key)||
             !SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
-                SmapiItemFingerprint.Compute(item),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+                SmapiItemFingerprint.Compute(item),null,find,species,GeneticMaterialKind.Individual))
             return null;
-        return SmapiMaterialBinding.Resolve(item,saveId,find,mapping.SpeciesId,GeneticMaterialKind.Individual)
+        return SmapiMaterialBinding.Resolve(item,saveId,find,species,GeneticMaterialKind.Individual)
             .Status==MaterialBindingStatus.Resolved?item:null;
     }
 
@@ -181,19 +181,19 @@ internal static class SmapiGeneticItemFactory
             string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return null;
         if(template.GetType()!=typeof(StardewValley.Object)||template.HasBeenInInventory||
             template.modData.Length!=0||output.Quantity>template.maximumStackSize())return null;
-        var mapping=bindings.Find("stardew",template.QualifiedItemId,"item");
+        string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,template.QualifiedItemId);
         var material=find(output.MaterialId);
-        if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
-            material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
+        if(string.IsNullOrWhiteSpace(species)||material==null||
+            material.Record.Material.Identity.SpeciesId!=species||
             material.Record.Material.Kind!=GeneticMaterialKind.Individual||
             material.State!="core.active"||material.Quantity!=output.Quantity||
             material.Record.MaterialId!=output.MaterialId)return null;
         template.Stack=output.Quantity;
         if(template.Stack!=output.Quantity)return null;
         if(!SmapiMaterialBinding.TryBind(template,saveId,output.MaterialId,output.Quantity,
-            SmapiItemFingerprint.Compute(template),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+            SmapiItemFingerprint.Compute(template),null,find,species,GeneticMaterialKind.Individual))
             return null;
-        return SmapiMaterialBinding.Resolve(template,saveId,find,mapping.SpeciesId,GeneticMaterialKind.Individual)
+        return SmapiMaterialBinding.Resolve(template,saveId,find,species,GeneticMaterialKind.Individual)
             .Status==MaterialBindingStatus.Resolved?template:null;
     }
 
@@ -203,10 +203,10 @@ internal static class SmapiGeneticItemFactory
     {
         if(!Context.IsMainPlayer||output.Quantity<=0||quality<0||
             string.IsNullOrWhiteSpace(qualifiedItemId))return null;
-        var mapping=bindings.Find("stardew",qualifiedItemId,"item");
+        string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,qualifiedItemId);
         var material=find(output.MaterialId);
-        if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
-            material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
+        if(string.IsNullOrWhiteSpace(species)||material==null||
+            material.Record.Material.Identity.SpeciesId!=species||
             material.Record.Material.Kind!=GeneticMaterialKind.Individual)return null;
         var item=ItemRegistry.Create(qualifiedItemId,output.Quantity,quality);
         if(item.QualifiedItemId!=qualifiedItemId||item.Stack!=output.Quantity||
@@ -224,7 +224,7 @@ internal static class SmapiGeneticItemFactory
             item=colored;
         }
         if(!SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
-            SmapiItemFingerprint.Compute(item),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+            SmapiItemFingerprint.Compute(item),null,find,species,GeneticMaterialKind.Individual))
             return null;
         return item;
     }

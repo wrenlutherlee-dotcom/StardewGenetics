@@ -52,8 +52,9 @@ public sealed class AlphaR05SinglePlayerRuntimeTests
         Assert.False(Check(isMultiplayer:true));
         Assert.False(Check(samePlayer:false));
         Assert.False(Check(localId:1001,sessionId:1002));
-        Assert.False(Check(localId:-1));
-        Assert.False(Check(sessionId:-1));
+        Assert.True(Check(localId:-1,sessionId:-1));
+        Assert.True(Check(localId:-9007199254740993L,sessionId:-9007199254740993L));
+        Assert.False(Check(localId:-1,sessionId:-2));
         Assert.False(Check(currentSave:"save-b"));
         Assert.False(Check(currentSave:null));
         Assert.False(Check(sessionSave:""));

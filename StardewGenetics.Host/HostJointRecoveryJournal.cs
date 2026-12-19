@@ -1797,6 +1797,69 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         =>GetApplyStateForNext(transactionId,checkpoint);
     void IHostPlantingJournal.MarkApplying(string transactionId)=>MarkApplying(transactionId);
     void IHostPlantingJournal.MarkApplied(string transactionId)=>MarkApplied(transactionId);
+    bool IHostPlantingJournal.TryCancelUnapplied(string transactionId,string checkpoint,
+        GeneticInventorySnapshot baseline)=>TryCancelUnapplied(transactionId,checkpoint,baseline);
+
+    /// <summary>
+    /// 仅当同一会话检查点仍为事务前状态、实体库存精确等于原基线且 Core/实体尚未提交时，
+    /// 撤销尚未完成的待处理意图并恢复到上一已完成日志边界；真实不确定状态保持 fail-closed。
+    /// </summary>
+    internal bool TryCancelUnapplied(string transactionId,string checkpoint,GeneticInventorySnapshot baseline)
+    {
+        if(string.IsNullOrWhiteSpace(transactionId)||string.IsNullOrEmpty(checkpoint)||
+            baseline==null||!GeneticInventoryValidation.Valid(baseline))return false;
+        var entry=Load();
+        if(entry==null||entry.Intent?.Core==null||entry.Intent.Inventory==null||
+            entry.Intent.Core.Id!=transactionId||entry.Intent.Inventory.TransactionId!=transactionId||
+            entry.CoreCompleted||entry.State is not (InventoryApplyState.NotApplied or InventoryApplyState.Unknown)||
+            entry.BeforeCheckpointFingerprint is not {Length:64} beforeFingerprint||
+            !string.Equals(beforeFingerprint,CheckpointFingerprint(checkpoint),StringComparison.Ordinal)||
+            entry.HarvestMutation!=null||entry.PlantingMutation!=null||
+            entry.OrdinaryHarvestOutputs!=null||entry.InitialHarvestCheckpoint!=null||
+            entry.EngineeringResources!=null)return false;
+        if(entry.State==InventoryApplyState.Unknown)
+        {
+            if(!HostBreedingIntentValidation.IsBreedingInventoryOnly(entry.Intent))return false;
+        }
+        else if(!IsBatchInventoryOnly(entry.Intent))
+            return false;
+        static bool AddressExists(InventoryAddress address,GeneticInventorySnapshot snapshot)
+            =>snapshot.Slots.Any(slot=>slot.Address==address)||
+                IsCanonicalPlayerSlot(address,true)||
+                HostBreedingAddress.IsCanonical(address)||
+                HostGeneBankAddress.IsCanonical(address)||
+                HostPlantSlotAddress.TryParse(address,out _,out _,out _)||
+                HostGroundSlotAddress.TryParse(address,out _,out _)||
+                HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _)||
+                HostInventoryAddressEvidence.TryChestSlot(address,out _,out _,out _,out _,true)||
+                HostInventoryAddressEvidence.TryMachineSlot(address,out _,out _,out _)||
+                HostInventoryAddressEvidence.TryStockSlot(address,out _,out _,out _);
+        if(InspectCurrentIntentInventory(baseline,address=>AddressExists(address,baseline))!=
+            HostInventoryEvidence.Before)return false;
+        var history=HistoryOf(entry);
+        if(history.Length>0)
+        {
+            var previous=history[^1];
+            var previousHistory=history.Length==1?Array.Empty<Entry>():history[..^1];
+            if(!previous.CoreCompleted||previous.State!=InventoryApplyState.Applied||
+                !MatchesCheckpoint(checkpoint,previous,previousHistory))return false;
+        }
+        try
+        {
+            if(history.Length==0)DeleteJournal(entry);
+            else
+            {
+                var chain=history.Append(entry).ToArray();
+                Persist(RetainedBoundary(entry,chain,history.Length));
+            }
+            return true;
+        }
+        catch
+        {
+            faulted=true;
+            throw;
+        }
+    }
 
     internal InventoryApplyState GetApplyStateForNext(string transactionId,string checkpoint)
     {

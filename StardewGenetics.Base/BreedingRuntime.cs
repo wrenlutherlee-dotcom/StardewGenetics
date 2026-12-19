@@ -488,11 +488,10 @@ internal sealed class BreedingRuntime : IBreedingOperations
         try
         {
             var result=breedingApi.SubmitBreedingOperation(BaseOfficialContent.OwnerId,request);
-            if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
-            {
-                pendingUiRefresh=true;
-                if(status.Role==HostMultiplayerRole.Host&&Context.IsMultiplayer)SendHostSnapshot();
-            }
+            pendingUiRefresh=true;
+            if(result.Status is (HostOperationStatus.Completed or HostOperationStatus.Reused)&&
+                status.Role==HostMultiplayerRole.Host&&Context.IsMultiplayer)
+                SendHostSnapshot();
             return result;
         }
         catch(Exception ex)

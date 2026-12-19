@@ -211,7 +211,7 @@ internal static class GameplayProfessionPolicies
         HostEngineeringOperation operation,int requiredLevel,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider)
     {
         if(context==null||!Enum.IsDefined(typeof(HostEngineeringOperation),context.Operation)||
-            context.Operation!=operation||context.PlayerId<0||string.IsNullOrWhiteSpace(context.SaveId)||
+            context.Operation!=operation||string.IsNullOrWhiteSpace(context.SaveId)||
             requiredLevel<0||requiredLevel>GeneticsSkillConfig.MaximumLevel||skillLevelProvider==null)return false;
         int? level;
         try{level=skillLevelProvider(context);}

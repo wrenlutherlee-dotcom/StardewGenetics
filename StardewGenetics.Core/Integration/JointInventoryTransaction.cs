@@ -20,6 +20,11 @@ public interface IJointInventoryRecoveryStore
 public interface IRecoverableGeneticInventoryAdapter : IGeneticInventoryAdapter
 {
     InventoryApplyState GetApplyState(string transactionId);
+    /// <summary>
+    /// 仅当本次应用在触碰或完整补偿实体后已证明保持原库存、且持久化未应用意图已安全撤销时返回 true；
+    /// 供协调器把可拒绝失败与需要恢复隔离的不确定状态区分开。默认保持 fail-closed。
+    /// </summary>
+    bool WasRejectedCleanly(string transactionId)=>false;
 }
 /// <summary>单宿主串行恢复协议；不是跨存储原子提交。</summary>
 public sealed class JointInventoryTransaction
@@ -197,8 +202,11 @@ public sealed class JointInventoryTransaction
             return JointCommitStatus.RecoveryRequired;
         if(applied==InventoryApplyState.NotApplied)
         {
-            if(!InventoryTransactionValidation.TryValidate(core.Read(),prepared,inventory.Read(),plan,restore,out _)||
-                !inventory.TryApply(plan))return JointCommitStatus.RecoveryRequired;
+            if(!InventoryTransactionValidation.TryValidate(core.Read(),prepared,inventory.Read(),plan,restore,out _))
+                return JointCommitStatus.RecoveryRequired;
+            if(!inventory.TryApply(plan))
+                return inventory.WasRejectedCleanly(prepared.Id)
+                    ?JointCommitStatus.Rejected:JointCommitStatus.RecoveryRequired;
         }
         if(inventory.GetApplyState(prepared.Id)!=InventoryApplyState.Applied||
             !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)

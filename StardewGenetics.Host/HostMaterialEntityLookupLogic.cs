@@ -22,14 +22,16 @@ internal static class HostMaterialEntityLookupLogic
     internal static string? ResolvePhysicalItemSpecies(SpeciesBindings? bindings,string? qualifiedItemId)
     {
         if(bindings==null||string.IsNullOrWhiteSpace(qualifiedItemId))return null;
+        string? resolved=null;
         foreach(var role in ItemRoles)
         {
             var mapping=bindings.Find(AdapterId,qualifiedItemId,role);
             if(mapping==null||mapping.CarrierDefinitionId!=null||string.IsNullOrWhiteSpace(mapping.SpeciesId))
                 continue;
-            return mapping.SpeciesId;
+            if(resolved==null)resolved=mapping.SpeciesId;
+            else if(!string.Equals(resolved,mapping.SpeciesId,StringComparison.Ordinal))return null;
         }
-        return null;
+        return resolved;
     }
 
     internal static HostMaterialEntityLookup ResolveItem(string? rawBinding,string itemId,int quantity,string saveId,
