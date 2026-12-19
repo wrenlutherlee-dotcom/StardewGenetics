@@ -57,6 +57,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostGeneBankIntentValidation.cs" Link="Host/HostGeneBankIntentValidation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostGeneBankSlotWriteRules.cs" Link="Host/HostGeneBankSlotWriteRules.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostMaterialEntityLookupLogic.cs" Link="Host/HostMaterialEntityLookupLogic.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostMaterialEligibilityLogic.cs" Link="Host/HostMaterialEligibilityLogic.cs" />
     <Compile Include="../../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostEffectContracts.cs" Link="Host/HostEffectContracts.cs" />
     <Compile Include="../../../StardewGenetics.Host/NaturalPollinationRuleSelector.cs" Link="Host/NaturalPollinationRuleSelector.cs" />

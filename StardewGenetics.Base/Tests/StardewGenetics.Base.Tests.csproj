@@ -102,6 +102,12 @@
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostHarvestTraits.cs" Link="Host/IGeneticsHostHarvestTraits.cs" />
     <Compile Include="../../StardewGenetics.Host/HostHarvestTraits.cs" Link="Host/HostHarvestTraits.cs" />
     <Compile Include="../../StardewGenetics.Host/HostMaterialEntityLookupLogic.cs" Link="Host/HostMaterialEntityLookupLogic.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostBreeding.cs" Link="Host/HostBreeding.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostGeneBank.cs" Link="Host/HostGeneBank.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostEngineering.cs" Link="Host/HostEngineering.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostPlantSlotAddress.cs" Link="Host/HostPlantSlotAddress.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostInventoryAddressEvidence.cs" Link="Host/HostInventoryAddressEvidence.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostMaterialEligibilityLogic.cs" Link="Host/HostMaterialEligibilityLogic.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostEngineering.cs" Link="Host/IGeneticsHostEngineering.cs" />
     <Compile Include="../../StardewGenetics.Host/HostGameplayPolicies.cs" Link="Host/HostGameplayPolicies.cs" />
     <Compile Include="../../StardewGenetics.Host/StartupApi.cs" Link="Host/StartupApi.cs" />

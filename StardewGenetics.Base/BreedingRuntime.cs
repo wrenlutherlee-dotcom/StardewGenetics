@@ -31,6 +31,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
     private IGeneticsHostEntityInspection? inspection;
+    private IGeneticsHostMaterialEligibility? materialEligibility;
     private IGeneticsHostGameplayPolicies? gameplayPolicies;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
@@ -76,6 +77,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         query=api.GetQuery();
         catalog=query?.GetCatalog();
     }
+
+    internal void AttachMaterialEligibility(IGeneticsHostMaterialEligibility? api)=>materialEligibility=api;
 
     internal void OnSaveLoaded()
     {
@@ -281,6 +284,21 @@ internal sealed class BreedingRuntime : IBreedingOperations
         catch(Exception){return new(HostMaterialLookupStatus.Unavailable);}
     }
 
+    private HostMaterialEligibility SafeEligibility(Item item,HostMaterialUse use)
+    {
+        if(materialEligibility==null)
+            return MaterialEligibilityRules.UnavailableResult("host.material.unsupported");
+        try
+        {
+            return materialEligibility.QueryMaterialEligibility(BaseOfficialContent.OwnerId,item,use)??
+                MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+        catch(Exception)
+        {
+            return MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+    }
+
     private IReadOnlyList<BreedingInventoryItem> BuildInventory()
     {
         if(!Context.IsMainPlayer||!Context.IsWorldReady||Game1.player?.Items==null)
@@ -291,9 +309,12 @@ internal sealed class BreedingRuntime : IBreedingOperations
         {
             var item=Game1.player.Items[slot];
             if(item==null)continue;
-            var lookup=SafeInspect(item);
-            var eligibility=MaterialEligibilityRules.EvaluateBreedingItem(catalog,query,lookup,item.QualifiedItemId);
+            var nursery=SafeEligibility(item,HostMaterialUse.BreedingNursery);
+            var parent=nursery.Relevant?SafeEligibility(item,HostMaterialUse.BreedingParent):nursery;
+            var eligibility=MaterialEligibilityRules.EvaluateBreedingItem(nursery,parent);
             if(!eligibility.Relevant)continue;
+            var lookup=nursery.Lookup.Status==HostMaterialLookupStatus.Available?nursery.Lookup:parent.Lookup;
+            if(lookup.Status!=HostMaterialLookupStatus.Available)lookup=nursery.Lookup;
             bool resolved=lookup.Resolved&&lookup.Material!=null&&
                 lookup.Material.State=="core.active"&&
                 lookup.Material.Record.Material.Kind==GeneticMaterialKind.Individual;

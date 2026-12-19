@@ -39,6 +39,46 @@ public interface IGeneticsHostEntityInspection
     long InspectionRevision => 0;
 }
 
+/// <summary>材料资格查询对应的玩法用途；仅用于只读预检，不代表写入授权。</summary>
+public enum HostMaterialUse
+{
+    /// <summary>育种工作台育苗：需要已证明的收获物角色及可存活个体。</summary>
+    BreedingNursery,
+    /// <summary>育种工作台亲本：需要实验植株物品身份。</summary>
+    BreedingParent,
+    /// <summary>种质资源库存入：需要活动个体及可存储物品映射。</summary>
+    GeneBankDeposit,
+    /// <summary>基因工程提取来源：按已证明角色与物种提取能力判定。</summary>
+    EngineeringExtraction,
+    /// <summary>基因工程编辑目标：按已证明的可编辑角色判定。</summary>
+    EngineeringGeneEditing
+}
+
+/// <summary>
+/// 材料资格只读查询结果：只表达相关性、当前用途资格、已证明角色、操作角色与稳定原因码，
+/// 不包含原始事务日志、回执对象、遗传详情或任何写入授权；Lookup 为既有只读实体快照。
+/// </summary>
+public sealed record HostMaterialEligibility(
+    HostMaterialLookupStatus Status,
+    bool Relevant,
+    bool Eligible,
+    string? ReasonCode,
+    IReadOnlyList<string> ProvenRoles,
+    string? OperationRole,
+    HostMaterialEntityLookup Lookup);
+
+/// <summary>
+/// 宿主提供的材料资格统一只读查询入口；所有实际执行仍由 Host 写入入口重新校验。
+/// 仅主玩家本地当前实体或当前种质库记录可查询，不授予写入、事务或跨玩家读取权限。
+/// </summary>
+public interface IGeneticsHostMaterialEligibility
+{
+    /// <summary>只读评估当前主玩家本地物品/植株对指定玩法用途的相关性与资格。</summary>
+    HostMaterialEligibility QueryMaterialEligibility(string ownerId, object? entity, HostMaterialUse use);
+    /// <summary>只读评估当前存档种质库记录对指定玩法用途的相关性与资格。</summary>
+    HostMaterialEligibility QueryGeneBankMaterialEligibility(string ownerId, string recordId, HostMaterialUse use);
+}
+
 /// <summary>客机授权背包视图中的只读材料投影；只含所属玩家材料身份、数量与指纹，不含基因组或完整核心状态。</summary>
 public sealed record HostAuthorizedMaterial(int Index,string MaterialId,int Quantity,string Fingerprint);
 
@@ -73,7 +113,9 @@ public enum HostApiCapabilities
     /// <summary>B9.4 遗传市场售价策略注册与只读快照</summary>
     MarketPricing=1<<16,
     /// <summary>B9.5 遗传产量与再生周期性状策略注册与只读快照</summary>
-    HarvestTraits=1<<17
+    HarvestTraits=1<<17,
+    /// <summary>Alpha R03-R1 统一材料资格只读查询（角色、来源证明与用途资格）</summary>
+    MaterialEligibility=1<<18
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

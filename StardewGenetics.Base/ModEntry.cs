@@ -12,6 +12,7 @@ public sealed class ModEntry : Mod
 {
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostEntityInspection? entityInspection;
+    private IGeneticsHostMaterialEligibility? materialEligibilityApi;
     private IGeneticsHostGeneBank? geneBankApi;
     private IGeneticsHostBreeding? breedingApi;
     private IGeneticsHostEngineering? engineeringApi;
@@ -270,6 +271,13 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host read-only entity inspection API is unavailable.");
                 return;
             }
+            var materialEligibility=Helper.ModRegistry.GetApi<IGeneticsHostMaterialEligibility>(
+                BaseHostApiContract.HostModId);
+            if(materialEligibility==null)
+            {
+                FailInitialization("Base initialization failed: Host read-only material eligibility API is unavailable.");
+                return;
+            }
             hostApi=api;
             var bankApi=Helper.ModRegistry.GetApi<IGeneticsHostGeneBank>(BaseHostApiContract.HostModId);
             if(bankApi==null)
@@ -314,6 +322,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             entityInspection=inspectionApi;
+            materialEligibilityApi=materialEligibility;
             geneBankApi=bankApi;
             breedingApi=breedApi;
             engineeringApi=engApi;
@@ -530,6 +539,9 @@ public sealed class ModEntry : Mod
                 breedingRuntime?.AttachHost(api,breedingApi,entityInspection,gameplayPoliciesApi);
             if(entityInspection!=null&&engineeringApi!=null&&geneBankApi!=null)
                 engineeringRuntime?.AttachHost(api,engineeringApi,geneBankApi,entityInspection);
+            geneBankRuntime?.AttachMaterialEligibility(materialEligibilityApi);
+            breedingRuntime?.AttachMaterialEligibility(materialEligibilityApi);
+            engineeringRuntime?.AttachMaterialEligibility(materialEligibilityApi);
             if(entityInspection!=null&&geneBankApi!=null)
                 varietyRuntime?.AttachHost(api,entityInspection,geneBankApi);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
@@ -647,6 +659,7 @@ public sealed class ModEntry : Mod
         var api=hostApi;
         hostApi=null;
         entityInspection=null;
+        materialEligibilityApi=null;
         geneBankApi=null;
         breedingApi=null;
         engineeringApi=null;

@@ -93,96 +93,94 @@ public sealed class AlphaR03RegressionTests
     [Fact]
     public void MaterialEligibilityRulesFilterUnrelatedItemsAndExplainIneligibleMaterials()
     {
-        var (core,catalog)=B2TestSupport.LoadOfficial();
         string parsnip=B2TestSupport.SpeciesId("parsnip");
-        GeneticRecord record=core.InitialMaterials.Create(parsnip);
-        TrackedMaterial harvest=B2TestSupport.TrackMaterial(core,record,"harvest-1",2,"r03-eligible");
-        HostMaterialEntityLookup harvestLookup=new(HostMaterialLookupStatus.Available,"harvest-1",parsnip,
-            "(O)24","harvest",HostMaterialEntityKind.Item,harvest);
-        var nursery=MaterialEligibilityRules.EvaluateBreedingItem(catalog,core.Query,harvestLookup,"(O)24");
+        string? coffeeSpecies=R03EligibilityEnv.SpeciesFor("(O)433","harvest");
+        Assert.False(string.IsNullOrWhiteSpace(coffeeSpecies));
+        string seedlingItem=BaseOfficialContent.SeedlingQualifiedItemId("parsnip");
+        var env=new R03EligibilityEnv((core,save)=>{
+            R03EligibilityEnv.Track(save,core,parsnip,"harvest-1",2);
+            R03EligibilityEnv.Track(save,core,parsnip,"seed-1",1);
+            R03EligibilityEnv.Track(save,core,parsnip,"seedling-1",1);
+            R03EligibilityEnv.Track(save,core,parsnip,"plant-1",1);
+            R03EligibilityEnv.Track(save,core,parsnip,"inactive-1",1);
+            Assert.True(save.Lifecycle.ChangeState("inactive-1","core.consumed",R03EligibilityEnv.Later,
+                "consume-inactive","test.consume"));
+            R03EligibilityEnv.Track(save,core,coffeeSpecies!,"coffee-1",1);
+        });
+        BreedingItemEligibility Breeding(string itemId,string materialId,int quantity)=>
+            MaterialEligibilityRules.EvaluateBreedingItem(
+                env.QueryItem(itemId,materialId,quantity,HostMaterialUse.BreedingNursery),
+                env.QueryItem(itemId,materialId,quantity,HostMaterialUse.BreedingParent));
+        GeneBankItemEligibility Bank(HostMaterialEligibility result)=>
+            MaterialEligibilityRules.EvaluateGeneBankItem(result);
+
+        var nursery=Breeding("(O)24","harvest-1",2);
         Assert.True(nursery.Relevant);
         Assert.True(nursery.CanNursery);
         Assert.False(nursery.CanParent);
         Assert.Equal("workbench.error.seedling_required",nursery.ParentReasonKey);
 
-        var ordinary=MaterialEligibilityRules.EvaluateBreedingItem(catalog,core.Query,
-            new HostMaterialEntityLookup(HostMaterialLookupStatus.Unbound,ObjectId:"(O)390",
-                EntityKind:HostMaterialEntityKind.Item),"(O)390");
+        var ordinary=MaterialEligibilityRules.EvaluateBreedingItem(
+            env.QueryUnbound("(O)390",5,HostMaterialUse.BreedingNursery),
+            env.QueryUnbound("(O)390",5,HostMaterialUse.BreedingParent));
         Assert.False(ordinary.Relevant);
         Assert.False(ordinary.CanNursery);
         Assert.False(ordinary.CanParent);
 
-        TrackedMaterial seed=B2TestSupport.TrackMaterial(core,record,"seed-1",1,"r03-eligible");
-        HostMaterialEntityLookup seedLookup=new(HostMaterialLookupStatus.Available,"seed-1",parsnip,
-            "(O)472","seed",HostMaterialEntityKind.Item,seed);
-        var seedBreeding=MaterialEligibilityRules.EvaluateBreedingItem(catalog,core.Query,seedLookup,"(O)472");
+        var seedBreeding=Breeding("(O)472","seed-1",1);
         Assert.True(seedBreeding.Relevant);
         Assert.False(seedBreeding.CanNursery);
         Assert.Equal("workbench.error.harvest_required",seedBreeding.NurseryReasonKey);
         Assert.False(seedBreeding.CanParent);
         Assert.Equal("workbench.error.seedling_required",seedBreeding.ParentReasonKey);
 
-        TrackedMaterial seedling=B2TestSupport.TrackMaterial(core,record,"seedling-1",1,"r03-eligible");
-        HostMaterialEntityLookup seedlingLookup=new(HostMaterialLookupStatus.Available,"seedling-1",parsnip,
-            BaseOfficialContent.SeedlingQualifiedItemId("parsnip"),"seed",HostMaterialEntityKind.Item,seedling);
-        var seedlingBreeding=MaterialEligibilityRules.EvaluateBreedingItem(catalog,core.Query,seedlingLookup,
-            BaseOfficialContent.SeedlingQualifiedItemId("parsnip"));
+        var seedlingBreeding=Breeding(seedlingItem,"seedling-1",1);
         Assert.True(seedlingBreeding.Relevant);
         Assert.True(seedlingBreeding.CanParent);
         Assert.False(seedlingBreeding.CanNursery);
         Assert.Equal("workbench.error.harvest_required",seedlingBreeding.NurseryReasonKey);
 
-        string? coffeeSpecies=catalog.Bindings.FirstOrDefault(binding=>binding.AdapterId=="stardew"&&
-            binding.ObjectId=="(O)433"&&binding.Role=="harvest"&&binding.CarrierDefinitionId==null)?.SpeciesId;
-        Assert.False(string.IsNullOrWhiteSpace(coffeeSpecies));
-        GeneticRecord coffeeRecord=core.InitialMaterials.Create(coffeeSpecies!);
-        TrackedMaterial coffee=B2TestSupport.TrackMaterial(core,coffeeRecord,"coffee-1",1,"r03-eligible");
-        HostMaterialEntityLookup coffeeLookup=new(HostMaterialLookupStatus.Available,"coffee-1",coffeeSpecies,
-            "(O)433","seed",HostMaterialEntityKind.Item,coffee);
-        var coffeeEligibility=MaterialEligibilityRules.EvaluateBreedingItem(catalog,core.Query,coffeeLookup,"(O)433");
+        var coffeeLookup=env.LookupItem("(O)433","coffee-1",1);
+        var coffeeEligibility=Breeding("(O)433","coffee-1",1);
         Assert.True(coffeeEligibility.Relevant);
         Assert.False(coffeeEligibility.CanNursery);
         Assert.Equal("workbench.error.harvest_role_unproven",coffeeEligibility.NurseryReasonKey);
+        var coffeeMaterial=Assert.IsType<HostMaterialEligibility>(
+            env.QueryItem("(O)433","coffee-1",1,HostMaterialUse.BreedingNursery));
+        Assert.Contains("seed",coffeeMaterial.ProvenRoles);
+        Assert.DoesNotContain("harvest",coffeeMaterial.ProvenRoles);
+        Assert.Equal(HostMaterialLookupStatus.Available,coffeeLookup.Status);
+        Assert.Equal("seed",coffeeLookup.Role);
 
-        var depositHarvest=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,harvestLookup,"(O)24",2);
+        var depositHarvest=Bank(env.QueryItem("(O)24","harvest-1",2,HostMaterialUse.GeneBankDeposit));
         Assert.True(depositHarvest.Relevant);
         Assert.True(depositHarvest.CanDeposit);
-        var depositSeed=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,seedLookup,"(O)472",1);
+        var depositSeed=Bank(env.QueryItem("(O)472","seed-1",1,HostMaterialUse.GeneBankDeposit));
         Assert.True(depositSeed.CanDeposit);
-        var depositSeedling=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,seedlingLookup,
-            BaseOfficialContent.SeedlingQualifiedItemId("parsnip"),1);
+        var depositSeedling=Bank(env.QueryItem(seedlingItem,"seedling-1",1,HostMaterialUse.GeneBankDeposit));
         Assert.True(depositSeedling.Relevant);
         Assert.False(depositSeedling.CanDeposit);
         Assert.Equal("bank.inventory.reason.seedling-not-allowed",depositSeedling.ReasonKey);
-        var plantLookup=new HostMaterialEntityLookup(HostMaterialLookupStatus.Available,"harvest-1",parsnip,
-            "24","plant",HostMaterialEntityKind.Plant,harvest);
-        var depositPlant=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,plantLookup,"(O)24",2);
+        var depositPlant=Bank(env.Evaluate(env.LookupPlant("472","plant-1"),null,
+            HostMaterialUse.GeneBankDeposit));
         Assert.True(depositPlant.Relevant);
         Assert.False(depositPlant.CanDeposit);
         Assert.Equal("bank.inventory.reason.plant-not-allowed",depositPlant.ReasonKey);
-        var inactiveLookup=new HostMaterialEntityLookup(HostMaterialLookupStatus.InactiveMaterial,"inactive-1",
-            parsnip,"(O)24","harvest",HostMaterialEntityKind.Item,null);
-        var depositInactive=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,inactiveLookup,"(O)24",1);
+        var depositInactive=Bank(env.QueryItem("(O)24","inactive-1",1,HostMaterialUse.GeneBankDeposit));
         Assert.True(depositInactive.Relevant);
         Assert.False(depositInactive.CanDeposit);
         Assert.Equal("bank.inventory.reason.invalid-material",depositInactive.ReasonKey);
-        var blankLookup=new HostMaterialEntityLookup(HostMaterialLookupStatus.Unbound,
-            ObjectId:BaseOfficialContent.BlankCarrierQualifiedItemId,EntityKind:HostMaterialEntityKind.Item);
-        var depositBlank=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,blankLookup,
-            BaseOfficialContent.BlankCarrierQualifiedItemId,1);
+        var depositBlank=Bank(env.QueryUnbound(BaseOfficialContent.BlankCarrierQualifiedItemId,1,
+            HostMaterialUse.GeneBankDeposit));
         Assert.True(depositBlank.Relevant);
         Assert.False(depositBlank.CanDeposit);
         Assert.Equal("bank.inventory.reason.blank-carrier",depositBlank.ReasonKey);
-        var loadedLookup=new HostMaterialEntityLookup(HostMaterialLookupStatus.Unbound,
-            ObjectId:BaseOfficialContent.LoadedCarrierQualifiedItemId,EntityKind:HostMaterialEntityKind.Item);
-        var depositLoaded=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,loadedLookup,
-            BaseOfficialContent.LoadedCarrierQualifiedItemId,1);
+        var depositLoaded=Bank(env.QueryUnbound(BaseOfficialContent.LoadedCarrierQualifiedItemId,1,
+            HostMaterialUse.GeneBankDeposit));
         Assert.True(depositLoaded.Relevant);
         Assert.False(depositLoaded.CanDeposit);
         Assert.Equal("bank.inventory.reason.carrier-unavailable",depositLoaded.ReasonKey);
-        var stoneBank=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,
-            new HostMaterialEntityLookup(HostMaterialLookupStatus.Unbound,ObjectId:"(O)390",
-                EntityKind:HostMaterialEntityKind.Item),"(O)390",5);
+        var stoneBank=Bank(env.QueryUnbound("(O)390",5,HostMaterialUse.GeneBankDeposit));
         Assert.False(stoneBank.Relevant);
     }
 

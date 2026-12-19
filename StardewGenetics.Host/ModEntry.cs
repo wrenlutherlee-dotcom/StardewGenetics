@@ -74,6 +74,14 @@ public sealed class ModEntry : Mod
     private long cachedCoreStateRevision=-1;
     private CoreSaveState? cachedCoreState;
     private readonly HostMarketPriceCache marketPriceCache=new();
+    private long cachedMaterialEligibilityGeneration=-1;
+    private readonly Dictionary<(HostMaterialUse Use,string Key),HostMaterialEligibility> materialEligibilityCache=new();
+    private long cachedGeneBankEligibilityGeneration=-1;
+    private HostGeneBankState? cachedGeneBankEligibilityState;
+    private bool cachedGeneBankEligibilityValid;
+    private readonly Dictionary<string,HostMaterialEntityLookup> geneBankLookupCache=new(StringComparer.Ordinal);
+    private readonly Dictionary<(HostMaterialUse Use,string RecordId),HostMaterialEligibility> geneBankMaterialEligibilityCache=new();
+    private GeneticsCatalog? frozenCatalog;
     private IReadOnlySet<string>? marketValueEffectIds;
     private IReadOnlySet<string>? yieldBonusEffectIds;
     private IReadOnlySet<string>? regrowthSpeedEffectIds;
@@ -109,7 +117,9 @@ public sealed class ModEntry : Mod
             engineeringPreview:(_,request)=>SubmitEngineeringPreview(request),
             engineeringOperation:(_,request)=>SubmitEngineeringOperation(request),
             playerCarrierQuery:filter=>engineering?.QueryPlayerCarriers(filter)??new HostEngineeringCarrierQueryResult(
-                HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_unavailable"));
+                HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_unavailable"),
+            materialEligibility:QueryMaterialEligibility,
+            geneBankMaterialEligibility:QueryGeneBankMaterialEligibility);
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -2552,6 +2562,13 @@ public sealed class ModEntry : Mod
         cachedMaterialInspectionGeneration=-1;
         cachedMaterialIndex=null;
         cachedMaterialSaveId=null;
+        cachedMaterialEligibilityGeneration=-1;
+        materialEligibilityCache.Clear();
+        cachedGeneBankEligibilityGeneration=-1;
+        cachedGeneBankEligibilityState=null;
+        cachedGeneBankEligibilityValid=false;
+        geneBankLookupCache.Clear();
+        geneBankMaterialEligibilityCache.Clear();
     }
 
     private void PublishCommitted(TransactionReceipt? receipt)
@@ -2644,6 +2661,156 @@ public sealed class ModEntry : Mod
                 core.Bindings,FindCachedMaterial);
         }
         return new(HostMaterialLookupStatus.UnsupportedEntity);
+    }
+
+    private static HostMaterialEligibility FailMaterialEligibility(HostMaterialLookupStatus status,string reason)=>
+        HostMaterialEligibilityLogic.Fail(new HostMaterialEntityLookup(status),false,reason);
+
+    private HostMaterialEligibilityEnvironment CreateEligibilityEnvironment(CoreSaveState state)
+    {
+        var catalog=frozenCatalog??=core!.Query.GetCatalog();
+        return new HostMaterialEligibilityEnvironment(catalog,core!.Query,BreedingMappings(),
+            id=>state.Lifecycle.History(id),id=>state.Lifecycle.FindBatchOrigin(id),id=>save!.Store.Find(id));
+    }
+
+    /// <summary>只读评估主玩家本地实体材料资格；复用实体解析、缓存快照与既有权威规则，不写入任何状态或授权。</summary>
+    private HostMaterialEligibility QueryMaterialEligibility(string ownerId,object? entity,HostMaterialUse use)
+    {
+        if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        if(!Context.IsMainPlayer)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unauthorized,
+                HostMaterialEligibilityLogic.ReasonUnauthorized);
+        if(!save.SessionUsable)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        if(!Enum.IsDefined(typeof(HostMaterialUse),use))
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonInvalidRequest);
+        try
+        {
+            if(!TryGetCachedCoreState(out var state)||state==null)
+                return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                    HostMaterialEligibilityLogic.ReasonUnavailable);
+            string saveId=state.SaveId;
+            if(string.IsNullOrWhiteSpace(saveId))
+                return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                    HostMaterialEligibilityLogic.ReasonUnavailable);
+            HostMaterialEntityLookup lookup;
+            string? qualifiedItemId=null;
+            string? cacheKey=null;
+            if(entity is Crop crop)
+            {
+                if(crop.Dirt==null||!ReferenceEquals(crop.Dirt.crop,crop)||HostPlantSite.FindLocation(crop.Dirt)==null)
+                    return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                        HostMaterialEligibilityLogic.ReasonUnavailable);
+                var raw=crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var cropValue)?cropValue:null;
+                lookup=HostMaterialEntityLookupLogic.ResolvePlant(raw,crop.netSeedIndex.Value,saveId,core.Bindings,
+                    state.Lifecycle.Find);
+            }
+            else if(entity is Item item)
+            {
+                qualifiedItemId=item.QualifiedItemId;
+                var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var itemValue)?itemValue:null;
+                if(cachedMaterialEligibilityGeneration!=materialInspectionGeneration)
+                {
+                    cachedMaterialEligibilityGeneration=materialInspectionGeneration;
+                    materialEligibilityCache.Clear();
+                }
+                cacheKey=string.Concat(((int)use).ToString(System.Globalization.CultureInfo.InvariantCulture),"|",
+                    qualifiedItemId,"|",item.Stack.ToString(System.Globalization.CultureInfo.InvariantCulture),"|",
+                    raw??string.Empty);
+                if(materialEligibilityCache.TryGetValue((use,cacheKey),out var cached))return cached;
+                lookup=HostMaterialEntityLookupLogic.ResolveItem(raw,qualifiedItemId,item.Stack,saveId,
+                    core.Bindings,state.Lifecycle.Find);
+            }
+            else
+            {
+                return FailMaterialEligibility(HostMaterialLookupStatus.UnsupportedEntity,
+                    HostMaterialEligibilityLogic.ReasonUnsupportedEntity);
+            }
+            var result=HostMaterialEligibilityLogic.Evaluate(use,qualifiedItemId,lookup,
+                CreateEligibilityEnvironment(state));
+            if(cacheKey!=null)materialEligibilityCache[(use,cacheKey)]=result;
+            return result;
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics host material eligibility query unavailable: {ex.GetType().Name}",LogLevel.Trace);
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+    }
+
+    private bool TryEnsureGeneBankEligibilityState(CoreSaveState state)
+    {
+        if(cachedGeneBankEligibilityGeneration==materialInspectionGeneration)
+            return cachedGeneBankEligibilityValid;
+        cachedGeneBankEligibilityGeneration=materialInspectionGeneration;
+        cachedGeneBankEligibilityState=null;
+        cachedGeneBankEligibilityValid=false;
+        geneBankLookupCache.Clear();
+        geneBankMaterialEligibilityCache.Clear();
+        if(core==null)return false;
+        if(!HostGeneBankStateCodec.TryReadExtension(state,out var bank,out _,out _)||bank==null)
+            return false;
+        if(!HostGeneBankInvariant.Validate(bank,state,core.Bindings,out _,core.InheritanceDefinitions))
+            return false;
+        cachedGeneBankEligibilityState=bank;
+        cachedGeneBankEligibilityValid=true;
+        return true;
+    }
+
+    /// <summary>只读评估当前存档种质库记录的材料资格；按提交代次缓存只读结果，不暴露事务日志或写入能力。</summary>
+    private HostMaterialEligibility QueryGeneBankMaterialEligibility(string ownerId,string recordId,HostMaterialUse use)
+    {
+        if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        if(!Context.IsMainPlayer)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unauthorized,
+                HostMaterialEligibilityLogic.ReasonUnauthorized);
+        if(!save.SessionUsable)
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        if(!Enum.IsDefined(typeof(HostMaterialUse),use)||!HostGeneBank.ValidIdentifier(recordId))
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonInvalidRequest);
+        try
+        {
+            if(!TryGetCachedCoreState(out var state)||state==null)
+                return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                    HostMaterialEligibilityLogic.ReasonUnavailable);
+            string saveId=state.SaveId;
+            if(string.IsNullOrWhiteSpace(saveId)||!TryEnsureGeneBankEligibilityState(state))
+                return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                    HostMaterialEligibilityLogic.ReasonUnavailable);
+            var record=cachedGeneBankEligibilityState!.Find(recordId);
+            if(record==null)
+                return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,"host.bank.record_missing");
+            if(record.Carrier)
+                return FailMaterialEligibility(HostMaterialLookupStatus.UnsupportedEntity,
+                    HostMaterialEligibilityLogic.ReasonUnsupportedEntity);
+            if(geneBankMaterialEligibilityCache.TryGetValue((use,recordId),out var cached))return cached;
+            if(!geneBankLookupCache.TryGetValue(recordId,out var lookup))
+            {
+                string binding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,record.MaterialId));
+                lookup=HostMaterialEntityLookupLogic.ResolveItem(binding,record.Template.QualifiedItemId,record.Quantity,
+                    saveId,core.Bindings,state.Lifecycle.Find);
+                geneBankLookupCache[recordId]=lookup;
+            }
+            var result=HostMaterialEligibilityLogic.Evaluate(use,lookup.ObjectId,lookup,
+                CreateEligibilityEnvironment(state));
+            geneBankMaterialEligibilityCache[(use,recordId)]=result;
+            return result;
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Genetics host gene bank eligibility query unavailable: {ex.GetType().Name}",LogLevel.Trace);
+            return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
+                HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
     }
 
     /// <summary>将加载的 Core 检查点中的权威种质库与育种虚拟槽投影为联合库存只读槽；损坏时拒绝恢复。</summary>

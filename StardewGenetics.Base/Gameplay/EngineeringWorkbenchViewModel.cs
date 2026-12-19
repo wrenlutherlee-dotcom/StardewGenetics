@@ -1820,7 +1820,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 Operation: HostEngineeringOperation.Extraction,
                 ExpectedCoreRevision: source.CoreRevision,
                 Source: donor.Slot,
-                Role: donor.Role ?? string.Empty,
+                Role: donor.RoleFor(EngineeringPickerRole.ExtractionDonor) ?? string.Empty,
                 LocusId: target.LocusId,
                 CopyPosition: target.CopyPosition,
                 CarrierDefinitionId: definition.Id,
@@ -1863,7 +1863,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 Operation: HostEngineeringOperation.GeneEditing,
                 ExpectedCoreRevision: source.CoreRevision,
                 Source: targetEntry.Slot,
-                Role: targetEntry.Role ?? string.Empty,
+                Role: targetEntry.RoleFor(EngineeringPickerRole.EditTarget) ?? string.Empty,
                 Replacements: replacements,
                 Output: OutputRef(editingOutput),
                 Visibility: visibility);

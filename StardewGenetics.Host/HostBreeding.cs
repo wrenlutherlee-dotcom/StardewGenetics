@@ -852,9 +852,13 @@ internal static class HostBreedingGrowthRules
 /// <summary>成熟收获物资格判定：依据映射、材料角色、来源与生命周期证据，不按物品 ID 猜测。</summary>
 internal static class HostBreedingEligibility
 {
+    internal const int MaximumProvenanceNodes=64;
+
     internal static bool IsHarvestItem(string qualifiedItemId,string? speciesId,
         HostBreedingBindingIndex mappings,TrackedMaterial? material,IReadOnlyList<MaterialHistoryEntry>? history,
-        Func<string,TransactionReceipt?>? findReceipt,out string? error)
+        Func<string,TransactionReceipt?>? findReceipt,out string? error,
+        Func<string,IReadOnlyList<MaterialHistoryEntry>?>? historyOf=null,
+        Func<string,BatchOrigin?>? findOrigin=null)
     {
         error=null;
         if(string.IsNullOrWhiteSpace(speciesId)||material?.Record?.MaterialId==null||findReceipt==null)
@@ -874,7 +878,7 @@ internal static class HostBreedingEligibility
             return false;
         }
         if(mappings.HasSeedRole(qualifiedItemId,speciesId)&&
-            !HasHarvestProvenance(material.Record.MaterialId,history,findReceipt))
+            !HasHarvestProvenance(material.Record.MaterialId,history,findReceipt,historyOf,findOrigin))
         {
             error="host.breeding.harvest_role_unproven";
             return false;
@@ -882,10 +886,56 @@ internal static class HostBreedingEligibility
         return true;
     }
 
+    /// <summary>
+    /// 判定材料是否具有已提交收获来源证明；拆分继承来源，合并要求所有贡献来源均已证明，
+    /// 避免通过混入未证明材料洗白角色，且遍历节点有界、失败安全拒绝。
+    /// </summary>
     internal static bool HasHarvestProvenance(string materialId,IReadOnlyList<MaterialHistoryEntry>? history,
-        Func<string,TransactionReceipt?>? findReceipt)
+        Func<string,TransactionReceipt?>? findReceipt,
+        Func<string,IReadOnlyList<MaterialHistoryEntry>?>? historyOf=null,
+        Func<string,BatchOrigin?>? findOrigin=null)
     {
-        if(string.IsNullOrWhiteSpace(materialId)||history==null||findReceipt==null)return false;
+        if(string.IsNullOrWhiteSpace(materialId)||findReceipt==null)return false;
+        if(history==null&&historyOf==null)return false;
+        var memo=new Dictionary<string,bool>(StringComparer.Ordinal);
+        var visiting=new HashSet<string>(StringComparer.Ordinal);
+        int visited=0;
+        bool Resolve(string id,IReadOnlyList<MaterialHistoryEntry>? knownHistory)
+        {
+            if(string.IsNullOrWhiteSpace(id))return false;
+            if(memo.TryGetValue(id,out bool cached))return cached;
+            if(!visiting.Add(id))return false;
+            if(++visited>MaximumProvenanceNodes)
+            {
+                visiting.Remove(id);
+                return false;
+            }
+            bool result=false;
+            var entries=knownHistory??historyOf?.Invoke(id);
+            if(HasDirectHarvestProvenance(entries,findReceipt))result=true;
+            else if(findOrigin!=null)
+            {
+                var origin=findOrigin(id);
+                if(origin?.Sources!=null)
+                {
+                    if(origin.Kind==BatchOriginKind.Split&&origin.Sources.Count==1)
+                        result=Resolve(origin.Sources[0].MaterialId,null);
+                    else if(origin.Kind==BatchOriginKind.Merge&&origin.Sources.Count==2)
+                        result=Resolve(origin.Sources[0].MaterialId,null)&&
+                            Resolve(origin.Sources[1].MaterialId,null);
+                }
+            }
+            visiting.Remove(id);
+            memo[id]=result;
+            return result;
+        }
+        return Resolve(materialId,history);
+    }
+
+    private static bool HasDirectHarvestProvenance(IReadOnlyList<MaterialHistoryEntry>? history,
+        Func<string,TransactionReceipt?> findReceipt)
+    {
+        if(history==null)return false;
         foreach(var entry in history)
         {
             if(entry==null||string.IsNullOrWhiteSpace(entry.EventId))continue;
@@ -895,7 +945,7 @@ internal static class HostBreedingEligibility
             string receiptId=eventId[..index];
             if(!receiptId.StartsWith("core.harvest",StringComparison.Ordinal))continue;
             var receipt=findReceipt(receiptId);
-            if(receipt==null||!receipt.Events.Any(evt=>evt!=null&&evt.Type=="core.harvest"))continue;
+            if(receipt?.Events==null||!receipt.Events.Any(evt=>evt!=null&&evt.Type=="core.harvest"))continue;
             return true;
         }
         return false;

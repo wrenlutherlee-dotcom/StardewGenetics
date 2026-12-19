@@ -1276,6 +1276,15 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 `HostMaterialLookupStatus`：`Available`、`UnsupportedEntity`、`Unbound`、`InvalidBinding`、`ForeignSave`、`MissingMaterial`、`InactiveMaterial`、`QuantityMismatch`、`MappingMismatch`、`Unauthorized`、`Unavailable`。
 
+#### `IGeneticsHostMaterialEligibility`（`StardewGenetics.Host`）
+
+| 成员 | 签名 | 说明 |
+|---|---|---|
+| QueryMaterialEligibility | `HostMaterialEligibility QueryMaterialEligibility(string ownerId, object? entity, HostMaterialUse use)` | Alpha R03-R1 只读统一材料资格查询；复用 Host 实体解析、冻结目录映射与既有育种/种质库/工程规则；`HostMaterialUse` 为 `BreedingNursery`/`BreedingParent`/`GeneBankDeposit`/`EngineeringExtraction`/`EngineeringGeneEditing`；返回 `HostMaterialEligibility(Status, Relevant, Eligible, ReasonCode, ProvenRoles, OperationRole, Lookup)`。不修改实体/库存/遗传状态/经验/事务，不签发授权；不暴露原始回执或事务日志；仅主玩家本地实体可查。 |
+| QueryGeneBankMaterialEligibility | `HostMaterialEligibility QueryGeneBankMaterialEligibility(string ownerId, string recordId, HostMaterialUse use)` | 只读评估当前存档种质库记录对指定用途的相关性与资格；按提交代次缓存只读结果；记录缺失/非法/客机/未就绪安全拒绝。 |
+
+`HostMaterialEligibility` 的 `ProvenRoles` 由显式映射与已提交收获来源证明共同确定（`seed`+`harvest` 兼用物品仅在存在有效收获证明时包含 `harvest`；拆分继承来源，合并要求全部贡献来源均已证明，缺失/循环/超界拒绝）；`ReasonCode` 为稳定原因码（`host.material.*`/`host.breeding.*`/`host.bank.*`/`host.engineering.*`），Base 仅映射为既有本地化显示键。能力位 `HostApiCapabilities.MaterialEligibility`。
+
 #### `IGeneticsHostGeneBank`（`StardewGenetics.Host`）
 
 | 成员 | 签名 | 前置条件/副作用/错误/限制 |

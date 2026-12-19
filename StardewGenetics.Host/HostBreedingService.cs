@@ -212,7 +212,8 @@ internal sealed class HostBreedingService
         else if(nursery)
         {
             if(!HostBreedingEligibility.IsHarvestItem(item.QualifiedItemId,species,mappings,
-                resolved.Material,state.Lifecycle.History(materialId),session.Store.Find,out error))
+                resolved.Material,state.Lifecycle.History(materialId),session.Store.Find,out error,
+                state.Lifecycle.History,state.Lifecycle.FindBatchOrigin))
                 return false;
             if(core.Query.Validate(resolved.Material.Record).Count!=0||
                 !core.Development.Evaluate(resolved.Material.Record).Viable)

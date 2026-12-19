@@ -7,7 +7,8 @@ using StardewGenetics.Core.Transactions;
 namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
-public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
+public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostMaterialEligibility,
+    IGeneticsHostGeneBank, IGeneticsHostBreeding,
     IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing,
     IGeneticsHostHarvestTraits
 {
@@ -18,7 +19,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
-        HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits;
+        HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits|
+        HostApiCapabilities.MaterialEligibility;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -29,6 +31,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<HostOperationRequest,HostOperationResult>? submitOperation;
     private readonly Func<string,IGeneticsResources?>? resourcesForOwner;
     private readonly Func<string,object?,HostMaterialEntityLookup>? inspectEntity;
+    private readonly Func<string,object?,HostMaterialUse,HostMaterialEligibility>? materialEligibility;
+    private readonly Func<string,string,HostMaterialUse,HostMaterialEligibility>? geneBankMaterialEligibility;
     private readonly Func<long>? inspectionRevision;
     private readonly Func<string,HostGeneBankSnapshot>? geneBankSnapshot;
     private readonly Func<string,HostGeneBankRequest,HostGeneBankOperationResult>? geneBankOperation;
@@ -80,7 +84,9 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview=null,
         Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation=null,
         Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery=null,
-        Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery=null)
+        Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery=null,
+        Func<string,object?,HostMaterialUse,HostMaterialEligibility>? materialEligibility=null,
+        Func<string,string,HostMaterialUse,HostMaterialEligibility>? geneBankMaterialEligibility=null)
     {
         this.installed=installed;
         this.gameplayPreview=gameplayPreview;
@@ -98,6 +104,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         this.submitOperation=submitOperation;
         this.resourcesForOwner=resourcesForOwner;
         this.inspectEntity=inspectEntity;
+        this.materialEligibility=materialEligibility;
+        this.geneBankMaterialEligibility=geneBankMaterialEligibility;
         this.inspectionRevision=inspectionRevision;
         this.geneBankSnapshot=geneBankSnapshot;
         this.geneBankOperation=geneBankOperation;
@@ -124,6 +132,58 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         try{return inspectEntity(ownerId,entity)??new(HostMaterialLookupStatus.Unavailable);}
         catch(InvalidOperationException){return new(HostMaterialLookupStatus.Unavailable);}
         catch(ArgumentException){return new(HostMaterialLookupStatus.Unavailable);}
+    }
+    /// <summary>只读查询本地实体对指定玩法用途的材料资格；无写入、事务授权或跨玩家权限。</summary>
+    public HostMaterialEligibility QueryMaterialEligibility(string ownerId,object? entity,HostMaterialUse use)
+    {
+        HostMaterialEligibility Fail(HostMaterialLookupStatus status,string reason)=>
+            HostMaterialEligibilityLogic.Fail(new HostMaterialEntityLookup(status),false,reason);
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return Fail(HostMaterialLookupStatus.Unauthorized,"host.owner.unauthorized");
+        if(!IsInitialized)return Fail(HostMaterialLookupStatus.Unavailable,"host.api.uninitialized");
+        if(!Enum.IsDefined(typeof(HostMaterialUse),use))
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonInvalidRequest);
+        if(materialEligibility==null)
+            return Fail(HostMaterialLookupStatus.UnsupportedEntity,HostMaterialEligibilityLogic.ReasonUnsupportedEntity);
+        try
+        {
+            return materialEligibility(ownerId,entity,use)??
+                Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+        catch(InvalidOperationException)
+        {
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+        catch(ArgumentException)
+        {
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+    }
+    /// <summary>只读查询当前存档种质库记录对指定玩法用途的材料资格；无写入或跨玩家权限。</summary>
+    public HostMaterialEligibility QueryGeneBankMaterialEligibility(string ownerId,string recordId,HostMaterialUse use)
+    {
+        HostMaterialEligibility Fail(HostMaterialLookupStatus status,string reason)=>
+            HostMaterialEligibilityLogic.Fail(new HostMaterialEntityLookup(status),false,reason);
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+            return Fail(HostMaterialLookupStatus.Unauthorized,"host.owner.unauthorized");
+        if(!IsInitialized)return Fail(HostMaterialLookupStatus.Unavailable,"host.api.uninitialized");
+        if(!Enum.IsDefined(typeof(HostMaterialUse),use)||string.IsNullOrWhiteSpace(recordId))
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonInvalidRequest);
+        if(geneBankMaterialEligibility==null)
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        try
+        {
+            return geneBankMaterialEligibility(ownerId,recordId,use)??
+                Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+        catch(InvalidOperationException)
+        {
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
+        catch(ArgumentException)
+        {
+            return Fail(HostMaterialLookupStatus.Unavailable,HostMaterialEligibilityLogic.ReasonUnavailable);
+        }
     }
     public string ApiVersion=>GeneticsApiVersion.Current;
     public HostApiStatus GetStatus()

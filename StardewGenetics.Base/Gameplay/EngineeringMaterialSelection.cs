@@ -88,7 +88,19 @@ internal sealed class EngineeringMaterialEntry
     internal string? UnavailableReason { get; init; }
     /// <summary>是否与基因工程材料/载体相关；完全无关的普通物品即使打开“显示不可用项”也不进入列表。</summary>
     internal bool Relevant { get; init; } = true;
+    /// <summary>Host 权威只读提取来源资格结果；为空时仅兼容手工构造条目走既有纯规则回退。</summary>
+    internal HostMaterialEligibility? ExtractionEligibility { get; init; }
+    /// <summary>Host 权威只读编辑目标资格结果；为空时仅兼容手工构造条目走既有纯规则回退。</summary>
+    internal HostMaterialEligibility? EditEligibility { get; init; }
     internal GeneticRecord? Record => Tracked?.Record;
+    internal string? RoleFor(EngineeringPickerRole role)=>role switch
+    {
+        EngineeringPickerRole.ExtractionDonor when ExtractionEligibility?.Eligible==true=>
+            ExtractionEligibility.OperationRole,
+        EngineeringPickerRole.EditTarget when EditEligibility?.Eligible==true=>
+            EditEligibility.OperationRole,
+        _=>Role
+    };
     internal bool FromGeneBank => Source == EngineeringMaterialSource.GeneBank;
     internal string IdentityKey => Kind switch
     {
@@ -206,6 +218,10 @@ internal static class EngineeringMaterialRules
             return EngineeringEligibility.Denied(text.Text("engineering.picker.reason.quantity-insufficient"));
         switch (role)
         {
+            case EngineeringPickerRole.ExtractionDonor when entry.ExtractionEligibility != null:
+                return FromHostEligibility(entry, entry.ExtractionEligibility, text);
+            case EngineeringPickerRole.EditTarget when entry.EditEligibility != null:
+                return FromHostEligibility(entry, entry.EditEligibility, text);
             case EngineeringPickerRole.ExtractionDonor:
                 return EvaluateDonor(entry, catalog, text);
             case EngineeringPickerRole.BlankCarrier:
@@ -215,6 +231,15 @@ internal static class EngineeringMaterialRules
             default:
                 return EvaluateCarrier(entry, catalog, text, carrierContext);
         }
+    }
+
+    private static EngineeringEligibility FromHostEligibility(EngineeringMaterialEntry entry,
+        HostMaterialEligibility eligibility, GeneticsBrowserText text)
+    {
+        if (eligibility.Eligible)
+            return EngineeringEligibility.Ok(eligibility.OperationRole ?? entry.Role);
+        return EngineeringEligibility.Denied(text.Text(
+            MaterialEligibilityRules.EngineeringReasonKey(eligibility.ReasonCode)));
     }
 
     private static EngineeringEligibility EvaluateDonor(EngineeringMaterialEntry entry, GeneticsCatalog catalog,

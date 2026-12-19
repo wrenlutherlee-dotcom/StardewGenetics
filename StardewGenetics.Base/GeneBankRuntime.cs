@@ -30,6 +30,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostGeneBank? bankApi;
     private IGeneticsHostEntityInspection? inspection;
+    private IGeneticsHostMaterialEligibility? materialEligibility;
     private IGeneticsHostEngineering? engineeringApi;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
@@ -79,6 +80,8 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         catalog=query?.GetCatalog();
         evaluationEffectRanges=TastingEffectRanges.FromCatalog(catalog);
     }
+
+    internal void AttachMaterialEligibility(IGeneticsHostMaterialEligibility? api)=>materialEligibility=api;
 
     internal void OnSaveLoaded()
     {
@@ -377,11 +380,20 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         return views;
     }
 
-    private HostMaterialEntityLookup SafeInspect(Item item)
+    private HostMaterialEligibility SafeEligibility(Item item)
     {
-        if(inspection==null)return new(HostMaterialLookupStatus.Unavailable);
-        try{return inspection.InspectEntity(BaseOfficialContent.OwnerId,item)??new(HostMaterialLookupStatus.Unavailable);}
-        catch(Exception){return new(HostMaterialLookupStatus.Unavailable);}
+        if(materialEligibility==null)
+            return MaterialEligibilityRules.UnavailableResult("host.material.unsupported");
+        try
+        {
+            return materialEligibility.QueryMaterialEligibility(BaseOfficialContent.OwnerId,item,
+                HostMaterialUse.GeneBankDeposit)??
+                MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+        catch(Exception)
+        {
+            return MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
     }
 
     private IReadOnlyList<GeneBankInventoryItem> BuildInventory(
@@ -408,10 +420,10 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
                     text.Text("bank.carrier.role")));
                 continue;
             }
-            var lookup=SafeInspect(item);
-            var eligibility=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,lookup,
-                item.QualifiedItemId,item.Stack);
+            var queried=SafeEligibility(item);
+            var eligibility=MaterialEligibilityRules.EvaluateGeneBankItem(queried);
             if(!eligibility.Relevant)continue;
+            var lookup=queried.Lookup;
             string? reasonLabel=string.IsNullOrWhiteSpace(eligibility.ReasonKey)
                 ?null
                 :text.SafeText(eligibility.ReasonKey!,eligibility.ReasonKey!);

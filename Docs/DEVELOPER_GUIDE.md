@@ -1276,6 +1276,15 @@ Related DTOs: `HostApiStatus` above; `HostOperationRequest`/`HostOperationResult
 
 `HostMaterialLookupStatus`: `Available`, `UnsupportedEntity`, `Unbound`, `InvalidBinding`, `ForeignSave`, `MissingMaterial`, `InactiveMaterial`, `QuantityMismatch`, `MappingMismatch`, `Unauthorized`, `Unavailable`.
 
+#### `IGeneticsHostMaterialEligibility` (`StardewGenetics.Host`)
+
+| Member | Signature | Notes |
+|---|---|---|
+| QueryMaterialEligibility | `HostMaterialEligibility QueryMaterialEligibility(string ownerId, object? entity, HostMaterialUse use)` | Alpha R03-R1 read-only unified material eligibility query; reuses Host entity resolution, frozen catalog mappings and existing breeding/gene bank/engineering rules; `HostMaterialUse` is `BreedingNursery`/`BreedingParent`/`GeneBankDeposit`/`EngineeringExtraction`/`EngineeringGeneEditing`; returns `HostMaterialEligibility(Status, Relevant, Eligible, ReasonCode, ProvenRoles, OperationRole, Lookup)`. Never mutates entities/inventory/genetic state/XP/transactions and never grants write authorization; exposes no raw receipts or transaction logs; local main-player entities only. |
+| QueryGeneBankMaterialEligibility | `HostMaterialEligibility QueryGeneBankMaterialEligibility(string ownerId, string recordId, HostMaterialUse use)` | Read-only eligibility for a current-save gene bank record; caches read-only results by commit generation; missing/invalid records, guests and unavailable sessions fail closed. |
+
+`ProvenRoles` combines explicit mappings with committed harvest provenance (`seed`+`harvest` dual-use items include `harvest` only with valid provenance; split inherits provenance, merge requires every contributing source to be proven, missing/cyclic/over-limit chains fail closed). `ReasonCode` uses stable `host.material.*`/`host.breeding.*`/`host.bank.*`/`host.engineering.*` codes mapped by Base to existing localized keys. Capability bit: `HostApiCapabilities.MaterialEligibility`.
+
 #### `IGeneticsHostGeneBank` (`StardewGenetics.Host`)
 
 | Member | Signature | Preconditions / side effects / errors / limits |

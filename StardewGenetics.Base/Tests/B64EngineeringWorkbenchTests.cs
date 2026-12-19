@@ -746,7 +746,8 @@ public sealed class B64EngineeringWorkbenchTests
         var runtime = ReadFile("StardewGenetics.Base", "EngineeringRuntime.cs");
         foreach (var expected in new[]
                 {
-                    "QueryGeneBankCarriers", "PreviewEngineering", "ExecuteEngineering", "InspectEntity",
+                    "QueryGeneBankCarriers", "PreviewEngineering", "ExecuteEngineering",
+                    "QueryMaterialEligibility", "QueryGeneBankMaterialEligibility",
                     "HostApiCapabilities.Engineering", "engineering.readonly.guest", "IsMainPlayer"
                 })
             Assert.Contains(expected, runtime, StringComparison.Ordinal);

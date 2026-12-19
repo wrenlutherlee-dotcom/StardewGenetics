@@ -27,6 +27,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
     private IGeneticsHostEngineering? engineeringApi;
     private IGeneticsHostGeneBank? geneBankApi;
     private IGeneticsHostEntityInspection? inspection;
+    private IGeneticsHostMaterialEligibility? materialEligibility;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
     private bool saveLoaded;
@@ -71,6 +72,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         query = api.GetQuery();
         catalog = query?.GetCatalog();
     }
+
+    internal void AttachMaterialEligibility(IGeneticsHostMaterialEligibility? api)=>materialEligibility=api;
 
     internal void OnSaveLoaded()
     {
@@ -436,7 +439,28 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 });
                 continue;
             }
-            var lookup = SafeInspect(item);
+            var extraction = SafeEligibility(item, HostMaterialUse.EngineeringExtraction);
+            var lookup = extraction.Lookup;
+            if (lookup.Status == HostMaterialLookupStatus.Unbound && blankIds.Contains(item.QualifiedItemId))
+            {
+                entries.Add(new EngineeringMaterialEntry
+                {
+                    Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
+                        EngineeringMaterialKind.BlankCarrier, item.QualifiedItemId),
+                    Source = EngineeringMaterialSource.Backpack,
+                    Slot = slotRef,
+                    Kind = EngineeringMaterialKind.BlankCarrier,
+                    ItemId = item.QualifiedItemId,
+                    DisplayName = displayName,
+                    Quantity = item.Stack
+                });
+                continue;
+            }
+            var editing = extraction.Relevant && lookup.Resolved
+                ? SafeEligibility(item, HostMaterialUse.EngineeringGeneEditing)
+                : extraction;
+            bool relevant = extraction.Relevant || editing.Relevant ||
+                lookup.Status != HostMaterialLookupStatus.Unbound;
             if (lookup.Resolved && lookup.Material?.Record?.Material != null &&
                 lookup.Material.State is "core.active" or "core.stored")
             {
@@ -457,26 +481,15 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     Tracked = lookup.Material,
                     SpeciesId = lookup.SpeciesId ?? lookup.Material.Record.Material.Identity.SpeciesId,
                     Role = lookup.Role,
-                    SubjectCategory = TrustedItemCategoryResolver.FromItem(item)
+                    SubjectCategory = TrustedItemCategoryResolver.FromItem(item),
+                    ExtractionEligibility = extraction,
+                    EditEligibility = editing,
+                    Relevant = relevant
                 });
                 continue;
             }
-            if (lookup.Status == HostMaterialLookupStatus.Unbound && blankIds.Contains(item.QualifiedItemId))
-            {
-                entries.Add(new EngineeringMaterialEntry
-                {
-                    Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
-                        EngineeringMaterialKind.BlankCarrier, item.QualifiedItemId),
-                    Source = EngineeringMaterialSource.Backpack,
-                    Slot = slotRef,
-                    Kind = EngineeringMaterialKind.BlankCarrier,
-                    ItemId = item.QualifiedItemId,
-                    DisplayName = displayName,
-                    Quantity = item.Stack
-                });
-                continue;
-            }
-            string reasonKey = LookupReasonKey(lookup.Status);
+            string reasonKey = MaterialEligibilityRules.EngineeringReasonKey(
+                extraction.ReasonCode ?? editing.ReasonCode);
             entries.Add(new EngineeringMaterialEntry
             {
                 Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
@@ -492,7 +505,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 Role = lookup.Role,
                 SubjectCategory = TrustedItemCategoryResolver.FromItem(item),
                 UnavailableReason = text.Text(reasonKey),
-                Relevant = lookup.Status != HostMaterialLookupStatus.Unbound
+                Relevant = relevant
             });
         }
     }
@@ -511,11 +524,15 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
             string displayName = string.IsNullOrWhiteSpace(record.DisplayName)
                 ? text.Text("engineering.picker.summary.ordinary")
                 : record.DisplayName;
-            if (resolved && lookup != null && lookup.Material != null)
+            var extraction = SafeGeneBankEligibility(record.RecordId, HostMaterialUse.EngineeringExtraction);
+            var editing = SafeGeneBankEligibility(record.RecordId, HostMaterialUse.EngineeringGeneEditing);
+            var queriedLookup = extraction.Lookup.Resolved ? extraction.Lookup : editing.Lookup.Resolved
+                ? editing.Lookup : lookup ?? extraction.Lookup;
+            if (resolved && queriedLookup != null && queriedLookup.Material != null)
             {
                 string? materialId = !string.IsNullOrWhiteSpace(record.MaterialId)
                     ? record.MaterialId
-                    : lookup.Material.Record.MaterialId;
+                    : queriedLookup.Material.Record.MaterialId;
                 entries.Add(new EngineeringMaterialEntry
                 {
                     Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.GeneBank, slotRef,
@@ -527,10 +544,13 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     DisplayName = displayName,
                     Quantity = record.Quantity,
                     MaterialId = materialId,
-                    Tracked = lookup.Material,
-                    SpeciesId = lookup.SpeciesId ?? lookup.Material.Record.Material.Identity.SpeciesId,
-                    Role = lookup.Role,
-                    SubjectCategory = TrustedItemCategoryResolver.FromQualifiedItemId(record.QualifiedItemId)
+                    Tracked = queriedLookup.Material,
+                    SpeciesId = queriedLookup.SpeciesId ?? queriedLookup.Material.Record.Material.Identity.SpeciesId,
+                    Role = queriedLookup.Role,
+                    SubjectCategory = TrustedItemCategoryResolver.FromQualifiedItemId(record.QualifiedItemId),
+                    ExtractionEligibility = extraction,
+                    EditEligibility = editing,
+                    Relevant = true
                 });
             }
             else
@@ -546,10 +566,11 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     DisplayName = displayName,
                     Quantity = record.Quantity,
                     MaterialId = record.MaterialId,
-                    SpeciesId = lookup?.SpeciesId,
-                    Role = lookup?.Role,
+                    SpeciesId = queriedLookup?.SpeciesId ?? lookup?.SpeciesId,
+                    Role = queriedLookup?.Role ?? lookup?.Role,
                     SubjectCategory = TrustedItemCategoryResolver.FromQualifiedItemId(record.QualifiedItemId),
-                    UnavailableReason = text.Text(LookupReasonKey(lookup?.Status))
+                    UnavailableReason = text.Text(MaterialEligibilityRules.EngineeringReasonKey(
+                        extraction.ReasonCode ?? editing.ReasonCode))
                 });
             }
         }
@@ -607,11 +628,34 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         _ => "engineering.picker.reason.not-genetic"
     };
 
-    private HostMaterialEntityLookup SafeInspect(Item item)
+    private HostMaterialEligibility SafeEligibility(Item item, HostMaterialUse use)
     {
-        if (inspection == null) return new HostMaterialEntityLookup(HostMaterialLookupStatus.Unavailable);
-        try { return inspection.InspectEntity(BaseOfficialContent.OwnerId, item) ?? new HostMaterialEntityLookup(HostMaterialLookupStatus.Unavailable); }
-        catch (Exception) { return new HostMaterialEntityLookup(HostMaterialLookupStatus.Unavailable); }
+        if (materialEligibility == null)
+            return MaterialEligibilityRules.UnavailableResult("host.material.unsupported");
+        try
+        {
+            return materialEligibility.QueryMaterialEligibility(BaseOfficialContent.OwnerId, item, use) ??
+                MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+        catch (Exception)
+        {
+            return MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+    }
+
+    private HostMaterialEligibility SafeGeneBankEligibility(string recordId, HostMaterialUse use)
+    {
+        if (materialEligibility == null)
+            return MaterialEligibilityRules.UnavailableResult("host.material.unsupported");
+        try
+        {
+            return materialEligibility.QueryGeneBankMaterialEligibility(BaseOfficialContent.OwnerId, recordId, use) ??
+                MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
+        catch (Exception)
+        {
+            return MaterialEligibilityRules.UnavailableResult("host.material.unavailable");
+        }
     }
 
     /// <summary>Host 权威无副作用预览转发；客机/主玩家/存档门禁由 Host 与本地双重校验，不写入任何状态。</summary>
