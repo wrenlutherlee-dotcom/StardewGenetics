@@ -325,4 +325,10 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 
 - **无同步协议与权限变更**：未修改 `HostRemoteFieldProtocol`/`RemoteFieldRequest`、`field.founder.register` 请求结构/摘要/授权、其他远端字段/存储/拆分/消耗协议、Host 网络会话握手、能力位或 `RealRemoteWritesEnabled=false`。客机始祖登记仍只触发既有默认群体行为，不新增客机选择群体字段，不扩大任何远端或客机写入权限；真实双机/分屏未实机验证。
 - **本地主机权威路径**：仅本地主机主玩家经既有 `IGeneticsHostApi.SubmitOperation(HostOperationRequest)` 的 `RegisterInventoryFounder` 可携带可选 `FounderPopulation`（非新增操作/接口签名）；`StartupApi` 校验角色/存档/写入能力并拒绝空白或非始祖操作的群体字段，请求幂等键包含群体名；`ModEntry`/`SmapiFounderBootstrap` 在写入前验证该物种命名群体存在，未知返回 `Rejected`/`founder-population-unknown`，合法选择经既有 `CoreTransactions`/联合事务提交并沿用恢复/保存门禁。请求/群体名不写入存档或材料身份，不构成永久标签。
-- **边界与后续**：仅具备命名群体选择基础设施；商店/NPC/科研奖励/任务/节日/渠道映射、客机主动选择与真实联机验收未实现，留待 X03/B8 及专项审批；`RealRemoteWritesEnabled=false` 保持。验证记录见 [TESTING.md](TESTING.md) X02。
+- **边界与后续**：仅具备命名群体选择基础设施；商店/NPC/科研奖励/任务/节日/渠道映射、客机主动选择与真实联机验收未实现，留待 B8 及专项审批；X03 声明式来源映射层未改协议/权限/远端写入（见文末 X03 节），`RealRemoteWritesEnabled=false` 保持。验证记录见 [TESTING.md](TESTING.md) X02 与 X03。
+
+### X03 来源上下文与声明式映射多人边界（2026-12-19；无权限/协议/写入变更）
+
+- **无同步协议、能力权限或远端写入变更**：未修改 `HostRemoteFieldProtocol`/`RemoteFieldRequest`、`field.founder.register` 请求结构/摘要/授权、远端字段/存储/拆分/消耗协议、Host 网络会话握手、客机只读快照或 `RealRemoteWritesEnabled=false`；未新增客机来源上下文字段或远端映射解析。来源上下文 `FounderSourceType`/`FounderSourceId` 仅为本地主机经 `IGeneticsHostApi.SubmitOperation(HostOperationRequest)` 的 `RegisterInventoryFounder` 可选输入，`StartupApi` 仍要求主机/单人、存档可用与写入能力；客机/未授权调用继续按既有 `Unauthorized`/`Unavailable` 拒绝。自动库存初始化与远端始祖登记继续使用无来源默认路径，不猜测/注入来源。
+- **主机本地权威与配置边界**：Host 注册的 `IGeneticsHostFounderSources` 解析器（Base 默认实现）只在本地主机首次初始化时调用，来源解析结果仅临时传入既有 `FounderPopulation`/`CoreTransactions`/联合事务路径，不写材料标签/存档/客机快照；映射资产由 Base 最终资产持有并支持第三方内容包，配置校验/失效日志仅本地记录。跨存档切换会清 Host 内存请求幂等结果但保留解析器注册；映射配置变化不改变既有已提交回执/冻结候选恢复结果，也不会把配置变化误判为调用方请求语义变化。
+- **边界与后续**：仅交付来源上下文/映射解析层；实际商店/野外/赠礼/科研奖励/任务/节日渠道识别、客机主动来源指定、真实双机/分屏与远端写入验收均未实现/未实机，留待 B8 与专项审批；`RealRemoteWritesEnabled=false` 保持。验证记录见 [TESTING.md](TESTING.md) X03。

@@ -67,7 +67,9 @@ public enum HostApiCapabilities
     /// <summary>B6.5 当前主机玩家背包已装载载体 Host 权威只读投影</summary>
     EngineeringCarrierProjection=1<<13,
     /// <summary>B6.5 工程预览 Host 权威只读表型预测投影</summary>
-    EngineeringPhenotypePrediction=1<<14
+    EngineeringPhenotypePrediction=1<<14,
+    /// <summary>X03 首次始祖来源映射解析器接入</summary>
+    FounderSources=1<<15
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>
@@ -92,6 +94,10 @@ public sealed record HostOperationRequest(string RequestId,HostOperationKind Kin
 {
     /// <summary>可选命名始祖群；null 沿用原有默认初始化，显式非法或未知名称由 Host 拒绝。</summary>
     public string? FounderPopulation {get;init;}
+    /// <summary>可选首次始祖来源类型；null 表示无来源上下文，非 null 须为合法标识且仅用于 RegisterInventoryFounder。</summary>
+    public string? FounderSourceType {get;init;}
+    /// <summary>可选来源标识；null 表示仅按来源类型通用匹配，非 null 须为合法标识且须同时提供来源类型。</summary>
+    public string? FounderSourceId {get;init;}
 }
 
 /// <summary>Host 遗传操作结果及稳定失败代码。</summary>

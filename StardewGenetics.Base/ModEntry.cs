@@ -16,11 +16,14 @@ public sealed class ModEntry : Mod
     private IGeneticsHostBreeding? breedingApi;
     private IGeneticsHostEngineering? engineeringApi;
     private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
+    private IGeneticsHostFounderSources? founderSourcesApi;
     private bool policyRegistrationFailed;
+    private bool founderSourceRegistered;
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
     private BaseFinalContentProvider? finalContent;
     private EvaluationContentProvider? evaluationContent;
+    private FounderSourceContentProvider? founderSources;
     private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
@@ -64,6 +67,11 @@ public sealed class ModEntry : Mod
             ()=>helper.GameContent.Load<Dictionary<string,EvaluationContentPack>>(
                 BaseOfficialContent.EvaluationContentAssetName),
             KnownEvaluationEffectIds,
+            message=>Monitor.Log(message,LogLevel.Warn));
+        founderSources=new FounderSourceContentProvider(
+            ()=>helper.GameContent.Load<Dictionary<string,FounderSourceContentPack>>(
+                BaseOfficialContent.FounderSourceContentAssetName),
+            ()=>hostApi?.GetQuery()?.GetCatalog(),
             message=>Monitor.Log(message,LogLevel.Warn));
         evaluationService=new EvaluationService(evaluationContent);
         var finalContentState=new WorkbenchFinalContentState(finalContent);
@@ -125,6 +133,7 @@ public sealed class ModEntry : Mod
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
         helper.Events.Content.AssetsInvalidated+=workbenchContent.OnAssetsInvalidated;
         helper.Events.Content.AssetsInvalidated+=OnEvaluationAssetsInvalidated;
+        helper.Events.Content.AssetsInvalidated+=OnFounderSourceAssetsInvalidated;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -191,6 +200,20 @@ public sealed class ModEntry : Mod
         Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared and active use evaluation views refreshed.",LogLevel.Trace);
     }
 
+    private void OnFounderSourceAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(e.NamesWithoutLocale==null)return;
+        foreach(var name in e.NamesWithoutLocale)
+        {
+            string normalized=(name.Name??string.Empty).Trim().Replace('\\','/');
+            if(!normalized.Equals(BaseOfficialContent.FounderSourceContentAssetName,
+                StringComparison.OrdinalIgnoreCase))continue;
+            founderSources?.Invalidate();
+            Monitor.Log("Base founder source content asset invalidated; mapping cache cleared.",LogLevel.Trace);
+            return;
+        }
+    }
+
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
     {
         if(hostApi!=null||initializationFailed)return;
@@ -239,11 +262,18 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host engineering API is unavailable.");
                 return;
             }
+            var founderSourceApi=Helper.ModRegistry.GetApi<IGeneticsHostFounderSources>(BaseHostApiContract.HostModId);
+            if(founderSourceApi==null)
+            {
+                FailInitialization("Base initialization failed: Host founder source API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
             breedingApi=breedApi;
             engineeringApi=engApi;
             gameplayPoliciesApi=policyApi;
+            founderSourcesApi=founderSourceApi;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -365,6 +395,27 @@ public sealed class ModEntry : Mod
                     ?$"Base initialization failed after Host registration: {missing}"
                     :$"Base initialization failed after Host startup: {missing}");
                 return;
+            }
+            if(!founderSourceRegistered)
+            {
+                if(founderSourcesApi==null||founderSources==null)
+                {
+                    FailInitialization("Base initialization failed: Host founder source mapping integration is unavailable.");
+                    return;
+                }
+                var sourceRegistration=founderSourcesApi.RegisterFounderSourceResolver(
+                    BaseOfficialContent.OwnerId,request=>founderSources.Resolve(request));
+                if(sourceRegistration!=HostFounderSourceRegistrationStatus.Registered)
+                {
+                    FailInitialization($"Base initialization failed: Host founder source resolver registration returned {sourceRegistration}.");
+                    return;
+                }
+                founderSourceRegistered=true;
+                var mappingResult=founderSources.WarmUp();
+                if(!mappingResult.IsTrusted)
+                    Monitor.Log(
+                        "Base founder source mappings are unavailable or invalid; source-mapped founder initialization will fail closed until corrected. Default initialization remains available.",
+                        LogLevel.Warn);
             }
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null)tastingRuntime?.AttachHost(api,entityInspection);
@@ -491,7 +542,9 @@ public sealed class ModEntry : Mod
         breedingApi=null;
         engineeringApi=null;
         gameplayPoliciesApi=null;
+        founderSourcesApi=null;
         policyRegistrationFailed=false;
+        founderSourceRegistered=false;
         codexRuntime?.OnReturnedToTitle();
         tastingRuntime?.DetachHost();
         geneBankRuntime?.OnReturnedToTitle();

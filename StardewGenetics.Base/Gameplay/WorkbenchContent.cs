@@ -78,6 +78,11 @@ internal sealed class WorkbenchContent
             e.LoadFrom(()=>BaseEvaluationContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
             return;
         }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.FounderSourceContentAssetName))
+        {
+            e.LoadFrom(()=>BaseFounderSourceContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
+            return;
+        }
         if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.WorkbenchTextureAsset))
         {
             e.LoadFrom(()=>helper.ModContent.Load<Texture2D>("assets/sprites/workbench.png"),

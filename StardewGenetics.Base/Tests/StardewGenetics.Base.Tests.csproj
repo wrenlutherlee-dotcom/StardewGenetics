@@ -16,6 +16,7 @@
     <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
     <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
     <Compile Include="../Gameplay/FinalContentAssets.cs" Link="Base/Gameplay/FinalContentAssets.cs" />
+    <Compile Include="../Gameplay/FounderSourceContent.cs" Link="Base/Gameplay/FounderSourceContent.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationContracts.cs" Link="Base/Gameplay/Evaluation/EvaluationContracts.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationContent.cs" Link="Base/Gameplay/Evaluation/EvaluationContent.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationEngine.cs" Link="Base/Gameplay/Evaluation/EvaluationEngine.cs" />
@@ -74,6 +75,9 @@
     <Compile Include="../../StardewGenetics.Host/HostStackContract.cs" Link="Host/HostStackContract.cs" />
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostFounderSources.cs" Link="Host/IGeneticsHostFounderSources.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostFounderCandidateSelection.cs" Link="Host/HostFounderCandidateSelection.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostStableIdentity.cs" Link="Host/HostStableIdentity.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostGeneBank.cs" Link="Host/IGeneticsHostGeneBank.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostBreeding.cs" Link="Host/IGeneticsHostBreeding.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostGameplayPolicies.cs" Link="Host/IGeneticsHostGameplayPolicies.cs" />

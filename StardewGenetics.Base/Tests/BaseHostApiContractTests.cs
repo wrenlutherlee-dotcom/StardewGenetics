@@ -42,7 +42,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.GameplayPolicies,
         HostApiCapabilities.Engineering,
         HostApiCapabilities.EngineeringCarrierProjection,
-        HostApiCapabilities.EngineeringPhenotypePrediction
+        HostApiCapabilities.EngineeringPhenotypePrediction,
+        HostApiCapabilities.FounderSources
     };
 
     [Fact]

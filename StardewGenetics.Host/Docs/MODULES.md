@@ -218,3 +218,10 @@ Host 负责游戏成熟时机、空间候选、蜂房及环境采集、自然授
 - `IGeneticsHostApi.cs`：`HostOperationRequest` 新增 init 属性 `FounderPopulation`（仅本地主机 `RegisterInventoryFounder` 使用，null 默认兼容，不持久化）。
 - `HostFounderCandidateSelection.cs`：新增 `IsEligiblePopulation` 校验命名群体存在/物种隔离/显式未知拒绝；`SmapiFounderBootstrap.cs` 在任何候选事务前预校验全部候选群体、显式群体纳入事务指纹（默认指纹不变）、透传花色筛选与 `CreateTrackedFounder`，沿用既有 `CoreTransactions`/联合事务/恢复；`ModEntry.cs`/`StartupApi.cs` 校验空白/操作类型、幂等键含群体名并透传。
 - 未改繁殖/家系/克隆/生命周期、远端田间协议、客机权限/同步或 `RealRemoteWritesEnabled=false`；Base 不参与 Host 群体定义逻辑。自动化见 Production 1099/1099、Base 383/383（含 Host 事务/即时拒绝/请求幂等与检查点跨配置恢复测试；X02-R1 未发现 Host 生产缺陷，未改 Host 源码）；真实游戏/联机未实机验证。
+
+## X03 来源上下文与声明式映射 Host 模块增补（2026-12-19，自动化验收候选）
+
+- `IGeneticsHostFounderSources.cs`：新增公共 `HostFounderSourceRequest`/`HostFounderSourceResolution`/`HostFounderSourceResolutionStatus`/`HostFounderSourceRegistrationStatus`/`HostFounderSourceIdentifier`/`IGeneticsHostFounderSources` 与 internal `HostFounderSourceRegistry`；`FounderSources` 能力位允许已安装扩展在初始化后注册唯一来源解析器，无解析器默认路径，异常/非法结果 fail-closed。
+- `IGeneticsHostApi.cs`/`StartupApi.cs`/`ModEntry.cs`：`HostOperationRequest` 新增 `FounderSourceType`/`FounderSourceId`；`StartupApi` 校验来源标识/操作类型、把来源字段纳入请求幂等键、提供内部 `ResolveFounderSource` 并实现唯一解析器注册；`ModEntry` 防御校验并透传来源到 `SmapiFounderBootstrap`（`founderBootstrap` 构造注入 `startup.ResolveFounderSource`），纯复用既有回执返回 `Reused`/`host.founder.already_registered`。
+- `HostFounderCandidateSelection.cs`/`SmapiFounderBootstrap.cs`：新增 `TryResolveInitializationPopulation` 实现显式群体/精确/通用/默认优先级与失败码；新增 `ComputeFounderTransactionFingerprint` 保持默认/无来源显式指纹兼容且来源指纹不含解析结果；`SmapiFounderBootstrap` 在任何写入前检查既有 Core 回执并预解析全部候选，解析失败/非法群体无部分写入，解析结果临时传入既有 `FounderPopulation` 参数、花色候选与 `CreateTrackedFounder`/`CoreTransactions`/联合事务/恢复路径；未新增持久化/恢复日志字段，远端字段/客机/自动初始化默认路径未改。
+- 自动化见 Production `X03FounderSourceMappingTests` 6 项（X03 5 + X03-R1 1；总 Production 1105/1105）与 Base `X03FounderSourceTests` 6 项（X03 5 + X03-R1 1；总 Base 390/390）；Core/Host Release Rebuild 0 警告/0 错误，Base/Solution 保留既有 2 个 SpaceCore MSB3277 警告；隔离本地开发打包通过（`founder_sources.json` 在 Base 输出/ZIP）；X03-R1 未发现 Host 生产源码缺陷；真实游戏事务/背包扫描/多人/UI 未实机，B8 未进入。

@@ -82,3 +82,8 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 - `Definitions/DefinitionRegistry.cs`：物种内群体名称唯一/标识规范/数量上限 256、加权池与等位基因分布二选一校验、模板位点/等位基因/倍性/重复/正整数权重/long 边界校验、深拷贝快照；非法整体拒绝且不落库。
 - `Definitions/InitialMaterialFactory.cs` 与 `Integration/FlowerFounderSelection.cs`：既有默认签名/行为保持，新增显式命名群体重载（加权池相对权重/单一候选固定；等位基因分布逐副本 `NextInt64` 抽取/模板未覆盖位点回退 `InitialGenes`/谓词精确枚举上限 100000/显式未知群体 `ArgumentException` 不回退）；输出普通 `GeneticRecord`；`DefinitionFingerprint` 不含群体配置、既有内容/有效规则指纹在未配置时保持固定基线。
 - 不修改繁殖、家系、克隆、生命周期、存档/检查点/事务/网络模块；Core 不依赖 Base/SpaceCore；真实游戏/CP 未实机。详见仓库 `Docs/REQUIREMENTS.md` X02、`Docs/TESTING.md` X02；测试 Production 1099/1099、Base 383/383。X02-R1 定向自审未发现生产缺陷，未改 Core 生产源码/配置，仅增补上述回归测试与文档。
+
+## X03 来源映射层 Core 模块说明（2026-12-19；Core 生产源码零改动）
+
+- **未新增/修改 Core 生产模块**：来源上下文（`HostOperationRequest.FounderSourceType`/`FounderSourceId`）、映射配置/校验/解析（Base `FounderSourceContent`）、解析器注册与事务指纹处理（Host `IGeneticsHostFounderSources`/`HostFounderCandidateSelection`/`SmapiFounderBootstrap`/`StartupApi`）均在 Host/Base；Core 仅继续提供 X02 `FounderPopulations` 生成、`MaterialValidation.Strict` 与既有 `CoreTransactions`/检查点/恢复机制。解析结果经既有 `FounderPopulation` 参数传入 `InitialMaterialFactory`，来源不进入材料/家系/生命周期/存档/事件。
+- **测试与文档**：Core 生产项目 Release Rebuild 0 警告/0 错误；Production `X03FounderSourceMappingTests` 6 项（X03 5 + X03-R1 1）覆盖 Host 解析优先级/标识/失败、请求幂等、无 Base 注册表、来源语义指纹/旧指纹兼容/回执与冻结候选复用/失败零写入及 X03-R1 解析器异常隔离/数量守恒，详见仓库 `Docs/TESTING.md` X03/X03-R1；X03-R1 无 Core 生产源码/公共 API 改动；真实游戏/Content Patcher 未实机，B8 未进入。

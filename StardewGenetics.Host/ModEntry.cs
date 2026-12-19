@@ -808,7 +808,8 @@ public sealed class ModEntry : Mod
                 startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
             engineering=new HostEngineeringService(core,save,journal,transactionExecutor,hostSecret,Game1.player,
                 startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
-            founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret);
+            founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret,
+                startup==null?null:startup.ResolveFounderSource);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
@@ -2590,15 +2591,21 @@ public sealed class ModEntry : Mod
             return new(HostOperationStatus.Unavailable,"host.transaction_gate_closed");
         if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
             return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(request.Kind!=HostOperationKind.RegisterInventoryFounder&&
+            (request.FounderPopulation!=null||request.FounderSourceType!=null||request.FounderSourceId!=null))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
         HostOperationResult result;
         try
         {
             switch(request.Kind)
             {
                 case HostOperationKind.RegisterInventoryFounder:
+                    bool sourceValid=HostFounderSourceIdentifier.TryNormalizeOptional(
+                        request.FounderSourceType,request.FounderSourceId,out var sourceType,out var sourceId);
                     if(request.TargetSlot!=-1||request.Quantity!=1||
                         request.SourceSlot<0||request.SourceSlot>=Game1.player.Items.Count||
-                        (request.FounderPopulation!=null&&string.IsNullOrWhiteSpace(request.FounderPopulation)))
+                        (request.FounderPopulation!=null&&string.IsNullOrWhiteSpace(request.FounderPopulation))||
+                        !sourceValid)
                     {
                         result=new(HostOperationStatus.InvalidRequest,"host.founder.invalid_request");
                         break;
@@ -2615,7 +2622,7 @@ public sealed class ModEntry : Mod
                     }
                     var report=founderBootstrap.RegisterMappedPlayerItems(Game1.player,
                         allowMappedHarvest:false,onlyIndex:request.SourceSlot,
-                        populationName:request.FounderPopulation);
+                        populationName:request.FounderPopulation,sourceType:sourceType,sourceId:sourceId);
                     if(report.LastStatus==JointCommitStatus.RecoveryRequired)
                     {
                         founderBootstrapBlocked=true;
@@ -2626,6 +2633,8 @@ public sealed class ModEntry : Mod
                         result=new(HostOperationStatus.Rejected,report.Issues[0].Code);
                     else if(report.Registered>0&&report.LastStatus==JointCommitStatus.Committed)
                         result=new(HostOperationStatus.Completed);
+                    else if(report.Registered==0&&report.Reused>0)
+                        result=new(HostOperationStatus.Reused,"host.founder.already_registered");
                     else
                         result=new(HostOperationStatus.Rejected,"host.founder.not_eligible");
                     break;

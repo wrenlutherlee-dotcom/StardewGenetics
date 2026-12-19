@@ -52,6 +52,9 @@ internal static class BaseOfficialContent
     /// <summary>B7.1 用途评价规则、加工表型转换与遗传经济效果独立内容资产。</summary>
     internal const string EvaluationContentAssetName="StardewGenetics.Base/EvaluationContent";
     internal const string EvaluationContentRelativePath="assets/evaluation.json";
+    /// <summary>X03 声明式首次始祖来源映射独立内容资产；官方默认不含任何真实渠道绑定。</summary>
+    internal const string FounderSourceContentAssetName="StardewGenetics.Base/FounderSourceContent";
+    internal const string FounderSourceContentRelativePath="assets/founder_sources.json";
 
     internal static readonly string[] SpeciesSlugs=
     {

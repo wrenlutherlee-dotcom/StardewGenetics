@@ -91,7 +91,7 @@ public sealed class B05PackagingTests
                 {
                     "StardewGenetics.Host.dll","StardewGenetics.Core.dll","StardewGenetics.Host.deps.json",
                     "StardewGenetics.Base.dll","StardewGenetics.Base.deps.json",
-                    "assets/genetics.json","assets/views/GeneticsBrowser.sml",
+                    "assets/genetics.json","assets/founder_sources.json","assets/views/GeneticsBrowser.sml",
                     "assets/views/GeneBank.sml","i18n/default.json","i18n/zh.json","StardewGenetics.Dev"
                 })
         {

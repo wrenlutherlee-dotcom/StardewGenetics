@@ -8,7 +8,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
-    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering
+    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -16,7 +16,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.SaveStatus|HostApiCapabilities.HostOperations|HostApiCapabilities.Resources|
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
-        HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction;
+        HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
+        HostApiCapabilities.FounderSources;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -40,6 +41,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Dictionary<string,(string Key,HostEngineeringOperationResult Result)> engineeringResults=new(StringComparer.Ordinal);
     private readonly HostGameplayPolicyRegistry policies=new();
     private readonly HostGameplayPolicyAccess policyAccess;
+    private readonly HostFounderSourceRegistry founderSources=new();
     private readonly Action<string>? policyLog;
     private HostGameplayPolicyEngine? gameplayEngine;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
@@ -134,6 +136,13 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         if(closed||string.IsNullOrWhiteSpace(ownerId)||register==null||!installed(ownerId))return false;
         return callbacks.TryAdd(ownerId,register);
     }
+    /// <summary>注册唯一来源映射解析器；仅已安装所有者可注册，重复注册或中止后明确失败，不覆盖既有解析器。</summary>
+    public HostFounderSourceRegistrationStatus RegisterFounderSourceResolver(string ownerId,
+        Func<HostFounderSourceRequest,HostFounderSourceResolution>? resolve)=>
+        founderSources.Register(ownerId,resolve,installed);
+    /// <summary>Host 内部调用已注册来源解析器；无解析器或无匹配返回 Default，异常/非法结果返回 Failed。</summary>
+    internal HostFounderSourceResolution ResolveFounderSource(HostFounderSourceRequest? request)=>
+        founderSources.Resolve(request);
     /// <summary>按已安装所有者权限读取当前存档权威种质库快照；客机、未初始化或无存档时安全拒绝。</summary>
     public HostGeneBankSnapshot GetGeneBank(string ownerId)
     {
@@ -347,8 +356,13 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             return new(HostOperationStatus.Unavailable,"host.save.unavailable");
         if(canWrite?.Invoke()!=true)
             return new(HostOperationStatus.Unavailable,"host.write.unavailable");
+        bool hasSource=request.FounderSourceType!=null||request.FounderSourceId!=null;
         if(request.FounderPopulation!=null&&(request.Kind!=HostOperationKind.RegisterInventoryFounder||
             string.IsNullOrWhiteSpace(request.FounderPopulation)))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(hasSource&&(request.Kind!=HostOperationKind.RegisterInventoryFounder||
+            !HostFounderSourceIdentifier.TryNormalizeOptional(request.FounderSourceType,
+                request.FounderSourceId,out _,out _)))
             return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
         string key=RequestKey(request);
         if(operationResults.TryGetValue(request.RequestId,out var previous))
@@ -370,11 +384,21 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         }
         return result;
     }
-    private static string RequestKey(HostOperationRequest request)=>
-        $"{(int)request.Kind}|{request.SourceSlot}|{request.TargetSlot}|{request.Quantity}|"+
-        (request.FounderPopulation==null?"-":
-            "+"+request.FounderPopulation.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+
-            ":"+request.FounderPopulation);
+    private static string RequestKey(HostOperationRequest request)
+    {
+        string key=$"{(int)request.Kind}|{request.SourceSlot}|{request.TargetSlot}|{request.Quantity}|"+
+            (request.FounderPopulation==null?"-":
+                "+"+request.FounderPopulation.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+
+                ":"+request.FounderPopulation);
+        // 无来源旧请求保持原有键格式；来源上下文属于调用方请求语义，不包含运行时解析结果。
+        if(request.FounderSourceType==null&&request.FounderSourceId==null)return key;
+        string sourceType=request.FounderSourceType??string.Empty;
+        return key+"|src|"+
+            sourceType.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+":"+sourceType+"|"+
+            (request.FounderSourceId==null?"-":
+                "+"+request.FounderSourceId.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+
+                ":"+request.FounderSourceId);
+    }
     public HostAuthorizedInventoryView? GetAuthorizedInventoryView()=>authorizedView?.Invoke();
     public bool RequestAuthorizedInventoryViewRefresh()=>requestViewRefresh?.Invoke()==true;
     public event Action? AuthorizedInventoryViewChanged
@@ -608,7 +632,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

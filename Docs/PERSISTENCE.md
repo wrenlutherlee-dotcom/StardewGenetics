@@ -124,7 +124,7 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
   4. 委托交付/奖励在多人中的具体权限与提交者/归属实现（D06 已明确成果归农场、贡献归个人、交付不重复结算；X03-A 原版任务/特别订单消耗安全因需新增 Host 订单容器/托管契约而阻塞，X03-B B8 前专项）；
   5. 隐性需求发现、品鉴记录、采用/历史/商业记录的可见范围与客机同步细节；
   6. 个人/农场事业档案的展示、聚合与去重实现及性能；
-  7. X02 来源化初始群体（D03 原则批准）的存储/指纹/存档兼容/多人方案，B8 前专项、不阻塞 B5；**X02 状态更新（2026-12-19）**：命名初始群体已实现且不新增存档字段/标签，旧材料指纹/恢复保持，来源/渠道映射持久化仍未实现（见文末 X02 节）；
+  7. X02 来源化初始群体（D03 原则批准）的存储/指纹/存档兼容/多人方案，B8 前专项、不阻塞 B5；**X02 状态更新（2026-12-19）**：命名初始群体已实现且不新增存档字段/标签，旧材料指纹/恢复保持，来源/渠道映射内容为 Base 独立非持久化最终资产（X03 解析层已自动化验收候选，仍无来源存档字段/迁移，见文末 X02/X03 节）；
   8. 业务记录上限/归档/压缩、分页/缓存与长期性能验收阈值；X04 优先 Base 有界分批/缓存；
   9. 第三方内容配置字段/版本/命名空间/本地化回退/自动适配范围（D07 原则已确认，具体 schema 后续设计）；
   10. 真实游戏/CP/双机/分屏/存档读回/损坏恢复/性能实机验收。
@@ -278,3 +278,9 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **已有材料与配置变化**：`DefinitionFingerprint.Compute` 继续只覆盖结构/物种/倍性/`InitialGenes`，不含 `InitialPopulation` 或 `FounderPopulations`，因此旧材料身份指纹、严格校验与 `TryRestoreSave` 在命名群体新增/修改/移除后保持兼容且不重抽；`CreateTrackedFounder` 对已登记且一致材料返回原记录（显式群体名仍须存在，不重抽/不回退）。`FounderPopulations` 为可选 `WhenWritingNull` 属性，未配置时 `ContentFingerprint`/`EffectiveRuleFingerprint` 固定基线不变；配置群体后由既有 `EffectiveRuleRevision`/`ContentFingerprint` 自然纳入（规则修订/网络握手随内容变化，属既有机制，未新增独立指纹算法）。
 - **事务与失败**：显式未知群体在 Core `ResolvePopulation` 写入前失败；Host 本地 `RegisterInventoryFounder` 在事务前验证全部候选群体并返回 `founder-population-unknown`，不改库存/Core/日志；候选谓词无匹配时 `CreateTrackedFounder` 在 `CoreTransactions.Prepare` 候选状态失败，丢弃候选不产生部分保存。`HostOperationRequest.FounderPopulation` 仅进程内请求字段（`StartupApi` 内存幂等表），不持久化。
 - **验证与门禁**：Production Tests 1099/1099、Base Tests 383/383（含 X02 存档往返、配置变化恢复、快照不含群体名/旧材料身份不变；X02-R1 增补 `SaveBoundCheckpoint` 事务检查点跨配置恢复、同/异指纹事务重试 `Reused`/`Conflict` 与旧材料严格校验）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution Release Rebuild 0 错误与既有 2 个 SpaceCore MSB3277 警告；真实存档读回/崩溃窗口未实机验证，`RealRemoteWritesEnabled=false` 保持，X03/B8 未进入。详见 [TESTING.md](TESTING.md) X02 与 [DATA_MODEL.md](DATA_MODEL.md) X02。
+
+### X03 来源上下文与声明式映射持久化边界（2026-12-19；无新增存档字段/键/格式/迁移）
+
+- **无新增持久化模型**：未修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`TransactionReceipt`/`GeneticEvent`、Host 检查点/联合恢复日志、Base 存档键（`genetics-codex-v2`、`genetics-tasting-v1`、`genetics-bank-favorites-v1` 等）、物品 modData 或同步协议；来源类型/来源标识、解析状态与映射配置均不写入材料、家系、事件载荷或存档，来源不是材料属性。`HostOperationRequest.FounderSourceType`/`FounderSourceId` 仅进程内字段；`HostFounderSourceRequest`/`HostFounderSourceResolution` 与 Base `FounderSourceContentProvider` 缓存/映射表均为进程内易失数据（映射内容来自独立最终内容资产 `StardewGenetics.Base/FounderSourceContent`，资产失效即清缓存）。
+- **事务指纹与恢复兼容**：`HostFounderCandidateSelection.ComputeFounderTransactionFingerprint` 对无来源默认与无来源显式 `FounderPopulation` 请求保持 X02 原有指纹完全一致；携带来源上下文时仅纳入调用方来源语义（含可选显式群体），不纳入运行时解析结果，因此映射配置变化不会改变事务指纹/请求幂等键，也不会被视作调用方请求变化。`SmapiFounderBootstrap` 在候选生成前优先检查既有 Core 回执：匹配指纹直接复用原回执（`Reused`，不重新解析/生成），不匹配拒绝；未完成事务沿用既有冻结候选/联合恢复日志/检查点语义，不新增持久化字段或覆盖既有事务结果；`CoreTransactions`/联合事务/恢复代码未改。旧材料与旧存档读取/Strict 校验/恢复保持兼容，非法映射/解析失败在写入前拒绝且无部分材料/家系/事务提交。
+- **验证与边界**：Production Tests 1105/1105（含 X03 来源解析、回执复用、冻结候选/失败零写入及 X03-R1 解析器异常下冻结/已提交/冲突路径与数量守恒）、Base Tests 390/390（含映射校验不改变官方目录/材料指纹、无效配置 fail-closed 及 X03-R1 失败隔离与失效恢复）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution Release Rebuild 0 错误与既有 2 个 SpaceCore MSB3277 警告；隔离本地开发打包通过（不改存档/游戏目录）；X03-R1 未发现生产源码缺陷且未新增持久化字段；真实存档读回/保存窗口/崩溃恢复未实机验证，`RealRemoteWritesEnabled=false` 保持，B8 未进入。详见 [TESTING.md](TESTING.md) X03/X03-R1 与 [DATA_MODEL.md](DATA_MODEL.md) X03。

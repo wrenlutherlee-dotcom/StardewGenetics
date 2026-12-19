@@ -62,7 +62,7 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
 - **第三方 NPC 偏好/需求/委托数据**：未来 Base 官方玩法数据资产应允许玩家与第三方通过最终资产/Content Patcher 配置 NPC 唯一标识、适用物种/物品类别、目标性状与偏好区间、权重、好感修正、本地化反馈、发现条件及可选需求/委托来源；未配置 NPC 保持原版逻辑；不强制依赖 SVE/RSV/East Scarp 或 AI 对话模组，也不把第三方类型写入 Core 契约。当前尚未实现 NPC 配置资产、版本/引用校验、冲突诊断与本地化方案（B29/B30/B31）；Base 现有 `i18n/default.json`/`zh.json` 为静态文本，第三方物种在正式 UI 中缺翻译时 `GeneticsBrowserText.DisplaySpeciesName` 回退通用“Unknown species”，效果名回退短标识（B45），需在 B8 前按 D07 明确数据驱动本地化/回退约定，避免暴露内部 ID 或显示错乱；内容缺失不得静默删除材料/历史。
 - **第三方物种与实验植株**：Host `HostBreedingBindingIndex` 以内容包声明的 `seedling` 角色物品与植株映射为实验植株能力依据；Base `WorkbenchContent` 当前只为官方 `BaseOfficialContent.SpeciesSlugs` 的 46 物种自动生成 `Data/Objects`/`Data/Crops` 实验植株内容。第三方物种可由自己的内容包提供实验植株物品/作物与 `seedling` 映射后参与 Host 育种；按 D07，标准第三方作物尽可能自动生成实验植株/育苗映射为**后续增强**（不阻塞 B5），特殊物种显式覆盖，不安全适配仅禁用对应能力，不硬编码特定大型模组；当前不自动为任意第三方物种生成内容，不改变 Core/Host 依赖方向。
 - **第三方品鉴/加工/来源映射**：按 D07 通过最终资产/Content Patcher 扩展，支持范围/校验/回退约定，不强制安装额外内容模组；具体字段/版本与自动适配范围在 B7/B8/后续阶段设计；不得让 Base 内容缺失导致材料/历史被删除或暴露隐藏遗传信息。
-- **外部种质来源（D03 原则批准，B8 前专项，不阻塞 B5）**：区分物种、同物种多命名初始群体与获取来源；仅新始祖生成受群体影响，已有材料及后代不按渠道重生成，群体不是遗传性状。Core 管理可选群体及生成规则，Host 验证群体选择及身份事务，Base 管理渠道映射，第三方可扩展；未配置群体保持既有默认行为与默认初始群体/指纹；来源差异配置属 Base 官方玩法 JSON/Content Patcher 资产。指纹、存档兼容、旧档回退、多人一致性、商店/渠道来源识别与防刷取需 B8 前专项设计与验证；不得绕过 Host 伪造始祖基因型；本轮不实现、不修改 Core/Host。**X02 状态更新（2026-12-19）**：同物种命名初始群体内容格式与第三方注册已自动化验收候选完成（见文末 X02 节），渠道/来源映射与商店/奖励玩法仍未实现。
+- **外部种质来源（D03 原则批准，B8 前专项，不阻塞 B5）**：区分物种、同物种多命名初始群体与获取来源；仅新始祖生成受群体影响，已有材料及后代不按渠道重生成，群体不是遗传性状。Core 管理可选群体及生成规则，Host 验证群体选择及身份事务，Base 管理渠道映射，第三方可扩展；未配置群体保持既有默认行为与默认初始群体/指纹；来源差异配置属 Base 官方玩法 JSON/Content Patcher 资产。指纹、存档兼容、旧档回退、多人一致性、商店/渠道来源识别与防刷取需 B8 前专项设计与验证；不得绕过 Host 伪造始祖基因型；本轮不实现、不修改 Core/Host。**X02 状态更新（2026-12-19）**：同物种命名初始群体内容格式与第三方注册已自动化验收候选完成（见文末 X02 节），X03 已补充声明式来源映射内容包与解析层（见文末 X03 节，官方默认空映射），实际商店/奖励渠道玩法仍未实现。
 - **C-01（已在 B4-R1 修复，自动化验收候选）**：工作台内容不再运行时读取磁盘 `assets/genetics.json`/Entry `breedingConfig`，统一通过 `BaseFinalContentProvider` 消费最终 `StardewGenetics.Host/GeneticsContent` 与 `StardewGenetics.Base/BreedingContent`，含递归保护、非法引用/缺失/冲突诊断、失效刷新与安全回退；Base Tests 8 项自动化模拟覆盖默认/最终种子映射与工作台配方编辑/合法第三方所有者覆盖/非法引用/重复加载与失效刷新/时序与递归；真实 Content Patcher/SMAPI 最终资产时序、第三方编辑实际生效与游戏内 `Data/Crops`/`Data/CraftingRecipes` 仍待 B10/专项实机验证。详见 ARCHITECTURE.md 与 REQUIREMENTS.md。
 - **原版任务/委托扩展边界（D04）**：X03-A 原版普通交付任务/特别订单消耗安全已确认缺陷（Stardew Valley 1.6.15 程序集证据：`ItemDeliveryQuest`/`DeliverObjective`/`QuestContainerMenu`/`LostItemQuest` 等绕过 Host），现有 Host 契约无订单容器/托管与任务状态协调能力，按任务要求停止并提交设计建议，未修改 Host；X03-B Base 遗传委托在 B8 前采用原版兼容任务交互+Base 专有委托逻辑混合模式，优先复用原版任务/特别订单、长期/无期限才用最小 Base 状态、隐性需求不必创建任务、不建通用任务引擎；第三方/Base 委托不得绕过 Host 消耗/事务/权限。
 - **无 Base 的 Core/Host 独立使用**：以上 NPC/物种/来源/任务扩展均不得使 Core/Host 反向依赖 Base 或第三方 NPC 模组；不安装 Base 的第三方仍可经正式最终资产/内容包提供物种/规则/映射并自行实现玩法；Base 的第三方兼容配置能力属于官方玩法数据，不建设通用插件/任务/持久化框架。真实 Content Patcher/第三方兼容实机验证仍集中 B10。
@@ -200,3 +200,29 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
 - **内容格式（复用现有内容包）**：在既有 `genetics.json`/最终资产 `StardewGenetics.Host/GeneticsContent` 的物种定义内新增可选属性 `FounderPopulations`（无需新注册阶段或新文件格式）；元素形状为 `{ "Name": "...", "WeightedGenotypes": [ InitialPopulationEntry... ] }` **或** `{ "Name": "...", "AlleleDistribution": { "LocusId": [ { "Allele": "...", "Weight": 1 }, ... ] } }`，两者严格二选一。`WeightedGenotypes` 复用既有 `InitialPopulationEntry { Weight, Genes }`（基因键集合须等于物种 `InitialGenes` 模板）；`AlleleDistribution` 的位点键须属于物种 `InitialGenes` 模板位点，未覆盖模板位点沿用 `InitialGenes` 副本，schema 中未列入 `InitialGenes` 的位点不自动加入材料。名称物种内唯一（跨物种可同名），1–128 字符点分段（段字符限字母/数字/`_`/`-`），每物种最多 256 个群体；加权池/每位点等位基因列表 1–10000 项，权重为正整数（相对概率），同一分布内等位基因不可重复，权重和/条件权重以 checked long 防溢出。
 - **加载/校验/冲突**：沿用 `Species` 阶段与所有者命名空间/冻结规则；非法权重（0/负数）、空池/空分布/空等位基因列表、未知或重复等位基因、未知位点/模板外位点、错误模板键/副本数、未知/非法/重复名称、同时或均未提供两种策略均返回 `InvalidTemplate`/`InvalidOrDuplicate`，整包/候选运行时失败且不发布部分注册；注册时深拷贝集合。内容包与代码扩展（`RegisterSpecies`）+ Base 官方内容共享同一校验；Base 官方 `assets/genetics.json` `1.3.0` 配置 `StardewGenetics.Base.population.parsnip.heirloom`（加权池）、`.parsnip.wild`/`.strawberry.wild`/`.grape.wild`（等位基因分布，四倍体/三倍体示例）并由 `BaseOfficialContent.ValidateCatalog` 校验。第三方无需安装 Base 即可注册/使用命名群体，Content Patcher `EditData` 沿既有最终资产路径生效（真实 CP/游戏加载未实机验证）。
 - **指纹与变更**：未填写 `FounderPopulations` 时 JSON 省略字段，`ContentFingerprint`/`EffectiveRuleRevision` 保持固定旧基线；配置后自然纳入现有指纹；`DefinitionFingerprint`（材料身份）始终不包含群体配置，配置修改仅影响未来初始化，已有材料旧指纹/Strict 校验/恢复不变。无渠道/奖励/商店映射或 UI 内容；不写入存档或材料标签。自动化覆盖见 [TESTING.md](TESTING.md) X02（Production 1099/1099、Base 383/383；内容包/第三方无 Base 注册、非法配置原子拒绝、未知群体无副作用；X02-R1 未发现生产缺陷，仅增补回归测试）。
+
+### X03 声明式来源映射内容包与第三方扩展（2026-12-19，自动化验收候选；未进入 B8）
+
+- **内容资产与结构**：Base 新增独立最终内容资产 `StardewGenetics.Base/FounderSourceContent`（官方文件 `StardewGenetics.Base/assets/founder_sources.json`），类型为按所有者索引字典 `{ "<OwnerId>": FounderSourceContentPack }`，官方 `StardewGenetics.Base` 包存在且 `FounderSourceMappings` 为空（**不绑定任何真实商店、NPC、节日、赠礼或奖励；下列示例为测试用途示意，不代表正式玩法映射**）。包字段：`FormatVersion`（当前 `1`）、`OwnerId`（须等于字典键与合法标识）、`Version`（非空文本）、`FounderSourceMappings`（数组，可为空）；映射项字段：`Species`（物种完整 ID，须已在冻结目录注册）、`SourceType`（必填扩展字符串标识）、`SourceId`（可选；null 表示仅按来源类型通用匹配）、`Population`（该物种 `FounderPopulations` 中已注册的命名群体名称，禁止未知或跨物种引用）。示例（合成 ID）：
+  ```json
+  {
+    "FormatVersion": 1,
+    "OwnerId": "Example.ThirdParty",
+    "Version": "1.0.0",
+    "FounderSourceMappings": [
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "Wild",
+        "Population": "Example.ThirdParty.population.parsnip.wild"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "NpcGift",
+        "SourceId": "Evelyn",
+        "Population": "Example.ThirdParty.population.parsnip.heirloom"
+      }
+    ]
+  }
+  ```
+- **标识、语义与解析优先级**：来源类型与可选来源标识遵循 `HostFounderSourceIdentifier` 规范（1–128 字符点分段，段字符仅字母/数字/`_`/`-`，Ordinal 区分大小写，不自动 trim）；配置中 `SourceType` 必填且不得为空/空白，`SourceId` 省略/null 为通用键，非 null 必须为合法标识（空串/空白/非法字符拒绝，不视作 null）。允许同一来源对应不同物种、同一物种多个来源、多个来源共享同一命名群体；映射键以 `(Species, SourceType, SourceId?)` 唯一，允许同一 `(Species, SourceType)` 同时存在通用键与精确键。解析优先级由 Host/映射表确定：调用方显式 `FounderPopulation`（非法/未知拒绝不回退）→ 物种+来源类型+来源标识精确匹配 → 物种+来源类型通用匹配 → 既有默认初始化；无来源/无法识别/无匹配走默认路径不猜测来源，物种之间互不命中且禁止跨物种群体引用。
+- **校验、发布与诊断**：沿用 Base 最终资产/`AssetRequested`（Medium 优先级）/`AssetsInvalidated` 刷新路径及 `BaseOfficialContent` 资产名规范，不新增通用插件或渠道注册框架。映射校验在 `GeneticsCatalog.RulesFrozen` 后执行：最多 256 个内容包、每包最多 1024 条映射；拒绝缺少官方 Base 包、键与 `OwnerId` 不一致、未知格式版本、空/非法 `Version`、未知字段、重复映射键（同包与**跨内容包**均不静默覆盖）、未知物种、未知或跨物种群体引用、空/空白/非法来源类型或来源标识。任一项非法或资产加载失败/目录未冻结时整组映射不可信且 `Table=null`（不部分生效），保留明确排序诊断并记录到日志；来源映射请求随后 fail-closed（解析失败、Host 拒绝且不产生部分写入），无来源默认初始化不受影响。合法资产按精确→通用解析并在资产失效后清缓存重读重校验。第三方内容包无需安装额外运行时组件即可通过最终资产提供映射；无 Base 的第三方仍直接使用 X02 显式 `FounderPopulation` 入口，不需来源映射层。真实 Content Patcher 最终资产编辑/失效时序未实机验证。
