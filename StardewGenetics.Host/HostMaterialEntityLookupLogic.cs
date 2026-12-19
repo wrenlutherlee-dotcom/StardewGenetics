@@ -11,8 +11,26 @@ internal static class HostMaterialEntityLookupLogic
 
     private static readonly string[] ItemRoles =
     {
-        MaterialRoles.Seed,MaterialRoles.Harvest,MaterialRoles.Vegetative,MaterialRoles.Spore,MaterialRoles.Item
+        HostBreeding.SeedlingRole,MaterialRoles.Seed,MaterialRoles.Harvest,MaterialRoles.Vegetative,
+        MaterialRoles.Spore,MaterialRoles.Item
     };
+
+    /// <summary>
+    /// 只读解析物理物品对应物种：按显式映射角色依次查询（实验植株优先识别为 seedling，其次种子/收获物/物品），
+    /// 仅用于库存扫描与物种映射校验，不根据名称、显示名或物品类型推断。
+    /// </summary>
+    internal static string? ResolvePhysicalItemSpecies(SpeciesBindings? bindings,string? qualifiedItemId)
+    {
+        if(bindings==null||string.IsNullOrWhiteSpace(qualifiedItemId))return null;
+        foreach(var role in ItemRoles)
+        {
+            var mapping=bindings.Find(AdapterId,qualifiedItemId,role);
+            if(mapping==null||mapping.CarrierDefinitionId!=null||string.IsNullOrWhiteSpace(mapping.SpeciesId))
+                continue;
+            return mapping.SpeciesId;
+        }
+        return null;
+    }
 
     internal static HostMaterialEntityLookup ResolveItem(string? rawBinding,string itemId,int quantity,string saveId,
         SpeciesBindings? bindings,Func<string,TrackedMaterial?>? find)

@@ -326,9 +326,11 @@ public sealed class BaseArchitectureTests
             Assert.DoesNotContain(forbiddenMutation,tastingHook,StringComparison.Ordinal);
         var tooltipHook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
         Assert.Contains("HarmonyLib",tooltipHook,StringComparison.Ordinal);
-        Assert.Contains("Object",tooltipHook,StringComparison.Ordinal);
-        Assert.Contains("getDescription",tooltipHook,StringComparison.Ordinal);
         Assert.Contains("drawHoverText",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("drawToolTip",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("getDescription",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",tooltipHook,StringComparison.Ordinal);
+        Assert.DoesNotContain("summaryModifier",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("SubmitOperation",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("SubmitGeneBankOperation",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("TryPlant",tooltipHook,StringComparison.Ordinal);

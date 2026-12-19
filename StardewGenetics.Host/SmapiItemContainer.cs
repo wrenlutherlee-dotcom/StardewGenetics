@@ -30,8 +30,16 @@ internal sealed class SmapiItemContainer : IInventoryContainer
         var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
         var carrierRaw=item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierValue)?carrierValue:null;
         var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
+        string? speciesId=carrierRaw!=null
+            ?null
+            :mapping?.CarrierDefinitionId==null
+                ?mapping?.SpeciesId
+                :null;
+        // 实验植株等显式映射物品可能只有 seed/seedling 角色而没有 item 角色；扫描时仍须解析其显式物种映射。
+        if(carrierRaw==null&&string.IsNullOrWhiteSpace(speciesId))
+            speciesId=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,item.QualifiedItemId);
         return new(address,raw,item.Stack,
-            SpeciesId:carrierRaw!=null?null:mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null,
+            SpeciesId:speciesId,
             PhysicalFingerprint:SmapiItemFingerprint.Compute(item),
             RequireSpeciesMapping:bindings!=null&&carrierRaw==null,CarrierDefinitionId:mapping?.CarrierDefinitionId)
         {

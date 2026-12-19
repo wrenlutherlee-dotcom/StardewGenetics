@@ -9,19 +9,17 @@ public sealed class HarmonyHookCleanupTests
     public void TooltipHookRejectsInheritedOrAbstractTargetsAndCleansPartialInstall()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.Contains("AccessTools.Method(typeof(StardewValley.Object),\"getDescription\",Type.EmptyTypes)",
-            hook,StringComparison.Ordinal);
-        Assert.Contains("IsDeclaredPatchable(description,typeof(StardewValley.Object))",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.Contains("IsDeclaredPatchable(method,typeof(IClickableMenu))",hook,StringComparison.Ordinal);
         Assert.Contains("method.DeclaringType==declaringType",hook,StringComparison.Ordinal);
         Assert.Contains("!method.IsAbstract&&!method.ContainsGenericParameters",hook,StringComparison.Ordinal);
         Assert.Contains("harmony.Unpatch(method,HarmonyPatchType.All,modId)",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("UnpatchAll",hook,StringComparison.Ordinal);
-        Assert.True(hook.IndexOf("patched.Add(description!)",StringComparison.Ordinal)<
-            hook.IndexOf("harmony.Patch(description!",StringComparison.Ordinal));
         Assert.True(hook.IndexOf("patched.Add(method)",StringComparison.Ordinal)<
             hook.IndexOf("harmony.Patch(method,prefix:hoverPrefix)",StringComparison.Ordinal));
-        int limited=hook.IndexOf("if(patches<2)",StringComparison.Ordinal);
+        int limited=hook.IndexOf("if(patched.Count==0)",StringComparison.Ordinal);
         Assert.True(limited>=0);
         Assert.True(hook.IndexOf("UnpatchInstalled(harmony,modId,patched);",limited,StringComparison.Ordinal)>
             limited);

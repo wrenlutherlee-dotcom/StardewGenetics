@@ -74,6 +74,7 @@ internal sealed class CodexRuntime
     private IReadOnlyDictionary<string,TastingEffectRange> effectRanges=
         new Dictionary<string,TastingEffectRange>(StringComparer.Ordinal);
     internal CodexSession Session=>session;
+    internal long CacheVersion=>cacheVersion;
     internal Func<ProgressionConfig> ProgressionConfigProvider {get;set;}=()=>ProgressionConfig.Default();
     internal GeneticsSkillConfig SkillConfig {get;set;}=GeneticsSkillConfig.Default();
     internal ISkillExperienceGateway? SkillGateway {get;set;}
@@ -534,11 +535,7 @@ internal sealed class CodexRuntime
             var identity=GeneticEntityIdentity.Classify(lookup,catalog,item.QualifiedItemId);
             if(lookup.Resolved&&lookup.Material!=null)
             {
-                if(session.CanWriteSharedState)
-                {
-                    var observe=session.ObserveMaterial(lookup.Material,ObserveMode.Observe,catalog,query);
-                    if(observe==CodexMutationResult.Applied)MarkSharedDirty();
-                }
+                // 摘要求值保持只读，不因悬停写入图鉴知识或触发持久化。
                 var difficulty=session.State?.Difficulty??ResearchDifficulty.Normal;
                 var hint=config.ShowInspectHints?config.InspectKey:null;
                 MaterialVarietyPresentation? varietyPresentation=null;

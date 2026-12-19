@@ -369,3 +369,10 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **R04-A 事务语义**：仅修正移除作物后的槽位写入谓词（`HostBreedingUprootRules.CanWriteOutput`），仍复用既有 `HostSlotMutationBatch` 逆序补偿、`HostJointInventoryAdapter`、联合恢复日志与 `HostSaveSession` 保存冻结/重载机制；目标槽被占/其他作物出现/身份漂移时批次回滚恢复原作物，不放宽原子性/数量守恒/补偿/持久化一致性。
 - **R04-B/C 只读边界**：悬浮摘要、共享实体身份与列表资格查询均只读，不建绑、不写 `CodexSaveState`/材料/库存/存档；工具提示缓存仅内存并按 Host `InspectionRevision`/本地状态版本失效；R04-D/E 仅视图与菜单延迟切换，不新增存档字段。
 - **验证**：Production 新增 `AlphaR04UprootAndEligibilityTests` 4 项验证批次提交/回滚与谓词边界，Base 新增 `AlphaR04DefectRemediationTests` 8 项验证只读身份/提示/布局/延迟切换；Production **1232/1232**、Base **473/473**（0 失败/0 跳过），Release 重建与开发包校验通过。真实存档读回/取苗实机事务**未实机验证**，详见 [TESTING.md](TESTING.md) Alpha R04 专项。
+
+## Alpha R05 取苗事务与作物遗传检视持久化边界（2026-12-20，无持久化格式/键/恢复日志变更；自动化验收候选；待实机复验；未提交）
+
+- **无格式变更**：不新增/修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`genetics-codex-v2`、`genetics-bank-favorites-v1`、`genetics-varieties-v1`、`genetics-tasting-v1`、物品 `modData` 绑定键、恢复日志 Entry 字段、批量/存取协议或同步协议；不新增迁移；版本 `1.0.0-alpha.1`/`0.3.0-alpha`、`package.bat` 未改。
+- **事务与恢复边界**：Host 仅修正显式映射物种解析（实验植株 `seedling` 角色）用于库存扫描/只读检视，不改 `HostJointInventoryAdapter`、`HostSlotMutationBatch`、`HostJointRecoveryJournal`、`HostSaveSession` 保存冻结/恢复机制、权限或幂等语义；取苗/种质库取苗仍经既有联合事务、候选检查点、恢复日志与结果回传，新增回归验证 10 次连续取苗、同记录重复部分取苗、交替取苗、失败恢复、编码读档继续与重复提交幂等均保持数量守恒与绑定完整。
+- **悬停只读边界**：世界作物 Shift 摘要仅调用 Host `InspectEntity` 只读查询与 `CodexPresentation`/`GeneticsVisibility` 求值，不调用 `ObserveMaterial`/`MarkSharedDirty`、不创建或改写材料绑定、不写 `modData`/Core/存档；运行时缓存仅内存 `InspectCache`，按目标签名（地图/坐标/花盆/种子索引/绑定）、Host `InspectionRevision` 与 Codex `CacheVersion` 失效，并在松开 Shift/菜单/地图/退出存档时清空；不新增配置项或解锁条件。
+- **验证**：Production 新增 `AlphaR05TransactionsAndInspectionTests` 5 项（含状态编解码读档后继续取苗与种植映射解析），Base 新增 `AlphaR05UprootAndWorldHoverTests` 5 项验证只读求值/缓存失效/UI 连续取苗与错误恢复；Production **1237/1237**、Base **478/478**（0 失败/0 跳过），Release 重建与开发包校验通过。真实存档读回/取苗/悬停渲染**未实机验证**，详见 [TESTING.md](TESTING.md) Alpha R05 专项。

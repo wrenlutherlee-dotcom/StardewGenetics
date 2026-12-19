@@ -227,21 +227,31 @@ public sealed class AlphaR04DefectRemediationTests
     public void ShiftTooltipHookQueriesOnlyWhileModifierHeldAndWiringCoversBothShiftKeys()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        int postfix=hook.IndexOf("private static void DescriptionPostfix",StringComparison.Ordinal);
-        int modifier=hook.IndexOf("ModifierDown()",postfix,StringComparison.Ordinal);
-        int provider=hook.IndexOf("suffixProvider(__instance)",postfix,StringComparison.Ordinal);
-        Assert.True(postfix>0&&modifier>postfix&&provider>modifier,
-            "Shift modifier gate must run before the tooltip provider on every description call.");
-        Assert.Contains("modifierFailureLogged",hook,StringComparison.Ordinal);
-        Assert.Contains("renderFailureLogged",hook,StringComparison.Ordinal);
-        Assert.Contains("Base tooltip modifier input could not be recognized",hook,StringComparison.Ordinal);
-        Assert.Contains("Base genetic tooltip could not be rendered",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("ModifierDown",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("suffixProvider",hook,StringComparison.Ordinal);
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
-        Assert.Contains("SButton.LeftShift",entry,StringComparison.Ordinal);
-        Assert.Contains("SButton.RightShift",entry,StringComparison.Ordinal);
-        Assert.Contains("IsGeneticTooltipSummaryHeld",entry,StringComparison.Ordinal);
-        Assert.Contains("message=>Monitor.Log(message,LogLevel.Warn),IsGeneticTooltipSummaryHeld);",entry,
+        Assert.DoesNotContain("IsGeneticTooltipSummaryHeld",entry,StringComparison.Ordinal);
+        Assert.DoesNotContain("BuildTooltipSuffix(item)",entry,StringComparison.Ordinal);
+        Assert.Contains("SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,",entry,
             StringComparison.Ordinal);
+        Assert.Contains("helper.Events.Display.RenderedHud+=OnRenderedHud;",entry,StringComparison.Ordinal);
+        Assert.Contains("worldCropTooltip?.OnUpdateTicked();",entry,StringComparison.Ordinal);
+        Assert.Contains("worldCropTooltip?.Draw(e);",entry,StringComparison.Ordinal);
+        Assert.Contains("worldCropTooltip?.AttachHost(api,entityInspection);",entry,StringComparison.Ordinal);
+        string world=ReadFile("StardewGenetics.Base","Ui","WorldCropTooltipRuntime.cs");
+        Assert.Contains("SButton.LeftShift",world,StringComparison.Ordinal);
+        Assert.Contains("SButton.RightShift",world,StringComparison.Ordinal);
+        Assert.Contains("helper.Input.GetCursorPosition()",world,StringComparison.Ordinal);
+        Assert.Contains("cursor.Tile",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("cursor.GrabTile",world,StringComparison.Ordinal);
+        Assert.Contains("IClickableMenu.drawHoverText",world,StringComparison.Ordinal);
+        Assert.Contains("Game1.activeClickableMenu!=null",world,StringComparison.Ordinal);
+        Assert.Contains("config.ShowGeneticTooltips",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("ObserveMaterial",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("MarkSharedDirty",world,StringComparison.Ordinal);
         string runtime=ReadFile("StardewGenetics.Base","CodexRuntime.cs");
         Assert.Contains("GeneticTooltipRules.ForUnresolved",runtime,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.ForResolved",runtime,StringComparison.Ordinal);

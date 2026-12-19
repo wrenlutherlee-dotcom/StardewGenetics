@@ -30,6 +30,7 @@ public sealed class ModEntry : Mod
     private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
+    private WorldCropTooltipRuntime? worldCropTooltip;
     private TastingRuntime? tastingRuntime;
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
@@ -82,6 +83,7 @@ public sealed class ModEntry : Mod
         var finalContentState=new WorkbenchFinalContentState(finalContent);
         workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
+        worldCropTooltip=new WorldCropTooltipRuntime(helper,Monitor,config,codexRuntime);
         codexRuntime.SkillConfig=skillConfig;
         codexRuntime.ProgressionConfigProvider=()=>finalContent.GetBreedingConfig().Progression;
         codexRuntime.SkillGateway=skillRegistrar;
@@ -148,8 +150,8 @@ public sealed class ModEntry : Mod
         engineeringRuntime.StateChanged+=()=>browserUi?.RefreshActiveEngineeringWorkbench();
         codexRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
         breedingRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
-        SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
-            codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn),IsGeneticTooltipSummaryHeld);
+        SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,
+            message=>Monitor.Log(message,LogLevel.Warn));
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
         LocalizedGameText.RegisterOnce(helper,Monitor);
@@ -164,6 +166,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.DayStarted+=OnDayStarted;
         helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.UpdateTicked+=OnBaseUpdateTicked;
+        helper.Events.Display.RenderedHud+=OnRenderedHud;
         helper.Events.Input.ButtonPressed+=OnButtonPressed;
         helper.Events.Player.InventoryChanged+=OnInventoryChanged;
         helper.Events.Multiplayer.ModMessageReceived+=OnModMessageReceived;
@@ -524,6 +527,7 @@ public sealed class ModEntry : Mod
                         LogLevel.Warn);
             }
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
+            if(entityInspection!=null)worldCropTooltip?.AttachHost(api,entityInspection);
             if(entityInspection!=null)tastingRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection,engineeringApi);
@@ -569,6 +573,7 @@ public sealed class ModEntry : Mod
         }
         saveLevelReady=state==HostSaveSessionState.Available;
         codexRuntime?.OnHostSaveSessionChanged(state);
+        worldCropTooltip?.OnHostSaveSessionChanged();
         tastingRuntime?.OnHostSaveSessionChanged(state);
         geneBankRuntime?.OnHostSaveSessionChanged(state);
         breedingRuntime?.OnHostSaveSessionChanged(state);
@@ -588,6 +593,7 @@ public sealed class ModEntry : Mod
             return;
         }
         codexRuntime?.OnSaveLoaded();
+        worldCropTooltip?.OnSaveLoaded();
         tastingRuntime?.OnSaveLoaded();
         geneBankRuntime?.OnSaveLoaded();
         breedingRuntime?.OnSaveLoaded();
@@ -663,6 +669,7 @@ public sealed class ModEntry : Mod
         founderSourceRegistered=false;
         pendingGeneBankMenuSwitch=false;
         codexRuntime?.OnReturnedToTitle();
+        worldCropTooltip?.OnReturnedToTitle();
         tastingRuntime?.DetachHost();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
@@ -758,6 +765,7 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         codexRuntime?.OnReturnedToTitle();
+        worldCropTooltip?.OnReturnedToTitle();
         tastingRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
@@ -796,6 +804,7 @@ public sealed class ModEntry : Mod
     {
         workbenchContent?.OnUpdateTicked();
         codexRuntime?.OnUpdateTicked();
+        worldCropTooltip?.OnUpdateTicked();
         tastingRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();
@@ -922,9 +931,7 @@ public sealed class ModEntry : Mod
         }
     }
 
-    /// <summary>Shift 遗传悬浮摘要输入：左/右 Shift 任一按住即请求；探测异常由工具提示钩子按输入未识别处理。</summary>
-    private bool IsGeneticTooltipSummaryHeld()=>
-        Helper.Input.IsDown(SButton.LeftShift)||Helper.Input.IsDown(SButton.RightShift);
+    private void OnRenderedHud(object? sender,RenderedHudEventArgs e)=>worldCropTooltip?.Draw(e);
 
     private static bool MatchKey(string? configured,string fallback,SButton button)
     {
