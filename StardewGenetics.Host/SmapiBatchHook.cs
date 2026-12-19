@@ -58,10 +58,15 @@ internal static class SmapiBatchHook
     }
 
     // 仅联合事务预检时询问原版兼容性；普通自动整理、拾取、机器及第三方合堆仍拒绝。
-    internal static bool VanillaCompatible(Item target,Item source)
+    internal static bool VanillaCompatible(Item target,Item source)=>
+        WithVanillaCompatibility(()=>target.canStackWith(source));
+
+    /// <summary>仅在只读预检/资格查询期间停用 Host 的受管堆叠阻断，使原版字段/容量判断可执行；不授权普通堆叠操作。</summary>
+    internal static T WithVanillaCompatibility<T>(Func<T> action)
     {
+        ArgumentNullException.ThrowIfNull(action);
         bool previous=checkingCompatibility;
-        try{checkingCompatibility=true;return target.canStackWith(source);}
+        try{checkingCompatibility=true;return action();}
         finally{checkingCompatibility=previous;}
     }
     private static bool CanStackPrefix(Item __instance,ISalable other,ref bool __result)

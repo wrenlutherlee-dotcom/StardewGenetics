@@ -335,39 +335,6 @@ public sealed class ModEntry : Mod
                     return;
                 }
             }
-            if(journal.HasShopPurchaseEvidence&&
-                recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
-            {
-                bool shopEvidenceProven=false;
-                if(recovery==HostRecoveryStatus.CheckpointBeforeIntent)
-                {
-                    if(saved!=null&&journal.TryGetFirstUnpersistedShopPurchaseEvidence(saved,out _,out var boundaryEvidence))
-                    {
-                        if(boundaryEvidence==null)shopEvidenceProven=true;
-                        else
-                        {
-                            HostShopSeedStock.TryCreateReader(out var readBoundaryStock);
-                            shopEvidenceProven=HostShopPurchaseRecovery.Matches(boundaryEvidence,false,
-                                Game1.player.Money,readBoundaryStock);
-                        }
-                    }
-                }
-                else if(recovery==HostRecoveryStatus.Uncertain&&
-                    journal.CurrentShopPurchaseEvidence is { } shopEvidence&&
-                    journal.GetApplyState(shopEvidence.TransactionId)==InventoryApplyState.Applied)
-                {
-                    HostShopSeedStock.TryCreateReader(out var readShopStock);
-                    shopEvidenceProven=HostShopPurchaseRecovery.Matches(shopEvidence,true,
-                        Game1.player.Money,readShopStock);
-                }
-                if(!shopEvidenceProven)
-                {
-                    Monitor.Log(
-                        $"Genetics shop seed purchase requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
-                        LogLevel.Error);
-                    return;
-                }
-            }
             HostGroundSaveOmissions? loadedOmissions=null;
             string? projectedOmissionsCheckpoint=null;
             if(Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var omissionRaw))
@@ -396,6 +363,26 @@ public sealed class ModEntry : Mod
                     recovery=journal.Inspect(saved);
                     loadedOmissions=null;
                     projectedOmissionsCheckpoint=null;
+                }
+            }
+            if(journal.HasShopPurchaseEvidence)
+            {
+                // R1-C：正常保存边界以游戏存档/Core 检查点及背包/同步库存整体为准，不将历史购买
+                // MoneyBefore/After 或同步库存前后值当作未来余额/库存约束；Uncertain/Unknown 保持 fail-closed。
+                bool boundaryKnown=false;
+                IReadOnlyList<InventoryApplyState>? pendingShopStates=null;
+                if(recovery==HostRecoveryStatus.CheckpointBeforeIntent&&saved!=null&&
+                    journal.TryGetUnpersistedShopPurchaseStates(saved,out _,out var unpersistedShop))
+                {
+                    boundaryKnown=true;
+                    pendingShopStates=unpersistedShop.Select(entry=>entry.State).ToArray();
+                }
+                if(!HostShopPurchaseRecovery.AllowsLoadRecovery(recovery,pendingShopStates,boundaryKnown))
+                {
+                    Monitor.Log(
+                        $"Genetics shop seed purchase requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
                 }
             }
             // 回滚的每次重新授权仍需读取真实保存的检查点及省略证明。

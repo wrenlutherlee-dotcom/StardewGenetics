@@ -73,6 +73,11 @@ internal static class SmapiShopSeedPurchaseHook
             int targetSlot=-1;
             for(int i=0;i<player.Items.Count;i++)
                 if(player.Items[i]==null){targetSlot=i;break;}
+            string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+            var offerTemplate=CreateOfferTemplate(saleItem);
+            var inventorySlots=BuildInventorySlots(player,playerContainer,scan.Snapshot,offerTemplate,
+                maxStack:item.GetSalableInstance().maximumStackSize());
+            if(inventorySlots==null)return Failure("shop-inventory-scan-failed",shop,false,log);
             bool finite=!item.IsInfiniteStock()&&info.Stock!=int.MaxValue;
             string? syncedKey=null;
             bool syncedAvailable=true;
@@ -93,9 +98,8 @@ internal static class SmapiShopSeedPurchaseHook
             var request=new HostShopSeedPurchaseRequest
             {
                 SaveId=saveId,AbsoluteDay=Game1.stats.DaysPlayed,Time=time,
-                PlayerContainerId="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                PlayerUniqueId=player.UniqueMultiplayerID,TargetSlot=targetSlot,
-                InventorySlotCount=player.Items.Count,TargetSlotEmpty=targetSlot>=0,
+                PlayerContainerId=playerContainer,PlayerUniqueId=player.UniqueMultiplayerID,
+                TargetSlot=targetSlot,InventorySlotCount=player.Items.Count,TargetSlotEmpty=targetSlot>=0,
                 HeldOrCursorOccupied=heldItem!=null||shop.heldItem!=null||player.CursorSlotItem!=null,
                 HostReady=true,HostMainPlayer=true,CanPurchaseAllowed=canPurchase,ShopId=shop.ShopId,
                 QualifiedItemId=item.QualifiedItemId,Category=obj.Category,
@@ -105,7 +109,8 @@ internal static class SmapiShopSeedPurchaseHook
                 SyncedStockAvailable=syncedAvailable,SyncedStockBefore=syncedBefore,UnitPrice=info.Price,
                 Money=player.Money,IsColoredItem=saleItem is ColoredObject,
                 ObservedFlowerColor=saleItem is ColoredObject colored
-                    ?new FlowerColor(colored.color.Value.R,colored.color.Value.G,colored.color.Value.B):null
+                    ?new FlowerColor(colored.color.Value.R,colored.color.Value.G,colored.color.Value.B):null,
+                InventorySlots=inventorySlots
             };
             bool CanBuyQuantity(int quantity)
             {
@@ -115,15 +120,31 @@ internal static class SmapiShopSeedPurchaseHook
                 {
                     var instance=item.GetSalableInstance();
                     if(instance==null)return false;
-                    instance.Stack=quantity;
-                    return instance.CanBuyItem(player);
+                    return SmapiBatchHook.WithVanillaCompatibility(()=>
+                    {
+                        // 有空槽时按原版整组检查；满包时原版 couldInventoryAcceptThisItem 仅按单个槽是否能容纳整组
+                        // 且会被 Host 受管堆叠阻断误判，改用单件资格检查，实际多槽/兼容容量由规划器严格核对。
+                        bool hasEmptySlot=false;
+                        for(int i=0;i<player.Items.Count;i++)
+                            if(player.Items[i]==null){hasEmptySlot=true;break;}
+                        instance.Stack=hasEmptySlot?quantity:1;
+                        return instance.CanBuyItem(player);
+                    });
                 }
                 catch(Exception){return false;}
             }
             var plan=HostShopSeedPurchasePlanner.Prepare(core,save.Store,scan.Snapshot,observations,secret,
                 request,CanBuyQuantity,resolveSource);
             if(plan.Status!=HostShopSeedPurchaseStatus.Prepared)
+            {
+                // 原版在商品库存为 0 时直接静默清理售罄行；接管分支以同返回值清理，仍不扣款/不发货。
+                if(plan.ErrorCode=="shop-stock-insufficient"&&info.Stock==0)
+                {
+                    shop.hoveredItem=null;
+                    return new HostShopSeedTakeoverResult(false,true,"shop-stock-exhausted");
+                }
                 return Failure(plan.ErrorCode??"shop-core-prepare-failed",shop,false,log);
+            }
             var sideEffect=HostShopSeedStock.CreateSideEffect(plan,shop,item,info,player);
             if(sideEffect==null)return Failure("shop-stock-support-unavailable",shop,false,log);
             Func<JointInventoryIntent,bool> validate=intent=>
@@ -146,7 +167,7 @@ internal static class SmapiShopSeedPurchaseHook
                 return new HostShopSeedTakeoverResult(false,false,status==JointCommitStatus.RecoveryRequired
                     ?"shop-transaction-recovery-required":"shop-transaction-rejected");
             }
-            bool exhausted=plan.FiniteStock&&plan.StockAfter==0;
+            bool exhausted=plan.Exhausted;
             if(exhausted)shop.hoveredItem=null;
             PlayPurchaseFeedback(shop);
             return new HostShopSeedTakeoverResult(true,exhausted,null);
@@ -160,11 +181,68 @@ internal static class SmapiShopSeedPurchaseHook
         }
     }
 
+    private static Item? CreateOfferTemplate(Item offer)
+    {
+        try
+        {
+            // 与原版一致：购买时使用商品自身的 GetSalableInstance() 副本参与原版堆叠判定。
+            if(offer.GetSalableInstance() is not Item item||ReferenceEquals(item,offer))return null;
+            item.Stack=1;
+            return item.Stack==1?item:null;
+        }
+        catch(Exception){return null;}
+    }
+
+    private static IReadOnlyList<HostShopSeedInventorySlot>? BuildInventorySlots(Farmer player,
+        string playerContainer,GeneticInventorySnapshot baseline,Item? offerTemplate,int maxStack)
+    {
+        if(player.Items.Count<=0)return null;
+        var baselineByAddress=baseline.Slots
+            .Where(slot=>slot.Address.AdapterId==HostShopSeedBatch.InventoryAdapterId&&
+                slot.Address.ContainerId==playerContainer)
+            .ToDictionary(slot=>slot.Address);
+        var result=new List<HostShopSeedInventorySlot>(player.Items.Count);
+        for(int index=0;index<player.Items.Count;index++)
+        {
+            var address=new InventoryAddress(HostShopSeedBatch.InventoryAdapterId,playerContainer,
+                index.ToString(CultureInfo.InvariantCulture));
+            var actual=player.Items[index];
+            if(actual==null)
+            {
+                result.Add(new HostShopSeedInventorySlot
+                {
+                    Address=address,Empty=true,MaterialId=null,Quantity=0,RuntimeStackCompatible=false,
+                    MaximumStackSize=maxStack
+                });
+                continue;
+            }
+            baselineByAddress.TryGetValue(address,out var baselineSlot);
+            int slotMax=actual.maximumStackSize();
+            if(slotMax<=0)slotMax=maxStack;
+            bool compatible=false;
+            if(baselineSlot!=null&&actual is Item actualItem&&actualItem.Stack==baselineSlot.Quantity&&
+                SmapiBatchHook.IsManaged(actualItem)&&offerTemplate!=null)
+            {
+                compatible=HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(offerTemplate),
+                    SmapiItemFingerprint.View(actualItem),
+                    SmapiBatchHook.VanillaCompatible(actualItem,offerTemplate));
+            }
+            result.Add(new HostShopSeedInventorySlot
+            {
+                Address=address,Empty=false,MaterialId=baselineSlot?.MaterialId,
+                Quantity=baselineSlot?.Quantity??0,RuntimeStackCompatible=compatible,
+                MaximumStackSize=slotMax
+            });
+        }
+        return result.AsReadOnly();
+    }
+
     private static HostShopSeedOfferFacts BuildOfferFacts(ShopMenu shop,ISalable item,ItemStockInformation info,
         Farmer? player)
     {
         var obj=item as Object;
-        bool plain=obj!=null&&item is Item&&obj.Quality==0&&obj.modData.Length==0&&
+        bool specialAction=item is Item special&&(special.isLostItem||special.QualifiedItemId=="(O)434");
+        bool plain=obj!=null&&item is Item&&!specialAction&&obj.Quality==0&&obj.modData.Length==0&&
             !obj.bigCraftable.Value&&
             (obj.GetType()==typeof(Object)||obj.GetType()==typeof(ColoredObject));
         bool storage=StorageShopField?.GetValue(shop) is true||KnownStorageShops.Contains(shop.ShopId??"");
@@ -179,6 +257,7 @@ internal static class SmapiShopSeedPurchaseHook
             HasSyncBacking=info.ItemToSyncStack!=null,IsBuyback=buyback,Currency=shop.currency,
             ReadOnly=shop.readOnly,HasOnPurchase=shop.onPurchase!=null,StorageShop=storage,
             HasTradeItem=info.TradeItem!=null,HasActionsOnPurchase=info.ActionsOnPurchase?.Count>0,
+            HasSpecialPurchaseAction=specialAction,
             HostMainPlayer=hostMain,MenuActive=active,StandardShopMenu=shop.GetType()==typeof(ShopMenu)
         };
     }
@@ -218,7 +297,12 @@ internal static class SmapiShopSeedPurchaseHook
     }
 }
 
-/// <summary>原版 SynchronizedShopStock 私有库存字典的精确读取/恢复适配；仅主机主线程使用。</summary>
+/// <summary>
+/// 原版 SynchronizedShopStock 私有库存字典的精确读取/恢复适配；仅主机主线程使用。
+/// 正向扣减严格调用原版 ShopMenu.HandleSynchedItemPurchase→OnItemPurchased（保留 ContainsKey、
+/// 有限/无限分支、同步键公式、缺失键写入及 NetFields 通知）；反射仅用于只读前/后态核对和失败时
+/// 精确恢复键存在性/值（缺失键移除），不另建第二套库存同步语义。
+/// </summary>
 internal static class HostShopSeedStock
 {
     private static readonly System.Reflection.FieldInfo? StockDictionaryField=
@@ -315,8 +399,9 @@ internal static class HostShopSeedStock
                         !ReferenceEquals(current,info))return false;
                     if(info.Stock!=plan.StockBefore&&info.Stock!=plan.StockAfter)return false;
                     if(!MatchesDictionary(beforeState)&&!MatchesDictionary(afterState))return false;
-                    info.Stock=plan.StockBefore;
+                    // 同步字典先精确恢复键存在性/值，再恢复菜单库存字段；二者都只在前/后态可证时补偿。
                     if(!TryRestore(sync!,key,beforeState))return false;
+                    info.Stock=plan.StockBefore;
                     return info.Stock==plan.StockBefore&&MatchesDictionary(beforeState);
                 });
         }

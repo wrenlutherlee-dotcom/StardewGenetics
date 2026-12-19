@@ -207,8 +207,6 @@ internal static class HostInventoryHistoryAnalyzer
 
 internal enum HostRecoveryDecision { OpenSession, AwaitCommitProof, AwaitRollbackProof, Quarantine }
 
-internal enum HostRecoveryStatus { Clear, CheckpointMatches, CheckpointBeforeIntent, Uncertain, InvalidEvidence }
-
 /// <summary>在游戏 Crop 标记清理前写入恢复日志的实体变更证明。</summary>
 internal sealed record HostHarvestMutationEvidence(
     string TransactionId,string MarkerRaw,string LocationName,int TileX,int TileY,bool Regrows);
@@ -1140,25 +1138,25 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 ReadCommittedRemoval(item),ReadGroundRemoval(item),
                 item.HarvestMutation==null&&item.PlantingMutation==null&&IsBatchInventoryOnly(item.Intent))).ToArray());
 
-    // 仅白名单化生产始祖登记的实际事件与单背包槽计划；其他无 Crop 证明的条目仍未知。
+    // 仅白名单化生产始祖登记的实际事件与单背包槽/商店多槽计划；其他无 Crop 证明的条目仍未知。
     private static bool IsFounderInventoryOnly(Entry item)
     {
         if(item.HarvestMutation!=null||item.PlantingMutation!=null||
             item.Intent.Core.Events is not {Count:1} events||
             events[0] is not {Type:"core.material.founder.registered"} founder||
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
-            item.Intent.Inventory.Changes is not {Count:1} changes||
-            changes[0] is not {Before:null,After:{ } after} change||
-            change.OutputQuality!=null||
+            item.Intent.Inventory.Changes is not {Count:>0} changes)
+            return false;
+        // B8.1/R1-A 商店购买证据严格绑定完整单槽或多槽合并库存计划、金额/库存算术及可选花色。
+        if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(founder.Type,founder.Payload))
+            return HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _);
+        if(changes.Count!=1||changes[0] is not {Before:null,After:{ } after} change||
+            change.OutputQuality!=null||change.OutputFlowerColor!=null||
             change.Address==null||change.Address.AdapterId!="stardew.inventory"||
             after.Address!=change.Address||after.MaterialId!=founder.SubjectId||after.Quantity<=0)
             return false;
         var address=change.Address;
         if(!IsCanonicalPlayerSlot(address))return false;
-        // B8.1 商店购买证据严格绑定同一事件载荷、库存计划、金额/库存算术及可选花色。
-        if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(founder.Type,founder.Payload))
-            return HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _);
-        if(change.OutputFlowerColor!=null)return false;
         try
         {
             using var payload=JsonDocument.Parse(founder.Payload);
@@ -1552,24 +1550,36 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     /// <summary>
-    /// 以已加载检查点边界定位第一条尚未持久化的商店购买证据；连续购买允许多条历史/尾部意图，
-    /// 仅核对边界之后第一笔商店事务的前态，不将尾项证据误用于更早存档边界。
+    /// 以已加载检查点边界读取边界之后（未持久化尾部）全部商店购买证据及其联合应用状态；
+    /// 用于 R1-C 门禁区分正常旧存档边界（非 Unknown）与真正不确定/部分补偿失败（Unknown）。
     /// </summary>
-    internal bool TryGetFirstUnpersistedShopPurchaseEvidence(string saved,out int persistedBoundary,
-        out HostShopPurchaseEvidence? evidence)
+    internal bool TryGetUnpersistedShopPurchaseStates(string saved,out int persistedBoundary,
+        out IReadOnlyList<(HostShopPurchaseEvidence Evidence,InventoryApplyState State)> entries)
     {
         persistedBoundary=-1;
-        evidence=null;
+        entries=Array.Empty<(HostShopPurchaseEvidence,InventoryApplyState)>();
         var entry=Load();
         if(entry==null||!TryGetCheckpointBoundary(saved,entry,out int persisted,out _))return false;
         persistedBoundary=persisted;
         var chain=HistoryOf(entry).Append(entry).ToArray();
+        var list=new List<(HostShopPurchaseEvidence,InventoryApplyState)>();
         for(int i=persisted;i<chain.Length;i++)
             if(HostShopPurchaseEvidenceCodec.TryReadFromIntent(chain[i].Intent,out var current)&&current!=null)
-            {
-                evidence=current;
-                return true;
-            }
+                list.Add((current,chain[i].State));
+        entries=Array.AsReadOnly(list.ToArray());
+        return true;
+    }
+
+    /// <summary>
+    /// 以已加载检查点边界定位第一条尚未持久化的商店购买证据；连续购买允许多条历史/尾部意图，
+    /// 仅核对边界之后第一笔商店事务，不将尾项证据误用于更早存档边界。
+    /// </summary>
+    internal bool TryGetFirstUnpersistedShopPurchaseEvidence(string saved,out int persistedBoundary,
+        out HostShopPurchaseEvidence? evidence)
+    {
+        evidence=null;
+        if(!TryGetUnpersistedShopPurchaseStates(saved,out persistedBoundary,out var entries))return false;
+        if(entries.Count>0)evidence=entries[0].Evidence;
         return true;
     }
 

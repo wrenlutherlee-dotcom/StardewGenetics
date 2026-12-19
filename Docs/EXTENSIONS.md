@@ -251,4 +251,4 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
     ]
   }
   ```
-  对合法 ShopId 如 `"SeedShop"` 先精确命中 `heirloom`，对 `"Joja"`/`"Traveler"`/合法金币节日/第三方 ShopId 精确未命中后回退通用 `wild`；`" SeedShop "`/`"SeedShop/Other"` 等非法值仅走通用 `wild` 或默认。第三方标准金币 `ShopMenu` 按能力判定接入，无需 Base 或 Host 新增 API；复杂商店/交易物/特殊货币/回调/非种子/远端不接管。实际规则/恢复/测试边界见 [BASE_DESIGN.md](BASE_DESIGN.md) 三十八、[ARCHITECTURE.md](ARCHITECTURE.md) B8.1 与 [TESTING.md](TESTING.md) B8.1。
+  对合法 ShopId 如 `"SeedShop"` 先精确命中 `heirloom`，对 `"Joja"`/`"Traveler"`/合法金币节日/第三方 ShopId 精确未命中后回退通用 `wild`；`" SeedShop "`/`"SeedShop/Other"` 等非法值仅走通用 `wild` 或默认。第三方标准金币 `ShopMenu` 按能力判定接入，无需 Base 或 Host 新增 API；复杂商店/交易物/特殊货币/回调/非种子/远端不接管。B8.1-R1 只调整 Host 购买堆叠/原版库存等价与恢复门禁，不修改来源类型、映射 JSON 结构、解析优先级、Base 映射 Provider 或第三方扩展面。实际规则/恢复/测试边界见 [BASE_DESIGN.md](BASE_DESIGN.md) 三十八、[ARCHITECTURE.md](ARCHITECTURE.md) B8.1/B8.1-R1 与 [TESTING.md](TESTING.md) B8.1/B8.1-R1。

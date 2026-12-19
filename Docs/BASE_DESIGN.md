@@ -1286,9 +1286,9 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 
 ## 三十八、B8.1 标准金币商店种子渠道与 `stardew.shop` 契约示例（2026-12-19，自动化验收候选）
 
-- **范围与 Base 职责**：落地冻结方案 D 的首个真实渠道——Host 直接接管安全子集的标准金币未绑定种子购买并写入空背包槽。Base 不直接改库存/金币，仅继续通过既有 `StardewGenetics.Base/FounderSourceContent`（`assets/founder_sources.json`）解析 `SourceType="stardew.shop"` 的精确/通用/默认映射；官方资产保持**空映射**，不新增官方默认商店映射、官方大规模始祖群或平衡数值（留 B8.4 决定）。本轮新增 Base 测试 `B81ShopSeedSourceTests` 2 项，用最小测试配置（`SeedShop → parsnip.heirloom` 精确、`null → parsnip.wild` 通用，及 Test.Strawberry 无映射默认）联合真实 `FounderSourceContentProvider` 与生产 `HostShopSeedPurchasePlanner` 验证，不写入官方资产。
+- **范围与 Base 职责**：落地冻结方案 D 的首个真实渠道——Host 直接接管安全子集的标准金币未绑定种子购买并写入合法空背包槽或兼容已绑定堆叠（B8.1-R1）。Base 不直接改库存/金币，仅继续通过既有 `StardewGenetics.Base/FounderSourceContent`（`assets/founder_sources.json`）解析 `SourceType="stardew.shop"` 的精确/通用/默认映射；官方资产保持**空映射**，不新增官方默认商店映射、官方大规模始祖群或平衡数值（留 B8.4 决定）。Base 测试 `B81ShopSeedSourceTests` 2 项用最小测试配置（`SeedShop → parsnip.heirloom` 精确、`null → parsnip.wild` 通用，及 Test.Strawberry 无映射默认）联合真实 `FounderSourceContentProvider` 与生产 `HostShopSeedPurchasePlanner` 验证，不写入官方资产。
 - **接入能力与来源约定**：所有标准金币 `ShopMenu`（SeedShop、Joja、Traveler、金币节日商店及第三方标准金币商店）按同一判定接入；非零货币（星币/Qi 币/Qi 宝石等）、交易物、`onPurchase`/`ActionsOnPurchase` 回调、存储商店、回购/转售、`ItemToSyncStack`、配方、自定义 `ShopMenu` 子类、非主玩家/远端、非种子/未映射商品及非普通种子品质/modData 均不接管并保留既有路径；受管遗传材料回购/转售由既有受管分支优先处理。`stardew.shop` 的 `SourceId` 使用原始 `ShopId` 且仅当符合 X03 标识契约（1–128 字符点分段字母/数字/`_`/`-`，不做 trim/大小写折叠）时参与精确匹配；非法来源标识（如 `" SeedShop "`、`"SeedShop/Other"`）仅以 null 走通用/默认，不能碰撞精确映射。无映射正常使用默认初始群体，非法映射/解析失败在扣款前拒绝。
-- **批次与恢复边界**：批次键/随机源/身份/联合事务和恢复证据详见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.1 与 [PERSISTENCE.md](PERSISTENCE.md) B8.1；不新增存档字段/恢复日志 Entry 字段/迁移/公共 API/能力位/版本，`0.3.0-alpha`、Base 内容 `1.3.0`、三项安全门禁 false 保持。官方/第三方商店映射示例（仅契约示意，非官方平衡配置）：
+- **批次与恢复边界**：批次键/随机源/身份/联合事务和恢复证据详见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.1/B8.1-R1 与 [PERSISTENCE.md](PERSISTENCE.md) B8.1/B8.1-R1；B8.1-R1 仅调整 Host 多槽兼容堆叠、原版同步库存等价与加载恢复门禁，不修改 Base 来源映射格式/解析策略/官方资产或测试基线；不新增存档字段/恢复日志 Entry 字段/迁移/公共 API/能力位/版本，`0.3.0-alpha`、Base 内容 `1.3.0`、三项安全门禁 false 保持。官方/第三方商店映射示例（仅契约示意，非官方平衡配置）：
   ```json
   {
     "FormatVersion": 1,
