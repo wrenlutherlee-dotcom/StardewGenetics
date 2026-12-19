@@ -17,6 +17,7 @@ internal static class SmapiBatchHook
     private static Func<Farmer,bool>? drop;
     private static Func<Farmer,ItemGrabMenu,int,bool,int,bool,bool>? chestMove;
     private static Func<Farmer,Item,int,bool,bool>? shippingMove;
+    private static Action<Farmer>? organizeInventory;
     [ThreadStatic] private static bool checkingCompatibility;
     internal static bool IsManaged(Item? item)=>item?.modData.ContainsKey(SmapiMaterialBinding.Key)==true||
         item?.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)==true;
@@ -26,9 +27,10 @@ internal static class SmapiBatchHook
         Func<Farmer,int,bool> authorizeMove,Action onUncertainMove,
         Func<Farmer,int,Item,int,string,bool> executeConsumption,Func<Farmer,bool> executeDrop,
         Func<Farmer,ItemGrabMenu,int,bool,int,bool,bool> executeChestMove,
-        Func<Farmer,Item,int,bool,bool> executeShippingMove)
+        Func<Farmer,Item,int,bool,bool> executeShippingMove,Action<Farmer> organize)
     {
         batch=execute??throw new ArgumentNullException(nameof(execute));
+        organizeInventory=organize??throw new ArgumentNullException(nameof(organize));
         canMove=authorizeMove??throw new ArgumentNullException(nameof(authorizeMove));
         blockUncertainMove=onUncertainMove??throw new ArgumentNullException(nameof(onUncertainMove));
         consume=executeConsumption??throw new ArgumentNullException(nameof(executeConsumption));
@@ -54,6 +56,16 @@ internal static class SmapiBatchHook
             new[]{typeof(int),typeof(int),typeof(Item),typeof(bool)},nameof(OtherLeftPrefix));
         Patch(typeof(InventoryMenu),nameof(InventoryMenu.rightClick),
             new[]{typeof(int),typeof(int),typeof(Item),typeof(bool),typeof(bool)},nameof(OtherRightPrefix));
+        Patch(typeof(ItemGrabMenu),nameof(ItemGrabMenu.organizeItemsInList),
+            new[]{typeof(IList<Item>)},nameof(OrganizePrefix));
+    }
+
+    // 仅主机原版背包整理在排序前自动合并兼容的受管遗传材料；非遗传列表与排序保持原版。
+    private static bool OrganizePrefix(IList<Item> items)
+    {
+        var player=Game1.player;
+        if(player!=null&&ReferenceEquals(items,player.Items))organizeInventory?.Invoke(player);
+        return true;
     }
 
     // 仅联合事务预检时询问原版兼容性；普通自动整理、拾取、机器及第三方合堆仍拒绝。

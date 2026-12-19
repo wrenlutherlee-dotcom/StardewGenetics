@@ -255,6 +255,9 @@ internal static class GeneBankSharedSync
             sections,
             helpText);
         var traits=record.Traits.Select(trait=>new GeneBankVisibleTrait(trait.EffectId,trait.Label,trait.Value)).ToArray();
+        var geneSearch=record.GenotypeAllowed&&record.GenotypeVisible
+            ?GeneBankSearch.ParseVisibleGenotype(record.GenotypeText,text)
+            :Array.Empty<GeneBankGeneSearchEntry>();
         var knowledge=record.KnowledgeLabel switch
         {
             _ when record.KnowledgeLabel==text.Text("codex.status.mastered")=>KnowledgeLevel.Mastered,
@@ -297,6 +300,7 @@ internal static class GeneBankSharedSync
             VisibleGenerationText=record.GenerationText,
             PhenotypeSignature=record.PhenotypeSignature,
             SearchText=record.SearchText,
+            GeneSearch=geneSearch,
             IsCarrier=record.IsCarrier,
             CarrierSummary=record.CarrierSummary??string.Empty,
             Detail=detail

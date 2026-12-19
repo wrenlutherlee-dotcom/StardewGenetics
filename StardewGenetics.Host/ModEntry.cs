@@ -261,7 +261,9 @@ public sealed class ModEntry : Mod
                     SmapiSpecialOrderRewardHook.Install(harmony,InterceptSpecialOrderReward);
                     SmapiMailAttachmentHook.Install(harmony,InterceptMailAttachment);
                     SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
-                        InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
+                        InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,
+                        InterceptManagedShippingMove,OrganizeManagedInventory);
+                    SmapiInventoryAddHook.Install(harmony,TryAutoStackIncomingItem);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                         InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
                         TryPurchaseShopSeed);
@@ -1440,14 +1442,14 @@ public sealed class ModEntry : Mod
             }
             return false;
         }
-        if(blocked||core==null||save==null||!save.CanBeginTransaction||
-            !ReferenceEquals(player,Game1.player))return false;
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!ReferenceEquals(player,Game1.player))return false;
         try
         {
             var snapshot=save.Store.Read();
             if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
             var status=SmapiGroundSlotMutation.TryPickup(debris,player,snapshot.SaveId,
-                core.Bindings,state.Lifecycle.Find);
+                core,core.Bindings,state.Lifecycle.Find,groundTransactions,hostSecret);
             if(status==PlayerSlotWriteStatus.RecoveryRequired)
             {
                 save.BlockTransactions();
@@ -1697,6 +1699,175 @@ public sealed class ModEntry : Mod
             startup==null?null:startup.ResolveFounderSource;
         return SmapiShopSeedPurchaseHook.TryPurchase(shop,item,heldItem,info,stockToBuy,core,save,
             groundTransactions,hostSecret,resolver,blocked,message=>Monitor.Log(message,LogLevel.Warn));
+    }
+
+    /// <summary>原版背包整理前自动合并兼容的受管遗传材料；普通物品仍由原版整理排序</summary>
+    private void OrganizeManagedInventory(Farmer player)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return;
+        try
+        {
+            for(int pass=0;pass<player.Items.Count*player.Items.Count;pass++)
+            {
+                bool mergedAny=false;
+                for(int target=0;target<player.Items.Count;target++)
+                {
+                    if(player.Items[target] is not Item targetItem||!SmapiBatchHook.IsManaged(targetItem)||
+                        !TryStackMaterial(targetItem,out var targetMaterialId))continue;
+                    if(targetItem.Stack>=targetItem.maximumStackSize())continue;
+                    for(int source=target+1;source<player.Items.Count;source++)
+                    {
+                        if(player.Items[source] is not Item sourceItem||!SmapiBatchHook.IsManaged(sourceItem)||
+                            !TryStackMaterial(sourceItem,out var sourceMaterialId))continue;
+                        int capacity=targetItem.maximumStackSize()-targetItem.Stack;
+                        if(capacity<=0)break;
+                        if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(sourceItem),
+                            SmapiItemFingerprint.View(targetItem),
+                            SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)))continue;
+                        var snapshot=save.Store.Read();
+                        if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return;
+                        var sourceTracked=state.Lifecycle.Find(sourceMaterialId);
+                        var targetTracked=state.Lifecycle.Find(targetMaterialId);
+                        if(sourceTracked?.State!="core.active"||targetTracked?.State!="core.active"||
+                            sourceTracked.Quantity!=sourceItem.Stack||targetTracked.Quantity!=targetItem.Stack)
+                            continue;
+                        var mergeCheck=core.Merge.Prepare(sourceTracked.Record,targetTracked.Record,
+                            StardewGenetics.Core.Materials.MergePolicy.SameGenotype,"organize-merge-check");
+                        if(!mergeCheck.Allowed)continue;
+                        int quantity=Math.Min(sourceItem.Stack,capacity);
+                        if(quantity<=0)continue;
+                        var status=groundTransactions.ExecuteTransfer(player,SmapiPhysicalItemSlot.Player(player,source),
+                            SmapiPhysicalItemSlot.Player(player,target),quantity,
+                            StardewGenetics.Core.Materials.MergePolicy.SameGenotype,hostSecret);
+                        if(status==JointCommitStatus.RecoveryRequired)
+                        {
+                            save.BlockTransactions();
+                            Monitor.Log("Genetic organize merge requires recovery.",LogLevel.Error);
+                            return;
+                        }
+                        if(status!=JointCommitStatus.Committed)continue;
+                        mergedAny=true;
+                        if(player.Items[target] is not Item updated||
+                            updated.Stack>=updated.maximumStackSize())break;
+                        targetItem=updated;
+                        targetMaterialId=TryStackMaterial(updated,out var refreshed)?refreshed:targetMaterialId;
+                    }
+                }
+                if(!mergedAny)break;
+            }
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Genetic organize failed; host writes suspended: {ex}",LogLevel.Error);
+        }
+    }
+
+    private static bool TryStackMaterial(Item item,out string materialId)
+    {
+        materialId=string.Empty;
+        if(item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+            string.IsNullOrWhiteSpace(binding.MaterialId))return false;
+        materialId=binding.MaterialId;
+        return true;
+    }
+
+    /// <summary>原版公共入库入口的受管遗传材料优先合并；剩余数量仍交还原版空槽流程</summary>
+    private bool TryAutoStackIncomingItem(Farmer player,Item item,List<Item>? affected,out Item? result)
+    {
+        result=item;
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||player==null||
+            !ReferenceEquals(player,Game1.player)||item==null||
+            !SmapiBatchHook.IsManaged(item)||
+            item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            player.Items.Any(existing=>ReferenceEquals(existing,item))||item.Stack<=0)return false;
+        if(!TryStackMaterial(item,out var incomingMaterialId))return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var incomingTracked=state.Lifecycle.Find(incomingMaterialId);
+            if(incomingTracked==null||incomingTracked.State!="core.active"||
+                incomingTracked.Quantity!=item.Stack||
+                incomingTracked.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual)
+                return false;
+            var targets=new List<(int Slot,int Quantity)>();
+            int remaining=item.Stack;
+            for(int index=0;index<player.Items.Count&&remaining>0;index++)
+            {
+                if(player.Items[index] is not Item targetItem||!SmapiBatchHook.IsManaged(targetItem)||
+                    targetItem.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+                    targetItem.Stack>=targetItem.maximumStackSize()||
+                    !TryStackMaterial(targetItem,out var targetMaterialId))continue;
+                var targetTracked=state.Lifecycle.Find(targetMaterialId);
+                if(targetTracked==null||targetTracked.State!="core.active"||
+                    targetTracked.Quantity!=targetItem.Stack||
+                    targetTracked.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual)
+                    continue;
+                if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
+                    SmapiItemFingerprint.View(targetItem),
+                    SmapiBatchHook.VanillaCompatible(targetItem,item)))continue;
+                if(!core.Merge.Prepare(incomingTracked.Record,targetTracked.Record,
+                    StardewGenetics.Core.Materials.MergePolicy.SameGenotype,"incoming-merge-check").Allowed)
+                    continue;
+                int take=Math.Min(remaining,targetItem.maximumStackSize()-targetItem.Stack);
+                if(take<=0)continue;
+                targets.Add((index,take));
+                remaining-=take;
+            }
+            if(targets.Count==0)return false;
+            bool mergedAny=false;
+            int totalMerged=0;
+            foreach(var (slot,quantity) in targets)
+            {
+                if(item.Stack<=0)break;
+                if(slot<0||slot>=player.Items.Count||player.Items[slot]==null)continue;
+                int request=Math.Min(quantity,item.Stack);
+                if(request<=0)continue;
+                int before=item.Stack;
+                var target=SmapiPhysicalItemSlot.Player(player,slot,
+                    ()=>Context.IsMainPlayer&&ReferenceEquals(Game1.player,player));
+                var status=groundTransactions.ExecuteIncomingMerge(player,item,target,request,hostSecret);
+                if(status==JointCommitStatus.RecoveryRequired)
+                {
+                    save.BlockTransactions();
+                    Monitor.Log("Incoming genetic merge requires recovery.",LogLevel.Error);
+                    result=item;
+                    return true;
+                }
+                if(status!=JointCommitStatus.Committed)continue;
+                int added=before-item.Stack;
+                if(added<=0)continue;
+                mergedAny=true;
+                totalMerged+=added;
+                var targetAfter=player.Items[slot];
+                if(targetAfter!=null)
+                {
+                    try{player.OnItemReceived(item,added,targetAfter,true);}catch{}
+                    affected?.Add(targetAfter);
+                }
+            }
+            if(!mergedAny)return false;
+            if(item.Stack<=0)
+            {
+                try{player.ShowItemReceivedHudMessageIfNeeded(item,totalMerged);}catch{}
+                result=null;
+                return true;
+            }
+            result=item;
+            return false;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Incoming genetic auto-stack failed; host writes suspended: {ex}",LogLevel.Error);
+            result=item;
+            return true;
+        }
     }
 
     private bool InterceptManagedConsumption(Farmer player,int index,Item item,int quantity,string reason)

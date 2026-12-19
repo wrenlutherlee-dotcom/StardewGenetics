@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
@@ -239,13 +240,17 @@ internal static class SmapiGroundSlotMutation
             value=>player.CursorSlotItem=value!,Matches,destination,Verify);
     }
 
-    /// <summary>将现有遗传掉落完整移入主机空槽，不进行合并、拆分或始祖登记。</summary>
+    /// <summary>
+    /// 将现有遗传掉落移入主机背包：优先合并兼容堆叠（复用既有联合转移事务），
+    /// 剩余数量再进入空槽；容量不足时拒绝且不改写实体或生命周期。
+    /// </summary>
     internal static PlayerSlotWriteStatus TryPickup(Debris debris,Farmer player,string saveId,
-        SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+        GeneticsCore? core,SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        HostJointTransactionExecutor? executor,byte[]? secret)
     {
         if(debris?.item is not Item item||player?.currentLocation is not GameLocation location||
-            bindings==null||find==null||!IsCurrent(player,location)||Constants.SaveFolderName!=saveId||
-            debris.Chunks.Count!=1||
+            core==null||bindings==null||find==null||executor==null||secret==null||secret.Length<32||
+            !IsCurrent(player,location)||Constants.SaveFolderName!=saveId||debris.Chunks.Count!=1||
             !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
             !HostGroundSlotAddress.TryCreate(location.NameOrUniqueName,raw,out var address)||address==null)
             return PlayerSlotWriteStatus.Rejected;
@@ -256,34 +261,72 @@ internal static class SmapiGroundSlotMutation
         var before=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
         if(before.Snapshot==null||before.Issues.Count!=0)return PlayerSlotWriteStatus.Rejected;
         var source=before.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
-        if(source==null||source.Quantity!=item.Stack)return PlayerSlotWriteStatus.Rejected;
+        var sourceTracked=source==null?null:find(source.MaterialId);
+        if(source==null||source.Quantity!=item.Stack||sourceTracked?.State!="core.active"||
+            sourceTracked.Quantity!=source.Quantity||
+            sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)
+            return PlayerSlotWriteStatus.Rejected;
 
-        string fingerprint=SmapiItemFingerprint.Compute(item);
-        bool Matches(Item actual)=>actual.Stack==source.Quantity&&
-            SmapiItemFingerprint.Compute(actual)==fingerprint&&
-            SmapiMaterialBinding.Resolve(actual,saveId,find).Material?.Record.MaterialId==source.MaterialId;
-        for(int index=0;index<player.Items.Count;index++)
+        var merges=new List<(int Slot,int Quantity)>();
+        int remaining=source.Quantity;
+        for(int index=0;index<player.Items.Count&&remaining>0;index++)
         {
-            if(player.Items[index]!=null)continue;
-            var destination=SmapiWritablePlayerSlots.ReserveEmptyOutput(player,index,item,
-                requireUnbound:false,canApply:Available);
-            if(destination==null)continue;
-            var targetAddress=new InventoryAddress(SmapiInventoryScanner.AdapterId,
-                "player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture),
-                index.ToString(CultureInfo.InvariantCulture));
-            var expected=before.Snapshot.Slots.Where(slot=>slot.Address!=address)
-                .Append(new GeneticInventorySlot(targetAddress,source.MaterialId,source.Quantity)).ToHashSet();
-            bool Verify()
-            {
-                var after=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
-                return after.Snapshot!=null&&after.Issues.Count==0&&
-                    expected.SetEquals(after.Snapshot.Slots);
-            }
-            // 原版 collect 成功后由 updateChunks 清理动画及 Debris；此处只转移 Item 引用，
-            // 不在原版迭代 Debris 集合期间删除集合元素。
-            return HostExactSlotTransfer.Move(item,Available,()=>debris.item,
-                value=>debris.item=value!,Matches,destination,Verify);
+            if(player.Items[index] is not Item targetItem||!SmapiBatchHook.IsManaged(targetItem)||
+                targetItem.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+                targetItem.Stack>=targetItem.maximumStackSize())continue;
+            if(!targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var targetRaw)||
+                !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
+                targetBinding.SaveId!=saveId)continue;
+            var targetTracked=find(targetBinding.MaterialId);
+            if(targetTracked?.State!="core.active"||targetTracked.Quantity!=targetItem.Stack||
+                targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                targetTracked.Record.MaterialId!=targetBinding.MaterialId)continue;
+            if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
+                SmapiItemFingerprint.View(targetItem),
+                SmapiBatchHook.VanillaCompatible(targetItem,item)))continue;
+            if(!core.Merge.Prepare(sourceTracked.Record,targetTracked.Record,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,"ground-merge-check").Allowed)continue;
+            int capacity=targetItem.maximumStackSize()-targetItem.Stack;
+            int take=Math.Min(remaining,capacity);
+            if(take<=0)continue;
+            merges.Add((index,take));
+            remaining-=take;
         }
-        return PlayerSlotWriteStatus.Rejected;
+        int emptySlot=-1;
+        SmapiPhysicalItemSlot? emptyTarget=null;
+        if(remaining>0)
+        {
+            for(int index=0;index<player.Items.Count;index++)
+                if(player.Items[index]==null){emptySlot=index;break;}
+            if(emptySlot<0)return PlayerSlotWriteStatus.Rejected;
+            emptyTarget=SmapiPhysicalItemSlot.Player(player,emptySlot,Available);
+            if(emptyTarget==null||!emptyTarget.Available()||emptyTarget.Read()!=null)
+                return PlayerSlotWriteStatus.Rejected;
+        }
+        if(merges.Count==0&&emptySlot<0)return PlayerSlotWriteStatus.Rejected;
+
+        var groundSlot=new SmapiPhysicalItemSlot(address,Available,()=>debris.item,
+            value=>debris.item=value!);
+        foreach(var (slot,quantity) in merges)
+        {
+            if(!Available()||debris.item==null)return PlayerSlotWriteStatus.Rejected;
+            var target=SmapiPhysicalItemSlot.Player(player,slot,Available);
+            var status=executor.ExecuteTransfer(player,groundSlot,target,quantity,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,secret);
+            if(status!=JointCommitStatus.Committed)
+                return status==JointCommitStatus.RecoveryRequired
+                    ?PlayerSlotWriteStatus.RecoveryRequired:PlayerSlotWriteStatus.Rejected;
+        }
+        if(remaining>0&&emptyTarget!=null)
+        {
+            if(!Available()||debris.item is not Item remainder||remainder.Stack!=remaining)
+                return PlayerSlotWriteStatus.RecoveryRequired;
+            var status=executor.ExecuteTransfer(player,groundSlot,emptyTarget,remaining,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,secret);
+            if(status!=JointCommitStatus.Committed)
+                return status==JointCommitStatus.RecoveryRequired
+                    ?PlayerSlotWriteStatus.RecoveryRequired:PlayerSlotWriteStatus.Rejected;
+        }
+        return Available()&&debris.item==null?PlayerSlotWriteStatus.Applied:PlayerSlotWriteStatus.RecoveryRequired;
     }
 }

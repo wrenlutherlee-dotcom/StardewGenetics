@@ -705,18 +705,21 @@ internal static class HostBreedingIntentValidation
             consumed=quantity;
             if(sourceQuantity<quantity)return false;
         }
-        var sources=plan.Changes.Where(change=>PlayerAddress(change.Address)&&change.Before!=null).ToArray();
-        var outputs=plan.Changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
-        if(outputs.Length!=quantity)return false;
+        var playerChanges=plan.Changes.Where(change=>PlayerAddress(change?.Address)).ToArray();
+        if(playerChanges.Length!=plan.Changes.Count)return false;
+        var sourceChanges=playerChanges.Where(change=>change.Before!=null&&
+            change.Before.MaterialId==evt.SubjectId).ToArray();
         if(consumed==0)
         {
-            if(sources.Length!=0||plan.Changes.Count!=quantity)return false;
+            if(sourceChanges.Length!=0||playerChanges.Any(change=>change.Before!=null&&
+                change.Before.MaterialId==evt.SubjectId))return false;
         }
         else
         {
-            if(sources.Length!=1||plan.Changes.Count!=quantity+1)return false;
-            var source=sources[0];
-            if(source.Before==null||source.Before.Address!=source.Address||source.Before.MaterialId!=evt.SubjectId||
+            if(sourceChanges.Length!=1)return false;
+            var source=sourceChanges[0];
+            if(source.Before==null||source.Before.Address!=source.Address||
+                source.Before.MaterialId!=evt.SubjectId||
                 source.Before.Quantity!=sourceQuantity)return false;
             if(consumed>sourceQuantity)return false;
             if(source.After!=null&&(source.After.Address!=source.Address||
@@ -725,15 +728,26 @@ internal static class HostBreedingIntentValidation
             if(source.After==null&&sourceQuantity!=consumed)return false;
         }
         var ids=new HashSet<string>(StringComparer.Ordinal);
-        foreach(var output in outputs)
+        int outputUnits=0;
+        foreach(var change in playerChanges)
         {
-            if(output==null||!PlayerAddress(output.Address)||output.After==null||
-                output.OutputQuality!=null||output.OutputFlowerColor!=null||
-                !Text(output.After.MaterialId)||output.After.Quantity!=1||
-                output.After.Address!=output.Address||
-                !ids.Add(output.After.MaterialId)||output.After.MaterialId==evt.SubjectId)return false;
+            if(consumed>0&&change.Before!=null&&change.Before.MaterialId==evt.SubjectId)continue;
+            if(change==null||change.After==null||change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                change.After.Address!=change.Address||!Text(change.After.MaterialId)||
+                change.After.MaterialId==evt.SubjectId)return false;
+            if(change.Before==null)
+            {
+                if(change.After.Quantity!=1||!ids.Add(change.After.MaterialId))return false;
+                outputUnits++;
+                continue;
+            }
+            if(change.Before.Address!=change.Address||!Text(change.Before.MaterialId)||
+                change.Before.MaterialId==change.After.MaterialId||change.Before.Quantity<=0||
+                change.After.Quantity<=change.Before.Quantity||
+                !ids.Add(change.After.MaterialId))return false;
+            outputUnits+=change.After.Quantity-change.Before.Quantity;
         }
-        return ids.Count==quantity;
+        return outputUnits==quantity;
     }
 
     private static bool ValidateStart(GeneticEventDraft evt,JsonElement root,GeneticInventoryPlan plan)
@@ -789,13 +803,25 @@ internal static class HostBreedingIntentValidation
                 !Text(change.Before.MaterialId)||!materials.Add(change.Before.MaterialId))return false;
         }
         var outputs=new HashSet<string>(StringComparer.Ordinal);
+        int claimedUnits=0;
         foreach(var change in player)
         {
-            if(change.Before!=null||change.After==null||change.After.Address!=change.Address||
-                change.After.Quantity!=1||change.After.MaterialId==null||
-                !materials.Contains(change.After.MaterialId)||!outputs.Add(change.After.MaterialId))return false;
+            if(change.After==null||change.After.Address!=change.Address||
+                !Text(change.After.MaterialId))return false;
+            if(change.Before==null)
+            {
+                if(change.After.Quantity!=1||!materials.Contains(change.After.MaterialId)||
+                    !outputs.Add(change.After.MaterialId))return false;
+                claimedUnits++;
+                continue;
+            }
+            if(change.Before.Address!=change.Address||!Text(change.Before.MaterialId)||
+                change.Before.MaterialId==change.After.MaterialId||change.Before.Quantity<=0||
+                change.After.Quantity<=change.Before.Quantity||materials.Contains(change.After.MaterialId)||
+                !outputs.Add(change.After.MaterialId))return false;
+            claimedUnits+=change.After.Quantity-change.Before.Quantity;
         }
-        return outputs.Count==player.Length;
+        return claimedUnits>=0&&claimedUnits<=virtualSlots.Length;
     }
 
     private static bool ValidateUproot(GeneticEventDraft evt,JsonElement root,GeneticInventoryPlan plan)
@@ -806,11 +832,16 @@ internal static class HostBreedingIntentValidation
         var player=plan.Changes.Where(change=>PlayerAddress(change.Address)).ToArray();
         if(crop.Length!=1||player.Length!=1)return false;
         var cropChange=crop[0];var playerChange=player[0];
-        return cropChange.Before!=null&&cropChange.After==null&&cropChange.Before.Address==cropChange.Address&&
-            cropChange.Before.Quantity==1&&cropChange.Before.MaterialId==evt.SubjectId&&
-            playerChange.Before==null&&playerChange.After!=null&&
-            playerChange.After.Address==playerChange.Address&&playerChange.After.Quantity==1&&
-            playerChange.After.MaterialId==evt.SubjectId;
+        if(cropChange.Before==null||cropChange.After!=null||cropChange.Before.Address!=cropChange.Address||
+            cropChange.Before.Quantity!=1||cropChange.Before.MaterialId!=evt.SubjectId||
+            playerChange.After==null||playerChange.After.Address!=playerChange.Address||
+            !Text(playerChange.After.MaterialId))return false;
+        if(playerChange.Before==null)
+            return playerChange.After.Quantity==1&&playerChange.After.MaterialId==evt.SubjectId;
+        return Text(playerChange.Before.MaterialId)&&playerChange.Before.Address==playerChange.Address&&
+            playerChange.Before.Quantity>0&&playerChange.Before.MaterialId!=playerChange.After.MaterialId&&
+            playerChange.After.MaterialId!=evt.SubjectId&&
+            playerChange.After.Quantity==playerChange.Before.Quantity+1;
     }
 
     private static string? GetString(JsonElement root,string name)

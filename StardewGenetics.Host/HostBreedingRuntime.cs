@@ -189,8 +189,8 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
                 }
                 else if(change.Before!=null&&change.After!=null)
                 {
-                    if(old==null||change.Before.MaterialId!=change.After.MaterialId||
-                        change.After.Quantity<=0||change.After.Quantity>=change.Before.Quantity)return null;
+                    if(old==null||change.After.Quantity<=0||
+                        change.After.Quantity>old.maximumStackSize())return null;
                     var observed=observations.SingleOrDefault(item=>item.Address==change.Address);
                     string fingerprint=SmapiItemFingerprint.Compute(old);
                     if(observed==null||observed.PhysicalFingerprint!=fingerprint||
@@ -198,9 +198,37 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
                         !old.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
                         string.IsNullOrWhiteSpace(observed.Binding)||observed.Binding!=raw)return null;
                     string stable=SmapiItemFingerprint.Compute(old,true);
-                    if(string.IsNullOrWhiteSpace(stable)||change.After.Quantity>old.maximumStackSize())return null;
-                    list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,null,
-                        StateChange:new(change.After.Quantity,raw,raw,stable)));
+                    if(string.IsNullOrWhiteSpace(stable))return null;
+                    if(change.Before.MaterialId==change.After.MaterialId)
+                    {
+                        if(change.After.Quantity>=change.Before.Quantity)return null;
+                        list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,null,
+                            StateChange:new(change.After.Quantity,raw,raw,stable)));
+                    }
+                    else
+                    {
+                        if(change.After.Quantity<=change.Before.Quantity||
+                            !templates.TryGetValue(change.Address,out var template)||template==null||
+                            !template.Valid()||!HostStackContract.TemplateStackCompatible(template,
+                                SmapiItemFingerprint.View(old),true))return null;
+                        var beforeMaterial=context.Current(change.Before.MaterialId);
+                        var afterMaterial=context.Candidate(change.After.MaterialId);
+                        string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(
+                            bindings,old.QualifiedItemId);
+                        if(beforeMaterial==null||beforeMaterial.State!="core.active"||
+                            beforeMaterial.Quantity!=change.Before.Quantity||
+                            beforeMaterial.Record.MaterialId!=change.Before.MaterialId||
+                            beforeMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                            afterMaterial==null||afterMaterial.State!="core.active"||
+                            afterMaterial.Quantity!=change.After.Quantity||
+                            afterMaterial.Record.MaterialId!=change.After.MaterialId||
+                            afterMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                            string.IsNullOrWhiteSpace(species)||
+                            afterMaterial.Record.Material.Identity.SpeciesId!=species)return null;
+                        string nextBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
+                        list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,null,
+                            StateChange:new(change.After.Quantity,raw,nextBinding,stable)));
+                    }
                 }
                 else return null;
             }
@@ -261,14 +289,35 @@ internal sealed class HostBreedingUprootProof
     internal string BindingRaw {get;}
     internal int TargetSlot {get;}
     internal HostGeneBankTemplate OutputTemplate {get;}
+    internal bool TargetMerge {get;}
+    internal string? TargetMaterialId {get;}
+    internal int TargetQuantity {get;}
+    internal string? TargetPhysicalFingerprint {get;}
+    internal string? TargetBindingRaw {get;}
 
     internal HostBreedingUprootProof(Farmer player,GameLocation location,Vector2 tile,HoeDirt dirt,Crop crop,
         string saveId,string materialId,string speciesId,string seedObjectId,string bindingRaw,int targetSlot,
-        HostGeneBankTemplate outputTemplate)
+        HostGeneBankTemplate outputTemplate,bool targetMerge=false,string? targetMaterialId=null,
+        int targetQuantity=0,string? targetPhysicalFingerprint=null,string? targetBindingRaw=null)
     {
         Player=player;Location=location;Tile=tile;Dirt=dirt;Crop=crop;IsPot=HostPlantSite.IsPotDirt(location,tile,dirt);
         SaveId=saveId;MaterialId=materialId;SpeciesId=speciesId;SeedObjectId=seedObjectId;
         BindingRaw=bindingRaw;TargetSlot=targetSlot;OutputTemplate=outputTemplate;
+        TargetMerge=targetMerge;TargetMaterialId=targetMaterialId;TargetQuantity=targetQuantity;
+        TargetPhysicalFingerprint=targetPhysicalFingerprint;TargetBindingRaw=targetBindingRaw;
+    }
+
+    private bool TargetMatches()
+    {
+        if(TargetSlot<0||TargetSlot>=Player.Items.Count)return false;
+        if(!TargetMerge)return Player.Items[TargetSlot]==null;
+        if(TargetMaterialId==null||TargetQuantity<=0||TargetPhysicalFingerprint==null||TargetBindingRaw==null)
+            return false;
+        var item=Player.Items[TargetSlot];
+        return item!=null&&item.Stack==TargetQuantity&&
+            SmapiItemFingerprint.Compute(item)==TargetPhysicalFingerprint&&
+            item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&
+            string.Equals(raw,TargetBindingRaw,StringComparison.Ordinal);
     }
 
     internal bool IsCurrent()
@@ -284,10 +333,10 @@ internal sealed class HostBreedingUprootProof
         bool seedMatches=Crop.netSeedIndex.Value==SeedObjectId;
         bool bindingMatches=Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&raw==BindingRaw;
         bool targetSlotValid=TargetSlot>=0&&TargetSlot<Player.Items.Count;
-        bool targetSlotEmpty=targetSlotValid&&Player.Items[TargetSlot]==null;
+        bool targetReady=TargetMatches();
         return HostBreedingUprootRules.IsCurrentPlant(mainPlayer,samePlayer,currentLocation,playerLocation,
             hasSaveId,hasMaterialId,siteMatches,cropIsOriginal,seedMatches,bindingMatches,targetSlotValid,
-            targetSlotEmpty);
+            targetReady);
     }
 
     /// <summary>
@@ -308,10 +357,10 @@ internal sealed class HostBreedingUprootProof
         bool seedMatches=Crop.netSeedIndex.Value==SeedObjectId;
         bool bindingMatches=Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&raw==BindingRaw;
         bool targetSlotValid=TargetSlot>=0&&TargetSlot<Player.Items.Count;
-        bool targetSlotEmpty=targetSlotValid&&Player.Items[TargetSlot]==null;
+        bool targetReady=TargetMatches();
         return HostBreedingUprootRules.CanWriteOutput(mainPlayer,samePlayer,currentLocation,playerLocation,
             hasSaveId,hasMaterialId,siteMatches,cropIsNull,cropIsOriginal,seedMatches,bindingMatches,
-            targetSlotValid,targetSlotEmpty);
+            targetSlotValid,targetReady);
     }
 }
 
@@ -332,21 +381,27 @@ internal static class SmapiBreedingUprootMutation
         var playerChange=plan.Changes.SingleOrDefault(change=>change.Address==playerAddress);
         if(cropChange==null||cropChange.Before==null||cropChange.After!=null||
             cropChange.Before.MaterialId!=proof.MaterialId||cropChange.Before.Quantity!=1||
-            playerChange==null||playerChange.Before!=null||playerChange.After==null||
-            playerChange.After.MaterialId!=proof.MaterialId||playerChange.After.Quantity!=1)
+            playerChange==null||playerChange.After==null||playerChange.After.Address!=playerAddress)
+            return PlayerSlotWriteStatus.Rejected;
+        bool mergeTarget=playerChange.Before!=null;
+        if(mergeTarget)
+        {
+            if(!proof.TargetMerge||proof.TargetSlot<0||proof.TargetSlot>=proof.Player.Items.Count||
+                playerChange.Before!.Address!=playerAddress||
+                playerChange.Before.MaterialId!=proof.TargetMaterialId||
+                playerChange.Before.Quantity!=proof.TargetQuantity||
+                string.IsNullOrWhiteSpace(playerChange.After.MaterialId)||
+                playerChange.After.MaterialId==playerChange.Before.MaterialId||
+                playerChange.After.MaterialId==proof.MaterialId||
+                playerChange.After.Quantity!=playerChange.Before.Quantity+1)
+                return PlayerSlotWriteStatus.Rejected;
+        }
+        else if(playerChange.Before!=null||playerChange.After.MaterialId!=proof.MaterialId||
+            playerChange.After.Quantity!=1)
             return PlayerSlotWriteStatus.Rejected;
         var before=current(proof.MaterialId);
-        var after=candidate(proof.MaterialId);
-        if(before==null||before.State!="core.active"||before.Quantity!=1||
-            after==null||after.State!="core.active"||after.Quantity!=1||
-            after.Record.MaterialId!=proof.MaterialId)
+        if(before==null||before.State!="core.active"||before.Quantity!=1)
             return PlayerSlotWriteStatus.Rejected;
-        var item=HostBreedingItemFactory.CreateFromTemplate(proof.OutputTemplate,saveId,playerChange.After!,
-            bindings,mappings,candidate);
-        if(item==null||item.Stack!=1)return PlayerSlotWriteStatus.Rejected;
-        var reservation=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,proof.TargetSlot,item,
-            requireUnbound:false,proof.CanWriteOutput);
-        if(reservation==null)return PlayerSlotWriteStatus.Rejected;
         var removalProof=new SmapiPlantRemovalProof(proof.Player,proof.Location,proof.Tile,proof.Dirt,
             proof.Crop,proof.SaveId,proof.MaterialId,proof.SpeciesId,proof.SeedObjectId,proof.BindingRaw,
             "breeding-uproot",PlantRemovalReason.Destruction,false);
@@ -363,6 +418,52 @@ internal static class SmapiBreedingUprootMutation
                 if(!removed)return true;
                 return attempt.TryRestore();
             });
+        if(mergeTarget)
+        {
+            var targetItem=proof.Player.Items[proof.TargetSlot];
+            if(targetItem==null||targetItem.Stack!=proof.TargetQuantity||
+                SmapiItemFingerprint.Compute(targetItem)!=proof.TargetPhysicalFingerprint||
+                !targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var targetRaw)||
+                targetRaw!=proof.TargetBindingRaw)
+                return PlayerSlotWriteStatus.Rejected;
+            var targetBefore=current(proof.TargetMaterialId!);
+            var mergedAfter=candidate(playerChange.After.MaterialId!);
+            if(targetBefore==null||targetBefore.State!="core.active"||
+                targetBefore.Quantity!=proof.TargetQuantity||
+                targetBefore.Record.MaterialId!=proof.TargetMaterialId||
+                targetBefore.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                mergedAfter==null||mergedAfter.State!="core.active"||
+                mergedAfter.Quantity!=playerChange.After.Quantity||
+                mergedAfter.Record.MaterialId!=playerChange.After.MaterialId||
+                mergedAfter.Record.Material.Kind!=GeneticMaterialKind.Individual)
+                return PlayerSlotWriteStatus.Rejected;
+            string stable=SmapiItemFingerprint.Compute(targetItem,true);
+            if(string.IsNullOrWhiteSpace(stable))return PlayerSlotWriteStatus.Rejected;
+            string nextBinding=MaterialBindingCodec.Encode(new(1,saveId,playerChange.After.MaterialId!));
+            bool Available()=>proof.Player.Items.Count>proof.TargetSlot&&
+                ReferenceEquals(proof.Player.Items[proof.TargetSlot],targetItem)&&
+                SmapiItemFingerprint.Compute(targetItem,true)==stable;
+            (int Stack,string? Binding) Read()=>(targetItem.Stack,
+                targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)?raw:null);
+            (int Stack,string? Binding) targetBeforeState=(proof.TargetQuantity,proof.TargetBindingRaw);
+            (int Stack,string? Binding) targetAfterState=(playerChange.After.Quantity,nextBinding);
+            var playerMutation=HostSlotMutationBatch.CreateStateMutation(Available,Read,state=>
+            {
+                targetItem.Stack=state.Stack;
+                targetItem.modData[SmapiMaterialBinding.Key]=state.Binding!;
+            },targetBeforeState,targetAfterState);
+            return HostSlotMutationBatch.Apply(new[]{cropMutation,playerMutation});
+        }
+        var after=candidate(proof.MaterialId);
+        if(after==null||after.State!="core.active"||after.Quantity!=1||
+            after.Record.MaterialId!=proof.MaterialId)
+            return PlayerSlotWriteStatus.Rejected;
+        var item=HostBreedingItemFactory.CreateFromTemplate(proof.OutputTemplate,saveId,playerChange.After!,
+            bindings,mappings,candidate);
+        if(item==null||item.Stack!=1)return PlayerSlotWriteStatus.Rejected;
+        var reservation=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,proof.TargetSlot,item,
+            requireUnbound:false,proof.CanWriteOutput);
+        if(reservation==null)return PlayerSlotWriteStatus.Rejected;
         return HostSlotMutationBatch.Apply(new[]{cropMutation,reservation.Mutation});
     }
 }

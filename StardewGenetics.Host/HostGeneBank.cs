@@ -1098,6 +1098,8 @@ internal sealed class HostGeneBankPlanner
         internal string TargetMaterialId=>Target.MaterialId??string.Empty;
     }
 
+    private sealed record WithdrawMergeAllocation(HostGeneBankTargetSlot Target,int Quantity);
+
     private bool TryEvaluateWithdrawTarget(string recordId,HostGeneBankRecordState record,TrackedMaterial recordMaterial,
         HostGeneBankTargetSlot candidate,CoreSaveState current,int quantity,string? mixedFamilyId,
         out WithdrawTargetEvaluation? evaluation)
@@ -1185,6 +1187,141 @@ internal sealed class HostGeneBankPlanner
         return true;
     }
 
+    /// <summary>
+    /// 规划兼容堆叠与空槽共同承载的自动取出：优先把数量填入已有同模板兼容堆叠，
+    /// 剩余数量进入一个空槽；复用同一 Core 合并/拆分/状态语义与恢复载荷校验。
+    /// </summary>
+    private HostGeneBankPlanOutcome PlanSplitWithdraw(HostGeneBankRequest request,CoreSaveSnapshot raw,
+        CoreSaveState current,HostGeneBankState bank,int bankRevision,HostGeneBankRecordState record,
+        HostGeneBankTargetSlot? emptyTarget,IReadOnlyList<WithdrawMergeAllocation> mergePlans,int remaining,
+        GeneticInventorySnapshot inventory,HostGeneBankIds ids,GeneticTime time)
+    {
+        if(mergePlans==null||mergePlans.Count==0||remaining<0||(emptyTarget==null&&remaining>0)||
+            mergePlans.Count==1&&remaining==0)
+            return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        int quantity=request.Quantity;
+        bool whole=quantity==record.Quantity;
+        int totalMerged=mergePlans.Sum(item=>item.Quantity);
+        if(totalMerged+remaining!=quantity||
+            mergePlans.Any(item=>item==null||item.Target==null||item.Target.MaterialId==null||item.Quantity<=0))
+            return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        var bankAddress=HostGeneBankAddress.Create(record.RecordId);
+        var bankSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==bankAddress);
+        if(bankSlot==null||bankSlot.MaterialId!=record.MaterialId||bankSlot.Quantity!=record.Quantity)
+            return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        int maximumStack=maxStack(record.Template);
+        if(maximumStack<=0)return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        int firstSlot=mergePlans[0].Target.SlotIndex;
+        if(record.Protected)
+        {
+            string token=HostGeneBankConfirmationToken.Compute(saveId,
+                "withdraw-split",record.RecordId,record.MaterialId,
+                record.Quantity.ToString(CultureInfo.InvariantCulture),
+                quantity.ToString(CultureInfo.InvariantCulture),
+                string.Join(",",mergePlans.Select(item=>item.Target.SlotIndex.ToString(CultureInfo.InvariantCulture)+
+                    ":"+item.Quantity.ToString(CultureInfo.InvariantCulture))),
+                remaining.ToString(CultureInfo.InvariantCulture),
+                emptyTarget?.SlotIndex.ToString(CultureInfo.InvariantCulture)??string.Empty,
+                raw.Revision.ToString(CultureInfo.InvariantCulture),
+                bankRevision.ToString(CultureInfo.InvariantCulture));
+            if(string.IsNullOrWhiteSpace(request.ConfirmationToken))
+                return HostGeneBankPlanOutcome.Confirmation(HostGeneBankConfirmationFlags.ProtectedRecord,token,
+                    firstSlot,record.RecordId);
+            if(!string.Equals(request.ConfirmationToken,token,StringComparison.Ordinal))
+                return HostGeneBankPlanOutcome.Reject("host.bank.confirmation_stale");
+        }
+        else if(!string.IsNullOrWhiteSpace(request.ConfirmationToken))
+            return HostGeneBankPlanOutcome.Reject("host.bank.confirmation_unexpected");
+        string activeSourceId=whole?record.MaterialId:ids.NewMaterialId;
+        if(string.IsNullOrWhiteSpace(activeSourceId)||
+            (!whole&&!IsFreshMaterialId(activeSourceId,current,bank,inventory,record.RecordId)))
+            return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        var reserved=new HashSet<string>(StringComparer.Ordinal){activeSourceId,record.MaterialId};
+        var mergedIds=new List<string>(mergePlans.Count);
+        for(int index=0;index<mergePlans.Count;index++)
+        {
+            var allocation=mergePlans[index];
+            var targetSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==allocation.Target.Address);
+            if(targetSlot==null||targetSlot.MaterialId!=allocation.Target.MaterialId||
+                targetSlot.Quantity!=allocation.Target.Quantity)
+                return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
+            string mergedId="host.bank.withdraw-merge."+HostStableIdentity.Fingerprint(
+                ids.TransactionId,"merge-material",index.ToString(CultureInfo.InvariantCulture),
+                allocation.Target.Address.SlotId);
+            if(reserved.Contains(mergedId)||!IsFreshMaterialId(mergedId,current,bank,inventory,null))
+                return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+            reserved.Add(mergedId);
+            mergedIds.Add(mergedId);
+        }
+        if(remaining>0)
+        {
+            if(emptyTarget==null||!emptyTarget.Empty||inventory.Slots.Any(slot=>slot.Address==emptyTarget.Address)||
+                remaining>maximumStack||emptyTarget.SlotIndex<0)
+                return HostGeneBankPlanOutcome.Reject("host.bank.no_space");
+        }
+        var nextBank=whole?bank.With(bank.Records.Where(item=>item.RecordId!=record.RecordId)):
+            bank.With(bank.Records.Select(item=>item.RecordId==record.RecordId?
+                item with {Quantity=item.Quantity-quantity}:item));
+        if(!HostGeneBankStateCodec.TryValidate(nextBank,out _))
+            return HostGeneBankPlanOutcome.Reject("host.bank.payload_invalid");
+        var changes=new List<InventorySlotChange>();
+        changes.Add(new InventorySlotChange(bankAddress,bankSlot,whole?null:
+            new GeneticInventorySlot(bankAddress,record.MaterialId,record.Quantity-quantity)));
+        for(int index=0;index<mergePlans.Count;index++)
+        {
+            var allocation=mergePlans[index];
+            var targetSlot=inventory.Slots.Single(slot=>slot.Address==allocation.Target.Address);
+            changes.Add(new InventorySlotChange(targetSlot.Address,targetSlot,
+                new GeneticInventorySlot(targetSlot.Address,mergedIds[index],targetSlot.Quantity+allocation.Quantity)));
+        }
+        if(remaining>0&&emptyTarget!=null)
+        {
+            changes.Add(new InventorySlotChange(emptyTarget.Address,null,
+                new GeneticInventorySlot(emptyTarget.Address,activeSourceId,remaining)));
+        }
+        var plan=new GeneticInventoryPlan(ids.TransactionId,HostGeneBank.AdapterId,inventory.Revision,
+            changes.AsReadOnly());
+        if(!GeneticInventoryValidation.TryProject(inventory,plan,out _))
+            return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
+        string? outputMaterialId=remaining>0?activeSourceId:mergedIds[^1];
+        var payload=new HostGeneBankEventPayload("withdraw",rulesFingerprint,plan,time,record.RecordId,
+            record.MaterialId,record.MaterialId,record.Quantity,quantity,whole?null:quantity,null,
+            outputMaterialId,"split",mergePlans[0].Target.MaterialId,mergePlans[0].Target.Quantity,
+            maximumStack,null);
+        string fingerprint=PayloadFingerprint(payload,ids.TransactionId);
+        string Event(int index,string stage)=>"host.bank.withdraw-event."+HostStableIdentity.Fingerprint(
+            ids.TransactionId,index.ToString(CultureInfo.InvariantCulture),stage);
+        return PrepareJoint(request,raw,current,bank,nextBank,bankRevision,inventory,plan,payload,
+            "core.gene_bank.withdraw",record.RecordId,ids.TransactionId,fingerprint,
+            state=>
+            {
+                if(whole)
+                {
+                    if(!state.Lifecycle.ChangeState(activeSourceId,"core.active",time,ids.Event0,
+                        ids.OperationId,"gene-bank.withdraw.merge"))return false;
+                }
+                else
+                {
+                    if(state.Lifecycle.SplitBatch(record.MaterialId,activeSourceId,quantity,time,
+                        ids.Event0,ids.Event1)==null)return false;
+                    if(!state.Lifecycle.ChangeState(activeSourceId,"core.active",time,ids.Event2,
+                        ids.OperationId,"gene-bank.withdraw"))return false;
+                }
+                for(int index=0;index<mergePlans.Count;index++)
+                {
+                    var allocation=mergePlans[index];
+                    if(state.Lifecycle.MergeBatches(activeSourceId,allocation.Target.MaterialId!,
+                        mergedIds[index],allocation.Quantity,merge,MergePolicy.SameGenotype,time,
+                        Event(index,"source"),Event(index,"target"),Event(index,"output"),null)==null)
+                        return false;
+                }
+                var remainder=state.Lifecycle.Find(activeSourceId);
+                if(remaining>0)
+                    return remainder!=null&&remainder.State=="core.active"&&remainder.Quantity==remaining;
+                return remainder==null||remainder.State!="core.active";
+            },record.Template,new[]{record.RecordId},firstSlot);
+    }
+
     /// <summary>规划从种质库记录取出到背包空槽或兼容堆叠（自动选择或指定目标槽）。</summary>
     internal HostGeneBankPlanOutcome PlanWithdraw(HostGeneBankRequest request,
         IReadOnlyList<HostGeneBankTargetSlot>? targets,GeneticInventorySnapshot inventory,HostGeneBankIds ids,
@@ -1247,10 +1384,11 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.record_changed");
         int quantity=request.Quantity;
         bool whole=quantity==record.Quantity;
-        bool EvaluateTarget(HostGeneBankTargetSlot candidate,out WithdrawTargetEvaluation? evaluation)=>
+        bool EvaluateTarget(HostGeneBankTargetSlot candidate,int targetQuantity,
+            out WithdrawTargetEvaluation? evaluation)=>
             carrier
-                ?TryEvaluateCarrierWithdrawTarget(record,recordCarrier!,candidate,current,quantity,out evaluation)
-                :TryEvaluateWithdrawTarget(record.RecordId,record,recordMaterial!,candidate,current,quantity,
+                ?TryEvaluateCarrierWithdrawTarget(record,recordCarrier!,candidate,current,targetQuantity,out evaluation)
+                :TryEvaluateWithdrawTarget(record.RecordId,record,recordMaterial!,candidate,current,targetQuantity,
                     ids.MixedFamilyId,out evaluation);
         var ordered=targets.Where(target=>target!=null).OrderBy(target=>target.SlotIndex).ToArray();
         if(ordered.Select(target=>target.SlotIndex).Distinct().Count()!=ordered.Length||
@@ -1258,6 +1396,51 @@ internal sealed class HostGeneBankPlanner
             return HostGeneBankPlanOutcome.Reject("host.bank.plan_invalid");
         WithdrawTargetEvaluation? selected=null;
         bool explicitTarget=request.TargetSlot>=0;
+        if(!explicitTarget&&!carrier)
+        {
+            var mergePlans=new List<WithdrawMergeAllocation>();
+            int remainingSplit=quantity;
+            int maximumStack=maxStack(record.Template);
+            if(maximumStack>0)
+            {
+                foreach(var candidate in ordered)
+                {
+                    if(remainingSplit<=0)break;
+                    if(candidate.Empty||candidate.MaterialId==null||candidate.Template==null||
+                        !candidate.Template.Equals(record.Template)||candidate.MaximumStack<=0)continue;
+                    if(!EvaluateTarget(candidate,1,out var evaluation)||evaluation==null||
+                        !evaluation.Merge||evaluation.Mixed)continue;
+                    int capacity=Math.Min(candidate.MaximumStack,maximumStack)-candidate.Quantity;
+                    if(capacity<=0)continue;
+                    int take=Math.Min(remainingSplit,capacity);
+                    if(take<=0)continue;
+                    mergePlans.Add(new WithdrawMergeAllocation(candidate,take));
+                    remainingSplit-=take;
+                }
+            }
+            if(mergePlans.Count>0)
+            {
+                HostGeneBankTargetSlot? splitEmpty=null;
+                if(remainingSplit>0&&maximumStack>0&&remainingSplit<=maximumStack)
+                {
+                    foreach(var candidate in ordered)
+                    {
+                        if(!candidate.Empty||candidate.SlotIndex<0)continue;
+                        if(inventory.Slots.Any(slot=>slot.Address==candidate.Address))continue;
+                        splitEmpty=candidate;
+                        break;
+                    }
+                }
+                bool useSplit=mergePlans.Count>1||(remainingSplit>0&&splitEmpty!=null);
+                if(useSplit)
+                {
+                    if(remainingSplit>0&&splitEmpty==null)
+                        return HostGeneBankPlanOutcome.Reject("host.bank.no_space");
+                    return PlanSplitWithdraw(request,raw,current,bank,bankRevision,record,splitEmpty,
+                        mergePlans,remainingSplit,inventory,ids,time);
+                }
+            }
+        }
         if(explicitTarget)
         {
             var candidate=ordered.SingleOrDefault(target=>target.SlotIndex==request.TargetSlot);
@@ -1269,19 +1452,19 @@ internal sealed class HostGeneBankPlanner
             if(candidate.Empty?(!emptyExpected):
                 !(exact&&request.ExpectedTargetMaterialId==candidate.MaterialId))
                 return HostGeneBankPlanOutcome.Reject("host.bank.target_changed");
-            if(!EvaluateTarget(candidate,out selected)||selected==null)
+            if(!EvaluateTarget(candidate,quantity,out selected)||selected==null)
                 return HostGeneBankPlanOutcome.Reject("host.bank.target_unavailable");
         }
         else
         {
-            WithdrawTargetEvaluation? mixedCandidate=null;
+            WithdrawTargetEvaluation? emptyCandidate=null,mixedCandidate=null;
             foreach(var candidate in ordered)
             {
-                if(!EvaluateTarget(candidate,out var evaluation)||evaluation==null)continue;
+                if(!EvaluateTarget(candidate,quantity,out var evaluation)||evaluation==null)continue;
                 if(!evaluation.Merge)
                 {
-                    selected=evaluation;
-                    break;
+                    emptyCandidate??=evaluation;
+                    continue;
                 }
                 if(!evaluation.Mixed)
                 {
@@ -1290,7 +1473,7 @@ internal sealed class HostGeneBankPlanner
                 }
                 mixedCandidate??=evaluation;
             }
-            selected??=mixedCandidate;
+            selected??=emptyCandidate??mixedCandidate;
             if(selected==null)return HostGeneBankPlanOutcome.Reject("host.bank.no_space");
         }
         var target=selected.Target;

@@ -16,6 +16,9 @@ internal enum GeneBankGroupMode
 
 internal sealed record GeneBankVisibleTrait(string EffectId,string Label,string Value);
 
+/// <summary>按当前难度与可见性投影生成的遗传检索词条；仅保存可见位点/等位基因。</summary>
+internal sealed record GeneBankGeneSearchEntry(string LocusId,string LocusName,IReadOnlyList<string> Alleles);
+
 internal sealed record GeneBankComparisonRow(string Label,IReadOnlyList<string> Values)
 {
     public string ValuesText=>string.Join(" | ",Values);
@@ -53,6 +56,8 @@ internal sealed class GeneBankRecordView
     internal string PhenotypeSignature {get;init;}="";
     internal string? VisibleVarietyName {get;init;}
     internal string SearchText {get;init;}="";
+    internal IReadOnlyList<GeneBankGeneSearchEntry> GeneSearch {get;init;}=
+        Array.Empty<GeneBankGeneSearchEntry>();
     internal bool IsCarrier {get;init;}
     internal string CarrierSummary {get;init;}="";
     internal IReadOnlyDictionary<string,UseEvaluationItem> UseEvaluations {get;init;}=
@@ -301,6 +306,7 @@ internal static class GeneBankPresentation
         int? generation=null;
         string generationText=text.Text("codex.state.restricted");
         string phenotypeSignature="";
+        var geneSearch=new List<GeneBankGeneSearchEntry>();
         var searchParts=new List<string>{itemName,speciesName,roleLabel,
             text.KnowledgeLevelName(level),qualityLabel,record.Quantity.ToString(
                 System.Globalization.CultureInfo.InvariantCulture)};
@@ -344,6 +350,14 @@ internal static class GeneBankPresentation
                     genotypeVisible=true;
                     genotypeKey=signature;
                     genotypeText=CodexPresentation.FormatGenotype(actualGenes,text);
+                    foreach(var gene in actualGenes.OrderBy(item=>item.LocusId,StringComparer.Ordinal))
+                    {
+                        string locusName=text.LocusName(gene.LocusId);
+                        geneSearch.Add(new GeneBankGeneSearchEntry(gene.LocusId,locusName,
+                            allelesAllowed?Array.AsReadOnly(gene.Alleles.ToArray()):Array.Empty<string>()));
+                        searchParts.Add(gene.LocusId);
+                        searchParts.Add(locusName);
+                    }
                 }
                 else
                 {
@@ -427,6 +441,7 @@ internal static class GeneBankPresentation
             VisibleVarietyName=varietyPresentation?.Allowed==true&&varietyPresentation.GenotypeKnown
                 ?varietyPresentation.VarietyName:null,
             SearchText=string.Join("\n",searchParts.Where(part=>!string.IsNullOrWhiteSpace(part))),
+            GeneSearch=geneSearch.AsReadOnly(),
             UseEvaluations=useEvaluations,
             EvaluationItemId=record.QualifiedItemId,
             EvaluationCategory=category,
@@ -543,5 +558,159 @@ internal static class GeneBankGrouping
                                             .Select(row=>row.Label))),
             _=>view.SpeciesName
         };
+    }
+}
+
+/// <summary>
+/// 种质资源库搜索匹配：基因名称/标识使用不区分大小写的模糊包含；
+/// 等位基因与完整基因型严格区分大小写，基因型表达式按同基因座顺序无关匹配，
+/// 并只使用当前可见投影与既有 SearchText 索引，不在搜索时重算遗传信息。
+/// </summary>
+internal static class GeneBankSearch
+{
+    internal static bool Matches(GeneBankRecordView? view,string? query,HashSet<string>? alleleVocabulary)
+    {
+        if(view==null)return false;
+        string trimmed=(query??string.Empty).Trim();
+        if(trimmed.Length==0)return true;
+        if(TryParseGenotypeQuery(trimmed,out var tokens))
+        {
+            if(view.GeneSearch.Count==0)
+            {
+                if(tokens.Length<=2)
+                    return view.GenotypeAllowed&&view.GenotypeVisible&&
+                        !string.IsNullOrWhiteSpace(view.SearchText)&&
+                        view.SearchText.Contains(trimmed,StringComparison.Ordinal);
+                if(tokens.Length>2&&tokens.Distinct(StringComparer.Ordinal).Count()==tokens.Length&&
+                    trimmed.Contains(" / ",StringComparison.Ordinal)&&view.GenotypeAllowed&&view.GenotypeVisible&&
+                    !string.IsNullOrWhiteSpace(view.SearchText))
+                    return view.SearchText.Contains(trimmed,StringComparison.Ordinal);
+                return false;
+            }
+            foreach(var entry in view.GeneSearch)
+                if(SameAlleleMultiset(entry.Alleles,tokens))return true;
+            // 兼容既有“全部等位基因摘要”搜索文本；仅在完整可见时生效且不改变单基因座基因型匹配。
+            if(tokens.Length>2&&tokens.Distinct(StringComparer.Ordinal).Count()==tokens.Length&&
+                trimmed.Contains(" / ",StringComparison.Ordinal)&&view.GenotypeAllowed&&view.GenotypeVisible&&
+                !string.IsNullOrWhiteSpace(view.SearchText)&&
+                view.SearchText.Contains(trimmed,StringComparison.Ordinal))
+                return true;
+            return false;
+        }
+        bool singleToken=!trimmed.Any(char.IsWhiteSpace)&&!trimmed.Contains('/');
+        if(singleToken&&(alleleVocabulary==null||alleleVocabulary.Count==0))
+        {
+            alleleVocabulary=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var entry in view.GeneSearch)
+                foreach(var allele in entry.Alleles)
+                    if(!string.IsNullOrWhiteSpace(allele))alleleVocabulary.Add(allele);
+            if(view.GeneSearch.Count==0&&view.GenotypeAllowed&&view.GenotypeVisible&&
+                !string.IsNullOrWhiteSpace(view.VisibleAlleleText))
+                foreach(string allele in view.VisibleAlleleText.Split('/'))
+                {
+                    string value=allele.Trim();
+                    if(value.Length>0)alleleVocabulary.Add(value);
+                }
+        }
+        if(singleToken&&alleleVocabulary!=null)
+        {
+            bool exactAllele=alleleVocabulary.Any(allele=>
+                string.Equals(allele,trimmed,StringComparison.Ordinal));
+            bool alleleCaseVariant=exactAllele||alleleVocabulary.Any(allele=>
+                string.Equals(allele,trimmed,StringComparison.OrdinalIgnoreCase));
+            if(alleleCaseVariant)
+            {
+                // 单 token 命中可见等位基因（含大小写变体）时只按区分大小写的等位基因匹配，
+                // 不回退到物品名或基因型全文，避免 s 误匹配 S/S。
+                if(!exactAllele)return false;
+                if(view.GeneSearch.Count==0)
+                    return view.GenotypeAllowed&&view.GenotypeVisible&&
+                        !string.IsNullOrWhiteSpace(view.VisibleAlleleText)&&
+                        view.VisibleAlleleText.Split('/').Any(allele=>
+                            string.Equals(allele.Trim(),trimmed,StringComparison.Ordinal));
+                foreach(var entry in view.GeneSearch)
+                    foreach(var allele in entry.Alleles)
+                        if(string.Equals(allele,trimmed,StringComparison.Ordinal))return true;
+                return false;
+            }
+        }
+        foreach(var entry in view.GeneSearch)
+            if(FuzzyContains(entry.LocusId,trimmed)||FuzzyContains(entry.LocusName,trimmed))return true;
+        // 含斜杠的完整基因型/等位基因摘要退回既有可见 SearchText 时仍保持大小写敏感。
+        return view.SearchText.Contains(trimmed,trimmed.Contains('/')
+            ?StringComparison.Ordinal:StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static IReadOnlyList<GeneBankGeneSearchEntry> ParseVisibleGenotype(string? genotypeText,
+        GeneticsBrowserText text)
+    {
+        if(string.IsNullOrWhiteSpace(genotypeText)||text==null)
+            return Array.Empty<GeneBankGeneSearchEntry>();
+        string listSeparator=text.Text("tooltip.list-separator");
+        string pairSeparator=text.Text("tooltip.pair-separator");
+        if(string.IsNullOrEmpty(listSeparator)||string.IsNullOrEmpty(pairSeparator))
+            return Array.Empty<GeneBankGeneSearchEntry>();
+        var result=new List<GeneBankGeneSearchEntry>();
+        foreach(var segment in genotypeText.Split(listSeparator,
+            StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
+        {
+            int pairIndex=segment.IndexOf(pairSeparator,StringComparison.Ordinal);
+            if(pairIndex<=0)continue;
+            string locusName=segment[..pairIndex].Trim();
+            string alleleText=segment[(pairIndex+pairSeparator.Length)..];
+            var alleles=alleleText.Split('/',StringSplitOptions.RemoveEmptyEntries)
+                .Select(allele=>allele.Trim()).Where(allele=>allele.Length>0).ToArray();
+            if(locusName.Length==0||alleles.Length==0)continue;
+            result.Add(new GeneBankGeneSearchEntry(locusName,locusName,Array.AsReadOnly(alleles)));
+        }
+        return result.AsReadOnly();
+    }
+
+    private static bool TryParseGenotypeQuery(string query,out string[] tokens)
+    {
+        tokens=Array.Empty<string>();
+        if(!query.Contains('/'))return false;
+        var parts=query.Split('/');
+        if(parts.Length<2)return false;
+        var parsed=new string[parts.Length];
+        for(int i=0;i<parts.Length;i++)
+        {
+            string part=parts[i].Trim();
+            if(part.Length==0||part.Any(c=>char.IsWhiteSpace(c)||c==':'||c==';'))return false;
+            parsed[i]=part;
+        }
+        tokens=parsed;
+        return true;
+    }
+
+    private static bool SameAlleleMultiset(IReadOnlyList<string> alleles,string[] tokens)
+    {
+        if(alleles.Count!=tokens.Length)return false;
+        var remaining=new List<string>(alleles);
+        foreach(var token in tokens)
+        {
+            int index=remaining.FindIndex(allele=>string.Equals(allele,token,StringComparison.Ordinal));
+            if(index<0)return false;
+            remaining.RemoveAt(index);
+        }
+        return remaining.Count==0;
+    }
+
+    private static bool FuzzyContains(string? source,string query)
+    {
+        if(string.IsNullOrWhiteSpace(source)||string.IsNullOrWhiteSpace(query))return false;
+        if(source.Contains(query,StringComparison.OrdinalIgnoreCase))return true;
+        string normalizedSource=Normalize(source);
+        string normalizedQuery=Normalize(query);
+        return normalizedQuery.Length>0&&
+            normalizedSource.Contains(normalizedQuery,StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Normalize(string value)
+    {
+        var buffer=new System.Text.StringBuilder(value.Length);
+        foreach(char c in value)
+            if(!char.IsWhiteSpace(c)&&c!='_'&&c!='-')buffer.Append(c);
+        return buffer.ToString();
     }
 }

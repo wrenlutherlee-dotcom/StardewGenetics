@@ -1235,11 +1235,16 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return IsPlayerConsumption(intent,evt,plan);
         if(evt.Type=="core.propagation.clonal")
             return IsClonalProduction(intent,evt,plan);
+        if(evt.Type=="core.batch.merge_incoming")
+            return IsIncomingMerge(evt,plan);
         if(evt.Type is not ("core.batch.split" or "core.batch.merge")||plan.Changes is not {Count:2})
             return false;
         var source=plan.Changes[0];var target=plan.Changes[1];
-        if(source?.Before==null||target?.After==null||source.Address==null||target.Address==null||
-            !IsCanonicalBatchSlot(source.Address)||!IsCanonicalBatchSlot(target.Address)||
+        if(source?.Before==null||target?.After==null||source.Address==null||target.Address==null)
+            return false;
+        bool sourceGround=HostGroundSlotAddress.TryParse(source.Address,out _,out _);
+        if((!IsCanonicalBatchSlot(source.Address)&&!sourceGround)||!IsCanonicalBatchSlot(target.Address)||
+            sourceGround&&!IsCanonicalPlayerSlot(target.Address,true)||
             (!IsCanonicalPlayerSlot(source.Address,true)&&!IsCanonicalPlayerSlot(target.Address,true))||
             (IsCanonicalPlayerSlot(source.Address,true)&&IsCanonicalPlayerSlot(target.Address,true)&&
                 source.Address.ContainerId!=target.Address.ContainerId)||
@@ -1271,6 +1276,46 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     evt.SubjectId,maximum,quantity);
             }
             return canonical!=null&&canonical.Changes.SequenceEqual(plan.Changes);
+        }
+        catch{return false;}
+    }
+
+    private static bool IsIncomingMerge(GeneticEventDraft evt,GeneticInventoryPlan plan)
+    {
+        if(plan.Changes is not {Count:1} changes||string.IsNullOrWhiteSpace(evt.Payload)||
+            string.IsNullOrWhiteSpace(evt.SubjectId))return false;
+        var change=changes[0];
+        if(change?.Before==null||change.After==null||change.Address==null||
+            change.Before.Address!=change.Address||change.After.Address!=change.Address||
+            !IsCanonicalPlayerSlot(change.Address,true)||
+            string.IsNullOrWhiteSpace(change.Before.MaterialId)||change.Before.Quantity<=0||
+            string.IsNullOrWhiteSpace(change.After.MaterialId)||
+            change.After.MaterialId!=evt.SubjectId||
+            change.Before.MaterialId==change.After.MaterialId||
+            change.OutputQuality!=null||change.OutputFlowerColor!=null)return false;
+        try
+        {
+            using var document=JsonDocument.Parse(evt.Payload);
+            var data=document.RootElement;
+            var recorded=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("plan").GetRawText());
+            if(recorded==null||recorded.TransactionId!=plan.TransactionId||
+                recorded.AdapterId!=plan.AdapterId||recorded.ExpectedRevision!=plan.ExpectedRevision||
+                recorded.Changes==null||!recorded.Changes.SequenceEqual(plan.Changes))return false;
+            string? incoming=data.TryGetProperty("incomingMaterialId",out var incomingElement)&&
+                incomingElement.ValueKind==JsonValueKind.String?incomingElement.GetString():null;
+            string? target=data.TryGetProperty("targetMaterialId",out var targetElement)&&
+                targetElement.ValueKind==JsonValueKind.String?targetElement.GetString():null;
+            string? mixed=data.TryGetProperty("mixedFamilyId",out var mixedElement)&&
+                mixedElement.ValueKind==JsonValueKind.String?mixedElement.GetString():null;
+            int quantity=data.TryGetProperty("quantity",out var quantityElement)&&
+                quantityElement.ValueKind==JsonValueKind.Number?quantityElement.GetInt32():0;
+            int maximum=data.TryGetProperty("maximumStack",out var maximumElement)&&
+                maximumElement.ValueKind==JsonValueKind.Number?maximumElement.GetInt32():0;
+            return !string.IsNullOrWhiteSpace(incoming)&&!string.IsNullOrWhiteSpace(target)&&
+                !string.IsNullOrWhiteSpace(mixed)&&incoming!=target&&incoming!=change.After.MaterialId&&
+                target==change.Before.MaterialId&&quantity>0&&maximum>0&&
+                change.After.Quantity==change.Before.Quantity+quantity&&
+                change.After.Quantity<=maximum;
         }
         catch{return false;}
     }
@@ -1367,7 +1412,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             kind is ("shipping" or "shop-buyback");
 
     private static bool IsAuthorizedBatchSlot(InventoryAddress address,string player)
-        =>IsCanonicalBatchSlot(address)&&(!IsCanonicalPlayerSlot(address,true)||address.ContainerId==player)&&
+        =>(IsCanonicalBatchSlot(address)||HostGroundSlotAddress.TryParse(address,out _,out _))&&
+            (!IsCanonicalPlayerSlot(address,true)||address.ContainerId==player)&&
             (!HostInventoryAddressEvidence.TryStockSlot(address,out var kind,out var owner,out _)||
                 kind!="shipping"||player=="player:"+owner);
 

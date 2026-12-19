@@ -1552,3 +1552,9 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
 - **R1-B 堆叠失败定向诊断**：新增 `HostStackDiagnostics`（默认关闭，仅在环境变量 `STARDEW_GENETICS_STACK_DIAGNOSTICS=1` 或 Mod 目录存在 `stack-diagnostics.enabled` 标记文件时启用，LogLevel.Warn，按拒绝位置/物品去重并限制不同条目 ≤96，不在普通发布环境默认输出）。覆盖 `SmapiBatchHook.Handle` 每次点击入口/管理标记/原生 `canStackWith` 结果/数量/最大堆叠/稳定指纹/合并分支拒绝、`SmapiBatchHook.LeftPrefix`→`HostJointTransactionExecutor.ExecuteBatch/ExecuteTransfer` 每个拒绝分支（首个拒绝精确行号 与原因、物品类型/QualifiedItemId/Name/Stack/Quality/OrderData/maxStack/modData/稳定指纹、材料绑定与角色解析、原生 canStackWith、基因型等价与错误、世代/家系/节点状态、玩法属性差异、源/目标材料生命周期状态、合并事务准备失败详情）、`SmapiJointPlayerInventory` 的 `SmapiPlayerInventoryPreparation.Prepare` 与 `SmapiWritablePlayerSlots.Apply` 精确拒绝行与写入清单、`CanMoveManagedCursor` 扫描失败问题码。本轮未再猜测修改堆叠条件；实际拒绝位置需在上述诊断开启后的实机日志中确认。
 - **测试同步**：修正上一轮错误断言亲本返还的既有测试（`AlphaR05R2ConvergenceTests`、`B4HostBreedingTests`、`AlphaR05R1BreedingRecoveryTests`）为“成功育种仅新增子代种子、亲本 `core.consumed` 不返还且历史保留”；本轮未新增模拟测试。
 - **工程校验**：Release 编译 0 错误、仅保留既有 SpaceCore MSB3277 警告组；SML/JSON 基础格式校验、`git diff --check` 与现有打包校验见交付报告。
+
+## Alpha R05-R2-R2 自动堆叠入口与种质库基因搜索（2026-12-20，未提交；待实机复核）
+
+- **自动堆叠**：原版整理按钮（`InventoryPage`/`ItemGrabMenu` 调用 `organizeItemsInList(player.Items)`）、地面遗传掉落拾取、田间取苗、种质库取出（单目标严格兼容优先→空槽→混合及多堆叠+空槽拆分）、育种育苗/领取/取苗、箱子取出、`Farmer.addItemToInventory` 公共入库入口优先合并兼容堆叠，剩余数量使用空槽；复用现有堆叠契约、Core 合并/拆分与联合事务/恢复日志，同步绑定/来源/持久化，不破坏普通物品与手动堆叠。
+- **基因搜索**：扩展种质资源库搜索，支持基因名称/本地化名/基因标识模糊匹配、等位基因标识与完整基因型大小写敏感匹配、同基因座顺序无关匹配、禁止 `S/S` 误匹配 `S/s`，并保留既有搜索/筛选/可见性/客机投影；索引仅在构建/刷新时生成。
+- **本轮验证**：未运行完整 Production/Base Tests，未新增模拟游戏场景测试；Base/Production Tests 工程 Release 编译通过（Production 保留既有测试警告）；Solution Release Rebuild 0 错误（Base 仅既有 2 个 SpaceCore MSB3277 警告组）；JSON 10/10、SML 6/6 标签闭合基础校验通过；`git diff --check` 通过；`scripts/package-dev.ps1` 打包布局校验通过（29 文件、zip SHA-256 `A02DA473A5A821FACC133BB600C597CD063809CA848ABDF82F969976D91CCD6F`）。待实机验证：SMAPI/Harmony 新补丁命中与异常处理、整理后原版排序、拾取/取苗/领取/取出/箱子/机器产物自动合并、真实基因搜索（中英文/大小写/顺序/难度切换）与存档读回。

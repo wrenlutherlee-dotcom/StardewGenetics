@@ -363,6 +363,7 @@ internal sealed class GeneBankViewModel : ObservableObject
     private readonly List<string> compareOrder=new();
     private readonly HashSet<string> compareIds=new(StringComparer.Ordinal);
     private readonly HashSet<string> batchSelectedIds=new(StringComparer.Ordinal);
+    private readonly HashSet<string> alleleVocabulary=new(StringComparer.Ordinal);
     private GeneBankInventorySlotItem[] inventoryView=Array.Empty<GeneBankInventorySlotItem>();
 
     private GeneBankViewMode viewMode=GeneBankViewMode.All;
@@ -669,6 +670,11 @@ internal sealed class GeneBankViewModel : ObservableObject
         }
         selectedRecordId=previousSelected!=null&&seen.Contains(previousSelected)?previousSelected:null;
         selectedRecord=null;
+        alleleVocabulary.Clear();
+        foreach(var item in allItems)
+            foreach(var gene in item.View.GeneSearch)
+                foreach(var allele in gene.Alleles)
+                    if(!string.IsNullOrWhiteSpace(allele))alleleVocabulary.Add(allele);
     }
 
     private void RebuildInventory()
@@ -893,7 +899,7 @@ internal sealed class GeneBankViewModel : ObservableObject
                 string.Equals(trait.EffectId,traitFilter,StringComparison.Ordinal)));
         string trimmed=searchText.Trim();
         if(trimmed.Length>0)
-            query=query.Where(item=>item.View.SearchText.Contains(trimmed,StringComparison.OrdinalIgnoreCase));
+            query=query.Where(item=>GeneBankSearch.Matches(item.View,trimmed,alleleVocabulary));
         var filterState=useFilterPanel.State;
         bool useFilterActive=HasUseFilter&&filterState.IsActive;
         if(useFilterActive)

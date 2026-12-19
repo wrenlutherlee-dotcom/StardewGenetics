@@ -85,4 +85,35 @@ internal static class HostStackContract
         return string.Equals(ComputeFingerprint(source,true),ComputeFingerprint(target,true),
             StringComparison.Ordinal);
     }
+
+    /// <summary>模板颜色的原版打包值；与 ColoredObject.color.Value.PackedValue 保持一致</summary>
+    internal static uint? PackColor(HostGeneBankColor? color)=>color==null?null:
+        (uint)(color.Red|(color.Green<<8)|(color.Blue<<16)|(color.Alpha<<24));
+
+    /// <summary>
+    /// 以当前已存在的目标堆叠视图校验待创建模板是否属于同一堆叠模板；
+    /// 复用稳定指纹与临时释放的模板物品原版兼容性结果，不改变手动堆叠规则。
+    /// </summary>
+    internal static bool TemplateStackCompatible(HostGeneBankTemplate? template,HostStackView target,
+        bool vanillaCanStackWith)
+    {
+        if(template==null||!template.Valid()||target==null||!target.Supported||!vanillaCanStackWith||
+            target.MaximumStackSize<=1)return false;
+        if(!string.Equals(target.QualifiedItemId,template.QualifiedItemId,StringComparison.Ordinal)||
+            target.Quality!=template.Quality)return false;
+        string expectedType=template.Color==null?"StardewValley.Object":"StardewValley.Objects.ColoredObject";
+        if(!string.Equals(target.RuntimeType,expectedType,StringComparison.Ordinal))return false;
+        uint? packed=PackColor(template.Color);
+        if(target.Color!=packed)return false;
+        var expected=target with
+        {
+            RuntimeType=expectedType,
+            QualifiedItemId=template.QualifiedItemId,
+            Quality=template.Quality,
+            Color=packed,
+            ModData=template.ModData
+        };
+        return string.Equals(ComputeFingerprint(expected,true),ComputeFingerprint(target,true),
+            StringComparison.Ordinal);
+    }
 }

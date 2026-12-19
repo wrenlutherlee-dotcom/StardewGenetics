@@ -114,6 +114,7 @@ internal static class HostGeneBankIntentValidation
 
     private static bool ValidateWithdraw(HostGeneBankEventPayload payload,GeneticInventoryPlan plan)
     {
+        if(payload.TargetKind=="split")return ValidateSplitWithdraw(payload,plan);
         if(plan.Changes.Count!=2||!Text(payload.SourceMaterialId)||payload.SourceQuantity<=0||
             payload.Quantity<=0||payload.SourceQuantity<payload.Quantity||
             payload.RecordId!=payload.MaterialId||payload.RecordId!=payload.SourceMaterialId||
@@ -162,6 +163,67 @@ internal static class HostGeneBankIntentValidation
             playerChange.After.Quantity!=targetQuantity+payload.Quantity||
             payload.MaximumStack<playerChange.After.Quantity)return false;
         return true;
+    }
+
+    private static bool ValidateSplitWithdraw(HostGeneBankEventPayload payload,GeneticInventoryPlan plan)
+    {
+        if(plan.Changes==null||plan.Changes.Count<3||!Text(payload.SourceMaterialId)||
+            payload.SourceQuantity<=0||payload.Quantity<=0||payload.SourceQuantity<payload.Quantity||
+            payload.RecordId!=payload.MaterialId||payload.RecordId!=payload.SourceMaterialId||
+            payload.TargetRecordId!=null||payload.MaximumStack<=0||!Text(payload.OutputMaterialId)||
+            !Text(payload.TargetMaterialId)||payload.TargetBeforeQuantity is not int targetBefore||
+            targetBefore<=0||payload.TargetMaterialId==payload.RecordId||
+            payload.OutputMaterialId==payload.TargetMaterialId||payload.MixedFamilyId!=null)return false;
+        if(payload.SplitQuantity!=null&&
+            (payload.SplitQuantity!=payload.Quantity||payload.Quantity>=payload.SourceQuantity))return false;
+        if(payload.SplitQuantity==null&&payload.Quantity!=payload.SourceQuantity)return false;
+        var bank=plan.Changes.Where(change=>HostGeneBankAddress.IsCanonical(change?.Address)).ToArray();
+        var player=plan.Changes.Where(change=>PlayerAddress(change?.Address)).ToArray();
+        if(bank.Length!=1||player.Length<2||player.Length>64||
+            bank.Length+player.Length!=plan.Changes.Count)return false;
+        var bankChange=bank[0];
+        if(bankChange.Address.SlotId!=payload.RecordId||
+            !BankChange(bankChange,payload.RecordId,allowRemoved:true,allowPartial:true,allowAdded:false,out _)||
+            bankChange.Before==null||bankChange.Before.Quantity!=payload.SourceQuantity)return false;
+        bool whole=payload.Quantity==payload.SourceQuantity;
+        if(whole)
+        {
+            if(bankChange.After!=null||payload.SplitQuantity!=null)return false;
+        }
+        else if(bankChange.After==null||bankChange.After.Quantity!=payload.SourceQuantity-payload.Quantity||
+            payload.SplitQuantity!=payload.Quantity)return false;
+        var addresses=new HashSet<InventoryAddress>();
+        long transferred=0;
+        int mergeCount=0,emptyCount=0;
+        bool firstTargetFound=false,outputFound=false;
+        foreach(var change in player)
+        {
+            if(change==null||change.Address==null||!PlayerAddress(change.Address)||
+                !addresses.Add(change.Address)||change.OutputQuality!=null||change.OutputFlowerColor!=null)
+                return false;
+            if(change.Before==null)
+            {
+                if(change.After==null||change.After.Address!=change.Address||
+                    !Text(change.After.MaterialId)||change.After.Quantity<=0||
+                    change.After.Quantity>payload.MaximumStack)return false;
+                transferred+=change.After.Quantity;
+                emptyCount++;
+                if(emptyCount>1)return false;
+                if(change.After.MaterialId==payload.OutputMaterialId)outputFound=true;
+                continue;
+            }
+            if(change.After==null||change.Before.Address!=change.Address||
+                change.After.Address!=change.Address||!Text(change.Before.MaterialId)||
+                !Text(change.After.MaterialId)||change.Before.MaterialId==change.After.MaterialId||
+                change.Before.Quantity<=0||change.After.Quantity<=change.Before.Quantity||
+                change.After.Quantity>payload.MaximumStack)return false;
+            if(change.Before.MaterialId==payload.TargetMaterialId&&
+                change.Before.Quantity==targetBefore)firstTargetFound=true;
+            if(change.After.MaterialId==payload.OutputMaterialId)outputFound=true;
+            transferred+=change.After.Quantity-change.Before.Quantity;
+            mergeCount++;
+        }
+        return mergeCount>=1&&firstTargetFound&&outputFound&&transferred==payload.Quantity;
     }
 
     private static bool ValidateMerge(HostGeneBankEventPayload payload,GeneticInventoryPlan plan)

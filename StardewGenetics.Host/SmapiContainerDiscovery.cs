@@ -282,19 +282,22 @@ internal static class SmapiContainerDiscovery
         if(mini&&!fromChest&&!item.canBeShipped())return false;
         IList<Item> target=fromChest?player.Items:chestItems;
         int capacity=fromChest?player.Items.Count:sourceChest.GetActualCapacity();
-        foreach(int targetIndex in Targets(target,capacity,item,preferMerge&&(fromChest||!mini)).ToArray())
+        int remaining=quantity;
+        foreach(int targetIndex in Targets(target,capacity,item,fromChest||(preferMerge&&!mini)).ToArray())
         {
-            if(!Available()||sourceIndex>=source.Count||!ReferenceEquals(source[sourceIndex],item))return false;
+            if(remaining<=0)return true;
+            if(!Available()||sourceIndex>=source.Count||!ReferenceEquals(source[sourceIndex],item))
+                return remaining<quantity;
             int amount=targetIndex<target.Count&&target[targetIndex] is Item existing?
-                Math.Min(quantity,existing.maximumStackSize()-existing.Stack):quantity;
+                Math.Min(remaining,existing.maximumStackSize()-existing.Stack):remaining;
             if(amount<=0)continue;
             var playerSlot=SmapiPhysicalItemSlot.Player(player,fromChest?targetIndex:sourceIndex,Available);
             var chestSlot=SmapiPhysicalItemSlot.List(chest.Address(fromChest?sourceIndex:targetIndex),chestItems,
                 fromChest?sourceIndex:targetIndex,!fromChest,Available);
             if(chestSlot!=null&&execute(fromChest?chestSlot:playerSlot,fromChest?playerSlot:chestSlot,amount,null))
-                return true;
+                remaining-=amount;
         }
-        return false;
+        return remaining<quantity;
     }
 
     /// <summary>主出货箱中尚未结算的物品仍是原材料，允许原版撤回最后一件。</summary>

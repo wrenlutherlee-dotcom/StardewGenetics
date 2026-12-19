@@ -153,12 +153,40 @@ internal sealed class HostBreedingService
         return true;
     }
 
-    private IReadOnlyList<HostBreedingEmptySlot> BuildEmptySlots()
+    private IReadOnlyList<HostBreedingEmptySlot> BuildOutputTargets(CoreSaveState current)
     {
         var result=new List<HostBreedingEmptySlot>();
         for(int slot=0;slot<player.Items.Count;slot++)
-            if(player.Items[slot]==null)
-                result.Add(new HostBreedingEmptySlot(PlayerAddress(slot),slot));
+        {
+            var address=PlayerAddress(slot);
+            var item=player.Items[slot];
+            if(item==null)
+            {
+                result.Add(new HostBreedingEmptySlot(address,slot));
+                continue;
+            }
+            if(!SmapiGeneticItemFactory.SupportsBatchItem(item)||
+                item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+                !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+                !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+                binding.SaveId!=saveId||item.Stack>=item.maximumStackSize())continue;
+            var tracked=current.Lifecycle.Find(binding.MaterialId);
+            if(tracked==null||tracked.State!="core.active"||tracked.Quantity!=item.Stack||
+                tracked.Record.MaterialId!=binding.MaterialId||
+                tracked.Record.Material.Kind!=GeneticMaterialKind.Individual)continue;
+            var template=HostGeneBankService.ExtractTemplate(item);
+            if(!template.Valid())continue;
+            result.Add(new HostBreedingEmptySlot(address,slot)
+            {
+                Merge=true,
+                MaterialId=binding.MaterialId,
+                Quantity=item.Stack,
+                Template=template,
+                PhysicalFingerprint=SmapiItemFingerprint.Compute(item),
+                BindingRaw=raw,
+                View=SmapiItemFingerprint.View(item)
+            });
+        }
         return result.AsReadOnly();
     }
 
@@ -503,14 +531,14 @@ internal sealed class HostBreedingService
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var planner=CreatePlanner();
-        var outcome=planner.PlanNursery(request,source,BuildEmptySlots(),baseline,ids,
+        var outcome=planner.PlanNursery(request,source,BuildOutputTargets(current),baseline,ids,
             NowTime(),moneyBefore,CurrentEnvironment());
         return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
 
     private HostBreedingPlanner CreatePlanner()=>
         new(session.Store,Restore,core.Bindings,mappings,core.EffectiveRuleFingerprint!,saveId,playerContainer,
-            gameplayPolicies);
+            gameplayPolicies,core.Merge);
 
     private HostGameplayPolicyEnvironment CurrentEnvironment()=>
         new(Game1.stats.DaysPlayed,Game1.timeOfDay,Game1.currentSeason);
@@ -771,7 +799,7 @@ internal sealed class HostBreedingService
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         var planner=CreatePlanner();
-        var outcome=planner.PlanClaim(request,BuildEmptySlots(),baseline,ids,NowTime(),
+        var outcome=planner.PlanClaim(request,BuildOutputTargets(current),baseline,ids,NowTime(),
             Game1.stats.DaysPlayed);
         return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
@@ -822,10 +850,6 @@ internal sealed class HostBreedingService
                 ?"host.breeding.growth_too_early":"host.breeding.crop_unsupported");
         if(current.Pollination?.Export().Pending.Any(item=>item!=null&&item.RecipientId==resolved.Binding.Material.Record.MaterialId)==true)
             return Reject("host.breeding.crop_pollinated");
-        int targetSlot=-1;
-        for(int i=0;i<player.Items.Count;i++)
-            if(player.Items[i]==null){targetSlot=i;break;}
-        if(targetSlot<0)return Reject("host.breeding.no_space");
         string? seedlingItem=mappings.SeedlingItemId(species);
         if(seedlingItem==null)return Reject("host.breeding.unsupported_species");
         int reductionDays=Math.Clamp(request.TransplantReductionDays,0,HostBreeding.MaximumTransplantReductionDays);
@@ -837,9 +861,28 @@ internal sealed class HostBreedingService
             modData.Add(new KeyValuePair<string,string>(HostBreeding.TransplantUsedKey,"1"));
         var outputTemplate=new HostGeneBankTemplate(seedlingItem,0,null,modData);
         if(!outputTemplate.Valid())return Reject("host.breeding.template_mapping");
+        var outputTargets=BuildOutputTargets(current);
+        HostBreedingEmptySlot? target=null;
+        foreach(var candidate in outputTargets)
+        {
+            if(!candidate.Merge||candidate.View==null||candidate.MaterialId==null)continue;
+            if(!HostStackContract.TemplateStackCompatible(outputTemplate,candidate.View,true))continue;
+            var candidateRecord=current.Lifecycle.Find(candidate.MaterialId);
+            if(candidateRecord?.State!="core.active"||candidateRecord.Quantity!=candidate.Quantity)continue;
+            var mergeCheck=core.Merge.Prepare(resolved.Binding.Material.Record,candidateRecord.Record,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,"uproot-select-check");
+            if(!mergeCheck.Allowed)continue;
+            target=candidate;
+            break;
+        }
+        target??=outputTargets.FirstOrDefault(candidate=>!candidate.Merge);
+        if(target==null)return Reject("host.breeding.no_space");
+        int targetSlot=target.SlotIndex;
         var proof=new HostBreedingUprootProof(player,location,new Vector2(request.TileX,request.TileY),
             dirt,crop,saveId,resolved.Binding.Material.Record.MaterialId!,species,seedId,rawBinding,
-            targetSlot,outputTemplate);
+            targetSlot,outputTemplate,target.Merge,target.Merge?target.MaterialId:null,
+            target.Merge?target.Quantity:0,target.Merge?target.PhysicalFingerprint:null,
+            target.Merge?target.BindingRaw:null);
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
@@ -848,8 +891,7 @@ internal sealed class HostBreedingService
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         var planner=CreatePlanner();
         var outcome=planner.PlanUproot(request,cropAddress,resolved.Binding.Material.Record.MaterialId!,
-            species,seedId,new HostBreedingEmptySlot(PlayerAddress(targetSlot),targetSlot),outputTemplate,
-            baseline,ids,NowTime());
+            species,seedId,target,outputTemplate,baseline,ids,NowTime());
         return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots,
             (context,plan,afterSlots)=>HostBreedingUprootAdapterFactory.Create(context,proof,state,mappings,
                 beforeSlots,afterSlots));

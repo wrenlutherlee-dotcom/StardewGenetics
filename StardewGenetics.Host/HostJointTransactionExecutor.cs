@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using StardewModdingAPI;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Materials;
@@ -303,6 +304,119 @@ internal sealed class HostJointTransactionExecutor
         if(item==null||!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
             string.IsNullOrWhiteSpace(raw))return null;
         return MaterialBindingCodec.TryDecode(raw,out var binding)&&binding!=null?binding.MaterialId:null;
+    }
+
+    /// <summary>
+    /// 将通过原版公共入库入口传入的遗传材料合并到已有兼容堆叠；
+    /// 只改写接收槽与来源临时物品数量，Core 生命周期、堆叠绑定与恢复日志由联合事务提交。
+    /// </summary>
+    internal JointCommitStatus ExecuteIncomingMerge(Farmer player,Item incoming,
+        SmapiPhysicalItemSlot target,int quantity,byte[] secret)
+    {
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||
+            quantity<=0||incoming==null||target==null||!target.Available()||
+            !SmapiGeneticItemFactory.SupportsBatchItem(incoming)||
+            incoming.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            !incoming.modData.TryGetValue(SmapiMaterialBinding.Key,out var incomingRaw)||
+            !MaterialBindingCodec.TryDecode(incomingRaw,out var incomingBinding)||incomingBinding==null)
+            return JointCommitStatus.Rejected;
+        if(target.Read() is not Item targetItem||!SmapiBatchHook.IsManaged(targetItem)||
+            targetItem.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            !targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var targetRaw)||
+            !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
+            quantity>targetItem.maximumStackSize()-targetItem.Stack)
+            return JointCommitStatus.Rejected;
+        var snapshot=session.Store.Read();
+        if(snapshot.SaveId!=incomingBinding.SaveId||snapshot.SaveId!=targetBinding.SaveId||
+            !core.TryRestoreSave(snapshot.SaveId,snapshot,out var current)||current==null)
+            return JointCommitStatus.Rejected;
+        var incomingTracked=current.Lifecycle.Find(incomingBinding.MaterialId);
+        var targetTracked=current.Lifecycle.Find(targetBinding.MaterialId);
+        if(incomingTracked==null||incomingTracked.State!="core.active"||
+            incomingTracked.Quantity!=incoming.Stack||
+            incomingTracked.Record.MaterialId!=incomingBinding.MaterialId||
+            incomingTracked.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            quantity>incoming.Stack||targetTracked==null||targetTracked.State!="core.active"||
+            targetTracked.Quantity!=targetItem.Stack||targetTracked.Record.MaterialId!=targetBinding.MaterialId||
+            targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)
+            return JointCommitStatus.Rejected;
+        if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(incoming),
+            SmapiItemFingerprint.View(targetItem),SmapiBatchHook.VanillaCompatible(targetItem,incoming)))
+            return JointCommitStatus.Rejected;
+        var mergeCheck=core.Merge.Prepare(incomingTracked.Record,targetTracked.Record,
+            MergePolicy.SameGenotype,"incoming-merge-check");
+        if(!mergeCheck.Allowed||mergeCheck.Material==null)return JointCommitStatus.Rejected;
+        var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
+            current.Lifecycle.Find,out var observations,null,current.Lifecycle.FindCarrier,
+            core.InheritanceDefinitions);
+        if(scan.Snapshot==null||scan.Issues.Count!=0||
+            scan.Snapshot.Slots.Any(slot=>slot.MaterialId==incomingBinding.MaterialId))
+            return JointCommitStatus.Rejected;
+        var baseline=scan.Snapshot;
+        var targetSlot=baseline.Slots.SingleOrDefault(slot=>slot.Address==target.Address);
+        if(targetSlot==null||targetSlot.MaterialId!=targetBinding.MaterialId||
+            targetSlot.Quantity!=targetItem.Stack)return JointCommitStatus.Rejected;
+        var time=new GeneticTime("stardew:"+snapshot.SaveId,
+            checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        string transactionId=HostStableIdentity.Derive(secret,"incoming-merge-transaction",
+            snapshot.SaveId,snapshot.Revision.ToString(CultureInfo.InvariantCulture),
+            incomingBinding.MaterialId,target.Address.ContainerId,target.Address.SlotId,
+            targetBinding.MaterialId,quantity.ToString(CultureInfo.InvariantCulture));
+        string mergedId=HostStableIdentity.Derive(secret,"incoming-merge-material",transactionId);
+        string mixedFamilyId=HostStableIdentity.Derive(secret,"incoming-merge-family",transactionId);
+        string e0=HostStableIdentity.Derive(secret,"incoming-merge-event",transactionId,"source");
+        string e1=HostStableIdentity.Derive(secret,"incoming-merge-event",transactionId,"target");
+        string e2=HostStableIdentity.Derive(secret,"incoming-merge-event",transactionId,"output");
+        if(current.Lifecycle.Find(mergedId)!=null||current.Lifecycle.FindCarrier(mergedId)!=null)
+            return JointCommitStatus.Rejected;
+        var change=new InventorySlotChange(target.Address,
+            new GeneticInventorySlot(target.Address,targetBinding.MaterialId,targetItem.Stack),
+            new GeneticInventorySlot(target.Address,mergedId,targetItem.Stack+quantity));
+        var plan=new GeneticInventoryPlan(transactionId,baseline.AdapterId,baseline.Revision,
+            Array.AsReadOnly(new[]{change}));
+        if(!GeneticInventoryValidation.TryProject(baseline,plan,out _))return JointCommitStatus.Rejected;
+        string payload=JsonSerializer.Serialize(new
+        {
+            plan,time,incomingMaterialId=incomingBinding.MaterialId,targetMaterialId=targetBinding.MaterialId,
+            quantity,mixedFamilyId,maximumStack=targetItem.maximumStackSize()
+        });
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
+        var preparedResult=new CoreTransactions(session.Store,Restore).Prepare(transactionId,payload,
+            snapshot.Revision,state=>
+            {
+                if(!GeneticInventoryValidation.MatchesLifecycle(baseline,state.Lifecycle))return false;
+                return state.Lifecycle.MergeBatches(incomingBinding.MaterialId,targetBinding.MaterialId,
+                    mergedId,quantity,core.Merge,MergePolicy.SameGenotype,time,e0,e1,e2,mixedFamilyId)!=null;
+            },out var prepared,new[]{new GeneticEventDraft("core.batch.merge_incoming",mergedId,payload)});
+        if(preparedResult.Status!=TransactionStatus.Prepared||prepared==null||
+            !InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _))
+            return JointCommitStatus.Rejected;
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
+        if(guard==null)return JointCommitStatus.Rejected;
+        int originalStack=incoming.Stack;
+        var sideEffect=new HostSlotMutation(
+            ()=>{
+                if(incoming.Stack!=originalStack||originalStack-quantity<0)return false;
+                incoming.Stack=originalStack-quantity;
+                return incoming.Stack==originalStack-quantity;
+            },
+            ()=>{
+                if(incoming.Stack==originalStack)return true;
+                if(incoming.Stack!=originalStack-quantity)return false;
+                incoming.Stack=originalStack;
+                return incoming.Stack==originalStack;
+            });
+        Func<JointInventoryIntent,bool> validate=intent=>
+            intent.Core.Id==transactionId&&intent.Inventory.Changes.SequenceEqual(plan.Changes);
+        return Execute(player,prepared,baseline,plan,guard,_=>null,validate,
+            context=>new SmapiJointPlayerInventory(player,context.SaveId,context.Bindings,context.Journal,
+                context.Baseline,context.Plan,context.Guard,context.Current,context.Candidate,
+                context.OutputItemId,context.Checkpoint,false,
+                address=>address==target.Address?target:null,
+                sideEffect:sideEffect,carrierCurrent:context.CurrentCarrier,
+                carrierCandidate:context.CandidateCarrier,inheritance:context.Inheritance));
     }
 
     /// <summary>精确背包或游标消耗。</summary>
