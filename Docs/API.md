@@ -232,7 +232,7 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 
 - **公共契约保持冻结（B7.2 实际状态）**：`GeneticsApiVersion.Current` 与 Core/Host/Base 工程及 manifest 保持 `0.3.0-alpha`；Core `IGeneticsQuery`/`IGeneticsRegistry`/目录/指纹/存档格式、Host `IGeneticsHostApi`/全部能力接口/能力位/枚举/记录/事务/恢复/网络协议、Base manifest/存档键/同步协议均未修改；未新增公共类型、方法、能力位、第三方依赖或同步消息。Base 品鉴领域/服务/运行时/兼容投影、R1 增量索引 `TastingStateIndex`、纯兼容策略 `TastingStackCompatibilityProbe`、只读探针 `SmapiTastingRuntimeProbe` 与 `genetics-tasting-v1` 均为 Base internal 玩法实现；Host 仅新增 internal 纯逻辑 `HostStackContract`（`HostStackView`/原版字段兼容/稳定物品指纹/合并兼容）并被 `SmapiItemFingerprint` 与 `HostJointTransactionExecutor` 生产复用，不构成公共 API，也不改变既有指纹字节/堆叠语义（Production `B72HostStackContractTests` 3 项固定 SHA-256/字段/合并回归保护）；`SmapiTastingRuntimeProbe` 仅以 `HarmonyLib` 读取 `Item.canStackWith` 补丁信息并创建未绑定克隆探针，不注册补丁、不修改任何游戏实体。
 - **复用既有 Host 能力**：Base 通过 `IGeneticsHostEntityInspection.InspectEntity` 获取可信材料身份、`IGeneticsQuery` 获取冻结目录/校验/客观表型、Host 既有 `SmapiConsumptionHook.EatPrefix`/`HostJointTransactionExecutor.ExecuteConsumption`（reason `"food"`）完成权威消耗；Base `SmapiTastingHook` 仅只读观测并通过 Harmony `Priority.First` 捕获食用前快照、后置验证原版接受与精确扣料、`doneEating` 完成后记录，不调用/修改 Host 事务或原版效果 API。Base 未新增独立品鉴快捷键/动作/工作台/菜单/物品/配方/技能职业/XP/贡献；`EvaluationContent.Tasting.SensoryEffectIds` 为 Base 内容契约兼容扩展。
-- **后续阶段**：B7.3-B 加工品 Host 通用受保护物品事务协作及任何公共接口/能力位/版本扩展、B7.3-C 经济/加工品品鉴、B7.4 UI/历史展示仍需后续阶段按最终决策评估/批准；本轮未实现、未预先批准。B7.2 自动化结果与未实机限制见 [TESTING.md](TESTING.md) B7.2/B7.2-R1 与 [BASE_DESIGN.md](BASE_DESIGN.md) 31。
+- **后续阶段（B7.3-S 调整后）**：B7.3-B 加工品 Host 通用受保护物品事务协作及任何公共接口/能力位/版本扩展、B7.3-C 经济/加工品品鉴按 B7.3-S 暂缓且未实现（B7.3-B 历史方案实施授权冻结、T04 未确认）；B7.4 继续开发但排除加工产品专属界面及交互（原材料评价/品鉴 UI 与历史展示继续按最终决策评估/实施，不新增公共 API）。截至 B7.3-A/B7.3-A-R1，原实现未新增公共 API/能力位/版本；B7.2 自动化结果与未实机限制见 [TESTING.md](TESTING.md) B7.2/B7.2-R1 与 [BASE_DESIGN.md](BASE_DESIGN.md) 31。
 
 
 ## B7.3-A 公共 API 状态（2026-12-19，无公共 API/能力位/协议变更；B7.3-B/C 未开始）
@@ -244,3 +244,11 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 ### B7.3-A-R1 公共 API 与配置边界补充（2026-12-19，无公共 API 变更）
 
 - R1-A/R1-B/R1-C 全部修复限于 Base internal `Gameplay/Processing/` 转换/校验逻辑及既有 `EvaluationContent` 内容资产/规则解析；未修改 Core/Host 公共 API、能力位、枚举、存档/恢复/同步协议、ModEntry/BaseConfig、第三方依赖或版本 `0.3.0-alpha`。R1-B 未新增全局经济配置契约、玩家显式经济上限授权 API 或 UI（现有玩家配置路径为既有 `EvaluationContent` 最终资产/Content Patcher/本地 JSON；若未来需要独立显式经济上限配置契约须单独审批）；三项门禁 false 保持。
+
+### B7.3-S 加工运行时暂缓后的公共 API 边界（2026-12-19，无公共 API/版本/门禁变更）
+
+- **无公共契约变更**：本轮按用户最终决策暂缓完整加工产品机制，仅修改文档；`GeneticsApiVersion.Current`、Core/Host/Base 工程与 manifest 版本保持 `0.3.0-alpha`，Core/Host 公共接口、能力位、枚举、记录、事务/恢复/网络协议、Base 存档键/同步协议与既有内容 Schema 均未修改；未新增第三方依赖、公共类型或能力入口。
+- **暂缓的公共扩展**：Host 公共 API 加工相关扩展、Host 通用受保护物品机制及受保护物品提供者注册接口均暂缓且未实现，未来恢复须重新进行影响/兼容/权限/恢复/测试/版本审批；B7.3-B-T01–T03 已批准架构方案仅作历史设计记录保留并冻结实施授权，T04 尚未确认、不得记为已批准。B7.3-C 实际经济/加工品品鉴相关 Host 策略/操作/接口扩展同属暂缓范围。
+- **保留的 Base 内部配置与纯逻辑**：`StardewGenetics.Base/processing-v1` 数据契约、`Gameplay/Processing/` 纯 internal 类型、`EvaluationContent.ProcessingMappings` v1 Active 规则配置与官方资产中的 9 条规则继续保留并通过既有测试；它们不构成对外 C# 公共 API，也没有真实机器/库存/售价/恢复/加工品品鉴运行时消费者。配置加工规则仍不代表机器获得安全加工事务支持。
+- **B7.4 的 API 边界**：B7.4 继续开发并排除加工产品专属界面及交互，预期复用现有 Base 内部 `EvaluationService`/可见性投影、原材料品鉴数据与现有 StardewUI 视图，不修改 Core/Host 公共 API；如后续确需公共契约扩展，须按最终决策另行提交审批。
+- **门禁保持**：`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持；Automate 仅非冲突兼容（无专用适配器/API 调用/新依赖/功能集成）；未修改 master、未查询 GitHub Actions、未发布。权威状态见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。

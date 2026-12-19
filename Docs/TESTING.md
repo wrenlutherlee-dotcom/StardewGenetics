@@ -970,4 +970,22 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   - Base Release Rebuild（同 GamePath 只读引用、不部署）→ **0 错误 + 既有 2 个 SpaceCore MSB3277 警告**。
   - Solution Release Rebuild（同参数）→ **0 错误 + 既有 2 个 MSB3277 警告**。
   - `git diff --check` → 退出码 0（仅既有 LF/CRLF 提示）；未运行 `scripts/package-dev.ps1`、未打包/部署/发布、未查询 GitHub Actions。
-- **未实机与后续**：真实游戏、物品 modData、真实机器/库存/商店/出货、Content Patcher 实机加载、第三方机器/Automate、多人客机、真实经济/恢复/品鉴、长期性能与 B10 平衡未验证；纯逻辑通过不代表真实机器已支持遗传加工；B7.3-B Host 协作未批准/未开始；B7.3-C/B7.4/B7.5 未开始；B5.4 未完成，X02/X03 仍在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。
+- **未实机与后续**：真实游戏、物品 modData、真实机器/库存/商店/出货、Content Patcher 实机加载、第三方机器/Automate、多人客机、真实经济/恢复/品鉴、长期性能与 B10 平衡未验证；纯逻辑通过不代表真实机器已支持遗传加工；B7.3-B Host 协作未批准/未开始；B7.3-C/B7.4/B7.5 未开始（后续按 B7.3-S 调整为：B7.3-B/C 暂缓未实现、B7.3-A 纯逻辑保留不接入游戏、B7.4 继续开发排除加工产品专属 UI、B7.5 缩减范围验收）；B5.4 未完成，X02/X03 仍在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。
+
+
+## B7.3-S 加工系统暂缓与路线图收敛核查记录（2026-12-19，用户最终决策；仅文档）
+
+- **基线与范围**：分支 `feature/core-extraction-opencode`，起点 HEAD `eb97d647ac1472516b99e139f14303606e80b0e4`（B7.3-A + B7.3-A-R1 已提交），工作区起始干净；已核查实际 HEAD、工作区及 `AGENTS.md`。本轮按用户最终决策暂缓完整加工产品机制（开发范围调整，非架构失败或代码回退），提交前 diff 仅包含文档；未修改生产源码、测试源码、配置资产、公共 API、依赖、版本或三项门禁。
+- **文档同步清单**：`Docs/ROADMAP.md`、`Docs/REQUIREMENTS.md`、`Docs/BASE_DESIGN.md`、`Docs/ARCHITECTURE.md`、`Docs/API.md`、`Docs/EXTENSIONS.md`、`Docs/TESTING.md`、`Docs/PERSISTENCE.md`、`Docs/MULTIPLAYER.md`、`Docs/DATA_MODEL.md`、`StardewGenetics.Base/README.md`、`StardewGenetics.Host/Docs/API.md`、`StardewGenetics.Host/Docs/MODULES.md`、`StardewGenetics.Core/Docs/API.md`、`StardewGenetics.Core/Docs/MODULES.md`。保留全部既有加工系统设计、测试记录与历史交付证据；新增内容明确区分“已实现且启用”“已实现但尚未接入游戏的纯逻辑能力”“暂缓且未实现”“未来恢复需重新审批的架构变更”。
+- **只读边界核查证据（实际扫描）**：
+  - 在 `StardewGenetics.Base` 运行时生产代码中检索 `ProcessingContract`/`ProcessingConversionEngine`/`ProcessingProductCodec`/`ProcessingStackPolicy`/`ProcessingEvaluationAdapter`/`ProcessingContentValidator`/`BaseProcessingContent`/`ProcessedProductData`：除 `Gameplay/Evaluation/EvaluationContent.cs`（规则 DTO/校验/默认包定义）与 `Gameplay/Evaluation/EvaluationService.cs`（规则集组装/指纹）外，生产代码无其他引用；`ModEntry.cs`、`BaseConfig.cs`、`TastingRuntime.cs` 均无加工转换/编解码/堆叠/评价适配器/运行时引用；`TastingRuntime.cs` 仅构造 `EvaluationSubject.RawMaterial`，不构造 `ProcessedProduct` 主体或调用 `ProcessingEvaluationAdapter`。`assets/evaluation.json` 第 402 行起的 `ProcessingMappings` 仅为 Base 最终内容资产中的规则配置。
+  - 在 `StardewGenetics.Core` / `StardewGenetics.Host` 生产源码中检索 `ProcessingConversionEngine`/`ProcessingProductCodec`/`ProcessingStackPolicy`/`ProcessingEvaluationAdapter`/`ProcessingMappings`/`processing-v1` 等：无加工纯逻辑引用；Host 既有 `SmapiMachineHook`/`ModEntry.ExecuteProcessingConsumption`（reason `"processing"`）仅服务既有受管遗传材料（材料绑定/载体绑定）消耗与种子机克隆联合事务，不读写 `StardewGenetics.Base/processing-v1`、不生成加工品载荷、不施加加工品经济/时间/产量/品鉴效果；本轮无 Host/Core 源码修改。
+  - Base 现有 Harmony 使用仅 `Ui/SmapiTooltipHook.cs`（悬停 UI 摘要）与 `SmapiTastingHook.cs`（B7.2 原材料正常食用只读观测，配合 `TastingRuntime` 与 `genetics-tasting-v1`）；`Gameplay/Processing/*.cs` 全部 internal 纯逻辑且既有边界测试 `ProcessingBoundariesSecurityGatesPublicApiAndDependenciesRemainClosed` 断言不含 `StardewValley`/`HarmonyLib`/`StardewModdingAPI`/`Automate`/`ContentPatcher`/`SpaceCore`/存档读写/机器/食用/经济提交 token；测试/文档之外无真实机器、库存、售价、恢复或品鉴事件入口。
+  - 结论：未发现 B7.3-A 已启用的真实机器、库存、售价、恢复及品鉴事件入口，未发现未经批准的实际游戏行为入口；现有原材料加工行为及 Host 安全保护不因本次范围调整变化，既有遗传材料消耗保护未解除；未新增运行时开关、配置项、Harmony 补丁或公共 API。
+- **本轮实际执行的验证项目**：
+  - 起始 `git status --short`、`git rev-parse HEAD`、`git branch --show-current`、`git log -1`：确认 HEAD `eb97d647ac1472516b99e139f14303606e80b0e4`、分支 `feature/core-extraction-opencode`、工作区干净。
+  - 只读边界扫描：上述 `git grep`/源码检索与既有 `B73ProcessingContentAndEvaluationTests` 边界断言核对；未运行任何测试或构建命令，未修改任何生产/测试行为。
+  - 提交前 `git diff --name-only` / `git diff --stat`：仅文档文件有改动，无生产源码、测试源码、配置资产（含 `assets/evaluation.json`、csproj、manifest）或公共 API 修改。
+  - `git diff --check`：退出码 0（仅既有 LF/CRLF 提示，无空白错误）。
+  - **未重新运行的验证（沿用上一轮 `eb97d64` 基线，不是本轮重新验证结果）**：Production Tests **1085/1085**、Base Tests **340/340**（含 B7.3-A/R1 全部 56 项新增测试）；Core/Host/Base/Solution Release 构建结果亦沿用上一轮（Core/Host 0 警告/0 错误；Base/Solution 0 错误 + 既有 2 个 SpaceCore MSB3277 警告）。本轮因仅文档修改未重新执行测试与构建；未启动真实游戏、未运行打包/部署脚本、未发布、未查询 GitHub Actions、未修改/合并 master。
+- **暂缓与授权记录**：B7.3-A 纯逻辑、配置与全部 56 项新增测试保留但不接入真实游戏；**B7.3-B/C 暂缓且未实现，不标记完成**；B7.3-B-T01–T03 已批准架构方案仅作为历史设计记录保留并冻结实施授权，T04 尚未确认、不得记录为已批准；B7.4 继续开发但排除加工产品专属界面及交互（不依赖 B7.3-B/C 运行时）；B7.5 按缩减后的实际开发范围集成验收，不将真实加工产品机制/加工品品鉴/实际经济/机器事务作为完成前置。B5.4 仍未完成，X02/X03 仍在 B7 后 B8 前，B8/B9 方向不变；Automate 仅非冲突兼容；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。
