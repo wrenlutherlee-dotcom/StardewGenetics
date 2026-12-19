@@ -476,6 +476,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 });
                 continue;
             }
+            string reasonKey = LookupReasonKey(lookup.Status);
             entries.Add(new EngineeringMaterialEntry
             {
                 Key = EngineeringMaterialEntry.BuildKey(EngineeringMaterialSource.Backpack, slotRef,
@@ -490,7 +491,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 SpeciesId = lookup.SpeciesId,
                 Role = lookup.Role,
                 SubjectCategory = TrustedItemCategoryResolver.FromItem(item),
-                UnavailableReason = text.Text(LookupReasonKey(lookup.Status))
+                UnavailableReason = text.Text(reasonKey),
+                Relevant = lookup.Status != HostMaterialLookupStatus.Unbound
             });
         }
     }

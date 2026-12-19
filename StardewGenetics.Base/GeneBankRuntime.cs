@@ -409,14 +409,15 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
                 continue;
             }
             var lookup=SafeInspect(item);
-            bool eligible=lookup.Resolved&&lookup.EntityKind==HostMaterialEntityKind.Item&&
-                lookup.Role!=MaterialRoles.Plant&&
-                !item.QualifiedItemId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,StringComparison.Ordinal)&&
-                lookup.Material?.Record.Material.Kind==
-                    GeneticMaterialKind.Individual&&lookup.Material.State is "core.active" or "core.stored";
+            var eligibility=MaterialEligibilityRules.EvaluateGeneBankItem(catalog,lookup,
+                item.QualifiedItemId,item.Stack);
+            if(!eligibility.Relevant)continue;
+            string? reasonLabel=string.IsNullOrWhiteSpace(eligibility.ReasonKey)
+                ?null
+                :text.SafeText(eligibility.ReasonKey!,eligibility.ReasonKey!);
             result.Add(new GeneBankInventoryItem(slot,item.DisplayName,item.Stack,quality,
-                GeneBankPresentation.QualityLabel(quality,text),eligible,
-                eligible?lookup.MaterialId:null,text.RoleName(lookup.Role)));
+                GeneBankPresentation.QualityLabel(quality,text),eligibility.CanDeposit,
+                eligibility.CanDeposit?lookup.MaterialId:null,text.RoleName(lookup.Role),reasonLabel));
         }
         return result.AsReadOnly();
     }

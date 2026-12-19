@@ -28,7 +28,10 @@ internal sealed record BreedingInventoryItem(
     string? MaterialId,
     string? SpeciesId,
     TrackedMaterial? Material,
-    string? QualifiedItemId);
+    string? QualifiedItemId,
+    bool Relevant=true,
+    string? NurseryReasonKey=null,
+    string? ParentReasonKey=null);
 
 /// <summary>育种工作台刷新用的权威只读快照与本地上下文。</summary>
 internal sealed record BreedingViewSource(
@@ -139,13 +142,25 @@ internal sealed class BreedingInventoryEntry : ObservableObject
 {
     private bool selectedFirst;
     private bool selectedSecond;
-    internal BreedingInventoryEntry(BreedingInventoryItem item,string firstLabel)
+    internal BreedingInventoryEntry(BreedingInventoryItem item,string firstLabel,string secondLabel,
+        bool showSecondAction,bool canSelectFirst,bool canSelectSecond,string statusLabel)
     {
-        Item=item;FirstActionLabel=firstLabel;
+        Item=item;
+        FirstActionLabel=firstLabel;
+        SecondActionLabel=secondLabel;
+        ShowSecondAction=showSecondAction;
+        CanSelectFirst=canSelectFirst;
+        CanSelectSecond=canSelectSecond;
+        StatusLabel=statusLabel;
     }
     internal BreedingInventoryItem Item {get;}
     public string FirstActionLabel {get;}
-    public string SecondActionLabel=>"P2";
+    public string SecondActionLabel {get;}
+    public bool ShowSecondAction {get;}
+    public bool CanSelectFirst {get;}
+    public bool CanSelectSecond {get;}
+    public string StatusLabel {get;}
+    public bool HasStatusLabel=>!string.IsNullOrWhiteSpace(StatusLabel);
     public string DisplayLine=>string.Concat(Item.ItemName," x",Item.Quantity.ToString(CultureInfo.InvariantCulture));
     public string DetailLabel=>Item.DetailLabel;
     public bool CanNursery=>Item.CanNursery;
@@ -175,7 +190,7 @@ internal sealed class BreedingInventoryEntry : ObservableObject
         }
     }
     public string Marker=>selectedFirst&&selectedSecond?">>":selectedFirst?">":"";
-    public float Opacity=>(selectedFirst||selectedSecond)?1f:0.85f;
+    public float Opacity=>(selectedFirst||selectedSecond)?1f:(CanSelectFirst||CanSelectSecond)?0.9f:0.55f;
 }
 
 internal sealed class BreedingBatchEntry : ObservableObject
@@ -648,6 +663,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         _=>text.Text("workbench.action.select-parent1")
     };
     public string SecondParentActionLabel=>text.Text("workbench.action.select-parent2");
+    public string UnavailableActionLabel=>text.Text("workbench.action.unavailable");
     public bool ShowWriteControls=>CanWrite;
     public bool CanWrite=>Source().CanWrite;
     public bool IsReadOnly=>!Source().CanWrite;
@@ -785,8 +801,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         lastDifficulty=source.Difficulty;
         lastCoreRevision=source.CoreRevision;
         lastBreedingRevision=source.BreedingRevision;
-        inventory=source.Inventory.Select(item=>new BreedingInventoryEntry(item,FirstParentActionLabel)).ToArray();
         SyncSelections();
+        RebuildInventory();
         batches=source.Batches.Select(BuildBatch).ToArray();
         RefreshQuotes();
         if(source.Status!=HostBreedingReadStatus.Available)
@@ -795,6 +811,44 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         else if(string.IsNullOrEmpty(statusMessage))
             statusMessage=text.Text("workbench.status.ready");
         NotifyAll();
+    }
+
+    private static bool IsRelevantItem(BreedingInventoryItem? item)=>
+        item!=null&&(item.Relevant||item.CanNursery||item.CanParent||item.Material!=null);
+
+    private BreedingInventoryItem? FindSourceItem(int? slot,string? materialId,string? qualifiedItemId=null)
+    {
+        if(slot==null)return null;
+        var source=Source();
+        foreach(var item in source.Inventory??Array.Empty<BreedingInventoryItem>())
+        {
+            if(item==null||item.SlotIndex!=slot.Value)continue;
+            if(materialId!=null&&!string.Equals(item.MaterialId,materialId,StringComparison.Ordinal))continue;
+            if(qualifiedItemId!=null&&
+                !string.Equals(item.QualifiedItemId,qualifiedItemId,StringComparison.Ordinal))continue;
+            return item;
+        }
+        return null;
+    }
+
+    private bool UsesSecondParentSlot=>
+        page==BreedingWorkbenchPage.Cross||(page==BreedingWorkbenchPage.Prediction&&!predictionSelf);
+
+    private bool IsParentPage=>page is BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross or
+        BreedingWorkbenchPage.Prediction;
+
+    private void ClearSelectionsForPage()
+    {
+        if(page==BreedingWorkbenchPage.Nursery)
+        {
+            parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;
+            parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+        }
+        else
+        {
+            nurserySourceSlot=null;nurserySourceMaterialId=null;nurseryQuantity=1;
+            if(!UsesSecondParentSlot){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        }
     }
 
     private void SyncSelections()
@@ -807,44 +861,134 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         int? beforeP2=parent2Slot;
         string? beforeP2Id=parent2MaterialId;
         int beforeP2Quantity=parent2Quantity;
-        BreedingInventoryEntry? Find(int? slot,string? materialId)
-        {
-            if(slot==null)return null;
-            var entry=inventory.FirstOrDefault(item=>item.Item.SlotIndex==slot.Value);
-            if(entry==null||materialId!=null&&entry.Item.MaterialId!=materialId)return null;
-            return entry;
-        }
-        var first=Find(nurserySourceSlot,nurserySourceMaterialId);
+
         if(page==BreedingWorkbenchPage.Nursery)
         {
-            if(first==null||!first.Item.CanNursery){nurserySourceSlot=null;nurserySourceMaterialId=null;nurseryQuantity=1;}
-            else first.SelectedFirst=true;
-        }
-        var p1=Find(parent1Slot,parent1MaterialId);
-        if(p1==null||!p1.Item.CanParent){parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;}
-        else
-        {
-            p1.SelectedFirst=true;
-            parent1Quantity=p1.Item.Quantity;
-            if(page is BreedingWorkbenchPage.Prediction)first=p1;
-        }
-        var p2=Find(parent2Slot,parent2MaterialId);
-        if(p2==null||!p2.Item.CanParent){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
-        else
-        {
-            p2.SelectedSecond=true;
-            parent2Quantity=p2.Item.Quantity;
-        }
-        if(p2!=null&&p1!=null&&p2.Item.SlotIndex==p1.Item.SlotIndex&&p2.Item.Quantity<2)
-        {
+            parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;
             parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+            var first=FindSourceItem(nurserySourceSlot,nurserySourceMaterialId);
+            if(first==null||!first.CanNursery){nurserySourceSlot=null;nurserySourceMaterialId=null;nurseryQuantity=1;}
+        }
+        else
+        {
+            nurserySourceSlot=null;nurserySourceMaterialId=null;nurseryQuantity=1;
+            var p1=FindSourceItem(parent1Slot,parent1MaterialId);
+            if(p1==null||!p1.CanParent){parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;}
+            else parent1Quantity=p1.Quantity;
+            if(!UsesSecondParentSlot)
+            {
+                parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+            }
+            else
+            {
+                var p2=FindSourceItem(parent2Slot,parent2MaterialId);
+                if(p2==null||!p2.CanParent){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+                else
+                {
+                    var currentP1=FindSourceItem(parent1Slot,parent1MaterialId);
+                    bool sameSpecies=currentP1==null||string.IsNullOrWhiteSpace(currentP1.SpeciesId)||
+                        string.IsNullOrWhiteSpace(p2.SpeciesId)||
+                        string.Equals(currentP1.SpeciesId,p2.SpeciesId,StringComparison.Ordinal);
+                    bool enoughIndividuals=p2.SlotIndex!=currentP1?.SlotIndex||p2.Quantity>=2;
+                    bool firstSelected=currentP1!=null;
+                    if(!firstSelected||!sameSpecies||!enoughIndividuals)
+                    {
+                        parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+                    }
+                    else parent2Quantity=p2.Quantity;
+                }
+            }
         }
         ClampQuantities();
-        if(first!=null&&page==BreedingWorkbenchPage.Nursery)first.SelectedFirst=true;
         if(beforeNursery!=nurserySourceSlot||beforeNurseryId!=nurserySourceMaterialId||
             beforeP1!=parent1Slot||beforeP1Id!=parent1MaterialId||beforeP1Quantity!=parent1Quantity||
             beforeP2!=parent2Slot||beforeP2Id!=parent2MaterialId||beforeP2Quantity!=parent2Quantity)
             ClearPredictionResult();
+    }
+
+    private string? ResolveReason(string? reasonKey,string fallbackKey)
+    {
+        string key=string.IsNullOrWhiteSpace(reasonKey)?fallbackKey:reasonKey!;
+        string value=text.SafeText(key,key);
+        return string.IsNullOrWhiteSpace(value)?null:value;
+    }
+
+    private bool FirstActionEligible(BreedingInventoryItem item)=>
+        page==BreedingWorkbenchPage.Nursery?item.CanNursery:
+        IsParentPage&&item.CanParent;
+
+    private bool SecondActionEligible(BreedingInventoryItem item)
+    {
+        if(!UsesSecondParentSlot||!item.CanParent)return false;
+        var first=SelectedParent1();
+        if(first==null)return false;
+        if(!string.IsNullOrWhiteSpace(first.Item.SpeciesId)&&!string.IsNullOrWhiteSpace(item.SpeciesId)&&
+            !string.Equals(first.Item.SpeciesId,item.SpeciesId,StringComparison.Ordinal))return false;
+        if(first.Item.SlotIndex==item.SlotIndex&&item.Quantity<2)return false;
+        return true;
+    }
+
+    private string? FirstReason(BreedingInventoryItem item)
+    {
+        if(FirstActionEligible(item))return null;
+        return page==BreedingWorkbenchPage.Nursery
+            ?ResolveReason(item.NurseryReasonKey,"workbench.error.harvest_required")
+            :ResolveReason(item.ParentReasonKey,"workbench.error.seedling_required");
+    }
+
+    private string? SecondReason(BreedingInventoryItem item)
+    {
+        if(!UsesSecondParentSlot)return null;
+        if(!item.CanParent)return ResolveReason(item.ParentReasonKey,"workbench.error.seedling_required");
+        var first=SelectedParent1();
+        if(first==null)return ResolveReason("workbench.error.select_first_parent","workbench.error.select_first_parent");
+        if(!string.IsNullOrWhiteSpace(first.Item.SpeciesId)&&!string.IsNullOrWhiteSpace(item.SpeciesId)&&
+            !string.Equals(first.Item.SpeciesId,item.SpeciesId,StringComparison.Ordinal))
+            return ResolveReason("workbench.inventory.reason.different-species",
+                "workbench.inventory.reason.different-species");
+        if(first.Item.SlotIndex==item.SlotIndex&&item.Quantity<2)
+            return ResolveReason("workbench.error.insufficient_individuals",
+                "workbench.error.insufficient_individuals");
+        return null;
+    }
+
+    private void RebuildInventory()
+    {
+        var source=Source();
+        var entries=new List<BreedingInventoryEntry>();
+        string firstLabel=FirstParentActionLabel;
+        string secondLabel=SecondParentActionLabel;
+        bool showSecond=UsesSecondParentSlot;
+        foreach(var item in source.Inventory??Array.Empty<BreedingInventoryItem>())
+        {
+            if(!IsRelevantItem(item))continue;
+            bool canSelectFirst=FirstActionEligible(item!);
+            bool canSelectSecond=showSecond&&SecondActionEligible(item!);
+            string status="";
+            if(!canSelectFirst)
+                status=FirstReason(item!)??string.Empty;
+            else if(showSecond&&!canSelectSecond)
+                status=SecondReason(item!)??string.Empty;
+            var entry=new BreedingInventoryEntry(item!,firstLabel,secondLabel,showSecond,
+                canSelectFirst,canSelectSecond,status);
+            if(page==BreedingWorkbenchPage.Nursery)
+            {
+                if(nurserySourceSlot==item!.SlotIndex&&
+                    (item.MaterialId==null||string.Equals(nurserySourceMaterialId,item.MaterialId,StringComparison.Ordinal)))
+                    entry.SelectedFirst=true;
+            }
+            else if(IsParentPage)
+            {
+                if(parent1Slot==item!.SlotIndex&&
+                    (item.MaterialId==null||string.Equals(parent1MaterialId,item.MaterialId,StringComparison.Ordinal)))
+                    entry.SelectedFirst=true;
+                if(showSecond&&parent2Slot==item!.SlotIndex&&
+                    (item.MaterialId==null||string.Equals(parent2MaterialId,item.MaterialId,StringComparison.Ordinal)))
+                    entry.SelectedSecond=true;
+            }
+            entries.Add(entry);
+        }
+        inventory=entries.ToArray();
     }
 
     private void ClampQuantities()
@@ -945,7 +1089,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         page=option.Page;
         foreach(var item in pages)item.Selected=item.Page==page;
         ClearPredictionResult();
+        ClearSelectionsForPage();
         SyncSelections();
+        RebuildInventory();
         RefreshQuotes();
         NotifyAll();
     }
@@ -968,7 +1114,10 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         predictionSelf=option.Self;
         foreach(var item in predictionModes)item.Selected=item.Self==predictionSelf;
         ClearPredictionResult();
+        if(!UsesSecondParentSlot){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
         SyncSelections();
+        RebuildInventory();
+        RefreshQuotes();
         NotifyAll();
     }
 
@@ -984,14 +1133,29 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         })OnPropertyChanged(name);
     }
 
-    private BreedingInventoryEntry? SelectedNursery()=>nurserySourceSlot==null?null:
-        inventory.FirstOrDefault(item=>item.Item.SlotIndex==nurserySourceSlot.Value);
+    private static BreedingInventoryEntry SelectionHandle(BreedingInventoryItem item)=>
+        new(item,string.Empty,string.Empty,false,true,false,string.Empty);
 
-    private BreedingInventoryEntry? SelectedParent1()=>parent1Slot==null?null:
-        inventory.FirstOrDefault(item=>item.Item.SlotIndex==parent1Slot.Value);
+    private BreedingInventoryEntry? SelectedNursery()
+    {
+        if(page!=BreedingWorkbenchPage.Nursery||nurserySourceSlot==null)return null;
+        var item=FindSourceItem(nurserySourceSlot,nurserySourceMaterialId);
+        return item!=null&&item.CanNursery?SelectionHandle(item):null;
+    }
 
-    private BreedingInventoryEntry? SelectedParent2()=>parent2Slot==null?null:
-        inventory.FirstOrDefault(item=>item.Item.SlotIndex==parent2Slot.Value);
+    private BreedingInventoryEntry? SelectedParent1()
+    {
+        if(!IsParentPage||parent1Slot==null)return null;
+        var item=FindSourceItem(parent1Slot,parent1MaterialId);
+        return item!=null&&item.CanParent?SelectionHandle(item):null;
+    }
+
+    private BreedingInventoryEntry? SelectedParent2()
+    {
+        if(!UsesSecondParentSlot||parent2Slot==null)return null;
+        var item=FindSourceItem(parent2Slot,parent2MaterialId);
+        return item!=null&&item.CanParent?SelectionHandle(item):null;
+    }
 
     private int ComputeBatchMax()
     {
@@ -1082,28 +1246,51 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             SetError("workbench.error.readonly");
             return;
         }
+        var current=FindSourceItem(entry.Item.SlotIndex,entry.Item.MaterialId,entry.Item.QualifiedItemId);
+        if(current==null)
+        {
+            SetError("workbench.error.source_changed");
+            return;
+        }
         if(page==BreedingWorkbenchPage.Nursery)
         {
-            if(!entry.Item.CanNursery)
+            if(!current.CanNursery)
             {
-                SetError("workbench.error.harvest_required");
+                SetError(current.NurseryReasonKey??"workbench.error.harvest_required");
                 return;
             }
-            SetNursery(entry);
+            SetNursery(current);
+        }
+        else if(IsParentPage)
+        {
+            if(!current.CanParent)
+            {
+                SetError(current.ParentReasonKey??"workbench.error.seedling_required");
+                return;
+            }
+            SetParent1(current);
+            if(parent2Slot!=null)
+            {
+                var selectedSecond=FindSourceItem(parent2Slot,parent2MaterialId);
+                if(selectedSecond!=null&&!string.IsNullOrWhiteSpace(current.SpeciesId)&&
+                    !string.IsNullOrWhiteSpace(selectedSecond.SpeciesId)&&
+                    !string.Equals(current.SpeciesId,selectedSecond.SpeciesId,StringComparison.Ordinal))
+                {
+                    parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
+                }
+            }
         }
         else
         {
-            if(!entry.Item.CanParent)
-            {
-                SetError("workbench.error.seedling_required");
-                return;
-            }
-            SetParent1(entry);
+            SetError("workbench.error.operation-page");
+            return;
         }
         ClearPredictionResult();
         SyncSelections();
+        RebuildInventory();
         RefreshQuotes();
         lastError=null;
+        lastActionFailed=false;
         statusMessage=SelectionText;
         NotifyAll();
     }
@@ -1122,9 +1309,15 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             foreach(var option in predictionModes)option.Selected=!option.Self;
             OnPropertyChanged(nameof(PredictionModes));
         }
-        if(!entry.Item.CanParent)
+        var current=FindSourceItem(entry.Item.SlotIndex,entry.Item.MaterialId,entry.Item.QualifiedItemId);
+        if(current==null)
         {
-            SetError("workbench.error.seedling_required");
+            SetError("workbench.error.source_changed");
+            return;
+        }
+        if(!current.CanParent)
+        {
+            SetError(current.ParentReasonKey??"workbench.error.seedling_required");
             return;
         }
         var first=SelectedParent1();
@@ -1133,38 +1326,46 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             SetError("workbench.error.select_first_parent");
             return;
         }
-        if(first.Item.SlotIndex==entry.Item.SlotIndex&&first.Item.Quantity<2)
+        if(!string.IsNullOrWhiteSpace(first.Item.SpeciesId)&&!string.IsNullOrWhiteSpace(current.SpeciesId)&&
+            !string.Equals(first.Item.SpeciesId,current.SpeciesId,StringComparison.Ordinal))
+        {
+            SetError("workbench.inventory.reason.different-species");
+            return;
+        }
+        if(first.Item.SlotIndex==current.SlotIndex&&current.Quantity<2)
         {
             SetError("workbench.error.insufficient_individuals");
             return;
         }
-        parent2Slot=entry.Item.SlotIndex;
-        parent2MaterialId=entry.Item.MaterialId;
-        parent2Quantity=entry.Item.Quantity;
+        parent2Slot=current.SlotIndex;
+        parent2MaterialId=current.MaterialId;
+        parent2Quantity=current.Quantity;
         ClearPredictionResult();
         SyncSelections();
+        RebuildInventory();
         RefreshQuotes();
         lastError=null;
+        lastActionFailed=false;
         statusMessage=SelectionText;
         NotifyAll();
     }
 
-    private void SetNursery(BreedingInventoryEntry entry)
+    private void SetNursery(BreedingInventoryItem item)
     {
-        nurserySourceSlot=entry.Item.SlotIndex;
-        nurserySourceMaterialId=entry.Item.MaterialId;
-        nurseryQuantity=Math.Clamp(nurseryQuantity,1,Math.Max(1,entry.Item.Quantity));
-        parent1Slot=null;parent1MaterialId=null;
-        parent2Slot=null;parent2MaterialId=null;
+        nurserySourceSlot=item.SlotIndex;
+        nurserySourceMaterialId=item.MaterialId;
+        nurseryQuantity=Math.Clamp(nurseryQuantity,1,Math.Max(1,item.Quantity));
+        parent1Slot=null;parent1MaterialId=null;parent1Quantity=0;
+        parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;
     }
 
-    private void SetParent1(BreedingInventoryEntry entry)
+    private void SetParent1(BreedingInventoryItem item)
     {
-        parent1Slot=entry.Item.SlotIndex;
-        parent1MaterialId=entry.Item.MaterialId;
-        parent1Quantity=entry.Item.Quantity;
-        if(entry.Item.SlotIndex!=parent2Slot){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
-        else if(entry.Item.Quantity<2){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        parent1Slot=item.SlotIndex;
+        parent1MaterialId=item.MaterialId;
+        parent1Quantity=item.Quantity;
+        if(item.SlotIndex!=parent2Slot){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
+        else if(item.Quantity<2){parent2Slot=null;parent2MaterialId=null;parent2Quantity=0;}
         nurserySourceSlot=null;nurserySourceMaterialId=null;
         batchQuantity=1;
     }
@@ -1282,6 +1483,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         lastActionFailed=false;
         if(!CheckWritable())return;
+        if(page!=BreedingWorkbenchPage.Nursery)
+        {
+            SetError("workbench.error.operation-page");
+            return;
+        }
         var source=Source();
         var entry=SelectedNursery();
         if(entry==null){SetError("workbench.error.select-harvest");return;}

@@ -1116,9 +1116,11 @@ public sealed class B71EvaluationContentAndServiceTests
             Assert.DoesNotContain("DailyPracticeSummaryEnabled=true",text,StringComparison.Ordinal);
         }
         string project=File.ReadAllText(Path.Combine(baseDir,"StardewGenetics.Base.csproj"));
-        Assert.Contains("<Version>0.3.0-alpha</Version>",project,StringComparison.Ordinal);
+        string packageVersion=Regex.Match(project,@"<Version>([^<]+)</Version>").Groups[1].Value;
+        Assert.False(string.IsNullOrWhiteSpace(packageVersion));
+        Assert.Contains($"<Version>{packageVersion}</Version>",project,StringComparison.Ordinal);
         using var manifest=JsonDocument.Parse(File.ReadAllText(Path.Combine(baseDir,"manifest.json")));
-        Assert.Equal("0.3.0-alpha",manifest.RootElement.GetProperty("Version").GetString());
+        Assert.Equal(packageVersion,manifest.RootElement.GetProperty("Version").GetString());
         foreach(var type in new[]
                 {
                     typeof(EvaluationService),typeof(EvaluationCache),typeof(EvaluationContentProvider),

@@ -7,7 +7,7 @@
            color="#4a2c10"
            text={Subtitle}
            horizontal-alignment="middle" />
-    <frame layout="90%[960..1280] 84%[560..780]"
+    <frame layout="92%[920..1280] 84%[500..760]"
            margin="0, 12, 0, 0"
            padding="20"
            background={@Mods/StardewUI/Sprites/ControlBorder}>
@@ -83,20 +83,6 @@
                             click=|^SelectUseSort(this)| />
                 </lane>
                 </scrollable>
-                <label margin="0, 10, 0, 4"
-                       font="dialogue"
-                       color="#4a2c10"
-                       text={SettingsTitle} />
-                <button layout="stretch content"
-                        margin="0, 0, 0, 4"
-                        padding="8, 4"
-                        text={TooltipToggleLabel}
-                        click=|^ToggleTooltips()| />
-                <button layout="stretch content"
-                        margin="0, 0, 0, 4"
-                        padding="8, 4"
-                        text={HintToggleLabel}
-                        click=|^ToggleInspectHints()| />
                 <button *if={CanOpenGeneBank}
                         layout="stretch content"
                         margin="0, 0, 0, 4"
@@ -113,8 +99,9 @@
                        scale="0.75"
                        layout="stretch content"
                        text={KeyHelpText} />
-                <scrollable layout="stretch stretch" peeking="64" margin="0, 8, 0, 0">
-                    <lane orientation="vertical" layout="stretch content">
+                <lane layout="stretch stretch" margin="0, 8, 0, 0">
+                    <scrollable layout="stretch stretch" peeking="64">
+                        <lane orientation="vertical" layout="stretch content">
                         <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 4">
                             <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:notebook} layout="28px 28px" margin="0, 0, 6, 0" />
                             <label font="dialogue" color="#4a2c10" text={HelpTitle} />
@@ -140,8 +127,9 @@
                                    margin="6, 0, 0, 2"
                                    text={Text} />
                         </lane>
-                    </lane>
-                </scrollable>
+                        </lane>
+                    </scrollable>
+                </lane>
             </lane>
             <lane orientation="vertical" layout="300px stretch" margin="0, 0, 12, 0">
                 <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 6">
@@ -234,7 +222,9 @@
                                scale="0.8"
                                layout="stretch content"
                                text={CurrentDifficultyDescription} />
-                        <lane orientation="horizontal" margin="0, 4, 0, 0">
+                        <lane *if={ShowDifficultyControls}
+                              orientation="horizontal"
+                              margin="0, 4, 0, 0">
                             <button *repeat={DifficultyOptions}
                                     layout="content content"
                                     margin="0, 0, 4, 4"

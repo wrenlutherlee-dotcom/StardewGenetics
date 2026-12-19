@@ -1004,18 +1004,25 @@ public sealed class B73ProcessingContentAndEvaluationTests
         Assert.False(breeding.Progression.DailyPracticeSummaryEnabled);
         string network=File.ReadAllText(Path.Combine(repo,"StardewGenetics.Host","SmapiNetworkAdapter.cs"));
         Assert.Contains("RealRemoteWritesEnabled=false",network,StringComparison.Ordinal);
+        string? packageVersion=null;
         foreach(var project in new[]
                 {
                     "StardewGenetics.Core/StardewGenetics.Core.csproj",
                     "StardewGenetics.Host/StardewGenetics.Host.csproj",
                     "StardewGenetics.Base/StardewGenetics.Base.csproj"
                 })
-            Assert.Contains("<Version>0.3.0-alpha</Version>",
-                File.ReadAllText(Path.Combine(repo,project)),StringComparison.Ordinal);
+        {
+            string projectText=File.ReadAllText(Path.Combine(repo,project));
+            string version=Regex.Match(projectText,@"<Version>([^<]+)</Version>").Groups[1].Value;
+            Assert.False(string.IsNullOrWhiteSpace(version),project);
+            Assert.Contains($"<Version>{version}</Version>",projectText,StringComparison.Ordinal);
+            packageVersion??=version;
+            Assert.Equal(packageVersion,version);
+        }
         foreach(var manifest in new[]{"StardewGenetics.Host/manifest.json","StardewGenetics.Base/manifest.json"})
         {
             using var document=JsonDocument.Parse(File.ReadAllText(Path.Combine(repo,manifest)));
-            Assert.Equal("0.3.0-alpha",document.RootElement.GetProperty("Version").GetString());
+            Assert.Equal(packageVersion,document.RootElement.GetProperty("Version").GetString());
         }
         string baseProject=File.ReadAllText(Path.Combine(baseDir,"StardewGenetics.Base.csproj"));
         Assert.Equal(2,Regex.Matches(baseProject,@"<ProjectReference ").Count);

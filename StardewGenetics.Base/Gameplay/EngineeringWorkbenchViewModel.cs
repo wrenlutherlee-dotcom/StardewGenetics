@@ -903,10 +903,17 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                         selectedModificationKey = null;
                     continue;
                 }
-                if (!string.IsNullOrWhiteSpace(state.CarrierKey) && FindEntry(state.CarrierKey) == null)
+                if (!string.IsNullOrWhiteSpace(state.CarrierKey))
                 {
-                    state.CarrierKey = null;
-                    dropped = true;
+                    var carrier = FindEntry(state.CarrierKey);
+                    bool carrierUsable = carrier != null && EngineeringMaterialRules.Evaluate(carrier,
+                        EngineeringPickerRole.LegalCarrier, catalog, text,
+                        CarrierContextFor(state.LocusId, state.CopyPosition)).Available;
+                    if (!carrierUsable)
+                    {
+                        state.CarrierKey = null;
+                        dropped = true;
+                    }
                 }
             }
             if (!string.IsNullOrWhiteSpace(selectedModificationKey) &&
@@ -1006,6 +1013,13 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         if (entry == null)
         {
             SetError(text.Text("engineering.status.selection-removed"));
+            return;
+        }
+        if (!row.Available || !row.CanSelect)
+        {
+            SetError(!string.IsNullOrWhiteSpace(row.StatusLabel)
+                ? row.StatusLabel
+                : text.Text("engineering.error.failed"));
             return;
         }
         switch (pickerRole)

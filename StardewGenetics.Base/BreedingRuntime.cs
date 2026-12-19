@@ -274,23 +274,6 @@ internal sealed class BreedingRuntime : IBreedingOperations
         monitor.Log("Base breeding workbench host session ready.",LogLevel.Trace);
     }
 
-    private bool IsSeedlingItem(string qualifiedItemId,string? speciesId)
-    {
-        if(string.IsNullOrWhiteSpace(speciesId)||!qualifiedItemId.StartsWith("(O)"+BaseOfficialContent.SeedlingItemPrefix,
-            StringComparison.Ordinal))return false;
-        int index=speciesId.LastIndexOf('.');
-        string slug=index>=0?speciesId[(index+1)..]:speciesId;
-        return qualifiedItemId=="(O)"+BaseOfficialContent.SeedlingItemPrefix+slug;
-    }
-
-    private bool HasHarvestMapping(string qualifiedItemId,string? speciesId)
-    {
-        if(catalog==null||string.IsNullOrWhiteSpace(speciesId))return false;
-        return catalog.Bindings.Any(binding=>binding!=null&&binding.AdapterId=="stardew"&&
-            binding.ObjectId==qualifiedItemId&&binding.Role==MaterialRoles.Harvest&&
-            binding.CarrierDefinitionId==null&&binding.SpeciesId==speciesId);
-    }
-
     private HostMaterialEntityLookup SafeInspect(Item item)
     {
         if(inspection==null)return new(HostMaterialLookupStatus.Unavailable);
@@ -309,19 +292,24 @@ internal sealed class BreedingRuntime : IBreedingOperations
             var item=Game1.player.Items[slot];
             if(item==null)continue;
             var lookup=SafeInspect(item);
+            var eligibility=MaterialEligibilityRules.EvaluateBreedingItem(catalog,query,lookup,item.QualifiedItemId);
+            if(!eligibility.Relevant)continue;
             bool resolved=lookup.Resolved&&lookup.Material!=null&&
                 lookup.Material.State=="core.active"&&
                 lookup.Material.Record.Material.Kind==GeneticMaterialKind.Individual;
             string? species=lookup.SpeciesId;
-            bool seedling=resolved&&IsSeedlingItem(item.QualifiedItemId,species);
-            bool parent=seedling;
-            bool nursery=resolved&&!seedling&&HasHarvestMapping(item.QualifiedItemId,species);
             string speciesName=string.IsNullOrWhiteSpace(species)?text.Text("species.unknown"):
                 text.DisplaySpeciesName(species);
-            string detail=string.Concat(speciesName," · ",text.RoleName(lookup.Role));
-            if(seedling)detail=string.Concat(detail," · ",text.Text("workbench.item.experimental"));
-            result.Add(new BreedingInventoryItem(slot,item.DisplayName,item.Stack,detail,nursery,parent,
-                lookup.MaterialId,species,resolved?lookup.Material:null,item.QualifiedItemId));
+            string detail=string.IsNullOrWhiteSpace(lookup.Role)
+                ?speciesName
+                :string.Concat(speciesName," · ",text.RoleName(lookup.Role));
+            if(eligibility.CanParent)
+                detail=string.Concat(detail," · ",text.Text("workbench.item.experimental"));
+            result.Add(new BreedingInventoryItem(slot,item.DisplayName,item.Stack,detail,
+                eligibility.CanNursery,eligibility.CanParent,
+                eligibility.CanParent||eligibility.CanNursery?lookup.MaterialId:null,
+                species,resolved?lookup.Material:null,item.QualifiedItemId,
+                true,eligibility.NurseryReasonKey,eligibility.ParentReasonKey));
         }
         return result.AsReadOnly();
     }

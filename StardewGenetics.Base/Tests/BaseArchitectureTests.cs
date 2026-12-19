@@ -244,15 +244,22 @@ public sealed class BaseArchitectureTests
                 Assert.Contains("AddSectionTitle(",text,StringComparison.Ordinal);
                 Assert.Contains("AddKeybind(",text,StringComparison.Ordinal);
                 Assert.Contains("AddBoolOption(",text,StringComparison.Ordinal);
+                Assert.Contains("AddTextOption(",text,StringComparison.Ordinal);
+                Assert.Contains("OnFieldChanged(",text,StringComparison.Ordinal);
+                Assert.Contains("TryChangeDifficulty(",text,StringComparison.Ordinal);
                 foreach(var forbidden in new[]
                         {
                             "using GenericModConfigMenu","GenericModConfigMenu.Framework","HarmonyLib",
                             "EnableDeveloperDiagnostics","MaxTastingRecordsPerPlayer","AddNumberOption",
-                            "ResearchDifficulty","SetDifficulty","File.WriteAllText","File.ReadAllText",
-                            "JsonSerializer","SubmitOperation","SubmitGeneBankOperation","GeneticsService",
-                            "ContentPatcher","Automate","using SpaceCore"
+                            "File.WriteAllText","File.ReadAllText","JsonSerializer","SubmitOperation",
+                            "SubmitGeneBankOperation","GeneticsService","ContentPatcher","Automate","using SpaceCore"
                         })
                     Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
+                var bindings=ReadFile("StardewGenetics.Base","Gameplay","GmcmConfigBindings.cs");
+                Assert.Contains("FieldResearchDifficulty",bindings,StringComparison.Ordinal);
+                Assert.Contains("TryParseDifficulty",bindings,StringComparison.Ordinal);
+                var configModel=ReadFile("StardewGenetics.Base","BaseConfig.cs");
+                Assert.DoesNotContain("Difficulty",configModel,StringComparison.OrdinalIgnoreCase);
             }
             if(!spaceCoreAdapter&&!gmcmAdapter)
             {
@@ -329,9 +336,12 @@ public sealed class BaseArchitectureTests
         Assert.Contains("text={<>SearchText}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={Entries}",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectEntry(this)|",codexView,StringComparison.Ordinal);
+        Assert.Contains("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
         Assert.Contains("SelectedSections",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("ToggleTooltips",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("ToggleInspectHints",codexView,StringComparison.Ordinal);
         var detailView=ReadFile("StardewGenetics.Base","assets","views","MaterialDetail.sml");
         Assert.Contains("*repeat={Sections}",detailView,StringComparison.Ordinal);
         Assert.Contains("text={StatusLabel}",detailView,StringComparison.Ordinal);

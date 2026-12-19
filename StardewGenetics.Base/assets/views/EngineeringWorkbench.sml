@@ -7,7 +7,7 @@
            color="#4a2c10"
            text={Subtitle}
            horizontal-alignment="middle" />
-    <frame layout="96%[1100..1620] 90%[620..900]"
+    <frame layout="96%[960..1520] 88%[480..860]"
            margin="0, 8, 0, 0"
            padding="12"
            background={@Mods/StardewUI/Sprites/ControlBorder}>
@@ -33,7 +33,7 @@
                 <label color="#8a3b1a" layout="stretch content" text={LockedNoticeText} />
             </frame>
             <lane orientation="horizontal" layout="stretch stretch">
-                <lane orientation="vertical" layout="292px stretch" margin="0, 0, 8, 0">
+                <lane orientation="vertical" layout="270px stretch" margin="0, 0, 8, 0">
                     <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 4">
                         <image sprite={@Mods/StardewGenetics.Base/Sprites/carriers:1} layout="26px 26px" margin="0, 0, 6, 0" />
                         <label font="dialogue" color="#4a2c10" text={PickerHeader} />
@@ -103,7 +103,8 @@
                                                    layout="stretch content"
                                                    text={StatusLabel} />
                                         </lane>
-                                        <button layout="content content"
+                                        <button *if={Available}
+                                                layout="stretch content"
                                                 margin="0, 2, 0, 0"
                                                 padding="6, 2"
                                                 text={SelectLabel}
@@ -216,11 +217,11 @@
                                             <label color="#4a2c10" scale="0.78" layout="stretch content" text={StateLabel} />
                                             <label color="#6b3f19" scale="0.74" layout="stretch content" text={AssociatedTraitsLabel} />
                                             <lane orientation="horizontal" margin="0, 2, 0, 0">
-                                                <button layout="content content" padding="6, 2" text={LocateChromosomeLabel}
+                                                <button layout="stretch content" padding="6, 2" text={LocateChromosomeLabel}
                                                         click=|^LocateLocusChromosome(this)| />
-                                                <button layout="content content" margin="4, 0, 0, 0" padding="6, 2" text={LocateTraitsLabel}
+                                                <button layout="stretch content" margin="4, 0, 0, 0" padding="6, 2" text={LocateTraitsLabel}
                                                         click=|^LocateLocusTraits(this)| />
-                                                <button layout="content content" margin="4, 0, 0, 0" padding="6, 2" text={HighlightLabel}
+                                                <button layout="stretch content" margin="4, 0, 0, 0" padding="6, 2" text={HighlightLabel}
                                                         click=|^SelectLocusRow(this)| />
                                             </lane>
                                         </lane>
@@ -275,7 +276,7 @@
                         </scrollable>
                     </frame>
                 </lane>
-                <lane orientation="vertical" layout="390px stretch">
+                <lane orientation="vertical" layout="360px stretch">
                     <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 4">
                         <image sprite={@Mods/StardewGenetics.Base/Sprites/breeding:flask} layout="26px 26px" margin="0, 0, 6, 0" />
                         <label *if={ShowExtractionPlan} font="dialogue" color="#4a2c10" text={ExtractionPlanHeader} />

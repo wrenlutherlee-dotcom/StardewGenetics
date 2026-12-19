@@ -243,13 +243,10 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Contains("F7",viewModel.KeyHelpText,StringComparison.Ordinal);
         Assert.Contains("F8",viewModel.KeyHelpText,StringComparison.Ordinal);
 
+        // Local preferences are migrated to GMCM/config.json; the codex view model no longer toggles them.
         Assert.Equal(0,configChanges);
-        viewModel.ToggleTooltips();
-        Assert.False(config.ShowGeneticTooltips);
-        Assert.Equal(1,configChanges);
-        viewModel.ToggleInspectHints();
-        Assert.False(config.ShowInspectHints);
-        Assert.Equal(2,configChanges);
+        Assert.True(config.ShowGeneticTooltips);
+        Assert.True(config.ShowInspectHints);
         Assert.Equal("Normal",session.State!.Difficulty.ToString());
         Assert.Equal(0,sharedChanges);
 
@@ -354,8 +351,7 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Equal(ResearchDifficulty.Hard,guest.State!.Difficulty);
         Assert.True(viewModel.DifficultyOptions.Single(option=>option.Difficulty==ResearchDifficulty.Hard).Selected);
 
-        viewModel.ToggleTooltips();
-        Assert.False(config.ShowGeneticTooltips);
+        Assert.True(config.ShowGeneticTooltips);
         Assert.Equal(before,CodexSaveStateCodec.Encode(guest.State!));
         Assert.Equal(ResearchDifficulty.Hard,guest.State.Difficulty);
     }

@@ -174,7 +174,8 @@ internal sealed class GeneticsBrowserText
         try
         {
             var value=translate(key);
-            return string.IsNullOrWhiteSpace(value)||string.Equals(value,key,StringComparison.Ordinal)
+            return string.IsNullOrWhiteSpace(value)||string.Equals(value,key,StringComparison.Ordinal)||
+                value.StartsWith("(no translation:",StringComparison.Ordinal)
                 ?null
                 :value;
         }

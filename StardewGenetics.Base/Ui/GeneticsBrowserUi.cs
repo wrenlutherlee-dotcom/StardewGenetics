@@ -177,6 +177,7 @@ internal sealed class GeneticsBrowserUi
         var screen=screens.Value;
         var controller=screen?.Controller;
         if(controller==null)return;
+        var menu=controller.Menu;
         try
         {
             controller.Close();
@@ -185,6 +186,7 @@ internal sealed class GeneticsBrowserUi
         {
             monitor.Log($"Base genetics browser close failed: {ex}",LogLevel.Warn);
         }
+        if(ReferenceEquals(Game1.activeClickableMenu,menu))Game1.activeClickableMenu=null;
         if(screen!=null&&ReferenceEquals(screen.Controller,controller))
         {
             screen.Controller=null;

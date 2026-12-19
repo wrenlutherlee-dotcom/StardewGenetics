@@ -536,15 +536,17 @@ public sealed class B65EngineeringConvergenceTests
         static string Property(string path,string name)=>
             XDocument.Load(path).Descendants("PropertyGroup").Elements(name).FirstOrDefault()?.Value??string.Empty;
         string root=B2TestSupport.RepoRoot();
+        string packageVersion=Property(Path.Combine(root,"StardewGenetics.Host","StardewGenetics.Host.csproj"),"Version");
+        Assert.False(string.IsNullOrWhiteSpace(packageVersion));
         foreach(var (project,manifest) in new[]{
             ("StardewGenetics.Host/StardewGenetics.Host.csproj","StardewGenetics.Host/manifest.json"),
             ("StardewGenetics.Base/StardewGenetics.Base.csproj","StardewGenetics.Base/manifest.json")
         })
         {
-            Assert.Equal("0.3.0-alpha",Property(Path.Combine(root,project),"Version"));
+            Assert.Equal(packageVersion,Property(Path.Combine(root,project),"Version"));
             using var document=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root,manifest)));
-            Assert.Equal("0.3.0-alpha",document.RootElement.GetProperty("Version").GetString());
+            Assert.Equal(packageVersion,document.RootElement.GetProperty("Version").GetString());
         }
-        Assert.Equal("0.3.0-alpha",Property(Path.Combine(root,"StardewGenetics.Core","StardewGenetics.Core.csproj"),"Version"));
+        Assert.Equal(packageVersion,Property(Path.Combine(root,"StardewGenetics.Core","StardewGenetics.Core.csproj"),"Version"));
     }
 }

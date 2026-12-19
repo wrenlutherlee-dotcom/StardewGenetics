@@ -7,9 +7,9 @@
            color="#4a2c10"
            text={Subtitle}
            horizontal-alignment="middle" />
-    <frame layout="94%[1080..1480] 86%[600..860]"
+    <frame layout="96%[960..1400] 86%[480..820]"
            margin="0, 12, 0, 0"
-           padding="16"
+           padding="14"
            background={@Mods/StardewUI/Sprites/ControlBorder}>
         <lane orientation="horizontal" layout="stretch stretch">
             <lane orientation="vertical" layout="218px stretch" margin="0, 0, 10, 0">
@@ -54,10 +54,10 @@
                     <image sprite={@Mods/StardewGenetics.Base/Sprites/breeding:seed} layout="28px 28px" margin="0, 0, 6, 0" />
                     <label font="dialogue" color="#4a2c10" text={InventoryHeader} />
                 </lane>
-                <frame layout="stretch 120px"
+                <frame layout="stretch content"
                        padding="8"
                        background={@Mods/StardewUI/Sprites/ControlBorder}>
-                    <lane orientation="vertical" layout="stretch stretch">
+                    <lane orientation="vertical" layout="stretch content">
                         <label font="dialogue" color="#6b3f19" text={SelectionHeader} />
                         <label color="#4a2c10" scale="0.78" layout="stretch content" text={SelectionText} />
                         <label font="dialogue" color="#6b3f19" margin="0, 2, 0, 0" text={CompatibilityHeader} />
@@ -81,11 +81,23 @@
                                     <lane orientation="vertical" layout="stretch content">
                                         <label color="#4a2c10" layout="stretch content" text={DisplayLine} />
                                         <label color="#7a4a21" scale="0.72" layout="stretch content" text={DetailLabel} />
-                                        <lane orientation="horizontal" margin="0, 2, 0, 0">
-                                            <button layout="content content" padding="6, 2" text={FirstActionLabel}
+                                        <label *if={HasStatusLabel}
+                                               color="#8a3b1a"
+                                               scale="0.72"
+                                               layout="stretch content"
+                                               text={StatusLabel} />
+                                        <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 2, 0, 0">
+                                            <button *if={CanSelectFirst}
+                                                    layout="content content"
+                                                    padding="6, 2"
+                                                    text={FirstActionLabel}
                                                     click=|^SelectFirst(this)| />
-                                            <button layout="content content" margin="4, 0, 0, 0" padding="6, 2"
-                                                    text={SecondActionLabel} click=|^SelectSecond(this)| />
+                                            <button *if={CanSelectSecond}
+                                                    layout="content content"
+                                                    margin="4, 0, 0, 0"
+                                                    padding="6, 2"
+                                                    text={SecondActionLabel}
+                                                    click=|^SelectSecond(this)| />
                                             <label color="#6b3f19" scale="0.75" margin="6, 0, 0, 0" text={Marker} />
                                         </lane>
                                     </lane>

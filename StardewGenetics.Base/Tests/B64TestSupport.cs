@@ -179,7 +179,8 @@ internal sealed class B64Env
             ItemId = itemId,
             DisplayName = displayName,
             Quantity = quantity,
-            UnavailableReason = Text.Text("engineering.picker.reason.not-genetic")
+            UnavailableReason = Text.Text("engineering.picker.reason.not-genetic"),
+            Relevant = false
         };
         Entries.Add(entry);
         return entry;

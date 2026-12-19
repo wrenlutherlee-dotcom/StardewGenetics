@@ -149,7 +149,7 @@ internal sealed class ResearchOverviewGroupItem
 
 /// <summary>
 /// 正式玩家遗传图鉴视图模型：完全由可见性过滤后的数据构建，
-/// 支持分类、搜索、等级筛选、详情、难度切换、帮助与本地偏好入口。
+/// 支持分类、搜索、等级筛选、详情、帮助；科研难度控件仅在可选 GMCM 不可用时回退显示。
 /// </summary>
 internal sealed class CodexViewModel : ObservableObject
 {
@@ -159,7 +159,6 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly BaseConfig config;
     private readonly GeneticsBrowserText text;
     private readonly Action? onSharedStateChanged;
-    private readonly Action? onConfigChanged;
     private readonly Action? openGeneBank;
     private readonly Func<ProgressionOverview>? progressionOverview;
     private readonly EvaluationService? evaluationService;
@@ -168,6 +167,7 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly Func<string>? saveScopeProvider;
     private readonly int evaluationDisplayDecimals;
     private readonly VarietyPageViewModel? varietyPage;
+    private readonly bool showDifficultyControls;
     private bool showingVarieties;
     private readonly UseEvaluationFilterPanel evaluationFilterPanel=new();
     private EvaluationRuleSet? currentRuleSet;
@@ -194,7 +194,7 @@ internal sealed class CodexViewModel : ObservableObject
         EvaluationAuthority evaluationAuthority=EvaluationAuthority.HostAuthoritative,
         Func<string>? saveScopeProvider=null,
         IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
-        VarietyPageViewModel? varietyPage=null)
+        VarietyPageViewModel? varietyPage=null,bool showDifficultyControls=true)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.varietyPage=varietyPage;
@@ -204,7 +204,8 @@ internal sealed class CodexViewModel : ObservableObject
         this.config=config??throw new ArgumentNullException(nameof(config));
         this.text=text??throw new ArgumentNullException(nameof(text));
         this.onSharedStateChanged=onSharedStateChanged;
-        this.onConfigChanged=onConfigChanged;
+        _=onConfigChanged;
+        this.showDifficultyControls=showDifficultyControls;
         this.openGeneBank=openGeneBank;
         this.progressionOverview=progressionOverview;
         this.evaluationService=evaluationService;
@@ -218,7 +219,6 @@ internal sealed class CodexViewModel : ObservableObject
         CategoriesHeader=text.Text("codex.header.categories");
         LevelsHeader=text.Text("codex.header.levels");
         DifficultyHeader=text.Text("codex.header.difficulty");
-        SettingsTitle=text.Text("codex.header.settings");
         HelpTitle=text.Text("codex.header.help");
         DetailHeader=text.Text("codex.header.detail");
         EmptyRecordsMessage=text.Text("codex.empty.records");
@@ -254,7 +254,6 @@ internal sealed class CodexViewModel : ObservableObject
     public string CategoriesHeader {get;}
     public string LevelsHeader {get;}
     public string DifficultyHeader {get;}
-    public string SettingsTitle {get;}
     public string HelpTitle {get;}
     public string DetailHeader {get;}
     public string EmptyRecordsMessage {get;}
@@ -299,22 +298,20 @@ internal sealed class CodexViewModel : ObservableObject
     public string SelectedEntryStatusLabel=>selectedEntry?.StatusLabel??string.Empty;
     public IReadOnlyList<PresentationSection> SelectedSections=>
         selectedEntry?.Data.Sections??Array.Empty<PresentationSection>();
-    public bool CanChangeDifficulty=>session.Role==CodexSessionRole.Host&&session.IsWritable;
+    public bool ShowDifficultyControls=>showDifficultyControls;
+    public bool CanChangeDifficulty=>showDifficultyControls&&session.Role==CodexSessionRole.Host&&session.IsWritable;
     public string CurrentDifficultyName=>session.State!=null
         ?text.DifficultyName(session.State.Difficulty):text.Text("codex.difficulty.unknown");
     public string CurrentDifficultyDescription=>session.State!=null
         ?text.DifficultyDescription(session.State.Difficulty):string.Empty;
     public string DifficultyNote=>session.Role==CodexSessionRole.Guest
         ?text.Text("codex.difficulty.guest-readonly")
-        :!session.CanWriteSharedState?text.Text("codex.difficulty.readonly"):text.Text("codex.difficulty.host-note");
+        :!session.CanWriteSharedState?text.Text("codex.difficulty.readonly"):
+        !showDifficultyControls?text.Text("codex.difficulty.gmcm-note"):text.Text("codex.difficulty.host-note");
     public string SyncStatusText=>session.Role==CodexSessionRole.Guest
         ?(session.IsSynchronized?text.Text("codex.sync.synced"):text.Text("codex.sync.waiting"))
         :text.Text("codex.sync.local");
     public bool IsGuestReadOnly=>session.Role==CodexSessionRole.Guest;
-    public string TooltipToggleLabel=>text.Text(config.ShowGeneticTooltips
-        ?"codex.setting.tooltip-on":"codex.setting.tooltip-off");
-    public string HintToggleLabel=>text.Text(config.ShowInspectHints
-        ?"codex.setting.hint-on":"codex.setting.hint-off");
     public string KeyHelpText=>text.Format("codex.setting.keys",config.OpenCodexKey,config.InspectKey);
     public bool CanOpenGeneBank=>openGeneBank!=null;
     public string GeneBankEntryLabel=>text.Text("codex.action.open-bank");
@@ -681,7 +678,7 @@ internal sealed class CodexViewModel : ObservableObject
     /// <summary>请求切换存档科研难度；客机与只读状态拒绝写入且不删除已有知识。</summary>
     public void SelectDifficulty(CodexDifficultyOption? option)
     {
-        if(option==null||!difficulties.Contains(option))return;
+        if(option==null||!difficulties.Contains(option)||!showDifficultyControls)return;
         var result=session.SetDifficulty(option.Difficulty);
         if(result==CodexMutationResult.Applied)
         {
@@ -693,24 +690,12 @@ internal sealed class CodexViewModel : ObservableObject
         NotifyDifficulty();
     }
 
-    /// <summary>切换本地悬停提示偏好；不影响存档知识或主机权威难度。</summary>
-    public void ToggleTooltips()
-    {
-        config.ShowGeneticTooltips=!config.ShowGeneticTooltips;
-        onConfigChanged?.Invoke();
-        OnPropertyChanged(nameof(TooltipToggleLabel));
-    }
-
-    /// <summary>切换本地详情入口提示偏好；不影响存档知识或主机权威难度。</summary>
-    public void ToggleInspectHints()
-    {
-        config.ShowInspectHints=!config.ShowInspectHints;
-        onConfigChanged?.Invoke();
-        OnPropertyChanged(nameof(HintToggleLabel));
-    }
-
     /// <summary>从图鉴入口打开官方种质资源库。</summary>
-    public void OpenGeneBank()=>openGeneBank?.Invoke();
+    public void OpenGeneBank()
+    {
+        if(!CanOpenGeneBank)return;
+        openGeneBank?.Invoke();
+    }
 
     private void UpdateOptionSelections(ResearchDifficulty? current)
     {
@@ -814,6 +799,7 @@ internal sealed class CodexViewModel : ObservableObject
 
     private void NotifyDifficulty()
     {
+        OnPropertyChanged(nameof(ShowDifficultyControls));
         OnPropertyChanged(nameof(CanChangeDifficulty));
         OnPropertyChanged(nameof(CurrentDifficultyName));
         OnPropertyChanged(nameof(CurrentDifficultyDescription));

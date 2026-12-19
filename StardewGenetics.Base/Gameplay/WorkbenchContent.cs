@@ -21,7 +21,6 @@ internal sealed class WorkbenchContent
 {
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
-    private readonly GeneticsBrowserText text;
     private readonly WorkbenchFinalContentState finalContent;
     private readonly string modDirectory;
 
@@ -32,7 +31,6 @@ internal sealed class WorkbenchContent
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
         this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
         this.modDirectory=modDirectory??throw new ArgumentNullException(nameof(modDirectory));
-        text=new GeneticsBrowserText(key=>helper.Translation.Get(key));
     }
 
     /// <summary>接收最终资产失效通知并排队刷新派生游戏资产。</summary>
@@ -135,8 +133,9 @@ internal sealed class WorkbenchContent
         foreach(var slug in BaseOfficialContent.SpeciesSlugs)
         {
             string id=BaseOfficialContent.SeedlingItemId(slug);
-            string name=text.SafeText("item.seedling."+slug,id);
-            string description=text.SafeText("item.seedling.description."+slug,text.Text("item.seedling.description"));
+            string name=LocalizedRecipeText.Token("item.seedling."+slug,id);
+            string description=LocalizedRecipeText.Token("item.seedling.description."+slug,
+                "An experimental plant carrying verified genetics.");
             objects[id]=new ObjectData
             {
                 Name=id,
@@ -157,9 +156,10 @@ internal sealed class WorkbenchContent
         objects[BaseOfficialContent.BlankCarrierItemId]=new ObjectData
         {
             Name=BaseOfficialContent.BlankCarrierItemId,
-            DisplayName=text.SafeText(EngineeringContent.BlankCarrierNameKey,BaseOfficialContent.BlankCarrierItemId),
-            Description=text.SafeText(EngineeringContent.BlankCarrierDescriptionKey,
-                BaseOfficialContent.BlankCarrierItemId),
+            DisplayName=LocalizedRecipeText.Token(EngineeringContent.BlankCarrierNameKey,
+                "Blank Genetic Carrier"),
+            Description=LocalizedRecipeText.Token(EngineeringContent.BlankCarrierDescriptionKey,
+                "A generic stackable blank carrier used to preserve a single extracted allele."),
             Type="Basic",
             Category=0,
             Price=carrierPrice,
@@ -171,10 +171,10 @@ internal sealed class WorkbenchContent
         objects[BaseOfficialContent.LoadedCarrierItemId]=new ObjectData
         {
             Name=BaseOfficialContent.LoadedCarrierItemId,
-            DisplayName=text.SafeText(EngineeringContent.LoadedCarrierNameKey,
-                BaseOfficialContent.LoadedCarrierItemId),
-            Description=text.SafeText(EngineeringContent.LoadedCarrierDescriptionKey,
-                BaseOfficialContent.LoadedCarrierItemId),
+            DisplayName=LocalizedRecipeText.Token(EngineeringContent.LoadedCarrierNameKey,
+                "Loaded Genetic Carrier"),
+            Description=LocalizedRecipeText.Token(EngineeringContent.LoadedCarrierDescriptionKey,
+                "A loaded carrier holding one extracted allele with its source species, origin and trace."),
             Type="Basic",
             Category=0,
             Price=0,
@@ -191,8 +191,9 @@ internal sealed class WorkbenchContent
         data[BaseOfficialContent.WorkbenchId]=new BigCraftableData
         {
             Name=BaseOfficialContent.WorkbenchId,
-            DisplayName=text.Text("workbench.title"),
-            Description=text.Text("workbench.description"),
+            DisplayName=LocalizedRecipeText.Token("workbench.title","Breeding Workbench"),
+            Description=LocalizedRecipeText.Token("workbench.description",
+                "Right-click to open traditional breeding, nursery and prediction."),
             Texture=BaseOfficialContent.WorkbenchTextureAsset,
             SpriteIndex=0,
             CanBePlacedIndoors=true,
@@ -201,10 +202,10 @@ internal sealed class WorkbenchContent
         data[BaseOfficialContent.GeneWorkbenchId]=new BigCraftableData
         {
             Name=BaseOfficialContent.GeneWorkbenchId,
-            DisplayName=text.SafeText(EngineeringContent.GeneWorkbenchNameKey,
-                BaseOfficialContent.GeneWorkbenchId),
-            Description=text.SafeText(EngineeringContent.GeneWorkbenchDescriptionKey,
-                BaseOfficialContent.GeneWorkbenchId),
+            DisplayName=LocalizedRecipeText.Token(EngineeringContent.GeneWorkbenchNameKey,
+                "Gene Engineering Workbench"),
+            Description=LocalizedRecipeText.Token(EngineeringContent.GeneWorkbenchDescriptionKey,
+                "A placeable workbench for genetic extraction and precision allele editing."),
             Texture=BaseOfficialContent.GeneWorkbenchTextureAsset,
             SpriteIndex=EngineeringContent.GeneWorkbenchTextureIndex,
             CanBePlacedIndoors=true,
@@ -216,18 +217,19 @@ internal sealed class WorkbenchContent
     {
         var recipes=asset.AsDictionary<string,string>().Data;
         var config=finalContent.Provider.GetBreedingConfig();
-        string recipe=WorkbenchContentResolver.BuildWorkbenchRecipe(config,text.Text("workbench.title"),
+        string recipe=WorkbenchContentResolver.BuildWorkbenchRecipe(config,
+            LocalizedRecipeText.Token("workbench.title","Breeding Workbench"),
             out var diagnostics);
         LogDiagnostics("workbench recipe",diagnostics);
         recipes[BaseOfficialContent.WorkbenchRecipeId]=recipe;
         string blankRecipe=EngineeringContent.BuildBlankCarrierRecipe(config,
-            text.SafeText(EngineeringContent.BlankCarrierRecipeTitleKey,BaseOfficialContent.BlankCarrierItemId),
+            LocalizedRecipeText.Token(EngineeringContent.BlankCarrierRecipeTitleKey,"Blank Genetic Carrier"),
             out var blankDiagnostics);
         LogDiagnostics("blank carrier recipe",blankDiagnostics);
         recipes[BaseOfficialContent.BlankCarrierRecipeId]=blankRecipe;
         string geneWorkbenchRecipe=EngineeringContent.BuildGeneWorkbenchRecipe(config,
-            text.SafeText(EngineeringContent.GeneWorkbenchRecipeTitleKey,
-                BaseOfficialContent.GeneWorkbenchId),out var geneDiagnostics);
+            LocalizedRecipeText.Token(EngineeringContent.GeneWorkbenchRecipeTitleKey,
+                "Gene Engineering Workbench"),out var geneDiagnostics);
         LogDiagnostics("gene workbench recipe",geneDiagnostics);
         recipes[BaseOfficialContent.GeneWorkbenchRecipeId]=geneWorkbenchRecipe;
     }

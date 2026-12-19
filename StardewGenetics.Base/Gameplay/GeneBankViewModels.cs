@@ -26,7 +26,8 @@ internal sealed record GeneBankInventoryItem(
     string QualityLabel,
     bool CanDeposit,
     string? MaterialId,
-    string RoleLabel);
+    string RoleLabel,
+    string? ReasonLabel=null);
 
 /// <summary>种质库界面刷新使用的权威只读源快照；客机只读源可来自经过过滤的主机共享展示。</summary>
 internal sealed record GeneBankViewSource(
@@ -265,7 +266,11 @@ internal sealed class GeneBankInventorySlotItem
         Item=item;
         DisplayLine=string.Concat(item.ItemName," ×",
             item.Quantity.ToString(CultureInfo.InvariantCulture)," [",item.QualityLabel,"]");
-        StatusLabel=text.Text(item.CanDeposit?"bank.inventory.eligible":"bank.inventory.ineligible");
+        StatusLabel=item.CanDeposit
+            ?text.Text("bank.inventory.eligible")
+            :(!string.IsNullOrWhiteSpace(item.ReasonLabel)
+                ?item.ReasonLabel!
+                :text.Text("bank.inventory.ineligible"));
         DepositStackLabel=text.Text("bank.action.deposit-stack");
         DepositOneLabel=text.Text("bank.action.deposit-one");
     }

@@ -86,6 +86,8 @@ internal sealed class EngineeringMaterialEntry
     internal string? SubjectCategory { get; init; }
     /// <summary>运行时只读解析失败的本地化原因；为 null 表示基础解析有效。</summary>
     internal string? UnavailableReason { get; init; }
+    /// <summary>是否与基因工程材料/载体相关；完全无关的普通物品即使打开“显示不可用项”也不进入列表。</summary>
+    internal bool Relevant { get; init; } = true;
     internal GeneticRecord? Record => Tracked?.Record;
     internal bool FromGeneBank => Source == EngineeringMaterialSource.GeneBank;
     internal string IdentityKey => Kind switch
@@ -162,6 +164,7 @@ internal sealed class EngineeringPickerRow
     public bool IsBlankCarrier => Entry.Kind == EngineeringMaterialKind.BlankCarrier;
     public bool IsLoadedCarrier => Entry.Kind == EngineeringMaterialKind.LoadedCarrier;
     public bool Available => Eligibility.Available;
+    public bool CanSelect => Eligibility.Available;
     public bool Unverified => Eligibility.Unverified;
 }
 
@@ -496,7 +499,7 @@ internal static class EngineeringMaterialPickerLogic
         string search = input.SearchText?.Trim() ?? string.Empty;
         foreach (var entry in input.Entries ?? Array.Empty<EngineeringMaterialEntry>())
         {
-            if (entry == null) continue;
+            if (entry == null || !entry.Relevant) continue;
             if (input.SourceFilter == EngineeringSourceFilter.Backpack &&
                 entry.Source != EngineeringMaterialSource.Backpack) continue;
             if (input.SourceFilter == EngineeringSourceFilter.GeneBank &&

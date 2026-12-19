@@ -34,11 +34,19 @@ public sealed class GmcmConfigIntegrationTests
         Assert.DoesNotContain("FailInitialization",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("EnableDeveloperDiagnostics",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("MaxTastingRecordsPerPlayer",adapter,StringComparison.Ordinal);
-        Assert.DoesNotContain("ResearchDifficulty",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("AddNumberOption",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("File.WriteAllText",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("JsonSerializer",adapter,StringComparison.Ordinal);
         Assert.DoesNotContain("Path.Combine",adapter,StringComparison.Ordinal);
+        Assert.Contains("AddTextOption(",adapter,StringComparison.Ordinal);
+        Assert.Contains("OnFieldChanged(",adapter,StringComparison.Ordinal);
+        Assert.Contains("TryChangeDifficulty(",adapter,StringComparison.Ordinal);
+        Assert.Contains("IsRegistered",adapter,StringComparison.Ordinal);
+        string bindings=ReadFile("StardewGenetics.Base","Gameplay","GmcmConfigBindings.cs");
+        Assert.Contains("FieldResearchDifficulty",bindings,StringComparison.Ordinal);
+        Assert.Contains("TryParseDifficulty",bindings,StringComparison.Ordinal);
+        Assert.DoesNotContain("Difficulty",ReadFile("StardewGenetics.Base","BaseConfig.cs"),
+            StringComparison.OrdinalIgnoreCase);
 
         string manifest=ReadFile("StardewGenetics.Base","manifest.json");
         string project=ReadFile("StardewGenetics.Base","StardewGenetics.Base.csproj");
@@ -49,7 +57,7 @@ public sealed class GmcmConfigIntegrationTests
 
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
         int launched=entry.IndexOf("private void OnGameLaunched(",StringComparison.Ordinal);
-        int register=entry.IndexOf("GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor);",launched,
+        int register=entry.IndexOf("GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor,codexRuntime);",launched,
             StringComparison.Ordinal);
         int hostGate=entry.IndexOf("if(hostApi!=null||initializationFailed)return;",launched,
             StringComparison.Ordinal);
@@ -60,27 +68,33 @@ public sealed class GmcmConfigIntegrationTests
     public void MenuExposesOnlyApprovedExistingOptionsWithResetAndSave()
     {
         string adapter=ReadFile("StardewGenetics.Base","GmcmConfigIntegration.cs");
+        string bindings=ReadFile("StardewGenetics.Base","Gameplay","GmcmConfigBindings.cs");
         foreach(var key in new[]
                 {
                     "OpenCodexKey","InspectKey","OpenGeneBankKey","UprootKey","UprootModifier"
                 })
         {
-            Assert.Contains($"\"{key}\"",adapter,StringComparison.Ordinal);
+            Assert.Contains($"\"{key}\"",bindings,StringComparison.Ordinal);
         }
         Assert.Equal(5,Regex.Matches(adapter,@"api\.AddKeybind\(").Count);
         Assert.Equal(3,Regex.Matches(adapter,@"api\.AddBoolOption\(").Count);
+        Assert.Single(Regex.Matches(adapter,@"api\.AddTextOption\(").Cast<System.Text.RegularExpressions.Match>());
         foreach(var option in new[]
                 {
                     "ShowGeneticTooltips","ShowInspectHints","ShowTastingFeedback"
                 })
         {
-            Assert.Contains($"\"{option}\"",adapter,StringComparison.Ordinal);
+            Assert.Contains($"\"{option}\"",bindings,StringComparison.Ordinal);
         }
+        Assert.Contains("ResearchDifficulty",bindings,StringComparison.Ordinal);
+        Assert.Contains("GmcmConfigBindings.FieldResearchDifficulty",adapter,StringComparison.Ordinal);
         Assert.Contains("api.Register(manifest,",adapter,StringComparison.Ordinal);
 
         var expectedKeys=new[]
         {
             "gmcm.section.preferences","gmcm.section.preferences.tooltip",
+            "gmcm.section.difficulty","gmcm.section.difficulty.tooltip",
+            "gmcm.difficulty.name","gmcm.difficulty.tooltip",
             "gmcm.open-codex.name","gmcm.open-codex.tooltip",
             "gmcm.inspect.name","gmcm.inspect.tooltip",
             "gmcm.open-bank.name","gmcm.open-bank.tooltip",
@@ -106,6 +120,11 @@ public sealed class GmcmConfigIntegrationTests
         Assert.Contains("immediately",english["gmcm.section.preferences.tooltip"],StringComparison.OrdinalIgnoreCase);
         Assert.Contains("save-level",english["gmcm.section.preferences.tooltip"],StringComparison.OrdinalIgnoreCase);
         Assert.Contains("难度",chinese["gmcm.section.preferences.tooltip"],StringComparison.Ordinal);
+        Assert.Contains("stored in config.json",english["gmcm.difficulty.tooltip"],StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("never",english["gmcm.difficulty.tooltip"],StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("不写入 config.json",chinese["gmcm.difficulty.tooltip"],StringComparison.Ordinal);
+        Assert.Contains("Save",english["gmcm.difficulty.tooltip"],StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("保存",chinese["gmcm.difficulty.tooltip"],StringComparison.Ordinal);
         var referenced=Regex.Matches(adapter,"\"(gmcm\\.[A-Za-z0-9._-]+)\"")
             .Select(match=>match.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
         Assert.Equal(expectedKeys.OrderBy(key=>key,StringComparer.Ordinal).ToArray(),

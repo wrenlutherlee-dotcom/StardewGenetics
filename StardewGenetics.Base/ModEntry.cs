@@ -144,7 +144,12 @@ public sealed class ModEntry : Mod
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
         breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
         engineeringRuntime.StateChanged+=()=>browserUi?.RefreshActiveEngineeringWorkbench();
-        codexRuntime.OpenGeneBankRequested=()=>TryOpenGeneBank(out _);
+        codexRuntime.OpenGeneBankRequested=()=>
+        {
+            browserUi?.CloseActiveMenu();
+            if(!TryOpenGeneBank(out var bankMessage)&&!string.IsNullOrWhiteSpace(bankMessage))
+                Monitor.Log($"Germplasm bank unavailable: {bankMessage}",LogLevel.Trace);
+        };
         breedingRuntime.OpenGeneBankRequested=()=>
         {
             browserUi?.CloseActiveMenu();
@@ -154,6 +159,7 @@ public sealed class ModEntry : Mod
             codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
+        LocalizedGameText.RegisterOnce(helper,Monitor);
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
         helper.Events.Content.AssetsInvalidated+=workbenchContent.OnAssetsInvalidated;
@@ -242,7 +248,7 @@ public sealed class ModEntry : Mod
 
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
     {
-        GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor);
+        GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor,codexRuntime);
         if(hostApi!=null||initializationFailed)return;
         if(!EnsureBrowserUiInitialized())
         {

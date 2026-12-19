@@ -56,9 +56,10 @@ public sealed class B64EngineeringComponentTests
         Assert.True(withUnavailable.Count > donors.Count);
         Assert.Contains(withUnavailable, row => row.EntryKey == blank.Key && !row.Available &&
             row.StatusLabel.Contains("Blank carriers cannot be used", StringComparison.Ordinal));
-        Assert.Contains(withUnavailable, row => row.EntryKey == ordinary.Key && !row.Available &&
-            row.StatusLabel.Contains("Not a genetic material", StringComparison.Ordinal));
+        // Completely unrelated ordinary items stay hidden even when unavailable items are shown.
+        Assert.DoesNotContain(withUnavailable, row => row.EntryKey == ordinary.Key);
         Assert.Contains(withUnavailable, row => row.EntryKey == bankCarrier.Key && !row.Available);
+        Assert.Contains(withUnavailable, row => !row.Available && !row.CanSelect && row.HasStatusLabel);
 
         var backpackOnly = Rows(EngineeringPickerRole.ExtractionDonor, EngineeringSourceFilter.Backpack);
         Assert.All(backpackOnly, row => Assert.Equal(EngineeringMaterialSource.Backpack, row.Entry.Source));

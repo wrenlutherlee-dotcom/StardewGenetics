@@ -301,16 +301,32 @@ internal sealed class CodexRuntime
         VarietyPageViewModel? varietyPage=null;
         try{varietyPage=VarietyPageProvider?.Invoke();}
         catch(Exception ex){monitor.Log($"Base variety page view model creation failed: {ex.GetType().Name}",LogLevel.Trace);}
-        var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig,
+        var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,null,
             ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider,EvaluationService,
             EvaluationRuleSetProvider,
             session.Role==CodexSessionRole.Guest
                 ?EvaluationAuthority.GuestUnverified
                 :EvaluationAuthority.HostAuthoritative,
             ()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
-            effectRanges,varietyPage:varietyPage);
+            effectRanges,varietyPage:varietyPage,
+            showDifficultyControls:!GmcmConfigIntegration.IsRegistered);
         message="Genetics codex view model created.";
         return viewModel;
+    }
+
+    /// <summary>GMCM 难度选项读取当前存档共享难度；未加载/客机使用默认显示值，修改仍由主机权威门禁拒绝。</summary>
+    internal ResearchDifficulty CurrentDifficultyForMenu=>session.State?.Difficulty??ResearchDifficulty.Normal;
+
+    /// <summary>GMCM 难度选项复用既有存档级主机权威变更与延迟持久化路径；未加载存档或非主机一律拒绝。</summary>
+    internal CodexMutationResult TryChangeDifficulty(ResearchDifficulty difficulty)
+    {
+        if(!saveLoaded)return CodexMutationResult.DeniedUnavailable;
+        if(session.Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(session.Role!=CodexSessionRole.Host||session.State==null||!session.IsWritable)
+            return CodexMutationResult.DeniedUnavailable;
+        var result=session.SetDifficulty(difficulty);
+        if(result==CodexMutationResult.Applied)MarkSharedDirty();
+        return result;
     }
 
     internal MaterialDetailViewModel? BuildMaterialDetail(object? entity,out string message)
@@ -956,13 +972,6 @@ internal sealed class CodexRuntime
             return;
         }
         if(Context.IsMultiplayer)SendHostSnapshot();
-    }
-
-    private void PersistConfig()
-    {
-        try{helper.WriteConfig(config);}
-        catch(Exception ex){monitor.Log($"Base local config could not be saved: {ex.GetType().Name}",LogLevel.Warn);}
-        ClearCaches();
     }
 
     private void SendHostSnapshot()

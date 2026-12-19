@@ -158,12 +158,15 @@ public sealed class B2LocalizationAndAssetsTests
         Assert.Contains("*repeat={Categories}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={LevelFilters}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={Entries}",codexView,StringComparison.Ordinal);
+        Assert.Contains("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={SelectedSections}",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectCategory(this)|",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectEntry(this)|",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
-        Assert.Contains("click=|^ToggleTooltips()|",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("click=|^ToggleTooltips()|",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("click=|^ToggleInspectHints()|",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("SettingsTitle",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={Sections}",detailView,StringComparison.Ordinal);
         Assert.Contains("text={StatusLabel}",detailView,StringComparison.Ordinal);
         Assert.Contains("text={HelpText}",detailView,StringComparison.Ordinal);
@@ -172,15 +175,19 @@ public sealed class B2LocalizationAndAssetsTests
             .Select(method=>method.Name).ToHashSet(StringComparer.Ordinal);
         foreach(var method in new[]
                 {
-                    "SelectCategory","SelectLevel","SelectEntry","SelectDifficulty","ToggleTooltips","ToggleInspectHints"
+                    "SelectCategory","SelectLevel","SelectEntry","SelectDifficulty"
                 })
             Assert.Contains(method,codexMethods);
         foreach(var property in new[]
                 {
                     "SearchText","Entries","Categories","LevelFilters","DifficultyOptions","SelectedSections",
-                    "HelpLine1","HelpLine2","HelpLine3","HelpLine4","TooltipToggleLabel","HintToggleLabel"
+                    "HelpLine1","HelpLine2","HelpLine3","HelpLine4","ShowDifficultyControls"
                 })
             Assert.NotNull(typeof(CodexViewModel).GetProperty(property,BindingFlags.Public|BindingFlags.Instance));
+        Assert.DoesNotContain("ToggleTooltips",codexMethods);
+        Assert.DoesNotContain("ToggleInspectHints",codexMethods);
+        Assert.Null(typeof(CodexViewModel).GetProperty("TooltipToggleLabel",BindingFlags.Public|BindingFlags.Instance));
+        Assert.Null(typeof(CodexViewModel).GetProperty("HintToggleLabel",BindingFlags.Public|BindingFlags.Instance));
         foreach(var property in new[] {"Title","ItemName","StatusLabel","Note","Sections","HasSections","HelpText"})
             Assert.NotNull(typeof(MaterialDetailViewModel).GetProperty(property,BindingFlags.Public|BindingFlags.Instance));
 
