@@ -3,6 +3,7 @@ using StardewModdingAPI;
 using StardewValley;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 
 namespace StardewGenetics.Host;
@@ -22,13 +23,13 @@ internal static class SmapiGrowthHook
     {
         if(Context.IsMainPlayer)callback?.Invoke(__instance);
     }
-    internal static void Apply(HoeDirt dirt,GeneticsCore core,HostSaveSession save)
+    internal static void Apply(HoeDirt dirt,GeneticsCore core,HostSaveSession save,
+        CoreSaveState state,long revision)
     {
-        if(dirt.crop is not Crop crop||SmapiGrowthBaseline.Capture(crop)==null||
+        if(dirt.crop is not Crop crop||state==null||save.CoreRevision!=revision||
+            SmapiGrowthBaseline.Capture(crop)==null||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return;
-        var snapshot=save.Store.Read();
-        if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state))return;
-        var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
+        var resolved=PlantBinding.Resolve(raw,state.SaveId,"stardew",crop.netSeedIndex.Value,
             core.Bindings,state.Lifecycle.Find);
         if(resolved.Status!=PlantBindingStatus.Resolved)return;
         var id=resolved.Binding!.Material!.Record.MaterialId!;
@@ -36,8 +37,8 @@ internal static class SmapiGrowthHook
             .Plan(id,GrowthActionSelection.Trigger,state.Lifecycle.Find);
         if(plan==null)return;
         var multiplier=GrowthActionSelection.Select(plan);
-        if(multiplier==null||save.Store.Read().Revision!=snapshot.Revision)return;
+        if(multiplier==null||save.CoreRevision!=revision)return;
         if(multiplier==1&&!crop.modData.ContainsKey(SmapiGrowthState.Key))return;
-        SmapiGrowthState.TryApply(crop,snapshot.SaveId,id,multiplier.Value);
+        SmapiGrowthState.TryApply(crop,state.SaveId,id,multiplier.Value);
     }
 }

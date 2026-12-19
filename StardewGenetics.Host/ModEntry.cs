@@ -71,6 +71,8 @@ public sealed class ModEntry : Mod
     private long cachedMaterialInspectionGeneration=-1;
     private Dictionary<string,TrackedMaterial>? cachedMaterialIndex;
     private string? cachedMaterialSaveId;
+    private long cachedCoreStateRevision=-1;
+    private CoreSaveState? cachedCoreState;
     private readonly HostMarketPriceCache marketPriceCache=new();
     private IReadOnlySet<string>? marketValueEffectIds;
     private IReadOnlySet<string>? yieldBonusEffectIds;
@@ -2018,7 +2020,11 @@ public sealed class ModEntry : Mod
     private void ApplyGrowthNow(HoeDirt dirt)
     {
         if(blocked||growthBlocked||core==null||save==null||!save.CanBeginTransaction)return;
-        try{SmapiGrowthHook.Apply(dirt,core,save);}
+        try
+        {
+            if(!TryGetCachedCoreState(out var state)||state==null)return;
+            SmapiGrowthHook.Apply(dirt,core,save,state,save.CoreRevision);
+        }
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
     }
 
@@ -2064,7 +2070,11 @@ public sealed class ModEntry : Mod
     private void ApplyFlowerColor(Crop crop)
     {
         if(blocked||colorBlocked||core==null||save==null||!save.CanBeginTransaction)return;
-        try{SmapiFlowerColorHook.Apply(crop,core,save);}
+        try
+        {
+            if(!TryGetCachedCoreState(out var state)||state==null)return;
+            SmapiFlowerColorHook.Apply(crop,core,save,state,save.CoreRevision);
+        }
         catch(Exception ex){colorBlocked=true;Monitor.Log($"Flower color writes suspended: {ex}",LogLevel.Error);}
     }
 
@@ -2484,8 +2494,38 @@ public sealed class ModEntry : Mod
         startup?.CloseEvents();
         SmapiMarketPricingHook.Reset();
         marketPriceCache.Reset();
+        cachedCoreStateRevision=-1;
+        cachedCoreState=null;
         InvalidateMaterialInspectionCache();
         startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
+    }
+
+    /// <summary>
+    /// 读取当前事务修订对应的只读 Core 恢复视图：仅在会话 CoreRevision 变化时读取并恢复一次，
+    /// 供每日花色/生长等高频只读 Hook 复用，不修改任何状态或持久化数据。
+    /// </summary>
+    private bool TryGetCachedCoreState(out CoreSaveState? state)
+    {
+        state=null;
+        if(blocked||core==null||save==null||!save.SessionUsable)return false;
+        long revision=save.CoreRevision;
+        if(cachedCoreState!=null&&cachedCoreStateRevision==revision)
+        {
+            state=cachedCoreState;
+            return true;
+        }
+        var snapshot=save.Store.Read();
+        if(snapshot.Revision!=revision||!core.TryRestoreSave(snapshot.SaveId,snapshot,out var restored)||
+            restored==null)
+        {
+            cachedCoreStateRevision=-1;
+            cachedCoreState=null;
+            return false;
+        }
+        cachedCoreStateRevision=revision;
+        cachedCoreState=restored;
+        state=restored;
+        return true;
     }
 
     private void InvalidateMaterialInspectionCache()
@@ -2537,9 +2577,10 @@ public sealed class ModEntry : Mod
         {
             var effects=marketValueEffectIds;
             if(effects==null||effects.Count==0)return vanillaPrice;
-            if(!TryEnsureMaterialIndex())return vanillaPrice;
+            // 普通物品/无绑定物品先快速返回，避免事务提交后为无关售价查询重建全量材料索引。
             var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
             if(raw==null)return vanillaPrice;
+            if(!TryEnsureMaterialIndex())return vanillaPrice;
             var multiplier=marketPriceCache.Resolve(item,raw,item.QualifiedItemId,item.Stack,
                 cachedMaterialSaveId!,materialInspectionGeneration,core.EffectiveRuleFingerprint,core.Bindings,
                 core.Phenotypes,effects,FindCachedMaterial);

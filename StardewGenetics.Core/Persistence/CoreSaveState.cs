@@ -134,6 +134,10 @@ public sealed class CoreSaveState
 public static class CoreSaveCodec
 {
     public static string Encode(CoreSaveSnapshot snapshot)=>JsonSerializer.Serialize(snapshot);
+    /// <summary>不经过 JSON 往返的浅层结构校验，供检查点验证复用既有解码语义。</summary>
+    internal static bool Valid(CoreSaveSnapshot? value)=>
+        value!=null && value.Version==1 && !string.IsNullOrWhiteSpace(value.SaveId) &&
+        value.Revision>=0 && value.Lineage!=null && value.Lifecycle!=null;
     public static bool TryDecode(string json,out CoreSaveSnapshot? snapshot)
     {
         snapshot=null;
@@ -141,8 +145,7 @@ public static class CoreSaveCodec
         try
         {
             var value=JsonSerializer.Deserialize<CoreSaveSnapshot>(json);
-            if(value==null || value.Version!=1 || string.IsNullOrWhiteSpace(value.SaveId) ||
-                value.Revision<0 || value.Lineage==null || value.Lifecycle==null) return false;
+            if(!Valid(value)) return false;
             snapshot=value;
             return true;
         }

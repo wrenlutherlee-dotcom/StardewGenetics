@@ -28,8 +28,8 @@ public static class TransactionCheckpointCodec
     }
     internal static bool Valid(TransactionCheckpoint? value)
     {
-        if(value==null||value.Version!=1||value.State==null||value.Receipts==null||
-            !CoreSaveCodec.TryDecode(CoreSaveCodec.Encode(value.State),out _))return false;
+        if(value==null||value.Version!=1||!CoreSaveCodec.Valid(value.State)||value.Receipts==null)
+            return false;
         var ids=new HashSet<string>(StringComparer.Ordinal);
         var revisions=new HashSet<long>();
         foreach(var receipt in value.Receipts)

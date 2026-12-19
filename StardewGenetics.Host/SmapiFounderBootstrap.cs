@@ -74,6 +74,9 @@ internal sealed class SmapiFounderBootstrap
             if(!HostFounderSourceIdentifier.TryNormalizeOptional(sourceType,sourceId,out sourceType,out sourceId))
                 return new(0,JointCommitStatus.Rejected,Array.Empty<InventoryScanIssue>());
         }
+        // 背包变化极高频：不存在受管绑定或可登记未绑定映射候选时无需读取/恢复完整 Core 快照。
+        if(!MayContainMappedBootstrapCandidate(player,allowMappedHarvest,onlyIndex))
+            return new(0,null,Array.Empty<InventoryScanIssue>());
 
         var initialSnapshot=session.Store.Read();
         var saveId=initialSnapshot.SaveId;
@@ -241,5 +244,45 @@ internal sealed class SmapiFounderBootstrap
             inventoryRevision=checked(inventoryRevision+1);
         }
         return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
+    }
+
+    /// <summary>
+    /// 仅按物品映射与无性规则预筛是否存在可能需要登记的新未绑定候选；
+    /// 已绑定物品由各事务扫描路径核对，普通未映射物品不会成为始祖候选，可直接跳过完整 Core 恢复。
+    /// </summary>
+    private bool MayContainMappedBootstrapCandidate(Farmer player,bool allowMappedHarvest,int? onlyIndex)
+    {
+        if(player?.Items==null)return false;
+        int start=0,end=player.Items.Count;
+        if(onlyIndex!=null)
+        {
+            int index=onlyIndex.Value;
+            if(index<0||index>=player.Items.Count)return false;
+            start=index;
+            end=index+1;
+        }
+        for(int index=start;index<end;index++)
+        {
+            var item=player.Items[index];
+            if(item is not StardewValley.Object obj||obj.bigCraftable.Value||
+                SmapiBatchHook.IsManaged(item))continue;
+            string itemId=item.QualifiedItemId;
+            var itemMap=core.Bindings.Find("stardew",itemId,MaterialRoles.Item);
+            if(obj.Category==-74)
+            {
+                var seedMap=core.Bindings.Find("stardew",itemId,MaterialRoles.Seed);
+                if(HostFounderCandidateSelection.IsEligibleSeed(true,itemMap,seedMap,
+                    itemMap?.SpeciesId??string.Empty))return true;
+                continue;
+            }
+            var harvestMap=core.Bindings.Find("stardew",itemId,MaterialRoles.Harvest);
+            if(itemMap==null||harvestMap==null)continue;
+            string species=harvestMap.SpeciesId??string.Empty;
+            var rules=core.ReproductionRules.ForSpecies(species);
+            bool clonalOnly=rules.Count>0&&rules.All(rule=>rule.Mode==ReproductionMode.Clonal);
+            if(HostFounderCandidateSelection.IsEligibleAsexualHarvest(true,itemMap,harvestMap,
+                species,clonalOnly||allowMappedHarvest))return true;
+        }
+        return false;
     }
 }

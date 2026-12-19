@@ -1,5 +1,5 @@
-using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
 
 namespace StardewGenetics.Host;
@@ -7,14 +7,53 @@ namespace StardewGenetics.Host;
 /// <summary>游戏存档范围内的内存事务会话；未保存退出时丢弃。</summary>
 internal sealed class HostSaveSession : IDisposable
 {
-    private readonly SaveBoundCheckpoint checkpoint;
+    private readonly TrackedStore tracked;
     private bool disposed;
     private bool saving;
     private bool writeBlocked;
     private bool recoveryCheckpointPending;
     private Func<bool>? externalGate;
-    internal ICoreTransactionStore Store=>checkpoint.Store;
-    private HostSaveSession(SaveBoundCheckpoint checkpoint)=>this.checkpoint=checkpoint;
+
+    /// <summary>
+    /// 会话内只读快照与回执的会话级视图：每次成功提交后同步缓存最新已提交快照，
+    /// 使高频只读路径与检查点捕获无需反复反序列化同一内存 JSON；所有提交仍委托原存储原子比较交换。
+    /// </summary>
+    private sealed class TrackedStore : ICoreTransactionStore
+    {
+        private readonly ICoreTransactionStore inner;
+        private readonly Dictionary<string,TransactionReceipt> receipts=new(StringComparer.Ordinal);
+        internal CoreSaveSnapshot Snapshot {get;private set;}
+        internal long Revision=>Snapshot.Revision;
+        internal TrackedStore(InMemoryCoreTransactionStore inner)
+        {
+            this.inner=inner;
+            var initial=inner.Export();
+            Snapshot=initial.State;
+            foreach(var receipt in initial.Receipts)receipts[receipt.Id]=CopyReceipt(receipt);
+        }
+        public CoreSaveSnapshot Read()=>Snapshot;
+        public TransactionReceipt? Find(string id)=>
+            receipts.TryGetValue(id,out var receipt)?CopyReceipt(receipt):null;
+        public bool TryCommit(long expectedRevision,CoreSaveSnapshot next,TransactionReceipt receipt)
+        {
+            if(!inner.TryCommit(expectedRevision,next,receipt))return false;
+            Snapshot=next;
+            receipts[receipt.Id]=CopyReceipt(receipt);
+            return true;
+        }
+        internal string EncodeCheckpoint()=>TransactionCheckpointCodec.Encode(
+            new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
+                .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray())));
+        private static TransactionReceipt CopyReceipt(TransactionReceipt receipt)=>
+            receipt with {Events=Array.AsReadOnly(receipt.Events.ToArray())};
+    }
+
+    private HostSaveSession(SaveBoundCheckpoint checkpoint)
+    {
+        tracked=new TrackedStore(checkpoint.Store);
+    }
+    internal ICoreTransactionStore Store=>tracked;
+    internal long CoreRevision=>tracked.Revision;
     internal static HostSaveSession Open(GeneticsCore core,string saveId,string? saved)
     {
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Rules or save unavailable.");
@@ -46,7 +85,7 @@ internal sealed class HostSaveSession : IDisposable
     internal string Capture()
     {
         if(!CanBeginTransaction)throw new InvalidOperationException("Save session unavailable for transaction checkpoint.");
-        return checkpoint.Capture();
+        return tracked.EncodeCheckpoint();
     }
 
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
@@ -54,7 +93,7 @@ internal sealed class HostSaveSession : IDisposable
     {
         if(disposed||saving||writeBlocked)throw new InvalidOperationException("Save session unavailable.");
         saving=true;
-        try{return checkpoint.Capture();}
+        try{return tracked.EncodeCheckpoint();}
         catch{writeBlocked=true;throw;}
     }
 

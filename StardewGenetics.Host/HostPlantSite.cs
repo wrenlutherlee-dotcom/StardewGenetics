@@ -30,7 +30,13 @@ internal static class HostPlantSite
     }
 
     internal static bool IsLoaded(GameLocation? location)
-        =>location!=null&&LoadedLocations().Any(candidate=>ReferenceEquals(candidate,location));
+    {
+        if(location==null)return false;
+        if(ReferenceEquals(Game1.currentLocation,location))return true;
+        foreach(var candidate in Game1.locations)
+            if(ReferenceEquals(candidate,location))return true;
+        return false;
+    }
 
     internal static GameLocation? FindLocation(HoeDirt? dirt)
     {

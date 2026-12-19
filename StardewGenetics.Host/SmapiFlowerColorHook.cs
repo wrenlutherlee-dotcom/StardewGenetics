@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 
 namespace StardewGenetics.Host;
@@ -24,13 +25,12 @@ internal static class SmapiFlowerColorHook
     {
         if(Context.IsMainPlayer)callback?.Invoke(__instance);
     }
-    internal static void Apply(Crop crop,GeneticsCore core,HostSaveSession save)
+    internal static void Apply(Crop crop,GeneticsCore core,HostSaveSession save,
+        CoreSaveState state,long revision)
     {
-        if(crop.dead.Value||!crop.programColored.Value||
+        if(crop.dead.Value||!crop.programColored.Value||state==null||save.CoreRevision!=revision||
             !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return;
-        var snapshot=save.Store.Read();
-        if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state))return;
-        var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
+        var resolved=PlantBinding.Resolve(raw,state.SaveId,"stardew",crop.netSeedIndex.Value,
             core.Bindings,state.Lifecycle.Find);
         if(resolved.Status!=PlantBindingStatus.Resolved)return;
         var id=resolved.Binding!.Material!.Record.MaterialId!;
@@ -38,7 +38,7 @@ internal static class SmapiFlowerColorHook
             .Plan(id,FlowerColorSelection.Trigger,state.Lifecycle.Find);
         if(plan==null)return;
         var color=FlowerColorSelection.Select(plan);
-        if(color==null||save.Store.Read().Revision!=snapshot.Revision)return;
+        if(color==null||save.CoreRevision!=revision)return;
         var target=new Color(color.Red,color.Green,color.Blue);
         if(crop.tintColor.Value==target)return;
         crop.tintColor.Value=target;

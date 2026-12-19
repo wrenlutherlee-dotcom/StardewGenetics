@@ -170,8 +170,8 @@ internal static class SmapiHarvestSlotPreparation
             if(reservedHutOutputs!=null)
             {
                 if(reservedHutOutputs.Count!=quantity||
-                    reservedHutOutputs.Where(slot=>slot==null||slot.IsGround||
-                        slot.Quality!=harvest.Quality||
+                    reservedHutOutputs.Where((slot,index)=>slot==null||slot.IsGround||
+                        slot.Quality!=(index==0?harvest.Quality:0)||
                         !HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out _)||
                         kind!="junimo-hut"||owner!=junimoHutOwner).Any())return null;
                 outputs.AddRange(reservedHutOutputs);
@@ -186,7 +186,7 @@ internal static class SmapiHarvestSlotPreparation
                 }
                 for(int index=0;index<quantity;index++)
                     outputs.Add(new(HostInventoryAddressEvidence.StockSlot("junimo-hut",
-                        junimoHutOwner,slots[index]),slots[index],harvest.Quality));
+                        junimoHutOwner,slots[index]),slots[index],index==0?harvest.Quality:0));
             }
         }
         else if(!scythe)

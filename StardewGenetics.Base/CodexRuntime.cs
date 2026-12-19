@@ -490,6 +490,9 @@ internal sealed class CodexRuntime
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||
             inspection==null||!config.ShowGeneticTooltips||!Context.IsWorldReady)return null;
+        // 普通物品悬停每帧调用描述补丁：无遗传/载体绑定键时直接返回，避免无意义排序与 SHA-256。
+        if(item==null||(!item.modData.ContainsKey(TastingContract.MaterialBindingKey)&&
+            !item.modData.ContainsKey(TastingContract.CarrierBindingKey)))return null;
         string signature=TooltipSignature(item);
         long hostRevision=inspection.InspectionRevision;
         if(tooltipCache.TryGet(item,signature,hostRevision,cacheVersion,out var cached))return cached;
