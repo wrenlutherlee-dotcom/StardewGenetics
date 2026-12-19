@@ -53,13 +53,18 @@ internal static class SmapiShopSeedPurchaseHook
         }
         try
         {
+            bool boundOffer=item is Item offerItem&&SmapiBatchHook.IsManaged(offerItem);
             if(player==null||blocked||save==null||transactions==null||secret==null||secret.Length<32||
                 !Context.IsWorldReady||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
-                !ReferenceEquals(Game1.activeClickableMenu,shop))
+                !ReferenceEquals(Game1.activeClickableMenu,shop)||!save.CanBeginTransaction)
+            {
+                // 未绑定遗传身份的普通商店种子商品在宿主不可用时放行原版购买，避免阻塞普通玩法；
+                // 已绑定/受管商品继续 fail-closed。
+                if(!boundOffer&&Context.IsMainPlayer)return null;
                 return Failure("shop-host-unavailable",null,false,log);
+            }
             int rowIndex=shop.forSale.IndexOf(item);
             bool canPurchase=rowIndex>=0&&(shop.canPurchaseCheck==null||shop.canPurchaseCheck(rowIndex));
-            if(!save.CanBeginTransaction)return Failure("shop-host-unavailable",shop,false,log);
             if(item is not Object obj||item is not Item saleItem)
                 return Failure("shop-invalid-request",shop,false,log);
             var rawSnapshot=save.Store.Read();

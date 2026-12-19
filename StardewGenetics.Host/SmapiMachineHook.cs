@@ -43,25 +43,26 @@ internal static class SmapiMachineHook
     [ThreadStatic] private static MachineScope? active;
     private static Func<StardewValley.Object,Farmer,Item,int,int,bool>? consume;
     private static Func<Item,bool>? track;
+    private static Func<bool>? ordinaryInterceptionAvailable;
     private static Action<string>? log;
     private static Action? uncertain;
 
     internal static void Install(Harmony harmony,
         Func<StardewValley.Object,Farmer,Item,int,int,bool> executeConsumption,
-        Action<string>? report,Func<Item,bool>? shouldTrack=null,Action? onUncertain=null)
+        Action<string>? report,Func<Item,bool>? shouldTrack=null,Action? onUncertain=null,
+        Func<bool>? ordinaryAvailable=null)
     {
         ArgumentNullException.ThrowIfNull(harmony);
         consume=executeConsumption??throw new ArgumentNullException(nameof(executeConsumption));
         log=report;track=shouldTrack;uncertain=onUncertain;
-        var drop=AccessTools.Method(typeof(StardewValley.Object),nameof(StardewValley.Object.performObjectDropInAction),
+        ordinaryInterceptionAvailable=ordinaryAvailable;
+        var drop=SmapiHarmonyTargets.Declared(typeof(StardewValley.Object),nameof(StardewValley.Object.performObjectDropInAction),
             new[]{typeof(Item),typeof(bool),typeof(Farmer),typeof(bool)});
-        var take=AccessTools.Method(typeof(StardewValley.Object),nameof(StardewValley.Object.ConsumeInventoryItem),
+        var take=SmapiHarmonyTargets.Declared(typeof(StardewValley.Object),nameof(StardewValley.Object.ConsumeInventoryItem),
             new[]{typeof(Farmer),typeof(Item),typeof(int)});
-        var place=AccessTools.Method(typeof(StardewValley.Object),nameof(StardewValley.Object.PlaceInMachine),
+        var place=SmapiHarmonyTargets.Declared(typeof(StardewValley.Object),nameof(StardewValley.Object.PlaceInMachine),
             new[]{typeof(StardewValley.GameData.Machines.MachineData),typeof(Item),typeof(bool),
                 typeof(Farmer),typeof(bool),typeof(bool)});
-        if(drop==null||take==null||place==null)
-            throw new InvalidOperationException("Vanilla machine consumption methods unavailable.");
         harmony.Patch(drop,
             prefix:new HarmonyMethod(typeof(SmapiMachineHook),nameof(DropInPrefix)),
             postfix:new HarmonyMethod(typeof(SmapiMachineHook),nameof(DropInPostfix)));
@@ -70,7 +71,8 @@ internal static class SmapiMachineHook
     }
 
     private static bool Tracked(Item? item)
-        =>item!=null&&(SmapiBatchHook.IsManaged(item)||track?.Invoke(item)==true);
+        =>item!=null&&(SmapiBatchHook.IsManaged(item)||
+            (track?.Invoke(item)==true&&ordinaryInterceptionAvailable?.Invoke()!=false));
 
     private static int FindPlayerSlot(Farmer player,Item item)
     {

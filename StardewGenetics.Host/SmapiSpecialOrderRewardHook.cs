@@ -35,8 +35,7 @@ internal static class SmapiSpecialOrderRewardHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
-        var target=AccessTools.Method(typeof(SpecialOrder),nameof(SpecialOrder.Update));
-        if(target==null)throw new InvalidOperationException("Vanilla SpecialOrder.Update unavailable.");
+        var target=SmapiHarmonyTargets.Declared(typeof(SpecialOrder),nameof(SpecialOrder.Update),Type.EmptyTypes);
         callback=handle;
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiSpecialOrderRewardHook),nameof(Prefix)));
     }

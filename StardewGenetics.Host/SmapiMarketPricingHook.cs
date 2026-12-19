@@ -20,8 +20,7 @@ internal static class SmapiMarketPricingHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         adjust=adjustPrice??throw new ArgumentNullException(nameof(adjustPrice));
-        var method=AccessTools.Method(typeof(Object),nameof(Object.sellToStorePrice),new[]{typeof(long)})
-            ??throw new InvalidOperationException("Vanilla sell price method unavailable.");
+        var method=SmapiHarmonyTargets.Declared(typeof(Object),nameof(Object.sellToStorePrice),new[]{typeof(long)});
         harmony.Patch(method,postfix:new HarmonyMethod(typeof(SmapiMarketPricingHook),nameof(SellToStorePricePostfix))
         {
             priority=Priority.Last

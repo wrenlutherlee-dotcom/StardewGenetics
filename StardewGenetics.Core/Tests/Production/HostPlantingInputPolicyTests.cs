@@ -16,6 +16,21 @@ public sealed class HostPlantingInputPolicyTests
             isOrdinarySeed,hasExplicitSeedMapping));
     }
 
+    [Theory]
+    [InlineData(true,true,false,false,false)]
+    [InlineData(true,true,false,true,true)]
+    [InlineData(true,true,true,false,true)]
+    [InlineData(true,false,true,false,true)]
+    [InlineData(true,false,false,true,false)]
+    [InlineData(false,true,true,true,false)]
+    public void UnboundMappedSeedsFailOpenOnlyWhenOrdinaryHostPathUnavailableAndBoundSeedsStayProtected(
+        bool isOrdinarySeed,bool hasExplicitSeedMapping,bool hasGeneticBinding,bool ordinaryHostAvailable,
+        bool expected)
+    {
+        Assert.Equal(expected,HostPlantingInputPolicy.ShouldIntercept(
+            isOrdinarySeed,hasExplicitSeedMapping,hasGeneticBinding,ordinaryHostAvailable));
+    }
+
     [Fact]
     public void InterceptedAttemptNeverReturnsSuccessToVanillaPlacementAction()
     {

@@ -18,12 +18,13 @@ internal static class SmapiTastingHook
     {
         runtime=tastingRuntime;
         log=warn;
+        var harmony=new Harmony(modId);
+        var patched=new List<MethodInfo>();
         try
         {
-            var harmony=new Harmony(modId);
             var eat=AccessTools.Method(typeof(Farmer),nameof(Farmer.eatHeldObject),Type.EmptyTypes);
             var done=AccessTools.Method(typeof(Farmer),nameof(Farmer.doneEating),Type.EmptyTypes);
-            if(eat==null||done==null)
+            if(!IsDeclaredPatchable(eat,typeof(Farmer))||!IsDeclaredPatchable(done,typeof(Farmer)))
             {
                 warn?.Invoke("Base tasting hook targets are unavailable; tasting observation is disabled.");
                 return false;
@@ -34,14 +35,30 @@ internal static class SmapiTastingHook
             };
             var postfix=new HarmonyMethod(Require(nameof(EatHeldObjectPostfix)));
             var finalizer=new HarmonyMethod(Require(nameof(EatHeldObjectFinalizer)));
-            harmony.Patch(eat,prefix:prefix,postfix:postfix,finalizer:finalizer);
-            harmony.Patch(done,postfix:new HarmonyMethod(Require(nameof(DoneEatingPostfix))));
+            patched.Add(eat!);
+            harmony.Patch(eat!,prefix:prefix,postfix:postfix,finalizer:finalizer);
+            patched.Add(done!);
+            harmony.Patch(done!,postfix:new HarmonyMethod(Require(nameof(DoneEatingPostfix))));
             return true;
         }
         catch(Exception ex)
         {
+            UnpatchInstalled(harmony,modId,patched);
             warn?.Invoke($"Base tasting hook installation failed: {ex.GetType().Name}: {ex.Message}");
             return false;
+        }
+    }
+
+    private static bool IsDeclaredPatchable(MethodInfo? method,Type declaringType)
+        =>method!=null&&method.DeclaringType==declaringType&&
+          !method.IsAbstract&&!method.ContainsGenericParameters;
+
+    private static void UnpatchInstalled(Harmony harmony,string modId,IEnumerable<MethodInfo> patched)
+    {
+        foreach(var method in patched.Distinct())
+        {
+            try{harmony.Unpatch(method,HarmonyPatchType.All,modId);}
+            catch{}
         }
     }
 

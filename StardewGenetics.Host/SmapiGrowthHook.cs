@@ -14,8 +14,7 @@ internal static class SmapiGrowthHook
     private static Action<HoeDirt>? callback;
     internal static void Install(Harmony harmony,Action<HoeDirt> apply)
     {
-        var method=AccessTools.Method(typeof(HoeDirt),nameof(HoeDirt.applySpeedIncreases),new[]{typeof(Farmer)});
-        if(method==null)throw new InvalidOperationException("Vanilla growth method unavailable.");
+        var method=SmapiHarmonyTargets.Declared(typeof(HoeDirt),nameof(HoeDirt.applySpeedIncreases),new[]{typeof(Farmer)});
         harmony.Patch(method,postfix:new HarmonyMethod(typeof(SmapiGrowthHook),nameof(Postfix)){priority=Priority.Last});
         callback=apply;
     }

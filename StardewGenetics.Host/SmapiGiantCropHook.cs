@@ -16,10 +16,8 @@ internal static class SmapiGiantCropHook
     internal static void Install(Harmony harmony,Action<Crop>? onBlocked=null)
     {
         ArgumentNullException.ThrowIfNull(harmony);
-        var method=AccessTools.Method(typeof(Crop),nameof(Crop.TryGrowGiantCrop),
+        var method=SmapiHarmonyTargets.Declared(typeof(Crop),nameof(Crop.TryGrowGiantCrop),
             new[]{typeof(bool),typeof(Random)});
-        if(method==null)
-            throw new InvalidOperationException("Vanilla Crop.TryGrowGiantCrop(bool, Random) is unavailable.");
         blocked=onBlocked;
         harmony.Patch(method,prefix:new HarmonyMethod(typeof(SmapiGiantCropHook),nameof(Prefix)));
     }

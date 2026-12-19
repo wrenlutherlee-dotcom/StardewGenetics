@@ -1,3 +1,4 @@
+using System.Reflection;
 using HarmonyLib;
 using StardewValley;
 using StardewValley.Menus;
@@ -17,32 +18,40 @@ internal static class SmapiTooltipHook
     {
         suffixProvider=provider;
         hoverTracker=tracker;
+        var harmony=new Harmony(modId);
+        var patched=new List<MethodInfo>();
         try
         {
-            var harmony=new Harmony(modId);
             int patches=0;
-            var description=AccessTools.Method(typeof(StardewValley.Object),"getDescription");
-            if(description!=null)
+            var description=AccessTools.Method(typeof(StardewValley.Object),"getDescription",Type.EmptyTypes);
+            if(IsDeclaredPatchable(description,typeof(StardewValley.Object)))
             {
-                harmony.Patch(description,postfix:new HarmonyMethod(
-                    typeof(SmapiTooltipHook).GetMethod(nameof(DescriptionPostfix),
-                        System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic)));
+                var method=typeof(SmapiTooltipHook).GetMethod(nameof(DescriptionPostfix),
+                    BindingFlags.Static|BindingFlags.NonPublic)
+                    ??throw new MissingMethodException(nameof(SmapiTooltipHook),nameof(DescriptionPostfix));
+                patched.Add(description!);
+                harmony.Patch(description!,postfix:new HarmonyMethod(method));
                 patches++;
             }
-            var hoverPrefix=new HarmonyMethod(typeof(SmapiTooltipHook).GetMethod(nameof(HoverPrefix),
-                System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic));
+            var hoverMethod=typeof(SmapiTooltipHook).GetMethod(nameof(HoverPrefix),
+                BindingFlags.Static|BindingFlags.NonPublic)
+                ??throw new MissingMethodException(nameof(SmapiTooltipHook),nameof(HoverPrefix));
+            var hoverPrefix=new HarmonyMethod(hoverMethod);
             foreach(var method in typeof(IClickableMenu).GetMethods(
-                System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic|
-                System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.Instance))
+                BindingFlags.Public|BindingFlags.NonPublic|
+                BindingFlags.Static|BindingFlags.Instance))
             {
                 if(method.Name is not ("drawHoverText" or "drawToolTip"))continue;
+                if(!IsDeclaredPatchable(method,typeof(IClickableMenu)))continue;
                 if(!method.GetParameters().Any(parameter=>
                     parameter.ParameterType==typeof(Item)&&parameter.Name=="hoveredItem"))continue;
+                patched.Add(method);
                 harmony.Patch(method,prefix:hoverPrefix);
                 patches++;
             }
             if(patches<2)
             {
+                UnpatchInstalled(harmony,modId,patched);
                 log?.Invoke($"Base tooltip hook installed with limited targets ({patches}); item tooltip support may be unavailable.");
                 return false;
             }
@@ -50,8 +59,22 @@ internal static class SmapiTooltipHook
         }
         catch(Exception ex)
         {
+            UnpatchInstalled(harmony,modId,patched);
             log?.Invoke($"Base tooltip hook installation failed: {ex.GetType().Name}: {ex.Message}");
             return false;
+        }
+    }
+
+    private static bool IsDeclaredPatchable(MethodInfo? method,Type declaringType)
+        =>method!=null&&method.DeclaringType==declaringType&&
+          !method.IsAbstract&&!method.ContainsGenericParameters;
+
+    private static void UnpatchInstalled(Harmony harmony,string modId,IEnumerable<MethodInfo> patched)
+    {
+        foreach(var method in patched.Distinct())
+        {
+            try{harmony.Unpatch(method,HarmonyPatchType.All,modId);}
+            catch{}
         }
     }
 

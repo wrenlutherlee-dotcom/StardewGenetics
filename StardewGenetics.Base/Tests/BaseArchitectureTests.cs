@@ -229,7 +229,32 @@ public sealed class BaseArchitectureTests
             }
             bool spaceCoreAdapter=source.EndsWith(Path.Combine("Gameplay","SpaceCoreGeneticsSkillAdapter.cs"),
                 StringComparison.Ordinal);
-            if(!spaceCoreAdapter)
+            bool gmcmAdapter=source.EndsWith(Path.Combine("GmcmConfigIntegration.cs"),
+                StringComparison.Ordinal);
+            if(gmcmAdapter)
+            {
+                Assert.Contains("namespace StardewGenetics.Base;",text,StringComparison.Ordinal);
+                Assert.Contains("public interface IGenericModConfigMenuApi",text,StringComparison.Ordinal);
+                Assert.Contains("ApiModId=\"spacechase0.GenericModConfigMenu\"",text,StringComparison.Ordinal);
+                Assert.Contains("helper.ModRegistry.Get(ApiModId)==null",text,StringComparison.Ordinal);
+                Assert.Contains("helper.ModRegistry.GetApi<IGenericModConfigMenuApi>(ApiModId)",text,StringComparison.Ordinal);
+                Assert.Contains("helper.WriteConfig(config)",text,StringComparison.Ordinal);
+                Assert.Contains("config.Normalize();",text,StringComparison.Ordinal);
+                Assert.Contains("ResetExposedPreferences",text,StringComparison.Ordinal);
+                Assert.Contains("AddSectionTitle(",text,StringComparison.Ordinal);
+                Assert.Contains("AddKeybind(",text,StringComparison.Ordinal);
+                Assert.Contains("AddBoolOption(",text,StringComparison.Ordinal);
+                foreach(var forbidden in new[]
+                        {
+                            "using GenericModConfigMenu","GenericModConfigMenu.Framework","HarmonyLib",
+                            "EnableDeveloperDiagnostics","MaxTastingRecordsPerPlayer","AddNumberOption",
+                            "ResearchDifficulty","SetDifficulty","File.WriteAllText","File.ReadAllText",
+                            "JsonSerializer","SubmitOperation","SubmitGeneBankOperation","GeneticsService",
+                            "ContentPatcher","Automate","using SpaceCore"
+                        })
+                    Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
+            }
+            if(!spaceCoreAdapter&&!gmcmAdapter)
             {
                 foreach(var unusedFramework in new[]
                         {
@@ -246,7 +271,7 @@ public sealed class BaseArchitectureTests
                         })
                     Assert.DoesNotContain(forbiddenCall,text,StringComparison.Ordinal);
             }
-            else
+            else if(spaceCoreAdapter)
             {
                 Assert.Contains("using SpaceCore;",text,StringComparison.Ordinal);
                 Assert.Contains("Skills.RegisterSkill(",text,StringComparison.Ordinal);

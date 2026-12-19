@@ -60,8 +60,7 @@ internal static class SmapiConsumptionHook
         shopSeedPurchase=executeShopSeedPurchase;
         void Patch(Type type,string name,Type[] args,string prefix,string? finalizer=null)
         {
-            var target=AccessTools.Method(type,name,args)??throw new InvalidOperationException(
-                $"Vanilla consumption method unavailable: {type.Name}.{name}");
+            var target=SmapiHarmonyTargets.Declared(type,name,args);
             harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiConsumptionHook),prefix),
                 finalizer:finalizer==null?null:new HarmonyMethod(typeof(SmapiConsumptionHook),finalizer));
         }
@@ -74,7 +73,10 @@ internal static class SmapiConsumptionHook
             new[]{typeof(string),typeof(Dictionary<ISalable,ItemStockInformation> )},nameof(ResaleStockPrefix));
         Patch(typeof(ShopMenu),"tryToPurchaseItem",
             new[]{typeof(ISalable),typeof(ISalable),typeof(int),typeof(int),typeof(int)},nameof(PurchasePrefix));
-        Patch(typeof(ShopMenu),"cleanupBeforeExit",Type.EmptyTypes,nameof(CloseShopPrefix));
+        // 1.6.15 的 ShopMenu 不重写 cleanupBeforeExit；必须显式补丁基类声明，
+        // 并在前缀中按实例类型与运行时状态限定为当前受跟踪的营业菜单。
+        var cleanup=SmapiHarmonyTargets.Declared(typeof(IClickableMenu),"cleanupBeforeExit",Type.EmptyTypes);
+        harmony.Patch(cleanup,prefix:new HarmonyMethod(typeof(SmapiConsumptionHook),nameof(CleanupBeforeExitPrefix)));
         Patch(typeof(ShopMenu),nameof(ShopMenu.emergencyShutDown),Type.EmptyTypes,nameof(CloseShopPrefix));
         Patch(typeof(ShopLocation),nameof(ShopLocation.DayUpdate),new[]{typeof(int)},
             nameof(ShopDayPrefix),nameof(ShopDayFinalizer));
@@ -295,9 +297,16 @@ internal static class SmapiConsumptionHook
         return true;
     }
 
+    /// <summary>仅处理当前主机受跟踪的 ShopMenu 退出清理；其他菜单共享基类方法时保持原版行为。</summary>
+    private static bool CleanupBeforeExitPrefix(IClickableMenu __instance)
+    {
+        if(__instance is not ShopMenu shop)return true;
+        return CloseShopPrefix(shop);
+    }
+
     private static bool CloseShopPrefix(ShopMenu __instance)
     {
-        if(!buybacks.ContainsKey(__instance))return true;
+        if(!Context.IsMainPlayer||!buybacks.ContainsKey(__instance))return true;
         if(RetireBuyback(__instance))return true;
         block?.Invoke();
         return false;

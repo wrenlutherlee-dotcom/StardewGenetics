@@ -30,8 +30,7 @@ internal static class SmapiMailAttachmentHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
-        var target=AccessTools.Method(typeof(GameLocation),nameof(GameLocation.mailbox));
-        if(target==null)throw new InvalidOperationException("Vanilla GameLocation.mailbox unavailable.");
+        var target=SmapiHarmonyTargets.Declared(typeof(GameLocation),nameof(GameLocation.mailbox),Type.EmptyTypes);
         callback=handle;
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiMailAttachmentHook),nameof(Prefix)));
     }

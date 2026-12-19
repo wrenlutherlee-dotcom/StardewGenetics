@@ -37,8 +37,7 @@ internal static class SmapiBatchHook
         shippingMove=executeShippingMove??throw new ArgumentNullException(nameof(executeShippingMove));
         void Patch(Type type,string method,Type[] args,string prefix)
         {
-            var target=AccessTools.Method(type,method,args)??throw new InvalidOperationException(
-                $"Vanilla batch method unavailable: {type.Name}.{method}");
+            var target=SmapiHarmonyTargets.Declared(type,method,args);
             harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiBatchHook),prefix));
         }
         Patch(typeof(Item),nameof(Item.canStackWith),new[]{typeof(ISalable)},nameof(CanStackPrefix));

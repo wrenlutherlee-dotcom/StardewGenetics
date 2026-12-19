@@ -59,4 +59,20 @@ internal sealed class BaseConfig
             ?TastingContract.DefaultMaxRecordsPerPlayer
             :Math.Min(MaxTastingRecordsPerPlayer,TastingContract.HardMaxRecordsPerPlayer);
     }
+
+    /// <summary>
+    /// Restore player-adjustable preferences shown in the optional config menu.
+    /// Internal safety gates and capacity limits are intentionally left unchanged.
+    /// </summary>
+    internal void ResetExposedPreferences()
+    {
+        OpenCodexKey=DefaultOpenCodexKey;
+        InspectKey=DefaultInspectKey;
+        OpenGeneBankKey=DefaultOpenGeneBankKey;
+        UprootKey=DefaultUprootKey;
+        UprootModifier=DefaultUprootModifier;
+        ShowGeneticTooltips=true;
+        ShowInspectHints=true;
+        ShowTastingFeedback=true;
+    }
 }

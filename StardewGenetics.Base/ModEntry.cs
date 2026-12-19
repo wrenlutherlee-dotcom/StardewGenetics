@@ -242,6 +242,7 @@ public sealed class ModEntry : Mod
 
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
     {
+        GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor);
         if(hostApi!=null||initializationFailed)return;
         if(!EnsureBrowserUiInitialized())
         {

@@ -45,21 +45,41 @@ internal static class HostPlantSite
             Matches(dirt.Location,dirt.Tile,dirt,IsPotDirt(dirt.Location,dirt.Tile,dirt)))
             return dirt.Location;
         foreach(var location in LoadedLocations())
+        {
+            if(location.Objects==null)continue;
             foreach(var pair in location.Objects.Pairs)
                 if(pair.Value is IndoorPot pot&&ReferenceEquals(pot.hoeDirt?.Value,dirt))
                     return location;
+        }
         return null;
     }
 
     internal static IEnumerable<HostPlant> Enumerate(GameLocation? location)
     {
         if(location==null)yield break;
-        foreach(var pair in location.terrainFeatures.Pairs)
-            if(pair.Value is HoeDirt dirt&&dirt.crop is Crop crop)
-                yield return new(location,pair.Key,dirt,crop,false);
-        foreach(var pair in location.Objects.Pairs)
-            if(pair.Value is IndoorPot pot&&pot.hoeDirt?.Value is HoeDirt dirt&&dirt.crop is Crop crop)
-                yield return new(location,pair.Key,dirt,crop,true);
+        if(location.terrainFeatures!=null)
+            foreach(var pair in location.terrainFeatures.Pairs)
+                if(pair.Value is HoeDirt dirt&&dirt.crop is Crop crop)
+                    yield return new(location,pair.Key,dirt,crop,false);
+        if(location.Objects!=null)
+            foreach(var pair in location.Objects.Pairs)
+                if(pair.Value is IndoorPot pot&&pot.hoeDirt?.Value is HoeDirt dirt&&dirt.crop is Crop crop)
+                    yield return new(location,pair.Key,dirt,crop,true);
+    }
+
+    /// <summary>
+    /// 仅识别有明确普通种子索引的作物（排除野种/采集作物等无 netSeedIndex 的实体），
+    /// 避免把非遗传作物当作已管理植株扫描，也避免对空种子索引解引用。
+    /// </summary>
+    internal static bool TryGetRegularSeedId(Crop? crop,out string seedId)
+    {
+        seedId=string.Empty;
+        if(crop==null||crop.forageCrop.Value||!string.IsNullOrWhiteSpace(crop.whichForageCrop.Value))
+            return false;
+        string? raw=crop.netSeedIndex.Value;
+        if(string.IsNullOrWhiteSpace(raw)||raw=="0")return false;
+        seedId=raw;
+        return true;
     }
 
     internal static IEnumerable<HostPlant> EnumerateAllLoaded()

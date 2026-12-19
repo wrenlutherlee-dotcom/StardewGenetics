@@ -15,8 +15,7 @@ internal static class SmapiMaturityHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(onMatured);
-        var method=AccessTools.Method(typeof(HoeDirt),nameof(HoeDirt.dayUpdate),Type.EmptyTypes);
-        if(method==null)throw new InvalidOperationException("Vanilla HoeDirt.dayUpdate() is unavailable.");
+        var method=SmapiHarmonyTargets.Declared(typeof(HoeDirt),nameof(HoeDirt.dayUpdate),Type.EmptyTypes);
         callback=onMatured;
         harmony.Patch(method,
             prefix:new HarmonyMethod(typeof(SmapiMaturityHook),nameof(Prefix)),

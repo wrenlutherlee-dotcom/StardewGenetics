@@ -7,8 +7,13 @@ internal static class HostPlantingInputPolicy
     /// 仅接管具有明确遗传种子映射的普通种子。
     /// 一旦属于受管理种子，即使事务暂不可用也必须阻止原版绕过遗传绑定。
     /// </summary>
+    internal static bool ShouldIntercept(bool isOrdinarySeed,bool hasExplicitSeedMapping,
+        bool hasGeneticBinding,bool ordinaryHostAvailable)
+        =>isOrdinarySeed&&(hasGeneticBinding||(hasExplicitSeedMapping&&ordinaryHostAvailable));
+
+    /// <summary>Legacy overload: mapping-only decision for callers without binding/host state.</summary>
     internal static bool ShouldIntercept(bool isOrdinarySeed,bool hasExplicitSeedMapping)
-        =>isOrdinarySeed&&hasExplicitSeedMapping;
+        =>ShouldIntercept(isOrdinarySeed,hasExplicitSeedMapping,false,true);
 
     /// <summary>
     /// 被接管的 placementAction 必须向原版返回 false，避免 Utility.tryToPlaceItem 再扣一次种子。

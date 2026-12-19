@@ -13,12 +13,10 @@ internal static class SmapiContainerHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         log=report;
-        var destroy=AccessTools.Method(typeof(GameLocation),"checkDestroyItem",
+        var destroy=SmapiHarmonyTargets.Declared(typeof(GameLocation),"checkDestroyItem",
             new[]{typeof(StardewValley.Object),typeof(Microsoft.Xna.Framework.Vector2),typeof(bool)});
-        var dump=AccessTools.Method(typeof(Chest),nameof(Chest.destroyAndDropContents),
+        var dump=SmapiHarmonyTargets.Declared(typeof(Chest),nameof(Chest.destroyAndDropContents),
             new[]{typeof(Microsoft.Xna.Framework.Vector2)});
-        if(destroy==null||dump==null)
-            throw new InvalidOperationException("Vanilla chest destruction methods unavailable.");
         harmony.Patch(destroy,prefix:new HarmonyMethod(typeof(SmapiContainerHook),nameof(CheckDestroyPrefix)));
         harmony.Patch(dump,prefix:new HarmonyMethod(typeof(SmapiContainerHook),nameof(DestroyContentsPrefix)));
     }

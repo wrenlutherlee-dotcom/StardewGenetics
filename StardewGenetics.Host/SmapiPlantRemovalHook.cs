@@ -51,15 +51,11 @@ internal static class SmapiPlantRemovalHook
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
         ArgumentNullException.ThrowIfNull(handleHarvest);
-        var target=AccessTools.Method(typeof(HoeDirt),nameof(HoeDirt.performToolAction),
+        var target=SmapiHarmonyTargets.Declared(typeof(HoeDirt),nameof(HoeDirt.performToolAction),
             new[]{typeof(Tool),typeof(int),typeof(Vector2)});
-        if(target==null)
-            throw new InvalidOperationException("Vanilla HoeDirt.performToolAction(Tool,int,Vector2) is unavailable.");
-        var destroy=AccessTools.Method(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
-        var harvest=AccessTools.Method(typeof(Crop),nameof(Crop.harvest),
+        var destroy=SmapiHarmonyTargets.Declared(typeof(HoeDirt),"destroyCrop",new[]{typeof(bool)});
+        var harvest=SmapiHarmonyTargets.Declared(typeof(Crop),nameof(Crop.harvest),
             new[]{typeof(int),typeof(int),typeof(HoeDirt),typeof(JunimoHarvester),typeof(bool)});
-        if(destroy==null||harvest==null)
-            throw new InvalidOperationException("Vanilla crop removal/harvest methods are unavailable.");
         callback=handle;
         harvestCallback=handleHarvest;
         harmony.Patch(target,prefix:new HarmonyMethod(

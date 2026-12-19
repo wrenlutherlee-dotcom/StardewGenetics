@@ -233,7 +233,9 @@ public sealed class ModEntry : Mod
                     SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
                     SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
                         message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
-                        ()=>{save?.BlockTransactions();});
+                        ()=>{save?.BlockTransactions();},
+                        ()=>!blocked&&!founderBootstrapBlocked&&founderBootstrap!=null&&save!=null&&
+                            save.CanBeginTransaction&&Context.IsMainPlayer);
                     SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
                     SmapiMaturityHook.Install(harmony,ApplyMaturity);
                     SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
@@ -904,9 +906,17 @@ public sealed class ModEntry : Mod
     private bool InterceptManagedPlanting(StardewValley.Object seed,GameLocation location,
         int pixelX,int pixelY,Farmer? player)
     {
-        if(core==null||!HostPlantingInputPolicy.ShouldIntercept(
-            seed.Category==-74,
-            core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null))
+        if(core==null)
+            return false;
+        bool isOrdinarySeed=seed.Category==-74;
+        bool hasExplicitSeedMapping=core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null;
+        bool hasGeneticBinding=seed.modData.ContainsKey(SmapiMaterialBinding.Key);
+        bool ordinaryHostAvailable=Context.IsMainPlayer
+            ?(!blocked&&planting!=null&&!plantingBlocked&&!founderBootstrapBlocked&&
+                save!=null&&save.CanBeginTransaction)
+            :(network!=null&&network.CanSubmitFieldRequest&&!blocked);
+        if(!HostPlantingInputPolicy.ShouldIntercept(isOrdinarySeed,hasExplicitSeedMapping,
+            hasGeneticBinding,ordinaryHostAvailable))
             return false;
 
         if(!Context.IsMainPlayer)
@@ -968,9 +978,17 @@ public sealed class ModEntry : Mod
         bool probe,Farmer? who,bool returnFalseIfItemConsumed,out bool result)
     {
         result=false;
-        if(core==null||dropInItem is not StardewValley.Object seed||
-            !HostPlantingInputPolicy.ShouldIntercept(seed.Category==-74,
-                core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null))
+        if(core==null||dropInItem is not StardewValley.Object seed)
+            return false;
+        bool isOrdinarySeed=seed.Category==-74;
+        bool hasExplicitSeedMapping=core.Bindings.Find("stardew",seed.QualifiedItemId,MaterialRoles.Seed)!=null;
+        bool hasGeneticBinding=seed.modData.ContainsKey(SmapiMaterialBinding.Key);
+        bool ordinaryHostAvailable=Context.IsMainPlayer
+            ?(!blocked&&planting!=null&&!plantingBlocked&&!founderBootstrapBlocked&&
+                save!=null&&save.CanBeginTransaction)
+            :(network!=null&&network.CanSubmitFieldRequest&&!blocked);
+        if(!HostPlantingInputPolicy.ShouldIntercept(isOrdinarySeed,hasExplicitSeedMapping,
+            hasGeneticBinding,ordinaryHostAvailable))
             return false;
         if(!Context.IsMainPlayer)
         {

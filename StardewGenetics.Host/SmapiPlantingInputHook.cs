@@ -22,18 +22,14 @@ internal static class SmapiPlantingInputHook
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(shouldIntercept);
 
-        var target=AccessTools.Method(typeof(SObject),nameof(SObject.placementAction),
+        var target=SmapiHarmonyTargets.Declared(typeof(SObject),nameof(SObject.placementAction),
             new[]{typeof(GameLocation),typeof(int),typeof(int),typeof(Farmer)});
-        if(target==null)
-            throw new InvalidOperationException("Vanilla Object.placementAction(GameLocation,int,int,Farmer) is unavailable.");
 
         intercept=shouldIntercept;
         potIntercept=shouldInterceptPot;
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiPlantingInputHook),nameof(Prefix)));
-        var pot=AccessTools.Method(typeof(IndoorPot),nameof(IndoorPot.performObjectDropInAction),
+        var pot=SmapiHarmonyTargets.Declared(typeof(IndoorPot),nameof(IndoorPot.performObjectDropInAction),
             new[]{typeof(Item),typeof(bool),typeof(Farmer),typeof(bool)});
-        if(pot==null)
-            throw new InvalidOperationException("Vanilla IndoorPot.performObjectDropInAction is unavailable.");
         harmony.Patch(pot,prefix:new HarmonyMethod(typeof(SmapiPlantingInputHook),nameof(PotPrefix)));
     }
 

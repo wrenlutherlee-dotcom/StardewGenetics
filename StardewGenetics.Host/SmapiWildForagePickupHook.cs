@@ -25,9 +25,8 @@ internal static class SmapiWildForagePickupHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
-        var target=AccessTools.Method(typeof(GameLocation),nameof(GameLocation.checkAction),
+        var target=SmapiHarmonyTargets.Declared(typeof(GameLocation),nameof(GameLocation.checkAction),
             new[]{typeof(xTile.Dimensions.Location),typeof(xTile.Dimensions.Rectangle),typeof(Farmer)});
-        if(target==null)throw new InvalidOperationException("Vanilla GameLocation.checkAction unavailable.");
         callback=handle;
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiWildForagePickupHook),nameof(Prefix)));
     }
@@ -61,6 +60,15 @@ internal static class SmapiWildForagePickupHook
             var facts=BuildFacts(location,spawned,who,tile);
             if(HostWildForagePickupClassifier.ClassifyBranch(core.Bindings,facts)!=HostWildForageBranchDecision.Takeover)
                 return null;
+            if(!facts.HasGeneticBinding)
+            {
+                // 未绑定遗传身份的普通映射采集物：宿主不可用时放行原版，避免阻塞普通拾取；
+                // 已绑定材料仍走 fail-closed 接管路径以保护遗传身份。
+                bool hostAvailable=!blocked&&save!=null&&transactions!=null&&
+                    secret!=null&&secret.Length>=32&&save.CanBeginTransaction&&
+                    Context.IsWorldReady&&Context.IsMainPlayer;
+                if(!hostAvailable)return null;
+            }
             takeover=true;
             return HandleTakeover(location,spawned,tile,who,core,save,transactions,secret,resolveSource,blocked,log);
         }

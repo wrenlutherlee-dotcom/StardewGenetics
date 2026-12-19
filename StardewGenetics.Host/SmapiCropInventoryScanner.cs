@@ -20,8 +20,8 @@ internal static class SmapiCropInventoryScanner
             if(location==null)continue;
             foreach(var plant in HostPlantSite.Enumerate(location))
             {
-                var seedId=plant.Crop.netSeedIndex.Value.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture);
+                // 野种/采集作物（如姜、野山葵等）没有普通种子索引，不属于受管理耕地作物。
+                if(!HostPlantSite.TryGetRegularSeedId(plant.Crop,out var seedId))continue;
                 var raw=plant.Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
                 var fingerprint=Fingerprint(location.NameOrUniqueName,(int)plant.Tile.X,
                     (int)plant.Tile.Y,seedId,plant.Crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}));

@@ -13,9 +13,8 @@ internal static class SmapiGroundPickupHook
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
-        var target=AccessTools.Method(typeof(Debris),nameof(Debris.collect));
-        var update=AccessTools.Method(typeof(Debris),nameof(Debris.updateChunks));
-        if(target==null||update==null)throw new InvalidOperationException("Vanilla Debris methods unavailable.");
+        var target=SmapiHarmonyTargets.Declared(typeof(Debris),nameof(Debris.collect));
+        var update=SmapiHarmonyTargets.Declared(typeof(Debris),nameof(Debris.updateChunks));
         callback=handle;
         retire=handleRetirement??throw new ArgumentNullException(nameof(handleRetirement));
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(Prefix)));

@@ -14,9 +14,8 @@ internal static class SmapiFlowerColorHook
     private static Action<Crop>? callback;
     internal static void Install(Harmony harmony,Action<Crop> apply)
     {
-        var methods=new[]{AccessTools.Method(typeof(Crop),nameof(Crop.newDay)),
-            AccessTools.Method(typeof(Crop),nameof(Crop.growCompletely))};
-        if(methods.Any(m=>m==null))throw new InvalidOperationException("Crop color lifecycle unavailable.");
+        var methods=new[]{SmapiHarmonyTargets.Declared(typeof(Crop),nameof(Crop.newDay),new[]{typeof(int)}),
+            SmapiHarmonyTargets.Declared(typeof(Crop),nameof(Crop.growCompletely),Type.EmptyTypes)};
         foreach(var method in methods)
             harmony.Patch(method,postfix:new HarmonyMethod(typeof(SmapiFlowerColorHook),nameof(Postfix)){priority=Priority.Last});
         callback=apply;
