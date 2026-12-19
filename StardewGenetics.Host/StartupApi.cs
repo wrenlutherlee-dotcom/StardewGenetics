@@ -8,7 +8,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
-    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources
+    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -17,7 +17,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
-        HostApiCapabilities.FounderSources;
+        HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -42,6 +42,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly HostGameplayPolicyRegistry policies=new();
     private readonly HostGameplayPolicyAccess policyAccess;
     private readonly HostFounderSourceRegistry founderSources=new();
+    private readonly HostMarketPricingRegistry marketPricing=new();
     private readonly Action<string>? policyLog;
     private HostGameplayPolicyEngine? gameplayEngine;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
@@ -143,6 +144,18 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     /// <summary>Host 内部调用已注册来源解析器；无解析器或无匹配返回 Default，异常/非法结果返回 Failed。</summary>
     internal HostFounderSourceResolution ResolveFounderSource(HostFounderSourceRequest? request)=>
         founderSources.Resolve(request);
+    /// <summary>B9.4 注册市场价值效果策略；仅启动冻结前有效，不覆盖既有策略。</summary>
+    public HostMarketPricingRegistrationStatus RegisterMarketValuePolicy(string ownerId,
+        HostMarketValuePolicyDefinition? policy)=>
+        marketPricing.Register(ownerId,policy,installed);
+    /// <summary>B9.4 读取已注册市场价值效果策略快照；未安装所有者返回 null。</summary>
+    public HostMarketValuePolicySnapshot? GetMarketValuePolicies(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return marketPricing.Snapshot();
+    }
+    /// <summary>冻结后的市场价值效果 ID 集合；供 Host 售价读取层单次解析使用。</summary>
+    internal IReadOnlySet<string> MarketValueEffectIds=>marketPricing.EffectIds;
     /// <summary>按已安装所有者权限读取当前存档权威种质库快照；客机、未初始化或无存档时安全拒绝。</summary>
     public HostGeneBankSnapshot GetGeneBank(string ownerId)
     {
@@ -611,6 +624,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             HostEffectContracts.Register(candidate);
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
             var frozenEngine=policies.TryFreeze(policyLog);
+            marketPricing.Freeze();
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before publishing startup completion.");
@@ -622,6 +636,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         catch
         {
             policies.Close();
+            marketPricing.Close();
             gameplayEngine=null;
             query=null;
             registrationCompleted=null;
@@ -632,7 +647,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

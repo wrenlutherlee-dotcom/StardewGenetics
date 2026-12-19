@@ -17,6 +17,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostEngineering? engineeringApi;
     private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
     private IGeneticsHostFounderSources? founderSourcesApi;
+    private IGeneticsHostMarketPricing? marketPricingApi;
     private bool policyRegistrationFailed;
     private bool founderSourceRegistered;
     private GeneticsBrowserUi? browserUi;
@@ -292,12 +293,19 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host founder source API is unavailable.");
                 return;
             }
+            var marketPricing=Helper.ModRegistry.GetApi<IGeneticsHostMarketPricing>(BaseHostApiContract.HostModId);
+            if(marketPricing==null)
+            {
+                FailInitialization("Base initialization failed: Host market pricing API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
             breedingApi=breedApi;
             engineeringApi=engApi;
             gameplayPoliciesApi=policyApi;
             founderSourcesApi=founderSourceApi;
+            marketPricingApi=marketPricing;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -357,7 +365,25 @@ public sealed class ModEntry : Mod
             });
             if(!requested)policyRegistrationFailed=true;
             if(policyRegistrationFailed)
+            {
                 Monitor.Log("Base gameplay rule/policy registration was rejected or incomplete; Base will not become ready.",LogLevel.Error);
+                return;
+            }
+            if(marketPricingApi==null)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log("Base market value policy registration failed: Host market pricing API is unavailable.",LogLevel.Error);
+                return;
+            }
+            var marketStatus=marketPricingApi.RegisterMarketValuePolicy(BaseOfficialContent.OwnerId,
+                new HostMarketValuePolicyDefinition(BaseOfficialContent.MarketValueEffectId,
+                    "Official market value multiplier",1,
+                    "Applies the official market_value_multiplier phenotype to eligible genetically identified seeds and harvested produce."));
+            if(marketStatus!=HostMarketPricingRegistrationStatus.Registered)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log($"Base market value policy registration returned {marketStatus}; Base will not become ready.",LogLevel.Error);
+            }
         }
         catch(Exception ex)
         {
@@ -408,7 +434,15 @@ public sealed class ModEntry : Mod
             }
             if(policyRegistrationFailed)
             {
-                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules or profession policies.");
+                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies or market value policy.");
+                return;
+            }
+            var marketPolicies=marketPricingApi?.GetMarketValuePolicies(BaseOfficialContent.OwnerId);
+            if(marketPolicies==null||!marketPolicies.Frozen||
+                !marketPolicies.Policies.Any(policy=>
+                    string.Equals(policy.EffectId,BaseOfficialContent.MarketValueEffectId,StringComparison.Ordinal)))
+            {
+                FailInitialization("Base initialization failed: Host market value pricing policy is unavailable or incompatible.");
                 return;
             }
             var catalog=api.GetQuery()?.GetCatalog();
@@ -571,6 +605,7 @@ public sealed class ModEntry : Mod
         engineeringApi=null;
         gameplayPoliciesApi=null;
         founderSourcesApi=null;
+        marketPricingApi=null;
         policyRegistrationFailed=false;
         founderSourceRegistered=false;
         codexRuntime?.OnReturnedToTitle();

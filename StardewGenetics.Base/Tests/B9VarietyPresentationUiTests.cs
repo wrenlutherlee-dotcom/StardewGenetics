@@ -113,7 +113,7 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Null(VarietyPresentation.ResolvePredictionName(Mutated(record,catalog),catalog,core.Query,
             ResearchDifficulty.Normal,lookup));
 
-        // 品种详情：难度过滤遗传结构、倍性、基因型、表型数值与用途评价，市场价值不宣称实际售价。
+        // 品种详情：难度过滤遗传结构、倍性、基因型、表型数值与用途评价；市场价值说明实际支持范围且不是登记奖励。
         var rules=B74TestSupport.OfficialRules();
         var service=B72TestSupport.OfficialService();
         var casual=VarietyPresentation.BuildDetail(variety,lookupEntity,"(O)472","vegetable",catalog,core.Query,
@@ -128,7 +128,9 @@ public sealed class B9VarietyPresentationUiTests
             casualGenotype!=text.Text("codex.state.untested"));
         Assert.True(B9VarietySupport.ContainsText(casual.Sections,text.Text("variety.detail.market-value-note")));
         Assert.Contains(casual.Sections.SelectMany(section=>section.Rows),row=>
-            row.Value.Contains("not yet applied to actual sale prices",StringComparison.OrdinalIgnoreCase));
+            row.Value.Contains("final sale price = vanilla final sale price × multiplier",StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(casual.Sections.SelectMany(section=>section.Rows),row=>
+            row.Value.Contains("not yet applied",StringComparison.OrdinalIgnoreCase));
         Assert.Contains(casual.Sections,section=>section.Header==text.Text("material.section.evaluation")&&
             section.Rows.Any(row=>row.Label!=text.Text("material.section.evaluation")));
 
@@ -179,7 +181,7 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Single(normalUnmasteredDetail.Sections);
         Assert.DoesNotContain("Golden Parsnip",normalUnmasteredDetail.Sections.SelectMany(section=>section.Rows)
             .Where(row=>row.Label!=text.Text("variety.field.name")).Select(row=>row.Value));
-        Assert.DoesNotContain("not yet applied to actual sale prices",
+        Assert.DoesNotContain("final sale price = vanilla final sale price",
             JsonSerializer.Serialize(normalUnmasteredDetail.Sections),StringComparison.OrdinalIgnoreCase);
 
         // 无合法材料/无内容/身份不匹配：给出不可用状态，不反序列化虚构基因型。

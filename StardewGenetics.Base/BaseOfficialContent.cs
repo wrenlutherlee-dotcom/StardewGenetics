@@ -32,6 +32,8 @@ internal static class BaseOfficialContent
     internal const string CoffeeBeanRarePopulationId=OwnerId+".population.coffee_bean.rare";
     internal const string GrowthSpeedEffectId="StardewGenetics.Host.effect.growth_speed";
     internal const string FlowerColorEffectId="StardewGenetics.Host.effect.flower_color";
+    /// <summary>B9.4 官方市场价值效果 ID；由 Base 在启动注册窗口声明给 Host 售价读取层使用。</summary>
+    internal const string MarketValueEffectId=OwnerId+".effect.market_value_multiplier";
     internal const string SeedlingRole="seedling";
     internal const string SeedlingItemPrefix="StardewGenetics.Base_Seedling_";
     internal const string WorkbenchId="StardewGenetics.Base_Workbench";

@@ -398,7 +398,11 @@ internal static class SmapiConsumptionHook
         try
         {
             int remaining=info.Stock-stockToBuy;
-            var next=info;next.Stock=remaining;
+            // 库存信息是可变类：新建副本再写入，失败回滚才能恢复原库存数量。
+            var next=new ItemStockInformation(info.Price,remaining,tradeItem:info.TradeItem,
+                tradeItemCount:info.TradeItemCount,stockMode:info.LimitedStockMode,syncedKey:info.SyncedKey,
+                itemToSyncStack:info.ItemToSyncStack,stackDrawType:info.StackDrawType,
+                actionsOnPurchase:info.ActionsOnPurchase);
             var stockEffect=HostSlotMutationBatch.CreateStateMutation(
                 ()=>Host(player)&&shop.itemPriceAndStock.ContainsKey(item),
                 ()=>shop.itemPriceAndStock[item],value=>shop.itemPriceAndStock[item]=value,info,next);
@@ -495,7 +499,7 @@ internal static class SmapiConsumptionHook
         {
             var field=AccessTools.Field(typeof(ShopMenu),"sellPercentage");
             if(field?.GetValue(shop) is not float multiplier||!float.IsFinite(multiplier)||multiplier<0)return true;
-            int unit=(int)(item.sellToStorePrice(-1L)*multiplier);
+            int unit=HostMarketPricing.CalculateShopUnitPrice(item.sellToStorePrice(-1L),multiplier);
             long total=(long)unit*quantity;
             if(unit<0||total>int.MaxValue||MoneyMutation(player,(int)total,false) is not { } money)return true;
             var source=SmapiPhysicalItemSlot.Player(player,index,()=>Host(player)&&ReferenceEquals(Game1.activeClickableMenu,shop));

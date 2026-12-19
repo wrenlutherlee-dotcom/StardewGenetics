@@ -71,6 +71,8 @@ public sealed class ModEntry : Mod
     private long cachedMaterialInspectionGeneration=-1;
     private Dictionary<string,TrackedMaterial>? cachedMaterialIndex;
     private string? cachedMaterialSaveId;
+    private readonly HostMarketPriceCache marketPriceCache=new();
+    private IReadOnlySet<string>? marketValueEffectIds;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -239,6 +241,11 @@ public sealed class ModEntry : Mod
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                         InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
                         TryPurchaseShopSeed);
+                    marketPriceCache.Reset();
+                    SmapiMarketPricingHook.Reset();
+                    marketValueEffectIds=startup.MarketValueEffectIds;
+                    if(marketValueEffectIds.Count>0)
+                        SmapiMarketPricingHook.Install(harmony,AdjustGeneticSalePrice);
                 }
                 catch
                 {
@@ -1750,15 +1757,35 @@ public sealed class ModEntry : Mod
         if(!Context.IsMainPlayer)return true;
         try
         {
+            SmapiMarketPricingHook.BeginShippingSettlement();
             if(!SmapiConsumptionHook.RetireClosedBuybacks(all:true))return false;
+            // 先以同一 Core 代次与单次读取快照预算全部出货载荷单价，再逐槽执行既有终止事务，避免逐槽重建缓存。
+            var prepared=new List<(SmapiPhysicalItemSlot Slot,Item Item,Item Payload,int? FinalUnitPrice)>();
             foreach(var slot in SmapiContainerDiscovery.ShippingSlots(Game1.player).ToArray())
             {
                 var item=slot.Read();
                 if(item==null||!SmapiBatchHook.IsManaged(item)||
-                    SmapiConsumptionHook.Payload(item,item.Stack) is not Item payload||
-                    !InterceptManagedRetirement(slot,item,item.Stack,"shipping",payload,null))return false;
-                var farm=Game1.getFarm();
-                if(ReferenceEquals(farm.lastItemShipped,item))farm.lastItemShipped=payload;
+                    SmapiConsumptionHook.Payload(item,item.Stack) is not Item payload)return false;
+                int? finalUnit=null;
+                if(SmapiMarketPricingHook.Installed&&item is StardewValley.Object obj)
+                {
+                    int vanilla=SmapiMarketPricingHook.GetVanillaSellToStorePrice(obj);
+                    int adjusted=AdjustGeneticSalePrice(item,vanilla);
+                    if(adjusted!=vanilla&&adjusted>0)finalUnit=adjusted;
+                }
+                prepared.Add((slot,item,payload,finalUnit));
+            }
+            var farm=Game1.getFarm();
+            foreach(var entry in prepared)
+            {
+                if(!ReferenceEquals(entry.Slot.Read(),entry.Item))return false;
+                if(!InterceptManagedRetirement(entry.Slot,entry.Item,entry.Item.Stack,"shipping",entry.Payload,null))
+                    return false;
+                if(!ReferenceEquals(entry.Slot.Read(),entry.Payload))
+                    throw new InvalidOperationException("Shipping settlement payload mismatch.");
+                if(entry.FinalUnitPrice is int finalUnit)
+                    SmapiMarketPricingHook.TryRegisterShippingPayload(entry.Payload,finalUnit);
+                if(ReferenceEquals(farm.lastItemShipped,entry.Item))farm.lastItemShipped=entry.Payload;
             }
             return !SmapiContainerDiscovery.ShippingSlots(Game1.player).Any();
         }
@@ -2131,6 +2158,7 @@ public sealed class ModEntry : Mod
     /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
+        SmapiMarketPricingHook.EndShippingSettlement();
         if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||
             !Context.IsMainPlayer)return;
         if(!save.CanBeginTransaction)
@@ -2449,6 +2477,8 @@ public sealed class ModEntry : Mod
         lifecyclePending=false;
         lastLifecycleDay=null;
         startup?.CloseEvents();
+        SmapiMarketPricingHook.Reset();
+        marketPriceCache.Reset();
         InvalidateMaterialInspectionCache();
         startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
     }
@@ -2473,6 +2503,49 @@ public sealed class ModEntry : Mod
         startup?.PublishCommitted(result);
     }
 
+    private bool TryEnsureMaterialIndex()
+    {
+        if(cachedMaterialIndex!=null&&cachedMaterialInspectionGeneration==materialInspectionGeneration)
+            return !string.IsNullOrWhiteSpace(cachedMaterialSaveId);
+        if(save==null)return false;
+        var snapshot=save.Store.Read();
+        var index=new Dictionary<string,TrackedMaterial>(StringComparer.Ordinal);
+        foreach(var material in snapshot.Lifecycle.Materials)
+        {
+            var id=material.Record.MaterialId;
+            if(!string.IsNullOrWhiteSpace(id))index[id]=material;
+        }
+        cachedMaterialIndex=index;
+        cachedMaterialSaveId=snapshot.SaveId;
+        cachedMaterialInspectionGeneration=materialInspectionGeneration;
+        return !string.IsNullOrWhiteSpace(cachedMaterialSaveId);
+    }
+
+    private TrackedMaterial? FindCachedMaterial(string id)=>cachedMaterialIndex?.GetValueOrDefault(id);
+
+    // 唯一遗传售价计算回调：仅由原版最终售价读取层后置补丁、商店受管结算与夜间出货预计算调用。
+    private int AdjustGeneticSalePrice(Item item,int vanillaPrice)
+    {
+        if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0||
+            !Context.IsMainPlayer||!save.SessionUsable||vanillaPrice<=0)return vanillaPrice;
+        try
+        {
+            var effects=marketValueEffectIds;
+            if(effects==null||effects.Count==0)return vanillaPrice;
+            if(!TryEnsureMaterialIndex())return vanillaPrice;
+            var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
+            if(raw==null)return vanillaPrice;
+            var multiplier=marketPriceCache.Resolve(item,raw,item.QualifiedItemId,item.Stack,
+                cachedMaterialSaveId!,materialInspectionGeneration,core.EffectiveRuleFingerprint,core.Bindings,
+                core.Phenotypes,effects,FindCachedMaterial);
+            return HostMarketPricing.FinalizePrice(vanillaPrice,multiplier);
+        }
+        catch
+        {
+            return vanillaPrice;
+        }
+    }
+
     /// <summary>只读检查主玩家本地物品或已加载植株；不修改实体、库存或核心状态。</summary>
     private HostMaterialEntityLookup InspectMaterialEntity(string ownerId,object? entity)
     {
@@ -2482,19 +2555,8 @@ public sealed class ModEntry : Mod
         if(!save.SessionUsable)return new(HostMaterialLookupStatus.Unavailable);
         try
         {
-            if(cachedMaterialIndex==null||cachedMaterialInspectionGeneration!=materialInspectionGeneration)
-            {
-                var snapshot=save.Store.Read();
-                var index=new Dictionary<string,TrackedMaterial>(StringComparer.Ordinal);
-                foreach(var material in snapshot.Lifecycle.Materials)
-                {
-                    var id=material.Record.MaterialId;
-                    if(!string.IsNullOrWhiteSpace(id))index[id]=material;
-                }
-                cachedMaterialIndex=index;
-                cachedMaterialSaveId=snapshot.SaveId;
-                cachedMaterialInspectionGeneration=materialInspectionGeneration;
-            }
+            if(!TryEnsureMaterialIndex())
+                return new(HostMaterialLookupStatus.Unavailable);
         }
         catch(Exception ex)
         {
@@ -2503,18 +2565,19 @@ public sealed class ModEntry : Mod
         }
         var saveId=cachedMaterialSaveId;
         if(string.IsNullOrWhiteSpace(saveId))return new(HostMaterialLookupStatus.Unavailable);
-        TrackedMaterial? Find(string id)=>cachedMaterialIndex?.GetValueOrDefault(id);
         if(entity is Crop crop)
         {
             if(crop.Dirt==null||!ReferenceEquals(crop.Dirt.crop,crop)||HostPlantSite.FindLocation(crop.Dirt)==null)
                 return new(HostMaterialLookupStatus.Unavailable,EntityKind:HostMaterialEntityKind.Plant);
             var raw=crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var cropValue)?cropValue:null;
-            return HostMaterialEntityLookupLogic.ResolvePlant(raw,crop.netSeedIndex.Value,saveId,core.Bindings,Find);
+            return HostMaterialEntityLookupLogic.ResolvePlant(raw,crop.netSeedIndex.Value,saveId,core.Bindings,
+                FindCachedMaterial);
         }
         if(entity is Item item)
         {
             var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var itemValue)?itemValue:null;
-            return HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,core.Bindings,Find);
+            return HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,
+                core.Bindings,FindCachedMaterial);
         }
         return new(HostMaterialLookupStatus.UnsupportedEntity);
     }

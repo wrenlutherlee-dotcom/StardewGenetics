@@ -71,13 +71,23 @@ internal static class SmapiBatchHook
     }
     private static bool CanStackPrefix(Item __instance,ISalable other,ref bool __result)
     {
-        if(checkingCompatibility||!IsManaged(__instance)&&!IsManaged(other as Item))return true;
-        __result=false;return false;
+        if(checkingCompatibility)return true;
+        var otherItem=other as Item;
+        if(IsManaged(__instance)||IsManaged(otherItem)||
+            !SmapiMarketPricingHook.CanMergeShippingPayloads(__instance,otherItem))
+        {
+            __result=false;return false;
+        }
+        return true;
     }
     private static bool AddStackPrefix(Item __instance,Item otherStack,ref int __result)
     {
-        if(!IsManaged(__instance)&&!IsManaged(otherStack))return true;
-        __result=otherStack?.Stack??0;return false;
+        if(IsManaged(__instance)||IsManaged(otherStack)||
+            !SmapiMarketPricingHook.CanMergeShippingPayloads(__instance,otherStack))
+        {
+            __result=otherStack?.Stack??0;return false;
+        }
+        return true;
     }
     private static bool OtherLeftPrefix(InventoryMenu __instance,int x,int y,Item? toPlace,ref Item? __result)
     {
