@@ -51,6 +51,7 @@ internal sealed class GeneBankRecordView
     internal int? VisibleGeneration {get;init;}
     internal string VisibleGenerationText {get;init;}="";
     internal string PhenotypeSignature {get;init;}="";
+    internal string? VisibleVarietyName {get;init;}
     internal string SearchText {get;init;}="";
     internal bool IsCarrier {get;init;}
     internal string CarrierSummary {get;init;}="";
@@ -84,7 +85,7 @@ internal static class GeneBankPresentation
         EvaluationService? evaluationService=null,EvaluationRuleSet? ruleSet=null,
         EvaluationAuthority authority=EvaluationAuthority.HostAuthoritative,string saveScopeId="default",
         IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
-        Func<string,string?>? categoryResolver=null)
+        Func<string,string?>? categoryResolver=null,VarietyGenotypeLookup? varietyLookup=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if(records==null||records.Count==0)return Array.Empty<GeneBankRecordView>();
@@ -99,7 +100,7 @@ internal static class GeneBankPresentation
             result.Add(record.IsCarrier
                 ?BuildCarrierOne(record,carriers.GetValueOrDefault(record.RecordId),text)
                 :BuildOne(record,catalog,query,state,difficulty,text,evaluationService,ruleSet,authority,
-                    saveScopeId,effectRanges,evaluationDisplayDecimals,categoryResolver));
+                    saveScopeId,effectRanges,evaluationDisplayDecimals,categoryResolver,varietyLookup));
         }
         return result.AsReadOnly();
     }
@@ -224,7 +225,7 @@ internal static class GeneBankPresentation
         IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
         EvaluationService? evaluationService,EvaluationRuleSet? ruleSet,EvaluationAuthority authority,
         string saveScopeId,IReadOnlyDictionary<string,TastingEffectRange>? effectRanges,int evaluationDisplayDecimals,
-        Func<string,string?>? categoryResolver)
+        Func<string,string?>? categoryResolver,VarietyGenotypeLookup? varietyLookup)
     {
         string itemName=string.IsNullOrWhiteSpace(record.DisplayName)
             ?text.Text("bank.item.unnamed")
@@ -255,8 +256,21 @@ internal static class GeneBankPresentation
             ?new MaterialEvaluationPresentationOptions(evaluationService,ruleSet,authority,saveScopeId,
                 category,effectRanges,evaluationDisplayDecimals)
             :null;
+        MaterialVarietyPresentation? varietyPresentation=null;
+        if(material!=null&&record.Lookup!=null&&query!=null&&catalog!=null&&catalog.RulesFrozen)
+        {
+            try
+            {
+                varietyPresentation=VarietyPresentation.ForMaterial(record.MaterialId,material.Record,state,
+                    catalog,query,difficulty,varietyLookup);
+            }
+            catch(Exception)
+            {
+                varietyPresentation=null;
+            }
+        }
         var detail=CodexPresentation.BuildMaterial(record.Lookup,itemName,catalog,query,state,difficulty,text,null,
-            evaluationOptions,null,false,phenotypeEvaluated,phenotypeEffects,phenotypeInput);
+            evaluationOptions,null,false,phenotypeEvaluated,phenotypeEffects,phenotypeInput,varietyPresentation);
         var useEvaluations=BuildUseEvaluations(record,speciesId,record.QualifiedItemId,category,phenotypeInput,
             difficulty,evaluationService,ruleSet,authority,saveScopeId,effectRanges,evaluationDisplayDecimals,
             text);
@@ -393,6 +407,8 @@ internal static class GeneBankPresentation
             VisibleGeneration=generation,
             VisibleGenerationText=generationText,
             PhenotypeSignature=phenotypeSignature,
+            VisibleVarietyName=varietyPresentation?.Allowed==true&&varietyPresentation.GenotypeKnown
+                ?varietyPresentation.VarietyName:null,
             SearchText=string.Join("\n",searchParts.Where(part=>!string.IsNullOrWhiteSpace(part))),
             UseEvaluations=useEvaluations,
             EvaluationItemId=record.QualifiedItemId,

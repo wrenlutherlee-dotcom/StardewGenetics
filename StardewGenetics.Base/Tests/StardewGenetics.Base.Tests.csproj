@@ -45,6 +45,14 @@
     <Compile Include="../Gameplay/BreedingGuestSync.cs" Link="Base/Gameplay/BreedingGuestSync.cs" />
     <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
     <Compile Include="../Gameplay/InspectTargetCache.cs" Link="Base/Gameplay/InspectTargetCache.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyContracts.cs" Link="Base/Gameplay/Varieties/VarietyContracts.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyGenotypeIdentity.cs" Link="Base/Gameplay/Varieties/VarietyGenotypeIdentity.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietySaveState.cs" Link="Base/Gameplay/Varieties/VarietySaveState.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyRegistry.cs" Link="Base/Gameplay/Varieties/VarietyRegistry.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyPersistenceController.cs" Link="Base/Gameplay/Varieties/VarietyPersistenceController.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyPresentation.cs" Link="Base/Gameplay/Varieties/VarietyPresentation.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyMaterialPanel.cs" Link="Base/Gameplay/Varieties/VarietyMaterialPanel.cs" />
+    <Compile Include="../Gameplay/Varieties/VarietyViewModels.cs" Link="Base/Gameplay/Varieties/VarietyViewModels.cs" />
     <Compile Include="../Gameplay/CodexSaveState.cs" Link="Base/Gameplay/CodexSaveState.cs" />
     <Compile Include="../Gameplay/CodexContributions.cs" Link="Base/Gameplay/CodexContributions.cs" />
     <Compile Include="../Gameplay/CodexSaveMigration.cs" Link="Base/Gameplay/CodexSaveMigration.cs" />

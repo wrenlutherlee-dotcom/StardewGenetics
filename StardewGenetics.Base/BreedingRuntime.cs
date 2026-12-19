@@ -367,10 +367,16 @@ internal sealed class BreedingRuntime : IBreedingOperations
 
     internal EvaluationService? EvaluationService {get;set;}
     internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
+    internal Func<GeneticRecord,string?>? VarietyNameResolver {get;set;}
 
     internal void OnEvaluationRulesChanged()
     {
         StateChanged?.Invoke();
+    }
+
+    internal void OnVarietyStateChanged()
+    {
+        pendingUiRefresh=true;
     }
 
     internal BreedingWorkbenchViewModel CreateViewModel()
@@ -381,7 +387,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
             policyQuoteProvider:PreviewGameplayOperation,
             evaluationService:EvaluationService,
             evaluationRuleSetProvider:EvaluationRuleSetProvider,
-            saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default");
+            saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
+            varietyNameResolver:VarietyNameResolver);
     }
 
     /// <summary>通过 Host 权威策略 API 无副作用预览当前槽位/数量；失败返回 null 由界面降级显示。</summary>

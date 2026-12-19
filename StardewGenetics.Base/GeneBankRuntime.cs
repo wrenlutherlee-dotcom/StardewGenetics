@@ -65,6 +65,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     internal event Action? StateChanged;
     internal EvaluationService? EvaluationService {get;set;}
     internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
+    internal VarietyGenotypeLookup? VarietyLookup {get;set;}
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostGeneBank geneBankApi,
@@ -191,6 +192,12 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         InvalidateHostCache();
         pendingUiRefresh=true;
         StateChanged?.Invoke();
+    }
+
+    internal void OnVarietyStateChanged()
+    {
+        InvalidateHostCache();
+        pendingUiRefresh=true;
     }
 
     internal void OnCodexStateChanged()
@@ -357,7 +364,8 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         }
         // B7.4-R1：运行时只构建普通浏览视图与可信表型输入；用途评价由 ViewModel 在启用筛选/排序或查看详情时按需生成。
         var views=GeneBankPresentation.BuildRecords(snapshot.Records,catalog,query,state,
-            difficulty,Text,carrierEntries,categoryResolver:TrustedItemCategoryResolver.FromQualifiedItemId);
+            difficulty,Text,carrierEntries,categoryResolver:TrustedItemCategoryResolver.FromQualifiedItemId,
+            varietyLookup:VarietyLookup);
         if(carrierQueryComplete)
         {
             cachedCore=snapshot.CoreRevision;

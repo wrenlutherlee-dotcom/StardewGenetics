@@ -251,6 +251,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider;
     private readonly bool deferMonteCarlo;
     private readonly Func<EvaluationRuleSet?>? evaluationRuleSetProvider;
+    private readonly Func<GeneticRecord,string?>? varietyNameResolver;
     private readonly BreedingPredictionEngine? predictionEngine;
     private string? lastEvaluationRuleFingerprint;
     private readonly BreedingPredictionCache cache=new(32);
@@ -297,7 +298,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider=null,
         EvaluationService? evaluationService=null,
         Func<EvaluationRuleSet?>? evaluationRuleSetProvider=null,
-        Func<string>? saveScopeProvider=null)
+        Func<string>? saveScopeProvider=null,
+        Func<GeneticRecord,string?>? varietyNameResolver=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -309,6 +311,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.batchCapacityResolver=batchCapacityResolver;
         this.policyQuoteProvider=policyQuoteProvider;
         this.evaluationRuleSetProvider=evaluationRuleSetProvider;
+        this.varietyNameResolver=varietyNameResolver;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text,evaluationService,
                 evaluationRuleSetProvider,EvaluationAuthority.LocalAuthoritative,saveScopeProvider);
@@ -673,12 +676,30 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private IReadOnlyList<BreedingProbabilityRowItem> Rows(IReadOnlyList<BreedingPredictionRow>? rows)
     {
         if(rows==null||rows.Count==0)return Array.Empty<BreedingProbabilityRowItem>();
+        Dictionary<string,string>? varietyNames=null;
+        if(ReferenceEquals(rows,prediction?.GenotypeRows)&&prediction.ShowGenotype&&
+            prediction.Candidates.Count>0&&varietyNameResolver!=null)
+        {
+            varietyNames=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var candidate in prediction.Candidates)
+            {
+                if(candidate?.Record==null||string.IsNullOrWhiteSpace(candidate.Signature))continue;
+                string? varietyName=null;
+                try{varietyName=varietyNameResolver(candidate.Record);}
+                catch(Exception){varietyName=null;}
+                if(!string.IsNullOrWhiteSpace(varietyName))
+                    varietyNames[candidate.Signature]=varietyName!;
+            }
+        }
         return rows.Select(row=>{
             int filled=Math.Clamp((int)Math.Round(row.Probability*20),0,20);
             string bar="["+new string('#',filled)+new string('-',20-filled)+"]";
             string count=row.Count>=0?text.Format("workbench.prediction.count",row.Count.ToString(
                 CultureInfo.InvariantCulture)):"";
-            return new BreedingProbabilityRowItem(row.Label,row.PercentText,count,bar);
+            string label=row.Label;
+            if(varietyNames!=null&&varietyNames.TryGetValue(row.Key,out var varietyName))
+                label=string.Concat(label," · ",text.Format("variety.status.matched",varietyName));
+            return new BreedingProbabilityRowItem(label,row.PercentText,count,bar);
         }).ToArray();
     }
 

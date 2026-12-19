@@ -167,6 +167,8 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly EvaluationAuthority evaluationAuthority;
     private readonly Func<string>? saveScopeProvider;
     private readonly int evaluationDisplayDecimals;
+    private readonly VarietyPageViewModel? varietyPage;
+    private bool showingVarieties;
     private readonly UseEvaluationFilterPanel evaluationFilterPanel=new();
     private EvaluationRuleSet? currentRuleSet;
     private string? lazyEvaluatedUseId;
@@ -191,9 +193,12 @@ internal sealed class CodexViewModel : ObservableObject
         EvaluationService? evaluationService=null,Func<EvaluationRuleSet?>? ruleSetProvider=null,
         EvaluationAuthority evaluationAuthority=EvaluationAuthority.HostAuthoritative,
         Func<string>? saveScopeProvider=null,
-        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1)
+        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
+        VarietyPageViewModel? varietyPage=null)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
+        this.varietyPage=varietyPage;
+        if(this.varietyPage!=null)this.varietyPage.PropertyChanged+=(_,_)=>NotifyVarietyAll();
         this.catalog=catalog;
         this.query=query;
         this.config=config??throw new ArgumentNullException(nameof(config));
@@ -322,9 +327,145 @@ internal sealed class CodexViewModel : ObservableObject
     public string HelpLine3=>text.Text("codex.help.line3");
     public string HelpLine4=>text.Text("codex.help.line4");
 
+    public bool HasVarietyPage=>varietyPage!=null;
+    public bool IsCodexPage=>!showingVarieties||varietyPage==null;
+    public bool IsVarietyPage=>showingVarieties&&varietyPage!=null;
+    public string VarietyPageEntryLabel=>varietyPage?.OpenEntryLabel??string.Empty;
+    public string VarietyPageBackLabel=>varietyPage?.BackToCodexLabel??string.Empty;
+    public string VarietyTitle=>varietyPage?.Title??string.Empty;
+    public string VarietySubtitle=>varietyPage?.Subtitle??string.Empty;
+    public string VarietySearchPlaceholder=>varietyPage?.SearchPlaceholder??string.Empty;
+    public string VarietySpeciesHeader=>varietyPage?.SpeciesHeader??string.Empty;
+    public string VarietyDetailHeader=>varietyPage?.DetailHeader??string.Empty;
+    public string VarietyRegisterHeader=>varietyPage?.RegisterHeader??string.Empty;
+    public string VarietyCandidatesHeader=>varietyPage?.CandidatesHeader??string.Empty;
+    public string VarietyCandidateEmptyMessage=>varietyPage?.CandidateEmptyMessage??string.Empty;
+    public string VarietyNewNamePlaceholder=>varietyPage?.NewNamePlaceholder??string.Empty;
+    public string VarietyRenamePlaceholder=>varietyPage?.RenamePlaceholder??string.Empty;
+    public IReadOnlyList<VarietySpeciesFilterOption> VarietySpeciesFilters=>
+        varietyPage?.SpeciesFilters??Array.Empty<VarietySpeciesFilterOption>();
+    public string VarietySearchText
+    {
+        get=>varietyPage?.SearchText??string.Empty;
+        set
+        {
+            if(varietyPage==null)return;
+            varietyPage.SearchText=value??string.Empty;
+        }
+    }
+    public string VarietyEntriesHeader=>varietyPage?.EntriesHeader??string.Empty;
+    public IReadOnlyList<VarietyEntryItem> VarietyEntries=>
+        varietyPage?.Entries??Array.Empty<VarietyEntryItem>();
+    public bool HasVarietyEntries=>varietyPage?.HasEntries==true;
+    public bool IsVarietyEmpty=>varietyPage==null||varietyPage.IsEmpty;
+    public string VarietyEmptyMessage=>varietyPage?.EmptyMessage??string.Empty;
+    public IReadOnlyList<VarietyCandidateItem> VarietyCandidates=>
+        varietyPage?.Candidates??Array.Empty<VarietyCandidateItem>();
+    public bool HasVarietyCandidates=>varietyPage?.HasCandidates==true;
+    public bool IsVarietyCandidateEmpty=>varietyPage==null||varietyPage.IsCandidateEmpty;
+    public bool HasSelectedVarietyCandidate=>varietyPage?.HasSelectedCandidate==true;
+    public string VarietySelectedCandidateLine=>varietyPage?.SelectedCandidateLine??string.Empty;
+    public string VarietyNewName
+    {
+        get=>varietyPage?.NewName??string.Empty;
+        set
+        {
+            if(varietyPage==null)return;
+            varietyPage.NewName=value??string.Empty;
+        }
+    }
+    public string VarietyRegisterLabel=>varietyPage?.RegisterLabel??string.Empty;
+    public string VarietyRegisterFeedback=>varietyPage?.RegisterFeedback??string.Empty;
+    public bool HasVarietyRegisterFeedback=>varietyPage?.HasRegisterFeedback==true;
+    public bool HasVarietySelected=>varietyPage?.HasSelectedVariety==true;
+    public string VarietySelectedTitle=>varietyPage?.SelectedVarietyTitle??string.Empty;
+    public string VarietySelectedSubtitle=>varietyPage?.SelectedVarietySubtitle??string.Empty;
+    public string VarietySelectedNote=>varietyPage?.SelectedVarietyNote??string.Empty;
+    public bool HasVarietySelectedNote=>varietyPage?.HasSelectedVarietyNote==true;
+    public IReadOnlyList<PresentationSection> VarietySelectedSections=>
+        varietyPage?.SelectedSections??Array.Empty<PresentationSection>();
+    public string VarietyRenameHeader=>varietyPage?.RenameHeader??string.Empty;
+    public string VarietyRenameText
+    {
+        get=>varietyPage?.RenameText??string.Empty;
+        set
+        {
+            if(varietyPage==null)return;
+            varietyPage.RenameText=value??string.Empty;
+        }
+    }
+    public string VarietyRenameLabel=>varietyPage?.RenameLabel??string.Empty;
+    public string VarietyUnregisterLabel=>varietyPage?.UnregisterLabel??string.Empty;
+    public string VarietyConfirmLabel=>varietyPage?.ConfirmLabel??string.Empty;
+    public string VarietyCancelLabel=>varietyPage?.CancelLabel??string.Empty;
+    public string VarietyOperationFeedback=>varietyPage?.OperationFeedback??string.Empty;
+    public bool HasVarietyOperationFeedback=>varietyPage?.HasOperationFeedback==true;
+    public bool VarietyHasPendingUnregister=>varietyPage?.HasPendingUnregister==true;
+    public string VarietyPendingUnregisterText=>varietyPage?.PendingUnregisterText??string.Empty;
+    public bool VarietyCanModify=>varietyPage?.CanModify==true;
+    public bool VarietyIsReadOnly=>varietyPage==null||varietyPage.IsReadOnly;
+    public string VarietyReadOnlyReason=>varietyPage?.ReadOnlyReason??string.Empty;
+
+    /// <summary>切换到品种登记页面并刷新列表与候选。</summary>
+    public void OpenVarietiesPage()
+    {
+        if(varietyPage==null)return;
+        showingVarieties=true;
+        varietyPage.Refresh();
+        OnPropertyChanged(nameof(IsCodexPage));
+        OnPropertyChanged(nameof(IsVarietyPage));
+        NotifyVarietyAll();
+    }
+
+    /// <summary>返回遗传图鉴主页。</summary>
+    public void OpenCodexPage()
+    {
+        showingVarieties=false;
+        OnPropertyChanged(nameof(IsCodexPage));
+        OnPropertyChanged(nameof(IsVarietyPage));
+    }
+
+    public void SelectVarietySpecies(VarietySpeciesFilterOption? option)=>varietyPage?.SelectSpecies(option);
+
+    public void SelectVarietyEntry(VarietyEntryItem? item)=>varietyPage?.SelectEntry(item);
+
+    public void SelectVarietyCandidate(VarietyCandidateItem? item)=>varietyPage?.SelectCandidate(item);
+
+    public void RegisterSelectedVariety()=>varietyPage?.RegisterSelected();
+
+    public void RenameSelectedVariety()=>varietyPage?.RenameSelected();
+
+    public void RequestUnregisterVariety()=>varietyPage?.RequestUnregister();
+
+    public void ConfirmUnregisterVariety()=>varietyPage?.ConfirmUnregister();
+
+    public void CancelUnregisterVariety()=>varietyPage?.CancelUnregister();
+
+    private void NotifyVarietyAll()
+    {
+        if(varietyPage==null)return;
+        foreach(var property in new[]
+                {
+                    nameof(VarietySpeciesFilters),nameof(VarietySearchText),nameof(VarietyEntriesHeader),
+                    nameof(VarietyEntries),nameof(HasVarietyEntries),nameof(IsVarietyEmpty),
+                    nameof(VarietyEmptyMessage),nameof(VarietyCandidates),nameof(HasVarietyCandidates),
+                    nameof(IsVarietyCandidateEmpty),nameof(HasSelectedVarietyCandidate),
+                    nameof(VarietySelectedCandidateLine),nameof(VarietyNewName),
+                    nameof(VarietyRegisterFeedback),nameof(HasVarietyRegisterFeedback),
+                    nameof(HasVarietySelected),nameof(VarietySelectedTitle),nameof(VarietySelectedSubtitle),
+                    nameof(VarietySelectedNote),nameof(HasVarietySelectedNote),
+                    nameof(VarietySelectedSections),nameof(VarietyRenameText),
+                    nameof(VarietyOperationFeedback),nameof(HasVarietyOperationFeedback),
+                    nameof(VarietyHasPendingUnregister),nameof(VarietyPendingUnregisterText),
+                    nameof(VarietyCanModify),nameof(VarietyIsReadOnly),nameof(VarietyReadOnlyReason)
+                })
+            OnPropertyChanged(property);
+    }
+
     /// <summary>重新从会话状态构建全部过滤后条目的显示模型。</summary>
     public void Refresh()
     {
+        varietyPage?.Refresh();
         var state=session.State;
         var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
         currentRuleSet=SafeRuleSet();

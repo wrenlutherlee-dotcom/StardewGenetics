@@ -11,7 +11,7 @@
            margin="0, 12, 0, 0"
            padding="20"
            background={@Mods/StardewUI/Sprites/ControlBorder}>
-        <lane orientation="horizontal" layout="stretch stretch">
+        <lane *if={IsCodexPage} orientation="horizontal" layout="stretch stretch">
             <lane orientation="vertical" layout="236px stretch" margin="0, 0, 12, 0">
                 <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 6">
                     <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:leaf} layout="32px 32px" margin="0, 0, 8, 0" />
@@ -103,6 +103,12 @@
                         padding="8, 4"
                         text={GeneBankEntryLabel}
                         click=|^OpenGeneBank()| />
+                <button *if={HasVarietyPage}
+                        layout="stretch content"
+                        margin="0, 0, 0, 4"
+                        padding="8, 4"
+                        text={VarietyPageEntryLabel}
+                        click=|^OpenVarietiesPage()| />
                 <label color="#5a3a1a"
                        scale="0.75"
                        layout="stretch content"
@@ -246,6 +252,237 @@
                                layout="stretch content"
                                text={SyncStatusText} />
                     </lane>
+                </lane>
+            </frame>
+        </lane>
+        <lane *if={IsVarietyPage} orientation="horizontal" layout="stretch stretch">
+            <lane orientation="vertical" layout="200px stretch" margin="0, 0, 10, 0">
+                <button layout="stretch content"
+                        margin="0, 0, 0, 6"
+                        padding="8, 4"
+                        text={VarietyPageBackLabel}
+                        click=|^OpenCodexPage()| />
+                <label font="dialogue"
+                       color="#4a2c10"
+                       layout="stretch content"
+                       margin="0, 0, 0, 4"
+                       text={VarietySpeciesHeader} />
+                <scrollable layout="stretch stretch" peeking="64">
+                    <lane orientation="vertical" layout="stretch content">
+                        <button *repeat={VarietySpeciesFilters}
+                                layout="stretch content"
+                                margin="0, 0, 0, 3"
+                                padding="8, 4"
+                                text={DisplayName}
+                                opacity={Opacity}
+                                click=|^SelectVarietySpecies(this)| />
+                    </lane>
+                </scrollable>
+            </lane>
+            <lane orientation="vertical" layout="280px stretch" margin="0, 0, 10, 0">
+                <textinput text={<>VarietySearchText}
+                           placeholder={VarietySearchPlaceholder}
+                           background={@Mods/StardewUI/Sprites/ControlBorder}
+                           layout="stretch 44px"
+                           focusable="true" />
+                <label color="#5a3a1a"
+                       scale="0.8"
+                       margin="0, 4, 0, 4"
+                       layout="stretch content"
+                       text={VarietyEntriesHeader} />
+                <frame *if={HasVarietyEntries}
+                       layout="stretch 210px"
+                       padding="8"
+                       background={@Mods/StardewUI/Sprites/ControlBorder}>
+                    <scrollable layout="stretch stretch" peeking="96">
+                        <lane orientation="vertical" layout="stretch content">
+                            <button *repeat={VarietyEntries}
+                                    layout="stretch content"
+                                    margin="0, 0, 0, 4"
+                                    padding="8, 4"
+                                    text={DisplayLine}
+                                    click=|^SelectVarietyEntry(this)| />
+                        </lane>
+                    </scrollable>
+                </frame>
+                <lane *if={IsVarietyEmpty}
+                      layout="stretch 210px"
+                      orientation="vertical"
+                      horizontal-content-alignment="middle"
+                      vertical-content-alignment="middle">
+                    <label color="#5a3a1a"
+                           layout="stretch content"
+                           horizontal-alignment="middle"
+                           text={VarietyEmptyMessage} />
+                </lane>
+                <frame *if={VarietyCanModify}
+                       layout="stretch stretch"
+                       margin="0, 8, 0, 0"
+                       padding="8"
+                       background={@Mods/StardewUI/Sprites/ControlBorder}>
+                    <lane orientation="vertical" layout="stretch content">
+                        <label font="dialogue"
+                               color="#6b3f19"
+                               layout="stretch content"
+                               text={VarietyRegisterHeader} />
+                        <label color="#5a3a1a"
+                               scale="0.78"
+                               layout="stretch content"
+                               text={VarietyCandidatesHeader} />
+                        <frame *if={HasVarietyCandidates}
+                               layout="stretch 84px"
+                               padding="4"
+                               background={@Mods/StardewUI/Sprites/ControlBorder}>
+                            <scrollable layout="stretch stretch" peeking="48">
+                                <lane orientation="vertical" layout="stretch content">
+                                    <button *repeat={VarietyCandidates}
+                                            layout="stretch content"
+                                            margin="0, 0, 0, 2"
+                                            padding="6, 2"
+                                            text={DisplayName}
+                                            opacity={Opacity}
+                                            click=|^SelectVarietyCandidate(this)| />
+                                </lane>
+                            </scrollable>
+                        </frame>
+                        <label *if={IsVarietyCandidateEmpty}
+                               color="#5a3a1a"
+                               scale="0.78"
+                               layout="stretch content"
+                               text={VarietyCandidateEmptyMessage} />
+                        <label color="#7a4a21"
+                               scale="0.78"
+                               layout="stretch content"
+                               text={VarietySelectedCandidateLine} />
+                        <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 4, 0, 0">
+                            <textinput text={<>VarietyNewName}
+                                       placeholder={VarietyNewNamePlaceholder}
+                                       background={@Mods/StardewUI/Sprites/ControlBorder}
+                                       layout="stretch 38px"
+                                       focusable="true" />
+                            <button layout="content content"
+                                    margin="4, 0, 0, 0"
+                                    padding="8, 3"
+                                    text={VarietyRegisterLabel}
+                                    click=|^RegisterSelectedVariety()| />
+                        </lane>
+                        <label *if={HasVarietyRegisterFeedback}
+                               color="#4a2c10"
+                               scale="0.76"
+                               layout="stretch content"
+                               margin="0, 3, 0, 0"
+                               text={VarietyRegisterFeedback} />
+                    </lane>
+                </frame>
+                <label *if={VarietyIsReadOnly}
+                       color="#7a4a21"
+                       scale="0.78"
+                       layout="stretch content"
+                       text={VarietyReadOnlyReason} />
+            </lane>
+            <frame layout="stretch stretch"
+                   padding="10"
+                   background={@Mods/StardewUI/Sprites/ControlBorder}>
+                <lane orientation="vertical" layout="stretch stretch">
+                    <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 0, 0, 4">
+                        <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:sprout} layout="32px 32px" margin="0, 0, 8, 0" />
+                        <label font="dialogue" color="#4a2c10" text={VarietyDetailHeader} />
+                    </lane>
+                    <lane *if={HasVarietySelected} orientation="vertical" layout="stretch content">
+                        <label font="dialogue"
+                               color="#6b3f19"
+                               layout="stretch content"
+                               text={VarietySelectedTitle} />
+                        <label color="#7a4a21"
+                               layout="stretch content"
+                               margin="0, 0, 0, 6"
+                               text={VarietySelectedSubtitle} />
+                    </lane>
+                    <frame layout="stretch stretch"
+                           padding="8"
+                           background={@Mods/StardewUI/Sprites/ControlBorder}>
+                        <scrollable layout="stretch stretch" peeking="128">
+                            <lane orientation="vertical" layout="stretch content">
+                                <label *if={HasVarietySelectedNote}
+                                       color="#9a2a1a"
+                                       scale="0.8"
+                                       layout="stretch content"
+                                       margin="0, 0, 0, 6"
+                                       text={VarietySelectedNote} />
+                                <lane *repeat={VarietySelectedSections}
+                                      orientation="vertical"
+                                      layout="stretch content"
+                                      margin="0, 0, 0, 8">
+                                    <label font="dialogue"
+                                           color="#6b3f19"
+                                           layout="stretch content"
+                                           text={Header} />
+                                    <lane *repeat={Rows}
+                                          orientation="vertical"
+                                          layout="stretch content"
+                                          margin="10, 0, 0, 3">
+                                        <label color="#7a4a21"
+                                               layout="stretch content"
+                                               text={Label} />
+                                        <label margin="6, 0, 0, 0"
+                                               color="#4a2c10"
+                                               layout="stretch content"
+                                               text={Value} />
+                                    </lane>
+                                </lane>
+                            </lane>
+                        </scrollable>
+                    </frame>
+                    <lane *if={VarietyCanModify} orientation="vertical" layout="stretch content" margin="0, 8, 0, 0">
+                        <label color="#6b3f19"
+                               scale="0.82"
+                               layout="stretch content"
+                               text={VarietyRenameHeader} />
+                        <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 2, 0, 4">
+                            <textinput text={<>VarietyRenameText}
+                                       placeholder={VarietyRenamePlaceholder}
+                                       background={@Mods/StardewUI/Sprites/ControlBorder}
+                                       layout="stretch 38px"
+                                       focusable="true" />
+                            <button layout="content content"
+                                    margin="4, 0, 0, 0"
+                                    padding="8, 3"
+                                    text={VarietyRenameLabel}
+                                    click=|^RenameSelectedVariety()| />
+                        </lane>
+                        <button layout="content content"
+                                padding="8, 3"
+                                text={VarietyUnregisterLabel}
+                                click=|^RequestUnregisterVariety()| />
+                        <frame *if={VarietyHasPendingUnregister}
+                               layout="stretch content"
+                               padding="8"
+                               margin="0, 6, 0, 0"
+                               background={@Mods/StardewUI/Sprites/ControlBorder}>
+                            <lane orientation="vertical" layout="stretch content">
+                                <label color="#6b3f19"
+                                       layout="stretch content"
+                                       text={VarietyPendingUnregisterText} />
+                                <lane orientation="horizontal" margin="0, 4, 0, 0">
+                                    <button layout="content content"
+                                            margin="0, 0, 4, 0"
+                                            padding="8, 3"
+                                            text={VarietyConfirmLabel}
+                                            click=|^ConfirmUnregisterVariety()| />
+                                    <button layout="content content"
+                                            padding="8, 3"
+                                            text={VarietyCancelLabel}
+                                            click=|^CancelUnregisterVariety()| />
+                                </lane>
+                            </lane>
+                        </frame>
+                    </lane>
+                    <label *if={HasVarietyOperationFeedback}
+                           color="#4a2c10"
+                           scale="0.78"
+                           layout="stretch content"
+                           margin="0, 4, 0, 0"
+                           text={VarietyOperationFeedback} />
                 </lane>
             </frame>
         </lane>

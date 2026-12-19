@@ -17,10 +17,12 @@ internal sealed record PresentationRow(string Label,string Value);
 internal sealed record PresentationSection(string Header,IReadOnlyList<PresentationRow> Rows);
 
 /// <summary>遗传材料详情面板视图模型；所有字段均已按当前难度与发现状态过滤。</summary>
-internal sealed class MaterialDetailViewModel : INotifyPropertyChanged
+internal sealed class MaterialDetailViewModel : ObservableObject
 {
+    private readonly VarietyMaterialPanel? varietyPanel;
+
     internal MaterialDetailViewModel(string title,string itemName,string statusLabel,string note,
-        IReadOnlyList<PresentationSection> sections,string helpText)
+        IReadOnlyList<PresentationSection> sections,string helpText,VarietyMaterialPanel? varietyPanel=null)
     {
         Title=title;
         ItemName=itemName;
@@ -28,9 +30,8 @@ internal sealed class MaterialDetailViewModel : INotifyPropertyChanged
         Note=note;
         Sections=sections;
         HelpText=helpText;
+        this.varietyPanel=varietyPanel;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Title {get;}
     public string ItemName {get;}
@@ -39,8 +40,39 @@ internal sealed class MaterialDetailViewModel : INotifyPropertyChanged
     public IReadOnlyList<PresentationSection> Sections {get;}
     public string HelpText {get;}
     public bool HasSections=>Sections.Count>0;
+    public bool HasVarietyPanel=>varietyPanel!=null;
+    public string VarietyPanelHeader=>varietyPanel?.Header??string.Empty;
+    public string VarietyFieldLabel=>varietyPanel?.FieldLabel??string.Empty;
+    public string VarietyStatusText=>varietyPanel?.StatusText??string.Empty;
+    public bool HasVarietyStatus=>!string.IsNullOrWhiteSpace(VarietyStatusText);
+    public string VarietyNameInput
+    {
+        get=>varietyPanel?.NameInput??string.Empty;
+        set
+        {
+            if(varietyPanel==null)return;
+            string normalized=value??string.Empty;
+            if(string.Equals(varietyPanel.NameInput,normalized,StringComparison.Ordinal))return;
+            varietyPanel.NameInput=normalized;
+            OnPropertyChanged();
+        }
+    }
+    public string VarietyRegisterLabel=>varietyPanel?.RegisterLabel??string.Empty;
+    public string VarietyFeedback=>varietyPanel?.Feedback??string.Empty;
+    public bool HasVarietyFeedback=>!string.IsNullOrWhiteSpace(VarietyFeedback);
 
-    internal void NotifyChanged()=>PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(StatusLabel)));
+    public void RegisterVariety()
+    {
+        if(varietyPanel==null)return;
+        varietyPanel.Register();
+        OnPropertyChanged(nameof(VarietyNameInput));
+        OnPropertyChanged(nameof(VarietyStatusText));
+        OnPropertyChanged(nameof(HasVarietyStatus));
+        OnPropertyChanged(nameof(VarietyFeedback));
+        OnPropertyChanged(nameof(HasVarietyFeedback));
+    }
+
+    internal void NotifyChanged()=>OnPropertyChanged(nameof(StatusLabel));
 }
 
 /// <summary>材料详情展示与悬停摘要的组合结果。</summary>
@@ -84,7 +116,8 @@ internal static class CodexPresentation
         MaterialEvaluationPresentationOptions? evaluation=null,TastingKnowledgeView? tasting=null,
         bool includeTastingSection=false,bool phenotypePreEvaluated=false,
         IReadOnlyList<PhenotypeEffect>? phenotypeEffects=null,
-        EvaluationPhenotypeInput? phenotypeInputOverride=null)
+        EvaluationPhenotypeInput? phenotypeInputOverride=null,
+        MaterialVarietyPresentation? variety=null,VarietyMaterialPanel? varietyPanel=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         var title=text.Text("material.title");
@@ -141,6 +174,9 @@ internal static class CodexPresentation
             var roleName=text.RoleName(lookup.Role);
             if(!string.IsNullOrWhiteSpace(roleName))overview.Add(new(text.Text("material.field.role"),roleName));
         }
+        if(variety!=null)
+            overview.Add(new(text.Text("material.field.variety"),
+                VarietyPresentation.MaterialStatusText(variety,text)));
         overview.Add(new(text.Text("material.field.knowledge"),statusLabel));
         sections.Add(new(text.Text("material.section.overview"),overview));
 
@@ -292,7 +328,7 @@ internal static class CodexPresentation
         var note=HasRestrictedMaterialInfo(access,genotypeMastered)
             ?text.Text("material.note.restricted")
             :string.Empty;
-        var detail=new MaterialDetailViewModel(title,name,statusLabel,note,sections,help);
+        var detail=new MaterialDetailViewModel(title,name,statusLabel,note,sections,help,varietyPanel);
         var tooltipLines=new List<string>
         {
             text.Format("tooltip.species",speciesName)
@@ -309,6 +345,9 @@ internal static class CodexPresentation
             tooltipLines.Add(text.Text(genotypeMastered?"tooltip.genotype.mastered":"tooltip.genotype.untested"));
         else
             tooltipLines.Add(text.Text("tooltip.genotype.restricted"));
+        if(variety!=null&&variety.Allowed&&variety.GenotypeKnown&&
+            !string.IsNullOrWhiteSpace(variety.VarietyName))
+            tooltipLines.Add(text.Format("tooltip.variety",variety.VarietyName));
         if(!string.IsNullOrWhiteSpace(note))tooltipLines.Add(note);
         if(!string.IsNullOrWhiteSpace(inspectKeyDisplay))
             tooltipLines.Add(text.Format("tooltip.hint",inspectKeyDisplay));

@@ -31,6 +31,7 @@ public sealed class ModEntry : Mod
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
     private EngineeringRuntime? engineeringRuntime;
+    private VarietyRuntime? varietyRuntime;
     private readonly GeneticsSkillRegistrar skillRegistrar=new();
     private readonly GeneticsSkillConfig skillConfig=GeneticsSkillConfig.Default();
     private bool browserUiInitialized;
@@ -109,12 +110,34 @@ public sealed class ModEntry : Mod
         breedingRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
         engineeringRuntime.EvaluationService=evaluationService;
         engineeringRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
+        varietyRuntime=new VarietyRuntime(helper,Monitor);
+        varietyRuntime.CodexStateProvider=()=>codexRuntime.Session.State;
+        varietyRuntime.EvaluationService=evaluationService;
+        varietyRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
+        varietyRuntime.SaveScopeProvider=()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default";
+        codexRuntime.VarietyLookup=(speciesId,genotypeKey)=>varietyRuntime?.FindByGenotype(speciesId,genotypeKey);
+        codexRuntime.RegisterVarietyFromEntity=(entity,name)=>
+            varietyRuntime?.RegisterFromEntity(entity,name)??new(VarietyMutationStatus.Unavailable);
+        codexRuntime.IsVarietyRegistrationTarget=entity=>varietyRuntime?.IsRegistrationTarget(entity)==true;
+        codexRuntime.VarietyPageProvider=()=>varietyRuntime?.CreatePageViewModel();
+        geneBankRuntime.VarietyLookup=(speciesId,genotypeKey)=>varietyRuntime?.FindByGenotype(speciesId,genotypeKey);
+        breedingRuntime.VarietyNameResolver=record=>varietyRuntime?.ResolvePredictionVarietyName(record);
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
             geneBankRuntime?.OnCodexStateChanged();
             breedingRuntime?.OnCodexStateChanged();
             engineeringRuntime?.OnCodexStateChanged();
+            varietyRuntime?.OnCodexStateChanged();
+        };
+        varietyRuntime.StateChanged+=()=>
+        {
+            codexRuntime?.OnVarietyStateChanged();
+            geneBankRuntime?.OnVarietyStateChanged();
+            breedingRuntime?.OnVarietyStateChanged();
+            browserUi?.RefreshActiveCodex();
+            browserUi?.RefreshActiveGeneBank();
+            browserUi?.RefreshActiveBreedingWorkbench();
         };
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
         breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
@@ -196,6 +219,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnEvaluationRulesChanged();
         breedingRuntime?.OnEvaluationRulesChanged();
         engineeringRuntime?.OnEvaluationRulesChanged();
+        varietyRuntime?.OnEvaluationRulesChanged();
         try{browserUi?.RefreshActiveCodex();}catch(Exception){}
         Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared and active use evaluation views refreshed.",LogLevel.Trace);
     }
@@ -425,6 +449,8 @@ public sealed class ModEntry : Mod
                 breedingRuntime?.AttachHost(api,breedingApi,entityInspection,gameplayPoliciesApi);
             if(entityInspection!=null&&engineeringApi!=null&&geneBankApi!=null)
                 engineeringRuntime?.AttachHost(api,engineeringApi,geneBankApi,entityInspection);
+            if(entityInspection!=null&&geneBankApi!=null)
+                varietyRuntime?.AttachHost(api,entityInspection,geneBankApi);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
                 key=>Helper.Translation.Get(key).ToString(),skillConfig);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
@@ -462,6 +488,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnHostSaveSessionChanged(state);
         breedingRuntime?.OnHostSaveSessionChanged(state);
         engineeringRuntime?.OnHostSaveSessionChanged(state);
+        varietyRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -480,6 +507,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnSaveLoaded();
         breedingRuntime?.OnSaveLoaded();
         engineeringRuntime?.OnSaveLoaded();
+        varietyRuntime?.OnSaveLoaded();
         evaluationService?.NotifySaveChanged(Constants.SaveFolderName);
         try
         {
@@ -550,6 +578,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         engineeringRuntime?.OnReturnedToTitle();
+        varietyRuntime?.DetachHost();
         evaluationService?.NotifySaveChanged(null);
         if(api!=null)
         {
@@ -644,6 +673,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         engineeringRuntime?.OnReturnedToTitle();
+        varietyRuntime?.OnReturnedToTitle();
         evaluationService?.NotifySaveChanged(null);
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
@@ -658,6 +688,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnDayStarted();
         breedingRuntime?.OnDayStarted();
         engineeringRuntime?.OnDayStarted();
+        varietyRuntime?.OnDayStarted();
         EnsureGeneEngineeringRecipesUnlocked();
     }
 
@@ -668,6 +699,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnSaving();
         breedingRuntime?.OnSaving();
         engineeringRuntime?.OnSaving();
+        varietyRuntime?.OnSaving();
     }
 
     private void OnBaseUpdateTicked(object? sender,UpdateTickedEventArgs e)
@@ -678,6 +710,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();
         engineeringRuntime?.OnUpdateTicked();
+        varietyRuntime?.OnUpdateTicked();
         browserUi?.AdvanceBreedingWorkbenchWork();
         browserUi?.AdvanceEngineeringWorkbenchWork();
         recipeUnlockTickCounter++;
@@ -694,6 +727,7 @@ public sealed class ModEntry : Mod
         geneBankRuntime?.OnInventoryChanged(e);
         breedingRuntime?.OnInventoryChanged(e);
         engineeringRuntime?.OnInventoryChanged(e);
+        varietyRuntime?.OnInventoryChanged(e);
     }
 
     private void OnModMessageReceived(object? sender,ModMessageReceivedEventArgs e)

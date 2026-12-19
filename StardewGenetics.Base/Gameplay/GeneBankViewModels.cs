@@ -178,6 +178,7 @@ internal sealed class GeneBankRecordItem : ObservableObject
     public string KnowledgeLabel=>View.KnowledgeLabel;
     public string StatusLine=>string.Concat(View.ItemName," ×",QuantityText," [",QualityLabel,"]");
     public string DisplayLine=>string.Concat(StatusLine,
+        string.IsNullOrWhiteSpace(View.VisibleVarietyName)?string.Empty:string.Concat(" [",View.VisibleVarietyName,"]"),
         favorite?string.Concat(" [",Text.Text("bank.marker.favorite"),"]"):string.Empty,
         View.Protected?string.Concat(" [",Text.Text("bank.marker.protected"),"]"):string.Empty);
     public string Summary=>BuildSummary();
@@ -238,6 +239,7 @@ internal sealed class GeneBankRecordItem : ObservableObject
     private string BuildSummary()
     {
         var parts=new List<string>{View.SpeciesName};
+        if(!string.IsNullOrWhiteSpace(View.VisibleVarietyName))parts.Add(View.VisibleVarietyName!);
         if(!string.IsNullOrWhiteSpace(View.RoleLabel))parts.Add(View.RoleLabel);
         if(View.IsCarrier)
         {

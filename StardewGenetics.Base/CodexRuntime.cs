@@ -80,6 +80,10 @@ internal sealed class CodexRuntime
     internal Func<ProgressionOverview>? OverviewProvider {get;set;}
     internal Func<SkillProgressSnapshot?>? SkillProgressProvider {get;set;}
     internal Func<string,IReadOnlyList<string>?>? BatchOutputsResolver {get;set;}
+    internal VarietyGenotypeLookup? VarietyLookup {get;set;}
+    internal Func<object?,string,VarietyMutationResult>? RegisterVarietyFromEntity {get;set;}
+    internal Func<object?,bool>? IsVarietyRegistrationTarget {get;set;}
+    internal Func<VarietyPageViewModel?>? VarietyPageProvider {get;set;}
     internal string? CurrentPlayerId=>Context.IsWorldReady&&Game1.player!=null
         ?Game1.player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture)
         :null;
@@ -98,6 +102,12 @@ internal sealed class CodexRuntime
     {
         ClearCaches();
         pendingUiRefresh=true;
+    }
+
+    internal void OnVarietyStateChanged()
+    {
+        // 品种状态变化已由 ModEntry 同步刷新活动界面；仅清理悬停缓存，避免经 pendingUiRefresh 与品种运行时形成每 tick 循环。
+        ClearCaches();
     }
 
     internal void OnSaveLoaded()
@@ -288,6 +298,9 @@ internal sealed class CodexRuntime
             message="Open the genetics codex after a save has been loaded and initialized.";
             return null;
         }
+        VarietyPageViewModel? varietyPage=null;
+        try{varietyPage=VarietyPageProvider?.Invoke();}
+        catch(Exception ex){monitor.Log($"Base variety page view model creation failed: {ex.GetType().Name}",LogLevel.Trace);}
         var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig,
             ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider,EvaluationService,
             EvaluationRuleSetProvider,
@@ -295,7 +308,7 @@ internal sealed class CodexRuntime
                 ?EvaluationAuthority.GuestUnverified
                 :EvaluationAuthority.HostAuthoritative,
             ()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
-            effectRanges);
+            effectRanges,varietyPage:varietyPage);
         message="Genetics codex view model created.";
         return viewModel;
     }
@@ -346,8 +359,37 @@ internal sealed class CodexRuntime
         bool includeTasting=entity is Item&&lookup.Resolved&&
             lookup.Material?.Record?.Material?.Kind==GeneticMaterialKind.Individual;
         TastingKnowledgeView? tasting=includeTasting?ResolveTastingKnowledge(entity,lookup):null;
+        MaterialVarietyPresentation? varietyPresentation=null;
+        VarietyMaterialPanel? varietyPanel=null;
+        if(lookup.Resolved&&lookup.Material?.Record?.Material!=null)
+        {
+            try
+            {
+                varietyPresentation=VarietyPresentation.ForMaterial(lookup.MaterialId,lookup.Material.Record,
+                    session.State,catalog,query,difficulty,VarietyLookup);
+            }
+            catch(Exception ex)
+            {
+                monitor.Log($"Base material variety lookup failed: {ex.GetType().Name}",LogLevel.Trace);
+            }
+            bool canRegister=false;
+            var registerVariety=RegisterVarietyFromEntity;
+            if(registerVariety!=null&&
+                lookup.Material.Record.Material.Kind==GeneticMaterialKind.Individual)
+            {
+                try{canRegister=IsVarietyRegistrationTarget?.Invoke(entity)??true;}
+                catch(Exception){canRegister=false;}
+            }
+            if(canRegister&&registerVariety!=null)
+            {
+                var registrationTarget=entity;
+                varietyPanel=new VarietyMaterialPanel(Text,name=>registerVariety(registrationTarget,name),
+                    varietyPresentation);
+            }
+        }
         var presentation=CodexPresentation.BuildMaterial(lookup,displayName,catalog,query,session.State,
-            difficulty,Text,null,evaluationOptions,tasting,includeTasting);
+            difficulty,Text,null,evaluationOptions,tasting,includeTasting,variety:varietyPresentation,
+            varietyPanel:varietyPanel);
         message=presentation.Available?"Material detail ready.":presentation.Detail.Note;
         return presentation.Detail;
     }
@@ -464,8 +506,18 @@ internal sealed class CodexRuntime
                 }
                 var difficulty=session.State?.Difficulty??ResearchDifficulty.Normal;
                 var hint=config.ShowInspectHints?config.InspectKey:null;
+                MaterialVarietyPresentation? varietyPresentation=null;
+                try
+                {
+                    varietyPresentation=VarietyPresentation.ForMaterial(lookup.MaterialId,lookup.Material.Record,
+                        session.State,catalog,query,difficulty,VarietyLookup);
+                }
+                catch(Exception ex)
+                {
+                    monitor.Log($"Base tooltip variety lookup failed: {ex.GetType().Name}",LogLevel.Trace);
+                }
                 var presentation=CodexPresentation.BuildMaterial(lookup,item.DisplayName,catalog,query,session.State,
-                    difficulty,Text,hint);
+                    difficulty,Text,hint,variety:varietyPresentation);
                 suffix=presentation.TooltipSuffix;
             }
         }
