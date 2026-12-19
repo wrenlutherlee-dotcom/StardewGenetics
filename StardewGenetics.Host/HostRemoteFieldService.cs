@@ -166,17 +166,16 @@ internal sealed class HostRemoteFieldService
         var observations=PlayerBoundObservations(player);
         if(!TryScan(current,observations,out var baseline))return new(RemoteTransactionStatus.Rejected);
         if(baseline.Slots.Any(s=>s.Address==observed.Address))return new(RemoteTransactionStatus.Rejected);
-        string materialId=HostStableIdentity.Derive(secret,"founder-material",saveId,
-            observed.Address.AdapterId,observed.Address.ContainerId,observed.Address.SlotId,
-            speciesId,slot.Fingerprint!,slot.Quantity.ToString(CultureInfo.InvariantCulture));
-        string coreTransactionId=HostStableIdentity.Derive(secret,"founder-transaction",materialId);
+        var initialization=HostFounderBootstrapPlanner.Plan(secret,saveId,core.EffectiveRuleFingerprint!,
+            observed.Address,speciesId,slot.Fingerprint!,slot.Quantity,null,null,null,null,
+            state.Lifecycle.Find,state.Lifecycle.FindCarrier,store.Find);
+        if(initialization.Status!=HostFounderPlanStatus.Prepared)return new(RemoteTransactionStatus.Rejected);
+        string materialId=initialization.MaterialId!;
+        string coreTransactionId=initialization.TransactionId!;
         string nodeId=HostStableIdentity.Derive(secret,"founder-node",materialId);
         string familyId=HostStableIdentity.Derive(secret,"founder-family",materialId);
         string eventId=HostStableIdentity.Derive(secret,"founder-event",materialId);
-        string transactionFingerprint=HostStableIdentity.Fingerprint(
-            "core.founder.registration.v1",saveId,core.EffectiveRuleFingerprint!,
-            materialId,speciesId,slot.Fingerprint!,
-            slot.Quantity.ToString(CultureInfo.InvariantCulture));
+        string transactionFingerprint=initialization.Fingerprint!;
         var plan=FounderInventoryPlan.Register(coreTransactionId,baseline,observed,materialId);
         if(plan==null)return new(RemoteTransactionStatus.Rejected);
         var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);

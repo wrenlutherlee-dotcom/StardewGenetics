@@ -17,8 +17,7 @@ namespace StardewGenetics.Host;
 internal sealed record FounderBootstrapReport(
     int Registered,
     JointCommitStatus? LastStatus,
-    IReadOnlyList<InventoryScanIssue> Issues,
-    int Reused=0);
+    IReadOnlyList<InventoryScanIssue> Issues);
 
 /// <summary>
 /// 将背包内具有一致 item/seed 映射的未绑定种子登记为始祖，并通过现有联合事务写入物品身份。
@@ -114,55 +113,44 @@ internal sealed class SmapiFounderBootstrap
 
         HostFounderSourceRequest? SourceRequest(string speciesId)=>
             sourceType==null?null:new HostFounderSourceRequest(speciesId,sourceType,sourceId);
-        // 解析与既有回执检查在任何候选写入前完成；结果仅为本次调用的临时内存状态。
-        var candidatePlans=new List<(SmapiUnboundItemCandidate Candidate,string? Population,bool Reused,
+        // 解析、历史身份占用检查在任何候选写入前完成；结果仅为本次调用的临时内存状态。
+        var candidatePlans=new List<(SmapiUnboundItemCandidate Candidate,string? Population,
             string MaterialId,string TransactionId,string Fingerprint)>(seedCandidates.Length);
         foreach(var candidate in seedCandidates)
         {
-            var materialId=HostStableIdentity.Derive(secret,"founder-material",saveId,
-                candidate.Address.AdapterId,candidate.Address.ContainerId,candidate.Address.SlotId,
-                candidate.SpeciesId,candidate.PhysicalFingerprint,candidate.Quantity.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture));
-            var transactionId=HostStableIdentity.Derive(secret,"founder-transaction",materialId);
             var sourceRequest=SourceRequest(candidate.SpeciesId);
-            var transactionFingerprint=HostFounderCandidateSelection.ComputeFounderTransactionFingerprint(
-                saveId,core.EffectiveRuleFingerprint!,materialId,candidate.SpeciesId,
-                candidate.PhysicalFingerprint,candidate.Quantity,populationName,sourceRequest);
-            var existingReceipt=session.Store.Find(transactionId);
-            if(existingReceipt!=null)
-            {
-                // 已提交事务直接复用原回执，不因映射配置变化重新解析或生成群体。
-                if(existingReceipt.Fingerprint!=transactionFingerprint)
-                    return new(0,JointCommitStatus.Rejected,
-                        new[]{new InventoryScanIssue(candidate.Address,"founder-core-prepare-rejected")});
-                candidatePlans.Add((candidate,null,true,materialId,transactionId,transactionFingerprint));
-                continue;
-            }
             var species=core.Definitions.TryGetSpecies(candidate.SpeciesId,out var definition)?definition:null;
-            if(!HostFounderCandidateSelection.TryResolveInitializationPopulation(species,populationName,
-                sourceRequest,resolveFounderSource,out var resolvedPopulation,out var resolutionError))
+            var initialization=HostFounderBootstrapPlanner.Plan(secret,saveId,
+                core.EffectiveRuleFingerprint!,candidate.Address,candidate.SpeciesId,
+                candidate.PhysicalFingerprint,candidate.Quantity,populationName,sourceRequest,species,
+                resolveFounderSource,id=>initialState?.Lifecycle.Find(id),
+                id=>initialState?.Lifecycle.FindCarrier(id),id=>session.Store.Find(id));
+            if(initialization.Status==HostFounderPlanStatus.Rejected)
                 return new(0,JointCommitStatus.Rejected,
-                    new[]{new InventoryScanIssue(candidate.Address,resolutionError!)});
-            candidatePlans.Add((candidate,resolvedPopulation,false,materialId,transactionId,
-                transactionFingerprint));
+                    new[]{new InventoryScanIssue(candidate.Address,initialization.ErrorCode!)});
+            candidatePlans.Add((candidate,initialization.Population,
+                initialization.MaterialId!,initialization.TransactionId!,initialization.Fingerprint!));
         }
 
-        int registered=0,reused=0;
+        int registered=0;
         JointCommitStatus? lastStatus=null;
         long inventoryRevision=0;
         foreach(var candidatePlan in candidatePlans)
         {
             var initialCandidate=candidatePlan.Candidate;
-            if(candidatePlan.Reused)
-            {
-                reused++;
-                continue;
-            }
             if(!session.CanBeginTransaction)break;
             var currentSnapshot=session.Store.Read();
             var currentState=Restore(currentSnapshot);
             if(currentState==null)return new(registered,JointCommitStatus.RecoveryRequired,
                 new[]{new InventoryScanIssue(initialCandidate.Address,"save-state-unavailable")});
+
+            var materialId=candidatePlan.MaterialId;
+            var transactionId=candidatePlan.TransactionId;
+            if(currentState.Lifecycle.Find(materialId)!=null||
+                currentState.Lifecycle.FindCarrier(materialId)!=null||
+                session.Store.Find(transactionId)!=null)
+                return new(registered,JointCommitStatus.Rejected,
+                    new[]{new InventoryScanIssue(initialCandidate.Address,"founder-core-prepare-rejected")});
 
             var container=SmapiItemContainer.Player(player,core.Bindings);
             var observations=container.Read();
@@ -182,10 +170,8 @@ internal sealed class SmapiFounderBootstrap
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,inventoryRevision,
                 core.Bindings,currentState.Lifecycle.Find,out var jointObservations,null,
                 currentState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
-            if(scan.Snapshot==null)return new(registered,JointCommitStatus.Rejected,scan.Issues,reused);
+            if(scan.Snapshot==null)return new(registered,JointCommitStatus.Rejected,scan.Issues);
 
-            var materialId=candidatePlan.MaterialId;
-            var transactionId=candidatePlan.TransactionId;
             var nodeId=HostStableIdentity.Derive(secret,"founder-node",materialId);
             var familyId=HostStableIdentity.Derive(secret,"founder-family",materialId);
             var eventId=HostStableIdentity.Derive(secret,"founder-event",materialId);
@@ -194,10 +180,10 @@ internal sealed class SmapiFounderBootstrap
 
             var plan=FounderInventoryPlan.Register(transactionId,scan.Snapshot,observed,materialId);
             if(plan==null)return new(registered,JointCommitStatus.Rejected,
-                new[]{new InventoryScanIssue(observed.Address,"founder-plan-rejected")},reused);
+                new[]{new InventoryScanIssue(observed.Address,"founder-plan-rejected")});
             var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,plan,jointObservations);
             if(guard==null)return new(registered,JointCommitStatus.Rejected,
-                new[]{new InventoryScanIssue(observed.Address,"founder-guard-rejected")},reused);
+                new[]{new InventoryScanIssue(observed.Address,"founder-guard-rejected")});
 
             long day=Game1.stats.DaysPlayed;
             long tick=checked(day*10000L+Game1.timeOfDay);
@@ -243,22 +229,17 @@ internal sealed class SmapiFounderBootstrap
                         }))
                 });
 
-            if(preparedResult.Status==TransactionStatus.Reused)
-            {
-                reused++;
-                continue;
-            }
             if(preparedResult.Status!=TransactionStatus.Prepared||prepared==null)
                 return new(registered,JointCommitStatus.Rejected,
-                    new[]{new InventoryScanIssue(observed.Address,"founder-core-prepare-rejected")},reused);
+                    new[]{new InventoryScanIssue(observed.Address,"founder-core-prepare-rejected")});
 
             lastStatus=transactions.Execute(player,prepared,scan.Snapshot,plan,guard,
                 _=>null,_=>true);
             if(lastStatus!=JointCommitStatus.Committed)
-                return new(registered,lastStatus,Array.Empty<InventoryScanIssue>(),reused);
+                return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
             registered++;
             inventoryRevision=checked(inventoryRevision+1);
         }
-        return new(registered,lastStatus,Array.Empty<InventoryScanIssue>(),reused);
+        return new(registered,lastStatus,Array.Empty<InventoryScanIssue>());
     }
 }

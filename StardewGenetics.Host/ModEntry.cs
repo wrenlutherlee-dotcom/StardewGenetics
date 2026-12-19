@@ -2633,8 +2633,6 @@ public sealed class ModEntry : Mod
                         result=new(HostOperationStatus.Rejected,report.Issues[0].Code);
                     else if(report.Registered>0&&report.LastStatus==JointCommitStatus.Committed)
                         result=new(HostOperationStatus.Completed);
-                    else if(report.Registered==0&&report.Reused>0)
-                        result=new(HostOperationStatus.Reused,"host.founder.already_registered");
                     else
                         result=new(HostOperationStatus.Rejected,"host.founder.not_eligible");
                     break;
