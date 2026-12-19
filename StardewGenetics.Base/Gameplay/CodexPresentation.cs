@@ -80,7 +80,11 @@ internal static class CodexPresentation
 
     internal static MaterialPresentation BuildMaterial(HostMaterialEntityLookup? lookup,string? itemDisplayName,
         GeneticsCatalog? catalog,IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,
-        GeneticsBrowserText text,string? inspectKeyDisplay)
+        GeneticsBrowserText text,string? inspectKeyDisplay,
+        MaterialEvaluationPresentationOptions? evaluation=null,TastingKnowledgeView? tasting=null,
+        bool includeTastingSection=false,bool phenotypePreEvaluated=false,
+        IReadOnlyList<PhenotypeEffect>? phenotypeEffects=null,
+        EvaluationPhenotypeInput? phenotypeInputOverride=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         var title=text.Text("material.title");
@@ -141,8 +145,31 @@ internal static class CodexPresentation
         sections.Add(new(text.Text("material.section.overview"),overview));
 
         var individual=genetic.Kind==GeneticMaterialKind.Individual;
-        var phenotype=individual
-            ?BuildPhenotypePresentation(record,query,difficulty,text)
+        IReadOnlyList<PhenotypeEffect>? resolvedEffects=null;
+        EvaluationPhenotypeInput phenotypeInput=EvaluationPhenotypeInput.Unavailable();
+        if(individual)
+        {
+            if(phenotypePreEvaluated)
+            {
+                resolvedEffects=phenotypeEffects;
+                phenotypeInput=phenotypeInputOverride??EvaluationPhenotypeInput.Unavailable();
+            }
+            else if(query!=null)
+            {
+                try
+                {
+                    resolvedEffects=query.EvaluatePhenotype(record);
+                    phenotypeInput=EvaluationPhenotypeAdapter.FromCore(resolvedEffects);
+                }
+                catch(Exception)
+                {
+                    resolvedEffects=null;
+                    phenotypeInput=EvaluationPhenotypeInput.Unavailable();
+                }
+            }
+        }
+        var phenotype=individual&&resolvedEffects!=null
+            ?BuildPhenotypePresentation(resolvedEffects,difficulty,text)
             :new PhenotypePresentation(Array.Empty<PresentationRow>(),Array.Empty<string>(),
                 Array.Empty<VisiblePhenotypeRow>());
         var phenotypeSectionRows=!individual
@@ -212,6 +239,56 @@ internal static class CodexPresentation
         }
         sections.Add(new(text.Text("material.section.lineage"),lineageRows));
 
+        if(individual&&evaluation!=null&&evaluation.Service!=null&&evaluation.RuleSet is {IsTrusted:true})
+        {
+            var evaluationSubject=EvaluationSubjectFactory.RawMaterial(species.Id,lookup.ObjectId,
+                evaluation.SubjectCategory);
+            IReadOnlyList<UseEvaluationItem> useItems;
+            try
+            {
+                useItems=UseEvaluationPresenter.EvaluateAll(evaluation.Service,evaluation.RuleSet,
+                    evaluationSubject,phenotypeInput,evaluation.Authority,evaluation.DisplayDecimals,
+                    evaluation.SaveScopeId,evaluation.AllowPlayerExplicitRules,evaluation.ExplicitRules,
+                    difficulty,text,evaluation.EffectRanges);
+            }
+            catch(Exception)
+            {
+                useItems=Array.Empty<UseEvaluationItem>();
+            }
+            var evaluationRows=UseEvaluationText.BuildMaterialRows(useItems,text,evaluationSubject.Category);
+            if(evaluationRows.Count>0)
+                sections.Add(new(text.Text("material.section.evaluation"),evaluationRows));
+        }
+        if(individual&&includeTastingSection)
+        {
+            var tastingRows=new List<PresentationRow>();
+            if(tasting==null)
+            {
+                tastingRows.Add(new(text.Text("tasting.field.status"),text.Text("tasting.status.untasted")));
+            }
+            else
+            {
+                tastingRows.Add(new(text.Text("tasting.field.status"),
+                    text.Text(tasting.PersonalRecord?"tasting.status.personal":"tasting.status.shared")));
+                if(tasting.Knowledge.Observations.Count==0)
+                {
+                    tastingRows.Add(new(text.Text("tasting.field.observations"),
+                        text.Text("tasting.sensory.none")));
+                }
+                else
+                {
+                    foreach(var observation in tasting.Knowledge.Observations
+                        .OrderBy(item=>item.EffectId,StringComparer.Ordinal))
+                        tastingRows.Add(TastingKnowledgePresenter.ObservationRow(observation,text));
+                }
+                tastingRows.Add(new(text.Text("tasting.field.conclusion"),
+                    TastingKnowledgePresenter.ConclusionLabel(tasting.Knowledge.Conclusion,text)));
+                tastingRows.Add(new(text.Text("tasting.field.scope"),
+                    text.Text("tasting.disclaimer")));
+            }
+            sections.Add(new(text.Text("material.section.tasting"),tastingRows));
+        }
+
         var note=HasRestrictedMaterialInfo(access,genotypeMastered)
             ?text.Text("material.note.restricted")
             :string.Empty;
@@ -264,13 +341,23 @@ internal static class CodexPresentation
     internal static PhenotypePresentation BuildPhenotypePresentation(GeneticRecord record,IGeneticsQuery query,
         ResearchDifficulty difficulty,GeneticsBrowserText text)
     {
-        var access=GeneticsVisibility.AccessFor(difficulty);
         IReadOnlyList<PhenotypeEffect> effects;
         try{effects=query.EvaluatePhenotype(record);}
         catch(Exception)
         {
             return new(Array.Empty<PresentationRow>(),Array.Empty<string>(),Array.Empty<VisiblePhenotypeRow>());
         }
+        return BuildPhenotypePresentation(effects,difficulty,text);
+    }
+
+    /// <summary>基于已取得表型效果构建可见展示行，避免同一材料重复查询 Core 表型。</summary>
+    internal static PhenotypePresentation BuildPhenotypePresentation(IReadOnlyList<PhenotypeEffect>? effects,
+        ResearchDifficulty difficulty,GeneticsBrowserText text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if(effects==null)
+            return new(Array.Empty<PresentationRow>(),Array.Empty<string>(),Array.Empty<VisiblePhenotypeRow>());
+        var access=GeneticsVisibility.AccessFor(difficulty);
         var rows=new List<PresentationRow>();
         var tooltip=new List<string>();
         var details=new List<VisiblePhenotypeRow>();

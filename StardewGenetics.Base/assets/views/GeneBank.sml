@@ -118,6 +118,40 @@
                                     opacity={Opacity}
                                     click=|^SelectTrait(this)| />
                         </lane>
+                        <lane *if={HasUseFilter} orientation="vertical" layout="stretch content">
+                            <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" text={UseFilterHeader} />
+                            <button *repeat={UseFilters}
+                                    layout="stretch content"
+                                    margin="0, 0, 0, 2"
+                                    padding="8, 3"
+                                    text={DisplayName}
+                                    opacity={Opacity}
+                                    click=|^SelectUse(this)| />
+                            <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" text={MinGradeHeader} />
+                            <button *repeat={MinGradeFilters}
+                                    layout="stretch content"
+                                    margin="0, 0, 0, 2"
+                                    padding="8, 3"
+                                    text={DisplayName}
+                                    opacity={Opacity}
+                                    click=|^SelectMinGrade(this)| />
+                            <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" text={EvaluationStatusHeader} />
+                            <button *repeat={EvaluationStatusFilters}
+                                    layout="stretch content"
+                                    margin="0, 0, 0, 2"
+                                    padding="8, 3"
+                                    text={DisplayName}
+                                    opacity={Opacity}
+                                    click=|^SelectEvaluationStatus(this)| />
+                            <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" text={UseSortHeader} />
+                            <button *repeat={UseSortOptions}
+                                    layout="stretch content"
+                                    margin="0, 0, 0, 2"
+                                    padding="8, 3"
+                                    text={DisplayName}
+                                    opacity={Opacity}
+                                    click=|^SelectUseSort(this)| />
+                        </lane>
                     </lane>
                 </scrollable>
             </lane>

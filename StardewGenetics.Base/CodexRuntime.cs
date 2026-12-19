@@ -1,5 +1,6 @@
 using System.Globalization;
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
 using StardewGenetics.Host;
@@ -67,6 +68,11 @@ internal sealed class CodexRuntime
     internal HoverTracker Hover {get;}
     internal Action? OpenGeneBankRequested;
     internal event Action? StateChanged;
+    internal EvaluationService? EvaluationService {get;set;}
+    internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
+    internal Func<TastingSaveState?>? TastingStateProvider {get;set;}
+    private IReadOnlyDictionary<string,TastingEffectRange> effectRanges=
+        new Dictionary<string,TastingEffectRange>(StringComparer.Ordinal);
     internal CodexSession Session=>session;
     internal Func<ProgressionConfig> ProgressionConfigProvider {get;set;}=()=>ProgressionConfig.Default();
     internal GeneticsSkillConfig SkillConfig {get;set;}=GeneticsSkillConfig.Default();
@@ -85,6 +91,13 @@ internal sealed class CodexRuntime
         inspection=inspectionApi;
         query=api.GetQuery();
         catalog=query?.GetCatalog();
+        effectRanges=TastingEffectRanges.FromCatalog(catalog);
+    }
+
+    internal void OnEvaluationRulesChanged()
+    {
+        ClearCaches();
+        pendingUiRefresh=true;
     }
 
     internal void OnSaveLoaded()
@@ -276,7 +289,13 @@ internal sealed class CodexRuntime
             return null;
         }
         var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,PersistConfig,
-            ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider);
+            ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider,EvaluationService,
+            EvaluationRuleSetProvider,
+            session.Role==CodexSessionRole.Guest
+                ?EvaluationAuthority.GuestUnverified
+                :EvaluationAuthority.HostAuthoritative,
+            ()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
+            effectRanges);
         message="Genetics codex view model created.";
         return viewModel;
     }
@@ -309,10 +328,59 @@ internal sealed class CodexRuntime
         }
         var displayName=entity is Item item?item.DisplayName:null;
         var difficulty=session.State?.Difficulty??ResearchDifficulty.Normal;
+        MaterialEvaluationPresentationOptions? evaluationOptions=null;
+        EvaluationRuleSet? ruleSet=null;
+        try{ruleSet=EvaluationRuleSetProvider?.Invoke();}
+        catch(Exception){ruleSet=null;}
+        if(EvaluationService!=null&&ruleSet!=null&&ruleSet.IsTrusted)
+        {
+            string? category=entity is Item categoryItem
+                ?TrustedItemCategoryResolver.FromItem(categoryItem)
+                :null;
+            evaluationOptions=new MaterialEvaluationPresentationOptions(EvaluationService,ruleSet,
+                session.Role==CodexSessionRole.Guest
+                    ?EvaluationAuthority.GuestUnverified
+                    :EvaluationAuthority.HostAuthoritative,
+                Context.IsWorldReady?Constants.SaveFolderName??"default":"default",category,effectRanges);
+        }
+        bool includeTasting=entity is Item&&lookup.Resolved&&
+            lookup.Material?.Record?.Material?.Kind==GeneticMaterialKind.Individual;
+        TastingKnowledgeView? tasting=includeTasting?ResolveTastingKnowledge(entity,lookup):null;
         var presentation=CodexPresentation.BuildMaterial(lookup,displayName,catalog,query,session.State,
-            difficulty,Text,null);
+            difficulty,Text,null,evaluationOptions,tasting,includeTasting);
         message=presentation.Available?"Material detail ready.":presentation.Detail.Note;
         return presentation.Detail;
+    }
+
+    private TastingKnowledgeView? ResolveTastingKnowledge(object? entity,HostMaterialEntityLookup lookup)
+    {
+        if(entity is not Item item||lookup.Material?.Record?.Material==null||catalog==null||query==null)
+            return null;
+        TastingSaveState? state;
+        try{state=TastingStateProvider?.Invoke();}
+        catch(Exception){state=null;}
+        string? playerId=CurrentPlayerId;
+        if(state==null||string.IsNullOrWhiteSpace(playerId))return null;
+        var record=lookup.Material.Record;
+        var genetic=record.Material;
+        if(genetic.Kind!=GeneticMaterialKind.Individual)return null;
+        var schema=catalog.Schemas.FirstOrDefault(candidate=>
+            string.Equals(candidate.Identity.Id,genetic.Identity.Schema.Id,StringComparison.Ordinal)&&
+            candidate.Identity.Version==genetic.Identity.Schema.Version);
+        if(schema==null)return null;
+        try
+        {
+            var validation=query.Validate(record);
+            if(validation==null||validation.Count!=0)return null;
+            var view=SmapiTastingRuntimeProbe.BuildItemView(item);
+            if(!TastingStackFingerprint.TryCreate(new TastingStackInput(view,record,schema,true),
+                out var identity,out _)||identity==null)return null;
+            return TastingReadOnlyQuery.Find(state,playerId,identity);
+        }
+        catch(Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>玩家查看种质库材料时按 B2 规则记录可观察知识；不新增 B5 基因检测或未掌握信息。</summary>

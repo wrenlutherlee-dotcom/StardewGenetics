@@ -203,11 +203,20 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         monitor.Log("Base gene engineering workbench host session ready.", LogLevel.Trace);
     }
 
+    internal EvaluationService? EvaluationService {get;set;}
+    internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
+
+    internal void OnEvaluationRulesChanged()
+    {
+        StateChanged?.Invoke();
+    }
+
     internal EngineeringWorkbenchViewModel CreateViewModel()
     {
         var text = Text;
         return new EngineeringWorkbenchViewModel(BuildViewSource, query, catalog, Config, skillConfig, text, this,
-            PlaySound);
+            PlaySound, EvaluationService, EvaluationRuleSetProvider,
+            ()=>Context.IsWorldReady ? Constants.SaveFolderName ?? "default" : "default");
     }
 
     private void PlaySound(string cue)
@@ -447,7 +456,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     MaterialId = materialId,
                     Tracked = lookup.Material,
                     SpeciesId = lookup.SpeciesId ?? lookup.Material.Record.Material.Identity.SpeciesId,
-                    Role = lookup.Role
+                    Role = lookup.Role,
+                    SubjectCategory = TrustedItemCategoryResolver.FromItem(item)
                 });
                 continue;
             }
@@ -479,6 +489,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 MaterialId = lookup.MaterialId,
                 SpeciesId = lookup.SpeciesId,
                 Role = lookup.Role,
+                SubjectCategory = TrustedItemCategoryResolver.FromItem(item),
                 UnavailableReason = text.Text(LookupReasonKey(lookup.Status))
             });
         }
@@ -516,7 +527,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     MaterialId = materialId,
                     Tracked = lookup.Material,
                     SpeciesId = lookup.SpeciesId ?? lookup.Material.Record.Material.Identity.SpeciesId,
-                    Role = lookup.Role
+                    Role = lookup.Role,
+                    SubjectCategory = TrustedItemCategoryResolver.FromQualifiedItemId(record.QualifiedItemId)
                 });
             }
             else
@@ -534,6 +546,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                     MaterialId = record.MaterialId,
                     SpeciesId = lookup?.SpeciesId,
                     Role = lookup?.Role,
+                    SubjectCategory = TrustedItemCategoryResolver.FromQualifiedItemId(record.QualifiedItemId),
                     UnavailableReason = text.Text(LookupReasonKey(lookup?.Status))
                 });
             }

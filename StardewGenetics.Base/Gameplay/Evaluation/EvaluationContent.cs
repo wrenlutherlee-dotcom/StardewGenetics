@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -178,6 +179,37 @@ internal sealed class EvaluationRuleSet
             .ThenBy(rule=>rule.RuleId,StringComparer.Ordinal).ToArray());
         Fingerprint=EvaluationFingerprint.RuleSet(Rules,Packs,EconomicEffects,ProcessingContracts,
             TastingSensoryEffectIds,ProcessingRules);
+        var grouped=new Dictionary<string,List<EvaluationRuleDefinition>>(StringComparer.Ordinal);
+        foreach(var rule in Rules)
+        {
+            if(!grouped.TryGetValue(rule.UseId,out var list))
+            {
+                list=new List<EvaluationRuleDefinition>();
+                grouped[rule.UseId]=list;
+            }
+            list.Add(rule);
+            ruleFingerprints.TryAdd(rule,EvaluationFingerprint.RuleContent(rule));
+        }
+        rulesByUseId=new Dictionary<string,IReadOnlyList<EvaluationRuleDefinition>>(StringComparer.Ordinal);
+        foreach(var pair in grouped)
+            rulesByUseId[pair.Key]=Array.AsReadOnly(pair.Value.ToArray());
+    }
+
+    private readonly Dictionary<string,IReadOnlyList<EvaluationRuleDefinition>> rulesByUseId;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<EvaluationRuleDefinition,string> ruleFingerprints=
+        new();
+
+    /// <summary>按用途预分组返回规则，避免每次解析扫描全部规则并重复校验用途 ID。</summary>
+    internal IReadOnlyList<EvaluationRuleDefinition> RulesForUse(string useId)=>
+        !string.IsNullOrWhiteSpace(useId)&&rulesByUseId.TryGetValue(useId,out var rules)
+            ?rules
+            :Array.Empty<EvaluationRuleDefinition>();
+
+    /// <summary>返回规则内容指纹；规则集内规则使用预计算缓存，显式规则按需缓存。</summary>
+    internal string RuleContentFingerprint(EvaluationRuleDefinition rule)
+    {
+        if(rule==null)return string.Empty;
+        return ruleFingerprints.GetOrAdd(rule,EvaluationFingerprint.RuleContent);
     }
 
     internal IReadOnlyList<EvaluationRuleDefinition> Rules {get;}
@@ -1296,7 +1328,16 @@ internal static class EvaluationFingerprint
         return Hash("sg-eval-explicit-v1:",stream.ToArray());
     }
 
+    private static readonly ConditionalWeakTable<EvaluationSubject,string> SubjectFingerprints=new();
+    private static readonly ConditionalWeakTable<EvaluationPhenotypeInput,string> PhenotypeFingerprints=new();
+
     internal static string Subject(EvaluationSubject subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        return SubjectFingerprints.GetValue(subject,ComputeSubject);
+    }
+
+    private static string ComputeSubject(EvaluationSubject subject)
     {
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))
@@ -1314,6 +1355,12 @@ internal static class EvaluationFingerprint
     }
 
     internal static string Phenotype(EvaluationPhenotypeInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return PhenotypeFingerprints.GetValue(input,ComputePhenotype);
+    }
+
+    private static string ComputePhenotype(EvaluationPhenotypeInput input)
     {
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))
@@ -1335,7 +1382,15 @@ internal static class EvaluationFingerprint
     }
 
     internal static string CacheKey(string rulesFingerprint,string explicitFingerprint,
-        EvaluationSubject subject,EvaluationPhenotypeInput phenotype,EvaluationContext context)
+        EvaluationSubject subject,EvaluationPhenotypeInput phenotype,EvaluationContext context)=>
+        CacheKeyPrepared(rulesFingerprint,explicitFingerprint,Subject(subject),Phenotype(phenotype),context);
+
+    /// <summary>
+    /// 使用已计算的主体/表型指纹构造缓存键；输出与 CacheKey 完全一致，
+    /// 供同批次多用途评价复用主体与表型指纹，避免重复 JSON 序列化与 SHA-256。
+    /// </summary>
+    internal static string CacheKeyPrepared(string rulesFingerprint,string explicitFingerprint,
+        string subjectFingerprint,string phenotypeFingerprint,EvaluationContext context)
     {
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))
@@ -1343,8 +1398,8 @@ internal static class EvaluationFingerprint
             writer.WriteStartObject();
             writer.WriteString("Rules",rulesFingerprint);
             writer.WriteString("Explicit",explicitFingerprint);
-            writer.WriteString("Subject",Subject(subject));
-            writer.WriteString("Phenotype",Phenotype(phenotype));
+            writer.WriteString("Subject",subjectFingerprint);
+            writer.WriteString("Phenotype",phenotypeFingerprint);
             writer.WriteString("UseId",context.UseId);
             writer.WriteNumber("Authority",(int)context.Authority);
             writer.WriteNumber("DisplayDecimals",context.DisplayDecimals);

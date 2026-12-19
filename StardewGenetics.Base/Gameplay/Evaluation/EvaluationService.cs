@@ -105,6 +105,83 @@ internal sealed class EvaluationService
     /// <summary>清空全部缓存；不改变规则或存档范围。</summary>
     internal void ClearCache()=>cache.Clear();
 
+    private void PrepareCacheScope(EvaluationRuleSet ruleSet,string scope)
+    {
+        if(!string.Equals(activeSaveScope,scope,StringComparison.Ordinal))
+        {
+            cache.Clear();
+            activeSaveScope=scope;
+        }
+        if(!string.Equals(lastRulesFingerprint,ruleSet.Fingerprint,StringComparison.Ordinal))
+        {
+            cache.Clear();
+            lastRulesFingerprint=ruleSet.Fingerprint;
+        }
+    }
+
+    private EvaluationRuleDefinition[]? PrepareExplicitRules(EvaluationRuleSet ruleSet,
+        EvaluationContext context,IReadOnlyList<EvaluationRuleDefinition>? explicitRules,
+        out string explicitFingerprint,out IReadOnlyList<string>? diagnostics)
+    {
+        diagnostics=null;
+        explicitFingerprint="none";
+        if(!context.AllowPlayerExplicitRules||explicitRules==null||explicitRules.Count==0)return null;
+        var messages=EvaluationContentValidator.ValidateExplicitRules(explicitRules,ruleSet.KnownEffectIds);
+        if(messages.Count>0)
+        {
+            diagnostics=messages;
+            return null;
+        }
+        var effective=explicitRules.OrderBy(rule=>rule.OwnerId,StringComparer.Ordinal)
+            .ThenBy(rule=>rule.RuleId,StringComparer.Ordinal).ToArray();
+        explicitFingerprint=EvaluationFingerprint.ExplicitRules(effective);
+        return effective;
+    }
+
+    private EvaluationResult EvaluatePrepared(EvaluationRuleSet ruleSet,EvaluationSubject subject,
+        EvaluationPhenotypeInput phenotype,EvaluationContext context,
+        EvaluationRuleDefinition[]? effectiveExplicit,string explicitFingerprint,
+        string subjectFingerprint,string phenotypeFingerprint)
+    {
+        string cacheKey=EvaluationFingerprint.CacheKeyPrepared(ruleSet.Fingerprint,explicitFingerprint,
+            subjectFingerprint,phenotypeFingerprint,context);
+        if(cache.TryGet(cacheKey,out var cached)&&cached!=null)return cached;
+
+        var resolution=EvaluationRuleResolver.Resolve(ruleSet,subject,context.UseId,effectiveExplicit);
+        EvaluationResult result;
+        switch(resolution.Status)
+        {
+            case EvaluationRuleResolutionStatus.NotApplicable:
+                result=new(context.UseId,EvaluationStatus.NotApplicable,null,null,null,null,
+                    context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
+                    Array.Empty<EvaluationLimitingFactor>(),Array.Empty<string>(),null,
+                    ruleSet.Fingerprint,null,true);
+                break;
+            case EvaluationRuleResolutionStatus.Conflict:
+                result=new(context.UseId,EvaluationStatus.NotEvaluable,null,null,null,null,
+                    context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
+                    Array.Empty<EvaluationLimitingFactor>(),resolution.Diagnostics,null,
+                    ruleSet.Fingerprint,null,true);
+                break;
+            case EvaluationRuleResolutionStatus.Resolved:
+                result=EvaluationEngine.Evaluate(resolution.Rule!,phenotype,context,ruleSet.Fingerprint,
+                    ruleSet.RuleContentFingerprint(resolution.Rule!));
+                if(resolution.Diagnostics.Count>0)
+                {
+                    var mergedDiagnostics=result.Diagnostics.Concat(resolution.Diagnostics)
+                        .Distinct(StringComparer.Ordinal).OrderBy(message=>message,StringComparer.Ordinal)
+                        .ToArray();
+                    result=result with {Diagnostics=Array.AsReadOnly(mergedDiagnostics)};
+                }
+                break;
+            default:
+                result=EvaluationResult.MissingInput(context.UseId,ruleSet.Fingerprint,context.DisplayDecimals);
+                break;
+        }
+        cache.Add(cacheKey,result);
+        return result;
+    }
+
     /// <summary>评价单个用途并返回权威内部结果。</summary>
     internal EvaluationResult EvaluateAuthoritative(EvaluationSubject subject,EvaluationPhenotypeInput? phenotype,
         EvaluationContext context,IReadOnlyList<EvaluationRuleDefinition>? explicitRules=null)
@@ -126,70 +203,137 @@ internal sealed class EvaluationService
             context.Authority==EvaluationAuthority.GuestUnverified)
             return EvaluationResult.MissingInput(context.UseId,ruleSet.Fingerprint,context.DisplayDecimals);
 
-        string scope=context.SaveScopeId;
-        if(!string.Equals(activeSaveScope,scope,StringComparison.Ordinal))
+        PrepareCacheScope(ruleSet,context.SaveScopeId);
+        var effectiveExplicit=PrepareExplicitRules(ruleSet,context,explicitRules,out string explicitFingerprint,
+            out var explicitDiagnostics);
+        if(explicitDiagnostics!=null)
         {
-            cache.Clear();
-            activeSaveScope=scope;
+            return new(context.UseId,EvaluationStatus.NotEvaluable,null,null,null,null,
+                context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
+                Array.Empty<EvaluationLimitingFactor>(),explicitDiagnostics,null,ruleSet.Fingerprint,
+                null,true);
         }
-        if(!string.Equals(lastRulesFingerprint,ruleSet.Fingerprint,StringComparison.Ordinal))
-        {
-            cache.Clear();
-            lastRulesFingerprint=ruleSet.Fingerprint;
-        }
+        return EvaluatePrepared(ruleSet,subject,phenotype,context,effectiveExplicit,explicitFingerprint,
+            EvaluationFingerprint.Subject(subject),EvaluationFingerprint.Phenotype(phenotype));
+    }
 
-        EvaluationRuleDefinition[]? effectiveExplicit=null;
-        if(context.AllowPlayerExplicitRules&&explicitRules!=null&&explicitRules.Count>0)
+    /// <summary>
+    /// 对指定用途集合批量返回权威内部结果：一次读取规则集、校验上下文/显式规则，
+    /// 并在同批次内复用不可变主体/表型指纹与规则内容指纹；每个用途仍独立缓存与计数。
+    /// </summary>
+    internal IReadOnlyList<EvaluationResult> EvaluateManyAuthoritative(EvaluationSubject subject,
+        EvaluationPhenotypeInput? phenotype,EvaluationContext contextTemplate,IReadOnlyList<string>? useIds,
+        IReadOnlyList<EvaluationRuleDefinition>? explicitRules=null)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(contextTemplate);
+        var ruleSet=ReadRuleSet();
+        var ids=BuildUseIdList(ruleSet,contextTemplate,useIds,explicitRules);
+        if(ids.Count==0)return Array.Empty<EvaluationResult>();
+        var results=new List<EvaluationResult>(ids.Count);
+        if(ruleSet==null||!ruleSet.IsTrusted)
         {
-            var explicitDiagnostics=EvaluationContentValidator.ValidateExplicitRules(explicitRules,
-                ruleSet.KnownEffectIds);
-            if(explicitDiagnostics.Count>0)
+            foreach(var useId in ids)
+                results.Add(EvaluationResult.MissingInput(useId,ruleSet?.Fingerprint??string.Empty,
+                    Math.Clamp(contextTemplate.DisplayDecimals,0,2)));
+            return results.AsReadOnly();
+        }
+        bool templateValid=ValidateContextBase(contextTemplate,out string? templateError);
+        if(!templateValid)
+        {
+            foreach(var useId in ids)
             {
-                return new(context.UseId,EvaluationStatus.NotEvaluable,null,null,null,null,
-                    context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
-                    Array.Empty<EvaluationLimitingFactor>(),explicitDiagnostics,null,ruleSet.Fingerprint,
-                    null,true);
+                results.Add(new(useId,EvaluationStatus.NotEvaluable,null,null,null,null,
+                    Math.Clamp(contextTemplate.DisplayDecimals,0,2),Array.Empty<EvaluationContribution>(),
+                    Array.Empty<EvaluationLimitingFactor>(),new[]{templateError!},null,ruleSet.Fingerprint,
+                    null,false));
             }
-            effectiveExplicit=explicitRules.OrderBy(rule=>rule.OwnerId,StringComparer.Ordinal)
-                .ThenBy(rule=>rule.RuleId,StringComparer.Ordinal).ToArray();
+            return results.AsReadOnly();
         }
-        string explicitFingerprint=EvaluationFingerprint.ExplicitRules(effectiveExplicit);
-        string cacheKey=EvaluationFingerprint.CacheKey(ruleSet.Fingerprint,explicitFingerprint,
-            subject,phenotype,context);
-        if(cache.TryGet(cacheKey,out var cached)&&cached!=null)return cached;
-
-        var resolution=EvaluationRuleResolver.Resolve(ruleSet,subject,context.UseId,effectiveExplicit);
-        EvaluationResult result;
-        switch(resolution.Status)
+        bool canEvaluate=phenotype!=null&&phenotype.Status==EvaluationInputStatus.Trusted&&
+            contextTemplate.Authority!=EvaluationAuthority.GuestUnverified;
+        if(!canEvaluate)
         {
-            case EvaluationRuleResolutionStatus.NotApplicable:
-                result=new(context.UseId,EvaluationStatus.NotApplicable,null,null,null,null,
-                    context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
-                    Array.Empty<EvaluationLimitingFactor>(),Array.Empty<string>(),null,
-                    ruleSet.Fingerprint,null,true);
-                break;
-            case EvaluationRuleResolutionStatus.Conflict:
-                result=new(context.UseId,EvaluationStatus.NotEvaluable,null,null,null,null,
-                    context.DisplayDecimals,Array.Empty<EvaluationContribution>(),
-                    Array.Empty<EvaluationLimitingFactor>(),resolution.Diagnostics,null,
-                    ruleSet.Fingerprint,null,true);
-                break;
-            case EvaluationRuleResolutionStatus.Resolved:
-                result=EvaluationEngine.Evaluate(resolution.Rule!,phenotype,context,ruleSet.Fingerprint);
-                if(resolution.Diagnostics.Count>0)
-                {
-                    var mergedDiagnostics=result.Diagnostics.Concat(resolution.Diagnostics)
-                        .Distinct(StringComparer.Ordinal).OrderBy(message=>message,StringComparer.Ordinal)
-                        .ToArray();
-                    result=result with {Diagnostics=Array.AsReadOnly(mergedDiagnostics)};
-                }
-                break;
-            default:
-                result=EvaluationResult.MissingInput(context.UseId,ruleSet.Fingerprint,context.DisplayDecimals);
-                break;
+            foreach(var useId in ids)
+                results.Add(EvaluationResult.MissingInput(useId,ruleSet.Fingerprint,contextTemplate.DisplayDecimals));
+            return results.AsReadOnly();
         }
-        cache.Add(cacheKey,result);
-        return result;
+        PrepareCacheScope(ruleSet,contextTemplate.SaveScopeId);
+        var effectiveExplicit=PrepareExplicitRules(ruleSet,contextTemplate,explicitRules,
+            out string explicitFingerprint,out var explicitDiagnostics);
+        if(explicitDiagnostics!=null)
+        {
+            foreach(var useId in ids)
+            {
+                results.Add(new(useId,EvaluationStatus.NotEvaluable,null,null,null,null,
+                    contextTemplate.DisplayDecimals,Array.Empty<EvaluationContribution>(),
+                    Array.Empty<EvaluationLimitingFactor>(),explicitDiagnostics,null,ruleSet.Fingerprint,
+                    null,true));
+            }
+            return results.AsReadOnly();
+        }
+        string subjectFingerprint=EvaluationFingerprint.Subject(subject);
+        string phenotypeFingerprint=EvaluationFingerprint.Phenotype(phenotype!);
+        foreach(var useId in ids)
+        {
+            var context=contextTemplate with {UseId=useId};
+            if(!context.IsValid(out var contextError))
+            {
+                results.Add(new(useId,EvaluationStatus.NotEvaluable,null,null,null,null,
+                    Math.Clamp(context.DisplayDecimals,0,2),Array.Empty<EvaluationContribution>(),
+                    Array.Empty<EvaluationLimitingFactor>(),new[]{contextError!},null,ruleSet.Fingerprint,
+                    null,false));
+                continue;
+            }
+            results.Add(EvaluatePrepared(ruleSet,subject,phenotype!,context,effectiveExplicit,
+                explicitFingerprint,subjectFingerprint,phenotypeFingerprint));
+        }
+        return results.AsReadOnly();
+    }
+
+    private static bool ValidateContextBase(EvaluationContext context,out string? error)
+    {
+        error=null;
+        if(!Enum.IsDefined(typeof(EvaluationAuthority),context.Authority))
+        {
+            error="Evaluation authority is invalid.";
+            return false;
+        }
+        if(context.DisplayDecimals<0||context.DisplayDecimals>2)
+        {
+            error="Evaluation display decimals must be between 0 and 2.";
+            return false;
+        }
+        if(string.IsNullOrWhiteSpace(context.SaveScopeId)||context.SaveScopeId.Length>128)
+        {
+            error="Evaluation save scope ID is empty or invalid.";
+            return false;
+        }
+        return true;
+    }
+
+    private static IReadOnlyList<string> BuildUseIdList(EvaluationRuleSet? ruleSet,EvaluationContext context,
+        IReadOnlyList<string>? requestedUseIds,IReadOnlyList<EvaluationRuleDefinition>? explicitRules)
+    {
+        if(requestedUseIds!=null)
+        {
+            var requested=new List<string>(requestedUseIds.Count);
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var useId in requestedUseIds)
+                if(!string.IsNullOrWhiteSpace(useId)&&seen.Add(useId))requested.Add(useId);
+            return requested;
+        }
+        if(ruleSet==null||!ruleSet.IsTrusted)return Array.Empty<string>();
+        var useIds=new SortedSet<string>(ruleSet.UseIds,StringComparer.Ordinal);
+        if(context.AllowPlayerExplicitRules&&explicitRules!=null)
+        {
+            foreach(var rule in explicitRules)
+            {
+                if(rule!=null&&rule.Layer==EvaluationRuleLayer.PlayerExplicit&&
+                    !string.IsNullOrWhiteSpace(rule.UseId))useIds.Add(rule.UseId);
+            }
+        }
+        return useIds.ToArray();
     }
 
     /// <summary>对所有已注册用途逐一返回独立权威评价；不存在统一综合评分。</summary>
@@ -204,23 +348,7 @@ internal sealed class EvaluationService
             phenotype.Status!=EvaluationInputStatus.Trusted||
             context.Authority==EvaluationAuthority.GuestUnverified)
             return Array.Empty<EvaluationResult>();
-        var useIds=new SortedSet<string>(ruleSet.UseIds,StringComparer.Ordinal);
-        if(context.AllowPlayerExplicitRules&&explicitRules!=null)
-        {
-            foreach(var rule in explicitRules)
-            {
-                if(rule!=null&&rule.Layer==EvaluationRuleLayer.PlayerExplicit&&
-                    !string.IsNullOrWhiteSpace(rule.UseId)&&context.AllowPlayerExplicitRules)
-                    useIds.Add(rule.UseId);
-            }
-        }
-        var results=new List<EvaluationResult>(useIds.Count);
-        foreach(var useId in useIds)
-        {
-            var itemContext=context with {UseId=useId};
-            results.Add(EvaluateAuthoritative(subject,phenotype,itemContext,explicitRules));
-        }
-        return results.AsReadOnly();
+        return EvaluateManyAuthoritative(subject,phenotype,context,null,explicitRules);
     }
 
     /// <summary>评价单个用途并按当前玩家难度投影为可安全展示的只读结果。</summary>
@@ -238,6 +366,23 @@ internal sealed class EvaluationService
         IReadOnlyList<EvaluationRuleDefinition>? explicitRules=null)
     {
         var results=EvaluateAllAuthoritative(subject,phenotype,context,explicitRules);
+        var projections=new List<EvaluationProjection>(results.Count);
+        foreach(var result in results)
+            projections.Add(EvaluationVisibilityProjector.Project(result,difficulty));
+        return projections.AsReadOnly();
+    }
+
+    /// <summary>
+    /// 对指定用途集合批量返回独立可见性投影；同批次复用规则集、显式规则与主体/表型指纹。
+    /// </summary>
+    internal IReadOnlyList<EvaluationProjection> EvaluateManyProjected(EvaluationSubject subject,
+        EvaluationPhenotypeInput? phenotype,EvaluationContext contextTemplate,IReadOnlyList<string> useIds,
+        ResearchDifficulty difficulty,IReadOnlyList<EvaluationRuleDefinition>? explicitRules=null)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(contextTemplate);
+        ArgumentNullException.ThrowIfNull(useIds);
+        var results=EvaluateManyAuthoritative(subject,phenotype,contextTemplate,useIds,explicitRules);
         var projections=new List<EvaluationProjection>(results.Count);
         foreach(var result in results)
             projections.Add(EvaluationVisibilityProjector.Project(result,difficulty));

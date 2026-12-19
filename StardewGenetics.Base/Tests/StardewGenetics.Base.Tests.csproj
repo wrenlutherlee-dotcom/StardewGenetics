@@ -20,6 +20,9 @@
     <Compile Include="../Gameplay/Evaluation/EvaluationContent.cs" Link="Base/Gameplay/Evaluation/EvaluationContent.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationEngine.cs" Link="Base/Gameplay/Evaluation/EvaluationEngine.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationService.cs" Link="Base/Gameplay/Evaluation/EvaluationService.cs" />
+    <Compile Include="../Gameplay/Evaluation/EvaluationPresentation.cs" Link="Base/Gameplay/Evaluation/EvaluationPresentation.cs" />
+    <Compile Include="../Gameplay/Evaluation/UseEvaluationFiltering.cs" Link="Base/Gameplay/Evaluation/UseEvaluationFiltering.cs" />
+    <Compile Include="../Gameplay/Evaluation/BreedingUseEvaluation.cs" Link="Base/Gameplay/Evaluation/BreedingUseEvaluation.cs" />
     <Compile Include="../Gameplay/Tasting/TastingContracts.cs" Link="Base/Gameplay/Tasting/TastingContracts.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackFingerprint.cs" Link="Base/Gameplay/Tasting/TastingStackFingerprint.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackCompatibilityProbe.cs" Link="Base/Gameplay/Tasting/TastingStackCompatibilityProbe.cs" />
@@ -28,6 +31,7 @@
     <Compile Include="../Gameplay/Tasting/TastingLedger.cs" Link="Base/Gameplay/Tasting/TastingLedger.cs" />
     <Compile Include="../Gameplay/Tasting/TastingPersistenceController.cs" Link="Base/Gameplay/Tasting/TastingPersistenceController.cs" />
     <Compile Include="../Gameplay/Tasting/TastingEatingFlow.cs" Link="Base/Gameplay/Tasting/TastingEatingFlow.cs" />
+    <Compile Include="../Gameplay/Tasting/TastingReadOnlyQuery.cs" Link="Base/Gameplay/Tasting/TastingReadOnlyQuery.cs" />
     <Compile Include="../Gameplay/Processing/ProcessingContracts.cs" Link="Base/Gameplay/Processing/ProcessingContracts.cs" />
     <Compile Include="../Gameplay/Processing/ProcessingContent.cs" Link="Base/Gameplay/Processing/ProcessingContent.cs" />
     <Compile Include="../Gameplay/Processing/ProcessingCodec.cs" Link="Base/Gameplay/Processing/ProcessingCodec.cs" />

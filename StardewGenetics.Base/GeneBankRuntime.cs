@@ -33,6 +33,8 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     private IGeneticsHostEngineering? engineeringApi;
     private GeneticsCatalog? catalog;
     private IGeneticsQuery? query;
+    private IReadOnlyDictionary<string,TastingEffectRange> evaluationEffectRanges=
+        new Dictionary<string,TastingEffectRange>(StringComparer.Ordinal);
     private GeneBankFavoritesState favorites=new();
     private string? playerId;
     private string? saveId;
@@ -61,6 +63,8 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     }
 
     internal event Action? StateChanged;
+    internal EvaluationService? EvaluationService {get;set;}
+    internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
     private GeneticsBrowserText Text=>new(key=>helper.Translation.Get(key));
 
     internal void AttachHost(IGeneticsHostApi api,IGeneticsHostGeneBank geneBankApi,
@@ -72,6 +76,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         engineeringApi=engineering;
         query=api.GetQuery();
         catalog=query?.GetCatalog();
+        evaluationEffectRanges=TastingEffectRanges.FromCatalog(catalog);
     }
 
     internal void OnSaveLoaded()
@@ -179,6 +184,13 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     {
         if(e==null||!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
         pendingUiRefresh=true;
+    }
+
+    internal void OnEvaluationRulesChanged()
+    {
+        InvalidateHostCache();
+        pendingUiRefresh=true;
+        StateChanged?.Invoke();
     }
 
     internal void OnCodexStateChanged()
@@ -343,8 +355,9 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
                 monitor.Log($"Base gene bank carrier query failed: {ex.GetType().Name}",LogLevel.Trace);
             }
         }
+        // B7.4-R1：运行时只构建普通浏览视图与可信表型输入；用途评价由 ViewModel 在启用筛选/排序或查看详情时按需生成。
         var views=GeneBankPresentation.BuildRecords(snapshot.Records,catalog,query,state,
-            difficulty,Text,carrierEntries);
+            difficulty,Text,carrierEntries,categoryResolver:TrustedItemCategoryResolver.FromQualifiedItemId);
         if(carrierQueryComplete)
         {
             cachedCore=snapshot.CoreRevision;
@@ -421,7 +434,10 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
                 .Select(record=>GeneBankSharedSync.ToView(record,"",text.Text("material.title"),
                     text.Text("material.help"),text)).ToArray();
             return new(HostGeneBankReadStatus.Available,null,0,guestSession.Revision,guestViews,
-                Array.Empty<GeneBankInventoryItem>(),false,true,null);
+                Array.Empty<GeneBankInventoryItem>(),false,true,null)
+            {
+                Difficulty=codexRuntime.Session.State?.Difficulty??ResearchDifficulty.Normal
+            };
         }
         if(hostApi==null||bankApi==null||catalog==null||query==null||inspection==null)
             return GeneBankViewSource.Unavailable("host.bank.unsupported");
@@ -452,13 +468,21 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         var inventory=BuildInventory(playerCarriers);
         bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
         return new(HostGeneBankReadStatus.Available,null,snapshot.CoreRevision,snapshot.BankRevision,
-            views,inventory,canWrite,false,null);
+            views,inventory,canWrite,false,null)
+        {
+            Difficulty=codexRuntime.Session.State?.Difficulty??ResearchDifficulty.Normal
+        };
     }
 
     internal GeneBankViewModel CreateViewModel()
     {
         var player=playerId??Game1.player?.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture)??"unknown";
-        return new GeneBankViewModel(BuildViewSource,this,favorites,player,OnFavoritesChanged,Text);
+        return new GeneBankViewModel(BuildViewSource,this,favorites,player,OnFavoritesChanged,Text,
+            ruleSetProvider:EvaluationRuleSetProvider,
+            evaluationService:EvaluationService,
+            evaluationAuthority:EvaluationAuthority.HostAuthoritative,
+            saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
+            effectRangesProvider:()=>evaluationEffectRanges);
     }
 
     internal void OnFavoritesChanged()

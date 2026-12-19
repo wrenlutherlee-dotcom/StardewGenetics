@@ -308,6 +308,18 @@ internal sealed class EngineeringModificationDraft
 }
 
 /// <summary>预览基因型变化行（前/后分开展示以便着色）。</summary>
+/// <summary>工程预览用途评价变化行；只展示基于 Host 权威预测表型的可见变化。</summary>
+internal sealed class EngineeringPreviewUseRow
+{
+    internal EngineeringPreviewUseRow(string useName,string changeText)
+    {
+        UseName=useName;
+        DisplayLine=string.Concat(useName,": ",changeText);
+    }
+    public string UseName {get;}
+    public string DisplayLine {get;}
+}
+
 internal sealed class EngineeringPreviewChangeRow
 {
     internal EngineeringPreviewChangeRow(string locusId, int copyPosition, string addressLabel, string beforeLabel,
@@ -419,6 +431,13 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     private IReadOnlyList<EngineeringOutputOption> editingOutputOptions = Array.Empty<EngineeringOutputOption>();
     private IReadOnlyList<EngineeringPreviewChangeRow> previewChanges = Array.Empty<EngineeringPreviewChangeRow>();
     private IReadOnlyList<EngineeringTraitRow> previewTraits = Array.Empty<EngineeringTraitRow>();
+    private IReadOnlyList<EngineeringPreviewUseRow> previewUseRows = Array.Empty<EngineeringPreviewUseRow>();
+    private string previewUsesNotice = string.Empty;
+    private IReadOnlyDictionary<string,TastingEffectRange>? evaluationEffectRanges;
+    private readonly EvaluationService? evaluationService;
+    private readonly Func<EvaluationRuleSet?>? evaluationRuleSetProvider;
+    private readonly Func<string>? saveScopeProvider;
+    private readonly int evaluationDisplayDecimals;
     private IReadOnlyList<EngineeringPolicyRow> previewPolicies = Array.Empty<EngineeringPolicyRow>();
     private IReadOnlyList<DraftEvaluation> evaluatedDrafts = Array.Empty<DraftEvaluation>();
     private string donorSummary = string.Empty;
@@ -442,7 +461,9 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
 
     internal EngineeringWorkbenchViewModel(Func<EngineeringViewSource> sourceReader, IGeneticsQuery? query,
         GeneticsCatalog? catalog, BreedingContentPack config, GeneticsSkillConfig skillConfig,
-        GeneticsBrowserText text, IEngineeringOperations operations, Action<string>? playSound = null)
+        GeneticsBrowserText text, IEngineeringOperations operations, Action<string>? playSound = null,
+        EvaluationService? evaluationService = null, Func<EvaluationRuleSet?>? evaluationRuleSetProvider = null,
+        Func<string>? saveScopeProvider = null, int evaluationDisplayDecimals = 1)
     {
         this.sourceReader = sourceReader ?? throw new ArgumentNullException(nameof(sourceReader));
         this.query = query;
@@ -453,6 +474,10 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         this.text = text ?? throw new ArgumentNullException(nameof(text));
         this.operations = operations ?? throw new ArgumentNullException(nameof(operations));
         this.playSound = playSound;
+        this.evaluationService = evaluationService;
+        this.evaluationRuleSetProvider = evaluationRuleSetProvider;
+        this.saveScopeProvider = saveScopeProvider;
+        this.evaluationDisplayDecimals = Math.Clamp(evaluationDisplayDecimals, 0, 2);
         tabs = new List<EngineeringTabOption>
         {
             new(EngineeringWorkbenchTab.Extraction, text.Text("engineering.tab.extraction")),
@@ -637,6 +662,12 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     public bool HasPreviewTraits => previewTraits.Count > 0;
     public string PreviewTraitsNotice => previewTraitsNotice;
     public bool ShowPreviewTraitsNotice => !string.IsNullOrWhiteSpace(previewTraitsNotice);
+    public string PreviewUsesHeader => text.Text("engineering.preview.uses");
+    public IReadOnlyList<EngineeringPreviewUseRow> PreviewUseRows => previewUseRows;
+    public bool HasPreviewUseRows => previewUseRows.Count > 0;
+    public string PreviewUsesNotice => previewUsesNotice;
+    public bool ShowPreviewUsesNotice => !string.IsNullOrWhiteSpace(previewUsesNotice);
+    public bool ShowPreviewUsesSection => HasPreviewUseRows || ShowPreviewUsesNotice;
     public string PreviewPoliciesHeader => text.Text("engineering.preview.policies");
     public IReadOnlyList<EngineeringPolicyRow> PreviewPolicies => previewPolicies;
     public bool HasPreviewPolicies => previewPolicies.Count > 0;
@@ -2254,6 +2285,8 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     {
         previewChanges = Array.Empty<EngineeringPreviewChangeRow>();
         previewTraits = Array.Empty<EngineeringTraitRow>();
+        previewUseRows = Array.Empty<EngineeringPreviewUseRow>();
+        previewUsesNotice = string.Empty;
         previewPolicies = Array.Empty<EngineeringPolicyRow>();
         previewHasExpectedResult = false;
         previewResultText = string.Empty;
@@ -2374,7 +2407,184 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 previewTraitsNotice = text.Text("engineering.preview.predicted-traits-unknown");
                 break;
         }
+        BuildPreviewUseComparison(result, targetEntry, prediction);
         _ = showStructure;
+    }
+
+    private IReadOnlyDictionary<string,TastingEffectRange> EffectRanges()
+    {
+        if (evaluationEffectRanges != null) return evaluationEffectRanges;
+        try { evaluationEffectRanges = TastingEffectRanges.FromCatalog(catalog); }
+        catch (Exception) { evaluationEffectRanges = new Dictionary<string,TastingEffectRange>(StringComparer.Ordinal); }
+        return evaluationEffectRanges;
+    }
+
+    private static PhenotypeEntry? ToPhenotypeEntry(HostEngineeringPhenotypeValue? value)
+    {
+        if (value == null) return null;
+        if (value.Blocked) return PhenotypeEntry.Blocked();
+        if (value.DiscreteValues != null && value.DiscreteValues.Count > 0)
+            return PhenotypeEntry.Discrete(value.DiscreteValues);
+        if (value.NumericValue is double numeric && double.IsFinite(numeric))
+        {
+            try { return PhenotypeEntry.Numeric((decimal)numeric); }
+            catch (OverflowException) { return PhenotypeEntry.Blocked(); }
+        }
+        return PhenotypeEntry.Blocked();
+    }
+
+    private void BuildPreviewUseComparison(HostEngineeringPreviewResult result, EngineeringMaterialEntry? targetEntry,
+        HostEngineeringPhenotypePrediction? prediction)
+    {
+        if (evaluationService == null || evaluationRuleSetProvider == null) return;
+        if (prediction == null)
+        {
+            previewUsesNotice = text.Text("engineering.preview.uses-unknown");
+            return;
+        }
+        if (prediction.Status == HostEngineeringPhenotypePredictionStatus.Restricted)
+        {
+            previewUsesNotice = text.Text("engineering.preview.uses-restricted");
+            return;
+        }
+        if (prediction.Status != HostEngineeringPhenotypePredictionStatus.Known || prediction.Effects == null)
+        {
+            previewUsesNotice = text.Text("engineering.preview.uses-unknown");
+            return;
+        }
+        EvaluationRuleSet? ruleSet = null;
+        try { ruleSet = evaluationRuleSetProvider.Invoke(); }
+        catch (Exception) { ruleSet = null; }
+        if (ruleSet == null || !ruleSet.IsTrusted)
+        {
+            previewUsesNotice = text.Text("engineering.preview.uses-unavailable");
+            return;
+        }
+        var beforeEffects = new Dictionary<string,PhenotypeEntry>(StringComparer.Ordinal);
+        var afterEffects = new Dictionary<string,PhenotypeEntry>(StringComparer.Ordinal);
+        foreach (var effect in prediction.Effects)
+        {
+            if (effect == null || string.IsNullOrWhiteSpace(effect.EffectId)) continue;
+            var beforeEntry = ToPhenotypeEntry(effect.Before);
+            var afterEntry = ToPhenotypeEntry(effect.After);
+            if (beforeEntry != null) beforeEffects[effect.EffectId] = beforeEntry;
+            if (afterEntry != null) afterEffects[effect.EffectId] = afterEntry;
+        }
+        var beforeInput = EvaluationPhenotypeInput.Trusted(beforeEffects);
+        var afterInput = EvaluationPhenotypeInput.Trusted(afterEffects);
+        var speciesId = targetEntry?.SpeciesId;
+        if (string.IsNullOrWhiteSpace(speciesId) && targetEntry?.Record?.Material?.Identity != null)
+            speciesId = targetEntry.Record.Material.Identity.SpeciesId;
+        var subject = EvaluationSubjectFactory.RawMaterial(speciesId, targetEntry?.ItemId,
+            targetEntry?.SubjectCategory);
+        string scope = "default";
+        try
+        {
+            var provided = saveScopeProvider?.Invoke();
+            if (!string.IsNullOrWhiteSpace(provided)) scope = provided!;
+        }
+        catch (Exception)
+        {
+        }
+        IReadOnlyList<UseEvaluationItem> beforeItems;
+        IReadOnlyList<UseEvaluationItem> afterItems;
+        try
+        {
+            beforeItems = UseEvaluationPresenter.EvaluateAll(evaluationService, ruleSet, subject, beforeInput,
+                EvaluationAuthority.HostAuthoritative, evaluationDisplayDecimals, scope, true, null,
+                source.Difficulty, text, EffectRanges());
+            afterItems = UseEvaluationPresenter.EvaluateAll(evaluationService, ruleSet, subject, afterInput,
+                EvaluationAuthority.HostAuthoritative, evaluationDisplayDecimals, scope, true, null,
+                source.Difficulty, text, EffectRanges());
+        }
+        catch (Exception)
+        {
+            previewUsesNotice = text.Text("engineering.preview.uses-unavailable");
+            return;
+        }
+        var beforeById = beforeItems.ToDictionary(item => item.UseId, StringComparer.Ordinal);
+        var rows = new List<EngineeringPreviewUseRow>();
+        foreach (var after in afterItems)
+        {
+            if (!beforeById.TryGetValue(after.UseId, out var before)) continue;
+            if (before.State == UseEvaluationDisplayState.NotApplicable &&
+                after.State == UseEvaluationDisplayState.NotApplicable) continue;
+            var lines = new List<string>();
+            if (before.State != after.State)
+            {
+                lines.Add(text.Format("engineering.preview.use-status-change", before.StateLabel, after.StateLabel));
+            }
+            if (before.Grade != after.Grade)
+            {
+                lines.Add(text.Format("engineering.preview.use-grade-change",
+                    before.Grade.HasValue ? before.GradeLabel : before.StateLabel,
+                    after.Grade.HasValue ? after.GradeLabel : after.StateLabel));
+            }
+            if (before.ShowScore && after.ShowScore &&
+                before.VisibleScoreFixed.HasValue && after.VisibleScoreFixed.HasValue &&
+                before.VisibleScoreFixed.Value != after.VisibleScoreFixed.Value)
+            {
+                int difference = after.VisibleScoreFixed.Value - before.VisibleScoreFixed.Value;
+                string delta = string.Concat(difference > 0 ? "+" : "-",
+                    EvaluationMath.FormatDisplayScore(Math.Abs(difference), evaluationDisplayDecimals));
+                lines.Add(text.Format("engineering.preview.use-score-change",
+                    before.DisplayScoreText, after.DisplayScoreText, delta));
+            }
+            var beforeAdvantages = before.Advantages.Where(item => item.Direction == "strength")
+                .Select(item => item.EffectId).ToHashSet(StringComparer.Ordinal);
+            var afterAdvantages = after.Advantages.Where(item => item.Direction == "strength")
+                .Select(item => item.EffectId).ToHashSet(StringComparer.Ordinal);
+            var addedAdvantages = after.Advantages.Where(item => item.Direction == "strength" &&
+                !beforeAdvantages.Contains(item.EffectId)).Select(item => item.EffectName).Distinct().ToArray();
+            var removedAdvantages = before.Advantages.Where(item => item.Direction == "strength" &&
+                !afterAdvantages.Contains(item.EffectId)).Select(item => item.EffectName).Distinct().ToArray();
+            if (addedAdvantages.Length > 0 || removedAdvantages.Length > 0)
+            {
+                string none = text.Text("engineering.preview.value-none");
+                lines.Add(text.Format("engineering.preview.use-advantages-change",
+                    addedAdvantages.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), addedAdvantages) : none,
+                    removedAdvantages.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), removedAdvantages) : none));
+            }
+            var beforeImprovements = before.Improvements
+                .Select(item => item.EffectId + "|" + item.Direction).ToHashSet(StringComparer.Ordinal);
+            var afterImprovements = after.Improvements
+                .Select(item => item.EffectId + "|" + item.Direction).ToHashSet(StringComparer.Ordinal);
+            var addedImprovements = after.Improvements.Where(item =>
+                !beforeImprovements.Contains(item.EffectId + "|" + item.Direction)).Select(item => item.Text)
+                .Distinct().ToArray();
+            var resolvedImprovements = before.Improvements.Where(item =>
+                !afterImprovements.Contains(item.EffectId + "|" + item.Direction)).Select(item => item.Text)
+                .Distinct().ToArray();
+            if (addedImprovements.Length > 0 || resolvedImprovements.Length > 0)
+            {
+                string none = text.Text("engineering.preview.value-none");
+                lines.Add(text.Format("engineering.preview.use-improvements-change",
+                    addedImprovements.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), addedImprovements) : none,
+                    resolvedImprovements.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), resolvedImprovements) : none));
+            }
+            var beforeLimitations = before.LimitingFactors.Select(item => item.EffectId + "|" + item.Reason)
+                .ToHashSet(StringComparer.Ordinal);
+            var afterLimitations = after.LimitingFactors.Select(item => item.EffectId + "|" + item.Reason)
+                .ToHashSet(StringComparer.Ordinal);
+            var addedLimitations = after.LimitingFactors.Where(item =>
+                !beforeLimitations.Contains(item.EffectId + "|" + item.Reason))
+                .Select(item => item.EffectName).Distinct().ToArray();
+            var removedLimitations = before.LimitingFactors.Where(item =>
+                !afterLimitations.Contains(item.EffectId + "|" + item.Reason))
+                .Select(item => item.EffectName).Distinct().ToArray();
+            if (addedLimitations.Length > 0 || removedLimitations.Length > 0)
+            {
+                string none = text.Text("engineering.preview.value-none");
+                lines.Add(text.Format("engineering.preview.use-limitations-change",
+                    addedLimitations.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), addedLimitations) : none,
+                    removedLimitations.Length > 0 ? string.Join(text.Text("tooltip.list-separator"), removedLimitations) : none));
+            }
+            if (lines.Count > 0) rows.Add(new EngineeringPreviewUseRow(after.UseName, string.Join("; ", lines)));
+        }
+        previewUseRows = rows.AsReadOnly();
+        previewUsesNotice = rows.Count > 0
+            ? text.Text("engineering.preview.uses-deterministic")
+            : text.Text("engineering.preview.uses-no-change");
     }
 
     private string FormatTarget(HostEngineeringSlotRef slot)
@@ -2775,7 +2985,10 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             nameof(PreviewBlankCostText), nameof(PreviewCarrierCostText), nameof(PreviewChangesHeader),
             nameof(PreviewChanges), nameof(HasPreviewChanges), nameof(PreviewChangesNotice),
             nameof(ShowPreviewChangesNotice), nameof(PreviewTraitsHeader), nameof(PreviewTraits), nameof(HasPreviewTraits),
-            nameof(PreviewTraitsNotice), nameof(ShowPreviewTraitsNotice), nameof(PreviewPoliciesHeader),
+            nameof(PreviewTraitsNotice), nameof(ShowPreviewTraitsNotice),
+            nameof(PreviewUsesHeader), nameof(PreviewUseRows), nameof(HasPreviewUseRows),
+            nameof(PreviewUsesNotice), nameof(ShowPreviewUsesNotice), nameof(ShowPreviewUsesSection),
+            nameof(PreviewPoliciesHeader),
             nameof(PreviewPolicies), nameof(HasPreviewPolicies), nameof(PreviewNoPoliciesText), nameof(ShowPreviewNoPolicies),
             nameof(ShowPreviewStaleNotice),
             nameof(SkillLabel), nameof(ProfessionLabel), nameof(ProfessionActive), nameof(FeeParametersLabel),

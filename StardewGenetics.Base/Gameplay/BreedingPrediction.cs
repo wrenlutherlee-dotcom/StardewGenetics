@@ -28,6 +28,12 @@ internal sealed record BreedingPredictionRow(
     public string PercentText=>(Probability*100).ToString("0.##",CultureInfo.InvariantCulture)+"%";
 }
 
+/// <summary>可信预测候选：携带纯预测子代记录与其在可存活子代分布中的概率份额。</summary>
+internal sealed record BreedingPredictionCandidate(
+    GeneticRecord Record,
+    double Probability,
+    string Signature);
+
 internal sealed record BreedingPredictionInput(
     string RuleId,
     ReproductionParent First,
@@ -84,6 +90,8 @@ internal sealed class BreedingPredictionResult
     internal IReadOnlyList<PresentationRow> ParentSummary {get;init;}=Array.Empty<PresentationRow>();
     internal string DenominatorAttemptsLabel {get;init;}="";
     internal string DenominatorOffspringLabel {get;init;}="";
+    internal IReadOnlyList<BreedingPredictionCandidate> Candidates {get;init;}=Array.Empty<BreedingPredictionCandidate>();
+    internal IReadOnlyList<BreedingUsePredictionItem> UsePredictions {get;set;}=Array.Empty<BreedingUsePredictionItem>();
 }
 
 /// <summary>有限容量预测缓存；输入身份或难度/知识/存档变化由调用方纳入键。</summary>
@@ -145,18 +153,31 @@ internal sealed class BreedingPredictionEngine
     private readonly GeneticsCatalog catalog;
     private readonly BreedingContentPack config;
     private readonly GeneticsBrowserText text;
+    private readonly EvaluationService? evaluationService;
+    private readonly Func<EvaluationRuleSet?>? ruleSetProvider;
+    private readonly EvaluationAuthority evaluationAuthority;
+    private readonly Func<string>? saveScopeProvider;
+    private readonly int evaluationDisplayDecimals;
 
     internal BreedingPredictionEngine(IGeneticsQuery query,GeneticsCatalog catalog,
-        BreedingContentPack config,GeneticsBrowserText text)
+        BreedingContentPack config,GeneticsBrowserText text,EvaluationService? evaluationService=null,
+        Func<EvaluationRuleSet?>? ruleSetProvider=null,
+        EvaluationAuthority evaluationAuthority=EvaluationAuthority.LocalAuthoritative,
+        Func<string>? saveScopeProvider=null,int evaluationDisplayDecimals=1)
     {
         this.query=query??throw new ArgumentNullException(nameof(query));
         this.catalog=catalog??throw new ArgumentNullException(nameof(catalog));
         this.config=config??throw new ArgumentNullException(nameof(config));
         this.text=text??throw new ArgumentNullException(nameof(text));
+        this.evaluationService=evaluationService;
+        this.ruleSetProvider=ruleSetProvider;
+        this.evaluationAuthority=evaluationAuthority;
+        this.saveScopeProvider=saveScopeProvider;
+        this.evaluationDisplayDecimals=Math.Clamp(evaluationDisplayDecimals,0,2);
     }
 
     internal static string CacheKey(BreedingPredictionInput input,GeneticsCatalog catalog,
-        BreedingContentPack config)
+        BreedingContentPack config,string? evaluationRuleFingerprint=null)
     {
         var schema=ResolveSchema(input.First.Record,catalog);
         string first=GenotypeSignature.Compute(input.First.Record,schema)??"invalid";
@@ -186,6 +207,7 @@ internal sealed class BreedingPredictionEngine
         Part((input.SampleCount??config.PredictionDefaultSamples).ToString(CultureInfo.InvariantCulture));
         Part(config.PredictionMaxCombinations.ToString(CultureInfo.InvariantCulture));
         Part(targets);
+        Part(evaluationRuleFingerprint??string.Empty);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
 
@@ -512,9 +534,48 @@ internal sealed class BreedingPredictionEngine
             TargetRows=targetRows,
             ParentSummary=parentSummary,
             DenominatorAttemptsLabel=text.Text("breeding.denominator.attempts"),
-            DenominatorOffspringLabel=text.Text("breeding.denominator.offspring")
+            DenominatorOffspringLabel=text.Text("breeding.denominator.offspring"),
+            Candidates=viableMass<=0
+                ?Array.Empty<BreedingPredictionCandidate>()
+                :genotypeMass.Select(pair=>new BreedingPredictionCandidate(pair.Value.Record,
+                    pair.Value.Probability/viableMass,pair.Key)).ToArray()
         };
-        return BreedingPredictionPresentation.Apply(raw,policy);
+        var applied=BreedingPredictionPresentation.Apply(raw,policy);
+        AttachUsePredictions(applied,input);
+        return applied;
+    }
+
+    private void AttachUsePredictions(BreedingPredictionResult result,BreedingPredictionInput input)
+    {
+        if(evaluationService==null||ruleSetProvider==null||result==null)return;
+        if(result.Mode is not (BreedingPredictionMode.Exact or BreedingPredictionMode.Approximate))return;
+        if(result.Candidates.Count==0)return;
+        EvaluationRuleSet? rules;
+        try{rules=ruleSetProvider();}
+        catch(Exception){rules=null;}
+        if(rules==null||!rules.IsTrusted)return;
+        string? speciesId=input.First?.Record?.Material?.Identity?.SpeciesId;
+        if(string.IsNullOrWhiteSpace(speciesId))return;
+        string scope="default";
+        try
+        {
+            var provided=saveScopeProvider?.Invoke();
+            if(!string.IsNullOrWhiteSpace(provided))scope=provided!;
+        }
+        catch(Exception)
+        {
+        }
+        try
+        {
+            result.UsePredictions=BreedingUseEvaluation.Build(evaluationService,rules,query,
+                result.Candidates,speciesId,null,null,evaluationAuthority,scope,
+                evaluationDisplayDecimals,input.Difficulty,text,
+                result.Mode==BreedingPredictionMode.Approximate);
+        }
+        catch(Exception)
+        {
+            result.UsePredictions=Array.Empty<BreedingUsePredictionItem>();
+        }
     }
 
     private static IReadOnlyList<string> NormalizeTargets(IReadOnlyList<string>? targets)=>
@@ -540,6 +601,7 @@ internal sealed class BreedingPredictionEngine
         private readonly Random random;
         private readonly Dictionary<string,long> outcomeCounts=new(StringComparer.Ordinal);
         private readonly Dictionary<string,(string Label,long Count)> genotypeCounts=new(StringComparer.Ordinal);
+        private readonly Dictionary<string,GeneticRecord> genotypeRecords=new(StringComparer.Ordinal);
         private readonly Dictionary<string,(string Label,long Count)> phenotypeCounts=new(StringComparer.Ordinal);
         private readonly Dictionary<int,long> ploidyCounts=new();
         private readonly Dictionary<string,long> chromosomeCounts=new(StringComparer.Ordinal);
@@ -633,7 +695,11 @@ internal sealed class BreedingPredictionEngine
             string genotypeLabel=engine.FormatGenotype(record);
             if(genotypeCounts.TryGetValue(signature,out var existingGenotype))
                 genotypeCounts[signature]=existingGenotype with {Count=existingGenotype.Count+1};
-            else genotypeCounts[signature]=(genotypeLabel,1);
+            else
+            {
+                genotypeCounts[signature]=(genotypeLabel,1);
+                genotypeRecords[signature]=record;
+            }
             ploidyCounts[record.Material.Ploidy]=ploidyCounts.GetValueOrDefault(record.Material.Ploidy)+1;
             string chromosomeKey=ChromosomeKey(record,offspringSchema);
             chromosomeCounts[chromosomeKey]=chromosomeCounts.GetValueOrDefault(chromosomeKey)+1;
@@ -739,9 +805,16 @@ internal sealed class BreedingPredictionEngine
                 TargetRows=targetRows,
                 ParentSummary=parentSummary,
                 DenominatorAttemptsLabel=engine.text.Text("breeding.denominator.attempts"),
-                DenominatorOffspringLabel=engine.text.Text("breeding.denominator.offspring")
+                DenominatorOffspringLabel=engine.text.Text("breeding.denominator.offspring"),
+                Candidates=viable<=0
+                    ?Array.Empty<BreedingPredictionCandidate>()
+                    :genotypeCounts.Where(pair=>genotypeRecords.ContainsKey(pair.Key))
+                        .Select(pair=>new BreedingPredictionCandidate(genotypeRecords[pair.Key],
+                            pair.Value.Count/(double)viable,pair.Key)).ToArray()
             };
-            Result=BreedingPredictionPresentation.Apply(raw,policy);
+            var applied=BreedingPredictionPresentation.Apply(raw,policy);
+            engine.AttachUsePredictions(applied,input);
+            Result=applied;
         }
     }
 

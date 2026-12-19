@@ -82,6 +82,8 @@ internal sealed class EngineeringMaterialEntry
     internal TrackedMaterial? Tracked { get; init; }
     internal string? SpeciesId { get; init; }
     internal string? Role { get; init; }
+    /// <summary>来自真实物品实例或原版对象定义的可信评价类别键；无法确认时为 null。</summary>
+    internal string? SubjectCategory { get; init; }
     /// <summary>运行时只读解析失败的本地化原因；为 null 表示基础解析有效。</summary>
     internal string? UnavailableReason { get; init; }
     internal GeneticRecord? Record => Tracked?.Record;

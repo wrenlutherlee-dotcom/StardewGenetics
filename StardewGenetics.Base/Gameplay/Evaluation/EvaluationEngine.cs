@@ -30,12 +30,9 @@ internal static class EvaluationRuleResolver
         string useId,IReadOnlyList<EvaluationRuleDefinition>? explicitRules)
     {
         var candidates=new List<EvaluationRuleDefinition>();
-        if(ruleSet.Rules!=null)
-        {
-            foreach(var rule in ruleSet.Rules)
-                if(string.Equals(rule.UseId,useId,StringComparison.Ordinal)&&Matches(rule,subject))
-                    candidates.Add(rule);
-        }
+        foreach(var rule in ruleSet.RulesForUse(useId))
+            if(Matches(rule,subject))
+                candidates.Add(rule);
         if(explicitRules!=null)
         {
             foreach(var rule in explicitRules)
@@ -51,17 +48,17 @@ internal static class EvaluationRuleResolver
         {
             var layerMatches=candidates.Where(rule=>rule.Layer==layer).ToArray();
             if(layerMatches.Length==0)continue;
-            return ResolveLayer(layerMatches,useId,layer);
+            return ResolveLayer(ruleSet,layerMatches,useId,layer);
         }
         return new(EvaluationRuleResolutionStatus.NotApplicable,null,Array.Empty<string>(),
             Array.Empty<string>());
     }
 
-    private static EvaluationRuleResolution ResolveLayer(EvaluationRuleDefinition[] matches,string useId,
-        EvaluationRuleLayer layer)
+    private static EvaluationRuleResolution ResolveLayer(EvaluationRuleSet ruleSet,
+        EvaluationRuleDefinition[] matches,string useId,EvaluationRuleLayer layer)
     {
         var groups=matches
-            .GroupBy(rule=>EvaluationFingerprint.RuleContent(rule),StringComparer.Ordinal)
+            .GroupBy(rule=>ruleSet.RuleContentFingerprint(rule),StringComparer.Ordinal)
             .Select(group=>new
             {
                 Fingerprint=group.Key,
@@ -124,9 +121,9 @@ internal static class EvaluationEngine
 
     /// <summary>对已解析规则执行评价；缺失必要性状、无有效性状或数值异常时返回不可评估。</summary>
     internal static EvaluationResult Evaluate(EvaluationRuleDefinition rule,EvaluationPhenotypeInput phenotype,
-        EvaluationContext context,string rulesFingerprint)
+        EvaluationContext context,string rulesFingerprint,string? ruleFingerprint=null)
     {
-        string ruleFingerprint=EvaluationFingerprint.RuleContent(rule);
+        ruleFingerprint??=EvaluationFingerprint.RuleContent(rule);
         var source=new EvaluationRuleSource(rule.OwnerId,rule.RuleId,rule.PackVersion,rule.Layer,rule.Thresholds);
         var contributions=new List<EvaluationContribution>();
         var limiting=new List<EvaluationLimitingFactor>();

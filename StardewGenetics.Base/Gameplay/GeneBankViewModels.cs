@@ -40,6 +40,8 @@ internal sealed record GeneBankViewSource(
     bool IsGuestReadOnly,
     string? ReadOnlyReason)
 {
+    /// <summary>来源快照当前科研难度；用于按需评价投影（默认 Normal 兼容既有构造调用）。</summary>
+    internal ResearchDifficulty Difficulty {get;init;}=ResearchDifficulty.Normal;
     internal static GeneBankViewSource Unavailable(string? code=null)=>new(
         HostGeneBankReadStatus.Unavailable,code,0,0,Array.Empty<GeneBankRecordView>(),
         Array.Empty<GeneBankInventoryItem>(),false,false,null);
@@ -331,6 +333,21 @@ internal sealed class GeneBankViewModel : ObservableObject
     private readonly Action? favoritesChanged;
     private readonly GeneticsBrowserText text;
     private readonly Func<string> requestIdFactory;
+    private readonly Func<EvaluationRuleSet?>? evaluationRuleSetProvider;
+    private readonly EvaluationService? evaluationService;
+    private readonly EvaluationAuthority evaluationAuthority;
+    private readonly Func<string>? saveScopeProvider;
+    private readonly Func<IReadOnlyDictionary<string,TastingEffectRange>?>? effectRangesProvider;
+    private readonly int evaluationDisplayDecimals;
+    private readonly UseEvaluationFilterPanel useFilterPanel=new();
+    private EvaluationRuleSet? currentRuleSet;
+    private string? lazyEvaluatedUseId;
+    private Dictionary<string,UseEvaluationItem> lazyUseSummaries=new(StringComparer.Ordinal);
+    private string? lazyDetailRecordId;
+    private string? lazyDetailRuleFingerprint;
+    private string? lazyDetailScope;
+    private ResearchDifficulty lazyDetailDifficulty;
+    private IReadOnlyList<PresentationSection>? lazyDetailSections;
     private GeneBankViewSource source;
     private readonly List<GeneBankRecordItem> allItems=new();
     private List<GeneBankRecordItem> filtered=new();
@@ -372,7 +389,11 @@ internal sealed class GeneBankViewModel : ObservableObject
 
     internal GeneBankViewModel(Func<GeneBankViewSource> sourceProvider,IGeneBankOperations operations,
         GeneBankFavoritesState favorites,string playerId,Action? favoritesChanged,GeneticsBrowserText text,
-        Func<string>? requestIdFactory=null)
+        Func<string>? requestIdFactory=null,Func<EvaluationRuleSet?>? ruleSetProvider=null,
+        EvaluationService? evaluationService=null,EvaluationAuthority evaluationAuthority=EvaluationAuthority.HostAuthoritative,
+        Func<string>? saveScopeProvider=null,
+        Func<IReadOnlyDictionary<string,TastingEffectRange>?>? effectRangesProvider=null,
+        int evaluationDisplayDecimals=1)
     {
         this.sourceProvider=sourceProvider??throw new ArgumentNullException(nameof(sourceProvider));
         this.operations=operations??throw new ArgumentNullException(nameof(operations));
@@ -382,6 +403,12 @@ internal sealed class GeneBankViewModel : ObservableObject
         this.favoritesChanged=favoritesChanged;
         this.text=text??throw new ArgumentNullException(nameof(text));
         this.requestIdFactory=requestIdFactory??(()=>Guid.NewGuid().ToString("N"));
+        this.evaluationRuleSetProvider=ruleSetProvider;
+        this.evaluationService=evaluationService;
+        this.evaluationAuthority=evaluationAuthority;
+        this.saveScopeProvider=saveScopeProvider;
+        this.effectRangesProvider=effectRangesProvider;
+        this.evaluationDisplayDecimals=Math.Clamp(evaluationDisplayDecimals,0,2);
         source=GeneBankViewSource.Unavailable();
         InitializeStaticOptions();
         Refresh();
@@ -463,6 +490,15 @@ internal sealed class GeneBankViewModel : ObservableObject
     public IReadOnlyList<GeneBankChoiceOption> GenerationFilters=>generationFilters;
     public IReadOnlyList<GeneBankChoiceOption> TraitFilters=>traitFilters;
     public IReadOnlyList<GeneBankChoiceOption> GroupFilters=>groupFilters;
+    public bool HasUseFilter=>!source.IsGuestReadOnly&&useFilterPanel.HasUseOptions;
+    public string UseFilterHeader=>text.Text("bank.header.use");
+    public IReadOnlyList<UseEvaluationUseOption> UseFilters=>useFilterPanel.UseOptions;
+    public string MinGradeHeader=>text.Text("bank.header.min-grade");
+    public IReadOnlyList<UseEvaluationGradeOption> MinGradeFilters=>useFilterPanel.GradeOptions;
+    public string EvaluationStatusHeader=>text.Text("bank.header.evaluation-status");
+    public IReadOnlyList<UseEvaluationStatusOption> EvaluationStatusFilters=>useFilterPanel.StatusOptions;
+    public string UseSortHeader=>text.Text("bank.header.use-sort");
+    public IReadOnlyList<UseEvaluationSortOption> UseSortOptions=>useFilterPanel.SortOptions;
     public bool HasSpeciesFilter=>speciesFilters.Length>1;
     public bool HasQualityFilter=>qualityFilters.Length>1;
     public bool HasPloidyFilter=>ploidyFilters.Length>1;
@@ -524,8 +560,7 @@ internal sealed class GeneBankViewModel : ObservableObject
         text.Text(selectedRecord.Favorite?"bank.favorite.active":"bank.favorite.inactive");
     public string SelectedGenotypeLine=>selectedRecord?.GenotypeLine??string.Empty;
     public string SelectedPloidyLine=>selectedRecord?.PloidyLine??string.Empty;
-    public IReadOnlyList<PresentationSection> SelectedSections=>
-        selectedRecord?.View.Detail.Sections??Array.Empty<PresentationSection>();
+    public IReadOnlyList<PresentationSection> SelectedSections=>GetSelectedSections();
     public string SelectedNote=>selectedRecord?.View.Detail.Note??string.Empty;
     public IReadOnlyList<GeneBankComparisonRow> ComparisonRows=>BuildComparisonRows();
     public bool HasComparison=>compareOrder.Count>=2;
@@ -564,6 +599,12 @@ internal sealed class GeneBankViewModel : ObservableObject
     public void Refresh()
     {
         source=SafeSource();
+        lazyEvaluatedUseId=null;
+        lazyUseSummaries=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+        lazyDetailRecordId=null;
+        lazyDetailRuleFingerprint=null;
+        lazyDetailScope=null;
+        lazyDetailSections=null;
         RebuildItems();
         RebuildInventory();
         RebuildOptions();
@@ -667,6 +708,8 @@ internal sealed class GeneBankViewModel : ObservableObject
                 .Select(group=>(group.Key,GeneBankGrouping.GroupLabel(group.First(),groupMode,text)))
                 .OrderBy(pair=>pair.Item2,StringComparer.Ordinal).ThenBy(pair=>pair.Key,StringComparer.Ordinal),
             "bank.filter.all-groups",out groupFilter);
+        currentRuleSet=SafeRuleSet();
+        useFilterPanel.Rebuild(currentRuleSet,text,!source.IsGuestReadOnly&&evaluationRuleSetProvider!=null);
         foreach(var option in views)option.Selected=option.Mode==viewMode;
         foreach(var option in groupModes)option.Selected=option.Mode==groupMode;
         foreach(var option in sortModes)option.Selected=option.Mode==sortMode;
@@ -694,6 +737,119 @@ internal sealed class GeneBankViewModel : ObservableObject
         return result;
     }
 
+    private EvaluationRuleSet? SafeRuleSet()
+    {
+        try
+        {
+            var rules=evaluationRuleSetProvider?.Invoke();
+            return rules!=null&&rules.IsTrusted?rules:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
+
+    private string CurrentSaveScope()
+    {
+        try
+        {
+            var scope=saveScopeProvider?.Invoke();
+            if(!string.IsNullOrWhiteSpace(scope))return scope!;
+        }
+        catch(Exception)
+        {
+        }
+        return "default";
+    }
+
+    private UseEvaluationItem? EvaluationFor(GeneBankRecordItem item,string? useId)
+    {
+        if(string.IsNullOrWhiteSpace(useId))return null;
+        if(lazyUseSummaries.TryGetValue(item.RecordId,out var lazy))return lazy;
+        return item.View.UseEvaluations.TryGetValue(useId!,out var eager)?eager:null;
+    }
+
+    /// <summary>
+    /// 按需为当前选中的单一用途生成轻量投影摘要；同一规范上下文内重复筛选/排序直接复用，
+    /// 不预计算未选择用途、贡献项、限制因素或改良建议。
+    /// </summary>
+    private void EnsureUseSummaries(string selectedUse)
+    {
+        if(evaluationService==null||currentRuleSet==null||!currentRuleSet.IsTrusted)return;
+        if(string.Equals(lazyEvaluatedUseId,selectedUse,StringComparison.Ordinal))return;
+        lazyEvaluatedUseId=selectedUse;
+        var summaries=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+        var difficulty=source.Difficulty;
+        string scope=CurrentSaveScope();
+        foreach(var item in allItems)
+        {
+            var view=item.View;
+            if(view.IsCarrier||view.EvaluationPhenotype==null)continue;
+            try
+            {
+                var subject=EvaluationSubjectFactory.RawMaterial(view.SpeciesId,view.EvaluationItemId,
+                    view.EvaluationCategory);
+                summaries[item.RecordId]=UseEvaluationPresenter.EvaluateSummary(evaluationService,currentRuleSet,
+                    subject,view.EvaluationPhenotype,selectedUse,evaluationAuthority,evaluationDisplayDecimals,
+                    scope,true,null,difficulty,text);
+            }
+            catch(Exception)
+            {
+            }
+        }
+        lazyUseSummaries=summaries;
+    }
+
+    private IReadOnlyList<PresentationSection> GetSelectedSections()
+    {
+        var record=selectedRecord;
+        if(record==null)return Array.Empty<PresentationSection>();
+        var baseSections=record.View.Detail.Sections;
+        if(evaluationService==null||currentRuleSet==null||!currentRuleSet.IsTrusted||
+            record.View.IsCarrier||record.View.EvaluationPhenotype==null)return baseSections;
+        string evaluationHeader=text.Text("material.section.evaluation");
+        if(baseSections.Any(section=>section.Header==evaluationHeader))return baseSections;
+        string scope=CurrentSaveScope();
+        string fingerprint=currentRuleSet.Fingerprint;
+        var difficulty=source.Difficulty;
+        if(lazyDetailSections!=null&&
+            string.Equals(lazyDetailRecordId,record.RecordId,StringComparison.Ordinal)&&
+            string.Equals(lazyDetailRuleFingerprint,fingerprint,StringComparison.Ordinal)&&
+            string.Equals(lazyDetailScope,scope,StringComparison.Ordinal)&&
+            lazyDetailDifficulty==difficulty)
+            return lazyDetailSections;
+        IReadOnlyList<PresentationSection> sections=baseSections;
+        try
+        {
+            var subject=EvaluationSubjectFactory.RawMaterial(record.View.SpeciesId,record.View.EvaluationItemId,
+                record.View.EvaluationCategory);
+            IReadOnlyDictionary<string,TastingEffectRange>? ranges=null;
+            try{ranges=effectRangesProvider?.Invoke();}catch(Exception){ranges=null;}
+            var items=UseEvaluationPresenter.EvaluateAll(evaluationService,currentRuleSet,subject,
+                record.View.EvaluationPhenotype,evaluationAuthority,evaluationDisplayDecimals,scope,true,null,
+                difficulty,text,ranges);
+            var rows=UseEvaluationText.BuildMaterialRows(items,text,subject.Category);
+            if(rows.Count>0)
+            {
+                var combined=new List<PresentationSection>(baseSections.Count+1);
+                combined.AddRange(baseSections);
+                combined.Add(new PresentationSection(evaluationHeader,rows));
+                sections=combined.AsReadOnly();
+            }
+        }
+        catch(Exception)
+        {
+            sections=baseSections;
+        }
+        lazyDetailRecordId=record.RecordId;
+        lazyDetailRuleFingerprint=fingerprint;
+        lazyDetailScope=scope;
+        lazyDetailDifficulty=difficulty;
+        lazyDetailSections=sections;
+        return sections;
+    }
+
     private void ApplyFilters()
     {
         IEnumerable<GeneBankRecordItem> query=allItems;
@@ -718,18 +874,33 @@ internal sealed class GeneBankViewModel : ObservableObject
         string trimmed=searchText.Trim();
         if(trimmed.Length>0)
             query=query.Where(item=>item.View.SearchText.Contains(trimmed,StringComparison.OrdinalIgnoreCase));
-        query=sortMode switch
+        var filterState=useFilterPanel.State;
+        bool useFilterActive=HasUseFilter&&filterState.IsActive;
+        if(useFilterActive)
+        {
+            string selectedUse=filterState.UseId!;
+            EnsureUseSummaries(selectedUse);
+            query=UseEvaluationFilterEngine.Filter(query,filterState,
+                item=>EvaluationFor(item,selectedUse));
+        }
+        var ordered=sortMode switch
         {
             GeneBankSortMode.Quality=>query.OrderBy(item=>item.View.Quality)
                 .ThenBy(item=>item.View.ItemName,StringComparer.Ordinal)
-                .ThenBy(item=>item.RecordId,StringComparer.Ordinal),
+                .ThenBy(item=>item.RecordId,StringComparer.Ordinal).ToList(),
             GeneBankSortMode.Quantity=>query.OrderBy(item=>item.View.Quantity)
                 .ThenBy(item=>item.View.ItemName,StringComparer.Ordinal)
-                .ThenBy(item=>item.RecordId,StringComparer.Ordinal),
+                .ThenBy(item=>item.RecordId,StringComparer.Ordinal).ToList(),
             _=>query.OrderBy(item=>item.View.ItemName,StringComparer.Ordinal)
-                .ThenBy(item=>item.RecordId,StringComparer.Ordinal)
+                .ThenBy(item=>item.RecordId,StringComparer.Ordinal).ToList()
         };
-        filtered=query.ToList();
+        if(useFilterActive)
+        {
+            string selectedUse=filterState.UseId!;
+            ordered=UseEvaluationFilterEngine.Sort(ordered,filterState,
+                item=>EvaluationFor(item,selectedUse)).ToList();
+        }
+        filtered=ordered;
         int pages=Math.Max(1,(filtered.Count+PageSize-1)/PageSize);
         if(pageIndex>=pages)pageIndex=pages-1;
         if(pageIndex<0)pageIndex=0;
@@ -806,6 +977,46 @@ internal sealed class GeneBankViewModel : ObservableObject
     public void SelectGroup(GeneBankChoiceOption? option) =>
         SelectChoice(groupFilters,option,value=>groupFilter=value);
 
+    /// <summary>选择单一目标用途筛选；联动最低等级、状态与用途排序选项。</summary>
+    public void SelectUse(UseEvaluationUseOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        useFilterPanel.SelectUse(option);
+        pageIndex=0;
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择最低评价等级筛选；隐藏/不可评价项目不会被当作低等级。</summary>
+    public void SelectMinGrade(UseEvaluationGradeOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        useFilterPanel.SelectMinGrade(option);
+        pageIndex=0;
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择合法可见评价状态筛选。</summary>
+    public void SelectEvaluationStatus(UseEvaluationStatusOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        useFilterPanel.SelectStatus(option);
+        pageIndex=0;
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择用途评价升序/降序排序；同等级保持现有稳定排序规则。</summary>
+    public void SelectUseSort(UseEvaluationSortOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        useFilterPanel.SelectSort(option);
+        pageIndex=0;
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
     private void SelectChoice(GeneBankChoiceOption[] options,GeneBankChoiceOption? option,Action<string?> apply)
     {
         if(option==null||!options.Contains(option))return;
@@ -846,6 +1057,7 @@ internal sealed class GeneBankViewModel : ObservableObject
         ploidyFilter=null;
         generationFilter=null;
         searchText=string.Empty;
+        useFilterPanel.Clear();
         pageIndex=0;
         RebuildOptions();
         ApplyFilters();
@@ -1711,6 +1923,11 @@ internal sealed class GeneBankViewModel : ObservableObject
         OnPropertyChanged(nameof(GenerationFilters));
         OnPropertyChanged(nameof(TraitFilters));
         OnPropertyChanged(nameof(GroupFilters));
+        OnPropertyChanged(nameof(HasUseFilter));
+        OnPropertyChanged(nameof(UseFilters));
+        OnPropertyChanged(nameof(MinGradeFilters));
+        OnPropertyChanged(nameof(EvaluationStatusFilters));
+        OnPropertyChanged(nameof(UseSortOptions));
         OnPropertyChanged(nameof(HasSpeciesFilter));
         OnPropertyChanged(nameof(HasQualityFilter));
         OnPropertyChanged(nameof(HasPloidyFilter));

@@ -225,6 +225,12 @@
                                 <label *repeat={PredictionLinkageRows} color="#4a2c10" scale="0.78" layout="stretch content" text={DisplayLine} />
                                 <label *if={HasPredictionTargets} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionTargetHeader} />
                                 <label *repeat={PredictionTargetRows} color="#4a2c10" scale="0.78" layout="stretch content" text={DisplayLine} />
+                                <label *if={HasPredictionUses} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionUsesHeader} />
+                                <label *if={ShowPredictionUsesNotice} color="#7a4a21" scale="0.74" layout="stretch content" text={PredictionUsesNotice} />
+                                <lane *repeat={PredictionUseRows} orientation="vertical" layout="stretch content" margin="0, 0, 0, 2">
+                                    <label color="#4a2c10" scale="0.78" layout="stretch content" text={DisplayLine} />
+                                    <label *if={HasDetailLine} color="#7a4a21" scale="0.72" layout="stretch content" text={DetailLine} />
+                                </lane>
                             </lane>
                         </lane>
                         <lane orientation="horizontal" vertical-content-alignment="middle" margin="0, 8, 0, 4">

@@ -35,6 +35,54 @@
                         text={DisplayName}
                         opacity={Opacity}
                         click=|^SelectLevel(this)| />
+                <scrollable *if={HasUseFilter} layout="stretch 150px" peeking="64">
+                <lane orientation="vertical" layout="stretch content">
+                    <label margin="0, 10, 0, 4"
+                           font="dialogue"
+                           color="#4a2c10"
+                           text={UseFilterHeader} />
+                    <button *repeat={UseFilters}
+                            layout="stretch content"
+                            margin="0, 0, 0, 3"
+                            padding="8, 4"
+                            text={DisplayName}
+                            opacity={Opacity}
+                            click=|^SelectUse(this)| />
+                    <label margin="0, 6, 0, 3"
+                           font="dialogue"
+                           color="#4a2c10"
+                           text={MinGradeHeader} />
+                    <button *repeat={MinGradeFilters}
+                            layout="stretch content"
+                            margin="0, 0, 0, 3"
+                            padding="8, 4"
+                            text={DisplayName}
+                            opacity={Opacity}
+                            click=|^SelectMinGrade(this)| />
+                    <label margin="0, 6, 0, 3"
+                           font="dialogue"
+                           color="#4a2c10"
+                           text={EvaluationStatusHeader} />
+                    <button *repeat={EvaluationStatusFilters}
+                            layout="stretch content"
+                            margin="0, 0, 0, 3"
+                            padding="8, 4"
+                            text={DisplayName}
+                            opacity={Opacity}
+                            click=|^SelectEvaluationStatus(this)| />
+                    <label margin="0, 6, 0, 3"
+                           font="dialogue"
+                           color="#4a2c10"
+                           text={UseSortHeader} />
+                    <button *repeat={UseSortOptions}
+                            layout="stretch content"
+                            margin="0, 0, 0, 3"
+                            padding="8, 4"
+                            text={DisplayName}
+                            opacity={Opacity}
+                            click=|^SelectUseSort(this)| />
+                </lane>
+                </scrollable>
                 <label margin="0, 10, 0, 4"
                        font="dialogue"
                        color="#4a2c10"

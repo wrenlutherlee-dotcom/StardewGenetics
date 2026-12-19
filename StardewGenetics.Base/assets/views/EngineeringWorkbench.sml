@@ -459,6 +459,11 @@
                                                 </lane>
                                             </frame>
                                             <label *if={ShowPreviewTraitsNotice} color="#7a4a21" scale="0.74" layout="stretch content" text={PreviewTraitsNotice} />
+                                            <lane *if={ShowPreviewUsesSection} orientation="vertical" layout="stretch content">
+                                                <label font="dialogue" color="#6b3f19" margin="0, 4, 0, 0" text={PreviewUsesHeader} />
+                                                <label *repeat={PreviewUseRows} color="#4a2c10" scale="0.76" layout="stretch content" text={DisplayLine} />
+                                                <label *if={ShowPreviewUsesNotice} color="#7a4a21" scale="0.74" layout="stretch content" text={PreviewUsesNotice} />
+                                            </lane>
                                             <label font="dialogue" color="#6b3f19" margin="0, 4, 0, 0" text={PreviewPoliciesHeader} />
                                             <label *if={ShowPreviewNoPolicies} color="#5a3a1a" scale="0.76" layout="stretch content" text={PreviewNoPoliciesText} />
                                             <label *repeat={PreviewPolicies}

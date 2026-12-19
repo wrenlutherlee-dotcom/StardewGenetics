@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Contracts;
 
 namespace StardewGenetics.Base;
 
@@ -107,16 +108,24 @@ internal sealed class CodexDifficultyOption : ObservableObject
     public string DisplayName=>(selected?"* ":"  ")+Name;
 }
 
-/// <summary>图鉴列表条目视图模型；只携带过滤后的可见字段。</summary>
+/// <summary>图鉴列表条目视图模型；只携带过滤后的可见字段与可见评价摘要。</summary>
 internal sealed class CodexEntryItem
 {
+    private string evaluationSummary="";
     internal CodexEntryItem(CodexEntryData data)=>Data=data;
     internal CodexEntryData Data {get;}
+    internal IReadOnlyDictionary<string,UseEvaluationItem> UseEvaluations {get;set;}=
+        new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+    internal UseEvaluationItem? EvaluationFor(string? useId)=>
+        !string.IsNullOrWhiteSpace(useId)&&UseEvaluations.TryGetValue(useId!,out var item)?item:null;
+    internal void SetEvaluationSummary(string summary)=>evaluationSummary=summary??string.Empty;
     public string Title=>Data.Title;
     public string Subtitle=>Data.Subtitle;
     public string StatusLabel=>Data.StatusLabel;
     public string CategoryLabel=>Data.CategoryLabel;
-    public string DisplayLine=>string.Concat(Data.Title,"  [",Data.StatusLabel,"]");
+    public string DisplayLine=>string.IsNullOrEmpty(evaluationSummary)
+        ?string.Concat(Data.Title,"  [",Data.StatusLabel,"]")
+        :string.Concat(Data.Title,"  [",Data.StatusLabel,"]  ",evaluationSummary);
 }
 
 /// <summary>科研概览行视图模型：仅携带已过滤本地化文本，不暴露内部事实键。</summary>
@@ -153,6 +162,15 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly Action? onConfigChanged;
     private readonly Action? openGeneBank;
     private readonly Func<ProgressionOverview>? progressionOverview;
+    private readonly EvaluationService? evaluationService;
+    private readonly Func<EvaluationRuleSet?>? ruleSetProvider;
+    private readonly EvaluationAuthority evaluationAuthority;
+    private readonly Func<string>? saveScopeProvider;
+    private readonly int evaluationDisplayDecimals;
+    private readonly UseEvaluationFilterPanel evaluationFilterPanel=new();
+    private EvaluationRuleSet? currentRuleSet;
+    private string? lazyEvaluatedUseId;
+    private Dictionary<string,EvaluationPhenotypeInput?> lazyEntryPhenotypes=new(StringComparer.Ordinal);
     private readonly CodexCategoryOption[] categories;
     private readonly CodexLevelOption[] levels;
     private readonly CodexDifficultyOption[] difficulties;
@@ -169,7 +187,11 @@ internal sealed class CodexViewModel : ObservableObject
 
     internal CodexViewModel(CodexSession session,GeneticsCatalog? catalog,IGeneticsQuery? query,BaseConfig config,
         GeneticsBrowserText text,Action? onSharedStateChanged=null,Action? onConfigChanged=null,
-        Action? openGeneBank=null,Func<ProgressionOverview>? progressionOverview=null)
+        Action? openGeneBank=null,Func<ProgressionOverview>? progressionOverview=null,
+        EvaluationService? evaluationService=null,Func<EvaluationRuleSet?>? ruleSetProvider=null,
+        EvaluationAuthority evaluationAuthority=EvaluationAuthority.HostAuthoritative,
+        Func<string>? saveScopeProvider=null,
+        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.catalog=catalog;
@@ -180,6 +202,11 @@ internal sealed class CodexViewModel : ObservableObject
         this.onConfigChanged=onConfigChanged;
         this.openGeneBank=openGeneBank;
         this.progressionOverview=progressionOverview;
+        this.evaluationService=evaluationService;
+        this.ruleSetProvider=ruleSetProvider;
+        this.evaluationAuthority=evaluationAuthority;
+        this.saveScopeProvider=saveScopeProvider;
+        this.evaluationDisplayDecimals=Math.Clamp(evaluationDisplayDecimals,0,2);
         Title=text.Text("codex.title");
         Subtitle=text.Text("codex.subtitle");
         SearchPlaceholder=text.Text("codex.search.placeholder");
@@ -231,6 +258,15 @@ internal sealed class CodexViewModel : ObservableObject
     public IReadOnlyList<CodexCategoryOption> Categories=>categories;
     public IReadOnlyList<CodexLevelOption> LevelFilters=>levels;
     public IReadOnlyList<CodexDifficultyOption> DifficultyOptions=>difficulties;
+    public bool HasUseFilter=>evaluationService!=null&&evaluationFilterPanel.HasUseOptions;
+    public string UseFilterHeader=>text.Text("codex.header.use");
+    public IReadOnlyList<UseEvaluationUseOption> UseFilters=>evaluationFilterPanel.UseOptions;
+    public string MinGradeHeader=>text.Text("codex.header.min-grade");
+    public IReadOnlyList<UseEvaluationGradeOption> MinGradeFilters=>evaluationFilterPanel.GradeOptions;
+    public string EvaluationStatusHeader=>text.Text("codex.header.evaluation-status");
+    public IReadOnlyList<UseEvaluationStatusOption> EvaluationStatusFilters=>evaluationFilterPanel.StatusOptions;
+    public string UseSortHeader=>text.Text("codex.header.use-sort");
+    public IReadOnlyList<UseEvaluationSortOption> UseSortOptions=>evaluationFilterPanel.SortOptions;
     public string SearchText
     {
         get=>searchText;
@@ -291,10 +327,162 @@ internal sealed class CodexViewModel : ObservableObject
     {
         var state=session.State;
         var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
+        currentRuleSet=SafeRuleSet();
+        lazyEvaluatedUseId=null;
+        lazyEntryPhenotypes=new Dictionary<string,EvaluationPhenotypeInput?>(StringComparer.Ordinal);
+        evaluationFilterPanel.Rebuild(currentRuleSet,text,evaluationService!=null);
+        // B7.4-R1：默认浏览不提前生成用途评价；仅在用户选择单一用途筛选/排序时按需评价该用途。
         allEntries=CodexPresentation.BuildCodexEntries(catalog,query,state,difficulty,text)
             .Select(data=>new CodexEntryItem(data)).ToList();
         RefreshResearchOverview();
         UpdateOptionSelections(state?.Difficulty);
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    private EvaluationRuleSet? SafeRuleSet()
+    {
+        try
+        {
+            var rules=ruleSetProvider?.Invoke();
+            return rules!=null&&rules.IsTrusted?rules:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
+
+    private string CurrentSaveScope()
+    {
+        try
+        {
+            var scope=saveScopeProvider?.Invoke();
+            if(!string.IsNullOrWhiteSpace(scope))return scope!;
+        }
+        catch(Exception)
+        {
+        }
+        return "default";
+    }
+
+    private void EnsureEntrySummaries(string selectedUse)
+    {
+        if(evaluationService==null||currentRuleSet==null||!currentRuleSet.IsTrusted)return;
+        if(string.Equals(lazyEvaluatedUseId,selectedUse,StringComparison.Ordinal))return;
+        lazyEvaluatedUseId=selectedUse;
+        var difficulty=session.State?.Difficulty??ResearchDifficulty.Normal;
+        string scope=CurrentSaveScope();
+        foreach(var item in allEntries)
+        {
+            var data=item.Data;
+            if(data==null)continue;
+            try
+            {
+                var parts=data.Key.Split('|');
+                string? speciesId=parts.Length>1?parts[1]:null;
+                EvaluationPhenotypeInput? phenotype=null;
+                if(data.Kind==CodexEntryKind.Genotype)
+                {
+                    if(!lazyEntryPhenotypes.TryGetValue(data.Key,out phenotype))
+                    {
+                        phenotype=BuildGenotypePhenotype(session.State,parts);
+                        lazyEntryPhenotypes[data.Key]=phenotype;
+                    }
+                }
+                var subject=EvaluationSubjectFactory.RawMaterial(speciesId,null,null);
+                var summary=UseEvaluationPresenter.EvaluateSummary(evaluationService,currentRuleSet,subject,
+                    phenotype,selectedUse,evaluationAuthority,evaluationDisplayDecimals,scope,true,null,
+                    difficulty,text);
+                item.UseEvaluations=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal)
+                {
+                    [selectedUse]=summary
+                };
+            }
+            catch(Exception)
+            {
+                item.UseEvaluations=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+            }
+        }
+    }
+
+    private EvaluationPhenotypeInput BuildGenotypePhenotype(CodexSaveState? state,string[] parts)
+    {
+        if(state==null||catalog==null||query==null||parts.Length<5)return EvaluationPhenotypeInput.Unavailable();
+        string speciesId=parts[1],schemaId=parts[2],genotypeKey=parts[4];
+        if(!int.TryParse(parts[3],System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out int schemaVersion))return EvaluationPhenotypeInput.Unavailable();
+        var entry=state.Genotypes.FirstOrDefault(candidate=>
+            string.Equals(candidate.SpeciesId,speciesId,StringComparison.Ordinal)&&
+            string.Equals(candidate.SchemaId,schemaId,StringComparison.Ordinal)&&
+            candidate.SchemaVersion==schemaVersion&&
+            string.Equals(candidate.GenotypeKey,genotypeKey,StringComparison.Ordinal));
+        if(entry==null||entry.Ploidy<=0||entry.Genes.Count==0)return EvaluationPhenotypeInput.Unavailable();
+        var species=catalog.Species.FirstOrDefault(candidate=>
+            string.Equals(candidate.Id,speciesId,StringComparison.Ordinal)&&
+            string.Equals(candidate.Schema.Id,schemaId,StringComparison.Ordinal)&&
+            candidate.Schema.Version==schemaVersion);
+        var schema=catalog.Schemas.FirstOrDefault(candidate=>
+            string.Equals(candidate.Identity.Id,schemaId,StringComparison.Ordinal)&&
+            candidate.Identity.Version==schemaVersion);
+        if(species==null||schema==null||species.Schema!=schema.Identity)
+            return EvaluationPhenotypeInput.Unavailable();
+        try
+        {
+            var genes=new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal);
+            foreach(var gene in entry.Genes)
+            {
+                if(string.IsNullOrWhiteSpace(gene.LocusId)||gene.Alleles.Count==0)return EvaluationPhenotypeInput.Unavailable();
+                genes[gene.LocusId]=Array.AsReadOnly(gene.Alleles.ToArray());
+            }
+            var chromosomes=new Dictionary<int,int>();
+            foreach(var chromosome in schema.Chromosomes)chromosomes[chromosome.Number]=entry.Ploidy;
+            var material=new GeneticMaterial(new GeneticIdentity(speciesId,schema.Identity),GeneticMaterialKind.Individual,
+                entry.Ploidy,chromosomes,genes);
+            var record=new GeneticRecord(1,material);
+            var errors=query.Validate(record);
+            if(errors==null||errors.Count!=0)return EvaluationPhenotypeInput.Unavailable();
+            var effects=query.EvaluatePhenotype(record);
+            return EvaluationPhenotypeAdapter.FromCore(effects);
+        }
+        catch(Exception)
+        {
+            return EvaluationPhenotypeInput.Unavailable();
+        }
+    }
+
+    /// <summary>选择用途筛选项；仅对合法可见评价进行筛选。</summary>
+    public void SelectUse(UseEvaluationUseOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        evaluationFilterPanel.SelectUse(option);
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择最低评价等级筛选；隐藏或不可评价项目不会被当成低等级或零分。</summary>
+    public void SelectMinGrade(UseEvaluationGradeOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        evaluationFilterPanel.SelectMinGrade(option);
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择合法可见评价状态筛选。</summary>
+    public void SelectEvaluationStatus(UseEvaluationStatusOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        evaluationFilterPanel.SelectStatus(option);
+        ApplyFilters();
+        NotifyDynamic();
+    }
+
+    /// <summary>选择用途评价升序/降序排序。</summary>
+    public void SelectUseSort(UseEvaluationSortOption? option)
+    {
+        if(!HasUseFilter||option==null)return;
+        evaluationFilterPanel.SelectSort(option);
         ApplyFilters();
         NotifyDynamic();
     }
@@ -392,11 +580,32 @@ internal sealed class CodexViewModel : ObservableObject
     private void ApplyFilters()
     {
         var trimmed=searchText.Trim();
-        entries=allEntries.Where(entry=>
+        var filtered=allEntries.Where(entry=>
                 (category==null||entry.Data.Kind==MappedKind(category.Value))&&
                 (levelFilter==null||entry.Data.Level==levelFilter.Value)&&
                 (trimmed.Length==0||entry.Data.SearchText.Contains(trimmed,StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
+            .ToList();
+        var filterState=evaluationFilterPanel.State;
+        if(HasUseFilter&&filterState.IsActive)
+        {
+            string selectedUse=filterState.UseId!;
+            EnsureEntrySummaries(selectedUse);
+            filtered=UseEvaluationFilterEngine.Filter(filtered,filterState,
+                item=>item.EvaluationFor(selectedUse)).ToList();
+            filtered=UseEvaluationFilterEngine.Sort(filtered,filterState,
+                item=>item.EvaluationFor(selectedUse)).ToList();
+        }
+        else
+        {
+            lazyEvaluatedUseId=null;
+            foreach(var item in allEntries)
+                if(item.UseEvaluations.Count>0)
+                    item.UseEvaluations=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+        }
+        foreach(var item in allEntries)
+            item.SetEvaluationSummary(BuildEvaluationSummary(item,
+                HasUseFilter&&filterState.IsActive?filterState.UseId:null));
+        entries=filtered.ToArray();
         if(selectedEntryKey!=null)
         {
             selectedEntry=entries.FirstOrDefault(item=>
@@ -417,6 +626,19 @@ internal sealed class CodexViewModel : ObservableObject
             :entries.Count>0?string.Empty
             :allEntries.Count==0?EmptyRecordsMessage
             :text.Text("codex.empty.filtered");
+    }
+
+    private string BuildEvaluationSummary(CodexEntryItem item,string? selectedUse)
+    {
+        if(string.IsNullOrWhiteSpace(selectedUse))return string.Empty;
+        var evaluation=item.EvaluationFor(selectedUse);
+        if(evaluation==null)return string.Empty;
+        string value=evaluation.State==UseEvaluationDisplayState.Evaluated
+            ?(evaluation.ShowScore&&!string.IsNullOrWhiteSpace(evaluation.DisplayScoreText)
+                ?string.Concat(evaluation.GradeLabel,text.Text("tooltip.separator"),evaluation.DisplayScoreText)
+                :evaluation.GradeLabel)
+            :evaluation.StateLabel;
+        return string.Concat(evaluation.UseName,": ",value);
     }
 
     private static CodexEntryKind MappedKind(CodexCategory category)=>category switch

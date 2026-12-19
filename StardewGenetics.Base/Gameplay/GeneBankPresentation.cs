@@ -1,5 +1,6 @@
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
 using StardewGenetics.Host;
 
@@ -53,6 +54,12 @@ internal sealed class GeneBankRecordView
     internal string SearchText {get;init;}="";
     internal bool IsCarrier {get;init;}
     internal string CarrierSummary {get;init;}="";
+    internal IReadOnlyDictionary<string,UseEvaluationItem> UseEvaluations {get;init;}=
+        new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+    /// <summary>按需评价使用的可信主体元数据；仅对可评价个人材料填充表型输入。</summary>
+    internal string? EvaluationItemId {get;init;}
+    internal string? EvaluationCategory {get;init;}
+    internal EvaluationPhenotypeInput? EvaluationPhenotype {get;init;}
     internal MaterialDetailViewModel Detail {get;init;}=new("","","","",Array.Empty<PresentationSection>(),"");
 }
 
@@ -73,7 +80,11 @@ internal static class GeneBankPresentation
     internal static IReadOnlyList<GeneBankRecordView> BuildRecords(
         IReadOnlyList<HostGeneBankRecord>? records,GeneticsCatalog? catalog,IGeneticsQuery? query,
         CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
-        IReadOnlyList<HostGeneBankCarrierEntry>? carrierEntries=null)
+        IReadOnlyList<HostGeneBankCarrierEntry>? carrierEntries=null,
+        EvaluationService? evaluationService=null,EvaluationRuleSet? ruleSet=null,
+        EvaluationAuthority authority=EvaluationAuthority.HostAuthoritative,string saveScopeId="default",
+        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
+        Func<string,string?>? categoryResolver=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if(records==null||records.Count==0)return Array.Empty<GeneBankRecordView>();
@@ -87,7 +98,8 @@ internal static class GeneBankPresentation
             if(record==null||string.IsNullOrWhiteSpace(record.RecordId))continue;
             result.Add(record.IsCarrier
                 ?BuildCarrierOne(record,carriers.GetValueOrDefault(record.RecordId),text)
-                :BuildOne(record,catalog,query,state,difficulty,text));
+                :BuildOne(record,catalog,query,state,difficulty,text,evaluationService,ruleSet,authority,
+                    saveScopeId,effectRanges,evaluationDisplayDecimals,categoryResolver));
         }
         return result.AsReadOnly();
     }
@@ -209,15 +221,45 @@ internal static class GeneBankPresentation
     }
 
     private static GeneBankRecordView BuildOne(HostGeneBankRecord record,GeneticsCatalog? catalog,
-        IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text)
+        IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
+        EvaluationService? evaluationService,EvaluationRuleSet? ruleSet,EvaluationAuthority authority,
+        string saveScopeId,IReadOnlyDictionary<string,TastingEffectRange>? effectRanges,int evaluationDisplayDecimals,
+        Func<string,string?>? categoryResolver)
     {
         string itemName=string.IsNullOrWhiteSpace(record.DisplayName)
             ?text.Text("bank.item.unnamed")
             :record.DisplayName;
-        var detail=CodexPresentation.BuildMaterial(record.Lookup,itemName,catalog,query,state,difficulty,text,null);
         var material=record.Lookup?.Material;
         var genetic=material?.Record?.Material;
         var speciesId=genetic?.Identity.SpeciesId??record.Lookup?.SpeciesId??string.Empty;
+        string? category=categoryResolver?.Invoke(record.QualifiedItemId);
+        EvaluationPhenotypeInput? phenotypeInput=null;
+        IReadOnlyList<PhenotypeEffect>? phenotypeEffects=null;
+        bool phenotypeEvaluated=false;
+        if(material?.Record?.Material!=null&&material.Record.Material.Kind==GeneticMaterialKind.Individual&&
+            record.Lookup!=null&&record.Lookup.Resolved&&query!=null&&catalog!=null&&catalog.RulesFrozen)
+        {
+            phenotypeEvaluated=true;
+            try
+            {
+                phenotypeEffects=query.EvaluatePhenotype(material.Record);
+                phenotypeInput=EvaluationPhenotypeAdapter.FromCore(phenotypeEffects);
+            }
+            catch(Exception)
+            {
+                phenotypeEffects=null;
+                phenotypeInput=EvaluationPhenotypeInput.Unavailable();
+            }
+        }
+        var evaluationOptions=ruleSet!=null&&evaluationService!=null
+            ?new MaterialEvaluationPresentationOptions(evaluationService,ruleSet,authority,saveScopeId,
+                category,effectRanges,evaluationDisplayDecimals)
+            :null;
+        var detail=CodexPresentation.BuildMaterial(record.Lookup,itemName,catalog,query,state,difficulty,text,null,
+            evaluationOptions,null,false,phenotypeEvaluated,phenotypeEffects,phenotypeInput);
+        var useEvaluations=BuildUseEvaluations(record,speciesId,record.QualifiedItemId,category,phenotypeInput,
+            difficulty,evaluationService,ruleSet,authority,saveScopeId,effectRanges,evaluationDisplayDecimals,
+            text);
         var speciesName=string.IsNullOrWhiteSpace(speciesId)
             ?text.Text("species.unknown")
             :text.DisplaySpeciesName(speciesId);
@@ -352,8 +394,34 @@ internal static class GeneBankPresentation
             VisibleGenerationText=generationText,
             PhenotypeSignature=phenotypeSignature,
             SearchText=string.Join("\n",searchParts.Where(part=>!string.IsNullOrWhiteSpace(part))),
+            UseEvaluations=useEvaluations,
+            EvaluationItemId=record.QualifiedItemId,
+            EvaluationCategory=category,
+            EvaluationPhenotype=phenotypeEvaluated?phenotypeInput:null,
             Detail=detail.Detail
         };
+    }
+
+    private static IReadOnlyDictionary<string,UseEvaluationItem> BuildUseEvaluations(
+        HostGeneBankRecord record,string speciesId,string? itemId,string? category,
+        EvaluationPhenotypeInput? phenotypeInput,ResearchDifficulty difficulty,
+        EvaluationService? evaluationService,EvaluationRuleSet? ruleSet,EvaluationAuthority authority,
+        string saveScopeId,IReadOnlyDictionary<string,TastingEffectRange>? effectRanges,
+        int evaluationDisplayDecimals,GeneticsBrowserText text)
+    {
+        var map=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
+        if(evaluationService==null||ruleSet==null||!ruleSet.IsTrusted||phenotypeInput==null)return map;
+        try
+        {
+            var subject=EvaluationSubjectFactory.RawMaterial(speciesId,itemId,category);
+            var items=UseEvaluationPresenter.EvaluateAll(evaluationService,ruleSet,subject,phenotypeInput,
+                authority,evaluationDisplayDecimals,saveScopeId,true,null,difficulty,text,effectRanges);
+            foreach(var item in items)map[item.UseId]=item;
+        }
+        catch(Exception)
+        {
+        }
+        return map;
     }
 
     internal static IReadOnlyList<GeneBankComparisonRow> BuildComparison(

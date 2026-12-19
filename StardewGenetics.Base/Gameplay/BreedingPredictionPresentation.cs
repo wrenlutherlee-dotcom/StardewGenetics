@@ -124,7 +124,8 @@ internal static class BreedingPredictionPresentation
             TargetRows=policy.ShowTargets?raw.TargetRows:Array.Empty<BreedingPredictionRow>(),
             ParentSummary=raw.ParentSummary,
             DenominatorAttemptsLabel=raw.DenominatorAttemptsLabel,
-            DenominatorOffspringLabel=raw.DenominatorOffspringLabel
+            DenominatorOffspringLabel=raw.DenominatorOffspringLabel,
+            Candidates=raw.Candidates
         };
     }
 }

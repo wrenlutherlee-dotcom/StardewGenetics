@@ -480,14 +480,7 @@ internal sealed class TastingRuntime
         return string.IsNullOrWhiteSpace(name)?"Unknown item":name;
     }
 
-    private static string? CategoryForItem(Item item) => item.Category switch
-    {
-        -80=>"flower",
-        -79=>"fruit",
-        -75=>"vegetable",
-        -81=>"greens",
-        _=>null
-    };
+    private static string? CategoryForItem(Item item)=>TrustedItemCategoryResolver.FromItem(item);
 
     private static TastingStackItemView BuildItemView(Item item)=>SmapiTastingRuntimeProbe.BuildItemView(item);
 

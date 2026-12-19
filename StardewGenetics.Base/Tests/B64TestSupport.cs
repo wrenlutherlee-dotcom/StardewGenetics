@@ -62,7 +62,8 @@ internal sealed class B64Env
 
     internal EngineeringMaterialEntry AddMaterial(string slot, string materialId, GeneticRecord record,
         string slug, string role, string itemId, int quantity = 1,
-        EngineeringMaterialSource source = EngineeringMaterialSource.Backpack, string? displayName = null)
+        EngineeringMaterialSource source = EngineeringMaterialSource.Backpack, string? displayName = null,
+        string? subjectCategory = null)
     {
         var tracked = Track(materialId, record, quantity);
         var slotRef = source == EngineeringMaterialSource.Backpack
@@ -80,7 +81,8 @@ internal sealed class B64Env
             MaterialId = materialId,
             Tracked = tracked,
             SpeciesId = BaseOfficialContent.SpeciesIdFor(slug),
-            Role = role
+            Role = role,
+            SubjectCategory = subjectCategory
         };
         Entries.Add(entry);
         return entry;

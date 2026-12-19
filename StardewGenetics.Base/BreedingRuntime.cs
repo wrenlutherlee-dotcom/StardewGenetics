@@ -365,12 +365,23 @@ internal sealed class BreedingRuntime : IBreedingOperations
             saveGeneration,codexRevision);
     }
 
+    internal EvaluationService? EvaluationService {get;set;}
+    internal Func<EvaluationRuleSet?>? EvaluationRuleSetProvider {get;set;}
+
+    internal void OnEvaluationRulesChanged()
+    {
+        StateChanged?.Invoke();
+    }
+
     internal BreedingWorkbenchViewModel CreateViewModel()
     {
         var text=Text;
         return new BreedingWorkbenchViewModel(BuildViewSource,query,catalog,Config,text,this,
             deferMonteCarlo:true,batchCapacityResolver:batchCapacityResolver,
-            policyQuoteProvider:PreviewGameplayOperation);
+            policyQuoteProvider:PreviewGameplayOperation,
+            evaluationService:EvaluationService,
+            evaluationRuleSetProvider:EvaluationRuleSetProvider,
+            saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default");
     }
 
     /// <summary>通过 Host 权威策略 API 无副作用预览当前槽位/数量；失败返回 null 由界面降级显示。</summary>

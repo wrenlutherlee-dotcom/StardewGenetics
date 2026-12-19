@@ -224,6 +224,21 @@ internal sealed class BreedingProbabilityRowItem
 /// 育种工作台正式视图模型：四页操作导航、物品/亲本选择、数量与成本预览、
 /// 兼容性反馈、批次状态/领取、目标性状选择及预测结果（按可见性与知识过滤）。
 /// </summary>
+/// <summary>预测量化用途行：仅包含概率分布、可见等级范围与不确定性说明。</summary>
+internal sealed class BreedingUsePredictionRowItem
+{
+    internal BreedingUsePredictionRowItem(string useName,string distributionLine,string detailLine)
+    {
+        UseName=useName;
+        DisplayLine=string.Concat(useName,": ",distributionLine);
+        DetailLine=detailLine;
+    }
+    public string UseName {get;}
+    public string DisplayLine {get;}
+    public string DetailLine {get;}
+    public bool HasDetailLine=>!string.IsNullOrWhiteSpace(DetailLine);
+}
+
 internal sealed class BreedingWorkbenchViewModel : ObservableObject
 {
     private readonly Func<BreedingViewSource> sourceReader;
@@ -235,7 +250,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly Func<int,int>? batchCapacityResolver;
     private readonly Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider;
     private readonly bool deferMonteCarlo;
+    private readonly Func<EvaluationRuleSet?>? evaluationRuleSetProvider;
     private readonly BreedingPredictionEngine? predictionEngine;
+    private string? lastEvaluationRuleFingerprint;
     private readonly BreedingPredictionCache cache=new(32);
     private BreedingViewSource sourceCache=BreedingViewSource.Unavailable();
     private readonly List<BreedingPageOption> pages;
@@ -277,7 +294,10 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
         IBreedingOperations operations,Func<string,string?>? translate=null,bool deferMonteCarlo=false,
         Func<int,int>? batchCapacityResolver=null,
-        Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider=null)
+        Func<HostGameplayPreviewRequest,HostGameplayQuoteResult?>? policyQuoteProvider=null,
+        EvaluationService? evaluationService=null,
+        Func<EvaluationRuleSet?>? evaluationRuleSetProvider=null,
+        Func<string>? saveScopeProvider=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -288,8 +308,10 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.deferMonteCarlo=deferMonteCarlo;
         this.batchCapacityResolver=batchCapacityResolver;
         this.policyQuoteProvider=policyQuoteProvider;
+        this.evaluationRuleSetProvider=evaluationRuleSetProvider;
         if(query!=null&&catalog!=null)
-            predictionEngine=new BreedingPredictionEngine(query,catalog,config,text);
+            predictionEngine=new BreedingPredictionEngine(query,catalog,config,text,evaluationService,
+                evaluationRuleSetProvider,EvaluationAuthority.LocalAuthoritative,saveScopeProvider);
         pages=new List<BreedingPageOption>
         {
             new(BreedingWorkbenchPage.Nursery,text.Text("workbench.page.nursery")),
@@ -571,6 +593,29 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public bool HasPredictionChromosomes=>PredictionChromosomeRows.Count>0;
     public bool HasPredictionLinkages=>PredictionLinkageRows.Count>0;
     public bool HasPredictionTargets=>PredictionTargetRows.Count>0;
+    public string PredictionUsesHeader=>text.Text("workbench.prediction.uses");
+    public bool HasPredictionUses=>prediction!=null&&prediction.UsePredictions.Count>0;
+    public bool ShowPredictionUsesNotice=>!string.IsNullOrWhiteSpace(PredictionUsesNotice);
+    public string PredictionUsesNotice
+    {
+        get
+        {
+            if(prediction==null)return string.Empty;
+            if(prediction.Mode==BreedingPredictionMode.Restricted)
+                return text.Text("workbench.prediction.uses-restricted");
+            if(prediction.UsePredictions.Count==0)
+                return text.Text("workbench.prediction.uses-unavailable");
+            bool approximate=prediction.UsePredictions.Any(item=>item.IsApproximate);
+            bool truncated=prediction.UsePredictions.Any(item=>item.IsTruncated);
+            bool partial=prediction.UsePredictions.Any(item=>item.UnknownMass>0||item.OtherMass>0);
+            var parts=new List<string>{text.Text("workbench.prediction.uses-note")};
+            if(approximate)parts.Add(text.Text("workbench.prediction.uses-approximate"));
+            if(truncated)parts.Add(text.Text("workbench.prediction.uses-truncated"));
+            if(partial)parts.Add(text.Text("workbench.prediction.uses-partial"));
+            return string.Join(" ",parts);
+        }
+    }
+    public IReadOnlyList<BreedingUsePredictionRowItem> PredictionUseRows=>BuildUsePredictionRows(prediction);
     public string PredictionOutcomeHeader=>text.Text("workbench.prediction.outcomes");
     public string PredictionGenotypeHeader=>text.Text("workbench.prediction.genotypes");
     public string PredictionPhenotypeHeader=>text.Text("workbench.prediction.phenotypes");
@@ -639,10 +684,73 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
 
     internal BreedingPredictionResult? CurrentPrediction=>prediction;
 
+    private string? SafeEvaluationRuleFingerprint()
+    {
+        try
+        {
+            var rules=evaluationRuleSetProvider?.Invoke();
+            return rules==null||!rules.IsTrusted?null:rules.Fingerprint;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
+
+    private IReadOnlyList<BreedingUsePredictionRowItem> BuildUsePredictionRows(BreedingPredictionResult? result)
+    {
+        if(result==null||result.UsePredictions.Count==0)return Array.Empty<BreedingUsePredictionRowItem>();
+        var rows=new List<BreedingUsePredictionRowItem>(result.UsePredictions.Count);
+        foreach(var item in result.UsePredictions)
+        {
+            if(item==null)continue;
+            var parts=new List<string>();
+            foreach(var mass in item.Distribution)
+            {
+                string label=mass.State==UseEvaluationDisplayState.Evaluated
+                    ?UseEvaluationPresenter.GradeLabel(mass.Grade,text)
+                    :UseEvaluationPresenter.StatusLabel(mass.State,text);
+                string percent=(Math.Clamp(mass.ProbabilityMass,0d,1d)*100).ToString("0.##",
+                    CultureInfo.InvariantCulture)+"%";
+                parts.Add(text.Format("workbench.prediction.use-entry",label,percent));
+            }
+            if(item.UnknownMass>0)
+            {
+                string percent=(Math.Clamp(item.UnknownMass,0d,1d)*100).ToString("0.##",
+                    CultureInfo.InvariantCulture)+"%";
+                parts.Add(text.Format("workbench.prediction.use-entry",
+                    text.Text("workbench.prediction.use-unknown"),percent));
+            }
+            var detail=new List<string>();
+            if(item.HasVisibleGrades&&item.MinGrade.HasValue&&item.MaxGrade.HasValue)
+            {
+                detail.Add(text.Format("workbench.prediction.use-range",
+                    UseEvaluationPresenter.GradeLabel(item.MinGrade,text),
+                    UseEvaluationPresenter.GradeLabel(item.MaxGrade,text)));
+            }
+            if(item.IsApproximate)detail.Add(text.Text("breeding.prediction.strategy.approximate"));
+            if(item.IsTruncated)detail.Add(text.Text("workbench.prediction.uses-truncated"));
+            else if(!item.IsComplete&&item.UnknownMass>0)detail.Add(text.Text("workbench.prediction.uses-partial"));
+            rows.Add(new BreedingUsePredictionRowItem(item.UseName,string.Join(" · ",parts),
+                string.Join(" · ",detail)));
+        }
+        return rows.AsReadOnly();
+    }
+
     public void Refresh()
     {
         var source=sourceReader()??BreedingViewSource.Unavailable();
         sourceCache=source;
+        string? currentEvaluationFingerprint=SafeEvaluationRuleFingerprint();
+        if(!string.Equals(lastEvaluationRuleFingerprint,currentEvaluationFingerprint,StringComparison.Ordinal))
+        {
+            if(lastEvaluationRuleFingerprint!=null)
+            {
+                cache.Clear();
+                ClearPredictionResult();
+            }
+            lastEvaluationRuleFingerprint=currentEvaluationFingerprint;
+        }
         bool structureChanged=source.SaveGeneration!=lastSaveGeneration||
             source.CodexRevision!=lastCodexRevision||source.Difficulty!=lastDifficulty||
             source.CoreRevision!=lastCoreRevision||source.BreedingRevision!=lastBreedingRevision;
@@ -793,6 +901,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             nameof(HasPredictionLinkages),nameof(HasPredictionTargets),nameof(PredictionOutcomeRows),
             nameof(PredictionGenotypeRows),nameof(PredictionPhenotypeRows),nameof(PredictionPloidyRows),
             nameof(PredictionChromosomeRows),nameof(PredictionLinkageRows),nameof(PredictionTargetRows),
+            nameof(PredictionUsesHeader),nameof(HasPredictionUses),nameof(ShowPredictionUsesNotice),
+            nameof(PredictionUsesNotice),nameof(PredictionUseRows),
             nameof(FirstParentActionLabel),nameof(SecondParentActionLabel),
             nameof(CancelPredictionLabel),nameof(TargetTraitsHeader),
             nameof(IsPredictionRunning),nameof(PredictionProgressLabel)
@@ -1449,7 +1559,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             SelectedParent1()?.Item.MaterialId,SelectedParent2()?.Item.MaterialId??SelectedParent1()?.Item.MaterialId,
             source.CodexState,source.Difficulty,targetTraits.Where(option=>option.Selected).Select(option=>option.EffectId).ToArray(),
             samples,source.SaveGeneration,source.CodexRevision,catalog.EffectiveRuleFingerprint);
-        string key=BreedingPredictionEngine.CacheKey(input,catalog,config);
+        string key=BreedingPredictionEngine.CacheKey(input,catalog,config,
+            lastEvaluationRuleFingerprint??SafeEvaluationRuleFingerprint());
         if(cache.TryGet(key,out var cached)&&cached!=null)
         {
             prediction=cached;

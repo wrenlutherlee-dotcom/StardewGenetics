@@ -87,6 +87,20 @@ public sealed class ModEntry : Mod
         engineeringRuntime=new EngineeringRuntime(helper,Monitor,config,codexRuntime,finalContent,
             ()=>skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null,
             key=>skillRegistrar.Registered&&skillRegistrar.HasActiveProfession(key));
+        EvaluationRuleSet? CurrentEvaluationRules()
+        {
+            try{return evaluationContent?.GetRuleSet();}
+            catch(Exception){return null;}
+        }
+        codexRuntime.EvaluationService=evaluationService;
+        codexRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
+        codexRuntime.TastingStateProvider=()=>tastingRuntime?.Controller.State;
+        geneBankRuntime.EvaluationService=evaluationService;
+        geneBankRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
+        breedingRuntime.EvaluationService=evaluationService;
+        breedingRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
+        engineeringRuntime.EvaluationService=evaluationService;
+        engineeringRuntime.EvaluationRuleSetProvider=CurrentEvaluationRules;
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
@@ -169,7 +183,12 @@ public sealed class ModEntry : Mod
         if(!invalidated)return;
         evaluationContent?.Invalidate();
         evaluationService?.NotifyRulesChanged();
-        Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared.",LogLevel.Trace);
+        codexRuntime?.OnEvaluationRulesChanged();
+        geneBankRuntime?.OnEvaluationRulesChanged();
+        breedingRuntime?.OnEvaluationRulesChanged();
+        engineeringRuntime?.OnEvaluationRulesChanged();
+        try{browserUi?.RefreshActiveCodex();}catch(Exception){}
+        Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared and active use evaluation views refreshed.",LogLevel.Trace);
     }
 
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
