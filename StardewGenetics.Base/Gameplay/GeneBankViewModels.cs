@@ -556,6 +556,7 @@ internal sealed class GeneBankViewModel : ObservableObject
     public string EntriesHeader=>text.Format("bank.results",TotalEntries);
     public string EmptyMessage {get;private set;}="";
     public bool HasSelection=>selectedRecord!=null;
+    public bool HasBatchSelection=>batchSelectedIds.Count>0;
     public GeneBankRecordItem? SelectedRecordItem=>selectedRecord;
     public string SelectedTitle=>selectedRecord?.View.ItemName??text.Text("bank.detail.empty-title");
     public string SelectedSubtitle=>selectedRecord==null?string.Empty:
@@ -1166,6 +1167,7 @@ internal sealed class GeneBankViewModel : ObservableObject
             batchSelectedIds.Add(current.RecordId);
             current.BatchSelected=true;
         }
+        OnPropertyChanged(nameof(HasBatchSelection));
     }
 
     public void ToggleCompare(GeneBankRecordItem? item)
@@ -1884,6 +1886,7 @@ internal sealed class GeneBankViewModel : ObservableObject
 
     private void NotifyBatch()
     {
+        OnPropertyChanged(nameof(HasBatchSelection));
         OnPropertyChanged(nameof(LastBatchCompleted));
         OnPropertyChanged(nameof(LastBatchSkipped));
         OnPropertyChanged(nameof(LastBatchFailed));
@@ -1901,6 +1904,7 @@ internal sealed class GeneBankViewModel : ObservableObject
     private void NotifySelection()
     {
         OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasBatchSelection));
         OnPropertyChanged(nameof(SelectedRecordItem));
         OnPropertyChanged(nameof(SelectedTitle));
         OnPropertyChanged(nameof(SelectedSubtitle));

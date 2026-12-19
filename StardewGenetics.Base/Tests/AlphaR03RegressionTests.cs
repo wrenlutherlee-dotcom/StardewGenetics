@@ -445,7 +445,12 @@ public sealed class AlphaR03RegressionTests
         Assert.Null(guest.State);
 
         string codexView=ReadFile("StardewGenetics.Base","assets","views","Codex.sml");
-        Assert.Contains("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("SelectDifficulty",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("CurrentDifficultyDescription",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={CurrentDifficultyName}",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={DifficultyNote}",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("ToggleTooltips",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("ToggleInspectHints",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("SettingsTitle",codexView,StringComparison.Ordinal);
@@ -521,7 +526,7 @@ public sealed class AlphaR03RegressionTests
         foreach(string path in Directory.GetFiles(viewDir,"*.sml"))
         {
             string text=File.ReadAllText(path);
-            var bad=Regex.Matches(text,@"<scrollable\b[^>]*\b(margin|padding|opacity|background)\s*=",
+            var bad=Regex.Matches(text,@"<scrollable\b[^>]*\s(margin|padding|opacity|background)\s*=",
                 RegexOptions.IgnoreCase);
             Assert.True(bad.Count==0,$"{Path.GetFileName(path)} uses unsupported scrollable attributes.");
             Assert.Equal(CountTags(text,"<lane"),CountTags(text,"</lane>"));
@@ -530,37 +535,41 @@ public sealed class AlphaR03RegressionTests
         }
 
         string geneBank=ReadFile("StardewGenetics.Base","assets","views","GeneBank.sml");
-        int rightStart=geneBank.IndexOf("layout=\"330px stretch\"",StringComparison.Ordinal);
+        Assert.Contains("layout=\"96%[560..1440] 88%[300..900]\"",geneBank,StringComparison.Ordinal);
+        int rightStart=geneBank.IndexOf("text={DetailHeader}",StringComparison.Ordinal);
         Assert.True(rightStart>=0);
-        int rightScroll=geneBank.IndexOf("<scrollable layout=\"stretch stretch\" peeking=\"128\">",rightStart,
-            StringComparison.Ordinal);
+        int rightScroll=geneBank.IndexOf("<scrollable",rightStart,StringComparison.Ordinal);
         Assert.True(rightScroll>rightStart);
         foreach(string marker in new[]{"CompareClearLabel","MergeAllLabel","WithdrawBatchLabel","HelpText"})
             Assert.True(geneBank.IndexOf(marker,rightScroll,StringComparison.Ordinal)>rightScroll,marker);
+        foreach(string marker in new[]{"SelectedTitle","WithdrawStackLabel","FavoriteToggleLabel","ProtectLabel",
+                    "CompareToggleLabel","BatchToggleLabel"})
+            Assert.True(geneBank.IndexOf(marker,rightScroll,StringComparison.Ordinal)>rightScroll,marker);
+        Assert.Contains("*if={HasSelection}",geneBank,StringComparison.Ordinal);
+        Assert.Contains("*if={HasComparison}",geneBank,StringComparison.Ordinal);
+        Assert.Contains("*if={HasBatchSelection}",geneBank,StringComparison.Ordinal);
         Assert.Contains("*if={CanDeposit}",geneBank,StringComparison.Ordinal);
         Assert.Contains("*repeat={InventoryItems}",geneBank,StringComparison.Ordinal);
         Assert.True(geneBank.IndexOf("DepositStackLabel",rightStart,StringComparison.Ordinal)<0,
             "Backpack deposit controls should stay in the backpack column, not the right detail panel.");
-        int favRowStart=geneBank.IndexOf("text={FavoriteToggleLabel}",rightStart,StringComparison.Ordinal);
-        int compareRowStart=geneBank.IndexOf("text={CompareToggleLabel}",rightStart,StringComparison.Ordinal);
-        Assert.True(favRowStart>0&&compareRowStart>favRowStart);
-        Assert.True(geneBank.IndexOf("text={ProtectLabel}",favRowStart,StringComparison.Ordinal)<
-            geneBank.IndexOf("text={CompareToggleLabel}",favRowStart,StringComparison.Ordinal));
-        Assert.True(geneBank.IndexOf("</lane>",geneBank.IndexOf("text={ProtectLabel}",favRowStart,
-            StringComparison.Ordinal),StringComparison.Ordinal) <
-            geneBank.IndexOf("text={CompareToggleLabel}",rightStart,StringComparison.Ordinal));
+        Assert.Contains("scrollbar-margin=\"-48, 0, 0, 0\"",geneBank,StringComparison.Ordinal);
+        Assert.Contains("scrollbar-margin=\"4, 0, 0, 0\"",geneBank,StringComparison.Ordinal);
 
         string breeding=ReadFile("StardewGenetics.Base","assets","views","BreedingWorkbench.sml");
         Assert.Contains("*if={CanSelectFirst}",breeding,StringComparison.Ordinal);
         Assert.Contains("*if={CanSelectSecond}",breeding,StringComparison.Ordinal);
         Assert.Contains("text={StatusLabel}",breeding,StringComparison.Ordinal);
-        Assert.Contains("%[960..",breeding,StringComparison.Ordinal);
+        Assert.Contains("layout=\"96%[560..1400] 88%[300..900]\"",breeding,StringComparison.Ordinal);
         string engineering=ReadFile("StardewGenetics.Base","assets","views","EngineeringWorkbench.sml");
         Assert.Contains("*if={Available}",engineering,StringComparison.Ordinal);
-        Assert.Contains("%[960..",engineering,StringComparison.Ordinal);
+        Assert.Contains("layout=\"96%[560..1520] 88%[300..900]\"",engineering,StringComparison.Ordinal);
         string codex=ReadFile("StardewGenetics.Base","assets","views","Codex.sml");
-        Assert.Contains("*if={ShowDifficultyControls}",codex,StringComparison.Ordinal);
-        Assert.Contains("layout=\"stretch stretch\" margin=\"0, 8, 0, 0\"",codex,StringComparison.Ordinal);
+        Assert.DoesNotContain("*if={ShowDifficultyControls}",codex,StringComparison.Ordinal);
+        Assert.DoesNotContain("DifficultyOptions",codex,StringComparison.Ordinal);
+        Assert.DoesNotContain("CurrentDifficultyDescription",codex,StringComparison.Ordinal);
+        Assert.Contains("text={CurrentDifficultyName}",codex,StringComparison.Ordinal);
+        Assert.Contains("text={DifficultyNote}",codex,StringComparison.Ordinal);
+        Assert.Contains("scrollbar-margin=\"-48, 0, 0, 0\"",codex,StringComparison.Ordinal);
     }
 
     private static int CountTags(string text,string tag)

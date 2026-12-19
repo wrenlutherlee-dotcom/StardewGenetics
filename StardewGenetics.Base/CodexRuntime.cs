@@ -342,12 +342,24 @@ internal sealed class CodexRuntime
             message="Material details require a loaded save.";
             return null;
         }
+        if(entity==null)
+        {
+            message=Text.Text(MaterialInspectDecision.NoTargetMessageKey);
+            return null;
+        }
         HostMaterialEntityLookup lookup;
         try{lookup=inspection.InspectEntity(BaseOfficialContent.OwnerId,entity);}
         catch(Exception ex)
         {
             monitor.Log($"Base material detail inspection failed: {ex.GetType().Name}",LogLevel.Trace);
             lookup=new(HostMaterialLookupStatus.Unavailable);
+        }
+        // F8 仅检视 Host 已解析的合法已绑定材料；不把育种/工程/种质库资格当作检视资格，也不因难度可见性限制拒绝合法检视。
+        var decision=MaterialInspectEntry.Evaluate(lookup);
+        if(!decision.Allowed)
+        {
+            message=Text.Text(decision.MessageKey);
+            return null;
         }
         if(lookup.Status==HostMaterialLookupStatus.Available&&lookup.Material!=null&&
             session.Role==CodexSessionRole.Host&&session.CanWriteSharedState)

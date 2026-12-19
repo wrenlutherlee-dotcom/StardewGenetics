@@ -336,9 +336,12 @@ public sealed class BaseArchitectureTests
         Assert.Contains("text={<>SearchText}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={Entries}",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectEntry(this)|",codexView,StringComparison.Ordinal);
-        Assert.Contains("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
-        Assert.Contains("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
-        Assert.Contains("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={CurrentDifficultyName}",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={DifficultyNote}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("CurrentDifficultyDescription",codexView,StringComparison.Ordinal);
         Assert.Contains("SelectedSections",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("ToggleTooltips",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("ToggleInspectHints",codexView,StringComparison.Ordinal);
@@ -374,5 +377,6 @@ public sealed class BaseArchitectureTests
         Assert.Contains("<scrollable",view,StringComparison.Ordinal);
         Assert.Contains("*if={IsEmpty}",view,StringComparison.Ordinal);
         Assert.Contains("%[",view,StringComparison.Ordinal);
+        Assert.Contains("scrollbar-margin=",view,StringComparison.Ordinal);
     }
 }

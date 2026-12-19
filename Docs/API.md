@@ -76,6 +76,10 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 
 - 本轮仅调整 Base 内部 `GeneticsVisibility` 权限语义、展示投影、视图模型、客机共享快照校验与本地化测试；不新增/修改 Host 公共接口、能力位、返回记录形状、API 版本、持久化格式或同步协议版本。`HostEngineeringInfoVisibility` 四档公共枚举与 `IGeneticsHostApi`/`IGeneticsHostEntityInspection`/`IGeneticsHostMaterialEligibility` 等既有契约保持不变；Base 由统一权限位派生 Host 工程可见性档位并在展示层防御性遮蔽隐藏字段。`GeneBankGuestSync` 内部消息字段保持既有线缆 JSON 名以兼容旧端读取（实际 C# 属性语义更新为通用可见性，不再表示 Mastered 掌握状态），协议版本 1 不变。详见 [REQUIREMENTS.md](REQUIREMENTS.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 与 [TESTING.md](TESTING.md) Alpha R04.2-A。
 
+## Alpha R03-R2 UI 布局与 F8 遗传详情入口修复（无公共 API 变更，保持 `0.3.0-alpha` / Core API `0.2.0-alpha`）
+
+- 本轮仅修改 Base 内部视图（6 个 `.sml`）、视图模型（`CodexViewModel`/`CodexEntryItem`/`GeneBankViewModel`）、`GeneticsBrowserUi` 关闭按钮偏移、新增 Base 内部只读判定 `MaterialInspectEntry`、`CodexRuntime.BuildMaterialDetail`/`ModEntry.TryOpenMaterialDetail` 入口门禁与本地化键；不新增/修改 Host/Core 公共接口、能力位、返回记录形状、API 版本 `0.3.0-alpha`/`0.2.0-alpha`、程序集/manifest 版本 `1.0.0-alpha.1`、存档/事务/恢复/同步协议或玩法规则。F8 入口只消费既有 `IGeneticsHostEntityInspection.InspectEntity` 返回的 `HostMaterialEntityLookup`（`Resolved`/`Status`），不新增 Host 查询或写入权限；不改变 `IGeneticsHostMaterialEligibility`/`HostMaterialUse`/`HostApiCapabilities.MaterialEligibility=1<<18` 及 R03-R1 兼用材料来源证明契约。图鉴移除难度编辑控件不改变存档级难度持久化与主机权威；GMCM 仍经 `CodexRuntime.TryChangeDifficulty`/`CodexSession.SetDifficulty` 既有路径写入存档。`codex.inspect.*`/`codex.kind.*` 等为 Base 内部本地化资源键，不属于公共 API。详见 [REQUIREMENTS.md](REQUIREMENTS.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 与 [TESTING.md](TESTING.md) Alpha R03-R2。
+
 ## Alpha R03-R1 材料资格统一只读查询兼容扩展（保持 `0.3.0-alpha`）
 
 - **必要性与范围**：Alpha R03 的 Base 材料筛选复用 `InspectEntity` 与目录映射，但 Base 无法访问 Host 内部收获事务回执，只能对“兼用种子（物品同时映射 `seed` 与 `harvest`）”一律置灰 `harvest_role_unproven`，导致具有合法收获来源证明的咖啡豆等合法材料被错误拒绝。该问题与具体物品 ID 无关，属于 Host 权威材料身份/来源证明无法通过公共只读契约表达。新增最小只读接口 `IGeneticsHostMaterialEligibility`（`StartupApi` 实现）与能力位 `HostApiCapabilities.MaterialEligibility=1<<18`；不修改 `IGeneticsHostApi`、`IGeneticsHostEntityInspection` 既有方法签名，不改变 API 版本、存档/事务格式或 `RealRemoteWritesEnabled=false`，不新增任何写入/事务授权/持久化入口。

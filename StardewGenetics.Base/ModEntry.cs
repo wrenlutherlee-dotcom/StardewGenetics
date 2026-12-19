@@ -909,6 +909,7 @@ public sealed class ModEntry : Mod
             else if(!string.IsNullOrWhiteSpace(message))
             {
                 Monitor.Log($"Material detail unavailable: {message}",LogLevel.Trace);
+                Game1.addHUDMessage(new HUDMessage(message));
             }
             return;
         }
@@ -1006,18 +1007,18 @@ public sealed class ModEntry : Mod
         message=string.Empty;
         if(initializationFailed||!runtimeReady||hostApi==null||browserUi==null||codexRuntime==null)
         {
-            message="Base runtime or UI is not initialized.";
+            message=Helper.Translation.Get("codex.inspect.not-ready");
             return false;
         }
         if(!Context.IsWorldReady)
         {
-            message="Material details require a loaded save.";
+            message=Helper.Translation.Get("codex.inspect.requires-save");
             return false;
         }
         var target=codexRuntime.ResolveInspectTarget();
         if(target==null)
         {
-            message="No hovered item, crop or held item is available for inspection.";
+            message=Helper.Translation.Get(MaterialInspectDecision.NoTargetMessageKey);
             return false;
         }
         var detail=codexRuntime.BuildMaterialDetail(target,out message);

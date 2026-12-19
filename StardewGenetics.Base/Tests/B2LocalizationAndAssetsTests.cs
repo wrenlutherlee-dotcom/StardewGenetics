@@ -159,12 +159,15 @@ public sealed class B2LocalizationAndAssetsTests
         Assert.Contains("*repeat={Categories}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={LevelFilters}",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={Entries}",codexView,StringComparison.Ordinal);
-        Assert.Contains("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
-        Assert.Contains("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*if={ShowDifficultyControls}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("*repeat={DifficultyOptions}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={CurrentDifficultyName}",codexView,StringComparison.Ordinal);
+        Assert.Contains("text={DifficultyNote}",codexView,StringComparison.Ordinal);
+        Assert.DoesNotContain("CurrentDifficultyDescription",codexView,StringComparison.Ordinal);
         Assert.Contains("*repeat={SelectedSections}",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectCategory(this)|",codexView,StringComparison.Ordinal);
         Assert.Contains("click=|^SelectEntry(this)|",codexView,StringComparison.Ordinal);
-        Assert.Contains("click=|^SelectDifficulty(this)|",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("click=|^ToggleTooltips()|",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("click=|^ToggleInspectHints()|",codexView,StringComparison.Ordinal);
         Assert.DoesNotContain("SettingsTitle",codexView,StringComparison.Ordinal);

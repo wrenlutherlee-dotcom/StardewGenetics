@@ -94,6 +94,7 @@ internal sealed class CodexEntryData
     internal string Key {get;init;}="";
     internal CodexEntryKind Kind {get;init;}
     internal KnowledgeLevel Level {get;init;}
+    internal string KindLabel {get;init;}="";
     internal string Title {get;init;}="";
     internal string Subtitle {get;init;}="";
     internal string StatusLabel {get;init;}="";
@@ -583,7 +584,7 @@ internal static class CodexPresentation
         var title=speciesName;
         var subtitle=text.Text("codex.entry.species-subtitle");
         return CreateEntry($"species|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}",CodexEntryKind.Species,
-            entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+            entry.Level,title,subtitle,statusLabel,categoryLabel,sections,text);
     }
 
     private static CodexEntryData BuildTraitEntry(TraitKnowledgeEntry entry,SpeciesDefinition species,
@@ -622,7 +623,7 @@ internal static class CodexPresentation
         sections.Insert(0,new(text.Text("material.section.overview"),overview));
         var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
         return CreateEntry($"trait|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.EffectId}",
-            CodexEntryKind.Trait,entry.Level,effectName,subtitle,statusLabel,categoryLabel,sections);
+            CodexEntryKind.Trait,entry.Level,effectName,subtitle,statusLabel,categoryLabel,sections,text);
     }
 
     private static CodexEntryData BuildPloidyEntry(SpeciesKnowledgeEntry entry,SpeciesDefinition species,
@@ -643,7 +644,7 @@ internal static class CodexPresentation
         };
         var subtitle=text.Text("codex.entry.ploidy-subtitle");
         return CreateEntry($"ploidy|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}",CodexEntryKind.Ploidy,
-            KnowledgeLevel.Observed,speciesName,subtitle,statusLabel,categoryLabel,sections);
+            KnowledgeLevel.Observed,speciesName,subtitle,statusLabel,categoryLabel,sections,text);
     }
 
     private static CodexEntryData BuildAlleleEntry(AlleleKnowledgeEntry entry,SpeciesDefinition species,
@@ -675,7 +676,7 @@ internal static class CodexPresentation
         var title=text.Format("codex.template.allele-title",locusName,entry.AlleleId);
         var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
         return CreateEntry($"allele|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.LocusId}|{entry.AlleleId}",
-            CodexEntryKind.Allele,entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+            CodexEntryKind.Allele,entry.Level,title,subtitle,statusLabel,categoryLabel,sections,text);
     }
 
     private static CodexEntryData BuildGenotypeEntry(GenotypeKnowledgeEntry entry,SpeciesDefinition species,
@@ -696,16 +697,31 @@ internal static class CodexPresentation
         };
         var sections=new[]{new PresentationSection(text.Text("material.section.overview"),overview)};
         var title=text.Format("codex.template.genotype-title",speciesName);
-        var subtitle=text.Text("codex.entry.genotype-subtitle");
+        string alleles=FormatAlleleSymbols(entry.Genes);
+        var subtitle=string.IsNullOrWhiteSpace(alleles)
+            ?text.Text("codex.entry.genotype-subtitle")
+            :string.Concat(text.Text("codex.entry.genotype-subtitle")," ",alleles);
         return CreateEntry(
             $"genotype|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.GenotypeKey}",
-            CodexEntryKind.Genotype,entry.Level,title,subtitle,statusLabel,categoryLabel,sections);
+            CodexEntryKind.Genotype,entry.Level,title,subtitle,statusLabel,categoryLabel,sections,text);
     }
 
-    private static CodexEntryData CreateEntry(string key,CodexEntryKind kind,KnowledgeLevel level,string title,
-        string subtitle,string statusLabel,string categoryLabel,IReadOnlyList<PresentationSection> sections)
+    private static string KindLabel(CodexEntryKind kind,GeneticsBrowserText text)=>text.Text(kind switch
     {
-        var searchParts=new List<string>{title,subtitle,statusLabel,categoryLabel};
+        CodexEntryKind.Species=>"codex.kind.species",
+        CodexEntryKind.Trait=>"codex.kind.trait",
+        CodexEntryKind.Ploidy=>"codex.kind.ploidy",
+        CodexEntryKind.Allele=>"codex.kind.allele",
+        CodexEntryKind.Genotype=>"codex.kind.genotype",
+        _=>"codex.kind.species"
+    });
+
+    private static CodexEntryData CreateEntry(string key,CodexEntryKind kind,KnowledgeLevel level,string title,
+        string subtitle,string statusLabel,string categoryLabel,IReadOnlyList<PresentationSection> sections,
+        GeneticsBrowserText text)
+    {
+        string kindLabel=KindLabel(kind,text);
+        var searchParts=new List<string>{kindLabel,title,subtitle,statusLabel,categoryLabel};
         foreach(var section in sections)
         {
             searchParts.Add(section.Header);
@@ -720,6 +736,7 @@ internal static class CodexPresentation
             Key=key,
             Kind=kind,
             Level=level,
+            KindLabel=kindLabel,
             Title=title,
             Subtitle=subtitle,
             StatusLabel=statusLabel,

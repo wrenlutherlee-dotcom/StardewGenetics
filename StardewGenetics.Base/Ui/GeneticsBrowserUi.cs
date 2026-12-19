@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
@@ -40,6 +41,8 @@ internal sealed class GeneticsBrowserUi
     internal const string EngineeringWorkbenchViewAssetName=ViewAssetPrefix+"/EngineeringWorkbench";
     /// <summary>模组内相对视图目录。</summary>
     internal const string ViewDirectory="assets/views";
+    /// <summary>关闭按钮相对根视图左上角的偏移：固定在菜单面板右上角内侧，避免与主体界面分离。</summary>
+    internal static readonly Vector2 MenuCloseButtonOffset=new(-56f,8f);
     /// <summary>Base 原创像素精灵资产前缀。</summary>
     internal const string SpriteAssetPrefix="Mods/StardewGenetics.Base/Sprites";
     /// <summary>模组内相对精灵目录。</summary>
@@ -145,7 +148,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(ViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -212,7 +215,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(CodexViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -255,7 +258,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(MaterialDetailViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -293,7 +296,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(GeneBankViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -331,7 +334,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(BreedingWorkbenchViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -376,7 +379,7 @@ internal sealed class GeneticsBrowserUi
         try
         {
             controller=viewEngine!.CreateMenuControllerFromAsset(EngineeringWorkbenchViewAssetName,viewModel);
-            controller.EnableCloseButton();
+            ConfigureMenuChrome(controller);
             var created=controller;
             created.Closed+=()=>OnControllerClosed(screen,created);
             screen.Controller=created;
@@ -407,6 +410,12 @@ internal sealed class GeneticsBrowserUi
     {
         try{screens.Value?.EngineeringWorkbench?.AdvanceAnimation();}
         catch(Exception ex){monitor.Log($"Base gene engineering workbench animation failed: {ex.GetType().Name}",LogLevel.Warn);}
+    }
+
+    private static void ConfigureMenuChrome(IMenuController controller)
+    {
+        controller.EnableCloseButton();
+        controller.CloseButtonOffset=MenuCloseButtonOffset;
     }
 
     private static void ReleaseEngineeringWorkbench(ScreenState? screen)

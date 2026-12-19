@@ -121,11 +121,21 @@ internal sealed class CodexEntryItem
     internal void SetEvaluationSummary(string summary)=>evaluationSummary=summary??string.Empty;
     public string Title=>Data.Title;
     public string Subtitle=>Data.Subtitle;
+    public string KindLabel=>Data.KindLabel;
     public string StatusLabel=>Data.StatusLabel;
     public string CategoryLabel=>Data.CategoryLabel;
-    public string DisplayLine=>string.IsNullOrEmpty(evaluationSummary)
-        ?string.Concat(Data.Title,"  [",Data.StatusLabel,"]")
-        :string.Concat(Data.Title,"  [",Data.StatusLabel,"]  ",evaluationSummary);
+    public string DisplayLine
+    {
+        get
+        {
+            string line=string.Concat("[",Data.KindLabel,"] ",Data.Title,"  [",Data.StatusLabel,"]");
+            if(!string.IsNullOrWhiteSpace(Data.Subtitle))
+                line=string.Concat(line," — ",Data.Subtitle);
+            if(!string.IsNullOrEmpty(evaluationSummary))
+                line=string.Concat(line,"  ",evaluationSummary);
+            return line;
+        }
+    }
 }
 
 /// <summary>科研概览行视图模型：仅携带已过滤本地化文本，不暴露内部事实键。</summary>
@@ -295,6 +305,7 @@ internal sealed class CodexViewModel : ObservableObject
     public string ResearchOverviewSettlement=>researchOverviewSettlement;
     public IReadOnlyList<ResearchOverviewGroupItem> ResearchOverviewGroups=>researchOverviewGroups;
     public string SelectedEntryTitle=>selectedEntry?.Title??text.Text("codex.detail.empty-title");
+    public string SelectedEntryKindLabel=>selectedEntry?.KindLabel??string.Empty;
     public string SelectedEntrySubtitle=>selectedEntry?.Subtitle??string.Empty;
     public string SelectedEntryStatusLabel=>selectedEntry?.StatusLabel??string.Empty;
     public IReadOnlyList<PresentationSection> SelectedSections=>
@@ -807,6 +818,7 @@ internal sealed class CodexViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectedEntryTitle));
+        OnPropertyChanged(nameof(SelectedEntryKindLabel));
         OnPropertyChanged(nameof(SelectedEntrySubtitle));
         OnPropertyChanged(nameof(SelectedEntryStatusLabel));
         OnPropertyChanged(nameof(SelectedSections));
