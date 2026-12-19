@@ -230,6 +230,7 @@ public sealed class ModEntry : Mod
                     SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
                     SmapiMaturityHook.Install(harmony,ApplyMaturity);
                     SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
+                    SmapiWildForagePickupHook.Install(harmony,InterceptWildForagePickup);
                     SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
                         InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
@@ -444,7 +445,8 @@ public sealed class ModEntry : Mod
                                 =>loadedView!=null&&IsCurrentInventoryAddress(address,loadedView);
                             if(journal.TryConfirmSavedBatchBoundary(core,()=>ReadLoadedCheckpoint(player),
                                 CaptureSavedInventory,AddressExists,SmapiItemContainer.Player(player).Id,
-                                SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,out int retained))
+                                SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,
+                                SmapiWildForagePickupHook.HasOriginalForagePresent,out int retained))
                             {
                                 reconciled=retained==0||
                                     (CaptureSavedInventory() is { } finalView&&
@@ -736,7 +738,9 @@ public sealed class ModEntry : Mod
                                             checkpointCommitted:false,core.Bindings,state.Lifecycle.Find,journal);
                                     if(markerReconciled&&evidence==HostInventoryEvidence.Before&&
                                         (hadHarvestMarkers||journal.TryConfirmRollback(saved,scan.Snapshot,
-                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot))))
+                                            address=>IsCurrentInventoryAddress(address,scan.Snapshot),
+                                            SmapiWildForagePickupHook.HasOriginalForageRemoved,
+                                            SmapiWildForagePickupHook.HasOriginalForagePresent)))
                                     {
                                         // 有标记时只完成内存恢复并保留日志；后续加载确认标记清理已进入存档后再清除。
                                         // 若没有标记，才可立即确认回滚并处理此前已持久化的事务链。
@@ -856,6 +860,12 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Genetics save unavailable; existing data preserved: {ex}",LogLevel.Error);
         }
     }
+
+    /// <summary>接管明确映射的自然生成采集物；未映射或非自然采集物返回 null 保持原版。</summary>
+    private bool? InterceptWildForagePickup(GameLocation location,int tileX,int tileY,Farmer who)=>
+        SmapiWildForagePickupHook.TryPickup(location,tileX,tileY,who,core,save,groundTransactions,
+            hostSecret,startup==null?null:startup.ResolveFounderSource,blocked,
+            message=>Monitor.Log(message,LogLevel.Warn));
 
     /// <summary>接管明确映射的普通种子；失败时也阻止原版绕过遗传绑定。</summary>
     private bool InterceptManagedPlanting(StardewValley.Object seed,GameLocation location,

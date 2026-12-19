@@ -725,6 +725,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(item.Intent.Core.Events)&&
                     !HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _))
                     throw new InvalidDataException("Invalid shop purchase evidence.");
+                if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(item.Intent.Core.Events)&&
+                    !HostWildForagePickupEvidenceCodec.TryReadFromIntent(item.Intent,out _))
+                    throw new InvalidDataException("Invalid wild forage pickup evidence.");
                 var core=item.Intent.Core;
                 var inventory=item.Intent.Inventory;
                 if(core==null||inventory==null||core.Id!=inventory.TransactionId||
@@ -1123,6 +1126,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             .SingleOrDefault(item=>item.Intent.Core.Id==transactionId)?.HarvestMutation;
     }
 
+    /// <summary>读取指定历史事务的野生采集恢复证据；非野生事务或无效载荷返回 false。</summary>
+    internal bool TryReadWildForagePickupEvidence(int index,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HostWildForagePickupEvidence? evidence)
+    {
+        evidence=null;
+        var entry=Load();
+        if(entry==null)return false;
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        if(index<0||index>=chain.Length)return false;
+        return HostWildForagePickupEvidenceCodec.TryReadFromIntent(chain[index].Intent,out evidence)&&evidence!=null;
+    }
+
     /// <summary>按事务顺序读取同一次日志快照中的实体证明及提交状态；不代表实体已持久化。</summary>
     internal IReadOnlyList<HostTransactionHistoryEvidence> ReadHistoryEvidence()
     {
@@ -1147,6 +1162,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
             item.Intent.Inventory.Changes is not {Count:>0} changes)
             return false;
+        // B8.2 自然采集物证据严格绑定完整单槽/多槽合并库存计划、品质/花色及实体移除证明。
+        if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(founder.Type,founder.Payload))
+            return HostWildForagePickupEvidenceCodec.TryReadFromIntent(item.Intent,out _);
         // B8.1/R1-A 商店购买证据严格绑定完整单槽或多槽合并库存计划、金额/库存算术及可选花色。
         if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(founder.Type,founder.Payload))
             return HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _);
@@ -2141,7 +2159,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>只读核对旧存档中的批次材料，不要求重现未保存的游标或背包地址。</summary>
     private bool MatchesSavedBatchBoundary(Entry entry,int boundary,CoreSaveState saved,
-        GeneticInventorySnapshot view,string player,Func<InventoryAddress,bool> addressExists)
+        GeneticInventorySnapshot view,string player,Func<InventoryAddress,bool> addressExists,
+        Func<HostWildForagePickupEvidence,bool>? verifyWildForagePresent=null)
     {
         if(view.AdapterId!="stardew.inventory"||
             !IsCanonicalPlayerSlot(new(view.AdapterId,player,"0"))||
@@ -2159,6 +2178,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(item.PlantingMutation!=null||item.HarvestMutation!=null||
                 (!IsBatchInventoryOnly(item.Intent)&&!IsFounderInventoryOnly(item))||
                 !TryReadBoundaryCandidate(item,i<tail.Length-1,out _))return false;
+            // 未持久化尾链中的野生采集实体必须仍以原状态存在于旧存档世界，否则无法证明安全回滚。
+            if(HostWildForagePickupEvidenceCodec.TryReadFromIntent(item.Intent,out var forage)&&forage!=null&&
+                (verifyWildForagePresent==null||!verifyWildForagePresent(forage)))return false;
             var changes=item.Intent.Inventory.Changes;
             if(changes.Any(change=>!IsAuthorizedBatchSlot(change.Address,player)))return false;
             var before=changes.Select(change=>change.Before).OfType<GeneticInventorySlot>()
@@ -2207,7 +2229,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryConfirmSavedBatchBoundary(StardewGenetics.Core.Runtime.GeneticsCore core,
         Func<string> readCheckpoint,Func<GeneticInventorySnapshot?> captureInventory,
         Func<InventoryAddress,bool> addressExists,string player,Func<bool> noPhysicalMarkers,
-        out int retainedIntentCount)
+        out int retainedIntentCount)=>TryConfirmSavedBatchBoundary(core,readCheckpoint,captureInventory,
+            addressExists,player,noPhysicalMarkers,null,out retainedIntentCount);
+
+    /// <summary>带野生采集实体回滚证明的批次后缀确认；含野生采集证据时缺少证明即拒绝。</summary>
+    internal bool TryConfirmSavedBatchBoundary(StardewGenetics.Core.Runtime.GeneticsCore core,
+        Func<string> readCheckpoint,Func<GeneticInventorySnapshot?> captureInventory,
+        Func<InventoryAddress,bool> addressExists,string player,Func<bool> noPhysicalMarkers,
+        Func<HostWildForagePickupEvidence,bool>? verifyWildForagePresent,out int retainedIntentCount)
     {
         retainedIntentCount=0;
         var entry=Load();
@@ -2217,7 +2246,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             !core.TryRestoreSave(saveId,checkpoint.State,out var state)||state==null)return false;
         string identity=JournalIdentity(entry);
         bool Verify()=>noPhysicalMarkers()&&readCheckpoint()==saved&&
-            captureInventory() is { } view&&MatchesSavedBatchBoundary(entry,boundary,state,view,player,addressExists);
+            captureInventory() is { } view&&MatchesSavedBatchBoundary(entry,boundary,state,view,player,
+                addressExists,verifyWildForagePresent);
         if(!Verify()||!Verify()||!noPhysicalMarkers()||readCheckpoint()!=saved)return false;
         var current=Load();
         if(current==null||JournalIdentity(current)!=identity)return false;
@@ -2602,13 +2632,44 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return true;
     }
 
+    /// <summary>
+    /// 提交确认必须由 Core 候选、库存历史、回执/检查点边界与自然实体状态共同证明；
+    /// 含野生采集条目时缺少实体证明回调或任一条目未证明一律拒绝。
+    /// </summary>
+    private bool ValidateCommittedWildForage(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string saved,Entry entry,IReadOnlyList<HostTransactionHistoryEvidence> history,
+        Func<HostWildForagePickupEvidence,CoreSaveState,bool>? verifyWildForageRemoved)
+    {
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        var wild=new List<(HostTransactionHistoryEvidence Item,HostWildForagePickupEvidence Evidence)>();
+        foreach(var item in history)
+        {
+            if(item==null||item.Index<0||item.Index>=chain.Length)return false;
+            var intent=chain[item.Index].Intent;
+            if(!HostWildForagePickupEvidenceCodec.MentionsForagePickup(intent.Core?.Events))
+                continue;
+            if(!HostWildForagePickupEvidenceCodec.TryReadFromIntent(intent,out var forage)||forage==null)
+                return false;
+            if(verifyWildForageRemoved==null||!HostCropHistoryAnalyzer.IsCommittedFounder(item)||
+                forage.TransactionId!=item.TransactionId)return false;
+            wild.Add((item,forage));
+        }
+        if(wild.Count==0)return true;
+        if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+            !core.TryRestoreSave(saveId,checkpoint.State,out var committed)||committed==null)return false;
+        foreach(var (_,forage) in wild)
+            if(!verifyWildForageRemoved!(forage,committed))return false;
+        return true;
+    }
+
     internal HostJointHistoryAnalysis AnalyzeJointHistory(
         StardewGenetics.Core.Runtime.GeneticsCore core,string saved,
         GeneticInventorySnapshot snapshot,Func<InventoryAddress,bool> addressExists,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,bool> validateMarkers,
         bool allowCommittedFinalEntries=false,string? committedPlayerContainerId=null,
-        HostGroundSaveOmissions? omissions=null)
+        HostGroundSaveOmissions? omissions=null,
+        Func<HostWildForagePickupEvidence,CoreSaveState,bool>? verifyWildForageRemoved=null)
     {
         ArgumentNullException.ThrowIfNull(collectCrops);
         ArgumentNullException.ThrowIfNull(validateMarkers);
@@ -2633,6 +2694,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             exact=true;
         }
         if(!exact)return Reject();
+        if(!ValidateCommittedWildForage(core,saved,entry,history,verifyWildForageRemoved))return Reject();
         var crops=collectCrops(history);
         if(crops==null||!validateMarkers(history))return Reject();
         // 标记验证可能触发外部观察，必须在所有回调结束后复核日志身份。
@@ -2862,7 +2924,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Func<IReadOnlyList<HostTransactionHistoryEvidence>,IReadOnlyList<HostCropHistoryBoundaryEvidence>?> collectCrops,
         Func<bool> noPhysicalMarkers,string? committedPlayerContainerId=null,bool clearJournal=true,
         Func<bool>? verifyOrdinaryOutputs=null,HostGroundSaveOmissions? omissions=null,
-        bool loadedOmissions=false)
+        bool loadedOmissions=false,
+        Func<HostWildForagePickupEvidence,CoreSaveState,bool>? verifyWildForageRemoved=null)
     {
         ArgumentNullException.ThrowIfNull(noPhysicalMarkers);
         if(snapshot.Slots.Any(slot=>slot.Address.SlotId=="cursor"&&IsCanonicalPlayerSlot(slot.Address,true)||
@@ -2888,7 +2951,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             if(ordinary&&(verifyOrdinaryOutputs==null||!verifyOrdinaryOutputs()))return false;
             var analysis=AnalyzeJointHistory(core,savedCheckpoint,snapshot,addressExists,
                 collectCrops,_=>noPhysicalMarkers(),allowCommittedFinalEntries:true,
-                committedPlayerContainerId:committedPlayerContainerId,omissions:omissions);
+                committedPlayerContainerId:committedPlayerContainerId,omissions:omissions,
+                verifyWildForageRemoved:verifyWildForageRemoved);
             return analysis.Kind==HostJointHistoryKind.UniqueBoundary&&
                 analysis.CommonBoundaries.Count==1&&
                 analysis.CommonBoundaries[0]==chain.Length&&
@@ -2908,13 +2972,29 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>仅在加载的游戏存档证明待处理事务的检查点与库存均未应用时撤销日志尾项。</summary>
     internal bool TryConfirmRollback(string savedCheckpoint,GeneticInventorySnapshot inventory,
-        Func<InventoryAddress,bool> addressExists)
+        Func<InventoryAddress,bool> addressExists)=>TryConfirmRollback(savedCheckpoint,inventory,addressExists,
+            null,null);
+
+    /// <summary>
+    /// 带野生采集实体状态证明的日志回滚确认：历史已提交野生事务必须已移除原实体，
+    /// 当前待回滚野生事务必须仍保留原实体；含野生证据时缺少证明即 fail-closed。
+    /// </summary>
+    internal bool TryConfirmRollback(string savedCheckpoint,GeneticInventorySnapshot inventory,
+        Func<InventoryAddress,bool> addressExists,
+        Func<HostWildForagePickupEvidence,bool>? verifyWildForageCommittedRemoved,
+        Func<HostWildForagePickupEvidence,bool>? verifyWildForagePendingPresent)
     {
         var entry=Load();
         if(entry==null||HasOrdinaryOutputs(entry)||!MatchesBeforeCheckpoint(savedCheckpoint)||
             InspectCurrentIntentInventory(inventory,addressExists)!=HostInventoryEvidence.Before)
             return false;
         var history=HistoryOf(entry);
+        foreach(var prior in history)
+            if(HostWildForagePickupEvidenceCodec.TryReadFromIntent(prior.Intent,out var committed)&&
+                committed!=null&&(verifyWildForageCommittedRemoved==null||
+                    !verifyWildForageCommittedRemoved(committed)))return false;
+        if(HostWildForagePickupEvidenceCodec.TryReadFromIntent(entry.Intent,out var pending)&&pending!=null&&
+            (verifyWildForagePendingPresent==null||!verifyWildForagePendingPresent(pending)))return false;
         try
         {
             if(history.Length==0)DeleteJournal(entry);

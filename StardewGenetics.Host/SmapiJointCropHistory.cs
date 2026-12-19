@@ -41,7 +41,14 @@ internal static class SmapiJointCropHistory
             SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,
             committedPlayerContainerId:"player:"+Game1.player.UniqueMultiplayerID.ToString(
                 System.Globalization.CultureInfo.InvariantCulture),clearJournal:clearJournal,
-            verifyOrdinaryOutputs:verifyOrdinaryOutputs,omissions:omissions,loadedOmissions:loadedOmissions);
+            verifyOrdinaryOutputs:verifyOrdinaryOutputs,omissions:omissions,loadedOmissions:loadedOmissions,
+            verifyWildForageRemoved:(forage,committed)=>{
+                if(!HostWildForagePickupEvidenceCodec.TryGetTransactionDay(committed,saveId,
+                    forage.MaterialId,out long transactionDay))return false;
+                var state=SmapiWildForagePickupHook.InspectOriginalForageState(forage);
+                return HostWildForageEntityStateInspector.MatchesCommitted(state,transactionDay,
+                    Game1.stats.DaysPlayed);
+            });
     }
 
     /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>

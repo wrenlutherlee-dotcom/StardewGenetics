@@ -332,3 +332,7 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **无同步协议、能力权限或远端写入变更**：未修改 `HostRemoteFieldProtocol`/`RemoteFieldRequest`、`field.founder.register` 请求结构/摘要/授权、远端字段/存储/拆分/消耗协议、Host 网络会话握手、客机只读快照或 `RealRemoteWritesEnabled=false`；未新增客机来源上下文字段或远端映射解析。来源上下文 `FounderSourceType`/`FounderSourceId` 仅为本地主机经 `IGeneticsHostApi.SubmitOperation(HostOperationRequest)` 的 `RegisterInventoryFounder` 可选输入，`StartupApi` 仍要求主机/单人、存档可用与写入能力；客机/未授权调用继续按既有 `Unauthorized`/`Unavailable` 拒绝。自动库存初始化与远端始祖登记继续使用无来源默认路径，不猜测/注入来源。
 - **主机本地权威与配置边界**：Host 注册的 `IGeneticsHostFounderSources` 解析器（Base 默认实现）只在本地主机首次初始化时调用，来源解析结果仅临时传入既有 `FounderPopulation`/`CoreTransactions`/联合事务路径，不写材料标签/存档/客机快照；映射资产由 Base 最终资产持有并支持第三方内容包，配置校验/失效日志仅本地记录。跨存档切换会清 Host 内存请求幂等结果但保留解析器注册；映射配置变化不改变既有已提交回执/冻结候选恢复结果，也不会把配置变化误判为调用方请求语义变化。
 - **边界与后续**：仅交付来源上下文/映射解析层；实际商店/野外/赠礼/科研奖励/任务/节日渠道识别、客机主动来源指定、真实双机/分屏与远端写入验收均未实现/未实机，留待 B8 与专项审批；`RealRemoteWritesEnabled=false` 保持。验证记录见 [TESTING.md](TESTING.md) X03。
+
+### B8.2 野生自然采集多人边界（2026-12-19；无权限/协议/远端写入变更）
+
+- **主机本地权威与边界**：`SmapiWildForagePickupHook` 单一 `GameLocation.checkAction` 前缀仅对主机主玩家（`Context.IsMainPlayer` 且 `who==Game1.player`、本地当前永久世界地点、无活动菜单/事件/其他同格交互）接管符合条件自然采集物；未映射/非自然/玩家种植采集类作物保持原版；非主玩家/远端不接管并保留原版路径，不实现远端真实写入，不新增网络协议/同步字段/客机请求或权限，`RealRemoteWritesEnabled=false` 保持。R1-B 进一步收紧同格玩家/后置地图 Action/家具/座位/树/带作物耕地/灌木帐篷及特殊领取行为物品，均保留原版；R1-A 实体状态证明仅使用主机本地加载世界观察，不新增跨端实体标识或网络字段；R1-C 批次抽样域变化不影响同步协议。物理事务仍走 `HostSaveSession`/`HostJointTransactionExecutor`/`HostJointRecoveryJournal` 主机本地主线程串行门禁；失败阻断会话直至重载证明。真实双机/分屏/客机与多端存档未实机验证。验证记录见 [TESTING.md](TESTING.md) B8.2（Production 1169/1169）。

@@ -18,7 +18,8 @@ internal static class SmapiPlayerInventoryPreparation
         bool allowControlledClonalOutputIncrease=false,
         Func<string,TrackedCarrier?>? carrierCurrent=null,
         Func<string,TrackedCarrier?>? carrierCandidate=null,
-        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null,
+        Func<InventorySlotChange,Item?>? outputItemFactory=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !GeneticInventoryValidation.TryProject(snapshot,plan,out _))return null;
@@ -194,7 +195,10 @@ internal static class SmapiPlayerInventoryPreparation
                     {
                         var id=outputItemId(change);
                         if(string.IsNullOrWhiteSpace(id))return null;
-                        replacement=SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,change.OutputFlowerColor);
+                        replacement=outputItemFactory!=null
+                            ?outputItemFactory(change)
+                            :SmapiGeneticItemFactory.Create(id,saveId,change.After,bindings,candidate,
+                                change.OutputFlowerColor,change.OutputQuality??0);
                     }
                 }
                 if(replacement==null)return null;

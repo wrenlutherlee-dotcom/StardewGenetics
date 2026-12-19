@@ -75,6 +75,7 @@
     <Compile Include="../../../StardewGenetics.Host/HostFounderCandidateSelection.cs" Link="Host/HostFounderCandidateSelection.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostFounderBootstrapPlanner.cs" Link="Host/HostFounderBootstrapPlanner.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostShopSeedPurchase.cs" Link="Host/HostShopSeedPurchase.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostWildForagePickup.cs" Link="Host/HostWildForagePickup.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostPlantingInputPolicy.cs" Link="Host/HostPlantingInputPolicy.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropInventoryObservation.cs" Link="Host/HostCropInventoryObservation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostCropBindingGuard.cs" Link="Host/HostCropBindingGuard.cs" />

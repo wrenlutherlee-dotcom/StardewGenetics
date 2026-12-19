@@ -252,3 +252,30 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
   }
   ```
   对合法 ShopId 如 `"SeedShop"` 先精确命中 `heirloom`，对 `"Joja"`/`"Traveler"`/合法金币节日/第三方 ShopId 精确未命中后回退通用 `wild`；`" SeedShop "`/`"SeedShop/Other"` 等非法值仅走通用 `wild` 或默认。第三方标准金币 `ShopMenu` 按能力判定接入，无需 Base 或 Host 新增 API；复杂商店/交易物/特殊货币/回调/非种子/远端不接管。B8.1-R1 只调整 Host 购买堆叠/原版库存等价与恢复门禁，不修改来源类型、映射 JSON 结构、解析优先级、Base 映射 Provider 或第三方扩展面。实际规则/恢复/测试边界见 [BASE_DESIGN.md](BASE_DESIGN.md) 三十八、[ARCHITECTURE.md](ARCHITECTURE.md) B8.1/B8.1-R1 与 [TESTING.md](TESTING.md) B8.1/B8.1-R1。
+
+### B8.2 `stardew.wild` 自然采集来源契约与最小示例（2026-12-19；未进入 B8.4 官方平衡）
+
+- **来源标识契约**：B8.2 复用既有 X03 `FounderSourceContent`/`founder_sources.json`，不新增字段或配置框架，固定 `SourceType="stardew.wild"`。`SourceId` 取自然采集发生地点的唯一名（`location.NameOrUniqueName`）原始字符串；仅当满足 `HostFounderSourceIdentifier.IsValid`（1–128 字符点分段，段字符字母/数字/`_`/`-`，Ordinal 区分大小写）时作为精确 `SourceId` 参与匹配；非法或不可靠地点名（含空格、斜杠、非法点段、超长等）以 `SourceId=null` 送既有解析器，只允许通用 `SourceId=null` 条目或默认初始群体，不做 trim、大小写折叠、转义或哈希规范化，因此不会碰撞或伪造精确映射。无映射/无专用野生群体时遵循既有默认初始群体与默认遗传信息回退；不要求每个遗传物种配置野生群体，不硬编码野生更优或多样性更高；解析失败/非法配置在拾取事务与实体移除前 fail-closed。`stardew.shop` 解析行为未变，官方 `StardewGenetics.Base/assets/founder_sources.json` 保持空映射。
+- **映射适用对象**：自然生成地面采集物接管范围仅限主机主玩家本地交互、唯一永久世界地点、普通 `Object`/`ColoredObject`、自然生成且未绑定遗传身份、非任务/大件/Crafting/interactive/错误物、单件堆叠、无特殊标记（排除 `SpecialVariable=724519` 玩家种植野生种子成熟物）、无 `OnItemReceived` 特殊领取行为（`specialItem`/`IsRecipe`/`SetFlagOnPickup`/矿物古物及 GoldCoin/73/858/930/875/876/897/BC256/535/428/102/390/384/380/386/378/74/72/BC248/434）、且具有唯一一致非载体 `stardew` item 映射的自然物；R1-B 同时将同格玩家/建筑占格/其他玩家/NPC/资源团/事件节日/SkullCave/LewisBasement/AbandonedJojaMart/同格后置地图 Action/家具/座位/树/带作物耕地/灌木帐篷等排除接管以保留原版；未映射/非自然/玩家种植采集类作物保持原版；矿洞/火山生成关卡、事件/节日、浆果灌木、杂草野种、树、钓鱼、果树、真菌、垃圾桶、淘金等渠道暂缓支持。第三方若为自定义采集物注册物种与 item 映射（同物品全部角色映射须同物种且非载体）且物品/场景满足上述条件，即可经本来源类型获得带遗传身份的野生始祖；无需 Base 或 Host 新增公共 API，R1 未改来源类型、映射 JSON 结构、解析优先级或 Base Provider。
+- **最小测试配置示例**（仅契约示意；官方资产仍为空映射，不新增官方野生群体或平衡数值）：
+  ```json
+  {
+    "FormatVersion": 1,
+    "OwnerId": "Example.WildMappings",
+    "Version": "1.0.0",
+    "FounderSourceMappings": [
+      {
+        "Species": "Example.ThirdParty.species.crop.grape",
+        "SourceType": "stardew.wild",
+        "SourceId": "Forest",
+        "Population": "Example.ThirdParty.population.grape.forest"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.grape",
+        "SourceType": "stardew.wild",
+        "Population": "Example.ThirdParty.population.grape.wild"
+      }
+    ]
+  }
+  ```
+  对合法地点 `"Forest"` 先精确命中森林群体；其他合法地点如 `"Town"`/`"Beach"` 与非法地点（如 `"Forest/Deep"` 规范化为 null）精确未命中后回退通用 `wild`；未配置映射的物种走默认初始群体。数据/证据/恢复边界见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.2、[PERSISTENCE.md](PERSISTENCE.md) B8.2 与 [BASE_DESIGN.md](BASE_DESIGN.md) 三十九；自动化覆盖见 [TESTING.md](TESTING.md) B8.2。

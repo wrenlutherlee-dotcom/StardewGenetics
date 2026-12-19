@@ -13,6 +13,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
     private readonly Func<string,TrackedCarrier?>? carrierCurrent;
     private readonly Func<string,TrackedCarrier?>? carrierCandidate;
     private readonly StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance;
+    private readonly Func<InventorySlotChange,Item?>? outputItemFactory;
 
     internal SmapiJointPlayerInventory(Farmer player,string saveId,SpeciesBindings bindings,
         HostJointRecoveryJournal journal,GeneticInventorySnapshot baseline,GeneticInventoryPlan expected,
@@ -22,11 +23,13 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         Func<InventorySlotChange,Item?>? ordinaryReplacement=null,HostSlotMutation? sideEffect=null,
         bool allowControlledClonalOutputIncrease=false,
         Func<string,TrackedCarrier?>? carrierCurrent=null,Func<string,TrackedCarrier?>? carrierCandidate=null,
-        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null,
+        Func<InventorySlotChange,Item?>? outputItemFactory=null)
     {
         this.carrierCurrent=carrierCurrent;
         this.carrierCandidate=carrierCandidate;
         this.inheritance=inheritance;
+        this.outputItemFactory=outputItemFactory;
         if(journal.ForNext(checkpoint).Read()!=null)
             throw new InvalidOperationException("Existing recovery intent requires reconciliation.");
         if(!GeneticInventoryValidation.TryProject(baseline,expected,out var projected)||projected==null)
@@ -49,7 +52,8 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         {
             writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
                 bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement,
-                allowControlledClonalOutputIncrease,carrierCurrent,carrierCandidate,inheritance);
+                allowControlledClonalOutputIncrease,carrierCurrent,carrierCandidate,inheritance,
+                outputItemFactory);
             return writes!=null;
         }
 
