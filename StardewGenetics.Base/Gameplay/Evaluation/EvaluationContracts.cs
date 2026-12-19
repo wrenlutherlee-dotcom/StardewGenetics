@@ -163,6 +163,13 @@ internal sealed record EvaluationPhenotypeInput(
     IReadOnlyDictionary<string,PhenotypeEntry> Effects,
     string? SourceFingerprint=null)
 {
+    private static readonly IReadOnlyDictionary<string,EvaluationTraitAvailability> EmptyTraitAvailability=
+        new ReadOnlyDictionary<string,EvaluationTraitAvailability>(
+            new Dictionary<string,EvaluationTraitAvailability>(StringComparer.Ordinal));
+
+    /// <summary>展示分类使用的性状可得性映射；不改变遗传计算或权威评价数值。</summary>
+    internal IReadOnlyDictionary<string,EvaluationTraitAvailability> TraitAvailability {get;init;}=EmptyTraitAvailability;
+
     /// <summary>权威输入不可用时的安全空输入；字典以只读包装对外暴露，防止指纹缓存依赖被修改。</summary>
     internal static EvaluationPhenotypeInput Unavailable()=>
         new(EvaluationInputStatus.Unavailable,new ReadOnlyDictionary<string,PhenotypeEntry>(
@@ -467,7 +474,8 @@ internal static class EvaluationMath
 internal static class EvaluationPhenotypeAdapter
 {
     /// <summary>从 Core 表型效果列表转换；仅保留数值/离散/阻塞存在形态，丢弃贡献者与互作明细。</summary>
-    internal static EvaluationPhenotypeInput FromCore(IReadOnlyList<PhenotypeEffect>? effects)
+    internal static EvaluationPhenotypeInput FromCore(IReadOnlyList<PhenotypeEffect>? effects,
+        GeneticRecord? record=null,GeneticsCatalog? catalog=null)
     {
         if(effects==null)return EvaluationPhenotypeInput.Unavailable();
         var map=new Dictionary<string,PhenotypeEntry>(StringComparer.Ordinal);
@@ -501,7 +509,25 @@ internal static class EvaluationPhenotypeAdapter
             else
                 map[effect.EffectId]=PhenotypeEntry.Blocked();
         }
-        return EvaluationPhenotypeInput.Trusted(map);
+        var input=EvaluationPhenotypeInput.Trusted(map);
+        return record!=null&&catalog!=null?AttachTraitAvailability(input,catalog,record):input;
+    }
+
+    /// <summary>为可信表型附加仅用于展示的性状可得性分类；不改变表型字典或评价计算输入。</summary>
+    internal static EvaluationPhenotypeInput AttachTraitAvailability(EvaluationPhenotypeInput input,
+        GeneticsCatalog? catalog,GeneticRecord? record)
+    {
+        if(input is null)return EvaluationPhenotypeInput.Unavailable();
+        if(input.Status!=EvaluationInputStatus.Trusted)return input;
+        var potential=EvaluationTraitPotential.Build(catalog,record);
+        if(potential.Count==0)return input;
+        var map=new Dictionary<string,EvaluationTraitAvailability>(potential,StringComparer.Ordinal);
+        foreach(var pair in input.Effects)
+            map[pair.Key]=EvaluationTraitAvailability.ExistsExpressed;
+        return input with
+        {
+            TraitAvailability=new ReadOnlyDictionary<string,EvaluationTraitAvailability>(map)
+        };
     }
 
     /// <summary>
@@ -524,7 +550,7 @@ internal static class EvaluationPhenotypeAdapter
         try
         {
             var effects=query.EvaluatePhenotype(record);
-            return effects==null?EvaluationPhenotypeInput.Unavailable():FromCore(effects);
+            return effects==null?EvaluationPhenotypeInput.Unavailable():FromCore(effects,record,catalog);
         }
         catch
         {

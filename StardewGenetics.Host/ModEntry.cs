@@ -67,6 +67,10 @@ public sealed class ModEntry : Mod
     private readonly List<(HoeDirt Dirt,Crop Crop)> pendingMaturity=new();
     private bool lifecyclePending;
     private long? lastLifecycleDay;
+    private Farmer? sessionPlayer;
+    private string? sessionSaveId;
+    private long sessionPlayerId=-1;
+    private bool? lastSinglePlayerRuntime;
     private long materialInspectionGeneration;
     private long cachedMaterialInspectionGeneration=-1;
     private Dictionary<string,TrackedMaterial>? cachedMaterialIndex;
@@ -93,13 +97,15 @@ public sealed class ModEntry : Mod
             ()=>network?.CurrentAuthorizedInventoryView(),
             ()=>network?.RequestInventoryRefresh()==true,
             ()=>hostRuntimeReady,
-            ()=>save?.SessionUsable==true&&Context.IsWorldReady&&Context.ScreenId==0,
-            ()=>Context.IsWorldReady&&Context.IsMainPlayer&&!blocked&&save?.CanBeginTransaction==true,
+            ()=>SaveSessionAvailableForApi(),
+            ()=>CanWriteSinglePlayerGameplay(),
             ()=>
             {
-                if(!Context.IsWorldReady||Context.ScreenId!=0)return HostMultiplayerRole.Unknown;
-                if(!Context.IsMainPlayer)return HostMultiplayerRole.Guest;
-                return Context.IsMultiplayer?HostMultiplayerRole.Host:HostMultiplayerRole.SinglePlayer;
+                var role=HostAlphaRuntime.ResolveRole(Context.IsWorldReady,Context.ScreenId,Context.IsMainPlayer,
+                    Context.IsMultiplayer);
+                if(role==HostMultiplayerRole.SinglePlayer&&!SinglePlayerContextActive())
+                    return HostMultiplayerRole.Unknown;
+                return role;
             },
             SubmitHostOperation,
             owner=>resourceSession?.ForOwner(owner),
@@ -128,6 +134,7 @@ public sealed class ModEntry : Mod
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetsInvalidated+=OnAssetsInvalidated;
         helper.Events.GameLoop.UpdateTicked+=OnFirstTick;
+        helper.Events.GameLoop.UpdateTicked+=OnAlphaRuntimeWatch;
         helper.Events.GameLoop.UpdateTicked+=OnClosedShopTick;
         helper.Events.GameLoop.UpdateTicked+=OnDeferredLifecycleTick;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
@@ -849,6 +856,10 @@ public sealed class ModEntry : Mod
             }
             save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
             recoveryJournal=journal;
+            sessionPlayer=Game1.player;
+            sessionPlayerId=sessionPlayer.UniqueMultiplayerID;
+            sessionSaveId=saveId;
+            lastSinglePlayerRuntime=null;
             if(awaitingRecoveryCheckpoint)
                 save.BlockForRecoveryCheckpoint();
             saveLifecycle=new HostSaveLifecycle(save);
@@ -879,11 +890,25 @@ public sealed class ModEntry : Mod
             founderBootstrapBlocked=false;
             founderBootstrapPending=true;
             Helper.Events.GameLoop.UpdateTicked+=OnFounderBootstrapTick;
-            network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
-                CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId),
-                CreateRemoteStorageHandler(saveId));
+            if(Context.IsMultiplayer)
+            {
+                // 多人游戏遗传玩法写入及 Base 同步已暂停；保留既有只读/安全架构，并在统一门禁处拒绝本地写入。
+                network?.Open(runtimeRevision,CreateRemoteTransactionCoordinator(saveId),
+                    CreateRemoteSplitHandler(saveId),CreateRemoteFieldHandler(saveId),
+                    CreateRemoteStorageHandler(saveId));
+                Monitor.Log(
+                    "Stardew Genetics Alpha supports single-player only; multiplayer genetic gameplay writes and sync are suspended.",
+                    LogLevel.Warn);
+            }
+            else
+            {
+                // 单人模式不初始化多人网络握手、远端协调器或客机同步状态，仅使用已验证的本地单人运行上下文。
+                network?.Close();
+                var activeSession=save;
+                activeSession.SetExternalGate(()=>SinglePlayerContextActive());
+            }
             startup?.OpenEvents(saveId);
-            startup?.NotifySaveSessionChanged(awaitingRecoveryCheckpoint
+            startup?.NotifySaveSessionChanged(awaitingRecoveryCheckpoint||Context.IsMultiplayer
                 ?HostSaveSessionState.Frozen:HostSaveSessionState.Available);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
@@ -1478,7 +1503,7 @@ public sealed class ModEntry : Mod
                     Monitor.Log("Remote inventory transaction quarantined; host writes suspended.",LogLevel.Error);
                 },
                 canOperate:()=>save.SessionUsable);
-            save.SetExternalGate(()=>!coordinator.HasOpenTransaction);
+            save.SetExternalGate(()=>SinglePlayerContextActive()&&!coordinator.HasOpenTransaction);
             return coordinator;
         };
     }
@@ -2302,6 +2327,56 @@ public sealed class ModEntry : Mod
         }
     }
 
+    /// <summary>当前本地玩家、会话玩家与当前存档完全匹配且处于主屏单人世界时才允许本地遗传写入。</summary>
+    private bool SinglePlayerContextActive()
+    {
+        if(core==null||save==null||blocked||Game1.player==null)return false;
+        return HostAlphaRuntime.IsSinglePlayerContext(
+            Context.IsWorldReady,Context.ScreenId,Context.IsMainPlayer,
+            Game1.player.IsLocalPlayer,Context.IsMultiplayer,
+            ReferenceEquals(Game1.player,sessionPlayer),
+            Game1.player.UniqueMultiplayerID,sessionPlayerId,
+            Constants.SaveFolderName,sessionSaveId);
+    }
+
+    private bool SaveSessionAvailableForApi()
+    {
+        if(core==null||save==null||!save.SessionUsable||!Context.IsWorldReady||Context.ScreenId!=0||
+            Game1.player==null)return false;
+        if(!ReferenceEquals(Game1.player,sessionPlayer))return false;
+        if(Game1.player.UniqueMultiplayerID!=sessionPlayerId)return false;
+        if(string.IsNullOrWhiteSpace(sessionSaveId)||
+            !string.Equals(Constants.SaveFolderName,sessionSaveId,StringComparison.Ordinal))return false;
+        return true;
+    }
+
+    private bool CanWriteSinglePlayerGameplay()=>
+        hostRuntimeReady&&!blocked&&SinglePlayerContextActive()&&save?.CanBeginTransaction==true;
+
+    /// <summary>监测单人存档运行期间切换为多人或玩家/存档上下文变化，及时通知 Base 刷新并停止遗传写入。</summary>
+    private void OnAlphaRuntimeWatch(object? sender,UpdateTickedEventArgs e)
+    {
+        if(Context.ScreenId!=0||blocked||core==null||save==null||!Context.IsWorldReady)return;
+        bool active=SinglePlayerContextActive();
+        if(lastSinglePlayerRuntime==active)return;
+        bool first=lastSinglePlayerRuntime==null;
+        lastSinglePlayerRuntime=active;
+        if(first)return;
+        if(!active)
+        {
+            var role=HostAlphaRuntime.ResolveRole(Context.IsWorldReady,Context.ScreenId,Context.IsMainPlayer,
+                Context.IsMultiplayer);
+            Monitor.Log(
+                $"Stardew Genetics Alpha supports single-player only; genetic gameplay writes and multiplayer sync are suspended (role={role}).",
+                LogLevel.Warn);
+            startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
+            return;
+        }
+        if(save.SessionUsable)
+            startup?.NotifySaveSessionChanged(save.CanBeginTransaction
+                ?HostSaveSessionState.Available:HostSaveSessionState.Frozen);
+    }
+
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         try
@@ -2310,17 +2385,20 @@ public sealed class ModEntry : Mod
             if(Context.ScreenId==0&&Context.IsMainPlayer)
             {
                 startup?.NotifySaveSessionChanged(HostSaveSessionState.Saving);
-                // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
-                // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
-                network?.SetSaving(true);
-                unresolvedRemote=network?.HasUnresolvedRemoteTransaction==true;
-                if(unresolvedRemote)
+                if(Context.IsMultiplayer)
                 {
-                    // 在途/待确认/已隔离远端事务尚无持久化证明；不能取消保存时维持 fail-closed，
-                    // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
-                    Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
-                    saveLifecycle?.FreezeForUnresolvedRemoteSave();
-                    startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
+                    // SMAPI 的 Saving 事件没有取消原版保存的接口，抛异常只会被记录并继续保存。
+                    // 先无条件挂起网络并保留已收到证据，再决定是否冻结 Host 写入。
+                    network?.SetSaving(true);
+                    unresolvedRemote=network?.HasUnresolvedRemoteTransaction==true;
+                    if(unresolvedRemote)
+                    {
+                        // 在途/待确认/已隔离远端事务尚无持久化证明；不能取消保存时维持 fail-closed，
+                        // 冻结当前存档会话直到重新加载，不暂存新检查点，也不宣称保存已被阻止。
+                        Monitor.Log("Save started with unresolved remote transaction. SMAPI Saving cannot cancel the vanilla save; host writes frozen until reload.",LogLevel.Error);
+                        saveLifecycle?.FreezeForUnresolvedRemoteSave();
+                        startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
+                    }
                 }
             }
             if(!Context.IsMainPlayer||saveLifecycle==null)return;
@@ -2394,7 +2472,7 @@ public sealed class ModEntry : Mod
     /// <summary>配对保存结束后读取真实主存档，并重新核对实体证据，才可清理已提交日志。</summary>
     private void OnSaved(object? sender,SavedEventArgs e)
     {
-        if(Context.ScreenId==0&&Context.IsMainPlayer)network?.SetSaving(false);
+        if(Context.ScreenId==0&&Context.IsMainPlayer&&Context.IsMultiplayer)network?.SetSaving(false);
         if(!Context.IsMainPlayer)return;
         saveLifecycle?.OnSaved();
         if(Context.ScreenId==0&&Context.IsMainPlayer)
@@ -2498,6 +2576,10 @@ public sealed class ModEntry : Mod
         save?.SetExternalGate(null);
         save?.Dispose();
         save=null;
+        sessionPlayer=null;
+        sessionPlayerId=-1;
+        sessionSaveId=null;
+        lastSinglePlayerRuntime=null;
         saveLifecycle=null;
         pendingJournalConfirmation=null;
         recoveryJournal=null;

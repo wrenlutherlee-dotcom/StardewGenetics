@@ -427,7 +427,8 @@ public sealed class B51ResearchInfrastructureTests
         Assert.True(CodexSaveStateCodec.TryDecode(encoded,out var decoded));
         var restored=decoded!;
         Assert.Single(restored.Contributions);
-        Assert.Single(restored.Genotypes);
+        // R05：普通难度观察 parsnip 与 tulip 各自掌握基因型；仅 tulip 存在检测记录。
+        Assert.Equal(2,restored.Genotypes.Count);
         Assert.Single(restored.Detections);
         var lookup=B2TestSupport.Lookup(tulip);
 
@@ -456,14 +457,15 @@ public sealed class B51ResearchInfrastructureTests
                 new[]{section.Header}.Concat(section.Rows.SelectMany(row=>new[]{row.Label,row.Value}))));
             if(actualGenotype)
             {
-                Assert.Contains("Flower Color: F / F",detailText,StringComparison.Ordinal);
+                Assert.Contains("F/F",detailText,StringComparison.Ordinal);
+                Assert.DoesNotContain("Flower Color: F / F",detailText,StringComparison.Ordinal);
                 Assert.Contains("Genotype: Known",material.TooltipSuffix,StringComparison.Ordinal);
                 Assert.DoesNotContain("Not yet mastered",detailText,StringComparison.Ordinal);
             }
             else
             {
                 Assert.DoesNotContain("Flower Color: F / F",detailText,StringComparison.Ordinal);
-                Assert.DoesNotContain("F / F",detailText,StringComparison.Ordinal);
+                Assert.DoesNotContain("F/F",detailText,StringComparison.Ordinal);
                 Assert.DoesNotContain("F / F",material.TooltipSuffix,StringComparison.Ordinal);
                 Assert.Contains("Genotype: Restricted by research difficulty",material.TooltipSuffix,
                     StringComparison.Ordinal);
@@ -478,14 +480,14 @@ public sealed class B51ResearchInfrastructureTests
         var session=new CodexSession();
         session.LoadHost(restored,true,"session-vis");
         Assert.Equal(CodexMutationResult.Applied,session.SetDifficulty(ResearchDifficulty.Hardcore));
-        Assert.Single(session.State!.Genotypes);
+        Assert.Equal(2,session.State!.Genotypes.Count);
         Assert.Single(session.State.Detections);
         Assert.Single(session.State.Contributions);
         Assert.Equal(ResearchDifficulty.Hardcore,session.State.Difficulty);
         Assert.Equal(CodexMutationResult.Applied,session.SetDifficulty(ResearchDifficulty.Casual));
         Assert.True(CodexSaveStateCodec.TryDecode(CodexSaveStateCodec.Encode(session.State!),out var resealed));
         Assert.Equal(ResearchDifficulty.Casual,resealed!.Difficulty);
-        Assert.Single(resealed.Genotypes);
+        Assert.Equal(2,resealed.Genotypes.Count);
         Assert.Single(resealed.Detections);
         Assert.Single(resealed.Contributions);
     }

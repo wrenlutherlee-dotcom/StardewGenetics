@@ -101,8 +101,18 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         if (!saveLoaded) return;
         pendingUiRefresh = true;
         if (!Context.IsMainPlayer) return;
-        hostReady = state is HostSaveSessionState.Available or HostSaveSessionState.Saved;
+        var status = SafeHostStatus();
+        bool supported = AlphaRuntimePolicy.IsSinglePlayerStatus(status, Context.IsMultiplayer, Context.ScreenId != 0,
+            requireSaveAvailable: false);
+        hostReady = supported && (state is HostSaveSessionState.Available or HostSaveSessionState.Saved);
         if (awaitingHostSave && hostReady) TryAttachHostSave(force: true);
+    }
+
+    private HostApiStatus? SafeHostStatus()
+    {
+        if (hostApi == null) return null;
+        try { return hostApi.GetStatus(); }
+        catch (Exception) { return null; }
     }
 
     internal void OnReturnedToTitle()
@@ -191,11 +201,20 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         if (hostReady && !force) return;
         if (hostApi == null || engineeringApi == null || geneBankApi == null || inspection == null)
             return;
-        var status = hostApi.GetStatus();
-        if (!status.IsSaveSessionAvailable)
+        var status = SafeHostStatus();
+        if (status == null || !status.IsSaveSessionAvailable)
         {
             awaitingHostSave = true;
             nextHostAttachTick = tickCounter + 60;
+            return;
+        }
+        if (AlphaRuntimePolicy.IsMultiplayerUnsupported(status, Context.IsMultiplayer, Context.ScreenId != 0) ||
+            !AlphaRuntimePolicy.IsSinglePlayerStatus(status, Context.IsMultiplayer, Context.ScreenId != 0))
+        {
+            hostReady = false;
+            awaitingHostSave = false;
+            pendingUiRefresh = true;
+            monitor.Log("Base gene engineering workbench is read-only: Stardew Genetics Alpha supports single-player only.", LogLevel.Trace);
             return;
         }
         hostReady = true;
@@ -251,11 +270,18 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         if (!saveLoaded)
             return UnavailableWithContext(text, "host.save.unavailable", text.Text("engineering.readonly.unavailable"),
                 difficulty, codexRevision, skillLevel, skillAvailable, geneEngineerActive);
-        if (!Context.IsMainPlayer)
+        var localStatus = SafeHostStatus();
+        if (!Context.IsMainPlayer || AlphaRuntimePolicy.IsMultiplayerUnsupported(localStatus,
+                Context.IsMultiplayer, Context.ScreenId != 0))
+        {
+            bool multiplayer = AlphaRuntimePolicy.IsMultiplayerUnsupported(localStatus,
+                Context.IsMultiplayer, Context.ScreenId != 0) || (Context.IsMultiplayer && !Context.IsMainPlayer);
             return new EngineeringViewSource(EngineeringWorkbenchAccess.GuestReadOnly, "host.main_player_required",
-                text.Text("engineering.readonly.guest"), false, true, false, false, 0, 0, 0, saveGeneration,
+                text.Text(multiplayer ? "engineering.readonly.multiplayer" : "engineering.readonly.guest"),
+                false, true, false, false, 0, 0, 0, saveGeneration,
                 codexRevision, difficulty, skillLevel, skillAvailable, geneEngineerActive,
                 Array.Empty<EngineeringMaterialEntry>());
+        }
         if (!Context.IsWorldReady || Game1.player == null)
             return UnavailableWithContext(text, "host.world.unavailable", text.Text("engineering.readonly.unavailable"),
                 difficulty, codexRevision, skillLevel, skillAvailable, geneEngineerActive);
@@ -265,6 +291,11 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 text.Text("engineering.readonly.unavailable"), difficulty, codexRevision, skillLevel, skillAvailable,
                 geneEngineerActive);
         var status = hostApi.GetStatus();
+        if (AlphaRuntimePolicy.IsMultiplayerUnsupported(status, Context.IsMultiplayer, Context.ScreenId != 0))
+            return new EngineeringViewSource(EngineeringWorkbenchAccess.GuestReadOnly, "host.main_player_required",
+                text.Text("engineering.readonly.multiplayer"), false, true, false, false, 0, 0, 0, saveGeneration,
+                codexRevision, difficulty, skillLevel, skillAvailable, geneEngineerActive,
+                Array.Empty<EngineeringMaterialEntry>());
         if (!status.IsInitialized || !status.IsSaveSessionAvailable ||
             !status.Capabilities.HasFlag(HostApiCapabilities.Engineering))
             return WithContext(new EngineeringViewSource(EngineeringWorkbenchAccess.Unavailable,
@@ -335,9 +366,12 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
             .Select(item => item.ResourceId), StringComparer.Ordinal);
         BuildInventoryEntries(entries, text, blankIds, resourceIds, backpackCarriers);
         BuildGeneBankEntries(entries, bankSnapshot.Records, carrierQuery, visibility, text);
-        bool canWrite = status.CanWrite && Context.IsMainPlayer && status.Role != HostMultiplayerRole.Guest;
+        bool canWrite = AlphaRuntimePolicy.CanWriteLocalSinglePlayer(status, Context.IsMultiplayer,
+            Context.ScreenId != 0, saveLoaded, Context.IsWorldReady, Context.IsMainPlayer, Game1.player != null);
         var access = canWrite ? EngineeringWorkbenchAccess.Available : EngineeringWorkbenchAccess.ReadOnly;
-        return new EngineeringViewSource(access, null, canWrite ? null : text.Text("engineering.readonly.default"),
+        string? readOnlyReason = canWrite ? null :
+            status.CanWrite ? text.Text("engineering.readonly.default") : text.Text("engineering.error.write_unavailable");
+        return new EngineeringViewSource(access, null, readOnlyReason,
             canWrite, true, true, false, coreRevision, bankRevision, money, saveGeneration, codexRevision,
             difficulty, skillLevel, skillAvailable, geneEngineerActive, entries.AsReadOnly(), carrierQueryError)
         {
@@ -668,6 +702,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         HostApiStatus status;
         try { status = hostApi.GetStatus(); }
         catch (Exception) { return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable, "host.engineering.unavailable"); }
+        if (AlphaRuntimePolicy.IsMultiplayerUnsupported(status, Context.IsMultiplayer, Context.ScreenId != 0))
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unauthorized, AlphaRuntimePolicy.SinglePlayerOnlyError);
         if (!status.IsInitialized || !status.IsSaveSessionAvailable)
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable, "host.save.unavailable");
         if (status.Role == HostMultiplayerRole.Guest)
@@ -694,6 +730,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         HostApiStatus status;
         try { status = hostApi.GetStatus(); }
         catch (Exception) { return new HostEngineeringOperationResult(HostOperationStatus.Unavailable, "host.engineering.unavailable"); }
+        if (AlphaRuntimePolicy.IsMultiplayerUnsupported(status, Context.IsMultiplayer, Context.ScreenId != 0))
+            return new HostEngineeringOperationResult(HostOperationStatus.Unauthorized, AlphaRuntimePolicy.SinglePlayerOnlyError);
         if (!status.IsInitialized || !status.IsSaveSessionAvailable)
             return new HostEngineeringOperationResult(HostOperationStatus.Unavailable, "host.save.unavailable");
         if (status.Role == HostMultiplayerRole.Guest)

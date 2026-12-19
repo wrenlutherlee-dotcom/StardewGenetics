@@ -244,7 +244,7 @@ internal static class GeneBankPresentation
             try
             {
                 phenotypeEffects=query.EvaluatePhenotype(material.Record);
-                phenotypeInput=EvaluationPhenotypeAdapter.FromCore(phenotypeEffects);
+                phenotypeInput=EvaluationPhenotypeAdapter.FromCore(phenotypeEffects,material.Record,catalog);
             }
             catch(Exception)
             {

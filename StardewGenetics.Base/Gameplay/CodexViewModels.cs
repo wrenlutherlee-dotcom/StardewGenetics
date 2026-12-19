@@ -311,18 +311,22 @@ internal sealed class CodexViewModel : ObservableObject
     public IReadOnlyList<PresentationSection> SelectedSections=>
         selectedEntry?.Data.Sections??Array.Empty<PresentationSection>();
     public bool ShowDifficultyControls=>showDifficultyControls;
-    public bool CanChangeDifficulty=>showDifficultyControls&&session.Role==CodexSessionRole.Host&&session.IsWritable;
+    public bool CanChangeDifficulty=>showDifficultyControls&&session.CanWriteSharedState;
     public string CurrentDifficultyName=>session.State!=null
         ?text.DifficultyName(session.State.Difficulty):text.Text("codex.difficulty.unknown");
     public string CurrentDifficultyDescription=>session.State!=null
         ?text.DifficultyDescription(session.State.Difficulty):string.Empty;
-    public string DifficultyNote=>session.Role==CodexSessionRole.Guest
-        ?text.Text("codex.difficulty.guest-readonly")
-        :!session.CanWriteSharedState?text.Text("codex.difficulty.readonly"):
-        !showDifficultyControls?text.Text("codex.difficulty.gmcm-note"):text.Text("codex.difficulty.host-note");
-    public string SyncStatusText=>session.Role==CodexSessionRole.Guest
-        ?(session.IsSynchronized?text.Text("codex.sync.synced"):text.Text("codex.sync.waiting"))
-        :text.Text("codex.sync.local");
+    public string DifficultyNote=>session.RuntimeWriteSuspended
+        ?text.Text("codex.difficulty.multiplayer-unsupported")
+        :session.Role==CodexSessionRole.Guest
+            ?text.Text("codex.difficulty.guest-readonly")
+            :!session.CanWriteSharedState?text.Text("codex.difficulty.readonly"):
+            !showDifficultyControls?text.Text("codex.difficulty.gmcm-note"):text.Text("codex.difficulty.host-note");
+    public string SyncStatusText=>session.RuntimeWriteSuspended
+        ?text.Text("codex.sync.multiplayer-unsupported")
+        :session.Role==CodexSessionRole.Guest
+            ?(session.IsSynchronized?text.Text("codex.sync.synced"):text.Text("codex.sync.waiting"))
+            :text.Text("codex.sync.local");
     public bool IsGuestReadOnly=>session.Role==CodexSessionRole.Guest;
     public string KeyHelpText=>text.Format("codex.setting.keys",config.OpenCodexKey,config.InspectKey);
     public bool CanOpenGeneBank=>openGeneBank!=null;
@@ -607,7 +611,7 @@ internal sealed class CodexViewModel : ObservableObject
             var errors=query.Validate(record);
             if(errors==null||errors.Count!=0)return EvaluationPhenotypeInput.Unavailable();
             var effects=query.EvaluatePhenotype(record);
-            return EvaluationPhenotypeAdapter.FromCore(effects);
+            return EvaluationPhenotypeAdapter.FromCore(effects,record,catalog);
         }
         catch(Exception)
         {
@@ -789,7 +793,7 @@ internal sealed class CodexViewModel : ObservableObject
             ?(evaluation.ShowScore&&!string.IsNullOrWhiteSpace(evaluation.DisplayScoreText)
                 ?string.Concat(evaluation.GradeLabel,text.Text("tooltip.separator"),evaluation.DisplayScoreText)
                 :evaluation.GradeLabel)
-            :evaluation.StateLabel;
+            :string.IsNullOrWhiteSpace(evaluation.DisplayStateText)?evaluation.StateLabel:evaluation.DisplayStateText;
         return string.Concat(evaluation.UseName,": ",value);
     }
 

@@ -1,5 +1,7 @@
 # 多人联机与同步契约
 
+> **当前最新状态（2026-12-20，Alpha R05 单人运行收敛；自动化验收候选；待实机复验；未提交；基线 HEAD `3031cda` `fix 取苗`）：** Alpha 当前仅支持单人运行；多人联机与分屏为**暂缓而非永久取消**。既有 A3/A4/A6 多人基础设施、消息类型、协调器、恢复/保存门禁及全部测试保留不删除、不破坏性重构；Host/Base 在多人角色或本地多人/分屏下统一拒绝写入门禁（`host.alpha.single_player_only`）并暂停遗传写入与同步，只读界面显示明确本地化说明；单人存档加载不再初始化多人网络握手/协调器/客机同步。恢复多人前须完成真实双机/分屏与保存持久化验证、用户明确授权独立专项、逐项复核安全门禁；`RealRemoteWritesEnabled=false` 保持。详见文末 Alpha R05 续多人边界。
+
 ## B8.5-B 首发范围与多人联机开发冻结（2026-12-19，用户已确认）
 
 - **首发支持目标**：首发唯一完整支持目标为**单人游戏**。多人联机与分屏暂不支持；本版本发布说明必须明确多人暂不支持，不宣称联机安全已验证，也不得把既有自动化/门禁关闭记录描述为多人玩法完成或实机验收。
@@ -351,3 +353,11 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **主机本地权威与边界**：`SmapiSpecialOrderRewardHook` 的 `SpecialOrder.Update` 前缀仅在 `Context.IsWorldReady`、`Context.IsMainPlayer`、`Game1.player` 且订单 `Complete`/领取表含主机主玩家时接管单一映射种子 `ObjectReward`；`SmapiMailAttachmentHook` 的 `GameLocation.mailbox` 前缀仅在主机主玩家、无活动菜单、本地当前地点一致且邮箱首条为符合条件的单指令种子邮件时接管。非主玩家/客机/远端不接管，保留原版路径；不实现远端真实写入，不新增网络协议、同步消息、字段、客机请求或权限，`RealRemoteWritesEnabled=false` 保持。读取与修改的 `SpecialOrder.unclaimedRewards`、`Game1.player.mailbox`、`Game1.player.mailReceived` 均为主机主玩家通过既有 NetFields/原版 API 操作，与单人/主机原版行为一致（未新增同步字段或跨端标识）；通信/客机可见结果沿用原版 NetField 同步，客机不触发 Host 本地遗传事务。
 - **事务/恢复与状态归属**：物理事务继续走 `HostSaveSession`/`HostJointTransactionExecutor`/`SmapiJointPlayerInventory`/`HostJointRecoveryJournal` 主机本地主线程串行门禁；领取状态修改作为 `HostSlotMutation` 与库存写入同事务、失败逆序补偿，补偿失败/不可证明/Core 提交故障阻断会话直至重载证明。最终确认与回滚证明只读取主机本地 Team 特殊订单/玩家邮件状态并用材料创建时间推导邮件事务日（允许未来重新投递，不将历史领取状态永久约束未来）；R1-A 收紧未持久化/回滚前态必须证明原订单实例存在+完成+仍待领取、原邮件为唯一未读首条，缺失回调/无效载荷/资格缺失/客机上下文 fail-closed；R1-B 中 `SpecialOrder.Update` 前缀仅在主机本地针对当前映射种子订单实例返回 `false`（含 30 ticks 节流与 `donateMutex` 更新/释放），不阻断其他订单，不修改其他玩家 `unclaimedRewards` 键，远端玩家仍由各自客户端原版 Update 处理本地奖励；无远端真实写入。无新增持久化/恢复日志 Entry 字段或多人同步字段。
 - **验证与未实机**：Production Tests **1185/1185**、Base Tests **396/396**、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution 0 错误并保留既有 2 个 SpaceCore MSB3277 警告、隔离打包与 `git diff --check` 通过。真实双机/分屏、客机同步/UI、多人团队订单领取并行、真实保存读回与崩溃窗口均未实机验证；不将自动化模拟结果表述为多人实机验收。验证记录见 [TESTING.md](TESTING.md) B8.3。
+
+## Alpha R05 单人运行收敛与多人暂缓边界（续）（2026-12-20，自动化验收候选；待实机复验；未提交）
+
+- **当前运行模式**：Alpha R05 当前仅支持单人游戏。单人模式只使用当前本地玩家与当前存档上下文（Host `HostAlphaRuntime.IsSinglePlayerContext` 校验世界就绪/主屏/主玩家/本地玩家/非多人/玩家引用/玩家 ID/存档 ID；Base `AlphaRuntimePolicy` 校验本地上下文与单人 Host 状态），不依赖多人网络握手、远端事务协调器、客机同步或远端授权；单人存档加载关闭/不打开多人网络会话，保留既有 `HostSaveSession` 事务/恢复/保存门禁。
+- **多人只读与同步暂停**：多人角色（Host/Guest）、本地多人或分屏下，Host `GetStatus().CanWrite=false` 且 `HostAlphaRuntime` 返回 `host.alpha.single_player_only`/对应原因；Base 各运行时界面显示 `runtime.alpha.single-player-only` 或 `workbench/bank/engineering/variety.readonly.multiplayer`，拒绝 `BreedingRuntime.Submit`/`TryHandleUproot`、`GeneBankRuntime.Submit`、`EngineeringRuntime.Preview/Execute`、`VarietyRuntime` 登记/改名/注销/候选资格、`TastingRuntime` 记录与 `CodexRuntime` 难度/知识写入；同步发送/请求/消息接收与客机快照应用暂停（`CodexSession.RuntimeWriteSuspended`/运行时早退）。多人加载仍可保留只读安全适配与既有公共只读查询，不破坏既有存档读取；单转多运行切换通知 `Frozen` 并立即进入只读，单人保存/冻结/恢复门禁不被绕过。
+- **暂缓非永久取消**：保留既有 A3/A4/A6 多人基础设施、协议/会话/协调器/远端执行适配/只读同步/恢复与保存冻结实现及全部安全回归测试，不删除、不破坏性重构、不改变默认关闭门禁；本轮不宣称多人玩法完成或实机验收。`RealRemoteWritesEnabled=false` 保持。
+- **恢复多人前置条件**：① 完成代码与资源审查/用户明确授权独立多人专项；② 具备稳定真实双机/分屏环境并执行完整实机验收（Host/Guest 身份与会话、握手/租期/限速/去重、库存/田间/容器/商店事务、失败回滚与恢复、保存/重载持久化、迟到与断线证据）；③ 逐项复核并仅在明确配置下开启 `RealRemoteWritesEnabled` 及对应写入门禁，保持 fail-closed 默认值；④ 验证单人上下文门禁不误伤或绕过多人授权、多人暂停状态下所有写入/同步/恢复/保存路径均已覆盖；⑤ 保持既有测试不弱化并补齐真实场景回归；未满足前继续保持 Alpha 单人唯一支持与多人只读暂停。
+- **验证与未验证**：Production `AlphaR05SinglePlayerRuntimeTests`/Base `AlphaR05SinglePlayerBaseTests` 覆盖单人上下文、多人只读/暂停、运行时接线与既有门禁保持；Production **1242/1242**、Base **485/485**、构建与开发包校验通过（详见 [TESTING.md](TESTING.md) Alpha R05 续）。真实多人主机/客机加载、运行中单人切多人、只读提示与恢复流程**未实机验证**。

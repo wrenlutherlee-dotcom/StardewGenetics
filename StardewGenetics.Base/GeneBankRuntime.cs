@@ -116,10 +116,20 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         InvalidateHostCache();
         if(Context.IsMainPlayer)
         {
-            hostReady=state is HostSaveSessionState.Available or HostSaveSessionState.Saved;
+            var status=SafeHostStatus();
+            bool supported=AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,
+                Context.ScreenId!=0,requireSaveAvailable:false);
+            hostReady=supported&&(state is HostSaveSessionState.Available or HostSaveSessionState.Saved);
             if(awaitingHostSave&&hostReady)TryAttachHostSave();
         }
         pendingUiRefresh=true;
+    }
+
+    private HostApiStatus? SafeHostStatus()
+    {
+        if(hostApi==null)return null;
+        try{return hostApi.GetStatus();}
+        catch(Exception){return null;}
     }
 
     internal void OnReturnedToTitle()
@@ -225,6 +235,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
 
     internal void OnModMessageReceived(ModMessageReceivedEventArgs e)
     {
+        if(Context.IsMultiplayer)return;
         if(e.FromModID!=BaseOfficialContent.OwnerId)return;
         if(e.Type==SyncRequestType)
         {
@@ -267,8 +278,17 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     private void TryAttachHostSave()
     {
         if(!saveLoaded||!Context.IsMainPlayer||hostApi==null||bankApi==null||catalog==null||query==null)return;
-        var status=hostApi.GetStatus();
-        if(!status.IsSaveSessionAvailable)return;
+        var status=SafeHostStatus();
+        if(status==null||!status.IsSaveSessionAvailable)return;
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)||
+            !AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,Context.ScreenId!=0))
+        {
+            hostReady=false;
+            awaitingHostSave=false;
+            pendingUiRefresh=true;
+            monitor.Log("Base germplasm bank is read-only: Stardew Genetics Alpha supports single-player only.",LogLevel.Trace);
+            return;
+        }
         hostReady=true;
         awaitingHostSave=false;
         pendingUiRefresh=true;
@@ -438,6 +458,14 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
     internal GeneBankViewSource BuildViewSource()
     {
         if(!saveLoaded)return GeneBankViewSource.Unavailable();
+        var localStatus=SafeHostStatus();
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(localStatus,Context.IsMultiplayer,Context.ScreenId!=0))
+            return new GeneBankViewSource(HostGeneBankReadStatus.Available,null,0,0,
+                Array.Empty<GeneBankRecordView>(),Array.Empty<GeneBankInventoryItem>(),false,false,
+                Text.Text("bank.readonly.multiplayer"))
+            {
+                Difficulty=codexRuntime.Session.State?.Difficulty??ResearchDifficulty.Normal
+            };
         if(!Context.IsMainPlayer)
         {
             var guestCodex=codexRuntime.Session.State;
@@ -488,9 +516,10 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             }
         }
         var inventory=BuildInventory(playerCarriers);
-        bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
+        bool canWrite=AlphaRuntimePolicy.CanWriteLocalSinglePlayer(status,Context.IsMultiplayer,
+            Context.ScreenId!=0,saveLoaded,Context.IsWorldReady,Context.IsMainPlayer,Game1.player!=null);
         return new(HostGeneBankReadStatus.Available,null,snapshot.CoreRevision,snapshot.BankRevision,
-            views,inventory,canWrite,false,null)
+            views,inventory,canWrite,false,canWrite?null:Text.Text("bank.readonly.unavailable"))
         {
             Difficulty=codexRuntime.Session.State?.Difficulty??ResearchDifficulty.Normal
         };
@@ -522,6 +551,8 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
         if(!Context.IsMainPlayer||Context.IsWorldReady==false)
             return new(HostOperationStatus.Unauthorized,"host.main_player_required");
         var status=hostApi.GetStatus();
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0))
+            return new(HostOperationStatus.Unauthorized,AlphaRuntimePolicy.SinglePlayerOnlyError);
         if(!status.IsInitialized||!status.IsSaveSessionAvailable)
             return new(HostOperationStatus.Unavailable,"host.save.unavailable");
         if(status.Role==HostMultiplayerRole.Guest)
@@ -650,6 +681,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
 
     private void SendHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         if(!saveLoaded||!Context.IsMainPlayer||!hostReady||hostApi==null||bankApi==null||catalog==null||
             query==null||!Context.IsMultiplayer)return;
         var status=hostApi.GetStatus();
@@ -676,6 +708,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
 
     private void RequestHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         try
         {
             helper.Multiplayer.SendMessage(new GeneBankSyncRequest(),SyncRequestType,

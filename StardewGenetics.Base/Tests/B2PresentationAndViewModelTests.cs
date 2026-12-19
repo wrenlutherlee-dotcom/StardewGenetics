@@ -31,7 +31,11 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Equal(DiscoveryOutcome.Changed,CodexDiscovery.Observe(state,tracked,ObserveMode.Observe,
             ResearchDifficulty.Normal,catalog,core.Query));
         Assert.Empty(state.Detections);
-        Assert.Empty(state.Genotypes);
+        // R05：普通/休闲难度的合法观察同步掌握完整基因型与等位基因，使材料详情与品种登记资格一致。
+        Assert.NotEmpty(state.Genotypes);
+        Assert.NotEmpty(state.Alleles);
+        Assert.All(state.Genotypes,entry=>Assert.Equal(KnowledgeLevel.Mastered,entry.Level));
+        Assert.All(state.Alleles,entry=>Assert.Equal(KnowledgeLevel.Mastered,entry.Level));
         var lookup=B2TestSupport.Lookup(tracked);
 
         var presentation=CodexPresentation.BuildMaterial(lookup,"Parsnip Seeds",catalog,core.Query,state,
@@ -51,8 +55,16 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Contains("Genetic Stability",allText);
         Assert.Contains("50%",allText);
         Assert.Contains("2n",allText);
-        Assert.Contains(genotypeText,allText);
-        Assert.Contains(alleleText,allText);
+        Assert.True(CodexPresentation.TryGetActualGenes(record,out var locusGenes));
+        var genotypeSection=Assert.Single(presentation.Detail.Sections,
+            section=>section.Header==text.Text("material.section.genotype"));
+        Assert.Equal(locusGenes.Count,genotypeSection.Rows.Count);
+        foreach(var gene in locusGenes)
+        {
+            var row=Assert.Single(genotypeSection.Rows,r=>r.Label==text.LocusName(gene.LocusId));
+            Assert.Equal(string.Join("/",gene.Alleles),row.Value);
+        }
+        Assert.DoesNotContain(genotypeSection.Rows,row=>row.Label==text.Text("material.field.alleles"));
         Assert.DoesNotContain("Not yet mastered",allText);
         Assert.Contains("Unknown",allText);
         Assert.DoesNotContain(allText,value=>value.Contains("StardewGenetics.",StringComparison.Ordinal));
@@ -120,7 +132,8 @@ public sealed class B2PresentationAndViewModelTests
         var normal=CodexPresentation.BuildMaterial(lookup,"Tulip Seeds",catalog,core.Query,session.State,
             session.State!.Difficulty,text,"F8");
         var normalText=string.Join("\n",SectionText(normal.Detail.Sections));
-        Assert.Contains("Flower Color: F / F",normalText,StringComparison.Ordinal);
+        Assert.Contains("F/F",normalText,StringComparison.Ordinal);
+        Assert.DoesNotContain("Flower Color: F / F",normalText,StringComparison.Ordinal);
         Assert.Contains("Genotype: Known",normal.TooltipSuffix,StringComparison.Ordinal);
         Assert.DoesNotContain("Not yet mastered",normalText,StringComparison.Ordinal);
 
@@ -131,7 +144,7 @@ public sealed class B2PresentationAndViewModelTests
             session.State.Difficulty,text,"F8");
         var hardText=string.Join("\n",SectionText(hard.Detail.Sections));
         Assert.DoesNotContain("Flower Color: F / F",hardText,StringComparison.Ordinal);
-        Assert.DoesNotContain("F / F",hardText,StringComparison.Ordinal);
+        Assert.DoesNotContain("F/F",hardText,StringComparison.Ordinal);
         Assert.Contains("Restricted by research difficulty",hardText,StringComparison.Ordinal);
         Assert.DoesNotContain("F / F",hard.TooltipSuffix,StringComparison.Ordinal);
 
@@ -142,6 +155,7 @@ public sealed class B2PresentationAndViewModelTests
             session.State.Difficulty,text,"F8");
         var hardcoreText=string.Join("\n",SectionText(hardcore.Detail.Sections));
         Assert.DoesNotContain("Flower Color: F / F",hardcoreText,StringComparison.Ordinal);
+        Assert.DoesNotContain("F/F",hardcoreText,StringComparison.Ordinal);
         Assert.Contains("Restricted by research difficulty",hardcoreText,StringComparison.Ordinal);
         Assert.DoesNotContain("F / F",hardcore.TooltipSuffix,StringComparison.Ordinal);
 
@@ -150,7 +164,8 @@ public sealed class B2PresentationAndViewModelTests
         var casual=CodexPresentation.BuildMaterial(lookup,"Tulip Seeds",catalog,core.Query,session.State,
             session.State.Difficulty,text,"F8");
         var casualText=string.Join("\n",SectionText(casual.Detail.Sections));
-        Assert.Contains("Flower Color: F / F",casualText,StringComparison.Ordinal);
+        Assert.Contains("F/F",casualText,StringComparison.Ordinal);
+        Assert.DoesNotContain("Flower Color: F / F",casualText,StringComparison.Ordinal);
     }
 
     [Fact]
@@ -230,9 +245,9 @@ public sealed class B2PresentationAndViewModelTests
         Assert.All(viewModel.Entries,entry=>Assert.Equal(CodexEntryKind.Ploidy,entry.Data.Kind));
 
         viewModel.SelectCategory(viewModel.Categories.Single(option=>option.Category==CodexCategory.Genotypes));
-        Assert.Empty(viewModel.Entries);
-        Assert.True(viewModel.IsEmpty);
-        Assert.Equal("No records match the current search or filters.",viewModel.EmptyMessage);
+        // R05：普通/休闲合法观察已同步掌握完整基因型，图鉴基因型分类不再为空。
+        Assert.NotEmpty(viewModel.Entries);
+        Assert.All(viewModel.Entries,entry=>Assert.Equal(CodexEntryKind.Genotype,entry.Data.Kind));
 
         viewModel.SelectCategory(viewModel.Categories.Single(option=>option.Category==CodexCategory.All));
         viewModel.SearchText="tulip";
@@ -246,7 +261,8 @@ public sealed class B2PresentationAndViewModelTests
         Assert.NotEmpty(viewModel.Entries);
 
         viewModel.SelectLevel(viewModel.LevelFilters.Single(option=>option.Level==KnowledgeLevel.Mastered));
-        Assert.Empty(viewModel.Entries);
+        Assert.NotEmpty(viewModel.Entries);
+        Assert.All(viewModel.Entries,entry=>Assert.Equal(KnowledgeLevel.Mastered,entry.Data.Level));
         viewModel.SelectLevel(viewModel.LevelFilters.Single(option=>option.Level==KnowledgeLevel.Observed));
         Assert.NotEmpty(viewModel.Entries);
         Assert.All(viewModel.Entries,entry=>Assert.Equal(KnowledgeLevel.Observed,entry.Data.Level));

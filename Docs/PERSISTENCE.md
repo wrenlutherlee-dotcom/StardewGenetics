@@ -1,5 +1,7 @@
 # 事务、存档与恢复
 
+> **当前最新状态（2026-12-20，Alpha R05 单人运行收敛与实机玩法修复自动化验收候选完成；待用户实机复验；未提交；基线 HEAD `3031cda` `fix 取苗`）：** 无持久化格式/键/迁移/恢复日志/同步协议变更；单人存档加载不经多人网络/协调器，仍用既有 `HostSaveSession` 检查点/恢复/保存门禁；单人知识保存仅在已验本地单人上下文写入（SMAPI Saving 期间 Host 事务门禁关闭不阻断知识落盘），多人会话只读暂停写入/同步；原有存档数据保持兼容。详见文末 Alpha R05 续持久化边界与 [TESTING.md](TESTING.md)。
+
 > **B8.5 边界（2026-12-19，文档/规划；无持久化/协议变更）：** 本轮未修改任何存档格式、检查点、恢复日志、同步协议或测试。B8.5-B 用户确认首发唯一完整支持单人游戏，多人联机与分屏暂不支持并开发冻结（既有远端事务/恢复/保存门禁基础设施与安全回归测试保留，不删不重构、不新增客机/网络/同步/远端事务；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持，必要 fail-closed 防护保留；多人完善不作为 B9/B10/首发前置，仅明确授权后另开独立专项）；本文件历史多人/双机/B10 验收表述保留为历史记录，不再作为首发/B10 门禁。详见文末 B8.5 与 [MULTIPLAYER.md](MULTIPLAYER.md) B8.5-B、[REQUIREMENTS.md](REQUIREMENTS.md) B8.5。
 
 ## 统一存档
@@ -376,3 +378,11 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **事务与恢复边界**：Host 仅修正显式映射物种解析（实验植株 `seedling` 角色）用于库存扫描/只读检视，不改 `HostJointInventoryAdapter`、`HostSlotMutationBatch`、`HostJointRecoveryJournal`、`HostSaveSession` 保存冻结/恢复机制、权限或幂等语义；取苗/种质库取苗仍经既有联合事务、候选检查点、恢复日志与结果回传，新增回归验证 10 次连续取苗、同记录重复部分取苗、交替取苗、失败恢复、编码读档继续与重复提交幂等均保持数量守恒与绑定完整。
 - **悬停只读边界**：世界作物 Shift 摘要仅调用 Host `InspectEntity` 只读查询与 `CodexPresentation`/`GeneticsVisibility` 求值，不调用 `ObserveMaterial`/`MarkSharedDirty`、不创建或改写材料绑定、不写 `modData`/Core/存档；运行时缓存仅内存 `InspectCache`，按目标签名（地图/坐标/花盆/种子索引/绑定）、Host `InspectionRevision` 与 Codex `CacheVersion` 失效，并在松开 Shift/菜单/地图/退出存档时清空；不新增配置项或解锁条件。
 - **验证**：Production 新增 `AlphaR05TransactionsAndInspectionTests` 5 项（含状态编解码读档后继续取苗与种植映射解析），Base 新增 `AlphaR05UprootAndWorldHoverTests` 5 项验证只读求值/缓存失效/UI 连续取苗与错误恢复；Production **1237/1237**、Base **478/478**（0 失败/0 跳过），Release 重建与开发包校验通过。真实存档读回/取苗/悬停渲染**未实机验证**，详见 [TESTING.md](TESTING.md) Alpha R05 专项。
+
+## Alpha R05 单人运行收敛与实机玩法修复持久化边界（续）（2026-12-20，无持久化格式/键/恢复日志变更；自动化验收候选；待实机复验；未提交）
+
+- **无格式/键变更**：不新增或修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`genetics-codex-v2`、`genetics-codex-v1` 只读迁移源、`genetics-bank-favorites-v1`、`genetics-varieties-v1`、`genetics-tasting-v1`、物品 `modData` 绑定键、`joint-recovery` 日志 Entry、恢复协议、同步消息字段或版本；不新增/删除迁移；版本文档/版本号/`package.bat` 未改。
+- **单人运行上下文与保存**：单人存档加载不初始化多人网络/协调器/客机同步，仅以已验证的本地玩家/会话玩家/存档 ID 与 Host `HostSaveSession` 工作；仍复用既有检查点、保存前检查、Saving/Saved 配对、恢复日志、失败冻结与未知状态 fail-closed 门禁。`AlphaRuntimePolicy.CanWriteLocalKnowledge` 仅要求已验证单人上下文而不依赖 Host 事务 `SessionUsable/CanWrite`，确保 SMAPI Saving 期间 Host 事务门禁关闭时待写图鉴知识仍能落盘；普通知识写入按既有延迟重试保存，不伪造已持久化。
+- **多人只读与知识写入**：多人/分屏/本地多人下 Base 不发送/接收遗传同步，`CodexSession.RuntimeWriteSuspended` 拒绝主机写入与客机快照应用；Host 单人门禁 `SinglePlayerContextActive()` 关闭事务提交，保留既有只读安全适配但不写存档；既有多人目标/远端协议/恢复日志未删除。单人→多人运行切换通知 `Frozen` 阻止新写入；切回合法单人时外部门禁恢复可用，不要求重建会话（真实 SMAPI 切换未实机验证）。
+- **知识/展示数据兼容**：普通/休闲合法观察新增的 `Mastered` 基因型/等位基因按既有 `CodexSaveState` v2 结构写入，不新增字段/版本；旧存档知识与材料/品种记录保持可读，困难/硬核只隐藏不删除；材料/品种按位点展示为只读投影，评价可得性只附加在内存展示输入，不持久化、不修改评价结果或遗传/材料/经验数据。
+- **验证**：Production `AlphaR05SinglePlayerRuntimeTests` 验证外部单人门禁可逆暂停且保存/不确定门禁保持；Base `AlphaR05SinglePlayerBaseTests` 验证运行时写入暂停/恢复与保存期间单人知识门禁，事务/幂等/库存不足/恢复与连续取苗回归由既有 R05 事务测试及完整套件继续通过；Production **1242/1242**、Base **485/485**，构建/打包校验通过。真实存档保存退出重载、旧档读回及真实多人切换**未实机验证**，详见 [TESTING.md](TESTING.md) Alpha R05 续。

@@ -65,6 +65,7 @@ internal static class VarietyFeedbackFormatter
             VarietyMutationStatus.SizeLimitExceeded=>text.Text("variety.error.size-limit"),
             VarietyMutationStatus.ReadOnly=>text.Text("variety.error.readonly"),
             VarietyMutationStatus.GenotypeNotVisible=>text.Text("variety.error.genotype-not-visible"),
+            VarietyMutationStatus.GenotypeNotKnown=>text.Text("variety.error.genotype-not-known"),
             _=>text.Text("variety.error.unavailable")
         };
     }

@@ -173,6 +173,24 @@ internal static class CodexDiscovery
                 entry.ObservedPloidies.Add(genetic.Ploidy);
                 changed=true;
             }
+            // 当前难度允许完整查看实际基因型与等位基因时，合法观察同步掌握完整基因型知识，
+            // 使详情展示、图鉴知识与品种登记共享同一可见性与知识契约；困难/硬核不写入。
+            if(genetic.Kind==GeneticMaterialKind.Individual&&
+                GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype)&&
+                GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles))
+            {
+                var genotypeSchema=catalog.Schemas.FirstOrDefault(item=>item!=null&&item.Identity==species.Schema);
+                if(genotypeSchema!=null)
+                {
+                    var genotypeKey=GenotypeSignature.Compute(record,genotypeSchema);
+                    if(!string.IsNullOrWhiteSpace(genotypeKey)&&
+                        RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,
+                            genetic.Ploidy,genotypeKey!,genetic.Genes))
+                        changed=true;
+                    if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))
+                        changed=true;
+                }
+            }
             foreach(var effectId in phenotype)
             {
                 var trait=state.Traits.FirstOrDefault(item=>

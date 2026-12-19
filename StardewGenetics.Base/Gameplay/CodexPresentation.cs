@@ -198,7 +198,7 @@ internal static class CodexPresentation
                 try
                 {
                     resolvedEffects=query.EvaluatePhenotype(record);
-                    phenotypeInput=EvaluationPhenotypeAdapter.FromCore(resolvedEffects);
+                    phenotypeInput=EvaluationPhenotypeAdapter.FromCore(resolvedEffects,record,catalog);
                 }
                 catch(Exception)
                 {
@@ -230,16 +230,16 @@ internal static class CodexPresentation
             }));
 
         var genotypeRows=new List<PresentationRow>();
-        string genotypeValue=access.HasFlag(GeneticInfoAccess.ActualGenotype)
-            ?(actualGenesAvailable?FormatGenotype(actualGenes,text):
-                individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable"))
-            :text.Text("codex.state.restricted");
-        string alleleValue=access.HasFlag(GeneticInfoAccess.ActualAlleles)
-            ?(actualGenesAvailable?FormatAlleleSymbols(actualGenes):
-                individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable"))
-            :text.Text("codex.state.restricted");
-        genotypeRows.Add(new(text.Text("material.field.genotype"),genotypeValue));
-        genotypeRows.Add(new(text.Text("material.field.alleles"),alleleValue));
+        bool genotypeAllowed=access.HasFlag(GeneticInfoAccess.ActualGenotype);
+        bool allelesAllowed=access.HasFlag(GeneticInfoAccess.ActualAlleles);
+        if(!individual)
+            genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.not-applicable")));
+        else if(!(genotypeAllowed&&allelesAllowed))
+            genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.restricted")));
+        else if(!actualGenesAvailable)
+            genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.unknown")));
+        else
+            AddGenotypeLocusRows(genotypeRows,actualGenes,text);
         sections.Add(new(text.Text("material.section.genotype"),genotypeRows));
 
         var lineageRows=new List<PresentationRow>();
@@ -765,6 +765,14 @@ internal static class CodexPresentation
         }
         genes=list.AsReadOnly();
         return genes.Count>0;
+    }
+
+    /// <summary>按位点逐行追加当前材料实际基因型；保留实际拷贝数量、顺序、倍性与第三方自定义位点。</summary>
+    internal static void AddGenotypeLocusRows(List<PresentationRow> rows,IReadOnlyList<GenotypeGeneEntry> genes,
+        GeneticsBrowserText text)
+    {
+        foreach(var gene in genes.OrderBy(item=>item.LocusId,StringComparer.Ordinal))
+            rows.Add(new PresentationRow(text.LocusName(gene.LocusId),string.Join("/",gene.Alleles)));
     }
 
     internal static string FormatGenotype(IReadOnlyList<GenotypeGeneEntry> genes,GeneticsBrowserText text)=>

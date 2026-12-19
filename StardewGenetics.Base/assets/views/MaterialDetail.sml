@@ -45,44 +45,6 @@
                                    text={Value} />
                         </lane>
                     </lane>
-                    <frame *if={HasVarietyPanel}
-                           layout="100% content"
-                           margin="0, 0, 0, 8"
-                           padding="8"
-                           background={@Mods/StardewUI/Sprites/ControlBorder}>
-                        <lane orientation="vertical" layout="100% content">
-                            <label font="dialogue"
-                                   color="#6b3f19"
-                                   layout="100% content"
-                                   text={VarietyPanelHeader} />
-                            <label *if={HasVarietyStatus}
-                                   color="#7a4a21"
-                                   scale="0.8"
-                                   layout="100% content"
-                                   text={VarietyStatusText} />
-                            <label color="#7a4a21"
-                                   scale="0.78"
-                                   layout="100% content"
-                                   text={VarietyFieldLabel} />
-                            <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 2, 0, 0">
-                                <textinput text={<>VarietyNameInput}
-                                           background={@Mods/StardewUI/Sprites/ControlBorder}
-                                           layout="stretch 38px"
-                                           focusable="true" />
-                                <button layout="content content"
-                                        margin="4, 0, 0, 0"
-                                        padding="8, 3"
-                                        text={VarietyRegisterLabel}
-                                        click=|^RegisterVariety()| />
-                            </lane>
-                            <label *if={HasVarietyFeedback}
-                                   color="#4a2c10"
-                                   scale="0.78"
-                                   layout="100% content"
-                                   margin="0, 3, 0, 0"
-                                   text={VarietyFeedback} />
-                        </lane>
-                    </frame>
                 </lane>
             </scrollable>
         </frame>
@@ -93,6 +55,44 @@
             <label color="#5a3a1a"
                    layout="100% content"
                    text={StatusLabel} />
+        </frame>
+        <frame *if={HasVarietyPanel}
+               layout="100% content"
+               margin="0, 8, 0, 0"
+               padding="8"
+               background={@Mods/StardewUI/Sprites/ControlBorder}>
+            <lane orientation="vertical" layout="100% content">
+                <label font="dialogue"
+                       color="#6b3f19"
+                       layout="100% content"
+                       text={VarietyPanelHeader} />
+                <label *if={HasVarietyStatus}
+                       color="#7a4a21"
+                       scale="0.8"
+                       layout="100% content"
+                       margin="0, 2, 0, 0"
+                       text={VarietyStatusText} />
+                <label color="#7a4a21"
+                       scale="0.78"
+                       layout="100% content"
+                       margin="0, 4, 0, 2"
+                       text={VarietyFieldLabel} />
+                <textinput text={<>VarietyNameInput}
+                           background={@Mods/StardewUI/Sprites/ControlBorder}
+                           layout="100% 38px"
+                           focusable="true" />
+                <button layout="100% content"
+                        margin="0, 4, 0, 0"
+                        padding="8, 3"
+                        text={VarietyRegisterLabel}
+                        click=|^RegisterVariety()| />
+                <label *if={HasVarietyFeedback}
+                       color="#4a2c10"
+                       scale="0.78"
+                       layout="100% content"
+                       margin="0, 4, 0, 0"
+                       text={VarietyFeedback} />
+            </lane>
         </frame>
         <label margin="0, 8, 0, 0"
                color="#5a3a1a"

@@ -113,7 +113,9 @@ internal sealed class BreedingRuntime : IBreedingOperations
         pendingUiRefresh=true;
         if(Context.IsMainPlayer)
         {
-            hostReady=state is HostSaveSessionState.Available or HostSaveSessionState.Saved;
+            bool supported=AlphaRuntimePolicy.IsSinglePlayerStatus(SafeHostStatus(),Context.IsMultiplayer,
+                Context.ScreenId!=0,requireSaveAvailable:false);
+            hostReady=supported&&(state is HostSaveSessionState.Available or HostSaveSessionState.Saved);
             if(awaitingHostSave&&hostReady)TryAttachHostSave(force:true);
             if(!hostReady)guestSession.Reset();
         }
@@ -210,6 +212,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
 
     internal void OnModMessageReceived(ModMessageReceivedEventArgs e)
     {
+        if(Context.IsMultiplayer)return;
         if(e.FromModID!=BaseOfficialContent.OwnerId)return;
         if(e.Type==SyncRequestType)
         {
@@ -258,16 +261,32 @@ internal sealed class BreedingRuntime : IBreedingOperations
         }
     }
 
+    private HostApiStatus? SafeHostStatus()
+    {
+        if(hostApi==null)return null;
+        try{return hostApi.GetStatus();}
+        catch(Exception){return null;}
+    }
+
     private void TryAttachHostSave(bool force=false)
     {
         if(!saveLoaded||!Context.IsMainPlayer||hostApi==null||breedingApi==null||catalog==null||query==null)
             return;
         if(hostReady&&!force)return;
-        var status=hostApi.GetStatus();
-        if(!status.IsSaveSessionAvailable)
+        var status=SafeHostStatus();
+        if(status==null||!status.IsSaveSessionAvailable)
         {
             awaitingHostSave=true;
             nextHostAttachTick=tickCounter+60;
+            return;
+        }
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)||
+            !AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,Context.ScreenId!=0))
+        {
+            hostReady=false;
+            awaitingHostSave=false;
+            pendingUiRefresh=true;
+            monitor.Log("Base breeding workbench is read-only: Stardew Genetics Alpha supports single-player only.",LogLevel.Trace);
             return;
         }
         hostReady=true;
@@ -342,6 +361,12 @@ internal sealed class BreedingRuntime : IBreedingOperations
         var codexState=codexRuntime.Session.State;
         var difficulty=codexState?.Difficulty??ResearchDifficulty.Normal;
         long codexRevision=codexRuntime.Session.Revision;
+        var localStatus=SafeHostStatus();
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(localStatus,Context.IsMultiplayer,Context.ScreenId!=0))
+            return new BreedingViewSource(HostBreedingReadStatus.Available,null,0,0,Game1.stats.DaysPlayed,false,
+                !Context.IsMainPlayer,Text.Text("workbench.readonly.multiplayer"),
+                Array.Empty<HostBreedingBatchView>(),Array.Empty<BreedingInventoryItem>(),codexState,difficulty,
+                saveGeneration,codexRevision);
         if(!Context.IsMainPlayer)
         {
             if(guestSession.IsSynchronized&&(codexState==null||!codexRuntime.Session.IsSynchronized||
@@ -367,10 +392,21 @@ internal sealed class BreedingRuntime : IBreedingOperations
                 snapshot.BreedingRevision,Game1.stats.DaysPlayed,false,false,Text.Text("workbench.readonly.unavailable"),
                 Array.Empty<HostBreedingBatchView>(),Array.Empty<BreedingInventoryItem>(),codexState,difficulty,
                 saveGeneration,codexRevision);
-        bool canWrite=status.CanWrite&&status.Role!=HostMultiplayerRole.Guest&&Context.IsMainPlayer;
+        bool canWrite=AlphaRuntimePolicy.CanWriteLocalSinglePlayer(status,Context.IsMultiplayer,Context.ScreenId!=0,
+            saveLoaded,Context.IsWorldReady,Context.IsMainPlayer,Game1.player!=null);
+        string? readOnlyReason=null;
+        if(!canWrite)
+        {
+            if(status.Role==HostMultiplayerRole.Guest)
+                readOnlyReason=Text.Text("workbench.readonly.guest");
+            else if(!status.CanWrite)
+                readOnlyReason=Text.Text("workbench.error.host.write.unavailable");
+            else
+                readOnlyReason=Text.Text("workbench.readonly.default");
+        }
         return new BreedingViewSource(HostBreedingReadStatus.Available,null,snapshot.CoreRevision,
             snapshot.BreedingRevision,snapshot.CurrentDay,canWrite,false,
-            canWrite?null:Text.Text("workbench.readonly.default"),
+            readOnlyReason,
             snapshot.Batches??Array.Empty<HostBreedingBatchView>(),BuildInventory(),codexState,difficulty,
             saveGeneration,codexRevision);
     }
@@ -441,6 +477,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         if(!Context.IsMainPlayer||!Context.IsWorldReady)
             return new(HostOperationStatus.Unauthorized,"host.main_player_required");
         var status=hostApi.GetStatus();
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0))
+            return new(HostOperationStatus.Unauthorized,AlphaRuntimePolicy.SinglePlayerOnlyError);
         if(!status.IsInitialized||!status.IsSaveSessionAvailable)
             return new(HostOperationStatus.Unavailable,"host.save.unavailable");
         if(status.Role==HostMultiplayerRole.Guest)
@@ -469,6 +507,9 @@ internal sealed class BreedingRuntime : IBreedingOperations
     internal string ErrorText(string? code)
     {
         if(string.IsNullOrWhiteSpace(code))return helper.Translation.Get("workbench.error.failed");
+        if(string.Equals(code,AlphaRuntimePolicy.SinglePlayerOnlyError,StringComparison.Ordinal)||
+            string.Equals(code,"host.main_player_required",StringComparison.Ordinal)&&Context.IsMultiplayer)
+            return helper.Translation.Get("workbench.readonly.multiplayer");
         string key="workbench.error."+code.Replace("host.breeding.","",StringComparison.Ordinal);
         string value=helper.Translation.Get(key);
         return value==key?code:value;
@@ -483,7 +524,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
             return false;
         if(!Context.IsMainPlayer)
         {
-            message=helper.Translation.Get("workbench.readonly.guest");
+            message=helper.Translation.Get(Context.IsMultiplayer
+                ?"workbench.readonly.multiplayer":"workbench.readonly.guest");
             return true;
         }
         var dirt=location.terrainFeatures.TryGetValue(tile,out var feature)&&feature is HoeDirt field
@@ -500,10 +542,24 @@ internal sealed class BreedingRuntime : IBreedingOperations
             return true;
         }
         var status=hostApi.GetStatus();
-        if(!status.IsInitialized||!status.IsSaveSessionAvailable||!status.CanWrite||
-            status.Role==HostMultiplayerRole.Guest)
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0))
         {
-            message=helper.Translation.Get("workbench.readonly.default");
+            message=helper.Translation.Get("workbench.readonly.multiplayer");
+            return true;
+        }
+        if(!status.IsInitialized||!status.IsSaveSessionAvailable)
+        {
+            message=helper.Translation.Get("workbench.error.host.save.unavailable");
+            return true;
+        }
+        if(status.Role==HostMultiplayerRole.Guest)
+        {
+            message=helper.Translation.Get("workbench.readonly.guest");
+            return true;
+        }
+        if(!status.CanWrite)
+        {
+            message=helper.Translation.Get("workbench.error.host.write.unavailable");
             return true;
         }
         var lookup=inspection.InspectEntity(BaseOfficialContent.OwnerId,crop);
@@ -554,6 +610,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
 
     private void SendHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         if(!saveLoaded||!Context.IsMainPlayer||!hostReady||hostApi==null||breedingApi==null||
             catalog==null||query==null||!Context.IsMultiplayer)return;
         var status=hostApi.GetStatus();
@@ -583,6 +640,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
 
     private void RequestHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         try
         {
             helper.Multiplayer.SendMessage(new BreedingGuestSyncRequest(),SyncRequestType,

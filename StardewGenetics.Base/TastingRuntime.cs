@@ -169,7 +169,9 @@ internal sealed class TastingRuntime
             return;
         }
         if(status==null||!status.IsSaveSessionAvailable)return;
-        if(status.Role is HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown)
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)||
+            status.Role is HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown||
+            status.Role!=HostMultiplayerRole.SinglePlayer)
         {
             awaitingHostSave=false;
             controller.LoadGuest();
@@ -199,9 +201,11 @@ internal sealed class TastingRuntime
         try
         {
             var status=hostApi.GetStatus();
-            return status.IsInitialized&&status.IsSaveSessionAvailable&&
+            return !AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)&&
+                status.IsInitialized&&status.IsSaveSessionAvailable&&
                 TastingAuthority.CanWriteHostRecord(Context.IsMainPlayer,player.IsLocalPlayer,
-                    ReferenceEquals(player,Game1.player),status.Role);
+                    ReferenceEquals(player,Game1.player),status.Role)&&
+                status.Role==HostMultiplayerRole.SinglePlayer;
         }
         catch(Exception)
         {
@@ -417,8 +421,9 @@ internal sealed class TastingRuntime
         try
         {
             var status=hostApi.GetStatus();
-            return status.IsInitialized&&status.IsSaveSessionAvailable&&
-                status.Role is HostMultiplayerRole.SinglePlayer or HostMultiplayerRole.Host;
+            return !AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)&&
+                status.IsInitialized&&status.IsSaveSessionAvailable&&
+                status.Role==HostMultiplayerRole.SinglePlayer;
         }
         catch(Exception)
         {

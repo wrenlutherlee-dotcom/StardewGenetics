@@ -90,6 +90,13 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
         pendingUiRefresh=true;
     }
 
+    private HostApiStatus? SafeHostStatus()
+    {
+        if(hostApi==null)return null;
+        try{return hostApi.GetStatus();}
+        catch(Exception){return null;}
+    }
+
     internal void OnReturnedToTitle()
     {
         controller.Close();
@@ -176,12 +183,16 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
             return;
         }
         if(status==null||!status.IsSaveSessionAvailable)return;
-        if(status.Role is HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown)
+        bool unsupported=AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,
+            Context.ScreenId!=0);
+        if(unsupported||status.Role is HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown)
         {
             awaitingHostSave=false;
             controller.LoadGuest();
             pendingUiRefresh=true;
-            MonitorLog("Base variety session kept read-only because Host role is not single-player or host.",LogLevel.Trace);
+            MonitorLog(unsupported
+                ?"Base variety session kept read-only: Stardew Genetics Alpha supports single-player only."
+                :"Base variety session kept read-only because Host role is not single-player or host.",LogLevel.Trace);
             return;
         }
         var load=controller.LoadHost(
@@ -213,6 +224,9 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
     internal bool IsRegistrationTarget(object? entity)
     {
         if(!saveLoaded||!controller.IsLoaded||controller.Role!=VarietySessionRole.Host||!controller.IsWritable)
+            return false;
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(SafeHostStatus(),Context.IsMultiplayer,Context.ScreenId!=0)||
+            !HostSaveAvailable())
             return false;
         if(entity==null||inspection==null||catalog==null||query==null||!Context.IsWorldReady)
             return false;
@@ -299,6 +313,9 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
     private VarietyMutationResult? CheckWritable()
     {
         if(!saveLoaded||!controller.IsLoaded)return new(VarietyMutationStatus.Unavailable);
+        if(AlphaRuntimePolicy.IsMultiplayerUnsupported(SafeHostStatus(),Context.IsMultiplayer,Context.ScreenId!=0))
+            return new(VarietyMutationStatus.ReadOnly);
+        if(!HostSaveAvailable())return new(VarietyMutationStatus.Unavailable);
         if(controller.Role!=VarietySessionRole.Host||!controller.IsWritable)
             return new(VarietyMutationStatus.ReadOnly);
         return null;
@@ -311,7 +328,8 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
         {
             var status=hostApi.GetStatus();
             return status.IsInitialized&&status.IsSaveSessionAvailable&&
-                status.Role is not (HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown);
+                status.Role is not (HostMultiplayerRole.Guest or HostMultiplayerRole.Unknown)&&
+                AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,Context.ScreenId!=0);
         }
         catch(Exception)
         {
@@ -334,7 +352,9 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
             return new VarietyPageSource
             {
                 Mode=VarietyViewMode.ReadOnly,
-                ReadOnlyReason=Text.Text("variety.readonly.guest")
+                ReadOnlyReason=Text.Text(AlphaRuntimePolicy.IsMultiplayerUnsupported(SafeHostStatus(),
+                    Context.IsMultiplayer,Context.ScreenId!=0)
+                    ?"variety.readonly.multiplayer":"variety.readonly.guest")
             };
         }
         if(controller.LastLoadStatus is VarietyLoadStatus.Invalid or VarietyLoadStatus.ReadFailed)
@@ -348,10 +368,12 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
         bool ready=!awaitingHostSave&&HostSaveAvailable()&&Context.IsWorldReady&&Context.IsMainPlayer;
         if(!ready)
         {
+            bool multiplayer=AlphaRuntimePolicy.IsMultiplayerUnsupported(SafeHostStatus(),Context.IsMultiplayer,
+                Context.ScreenId!=0);
             return new VarietyPageSource
             {
                 Mode=VarietyViewMode.ReadOnly,
-                ReadOnlyReason=Text.Text("variety.readonly.unavailable")
+                ReadOnlyReason=Text.Text(multiplayer?"variety.readonly.multiplayer":"variety.readonly.unavailable")
             };
         }
         return new VarietyPageSource

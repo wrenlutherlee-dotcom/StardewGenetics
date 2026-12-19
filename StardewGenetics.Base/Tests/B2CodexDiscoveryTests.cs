@@ -74,8 +74,11 @@ public sealed class B2CodexDiscoveryTests
         Assert.Equal(new[]{2},species.ObservedPloidies);
         Assert.Contains(state.Traits,trait=>trait.EffectId=="StardewGenetics.Base.effect.genetic_stability");
         Assert.All(state.Traits,trait=>Assert.Equal(KnowledgeLevel.Observed,trait.Level));
-        Assert.Empty(state.Alleles);
-        Assert.Empty(state.Genotypes);
+        // R05：普通难度合法观察同步掌握完整基因型与等位基因；仍不制造检测记录。
+        Assert.NotEmpty(state.Alleles);
+        Assert.NotEmpty(state.Genotypes);
+        Assert.All(state.Alleles,allele=>Assert.Equal(KnowledgeLevel.Mastered,allele.Level));
+        Assert.All(state.Genotypes,genotype=>Assert.Equal(KnowledgeLevel.Mastered,genotype.Level));
         Assert.Empty(state.Detections);
 
         var traitCount=state.Traits.Count;
@@ -91,6 +94,8 @@ public sealed class B2CodexDiscoveryTests
         Assert.Single(state.Species);
         Assert.Equal(traitCount,state.Traits.Count);
         Assert.Single(state.Species[0].ObservedPloidies);
+        Assert.Single(state.Genotypes);
+        Assert.NotEmpty(state.Alleles);
     }
 
     [Fact]

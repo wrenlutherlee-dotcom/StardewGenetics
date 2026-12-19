@@ -64,13 +64,17 @@ internal sealed class CodexSession
     internal CodexSaveState? State {get;private set;}
     internal bool IsWritable {get;private set;}
     internal bool IsSynchronized {get;private set;}
+    internal bool RuntimeWriteSuspended {get;private set;}
     internal string? SessionId {get;private set;}
     internal long Revision {get;private set;}
 
     internal bool HasState=>State!=null&&Role!=CodexSessionRole.None;
     internal bool IsGuestReadOnly=>Role==CodexSessionRole.Guest;
     internal bool IsHostAuthoritative=>Role==CodexSessionRole.Host;
-    internal bool CanWriteSharedState=>Role==CodexSessionRole.Host&&State!=null&&IsWritable;
+    internal bool CanWriteSharedState=>Role==CodexSessionRole.Host&&State!=null&&IsWritable&&!RuntimeWriteSuspended;
+
+    /// <summary>运行时暂停/恢复本机写入（用于多人模式暂停写入），不改变存档原可写状态。</summary>
+    internal void SetRuntimeWriteSuspended(bool suspended)=>RuntimeWriteSuspended=suspended;
 
     internal void LoadHost(CodexSaveState state,bool writable,string sessionId)
     {
@@ -81,6 +85,7 @@ internal sealed class CodexSession
         Role=CodexSessionRole.Host;
         IsWritable=writable;
         IsSynchronized=true;
+        RuntimeWriteSuspended=false;
         SessionId=sessionId;
         Revision=1;
     }
@@ -91,6 +96,7 @@ internal sealed class CodexSession
         Role=CodexSessionRole.Guest;
         IsWritable=false;
         IsSynchronized=false;
+        RuntimeWriteSuspended=false;
         SessionId=null;
         Revision=0;
     }
@@ -101,6 +107,7 @@ internal sealed class CodexSession
         Role=CodexSessionRole.None;
         IsWritable=false;
         IsSynchronized=false;
+        RuntimeWriteSuspended=false;
         SessionId=null;
         Revision=0;
     }
@@ -108,7 +115,7 @@ internal sealed class CodexSession
     internal CodexMutationResult SetDifficulty(ResearchDifficulty difficulty)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(!Enum.IsDefined(typeof(ResearchDifficulty),difficulty))return CodexMutationResult.Invalid;
         if(State.Difficulty==difficulty)return CodexMutationResult.NoChange;
         State.Difficulty=difficulty;
@@ -125,7 +132,7 @@ internal sealed class CodexSession
     {
         change=DiscoveryChange.Invalid;
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(catalog==null||query==null)return CodexMutationResult.Invalid;
         change=CodexDiscovery.ObserveTracked(State,material,mode,State.Difficulty,catalog,query);
         if(change.Outcome==DiscoveryOutcome.Changed)
@@ -140,7 +147,7 @@ internal sealed class CodexSession
         GeneticsCatalog? catalog,IGeneticsQuery? query)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(string.IsNullOrWhiteSpace(materialId)||catalog==null||query==null)return CodexMutationResult.Invalid;
         if(!CodexDiscovery.RecordDetection(State,materialId,material,catalog,query))
             return CodexMutationResult.NoChange;
@@ -152,7 +159,7 @@ internal sealed class CodexSession
         TrackedMaterial? cloneMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(string.IsNullOrWhiteSpace(parentMaterialId)||string.IsNullOrWhiteSpace(cloneMaterialId)||
             catalog==null||query==null)return CodexMutationResult.Invalid;
         if(!CodexDiscovery.InheritCloneDetection(State,parentMaterialId,cloneMaterialId,cloneMaterial,catalog,query))
@@ -165,7 +172,7 @@ internal sealed class CodexSession
         string? offspringMaterialId,TrackedMaterial? offspringMaterial,GeneticsCatalog? catalog,IGeneticsQuery? query)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         _=CodexDiscovery.InheritSexualOffspringDetection(State,parentMaterialId,offspringMaterialId,
             offspringMaterial,catalog,query);
         return CodexMutationResult.NoChange;
@@ -176,7 +183,7 @@ internal sealed class CodexSession
         int gameDay,string? eventDiscriminator=null)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         var outcome=ContributionLedger.Record(State,playerId,kind,referenceKey,gameDay,eventDiscriminator,out _);
         if(outcome==ContributionOutcome.Added)
         {
@@ -196,7 +203,7 @@ internal sealed class CodexSession
     internal CodexMutationResult TryApplyProgression(CodexSaveState? candidate)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(candidate==null)return CodexMutationResult.Invalid;
         var status=CodexSaveStateCodec.TryEncode(candidate,out _);
         if(status==CodexEncodeStatus.SizeLimitExceeded)return CodexMutationResult.CapacityExceeded;
@@ -212,7 +219,7 @@ internal sealed class CodexSession
     /// </summary>
     internal bool MarkResearchSettlementOutcome(IEnumerable<string>? awardIds,bool granted)
     {
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable||awardIds==null)return false;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState||awardIds==null)return false;
         var ids=new HashSet<string>(awardIds.Where(id=>!string.IsNullOrWhiteSpace(id)),StringComparer.Ordinal);
         if(ids.Count==0)return false;
         bool changed=false;
@@ -230,7 +237,7 @@ internal sealed class CodexSession
     internal CodexMutationResult PruneProgression(int currentDay)
     {
         if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
-        if(Role!=CodexSessionRole.Host||State==null||!IsWritable)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
         if(currentDay<0)return CodexMutationResult.Invalid;
         if(State.PracticeStates.All(item=>item.GameDay>=currentDay)&&
             State.RecentPracticeEvents.All(item=>item.GameDay>=currentDay))
@@ -258,7 +265,7 @@ internal sealed class CodexSession
 
     internal CodexMutationResult ApplyGuestSnapshot(CodexSyncMessage? message)
     {
-        if(Role!=CodexSessionRole.Guest)return CodexMutationResult.DeniedUnavailable;
+        if(Role!=CodexSessionRole.Guest||RuntimeWriteSuspended)return CodexMutationResult.DeniedUnavailable;
         if(message==null||message.Version!=SyncProtocolVersion||
             string.IsNullOrWhiteSpace(message.SessionId)||message.Revision<0||
             string.IsNullOrWhiteSpace(message.StateJson)||

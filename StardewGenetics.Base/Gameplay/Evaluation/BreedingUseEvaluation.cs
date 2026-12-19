@@ -54,7 +54,8 @@ internal static class BreedingUseEvaluation
         ResearchDifficulty difficulty,
         GeneticsBrowserText text,
         bool approximate,
-        int maxCandidates=MaximumCandidateEvaluations)
+        int maxCandidates=MaximumCandidateEvaluations,
+        GeneticsCatalog? catalog=null)
     {
         if(service==null||ruleSet==null||!ruleSet.IsTrusted||query==null||candidates==null||
             candidates.Count==0)return Array.Empty<BreedingUsePredictionItem>();
@@ -88,7 +89,7 @@ internal static class BreedingUseEvaluation
             try
             {
                 var effects=query.EvaluatePhenotype(candidate.Record);
-                input=EvaluationPhenotypeAdapter.FromCore(effects);
+                input=EvaluationPhenotypeAdapter.FromCore(effects,candidate.Record,catalog);
             }
             catch(Exception)
             {

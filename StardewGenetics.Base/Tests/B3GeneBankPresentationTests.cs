@@ -56,7 +56,8 @@ public sealed class B3GeneBankPresentationTests
         var tracked=save.Lifecycle.Find("tulip-view")!;
         var state=fixture.State;
         Assert.Empty(state.Detections);
-        Assert.Empty(state.Genotypes);
+        // R05：普通难度合法观察已同步掌握基因型，但本用例仍不产生检测记录。
+        Assert.Single(state.Genotypes);
         var host=HostRecord(tracked,"tulip-view",1,2,false,"Tulip Seeds");
         var view=Assert.Single(GeneBankPresentation.BuildRecords(new[]{host},fixture.Catalog,fixture.Core.Query,
             state,ResearchDifficulty.Normal,fixture.Text));
@@ -88,7 +89,7 @@ public sealed class B3GeneBankPresentationTests
         Assert.True(view.Detail.HasSections);
         Assert.NotEmpty(view.Detail.Sections);
         Assert.Empty(state.Detections);
-        Assert.Empty(state.Genotypes);
+        Assert.Single(state.Genotypes);
     }
 
     [Fact]

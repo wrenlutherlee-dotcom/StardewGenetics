@@ -81,7 +81,8 @@ internal enum VarietyMutationStatus
     SizeLimitExceeded=13,
     ReadOnly=14,
     Unavailable=15,
-    GenotypeNotVisible=16
+    GenotypeNotVisible=16,
+    GenotypeNotKnown=17
 }
 
 /// <summary>品种操作结果；Registered/Renamed/Removed 携带当前或变更后记录，Duplicate 携带已有记录。</summary>

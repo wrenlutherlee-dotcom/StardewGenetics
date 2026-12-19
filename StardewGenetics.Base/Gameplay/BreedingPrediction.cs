@@ -570,7 +570,7 @@ internal sealed class BreedingPredictionEngine
             result.UsePredictions=BreedingUseEvaluation.Build(evaluationService,rules,query,
                 result.Candidates,speciesId,null,null,evaluationAuthority,scope,
                 evaluationDisplayDecimals,input.Difficulty,text,
-                result.Mode==BreedingPredictionMode.Approximate);
+                result.Mode==BreedingPredictionMode.Approximate,catalog:catalog);
         }
         catch(Exception)
         {

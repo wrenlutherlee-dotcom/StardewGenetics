@@ -571,7 +571,17 @@ public sealed class ModEntry : Mod
             saveLevelReady=false;
             return;
         }
-        saveLevelReady=state==HostSaveSessionState.Available;
+        saveLevelReady=false;
+        try
+        {
+            var status=hostApi.GetStatus();
+            saveLevelReady=state==HostSaveSessionState.Available&&
+                AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,Context.ScreenId!=0);
+        }
+        catch(Exception)
+        {
+            saveLevelReady=false;
+        }
         codexRuntime?.OnHostSaveSessionChanged(state);
         worldCropTooltip?.OnHostSaveSessionChanged();
         tastingRuntime?.OnHostSaveSessionChanged(state);
@@ -614,9 +624,12 @@ public sealed class ModEntry : Mod
                 Monitor.Log("Base save-level foundation not ready: startup registration is not confirmed.",LogLevel.Warn);
                 return;
             }
-            if(status.Role==HostMultiplayerRole.Guest)
+            if(AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,Context.ScreenId!=0)||
+                status.Role==HostMultiplayerRole.Guest)
             {
-                Monitor.Log("Base guest session initialized for read-only shared codex knowledge.",LogLevel.Info);
+                Monitor.Log(
+                    "Base multiplayer session is read-only: Stardew Genetics Alpha supports single-player only; genetic gameplay writes and synchronization are suspended.",
+                    LogLevel.Warn);
                 return;
             }
             if(!BaseHostApiContract.IsSaveSessionReady(status))

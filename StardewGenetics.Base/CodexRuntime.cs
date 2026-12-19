@@ -143,10 +143,35 @@ internal sealed class CodexRuntime
     {
         if(!saveLoaded)return;
         ClearCaches();
-        if(state is HostSaveSessionState.Available or HostSaveSessionState.Saved)
-        {
-            if(awaitingHostSave)TryAttachHostSave();
-        }
+        RefreshRuntimeMode();
+        pendingUiRefresh=true;
+        if(awaitingHostSave)TryAttachHostSave();
+    }
+
+    private HostApiStatus? SafeHostStatus()
+    {
+        if(hostApi==null)return null;
+        try{return hostApi.GetStatus();}
+        catch(Exception){return null;}
+    }
+
+    private bool LocalKnowledgeWritable()
+    {
+        if(!saveLoaded)return false;
+        var status=SafeHostStatus();
+        bool allowed=AlphaRuntimePolicy.CanWriteLocalKnowledge(status,Context.IsMultiplayer,saveLoaded,
+            Context.IsWorldReady,Context.IsMainPlayer,Game1.player!=null);
+        session.SetRuntimeWriteSuspended(!allowed&&session.Role==CodexSessionRole.Host);
+        return allowed&&session.CanWriteSharedState;
+    }
+
+    private void RefreshRuntimeMode()
+    {
+        if(!saveLoaded)return;
+        var status=SafeHostStatus();
+        bool singlePlayer=AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,
+            Context.ScreenId!=0,requireSaveAvailable:false);
+        session.SetRuntimeWriteSuspended(!singlePlayer);
     }
 
     internal void OnReturnedToTitle()
@@ -203,7 +228,9 @@ internal sealed class CodexRuntime
     internal void OnUpdateTicked()
     {
         tickCounter++;
-        if(saveLoaded&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState)
+        if(saveLoaded&&tickCounter%30==0)RefreshRuntimeMode();
+        bool localWritable=saveLoaded&&LocalKnowledgeWritable();
+        if(localWritable)
         {
             if(pendingDelayTicks>0)
             {
@@ -215,8 +242,7 @@ internal sealed class CodexRuntime
         }
         if(saveLoaded&&awaitingHostSave&&session.Role==CodexSessionRole.None&&tickCounter%60==0)
             TryAttachHostSave();
-        if(saveLoaded&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState&&
-            knowledgeEventSource==null&&tickCounter%60==0)
+        if(saveLoaded&&localWritable&&knowledgeEventSource==null&&tickCounter%60==0)
             SubscribeKnowledgeEvents();
         if(saveLoaded&&tickCounter>=nextSkillObservationTick)
         {
@@ -224,7 +250,7 @@ internal sealed class CodexRuntime
             ObserveSkillProgress();
         }
         if(saveLoaded&&session.Role==CodexSessionRole.Guest&&!session.IsSynchronized&&
-            Context.IsWorldReady&&tickCounter>=nextGuestSyncRequestTick)
+            !Context.IsMultiplayer&&Context.IsWorldReady&&tickCounter>=nextGuestSyncRequestTick)
         {
             RequestHostSnapshot();
             nextGuestSyncRequestTick=tickCounter+600;
@@ -245,6 +271,7 @@ internal sealed class CodexRuntime
 
     internal void OnModMessageReceived(ModMessageReceivedEventArgs e)
     {
+        if(Context.IsMultiplayer)return;
         if(e.FromModID!=BaseOfficialContent.OwnerId)return;
         if(e.Type==SyncRequestType)
         {
@@ -299,6 +326,7 @@ internal sealed class CodexRuntime
             message="Open the genetics codex after a save has been loaded and initialized.";
             return null;
         }
+        RefreshRuntimeMode();
         VarietyPageViewModel? varietyPage=null;
         try{varietyPage=VarietyPageProvider?.Invoke();}
         catch(Exception ex){monitor.Log($"Base variety page view model creation failed: {ex.GetType().Name}",LogLevel.Trace);}
@@ -322,6 +350,7 @@ internal sealed class CodexRuntime
     internal CodexMutationResult TryChangeDifficulty(ResearchDifficulty difficulty)
     {
         if(!saveLoaded)return CodexMutationResult.DeniedUnavailable;
+        if(!LocalKnowledgeWritable())return CodexMutationResult.DeniedUnavailable;
         if(session.Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
         if(session.Role!=CodexSessionRole.Host||session.State==null||!session.IsWritable)
             return CodexMutationResult.DeniedUnavailable;
@@ -363,7 +392,7 @@ internal sealed class CodexRuntime
             return null;
         }
         if(lookup.Status==HostMaterialLookupStatus.Available&&lookup.Material!=null&&
-            session.Role==CodexSessionRole.Host&&session.CanWriteSharedState)
+            session.Role==CodexSessionRole.Host&&LocalKnowledgeWritable())
         {
             var observe=session.ObserveMaterial(lookup.Material,ObserveMode.Observe,catalog,query);
             if(observe==CodexMutationResult.Applied)MarkSharedDirty();
@@ -457,7 +486,7 @@ internal sealed class CodexRuntime
     /// <summary>玩家查看种质库材料时按 B2 规则记录可观察知识；不新增 B5 基因检测或未掌握信息。</summary>
     internal bool ObserveBankMaterial(TrackedMaterial? material)
     {
-        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState||
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable()||
             material?.Record?.Material==null||catalog==null||query==null||!Context.IsWorldReady)
             return false;
         try
@@ -641,7 +670,7 @@ internal sealed class CodexRuntime
     /// <summary>宿主提交事件仅入有界队列，主线程稍后按权威只读资源解析材料，避免在事务回调内重入。</summary>
     private void OnKnowledgeEvent(GeneticEvent e)
     {
-        if(e==null||!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
+        if(e==null||!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable())return;
         if(e.Payload==null||e.Payload.Length>CodexKnowledgeEvents.MaximumPayloadLength)return;
         if(pendingKnowledgeEvents.Count>=MaximumPendingKnowledgeEvents||
             pendingKnowledgePayloadChars+e.Payload.Length>MaximumPendingKnowledgePayloadChars)
@@ -667,7 +696,7 @@ internal sealed class CodexRuntime
     private void ProcessPendingKnowledgeEvents()
     {
         if(pendingKnowledgeEvents.Count==0)return;
-        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState||
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable()||
             session.State==null||catalog==null||query==null||hostApi==null||!Context.IsWorldReady)
         {
             if(session.Role==CodexSessionRole.Guest||saveLoaded&&!session.CanWriteSharedState)
@@ -864,10 +893,13 @@ internal sealed class CodexRuntime
     private void StartGuestSession()
     {
         session.LoadGuest();
+        session.SetRuntimeWriteSuspended(Context.IsMultiplayer||Context.ScreenId!=0);
         guestRequestLogged=false;
         nextGuestSyncRequestTick=tickCounter+60;
         ClearCaches();
-        monitor.Log("Base codex guest session started; shared knowledge is read-only and awaits host synchronization.",LogLevel.Trace);
+        monitor.Log(Context.IsMultiplayer
+            ?"Base codex guest session is read-only; Stardew Genetics Alpha supports single-player only and multiplayer sync is suspended."
+            :"Base codex guest session started; shared knowledge is read-only and awaits host synchronization.",LogLevel.Trace);
     }
 
     private void TryAttachHostSave()
@@ -881,6 +913,10 @@ internal sealed class CodexRuntime
         }
         var status=hostApi.GetStatus();
         if(!status.IsSaveSessionAvailable)return;
+        bool singlePlayer=AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,
+            Context.ScreenId!=0,requireSaveAvailable:false);
+        bool unsupported=AlphaRuntimePolicy.IsMultiplayerUnsupported(status,Context.IsMultiplayer,
+            Context.ScreenId!=0);
         CodexSaveState state;
         bool writable=true;
         try
@@ -908,9 +944,16 @@ internal sealed class CodexRuntime
             state=new CodexSaveState();
             writable=false;
         }
-        session.LoadHost(state,writable,Guid.NewGuid().ToString("N"));
+        session.LoadHost(state,writable&&singlePlayer,Guid.NewGuid().ToString("N"));
+        session.SetRuntimeWriteSuspended(!singlePlayer);
         awaitingHostSave=false;
         ClearCaches();
+        if(unsupported||!singlePlayer)
+        {
+            pendingUiRefresh=true;
+            monitor.Log("Base codex session loaded read-only; Stardew Genetics Alpha supports single-player only and multiplayer writes/sync are suspended.",LogLevel.Warn);
+            return;
+        }
         SubscribeKnowledgeEvents();
         ObserveInventoryEncounter();
         if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
@@ -967,6 +1010,7 @@ internal sealed class CodexRuntime
 
     private void MarkSharedDirty()
     {
+        if(!saveLoaded||!LocalKnowledgeWritable())return;
         saveRetry.MarkDirty(tickCounter);
         pendingUiRefresh=true;
         ClearCaches();
@@ -982,10 +1026,9 @@ internal sealed class CodexRuntime
     {
         if(session.Role!=CodexSessionRole.Host||session.State==null)return;
         if(!saveRetry.Dirty)return;
-        if(!session.IsWritable)
+        if(!session.CanWriteSharedState||!LocalKnowledgeWritable())
         {
             saveRetry.Abandon();
-            if(Context.IsMultiplayer)SendHostSnapshot();
             return;
         }
         if(forceAttempt)saveRetry.ForceAttempt();
@@ -1009,6 +1052,7 @@ internal sealed class CodexRuntime
 
     private void SendHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         if(session.Role!=CodexSessionRole.Host||!session.HasState)return;
         var message=session.CreateHostSnapshot();
         if(message==null)return;
@@ -1018,6 +1062,7 @@ internal sealed class CodexRuntime
 
     private void RequestHostSnapshot()
     {
+        if(Context.IsMultiplayer)return;
         try
         {
             helper.Multiplayer.SendMessage(new CodexSyncRequest(),SyncRequestType,new[]{BaseOfficialContent.OwnerId});

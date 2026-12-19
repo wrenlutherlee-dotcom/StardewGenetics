@@ -14,6 +14,7 @@
     <Compile Include="../BaseHostApiContract.cs" Link="Base/BaseHostApiContract.cs" />
     <Compile Include="../BaseOfficialContent.cs" Link="Base/BaseOfficialContent.cs" />
     <Compile Include="../Gameplay/GeneticsVisibility.cs" Link="Base/Gameplay/GeneticsVisibility.cs" />
+    <Compile Include="../Gameplay/RuntimeModePolicy.cs" Link="Base/Gameplay/RuntimeModePolicy.cs" />
     <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
     <Compile Include="../Gameplay/FinalContentAssets.cs" Link="Base/Gameplay/FinalContentAssets.cs" />
     <Compile Include="../Gameplay/LocalizedRecipeText.cs" Link="Base/Gameplay/LocalizedRecipeText.cs" />
@@ -21,6 +22,7 @@
     <Compile Include="../Gameplay/GmcmConfigBindings.cs" Link="Base/Gameplay/GmcmConfigBindings.cs" />
     <Compile Include="../Gameplay/FounderSourceContent.cs" Link="Base/Gameplay/FounderSourceContent.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationContracts.cs" Link="Base/Gameplay/Evaluation/EvaluationContracts.cs" />
+    <Compile Include="../Gameplay/Evaluation/EvaluationTraitPotential.cs" Link="Base/Gameplay/Evaluation/EvaluationTraitPotential.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationContent.cs" Link="Base/Gameplay/Evaluation/EvaluationContent.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationEngine.cs" Link="Base/Gameplay/Evaluation/EvaluationEngine.cs" />
     <Compile Include="../Gameplay/Evaluation/EvaluationService.cs" Link="Base/Gameplay/Evaluation/EvaluationService.cs" />

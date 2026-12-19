@@ -19,6 +19,19 @@ public sealed class B9VarietyPresentationUiTests
         return B2TestSupport.WithGenes(record,(locus.Id,alleles));
     }
 
+    private static void AssertLocusGenotypeRows(PresentationSection section,GeneticRecord record,
+        GeneticsBrowserText text)
+    {
+        Assert.True(CodexPresentation.TryGetActualGenes(record,out var genes));
+        foreach(var gene in genes)
+        {
+            var row=Assert.Single(section.Rows,item=>item.Label==text.LocusName(gene.LocusId));
+            Assert.Equal(string.Join("/",gene.Alleles),row.Value);
+        }
+        Assert.DoesNotContain(section.Rows,row=>row.Label==text.Text("material.field.genotype"));
+        Assert.DoesNotContain(section.Rows,row=>row.Label==text.Text("material.field.alleles"));
+    }
+
     [Fact]
     public void VarietyMatchAndDetailsRespectGeneticsVisibilityWithoutHiddenProbe()
     {
@@ -122,9 +135,7 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Contains(casualStructure.Rows,row=>row.Label.StartsWith("Chromosome ",StringComparison.Ordinal)&&
             row.Value.Contains("Length",StringComparison.Ordinal));
         Assert.DoesNotContain(casualStructure.Rows,row=>row.Value==text.Text("codex.state.restricted"));
-        var casualGenotype=B9VarietySupport.FindRowValue(casual.Sections,text.Text("material.field.genotype"));
-        Assert.True(casualGenotype!=null&&casualGenotype!=text.Text("codex.state.restricted")&&
-            casualGenotype!=text.Text("codex.state.untested"));
+        AssertLocusGenotypeRows(casualStructure,record,text);
         Assert.True(B9VarietySupport.ContainsText(casual.Sections,text.Text("variety.detail.market-value-note")));
         Assert.Contains(casual.Sections.SelectMany(section=>section.Rows),row=>
             row.Value.Contains("final sale price = vanilla final sale price × multiplier",StringComparison.OrdinalIgnoreCase));
@@ -178,12 +189,8 @@ public sealed class B9VarietyPresentationUiTests
             unmasteredNormal,ResearchDifficulty.Normal,text,service,rules,
             EvaluationAuthority.HostAuthoritative,"save-test");
         Assert.True(normalUnmasteredDetail.Available);
-        var normalUnmasteredGenotype=B9VarietySupport.FindRowValue(normalUnmasteredDetail.Sections,
-            text.Text("material.field.genotype"));
-        Assert.True(normalUnmasteredGenotype!=null&&
-            normalUnmasteredGenotype!=text.Text("codex.state.restricted")&&
-            normalUnmasteredGenotype!=text.Text("codex.state.untested")&&
-            normalUnmasteredGenotype!=text.Text("codex.state.unknown"));
+        AssertLocusGenotypeRows(normalUnmasteredDetail.Sections.Single(section=>
+            section.Header==text.Text("variety.section.structure")),record,text);
         Assert.Contains(normalUnmasteredDetail.Sections.SelectMany(section=>section.Rows),row=>
             row.Value.Contains("final sale price = vanilla final sale price",StringComparison.OrdinalIgnoreCase));
         Assert.False(normalUnmasteredNoMaterial.Available);
@@ -217,7 +224,8 @@ public sealed class B9VarietyPresentationUiTests
         B9VarietySupport.MasterGenotype(core,catalog,masteredHardcore,record,"m-1");
         var text=B2TestSupport.EnglishText();
 
-        Assert.Equal(VarietyMutationStatus.GenotypeNotVisible,
+        // R05：普通难度可见但尚未掌握完整基因型时返回独立原因，不再与困难/硬核不可见混淆。
+        Assert.Equal(VarietyMutationStatus.GenotypeNotKnown,
             VarietyPresentation.RegistrationVisibilityFailure(record,unmasteredNormal,catalog,core.Query,
                 ResearchDifficulty.Normal));
         Assert.Equal(VarietyMutationStatus.GenotypeNotVisible,
@@ -239,11 +247,19 @@ public sealed class B9VarietyPresentationUiTests
 
         Assert.Equal(text.Text("variety.error.genotype-not-visible"),
             VarietyFeedbackFormatter.Describe(new(VarietyMutationStatus.GenotypeNotVisible),text));
+        Assert.Equal(text.Text("variety.error.genotype-not-known"),
+            VarietyFeedbackFormatter.Describe(new(VarietyMutationStatus.GenotypeNotKnown),text));
         var chinese=B2TestSupport.ChineseText();
         Assert.Equal(chinese.Text("variety.error.genotype-not-visible"),
             VarietyFeedbackFormatter.Describe(new(VarietyMutationStatus.GenotypeNotVisible),chinese));
+        Assert.Equal(chinese.Text("variety.error.genotype-not-known"),
+            VarietyFeedbackFormatter.Describe(new(VarietyMutationStatus.GenotypeNotKnown),chinese));
         Assert.NotEqual(text.Text("variety.error.genotype-not-visible"),
             chinese.Text("variety.error.genotype-not-visible"));
+        Assert.NotEqual(text.Text("variety.error.genotype-not-known"),
+            chinese.Text("variety.error.genotype-not-known"));
+        Assert.NotEqual(text.Text("variety.error.genotype-not-visible"),
+            text.Text("variety.error.genotype-not-known"));
     }
 
     [Fact]

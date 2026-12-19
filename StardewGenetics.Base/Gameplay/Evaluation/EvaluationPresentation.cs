@@ -59,6 +59,9 @@ internal sealed record UseEvaluationItem(
     IReadOnlyList<string> MissingNotes,
     string StateLabel)
 {
+    /// <summary>玩家可见状态文本；当前未表达等友好状态优先于通用枚举标签，不改变筛选语义。</summary>
+    internal string DisplayStateText {get;init;}="";
+
     /// <summary>当前是否拥有合法可见的等级（可用于筛选与稳定排序）。</summary>
     internal bool HasVisibleGrade=>
         State==UseEvaluationDisplayState.Evaluated&&Grade.HasValue&&!Restricted;
@@ -343,9 +346,24 @@ internal static class UseEvaluationPresenter
         var limitations=projection.LimitingFactors.Select(item=>new UseEvaluationLimitingView(
             item.EffectId,text.EffectName(item.EffectId),item.Reason,
             LimitingReasonText(item.Reason,text),item.CriterionScoreFixed)).ToArray();
+        bool hasAvailability=phenotype?.TraitAvailability!=null&&phenotype.TraitAvailability.Count>0;
 
         if(projection.Status==EvaluationStatus.NotEvaluable)
         {
+            if(hasAvailability)
+            {
+                var classified=ClassifyNotEvaluable(projection.Contributions,phenotype!,text);
+                if(classified.NotApplicable)
+                    return EmptyState(useId,useName,UseEvaluationDisplayState.NotApplicable,false,
+                        projection.IsAuthoritative,text);
+                return new(useId,useName,UseEvaluationDisplayState.NotEvaluable,null,string.Empty,null,string.Empty,
+                    false,false,projection.IsAuthoritative,contributions,limitations,
+                    Array.Empty<UseEvaluationAdvice>(),Array.Empty<UseEvaluationAdvice>(),classified.Notes,
+                    StatusLabel(UseEvaluationDisplayState.NotEvaluable,text))
+                {
+                    DisplayStateText=classified.NotExpressed?text.Text("evaluation.status.not-expressed"):string.Empty
+                };
+            }
             var missing=BuildMissingNotes(contributions,text);
             return new(useId,useName,UseEvaluationDisplayState.NotEvaluable,null,string.Empty,null,string.Empty,
                 false,false,projection.IsAuthoritative,contributions,limitations,
@@ -371,7 +389,24 @@ internal static class UseEvaluationPresenter
             if(contribution.Status is EvaluationContributionStatus.MissingOptionalOmitted or
                 EvaluationContributionStatus.BlockedOptionalOmitted or
                 EvaluationContributionStatus.NonNumericOptionalOmitted)
+            {
+                if(hasAvailability)
+                {
+                    var availability=AvailabilityOf(phenotype,contribution.EffectId);
+                    if(availability==EvaluationTraitAvailability.SpeciesLacks)continue;
+                    if(availability==EvaluationTraitAvailability.ExistsNotExpressed)
+                    {
+                        notes.Add(NotExpressedNote(contribution.EffectId,contribution.EffectName,text));
+                        continue;
+                    }
+                    if(availability==EvaluationTraitAvailability.ConfigIncomplete)
+                    {
+                        notes.Add(ConfigIncompleteNote(contribution.EffectId,contribution.EffectName,text));
+                        continue;
+                    }
+                }
                 notes.Add(OptionalOmissionNote(contribution.Status,contribution.EffectName,text));
+            }
         }
         if(showScore&&phenotype!=null&&phenotype.Status==EvaluationInputStatus.Trusted&&
             GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.UseEvaluationValues))
@@ -395,7 +430,8 @@ internal static class UseEvaluationPresenter
                         useName:useName);
                     advantages=advice.Advantages;
                     improvements=advice.Improvements;
-                    foreach(var note in advice.MissingNotes)notes.Add(note);
+                    if(!hasAvailability)
+                        foreach(var note in advice.MissingNotes)notes.Add(note);
                 }
                 catch(Exception)
                 {
@@ -417,6 +453,87 @@ internal static class UseEvaluationPresenter
             Array.Empty<UseEvaluationContributionView>(),Array.Empty<UseEvaluationLimitingView>(),
             Array.Empty<UseEvaluationAdvice>(),Array.Empty<UseEvaluationAdvice>(),Array.Empty<string>(),
             StatusLabel(state,text));
+
+    private readonly record struct NotEvaluableClassification(bool NotApplicable,bool NotExpressed,
+        IReadOnlyList<string> Notes);
+
+    private static NotEvaluableClassification ClassifyNotEvaluable(IReadOnlyList<EvaluationContribution> contributions,
+        EvaluationPhenotypeInput phenotype,GeneticsBrowserText text)
+    {
+        var required=contributions.Where(item=>item.Status is EvaluationContributionStatus.MissingRequired or
+            EvaluationContributionStatus.BlockedRequired or
+            EvaluationContributionStatus.NonNumericRequired).ToArray();
+        if(required.Length>0)
+        {
+            if(required.Any(item=>AvailabilityOf(phenotype,item.EffectId)==EvaluationTraitAvailability.SpeciesLacks))
+                return new(true,false,Array.Empty<string>());
+            var config=required.Where(item=>
+                AvailabilityOf(phenotype,item.EffectId)==EvaluationTraitAvailability.ConfigIncomplete).ToArray();
+            if(config.Length>0)
+                return new(false,false,ConfigNotes(config,text));
+            if(required.All(item=>AvailabilityOf(phenotype,item.EffectId)==
+                    EvaluationTraitAvailability.ExistsNotExpressed))
+            {
+                var notes=new List<string>();
+                bool notExpressed=false;
+                foreach(var item in required)
+                {
+                    string name=EffectLabel(item.EffectId,text);
+                    if(item.Status==EvaluationContributionStatus.MissingRequired)
+                    {
+                        notes.Add(text.Format("evaluation.missing.not-expressed",name));
+                        notExpressed=true;
+                    }
+                    else
+                    {
+                        notes.Add(RequiredFailureNote(item.Status,name,text));
+                    }
+                }
+                return new(false,notExpressed,notes.Distinct(StringComparer.Ordinal).Take(6).ToArray());
+            }
+            var legacy=new List<string>();
+            foreach(var item in required)
+                legacy.Add(RequiredFailureNote(item.Status,EffectLabel(item.EffectId,text),text));
+            return new(false,false,legacy.Distinct(StringComparer.Ordinal).Take(6).ToArray());
+        }
+        var availability=contributions.Select(item=>AvailabilityOf(phenotype,item.EffectId)).ToArray();
+        if(availability.Length>0&&availability.All(value=>value==EvaluationTraitAvailability.SpeciesLacks))
+            return new(true,false,Array.Empty<string>());
+        var incomplete=contributions.Where(item=>
+            AvailabilityOf(phenotype,item.EffectId)==EvaluationTraitAvailability.ConfigIncomplete).ToArray();
+        if(incomplete.Length>0)return new(false,false,ConfigNotes(incomplete,text));
+        var unexpressed=contributions.Where(item=>
+            AvailabilityOf(phenotype,item.EffectId)==EvaluationTraitAvailability.ExistsNotExpressed).ToArray();
+        if(unexpressed.Length>0&&contributions.All(item=>AvailabilityOf(phenotype,item.EffectId) is
+                EvaluationTraitAvailability.ExistsNotExpressed or EvaluationTraitAvailability.SpeciesLacks))
+        {
+            var notes=unexpressed.Select(item=>text.Format("evaluation.missing.not-expressed",
+                    EffectLabel(item.EffectId,text)))
+                .Distinct(StringComparer.Ordinal).Take(6).ToArray();
+            return new(false,true,notes);
+        }
+        return new(false,false,Array.Empty<string>());
+    }
+
+    private static IReadOnlyList<string> ConfigNotes(IEnumerable<EvaluationContribution> contributions,
+        GeneticsBrowserText text)=>
+        contributions.Select(item=>text.Format("evaluation.missing.config-incomplete",
+                EffectLabel(item.EffectId,text)))
+            .Distinct(StringComparer.Ordinal).Take(6).ToArray();
+
+    private static EvaluationTraitAvailability AvailabilityOf(EvaluationPhenotypeInput? phenotype,string effectId)
+    {
+        if(string.IsNullOrWhiteSpace(effectId)||phenotype?.TraitAvailability==null||
+            phenotype.TraitAvailability.Count==0)return EvaluationTraitAvailability.Unknown;
+        return phenotype.TraitAvailability.TryGetValue(effectId,out var value)
+            ?value:EvaluationTraitAvailability.ConfigIncomplete;
+    }
+
+    private static string EffectLabel(string effectId,GeneticsBrowserText text)
+    {
+        string name=text.EffectName(effectId);
+        return string.IsNullOrWhiteSpace(name)?GeneticsBrowserText.ShortId(effectId):name;
+    }
 
     private static IReadOnlyList<string> BuildMissingNotes(
         IReadOnlyList<UseEvaluationContributionView> contributions,GeneticsBrowserText text)
@@ -485,6 +602,14 @@ internal static class UseEvaluationPresenter
         };
         return text.Format(key,effectName);
     }
+
+    private static string NotExpressedNote(string effectId,string effectName,GeneticsBrowserText text)=>
+        text.Format("evaluation.missing.not-expressed",
+            string.IsNullOrWhiteSpace(effectName)?EffectLabel(effectId,text):effectName);
+
+    private static string ConfigIncompleteNote(string effectId,string effectName,GeneticsBrowserText text)=>
+        text.Format("evaluation.missing.config-incomplete",
+            string.IsNullOrWhiteSpace(effectName)?EffectLabel(effectId,text):effectName);
 }
 
 /// <summary>
@@ -779,7 +904,9 @@ internal static class UseEvaluationText
                 }
                 case UseEvaluationDisplayState.NotEvaluable:
                 {
-                    rows.Add(new PresentationRow(item.UseName,item.StateLabel));
+                    string stateText=string.IsNullOrWhiteSpace(item.DisplayStateText)
+                        ?item.StateLabel:item.DisplayStateText;
+                    rows.Add(new PresentationRow(item.UseName,stateText));
                     if(item.MissingNotes.Count>0)
                         rows.Add(new PresentationRow(
                             text.Format("material.evaluation.missing",item.UseName),

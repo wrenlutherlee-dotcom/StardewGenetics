@@ -25,11 +25,11 @@
                                 text={DisplayName}
                                 opacity={Opacity}
                                 click=|^SelectPage(this)| />
-                        <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 4, 0, 4">
+                        <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 4, 0, 2">
                             <button layout="content content" padding="6, 2" text={PreviousPageLabel} click=|^PreviousPage()| />
-                            <label color="#5a3a1a" scale="0.8" margin="6, 0" layout="stretch content" text={PageInfo} />
-                            <button layout="content content" padding="6, 2" text={NextPageLabel} click=|^NextPage()| />
+                            <button layout="content content" margin="4, 0, 0, 0" padding="6, 2" text={NextPageLabel} click=|^NextPage()| />
                         </lane>
+                        <label color="#5a3a1a" scale="0.8" layout="100% content" margin="0, 0, 0, 4" text={PageInfo} />
                         <label color="#5a3a1a" scale="0.78" layout="100% content" text={PageDescription} />
                         <button layout="100% content"
                                 margin="0, 6, 0, 4"

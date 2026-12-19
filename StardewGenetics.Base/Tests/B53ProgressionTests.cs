@@ -799,8 +799,11 @@ public sealed class B53ProgressionTests
         Assert.Empty(freshState.ResearchAwards);
         Assert.Empty(freshState.Contributions);
         Assert.Empty(freshState.Detections);
-        Assert.Empty(freshState.Genotypes);
-        Assert.Empty(freshState.Alleles);
+        // R05：普通难度事件观察同步掌握基因型与等位基因；科研事实仍仅由真实新增发现产生。
+        Assert.Equal(2,freshState.Genotypes.Count);
+        Assert.NotEmpty(freshState.Alleles);
+        Assert.Empty(freshState.ResearchAwards);
+        Assert.Empty(freshState.Contributions);
 
         var encounterState=new CodexSaveState();
         encounterState.Species.Add(new SpeciesKnowledgeEntry

@@ -2846,6 +2846,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 "host.engineering.policy_unavailable" or "host.engineering.unsupported" or "host.gameplay_policy.unsupported" => "engineering.error.capability_unavailable",
                 "host.engineering.recovery_required" or "host.transaction.recovery_required" => "engineering.error.recovery_required",
                 "host.request.conflict" => "engineering.error.request_conflict",
+                "host.alpha.single_player_only" => "runtime.alpha.single-player-only",
                 "host.main_player_required" or "host.owner.unauthorized" => "engineering.error.multiplayer",
                 "host.save.unavailable" or "host.api.uninitialized" or "host.world.unavailable" => "engineering.error.host_unavailable",
                 "host.write.unavailable" or "host.transaction_gate_closed" => "engineering.error.write_unavailable",

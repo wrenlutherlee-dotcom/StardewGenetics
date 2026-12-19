@@ -86,7 +86,11 @@ internal static class VarietyPresentation
         if(string.IsNullOrWhiteSpace(signature))return VarietyMutationStatus.GenotypeNotVisible;
         var known=FindKnownGenotype(codexState,record.Material.Identity.SpeciesId,
             record.Material.Identity.Schema,signature);
-        return known!=null?null:VarietyMutationStatus.GenotypeNotVisible;
+        if(known!=null)return null;
+        return GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype)&&
+            GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles)
+                ?VarietyMutationStatus.GenotypeNotKnown
+                :VarietyMutationStatus.GenotypeNotVisible;
     }
 
     /// <summary>育种预测结果（仅在按预测策略允许展示基因型的难度调用）匹配已登记品种名称。</summary>
@@ -181,8 +185,8 @@ internal static class VarietyPresentation
             text.Text("variety.detail.market-value-note")));
         sections.Add(new(text.Text("variety.section.stability-value"),specialRows));
 
-        sections.Add(BuildEvaluationSection(variety,species,schema,difficulty,effects,itemId,category,text,
-            evaluationService,ruleSet,authority,saveScopeId,effectRanges,evaluationDisplayDecimals));
+        sections.Add(BuildEvaluationSection(variety,species,schema,difficulty,effects,record,catalog,itemId,category,
+            text,evaluationService,ruleSet,authority,saveScopeId,effectRanges,evaluationDisplayDecimals));
         return new VarietyDetailView(true,string.Empty,sections.AsReadOnly());
     }
 
@@ -212,19 +216,18 @@ internal static class VarietyPresentation
         bool genotypeAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype);
         bool allelesAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles);
         bool actualGenesAvailable=CodexPresentation.TryGetActualGenes(record,out var actualGenes);
-        rows.Add(new PresentationRow(text.Text("material.field.genotype"),
-            genotypeAllowed
-                ?(actualGenesAvailable?CodexPresentation.FormatGenotype(actualGenes,text):text.Text("codex.state.unknown"))
-                :text.Text("codex.state.restricted")));
-        rows.Add(new PresentationRow(text.Text("material.field.alleles"),
-            allelesAllowed
-                ?(actualGenesAvailable?CodexPresentation.FormatAlleleSymbols(actualGenes):text.Text("codex.state.unknown"))
-                :text.Text("codex.state.restricted")));
+        if(!genotypeAllowed||!allelesAllowed)
+            rows.Add(new PresentationRow(text.Text("material.field.genotype"),text.Text("codex.state.restricted")));
+        else if(!actualGenesAvailable)
+            rows.Add(new PresentationRow(text.Text("material.field.genotype"),text.Text("codex.state.unknown")));
+        else
+            CodexPresentation.AddGenotypeLocusRows(rows,actualGenes,text);
         return new PresentationSection(text.Text("variety.section.structure"),rows);
     }
 
     private static PresentationSection BuildEvaluationSection(VarietyRecord variety,SpeciesDefinition species,
-        GenomeSchema schema,ResearchDifficulty difficulty,IReadOnlyList<PhenotypeEffect>? effects,string? itemId,
+        GenomeSchema schema,ResearchDifficulty difficulty,IReadOnlyList<PhenotypeEffect>? effects,
+        GeneticRecord record,GeneticsCatalog catalog,string? itemId,
         string? category,GeneticsBrowserText text,EvaluationService? evaluationService,EvaluationRuleSet? ruleSet,
         EvaluationAuthority authority,string saveScopeId,
         IReadOnlyDictionary<string,TastingEffectRange>? effectRanges,int displayDecimals)
@@ -235,7 +238,7 @@ internal static class VarietyPresentation
         {
             try
             {
-                var phenotypeInput=EvaluationPhenotypeAdapter.FromCore(effects);
+                var phenotypeInput=EvaluationPhenotypeAdapter.FromCore(effects,record,catalog);
                 if(phenotypeInput.Status==EvaluationInputStatus.Trusted)
                 {
                     var subject=EvaluationSubjectFactory.RawMaterial(species.Id,itemId,category);

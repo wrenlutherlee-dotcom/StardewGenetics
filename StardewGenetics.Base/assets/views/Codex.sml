@@ -261,102 +261,100 @@
                 </scrollable>
             </lane>
             <lane orientation="vertical" layout="36%[190..280] stretch" margin="0, 0, 10, 0">
-                <scrollable layout="stretch stretch" peeking="96" scrollbar-margin="-48, 0, 0, 0">
-                    <lane orientation="vertical" layout="stretch content" padding="0, 0, 48, 0">
-                        <textinput text={<>VarietySearchText}
-                                   placeholder={VarietySearchPlaceholder}
-                                   background={@Mods/StardewUI/Sprites/ControlBorder}
-                                   layout="100% 44px"
-                                   focusable="true" />
+                <textinput text={<>VarietySearchText}
+                           placeholder={VarietySearchPlaceholder}
+                           background={@Mods/StardewUI/Sprites/ControlBorder}
+                           layout="100% 44px"
+                           focusable="true" />
+                <label color="#5a3a1a"
+                       scale="0.8"
+                       margin="0, 4, 0, 4"
+                       layout="100% content"
+                       text={VarietyEntriesHeader} />
+                <frame *if={HasVarietyEntries}
+                       layout="stretch stretch"
+                       padding="6, 6, 56, 10"
+                       background={@Mods/StardewUI/Sprites/ControlBorder}>
+                    <scrollable layout="stretch stretch" peeking="64" scrollbar-margin="4, 0, 0, 0">
+                        <lane orientation="vertical" layout="stretch content">
+                            <button *repeat={VarietyEntries}
+                                    layout="100% content"
+                                    margin="0, 0, 0, 4"
+                                    padding="8, 4"
+                                    text={DisplayLine}
+                                    click=|^SelectVarietyEntry(this)| />
+                        </lane>
+                    </scrollable>
+                </frame>
+                <label *if={IsVarietyEmpty}
+                       color="#5a3a1a"
+                       layout="100% content"
+                       margin="0, 4, 0, 0"
+                       text={VarietyEmptyMessage} />
+                <frame *if={VarietyCanModify}
+                       layout="100% content"
+                       margin="0, 8, 0, 0"
+                       padding="8"
+                       background={@Mods/StardewUI/Sprites/ControlBorder}>
+                    <lane orientation="vertical" layout="100% content">
+                        <label font="dialogue"
+                               color="#6b3f19"
+                               layout="100% content"
+                               text={VarietyRegisterHeader} />
                         <label color="#5a3a1a"
-                               scale="0.8"
-                               margin="0, 4, 0, 4"
-                               layout="100% content"
-                               text={VarietyEntriesHeader} />
-                        <frame *if={HasVarietyEntries}
-                               layout="100% content"
-                               padding="8"
-                               background={@Mods/StardewUI/Sprites/ControlBorder}>
-                            <lane orientation="vertical" layout="100% content">
-                                <button *repeat={VarietyEntries}
-                                        layout="100% content"
-                                        margin="0, 0, 0, 4"
-                                        padding="8, 4"
-                                        text={DisplayLine}
-                                        click=|^SelectVarietyEntry(this)| />
-                            </lane>
-                        </frame>
-                        <label *if={IsVarietyEmpty}
-                               color="#5a3a1a"
-                               layout="100% content"
-                               margin="0, 4, 0, 0"
-                               text={VarietyEmptyMessage} />
-                        <frame *if={VarietyCanModify}
-                               layout="100% content"
-                               margin="0, 8, 0, 0"
-                               padding="8"
-                               background={@Mods/StardewUI/Sprites/ControlBorder}>
-                            <lane orientation="vertical" layout="100% content">
-                                <label font="dialogue"
-                                       color="#6b3f19"
-                                       layout="100% content"
-                                       text={VarietyRegisterHeader} />
-                                <label color="#5a3a1a"
-                                       scale="0.78"
-                                       layout="100% content"
-                                       text={VarietyCandidatesHeader} />
-                                <frame *if={HasVarietyCandidates}
-                                       layout="100% 112px"
-                                       padding="4, 4, 56, 8"
-                                       background={@Mods/StardewUI/Sprites/ControlBorder}>
-                                    <scrollable layout="stretch stretch" peeking="48" scrollbar-margin="4, 0, 0, 0">
-                                        <lane orientation="vertical" layout="stretch content">
-                                            <button *repeat={VarietyCandidates}
-                                                    layout="100% content"
-                                                    margin="0, 0, 0, 2"
-                                                    padding="6, 2"
-                                                    text={DisplayName}
-                                                    opacity={Opacity}
-                                                    click=|^SelectVarietyCandidate(this)| />
-                                        </lane>
-                                    </scrollable>
-                                </frame>
-                                <label *if={IsVarietyCandidateEmpty}
-                                       color="#5a3a1a"
-                                       scale="0.78"
-                                       layout="100% content"
-                                       text={VarietyCandidateEmptyMessage} />
-                                <label color="#7a4a21"
-                                       scale="0.78"
-                                       layout="100% content"
-                                       text={VarietySelectedCandidateLine} />
-                                <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 4, 0, 0">
-                                    <textinput text={<>VarietyNewName}
-                                               placeholder={VarietyNewNamePlaceholder}
-                                               background={@Mods/StardewUI/Sprites/ControlBorder}
-                                               layout="stretch 38px"
-                                               focusable="true" />
-                                    <button layout="content content"
-                                            margin="4, 0, 0, 0"
-                                            padding="8, 3"
-                                            text={VarietyRegisterLabel}
-                                            click=|^RegisterSelectedVariety()| />
-                                </lane>
-                                <label *if={HasVarietyRegisterFeedback}
-                                       color="#4a2c10"
-                                       scale="0.76"
-                                       layout="100% content"
-                                       margin="0, 3, 0, 0"
-                                       text={VarietyRegisterFeedback} />
-                            </lane>
-                        </frame>
-                        <label *if={VarietyIsReadOnly}
-                               color="#7a4a21"
                                scale="0.78"
                                layout="100% content"
-                               text={VarietyReadOnlyReason} />
+                               text={VarietyCandidatesHeader} />
+                        <frame *if={HasVarietyCandidates}
+                               layout="100% 112px"
+                               padding="4, 4, 56, 8"
+                               background={@Mods/StardewUI/Sprites/ControlBorder}>
+                            <scrollable layout="stretch stretch" peeking="48" scrollbar-margin="4, 0, 0, 0">
+                                <lane orientation="vertical" layout="stretch content">
+                                    <button *repeat={VarietyCandidates}
+                                            layout="100% content"
+                                            margin="0, 0, 0, 2"
+                                            padding="6, 2"
+                                            text={DisplayName}
+                                            opacity={Opacity}
+                                            click=|^SelectVarietyCandidate(this)| />
+                                </lane>
+                            </scrollable>
+                        </frame>
+                        <label *if={IsVarietyCandidateEmpty}
+                               color="#5a3a1a"
+                               scale="0.78"
+                               layout="100% content"
+                               text={VarietyCandidateEmptyMessage} />
+                        <label color="#7a4a21"
+                               scale="0.78"
+                               layout="100% content"
+                               margin="0, 2, 0, 2"
+                               text={VarietySelectedCandidateLine} />
+                        <textinput text={<>VarietyNewName}
+                                   placeholder={VarietyNewNamePlaceholder}
+                                   background={@Mods/StardewUI/Sprites/ControlBorder}
+                                   layout="100% 38px"
+                                   focusable="true" />
+                        <button layout="100% content"
+                                margin="0, 4, 0, 0"
+                                padding="8, 3"
+                                text={VarietyRegisterLabel}
+                                click=|^RegisterSelectedVariety()| />
+                        <label *if={HasVarietyRegisterFeedback}
+                               color="#4a2c10"
+                               scale="0.76"
+                               layout="100% content"
+                               margin="0, 4, 0, 0"
+                               text={VarietyRegisterFeedback} />
                     </lane>
-                </scrollable>
+                </frame>
+                <label *if={VarietyIsReadOnly}
+                       color="#7a4a21"
+                       scale="0.78"
+                       layout="100% content"
+                       margin="0, 6, 0, 0"
+                       text={VarietyReadOnlyReason} />
             </lane>
             <frame layout="stretch stretch"
                    padding="10"

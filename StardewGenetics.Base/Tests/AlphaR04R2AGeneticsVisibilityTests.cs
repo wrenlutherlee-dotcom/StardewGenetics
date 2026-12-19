@@ -97,6 +97,20 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
         return string.Empty;
     }
 
+    private static void AssertLocusGenotypeRows(Fixture fixture,MaterialDetailViewModel detail)
+    {
+        Assert.True(CodexPresentation.TryGetActualGenes(fixture.Record,out var genes));
+        var section=Assert.Single(detail.Sections,item=>item.Header==fixture.Text.Text("material.section.genotype"));
+        Assert.Equal(genes.Count,section.Rows.Count);
+        foreach(var gene in genes)
+        {
+            var row=Assert.Single(section.Rows,item=>item.Label==fixture.Text.LocusName(gene.LocusId));
+            Assert.Equal(string.Join("/",gene.Alleles),row.Value);
+        }
+        Assert.DoesNotContain(section.Rows,row=>row.Label==fixture.Text.Text("material.field.genotype"));
+        Assert.DoesNotContain(section.Rows,row=>row.Label==fixture.Text.Text("material.field.alleles"));
+    }
+
     private static string EntryText(CodexEntryData entry)=>
         string.Join("\n",new[]{entry.Title,entry.Subtitle,entry.StatusLabel,entry.CategoryLabel,entry.SearchText}
             .Concat(entry.Sections.SelectMany(section=>new[]{section.Header}.Concat(
@@ -122,13 +136,10 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
             fixture.Core.Query,state,ResearchDifficulty.Normal,fixture.Text,"F8");
 
         Assert.True(presentation.Available);
-        Assert.Equal(fixture.GenotypeText,RowValue(presentation.Detail.Sections,
-            fixture.Text.Text("material.field.genotype")));
-        Assert.Equal(fixture.AlleleText,RowValue(presentation.Detail.Sections,
-            fixture.Text.Text("material.field.alleles")));
+        AssertLocusGenotypeRows(fixture,presentation.Detail);
         Assert.DoesNotContain("Not yet mastered",MaterialText(presentation.Detail),StringComparison.Ordinal);
         Assert.DoesNotContain(fixture.Text.Text("codex.state.restricted"),
-            RowValue(presentation.Detail.Sections,fixture.Text.Text("material.field.genotype")),StringComparison.Ordinal);
+            MaterialText(presentation.Detail),StringComparison.Ordinal);
         Assert.Equal(string.Empty,presentation.Detail.Note);
         Assert.Contains("Genotype: Known",presentation.TooltipSuffix!,StringComparison.Ordinal);
         Assert.DoesNotContain("Not yet mastered",presentation.TooltipSuffix!,StringComparison.Ordinal);
@@ -139,8 +150,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
         session.LoadHost(state,true,"r04-session");
         var viaSession=CodexPresentation.BuildMaterial(fixture.Lookup,"Parsnip Seeds",fixture.Catalog,
             fixture.Core.Query,session.State,session.State!.Difficulty,fixture.Text,null);
-        Assert.Equal(fixture.GenotypeText,RowValue(viaSession.Detail.Sections,
-            fixture.Text.Text("material.field.genotype")));
+        AssertLocusGenotypeRows(fixture,viaSession.Detail);
         Assert.Empty(state.Detections);
         Assert.Empty(state.Genotypes);
         Assert.Empty(state.Contributions);
@@ -182,10 +192,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
 
         var normalMaterial=CodexPresentation.BuildMaterial(fixture.Lookup,"Tulip Seeds",fixture.Catalog,
             fixture.Core.Query,state,ResearchDifficulty.Normal,fixture.Text,null);
-        Assert.Equal(fixture.GenotypeText,RowValue(normalMaterial.Detail.Sections,
-            fixture.Text.Text("material.field.genotype")));
-        Assert.Equal(fixture.AlleleText,RowValue(normalMaterial.Detail.Sections,
-            fixture.Text.Text("material.field.alleles")));
+        AssertLocusGenotypeRows(fixture,normalMaterial.Detail);
         Assert.Equal(fixture.Text.Text("2n"),RowValue(normalMaterial.Detail.Sections,
             fixture.Text.Text("material.field.ploidy")));
         Assert.Contains("F2",RowValue(normalMaterial.Detail.Sections,
@@ -233,8 +240,8 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
                 fixture.Core.Query,state,difficulty,fixture.Text,null);
             Assert.Equal(fixture.Text.Text("codex.state.restricted"),RowValue(material.Detail.Sections,
                 fixture.Text.Text("material.field.genotype")));
-            Assert.Equal(fixture.Text.Text("codex.state.restricted"),RowValue(material.Detail.Sections,
-                fixture.Text.Text("material.field.alleles")));
+            Assert.DoesNotContain(material.Detail.Sections.SelectMany(section=>section.Rows),
+                row=>row.Label==fixture.Text.Text("material.field.alleles"));
             Assert.Equal(fixture.Text.Text("material.note.restricted"),material.Detail.Note);
             Assert.Contains("Genotype: Restricted by research difficulty",material.TooltipSuffix!,
                 StringComparison.Ordinal);
@@ -454,8 +461,8 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
         Assert.True(missing.Available);
         Assert.Equal(text.Text("codex.state.unknown"),RowValue(missing.Detail.Sections,
             text.Text("material.field.genotype")));
-        Assert.Equal(text.Text("codex.state.unknown"),RowValue(missing.Detail.Sections,
-            text.Text("material.field.alleles")));
+        Assert.DoesNotContain(missing.Detail.Sections.SelectMany(section=>section.Rows),
+            row=>row.Label==text.Text("material.field.alleles"));
         Assert.Equal(string.Empty,missing.Detail.Note);
         Assert.Contains("Genotype: Unknown",missing.TooltipSuffix!,StringComparison.Ordinal);
         Assert.DoesNotContain(text.Text("codex.state.restricted"),MaterialText(missing.Detail),StringComparison.Ordinal);
@@ -815,10 +822,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
             bool visible=difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal;
             if(visible)
             {
-                Assert.Equal(fixture.GenotypeText,RowValue(material.Detail.Sections,
-                    fixture.Text.Text("material.field.genotype")));
-                Assert.Equal(fixture.AlleleText,RowValue(material.Detail.Sections,
-                    fixture.Text.Text("material.field.alleles")));
+                AssertLocusGenotypeRows(fixture,material.Detail);
             }
             else
             {
@@ -838,7 +842,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
         var mastered=new CodexSaveState {Difficulty=ResearchDifficulty.Normal};
         Assert.True(CodexDiscovery.RecordDetection(mastered,fixture.Tracked.Record.MaterialId!,fixture.Tracked,
             fixture.Catalog,fixture.Core.Query));
-        Assert.Equal(VarietyMutationStatus.GenotypeNotVisible,VarietyPresentation.RegistrationVisibilityFailure(
+        Assert.Equal(VarietyMutationStatus.GenotypeNotKnown,VarietyPresentation.RegistrationVisibilityFailure(
             fixture.Record,unmastered,fixture.Catalog,fixture.Core.Query,ResearchDifficulty.Normal));
         Assert.Null(VarietyPresentation.RegistrationVisibilityFailure(fixture.Record,mastered,
             fixture.Catalog,fixture.Core.Query,ResearchDifficulty.Normal));

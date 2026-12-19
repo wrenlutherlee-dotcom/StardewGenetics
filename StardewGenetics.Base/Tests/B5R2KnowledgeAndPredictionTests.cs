@@ -111,8 +111,20 @@ public sealed class B5R2KnowledgeAndPredictionTests
             Assert.Equal(GeneticsVisibility.CanObservePloidy(difficulty)?new[]{2}:Array.Empty<int>(),
                 species.ObservedPloidies.ToArray());
             Assert.Empty(state.Detections);
-            Assert.Empty(state.Genotypes);
-            Assert.Empty(state.Alleles);
+            bool genotypeVisible=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype)&&
+                GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles);
+            if(genotypeVisible)
+            {
+                // R05：普通/休闲合法观察同步掌握完整基因型与等位基因。
+                Assert.NotEmpty(state.Genotypes);
+                Assert.NotEmpty(state.Alleles);
+                Assert.All(state.Genotypes,entry=>Assert.Equal(KnowledgeLevel.Mastered,entry.Level));
+            }
+            else
+            {
+                Assert.Empty(state.Genotypes);
+                Assert.Empty(state.Alleles);
+            }
             Assert.Empty(state.Contributions);
             long revision=session.Revision;
             Assert.False(CodexKnowledgeEvents.Process(session,catalog,core.Query,
@@ -168,12 +180,12 @@ public sealed class B5R2KnowledgeAndPredictionTests
         Assert.Single(parent.Genotypes);
         Assert.Empty(parent.Contributions);
 
-        long beforeMutant=session.Revision;
+        // 克隆突变体不继承亲本的检测记录；但普通难度下事件观察会独立学会突变体自身基因型。
         bool mutantChanged=CodexKnowledgeEvents.Process(session,env.Catalog,env.Core.Query,Find,
             GeneticEventTypes.ClonalPropagated,"mutant-1",ClonalPayload("parent-plant","mutant-1"));
-        Assert.False(mutantChanged);
-        Assert.Equal(beforeMutant,session.Revision);
+        Assert.True(mutantChanged);
         Assert.DoesNotContain(parent.Detections,item=>item.MaterialId=="mutant-1");
+        Assert.Equal(2,parent.Genotypes.Count);
 
         Assert.True(CodexKnowledgeEvents.Process(session,env.Catalog,env.Core.Query,Find,
             CodexKnowledgeEvents.NurseryEventType,"parent-plant",
@@ -182,7 +194,7 @@ public sealed class B5R2KnowledgeAndPredictionTests
             item.GenotypeKey==parentDetection.GenotypeKey);
         Assert.Contains(parent.Detections,item=>item.MaterialId=="seedling-2"&&
             item.GenotypeKey==parentDetection.GenotypeKey);
-        Assert.Single(parent.Genotypes);
+        Assert.Equal(2,parent.Genotypes.Count);
 
         Assert.True(CodexKnowledgeEvents.Process(session,env.Catalog,env.Core.Query,Find,
             GeneticEventTypes.Harvest,"parent-plant",
@@ -191,7 +203,7 @@ public sealed class B5R2KnowledgeAndPredictionTests
             item.GenotypeKey==parentDetection.GenotypeKey);
         Assert.DoesNotContain(parent.Detections,item=>item.MaterialId==sexualOffspringId);
         Assert.Equal(KnowledgeLevel.Observed,parent.Species.Single().Level);
-        Assert.Single(parent.Genotypes);
+        Assert.Equal(2,parent.Genotypes.Count);
         Assert.Empty(parent.Contributions);
 
         string beforeSexualBatch=CodexSaveStateCodec.Encode(parent);
@@ -242,7 +254,8 @@ public sealed class B5R2KnowledgeAndPredictionTests
                 plan=Plan(Change("parent-plant","parent-plant"),Change(null,"split-1"))
             })));
         Assert.Contains(state.Detections,item=>item.MaterialId=="split-1"&&item.GenotypeKey==parentKey);
-        Assert.False(CodexKnowledgeEvents.Process(session,env.Catalog,env.Core.Query,Find,
+        // p2 未掌握时不会向 unknown-split 继承检测记录；普通难度观察只学习其自身基因型。
+        Assert.True(CodexKnowledgeEvents.Process(session,env.Catalog,env.Core.Query,Find,
             GeneticEventTypes.BatchSplit,"unknown-split",JsonSerializer.Serialize(new
             {
                 rulesRevision="rules",
@@ -289,7 +302,7 @@ public sealed class B5R2KnowledgeAndPredictionTests
             })));
         Assert.Contains(state.Detections,item=>item.MaterialId=="bank-merged"&&item.GenotypeKey==parentKey);
         Assert.DoesNotContain(state.Detections,item=>item.MaterialId=="bank-2");
-        Assert.Single(state.Genotypes);
+        Assert.Equal(2,state.Genotypes.Count);
         Assert.Empty(state.Contributions);
     }
 
@@ -376,11 +389,12 @@ public sealed class B5R2KnowledgeAndPredictionTests
                 .SelectMany(section=>section.Rows.Select(row=>row.Value)));
             if(difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal)
             {
-                Assert.Contains("F / F",detailValues,StringComparison.Ordinal);
+                Assert.Contains("F/F",detailValues,StringComparison.Ordinal);
+                Assert.DoesNotContain("Flower Color: F / F",detailValues,StringComparison.Ordinal);
             }
             else
             {
-                Assert.DoesNotContain("F / F",detailValues,StringComparison.Ordinal);
+                Assert.DoesNotContain("F/F",detailValues,StringComparison.Ordinal);
                 Assert.Contains("Restricted by research difficulty",detailValues,StringComparison.Ordinal);
             }
         }
@@ -523,7 +537,9 @@ public sealed class B5R2KnowledgeAndPredictionTests
             env.Core.Query,state,ResearchDifficulty.Normal,text);
         Assert.Equal(2,normalViews.Count);
         Assert.Empty(state.Detections);
-        Assert.Empty(state.Genotypes);
+        // R05：普通难度合法观察同步掌握两种不同材料基因型，但种质库只读投影不写状态。
+        Assert.Equal(2,state.Genotypes.Count);
+        Assert.NotEmpty(state.Alleles);
         Assert.All(normalViews,view=>Assert.True(view.GenotypeAllowed));
         Assert.All(normalViews,view=>Assert.True(view.GenotypeVisible));
         Assert.Equal(firstKey,normalViews[0].VisibleGenotypeKey);
