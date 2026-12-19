@@ -282,7 +282,7 @@ internal static class EvaluationVisibilityProjector
                 Array.Empty<EvaluationContribution>(),Array.Empty<EvaluationLimitingFactor>(),
                 Array.Empty<string>(),false,false);
         }
-        bool canSeeValues=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.PhenotypeValues);
+        bool canSeeValues=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.UseEvaluationValues);
         if(result.Status==EvaluationStatus.NotApplicable)
         {
             return new(result.UseId,EvaluationStatus.NotApplicable,null,null,null,

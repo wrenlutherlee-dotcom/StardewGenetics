@@ -1959,7 +1959,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     {
         if (source.Access is EngineeringWorkbenchAccess.GuestReadOnly or EngineeringWorkbenchAccess.Unavailable)
             return false;
-        return GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference);
+        return GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles);
     }
 
     private EngineeringCarrierMatchContext? CarrierContextFor(string locusId, int copyPosition)
@@ -1979,7 +1979,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         var target = FindEntry(selectedTargetKey);
         var targetEligible = target != null &&
             EngineeringMaterialRules.Evaluate(target, EngineeringPickerRole.EditTarget, catalog, text).Available;
-        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference);
+        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles);
         var seenAddresses = new HashSet<string>(StringComparer.Ordinal);
         var usage = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var state in modifications)
@@ -2139,7 +2139,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             new(EngineeringLocusFilterMode.All, text.Text("engineering.structure.filter.all"),
                 locusFilter == EngineeringLocusFilterMode.All)
         };
-        if (GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference) &&
+        if (GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles) &&
             GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.MaterialPloidy))
         {
             filters.Add(new EngineeringLocusFilterOption(EngineeringLocusFilterMode.Homozygous,
@@ -2216,7 +2216,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             var schema = catalog?.Schemas.FirstOrDefault(item => item?.Identity == donor.Record!.Material.Identity.Schema);
             string name = text.LocusName(ext.LocusId);
             string address = BuildAddressDisplay(donor.Record, schema, ext.LocusId, ext.CopyPosition, name);
-            string allele = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference) &&
+            string allele = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles) &&
                 EngineeringStructureBuilder.TryResolveAddress(donor.Record, catalog, ext.LocusId, ext.CopyPosition, out var value)
                 ? value
                 : text.Text("codex.state.restricted");
@@ -2224,7 +2224,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
                 text.Text("engineering.action.remove")));
         }
         extractionRows = rows.AsReadOnly();
-        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference);
+        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles);
         var targetSchema = catalog?.Schemas.FirstOrDefault(item =>
             item?.Identity == target?.Record?.Material.Identity.Schema);
         var draftRows = new List<EngineeringModificationDraft>();
@@ -2354,7 +2354,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         }
         previewHasExpectedResult = true;
         var expected = result.ExpectedResult;
-        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.SpeciesAlleleReference);
+        bool showAlleles = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ActualAlleles);
         bool showStructure = GeneticsVisibility.Allows(source.Difficulty, GeneticInfoAccess.ChromosomeStructure);
         if (tab == EngineeringWorkbenchTab.Extraction || preview.Tab == EngineeringWorkbenchTab.Extraction)
         {

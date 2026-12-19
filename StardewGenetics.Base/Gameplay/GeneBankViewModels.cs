@@ -253,7 +253,7 @@ internal sealed class GeneBankRecordItem : ObservableObject
                 View.VisibleTraits.Select(row=>string.Concat(row.Label,Text.Text("tooltip.pair-separator"),row.Value))));
         else
             parts.Add(Text.Text("material.value.no-phenotype"));
-        if(View.MasteredAllowed)parts.Add(View.VisibleGenotypeText);
+        if(View.GenotypeAllowed)parts.Add(View.VisibleGenotypeText);
         else parts.Add(Text.Text("codex.state.restricted"));
         return string.Join(Text.Text("tooltip.separator"),parts);
     }
@@ -377,6 +377,7 @@ internal sealed class GeneBankViewModel : ObservableObject
     private int? generationFilter;
     private string searchText="";
     private string withdrawQuantityText="1";
+    private ResearchDifficulty lastSourceDifficulty=(ResearchDifficulty)(-1);
     private int pageIndex;
     private string? selectedRecordId;
     private GeneBankRecordItem? selectedRecord;
@@ -434,7 +435,7 @@ internal sealed class GeneBankViewModel : ObservableObject
         {
             new GeneBankGroupModeOption(GeneBankGroupMode.Species,text.Text("bank.group.species")),
             new GeneBankGroupModeOption(GeneBankGroupMode.VisiblePhenotype,text.Text("bank.group.phenotype")),
-            new GeneBankGroupModeOption(GeneBankGroupMode.MasteredGenotype,text.Text("bank.group.genotype"))
+            new GeneBankGroupModeOption(GeneBankGroupMode.Genotype,text.Text("bank.group.genotype"))
         };
         groupModes[0].Selected=true;
         sortModes=new[]
@@ -606,6 +607,16 @@ internal sealed class GeneBankViewModel : ObservableObject
     public void Refresh()
     {
         source=SafeSource();
+        var difficulty=source.Difficulty;
+        bool difficultyChanged=lastSourceDifficulty!=(ResearchDifficulty)(-1)&&lastSourceDifficulty!=difficulty;
+        lastSourceDifficulty=difficulty;
+        if(difficultyChanged)
+        {
+            // 切换科研难度后清除可能指向旧可见字段的自由搜索与分组过滤；其余选项由 RebuildOptions 重新投影/失效。
+            searchText=string.Empty;
+            groupFilter=null;
+            pageIndex=0;
+        }
         lazyEvaluatedUseId=null;
         lazyUseSummaries=new Dictionary<string,UseEvaluationItem>(StringComparer.Ordinal);
         lazyDetailRecordId=null;
@@ -617,6 +628,7 @@ internal sealed class GeneBankViewModel : ObservableObject
         RebuildOptions();
         ApplyFilters();
         NotifyAll();
+        if(difficultyChanged)OnPropertyChanged(nameof(SearchText));
     }
 
     private GeneBankViewSource SafeSource()

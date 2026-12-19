@@ -372,15 +372,16 @@ public sealed class B5R2KnowledgeAndPredictionTests
             var lookup=B2TestSupport.Lookup(tracked);
             var presentation=CodexPresentation.BuildMaterial(lookup,"Tulip Seeds",catalog,core.Query,state,
                 difficulty,text,null);
-            if(difficulty==ResearchDifficulty.Hardcore)
+            string detailValues=string.Join("\n",presentation.Detail.Sections
+                .SelectMany(section=>section.Rows.Select(row=>row.Value)));
+            if(difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal)
             {
-                Assert.DoesNotContain("F / F",string.Join("\n",presentation.Detail.Sections
-                    .SelectMany(section=>section.Rows.Select(row=>row.Value))),StringComparison.Ordinal);
+                Assert.Contains("F / F",detailValues,StringComparison.Ordinal);
             }
             else
             {
-                Assert.Contains("F / F",string.Join("\n",presentation.Detail.Sections
-                    .SelectMany(section=>section.Rows.Select(row=>row.Value))),StringComparison.Ordinal);
+                Assert.DoesNotContain("F / F",detailValues,StringComparison.Ordinal);
+                Assert.Contains("Restricted by research difficulty",detailValues,StringComparison.Ordinal);
             }
         }
         Assert.Equal(CodexMutationResult.Applied,session.SetDifficulty(ResearchDifficulty.Normal));
@@ -494,7 +495,7 @@ public sealed class B5R2KnowledgeAndPredictionTests
     }
 
     [Fact]
-    public void UntestedAndRestrictedViewsDoNotLeakHiddenGenotypeIntoSearchGroupingCountOrOrder()
+    public void NormalViewsExposeActualGenotypeWithoutDetectionWhileRestrictedViewsDoNotLeakHiddenGenotype()
     {
         var env=new B4PredictionEnv();
         var text=B2TestSupport.EnglishText();
@@ -502,9 +503,9 @@ public sealed class B5R2KnowledgeAndPredictionTests
         var secondRecord=env.Record(("A",new[]{"A","a"}),("B",new[]{"B","b"}));
         var first=Index(B2TestSupport.TrackMaterial(env.Core,firstRecord,"mat-1",1,"b5r-leak"))["mat-1"];
         var second=Index(B2TestSupport.TrackMaterial(env.Core,secondRecord,"mat-2",1,"b5r-leak"))["mat-2"];
-        Assert.NotEqual(
-            GenotypeSignature.Compute(firstRecord,env.Catalog.Schemas[0]),
-            GenotypeSignature.Compute(secondRecord,env.Catalog.Schemas[0]));
+        var firstKey=GenotypeSignature.Compute(firstRecord,env.Catalog.Schemas[0]);
+        var secondKey=GenotypeSignature.Compute(secondRecord,env.Catalog.Schemas[0]);
+        Assert.NotEqual(firstKey,secondKey);
 
         var state=new CodexSaveState {Difficulty=ResearchDifficulty.Normal};
         Assert.Equal(DiscoveryOutcome.Changed,CodexDiscovery.Observe(state,first,ObserveMode.Observe,
@@ -518,47 +519,54 @@ public sealed class B5R2KnowledgeAndPredictionTests
                     HostMaterialEntityKind.Item,material));
         var hostFirst=Host(first,"rec-1","mat-1","Seed");
         var hostSecond=Host(second,"rec-2","mat-2","Seed");
-        var untestedViews=GeneBankPresentation.BuildRecords(new[]{hostFirst,hostSecond},env.Catalog,
+        var normalViews=GeneBankPresentation.BuildRecords(new[]{hostFirst,hostSecond},env.Catalog,
             env.Core.Query,state,ResearchDifficulty.Normal,text);
-        Assert.Equal(2,untestedViews.Count);
-        Assert.Equal(untestedViews[0].SearchText,untestedViews[1].SearchText);
-        Assert.False(untestedViews[0].GenotypeMasteredVisible);
-        Assert.False(untestedViews[1].GenotypeMasteredVisible);
-        Assert.Null(untestedViews[0].VisibleGenotypeKey);
-        Assert.Null(untestedViews[1].VisibleGenotypeKey);
-        Assert.Equal(GeneBankGrouping.GroupKey(untestedViews[0],GeneBankGroupMode.MasteredGenotype),
-            GeneBankGrouping.GroupKey(untestedViews[1],GeneBankGroupMode.MasteredGenotype));
-        var untestedRows=GeneBankPresentation.BuildComparison(untestedViews,text);
-        Assert.All(untestedRows,row=>Assert.Single(row.Values.Distinct(StringComparer.Ordinal)));
+        Assert.Equal(2,normalViews.Count);
+        Assert.Empty(state.Detections);
+        Assert.Empty(state.Genotypes);
+        Assert.All(normalViews,view=>Assert.True(view.GenotypeAllowed));
+        Assert.All(normalViews,view=>Assert.True(view.GenotypeVisible));
+        Assert.Equal(firstKey,normalViews[0].VisibleGenotypeKey);
+        Assert.Equal(secondKey,normalViews[1].VisibleGenotypeKey);
+        Assert.NotEqual(normalViews[0].SearchText,normalViews[1].SearchText);
+        Assert.NotEqual(GeneBankGrouping.GroupKey(normalViews[0],GeneBankGroupMode.Genotype),
+            GeneBankGrouping.GroupKey(normalViews[1],GeneBankGroupMode.Genotype));
+        var normalRows=GeneBankPresentation.BuildComparison(normalViews,text);
+        Assert.Contains(normalRows,row=>row.Label=="Genotype"&&
+            row.Values.Distinct(StringComparer.Ordinal).Count()==2);
 
-        var mastered=new CodexSaveState {Difficulty=ResearchDifficulty.Normal};
+        var mastered=new CodexSaveState {Difficulty=ResearchDifficulty.Hardcore};
         Assert.True(CodexDiscovery.RecordDetection(mastered,"mat-1",first,env.Catalog,env.Core.Query));
         Assert.True(CodexDiscovery.RecordDetection(mastered,"mat-2",second,env.Catalog,env.Core.Query));
-        mastered.Difficulty=ResearchDifficulty.Hardcore;
-        var hiddenViews=GeneBankPresentation.BuildRecords(new[]{hostFirst,hostSecond},env.Catalog,
-            env.Core.Query,mastered,ResearchDifficulty.Hardcore,text);
-        Assert.Equal(2,hiddenViews.Count);
-        Assert.Equal(hiddenViews[0].SearchText,hiddenViews[1].SearchText);
-        Assert.False(hiddenViews[0].GenotypeMasteredVisible);
-        Assert.False(hiddenViews[1].GenotypeMasteredVisible);
-        Assert.Null(hiddenViews[0].VisibleGenotypeKey);
-        Assert.Null(hiddenViews[1].VisibleGenotypeKey);
-        Assert.Equal(GeneBankGrouping.GroupKey(hiddenViews[0],GeneBankGroupMode.MasteredGenotype),
-            GeneBankGrouping.GroupKey(hiddenViews[1],GeneBankGroupMode.MasteredGenotype));
-        var hiddenRows=GeneBankPresentation.BuildComparison(hiddenViews,text);
-        Assert.All(hiddenRows,row=>Assert.Single(row.Values.Distinct(StringComparer.Ordinal)));
         string hiddenKey=mastered.Genotypes[0].GenotypeKey;
-        Assert.DoesNotContain(hiddenKey,hiddenViews[0].SearchText,StringComparison.Ordinal);
-        Assert.DoesNotContain(hiddenKey,hiddenViews[1].SearchText,StringComparison.Ordinal);
-
-        var codexEntries=CodexPresentation.BuildCodexEntries(env.Catalog,env.Core.Query,mastered,
-            ResearchDifficulty.Hardcore,text);
-        Assert.DoesNotContain(codexEntries,entry=>entry.Kind==CodexEntryKind.Genotype);
-        Assert.DoesNotContain(codexEntries,entry=>entry.Kind==CodexEntryKind.Allele);
-        Assert.DoesNotContain(codexEntries,entry=>entry.SearchText.Contains(hiddenKey,StringComparison.Ordinal));
-
-        var source=new GeneBankViewSource(HostGeneBankReadStatus.Available,null,0,0,hiddenViews,
-            Array.Empty<GeneBankInventoryItem>(),false,false,null);
+        foreach(var difficulty in new[]{ResearchDifficulty.Hard,ResearchDifficulty.Hardcore})
+        {
+            var hiddenViews=GeneBankPresentation.BuildRecords(new[]{hostFirst,hostSecond},env.Catalog,
+                env.Core.Query,mastered,difficulty,text);
+            Assert.Equal(2,hiddenViews.Count);
+            Assert.Equal(hiddenViews[0].SearchText,hiddenViews[1].SearchText);
+            Assert.All(hiddenViews,view=>Assert.False(view.GenotypeAllowed));
+            Assert.All(hiddenViews,view=>Assert.False(view.GenotypeVisible));
+            Assert.All(hiddenViews,view=>Assert.Null(view.VisibleGenotypeKey));
+            Assert.Equal(GeneBankGrouping.GroupKey(hiddenViews[0],GeneBankGroupMode.Genotype),
+                GeneBankGrouping.GroupKey(hiddenViews[1],GeneBankGroupMode.Genotype));
+            var hiddenRows=GeneBankPresentation.BuildComparison(hiddenViews,text);
+            Assert.All(hiddenRows,row=>Assert.Single(row.Values.Distinct(StringComparer.Ordinal)));
+            foreach(var key in new[]{firstKey,secondKey,hiddenKey})
+            {
+                Assert.DoesNotContain(key,hiddenViews[0].SearchText,StringComparison.Ordinal);
+                Assert.DoesNotContain(key,hiddenViews[1].SearchText,StringComparison.Ordinal);
+            }
+            var codexEntries=CodexPresentation.BuildCodexEntries(env.Catalog,env.Core.Query,mastered,
+                difficulty,text);
+            Assert.DoesNotContain(codexEntries,entry=>entry.Kind==CodexEntryKind.Genotype);
+            Assert.DoesNotContain(codexEntries,entry=>entry.Kind==CodexEntryKind.Allele);
+            Assert.DoesNotContain(codexEntries,entry=>entry.SearchText.Contains(hiddenKey,StringComparison.Ordinal));
+        }
+        var hiddenViewsForVm=GeneBankPresentation.BuildRecords(new[]{hostFirst,hostSecond},env.Catalog,
+            env.Core.Query,mastered,ResearchDifficulty.Hardcore,text);
+        var source=new GeneBankViewSource(HostGeneBankReadStatus.Available,null,0,0,hiddenViewsForVm,
+            Array.Empty<GeneBankInventoryItem>(),false,false,null){Difficulty=ResearchDifficulty.Hardcore};
         var vm=new GeneBankViewModel(()=>source,new FakeGeneBankOperations(),new GeneBankFavoritesState(),
             "1001",null,text);
         Assert.Equal(2,vm.TotalEntries);

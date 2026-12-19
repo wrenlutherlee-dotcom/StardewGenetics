@@ -46,8 +46,8 @@ public sealed class B9VarietyPresentationUiTests
         var unmasteredPresentation=VarietyPresentation.ForMaterial("m-1",record,unmasteredNormal,catalog,core.Query,
             ResearchDifficulty.Normal,lookup);
         Assert.True(unmasteredPresentation.Allowed);
-        Assert.False(unmasteredPresentation.GenotypeKnown);
-        Assert.Null(unmasteredPresentation.VarietyName);
+        Assert.True(unmasteredPresentation.GenotypeKnown);
+        Assert.Equal("Golden Parsnip",unmasteredPresentation.VarietyName);
         var hardcorePresentation=VarietyPresentation.ForMaterial("m-1",record,masteredHardcore,catalog,core.Query,
             ResearchDifficulty.Hardcore,lookup);
         Assert.False(hardcorePresentation.Allowed);
@@ -59,13 +59,12 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Contains("Variety: Golden Parsnip",visible.TooltipSuffix!,StringComparison.Ordinal);
         Assert.Contains(visible.Detail.Sections,section=>section.Rows.Any(row=>
             row.Label==text.Text("material.field.variety")&&row.Value.Contains("Golden Parsnip",StringComparison.Ordinal)));
-        var hiddenNormal=CodexPresentation.BuildMaterial(lookupEntity,"Parsnip Seeds",catalog,core.Query,
+        var visibleWithoutMastery=CodexPresentation.BuildMaterial(lookupEntity,"Parsnip Seeds",catalog,core.Query,
             unmasteredNormal,ResearchDifficulty.Normal,text,null,variety:unmasteredPresentation);
-        Assert.DoesNotContain("Golden Parsnip",hiddenNormal.TooltipSuffix!,StringComparison.Ordinal);
-        Assert.DoesNotContain(hiddenNormal.Detail.Sections.SelectMany(section=>section.Rows),
-            row=>row.Value.Contains("Golden Parsnip",StringComparison.Ordinal));
-        Assert.Equal(text.Text("codex.state.untested"),
-            B9VarietySupport.FindRowValue(hiddenNormal.Detail.Sections,text.Text("material.field.variety")));
+        Assert.Contains("Variety: Golden Parsnip",visibleWithoutMastery.TooltipSuffix!,StringComparison.Ordinal);
+        Assert.Contains(visibleWithoutMastery.Detail.Sections,section=>section.Rows.Any(row=>
+            row.Label==text.Text("material.field.variety")&&row.Value.Contains("Golden Parsnip",StringComparison.Ordinal)));
+        Assert.DoesNotContain("Not yet mastered",visibleWithoutMastery.TooltipSuffix!,StringComparison.Ordinal);
         var hiddenHardcore=CodexPresentation.BuildMaterial(lookupEntity,"Parsnip Seeds",catalog,core.Query,
             masteredHardcore,ResearchDifficulty.Hardcore,text,null,variety:hardcorePresentation);
         Assert.DoesNotContain("Golden Parsnip",hiddenHardcore.TooltipSuffix!,StringComparison.Ordinal);
@@ -89,13 +88,13 @@ public sealed class B9VarietyPresentationUiTests
         var bankItem=new GeneBankRecordItem(bankVisible,false,text);
         Assert.Contains("Golden Parsnip",bankItem.DisplayLine,StringComparison.Ordinal);
         Assert.Contains("Golden Parsnip",bankItem.Summary,StringComparison.Ordinal);
-        var bankHidden=GeneBankPresentation.BuildRecords(new[]{bankRecord},catalog,core.Query,unmasteredNormal,
-            ResearchDifficulty.Normal,text,varietyLookup:lookup).Single();
-        Assert.Null(bankHidden.VisibleVarietyName);
-        Assert.DoesNotContain("Golden Parsnip",bankHidden.SearchText,StringComparison.Ordinal);
-        var hiddenBankItem=new GeneBankRecordItem(bankHidden,false,text);
-        Assert.DoesNotContain("Golden Parsnip",hiddenBankItem.DisplayLine,StringComparison.Ordinal);
-        Assert.DoesNotContain("Golden Parsnip",hiddenBankItem.Summary,StringComparison.Ordinal);
+        var bankVisibleWithoutMastery=GeneBankPresentation.BuildRecords(new[]{bankRecord},catalog,core.Query,
+            unmasteredNormal,ResearchDifficulty.Normal,text,varietyLookup:lookup).Single();
+        Assert.Equal("Golden Parsnip",bankVisibleWithoutMastery.VisibleVarietyName);
+        Assert.Contains("Golden Parsnip",bankVisibleWithoutMastery.SearchText,StringComparison.Ordinal);
+        var visibleBankItem=new GeneBankRecordItem(bankVisibleWithoutMastery,false,text);
+        Assert.Contains("Golden Parsnip",visibleBankItem.DisplayLine,StringComparison.Ordinal);
+        Assert.Contains("Golden Parsnip",visibleBankItem.Summary,StringComparison.Ordinal);
         var bankHardcore=GeneBankPresentation.BuildRecords(new[]{bankRecord},catalog,core.Query,masteredHardcore,
             ResearchDifficulty.Hardcore,text,varietyLookup:lookup).Single();
         Assert.Null(bankHardcore.VisibleVarietyName);
@@ -140,13 +139,17 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Equal(text.Text("codex.state.restricted"),
             B9VarietySupport.FindRowValue(normalDetail.Sections,text.Text("variety.field.chromosomes")));
 
+        var hardNoMaterial=VarietyPresentation.BuildDetail(variety,null,null,null,catalog,core.Query,
+            masteredNormal,ResearchDifficulty.Hard,text,service,rules,
+            EvaluationAuthority.HostAuthoritative,"save-test");
         var hardDetail=VarietyPresentation.BuildDetail(variety,lookupEntity,"(O)472","vegetable",catalog,core.Query,
             masteredNormal,ResearchDifficulty.Hard,text,service,rules,EvaluationAuthority.HostAuthoritative,"save-test");
-        Assert.True(hardDetail.Available);
-        Assert.Equal(text.Text("codex.state.restricted"),
-            B9VarietySupport.FindRowValue(hardDetail.Sections,text.Text("variety.field.chromosomes")));
-        Assert.Contains(hardDetail.Sections.SelectMany(section=>section.Rows),row=>
-            row.Label==text.Text("material.field.genotype")&&row.Value!=text.Text("codex.state.restricted"));
+        Assert.False(hardDetail.Available);
+        Assert.Equal(text.Text("variety.detail.unavailable.material"),hardDetail.Note);
+        Assert.Equal(hardNoMaterial.Note,hardDetail.Note);
+        Assert.Equal(hardNoMaterial.Sections.Count,hardDetail.Sections.Count);
+        Assert.DoesNotContain(variety.GenotypeKey,JsonSerializer.Serialize(hardDetail.Sections),
+            StringComparison.Ordinal);
 
         // 硬核隐藏已掌握遗传信息时，即使存在匹配材料也与“无合法材料”返回同一不可用状态，避免通过详情可用性探测隐藏匹配。
         var hardcoreDetail=VarietyPresentation.BuildDetail(variety,lookupEntity,"(O)472","vegetable",catalog,
@@ -167,22 +170,24 @@ public sealed class B9VarietyPresentationUiTests
         Assert.DoesNotContain(variety.GenotypeKey,JsonSerializer.Serialize(hardcoreDetail.Sections),
             StringComparison.Ordinal);
 
-        // 普通难度未掌握完整基因型时同样与“无合法材料”无差异，不能用详情可用性/额外分组探测材料是否匹配已登记品种。
+        // 普通难度不使用 Mastered 检测记录作为前置：未掌握知识但实际基因型可见时详情正常可读。
         var normalUnmasteredDetail=VarietyPresentation.BuildDetail(variety,lookupEntity,"(O)472","vegetable",catalog,
             core.Query,unmasteredNormal,ResearchDifficulty.Normal,text,service,rules,
             EvaluationAuthority.HostAuthoritative,"save-test");
         var normalUnmasteredNoMaterial=VarietyPresentation.BuildDetail(variety,null,null,null,catalog,core.Query,
             unmasteredNormal,ResearchDifficulty.Normal,text,service,rules,
             EvaluationAuthority.HostAuthoritative,"save-test");
-        Assert.False(normalUnmasteredDetail.Available);
-        Assert.Equal(text.Text("variety.detail.unavailable.material"),normalUnmasteredDetail.Note);
-        Assert.Equal(normalUnmasteredNoMaterial.Note,normalUnmasteredDetail.Note);
-        Assert.Equal(normalUnmasteredNoMaterial.Sections.Count,normalUnmasteredDetail.Sections.Count);
-        Assert.Single(normalUnmasteredDetail.Sections);
-        Assert.DoesNotContain("Golden Parsnip",normalUnmasteredDetail.Sections.SelectMany(section=>section.Rows)
-            .Where(row=>row.Label!=text.Text("variety.field.name")).Select(row=>row.Value));
-        Assert.DoesNotContain("final sale price = vanilla final sale price",
-            JsonSerializer.Serialize(normalUnmasteredDetail.Sections),StringComparison.OrdinalIgnoreCase);
+        Assert.True(normalUnmasteredDetail.Available);
+        var normalUnmasteredGenotype=B9VarietySupport.FindRowValue(normalUnmasteredDetail.Sections,
+            text.Text("material.field.genotype"));
+        Assert.True(normalUnmasteredGenotype!=null&&
+            normalUnmasteredGenotype!=text.Text("codex.state.restricted")&&
+            normalUnmasteredGenotype!=text.Text("codex.state.untested")&&
+            normalUnmasteredGenotype!=text.Text("codex.state.unknown"));
+        Assert.Contains(normalUnmasteredDetail.Sections.SelectMany(section=>section.Rows),row=>
+            row.Value.Contains("final sale price = vanilla final sale price",StringComparison.OrdinalIgnoreCase));
+        Assert.False(normalUnmasteredNoMaterial.Available);
+        Assert.Equal(text.Text("variety.detail.unavailable.material"),normalUnmasteredNoMaterial.Note);
 
         // 无合法材料/无内容/身份不匹配：给出不可用状态，不反序列化虚构基因型。
         var noMaterial=VarietyPresentation.BuildDetail(variety,null,null,null,catalog,core.Query,masteredNormal,
@@ -225,8 +230,9 @@ public sealed class B9VarietyPresentationUiTests
             ResearchDifficulty.Normal));
         Assert.Null(VarietyPresentation.RegistrationVisibilityFailure(record,masteredNormal,catalog,core.Query,
             ResearchDifficulty.Casual));
-        Assert.Null(VarietyPresentation.RegistrationVisibilityFailure(record,masteredNormal,catalog,core.Query,
-            ResearchDifficulty.Hard));
+        Assert.Equal(VarietyMutationStatus.GenotypeNotVisible,
+            VarietyPresentation.RegistrationVisibilityFailure(record,masteredNormal,catalog,core.Query,
+                ResearchDifficulty.Hard));
         Assert.Equal(VarietyMutationStatus.Unavailable,
             VarietyPresentation.RegistrationVisibilityFailure(record,masteredNormal,null,core.Query,
                 ResearchDifficulty.Normal));

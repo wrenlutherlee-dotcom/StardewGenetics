@@ -181,6 +181,8 @@ internal static class CodexPresentation
         sections.Add(new(text.Text("material.section.overview"),overview));
 
         var individual=genetic.Kind==GeneticMaterialKind.Individual;
+        IReadOnlyList<GenotypeGeneEntry> actualGenes=Array.Empty<GenotypeGeneEntry>();
+        bool actualGenesAvailable=individual&&TryGetActualGenes(record,out actualGenes);
         IReadOnlyList<PhenotypeEffect>? resolvedEffects=null;
         EvaluationPhenotypeInput phenotypeInput=EvaluationPhenotypeInput.Unavailable();
         if(individual)
@@ -227,29 +229,16 @@ internal static class CodexPresentation
             }));
 
         var genotypeRows=new List<PresentationRow>();
-        bool genotypeMastered=false;
-        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics))
-        {
-            var mastered=FindMasteredGenotype(state,lookup.MaterialId,record,catalog);
-            if(mastered!=null)
-            {
-                genotypeMastered=true;
-                genotypeRows.Add(new(text.Text("material.field.genotype"),
-                    FormatGenotype(mastered.Genes,text)));
-                genotypeRows.Add(new(text.Text("material.field.alleles"),
-                    FormatAlleleSymbols(mastered.Genes)));
-            }
-            else
-            {
-                genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.untested")));
-                genotypeRows.Add(new(text.Text("material.field.alleles"),text.Text("codex.state.untested")));
-            }
-        }
-        else
-        {
-            genotypeRows.Add(new(text.Text("material.field.genotype"),text.Text("codex.state.restricted")));
-            genotypeRows.Add(new(text.Text("material.field.alleles"),text.Text("codex.state.restricted")));
-        }
+        string genotypeValue=access.HasFlag(GeneticInfoAccess.ActualGenotype)
+            ?(actualGenesAvailable?FormatGenotype(actualGenes,text):
+                individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable"))
+            :text.Text("codex.state.restricted");
+        string alleleValue=access.HasFlag(GeneticInfoAccess.ActualAlleles)
+            ?(actualGenesAvailable?FormatAlleleSymbols(actualGenes):
+                individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable"))
+            :text.Text("codex.state.restricted");
+        genotypeRows.Add(new(text.Text("material.field.genotype"),genotypeValue));
+        genotypeRows.Add(new(text.Text("material.field.alleles"),alleleValue));
         sections.Add(new(text.Text("material.section.genotype"),genotypeRows));
 
         var lineageRows=new List<PresentationRow>();
@@ -325,7 +314,7 @@ internal static class CodexPresentation
             sections.Add(new(text.Text("material.section.tasting"),tastingRows));
         }
 
-        var note=HasRestrictedMaterialInfo(access,genotypeMastered)
+        var note=HasRestrictedMaterialInfo(access)
             ?text.Text("material.note.restricted")
             :string.Empty;
         var detail=new MaterialDetailViewModel(title,name,statusLabel,note,sections,help,varietyPanel);
@@ -341,8 +330,9 @@ internal static class CodexPresentation
             tooltipLines.Add(text.Format("tooltip.traits",string.Join(text.Text("tooltip.separator"),phenotype.TooltipParts)));
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
             tooltipLines.Add(text.Format("tooltip.ploidy",text.PloidyText(genetic.Ploidy)));
-        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics))
-            tooltipLines.Add(text.Text(genotypeMastered?"tooltip.genotype.mastered":"tooltip.genotype.untested"));
+        if(access.HasFlag(GeneticInfoAccess.ActualGenotype))
+            tooltipLines.Add(text.Text(!individual?"tooltip.genotype.not-applicable":
+                actualGenesAvailable?"tooltip.genotype.known":"tooltip.genotype.unknown"));
         else
             tooltipLines.Add(text.Text("tooltip.genotype.restricted"));
         if(variety!=null&&variety.Allowed&&variety.GenotypeKnown&&
@@ -361,12 +351,15 @@ internal static class CodexPresentation
     private static MaterialPresentation Unavailable(string title,string name,string status,string note,
         GeneticsBrowserText text,string help)=>StatusOnly(title,name,status,note,text,help);
 
-    private static bool HasRestrictedMaterialInfo(GeneticInfoAccess access,bool genotypeMastered)
+    private static bool HasRestrictedMaterialInfo(GeneticInfoAccess access)
     {
-        if(!access.HasFlag(GeneticInfoAccess.MasteredGenetics))return true;
+        if(!access.HasFlag(GeneticInfoAccess.ObservablePhenotype))return true;
+        if(!access.HasFlag(GeneticInfoAccess.PhenotypeValues))return true;
         if(!access.HasFlag(GeneticInfoAccess.MaterialPloidy))return true;
+        if(!access.HasFlag(GeneticInfoAccess.ActualGenotype))return true;
+        if(!access.HasFlag(GeneticInfoAccess.ActualAlleles))return true;
         if(!access.HasFlag(GeneticInfoAccess.LineageAndGeneration))return true;
-        return !genotypeMastered&&!access.HasFlag(GeneticInfoAccess.PhenotypeValues);
+        return false;
     }
 
     internal sealed record VisiblePhenotypeRow(string EffectId,string Label,string Value);
@@ -397,6 +390,8 @@ internal static class CodexPresentation
         if(effects==null)
             return new(Array.Empty<PresentationRow>(),Array.Empty<string>(),Array.Empty<VisiblePhenotypeRow>());
         var access=GeneticsVisibility.AccessFor(difficulty);
+        if(!access.HasFlag(GeneticInfoAccess.ObservablePhenotype))
+            return new(Array.Empty<PresentationRow>(),Array.Empty<string>(),Array.Empty<VisiblePhenotypeRow>());
         var rows=new List<PresentationRow>();
         var tooltip=new List<string>();
         var details=new List<VisiblePhenotypeRow>();
@@ -485,7 +480,7 @@ internal static class CodexPresentation
             if(entry.ObservedPloidies.Count==0)continue;
             entries.Add(BuildPloidyEntry(entry,value.Item2,text));
         }
-        if(access.HasFlag(GeneticInfoAccess.MasteredGenetics))
+        if(access.HasFlag(GeneticInfoAccess.ActualAlleles))
         {
             foreach(var entry in state.Alleles)
             {
@@ -497,6 +492,9 @@ internal static class CodexPresentation
                     string.Equals(allele.Id,entry.AlleleId,StringComparison.Ordinal)))continue;
                 entries.Add(BuildAlleleEntry(entry,speciesInfo.Item2,speciesInfo.Item3,locus,access,text));
             }
+        }
+        if(access.HasFlag(GeneticInfoAccess.ActualGenotype))
+        {
             foreach(var entry in state.Genotypes)
             {
                 if(!validSpecies.TryGetValue((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion),out var speciesInfo))
@@ -731,26 +729,25 @@ internal static class CodexPresentation
         };
     }
 
-    internal static GenotypeKnowledgeEntry? FindMasteredGenotype(CodexSaveState? state,string? materialId,
-        GeneticRecord record,GeneticsCatalog catalog)
+    /// <summary>从真实遗传记录提取当前实际基因型基因列表；仅用于已获权限允许的展示或比较，不依赖知识掌握记录。</summary>
+    internal static bool TryGetActualGenes(GeneticRecord? record,out IReadOnlyList<GenotypeGeneEntry> genes)
     {
-        if(state==null||string.IsNullOrWhiteSpace(materialId))return null;
-        var detection=state.Detections.FirstOrDefault(item=>
-            string.Equals(item.MaterialId,materialId,StringComparison.Ordinal));
-        if(detection==null||detection.Level!=KnowledgeLevel.Mastered||
-            !string.Equals(detection.SpeciesId,record.Material.Identity.SpeciesId,StringComparison.Ordinal)||
-            !string.Equals(detection.SchemaId,record.Material.Identity.Schema.Id,StringComparison.Ordinal)||
-            detection.SchemaVersion!=record.Material.Identity.Schema.Version)return null;
-        var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==record.Material.Identity.Schema);
-        if(schema==null)return null;
-        var key=GenotypeSignature.Compute(record,schema);
-        if(string.IsNullOrWhiteSpace(key)||!string.Equals(key,detection.GenotypeKey,StringComparison.Ordinal))
-            return null;
-        return state.Genotypes.FirstOrDefault(item=>
-            string.Equals(item.SpeciesId,detection.SpeciesId,StringComparison.Ordinal)&&
-            string.Equals(item.SchemaId,detection.SchemaId,StringComparison.Ordinal)&&
-            item.SchemaVersion==detection.SchemaVersion&&
-            string.Equals(item.GenotypeKey,detection.GenotypeKey,StringComparison.Ordinal));
+        genes=Array.Empty<GenotypeGeneEntry>();
+        var material=record?.Material;
+        if(material?.Genes==null||material.Genes.Count==0)return false;
+        var list=new List<GenotypeGeneEntry>(material.Genes.Count);
+        foreach(var pair in material.Genes.OrderBy(item=>item.Key,StringComparer.Ordinal))
+        {
+            if(string.IsNullOrWhiteSpace(pair.Key)||pair.Value==null||pair.Value.Count==0)return false;
+            if(pair.Value.Any(string.IsNullOrWhiteSpace))return false;
+            list.Add(new GenotypeGeneEntry
+            {
+                LocusId=pair.Key,
+                Alleles=pair.Value.ToList()
+            });
+        }
+        genes=list.AsReadOnly();
+        return genes.Count>0;
     }
 
     internal static string FormatGenotype(IReadOnlyList<GenotypeGeneEntry> genes,GeneticsBrowserText text)=>

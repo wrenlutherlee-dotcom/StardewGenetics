@@ -60,8 +60,8 @@ public sealed class B3GeneBankViewModelTests
                 PloidyVisible=ploidyVisible,
                 VisiblePloidy=ploidyVisible?ploidy:null,
                 VisiblePloidyText=ploidyVisible&&ploidy.HasValue?ploidy.Value+"n":"Restricted by research difficulty",
-                MasteredAllowed=mastered,
-                GenotypeMasteredVisible=mastered&&genotypeKey!=null,
+                GenotypeAllowed=mastered,
+                GenotypeVisible=mastered&&genotypeKey!=null,
                 VisibleGenotypeKey=mastered?genotypeKey:null,
                 VisibleGenotypeText=mastered?genotypeKey??"Untested":"Restricted by research difficulty",
                 VisibleAlleleText=mastered?genotypeKey??"Untested":"Restricted by research difficulty",
@@ -763,13 +763,13 @@ public sealed class B3GeneBankViewModelTests
         Assert.All(vm.Entries,entry=>Assert.Equal(2,entry.View.VisibleGeneration));
         vm.SelectGeneration(vm.GenerationFilters[0]);
 
-        vm.SelectGroupMode(vm.GroupModes.Single(option=>option.Mode==GeneBankGroupMode.MasteredGenotype));
+        vm.SelectGroupMode(vm.GroupModes.Single(option=>option.Mode==GeneBankGroupMode.Genotype));
         Assert.True(vm.HasGroupFilter);
         Assert.True(vm.GroupFilters.Count>=3);
         var groupOption=vm.GroupFilters[1];
         vm.SelectGroup(groupOption);
         Assert.All(vm.Entries,entry=>
-            Assert.Equal(groupOption.Key,GeneBankGrouping.GroupKey(entry.View,GeneBankGroupMode.MasteredGenotype)));
+            Assert.Equal(groupOption.Key,GeneBankGrouping.GroupKey(entry.View,GeneBankGroupMode.Genotype)));
         vm.SelectGroup(vm.GroupFilters[0]);
         vm.SelectGroupMode(vm.GroupModes[0]);
 

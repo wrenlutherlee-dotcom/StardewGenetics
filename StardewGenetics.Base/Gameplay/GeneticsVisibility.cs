@@ -9,7 +9,10 @@ internal enum ResearchDifficulty
     Hardcore=3
 }
 
-/// <summary>遗传信息展示权限位；由科研难度映射，供全部玩家界面统一过滤。</summary>
+/// <summary>
+/// 遗传信息展示权限位；由科研难度映射，供全部玩家界面统一过滤。
+/// 实际基因型/等位基因权限独立于知识掌握状态，Mastered 记录不再是访问前置条件。
+/// </summary>
 [Flags]
 internal enum GeneticInfoAccess
 {
@@ -22,12 +25,14 @@ internal enum GeneticInfoAccess
     SpeciesAlleleReference=1<<5,
     AlleleDominance=1<<6,
     TraitConditions=1<<7,
-    MasteredGenetics=1<<8,
-    LineageAndGeneration=1<<9,
-    ExactOffspringPrediction=1<<10
+    ActualGenotype=1<<8,
+    ActualAlleles=1<<9,
+    LineageAndGeneration=1<<10,
+    ExactOffspringPrediction=1<<11,
+    UseEvaluationValues=1<<12
 }
 
-/// <summary>B2 候选默认可见性规则：四档科研难度按统一权限表过滤所有界面与检索数据。</summary>
+/// <summary>统一遗传信息可见性规则：四档科研难度按已确认权限矩阵过滤所有界面与检索数据。</summary>
 internal static class GeneticsVisibility
 {
     internal static readonly ResearchDifficulty[] All=
@@ -40,20 +45,22 @@ internal static class GeneticsVisibility
         GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
         GeneticInfoAccess.ChromosomeStructure|GeneticInfoAccess.SpeciesAlleleReference|
         GeneticInfoAccess.AlleleDominance|GeneticInfoAccess.TraitConditions|
-        GeneticInfoAccess.MasteredGenetics|GeneticInfoAccess.LineageAndGeneration|
-        GeneticInfoAccess.ExactOffspringPrediction;
+        GeneticInfoAccess.ActualGenotype|GeneticInfoAccess.ActualAlleles|
+        GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.ExactOffspringPrediction|
+        GeneticInfoAccess.UseEvaluationValues;
 
     internal const GeneticInfoAccess NormalAccess=
         GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype|
         GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
         GeneticInfoAccess.SpeciesAlleleReference|GeneticInfoAccess.AlleleDominance|
-        GeneticInfoAccess.MasteredGenetics|GeneticInfoAccess.LineageAndGeneration|
-        GeneticInfoAccess.ExactOffspringPrediction;
+        GeneticInfoAccess.ActualGenotype|GeneticInfoAccess.ActualAlleles|
+        GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.ExactOffspringPrediction|
+        GeneticInfoAccess.UseEvaluationValues;
 
     internal const GeneticInfoAccess HardAccess=
         GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype|
         GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
-        GeneticInfoAccess.MasteredGenetics|GeneticInfoAccess.LineageAndGeneration;
+        GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.UseEvaluationValues;
 
     internal const GeneticInfoAccess HardcoreAccess=
         GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype;

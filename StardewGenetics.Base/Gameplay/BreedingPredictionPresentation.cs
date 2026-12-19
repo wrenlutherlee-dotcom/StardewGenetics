@@ -43,13 +43,13 @@ internal sealed class BreedingPredictionPolicy
                 RestrictedReasonKey="breeding.prediction.reason.difficulty_restricted"
             };
         }
-        bool showGenotype=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics);
+        bool showGenotype=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype);
         bool showPhenotype=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ObservablePhenotype);
         return new BreedingPredictionPolicy
         {
             ExactAllowed=true,
             ShowGenotype=showGenotype,
-            ShowAlleles=showGenotype,
+            ShowAlleles=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles),
             ShowChromosome=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ChromosomeStructure),
             ShowPloidy=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy),
             ShowPhenotype=showPhenotype,

@@ -309,7 +309,8 @@ internal static class EngineeringStructureBuilder
         var text = context.Text ?? new GeneticsBrowserText();
         var access = GeneticsVisibility.AccessFor(context.Difficulty);
         bool showStructure = access.HasFlag(GeneticInfoAccess.ChromosomeStructure);
-        bool showLocusAlleles = access.HasFlag(GeneticInfoAccess.SpeciesAlleleReference);
+        bool showReferenceAlleles = access.HasFlag(GeneticInfoAccess.SpeciesAlleleReference);
+        bool showActualAlleles = access.HasFlag(GeneticInfoAccess.ActualAlleles);
         bool showDominance = access.HasFlag(GeneticInfoAccess.AlleleDominance);
         bool showPloidy = access.HasFlag(GeneticInfoAccess.MaterialPloidy);
         bool showTraitConditions = access.HasFlag(GeneticInfoAccess.TraitConditions);
@@ -318,7 +319,7 @@ internal static class EngineeringStructureBuilder
         string materialName = string.IsNullOrWhiteSpace(context.MaterialName) ? text.Text("engineering.structure.no-selection") : context.MaterialName;
         if (record?.Material == null)
         {
-            return EmptyView(context.Mode, materialName, emptyLabel, text, showLocusAlleles);
+            return EmptyView(context.Mode, materialName, emptyLabel, text, showActualAlleles);
         }
         var material = record.Material;
         var species = context.Catalog?.Species.FirstOrDefault(item =>
@@ -343,7 +344,7 @@ internal static class EngineeringStructureBuilder
         bool emptyMaterial = material.Ploidy <= 0 || material.Genes.Count == 0;
         string notice = emptyMaterial
             ? text.Text("engineering.structure.empty-material")
-            : showLocusAlleles ? string.Empty : text.Text("engineering.structure.loci.restricted");
+            : showActualAlleles ? string.Empty : text.Text("engineering.structure.loci.restricted");
         string summary = showPloidy
             ? text.Format("engineering.structure.summary", speciesName, ploidyText)
             : speciesName;
@@ -408,9 +409,10 @@ internal static class EngineeringStructureBuilder
                             int index = -1;
                             for (int i = 0; i < positions.Count; i++)
                                 if (positions[i] == homolog) { index = i; break; }
-                            string allele = index >= 0 && index < alleles.Count && !string.IsNullOrWhiteSpace(alleles[index])
+                            string allele = showActualAlleles && index >= 0 && index < alleles.Count &&
+                                !string.IsNullOrWhiteSpace(alleles[index])
                                 ? alleles[index]
-                                : text.Text("codex.state.unknown");
+                                : text.Text(showActualAlleles ? "codex.state.unknown" : "codex.state.restricted");
                             parts.Add(string.Concat(locusName, "@", locus.Position.ToString(CultureInfo.InvariantCulture),
                                 text.Text("tooltip.pair-separator"), allele));
                         }
@@ -445,7 +447,7 @@ internal static class EngineeringStructureBuilder
         bool showLocusFilter = false;
         if (context.Mode == EngineeringStructureViewMode.Loci)
         {
-            if (!showLocusAlleles)
+            if (!showActualAlleles)
             {
                 locusNotice = text.Text("engineering.structure.loci.restricted");
             }
@@ -455,7 +457,7 @@ internal static class EngineeringStructureBuilder
             }
             else
             {
-                showLocusFilter = material.Ploidy > 1;
+                showLocusFilter = showPloidy && material.Ploidy > 1;
                 IEnumerable<LocusSpec> ordered = showStructure
                     ? schema.Loci.OrderBy(item => item.Chromosome).ThenBy(item => item.Position)
                         .ThenBy(item => item.Id, StringComparer.Ordinal)
@@ -471,11 +473,13 @@ internal static class EngineeringStructureBuilder
                             locus.Chromosome.ToString(CultureInfo.InvariantCulture),
                             locus.Position.ToString(CultureInfo.InvariantCulture))
                         : string.Equals(name, locus.Id, StringComparison.Ordinal) ? name : string.Concat(name, " (", locus.Id, ")");
-                    string referenceLabel = string.Join(text.Text("tooltip.separator"), locus.Alleles
-                        .OrderBy(allele => allele.Id, StringComparer.Ordinal)
-                        .Select(allele => showDominance
-                            ? string.Format(CultureInfo.InvariantCulture, "{0} ({1})", allele.Id, allele.Dominance)
-                            : allele.Id));
+                    string referenceLabel = showReferenceAlleles
+                        ? string.Join(text.Text("tooltip.separator"), locus.Alleles
+                            .OrderBy(allele => allele.Id, StringComparer.Ordinal)
+                            .Select(allele => showDominance
+                                ? string.Format(CultureInfo.InvariantCulture, "{0} ({1})", allele.Id, allele.Dominance)
+                                : allele.Id))
+                        : text.Text("codex.state.restricted");
                     string referenceLine = text.Format("engineering.structure.reference-alleles", referenceLabel);
                     bool present = material.Genes.TryGetValue(locus.Id, out var copies) && copies != null && copies.Count > 0;
                     bool phaseKnown = present && CopyPositions.TryGet(material, locus.Id, locus.Chromosome, out var positions) &&

@@ -374,7 +374,7 @@ internal static class UseEvaluationPresenter
                 notes.Add(OptionalOmissionNote(contribution.Status,contribution.EffectName,text));
         }
         if(showScore&&phenotype!=null&&phenotype.Status==EvaluationInputStatus.Trusted&&
-            GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.PhenotypeValues))
+            GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.UseEvaluationValues))
         {
             EvaluationRuleResolution resolution;
             try

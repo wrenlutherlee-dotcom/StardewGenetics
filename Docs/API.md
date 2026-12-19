@@ -72,6 +72,10 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - **查询权限与失效规则**：调用方必须是已安装模组所有者 ID（由 Host `ModRegistry` 校验）且 Host 已初始化；Host 仅主玩家/主屏/世界就绪/存档会话可用时执行（客机返回 `Unauthorized`，未就绪返回 `Unavailable`）。实体匹配校验绑定格式/存档身份、材料存在与活动状态（`core.active`/`core.stored`）、数量与物品堆叠一致、物种/角色显式映射及植株存活/加载位置归属；不按物品类型猜测身份。只读材料索引按 Core 提交代次缓存（提交或保存加载/关闭时失效），不修改实体、Core 或持久化文件；任何异常/非法输入安全返回不可用/无效状态。
 - **Base 使用边界**：Base `CodexRuntime` 仅通过该接口与既有只读查询获取材料，经 Base 内部 `GeneticsVisibility` 按存档科研难度过滤后构建悬停/详情/图鉴；普通无绑定物品返回 `Unbound` 并保持原版提示不变；Guest 无法通过该接口读取主机材料，仅可读主机同步的共享图鉴快照（Base 侧 SMAPI 消息协议，不改变公共 API）。真实游戏实体匹配与钩子兼容仍待 B10 实机验证；自动化覆盖纯逻辑状态矩阵与 `StartupApi` 权限/失败安全。
 
+## Alpha R04.2-A 遗传信息可见性统一（无公共 API 变更，保持 `0.3.0-alpha` / Core API `0.2.0-alpha`）
+
+- 本轮仅调整 Base 内部 `GeneticsVisibility` 权限语义、展示投影、视图模型、客机共享快照校验与本地化测试；不新增/修改 Host 公共接口、能力位、返回记录形状、API 版本、持久化格式或同步协议版本。`HostEngineeringInfoVisibility` 四档公共枚举与 `IGeneticsHostApi`/`IGeneticsHostEntityInspection`/`IGeneticsHostMaterialEligibility` 等既有契约保持不变；Base 由统一权限位派生 Host 工程可见性档位并在展示层防御性遮蔽隐藏字段。`GeneBankGuestSync` 内部消息字段保持既有线缆 JSON 名以兼容旧端读取（实际 C# 属性语义更新为通用可见性，不再表示 Mastered 掌握状态），协议版本 1 不变。详见 [REQUIREMENTS.md](REQUIREMENTS.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 与 [TESTING.md](TESTING.md) Alpha R04.2-A。
+
 ## Alpha R03-R1 材料资格统一只读查询兼容扩展（保持 `0.3.0-alpha`）
 
 - **必要性与范围**：Alpha R03 的 Base 材料筛选复用 `InspectEntity` 与目录映射，但 Base 无法访问 Host 内部收获事务回执，只能对“兼用种子（物品同时映射 `seed` 与 `harvest`）”一律置灰 `harvest_role_unproven`，导致具有合法收获来源证明的咖啡豆等合法材料被错误拒绝。该问题与具体物品 ID 无关，属于 Host 权威材料身份/来源证明无法通过公共只读契约表达。新增最小只读接口 `IGeneticsHostMaterialEligibility`（`StartupApi` 实现）与能力位 `HostApiCapabilities.MaterialEligibility=1<<18`；不修改 `IGeneticsHostApi`、`IGeneticsHostEntityInspection` 既有方法签名，不改变 API 版本、存档/事务格式或 `RealRemoteWritesEnabled=false`，不新增任何写入/事务授权/持久化入口。

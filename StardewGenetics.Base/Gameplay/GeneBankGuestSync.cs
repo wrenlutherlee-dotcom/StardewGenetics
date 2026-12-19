@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace StardewGenetics.Base;
 
@@ -39,8 +40,12 @@ internal sealed class GeneBankSharedRecord
     public bool PloidyVisible {get;set;}
     public int? VisiblePloidy {get;set;}
     public string PloidyText {get;set;}="";
-    public bool MasteredAllowed {get;set;}
-    public bool GenotypeMasteredVisible {get;set;}
+    /// <summary>线缆兼容字段名沿用旧 MasteredAllowed；语义为当前难度允许展示实际基因型。</summary>
+    [JsonPropertyName("MasteredAllowed")]
+    public bool GenotypeAllowed {get;set;}
+    /// <summary>线缆兼容字段名沿用旧 GenotypeMasteredVisible；语义为已投影可见的实际基因型。</summary>
+    [JsonPropertyName("GenotypeMasteredVisible")]
+    public bool GenotypeVisible {get;set;}
     public string? GenotypeKey {get;set;}
     public string GenotypeText {get;set;}="";
     public string AlleleText {get;set;}="";
@@ -122,6 +127,14 @@ internal sealed class GeneBankGuestSession
         foreach(var record in message.Records)
         {
             if(!GeneBankSharedSync.Valid(record)||!seen.Add(record.RecordId))return false;
+            // 客机再次按当前难度校验主机投影：禁止难度不允许的实际基因型/倍性/家系标记进入共享视图。
+            if(!GeneticsVisibility.Allows(message.Difficulty,GeneticInfoAccess.ActualGenotype)&&
+                (record.GenotypeAllowed||record.GenotypeVisible||record.GenotypeKey!=null))return false;
+            if(!GeneticsVisibility.Allows(message.Difficulty,GeneticInfoAccess.MaterialPloidy)&&
+                (record.PloidyVisible||record.VisiblePloidy.HasValue))return false;
+            if(!GeneticsVisibility.Allows(message.Difficulty,GeneticInfoAccess.LineageAndGeneration)&&
+                (record.LineageAllowed||!string.IsNullOrEmpty(record.LineageKey)||
+                    record.VisibleGeneration.HasValue))return false;
         }
         SessionId=message.SessionId;
         Revision=message.Revision;
@@ -159,6 +172,8 @@ internal static class GeneBankSharedSync
             record.Traits==null||record.Traits.Count>GeneBankGuestSession.MaximumTraits||
             record.Sections==null||record.Sections.Count>GeneBankGuestSession.MaximumSections)return false;
         if(record.GenotypeKey!=null&&!ValidToken(record.GenotypeKey))return false;
+        if(record.GenotypeVisible&&!record.GenotypeAllowed)return false;
+        if(!record.GenotypeVisible&&record.GenotypeKey!=null)return false;
         if(record.LineageKey!=null&&!Text(record.LineageKey,256))return false;
         foreach(var trait in record.Traits)
         {
@@ -192,9 +207,9 @@ internal static class GeneBankSharedSync
             PloidyVisible=view.PloidyVisible,
             VisiblePloidy=view.PloidyVisible?view.VisiblePloidy:null,
             PloidyText=view.VisiblePloidyText,
-            MasteredAllowed=view.MasteredAllowed,
-            GenotypeMasteredVisible=view.GenotypeMasteredVisible,
-            GenotypeKey=view.GenotypeMasteredVisible?view.VisibleGenotypeKey:null,
+            GenotypeAllowed=view.GenotypeAllowed,
+            GenotypeVisible=view.GenotypeVisible,
+            GenotypeKey=view.GenotypeVisible?view.VisibleGenotypeKey:null,
             GenotypeText=view.VisibleGenotypeText,
             AlleleText=view.VisibleAlleleText,
             LineageAllowed=view.LineageAllowed,
@@ -266,11 +281,15 @@ internal static class GeneBankSharedSync
             PloidyVisible=record.PloidyVisible,
             VisiblePloidy=record.PloidyVisible?record.VisiblePloidy:null,
             VisiblePloidyText=record.PloidyText,
-            MasteredAllowed=record.MasteredAllowed,
-            GenotypeMasteredVisible=record.GenotypeMasteredVisible,
-            VisibleGenotypeKey=record.GenotypeMasteredVisible?record.GenotypeKey:null,
-            VisibleGenotypeText=record.GenotypeText,
-            VisibleAlleleText=record.AlleleText,
+            GenotypeAllowed=record.GenotypeAllowed,
+            GenotypeVisible=record.GenotypeVisible,
+            VisibleGenotypeKey=record.GenotypeVisible?record.GenotypeKey:null,
+            VisibleGenotypeText=record.GenotypeAllowed
+                ?record.GenotypeVisible?record.GenotypeText:text.Text("codex.state.unknown")
+                :text.Text("codex.state.restricted"),
+            VisibleAlleleText=record.GenotypeAllowed
+                ?record.GenotypeVisible?record.AlleleText:text.Text("codex.state.unknown")
+                :text.Text("codex.state.restricted"),
             LineageAllowed=record.LineageAllowed,
             VisibleLineageKey=record.LineageAllowed?record.LineageKey:string.Empty,
             VisibleLineageText=record.LineageText,

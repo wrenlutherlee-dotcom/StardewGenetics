@@ -44,9 +44,9 @@ public sealed class B3GeneBankPresentationTests
     }
 
     [Fact]
-    public void NormalMasteredRecordExposesVisiblePhenotypePloidyGenotypeAndLineage()
+    public void NormalRecordWithoutDetectionExposesVisiblePhenotypePloidyGenotypeAndLineage()
     {
-        var fixture=BuildTulipFixture(ResearchDifficulty.Normal,mastered:true);
+        var fixture=BuildTulipFixture(ResearchDifficulty.Normal,mastered:false);
         var save=fixture.Core.CreateSave("b3-view");
         save.Lifecycle.Track(fixture.Core.InitialMaterials.Create(Species("tulip")) with
         {
@@ -55,7 +55,8 @@ public sealed class B3GeneBankPresentationTests
         },"tulip-view",1,new GeneticTime("game",1),"e0");
         var tracked=save.Lifecycle.Find("tulip-view")!;
         var state=fixture.State;
-        Assert.True(CodexDiscovery.RecordDetection(state,"tulip-view",tracked,fixture.Catalog,fixture.Core.Query));
+        Assert.Empty(state.Detections);
+        Assert.Empty(state.Genotypes);
         var host=HostRecord(tracked,"tulip-view",1,2,false,"Tulip Seeds");
         var view=Assert.Single(GeneBankPresentation.BuildRecords(new[]{host},fixture.Catalog,fixture.Core.Query,
             state,ResearchDifficulty.Normal,fixture.Text));
@@ -66,12 +67,12 @@ public sealed class B3GeneBankPresentationTests
         Assert.True(view.PloidyVisible);
         Assert.Equal(2,view.VisiblePloidy);
         Assert.Equal("2n",view.VisiblePloidyText);
-        Assert.True(view.MasteredAllowed);
-        Assert.True(view.GenotypeMasteredVisible);
+        Assert.True(view.GenotypeAllowed);
+        Assert.True(view.GenotypeVisible);
         Assert.NotNull(view.VisibleGenotypeKey);
-        var mastered=Assert.Single(state.Genotypes);
-        var genotypeText=CodexPresentation.FormatGenotype(mastered.Genes,fixture.Text);
-        var alleleText=CodexPresentation.FormatAlleleSymbols(mastered.Genes);
+        Assert.True(CodexPresentation.TryGetActualGenes(tracked.Record,out var actualGenes));
+        var genotypeText=CodexPresentation.FormatGenotype(actualGenes,fixture.Text);
+        var alleleText=CodexPresentation.FormatAlleleSymbols(actualGenes);
         Assert.Equal(genotypeText,view.VisibleGenotypeText);
         Assert.Equal(alleleText,view.VisibleAlleleText);
         Assert.True(view.LineageAllowed);
@@ -82,8 +83,12 @@ public sealed class B3GeneBankPresentationTests
         Assert.Contains("Flower Color",view.SearchText,StringComparison.Ordinal);
         Assert.Contains("Orange Red",view.SearchText,StringComparison.Ordinal);
         Assert.Contains(genotypeText,view.SearchText,StringComparison.Ordinal);
+        Assert.Contains(alleleText,view.SearchText,StringComparison.Ordinal);
+        Assert.DoesNotContain("Not yet mastered",view.SearchText,StringComparison.Ordinal);
         Assert.True(view.Detail.HasSections);
         Assert.NotEmpty(view.Detail.Sections);
+        Assert.Empty(state.Detections);
+        Assert.Empty(state.Genotypes);
     }
 
     [Fact]
@@ -109,8 +114,8 @@ public sealed class B3GeneBankPresentationTests
         Assert.False(view.PloidyVisible);
         Assert.Null(view.VisiblePloidy);
         Assert.Equal("Restricted by research difficulty",view.VisiblePloidyText);
-        Assert.False(view.MasteredAllowed);
-        Assert.False(view.GenotypeMasteredVisible);
+        Assert.False(view.GenotypeAllowed);
+        Assert.False(view.GenotypeVisible);
         Assert.Null(view.VisibleGenotypeKey);
         Assert.Equal("Restricted by research difficulty",view.VisibleGenotypeText);
         Assert.Equal("Restricted by research difficulty",view.VisibleAlleleText);
@@ -131,50 +136,67 @@ public sealed class B3GeneBankPresentationTests
     }
 
     [Fact]
-    public void UntestedGenotypeIsNotUsedForSearchGroupingOrCompare()
+    public void MissingOrRestrictedGenotypeIsNotUsedForSearchGroupingOrCompare()
     {
         var fixture=BuildTulipFixture(ResearchDifficulty.Normal,mastered:false);
-        var save=fixture.Core.CreateSave("untested-view");
+        var save=fixture.Core.CreateSave("missing-view");
         save.Lifecycle.Track(fixture.Core.InitialMaterials.Create(Species("tulip")) with {MaterialId=null},
-            "tulip-untested",1,new GeneticTime("game",1),"e0");
-        var tracked=save.Lifecycle.Find("tulip-untested")!;
-        var host=HostRecord(tracked,"tulip-untested",1);
+            "tulip-missing",1,new GeneticTime("game",1),"e0");
+        var tracked=save.Lifecycle.Find("tulip-missing")!;
+        var host=HostRecord(tracked,"tulip-missing",1);
         var view=Assert.Single(GeneBankPresentation.BuildRecords(new[]{host},fixture.Catalog,fixture.Core.Query,
             fixture.State,ResearchDifficulty.Normal,fixture.Text));
-        Assert.True(view.MasteredAllowed);
-        Assert.False(view.GenotypeMasteredVisible);
-        Assert.Null(view.VisibleGenotypeKey);
-        Assert.Equal("Not yet mastered",view.VisibleGenotypeText);
-        Assert.Equal(view.VisibleGenotypeText,view.VisibleAlleleText);
-        var key=GeneBankGrouping.GroupKey(view,GeneBankGroupMode.MasteredGenotype);
-        Assert.Contains("genotype-untested",key,StringComparison.Ordinal);
+        Assert.True(view.GenotypeAllowed);
+        Assert.True(view.GenotypeVisible);
+        Assert.NotNull(view.VisibleGenotypeKey);
+        Assert.DoesNotContain("Not yet mastered",view.SearchText,StringComparison.Ordinal);
 
-        var first=new GeneBankRecordView
+        // 权限允许但实际基因型数据缺失时进入 Unknown 安全桶，不伪造“尚未掌握”。
+        var missing=new GeneBankRecordView
         {
             RecordId="r1",MaterialId="r1",ItemName="Parsnip Seeds",Quantity=1,Quality=0,QualityLabel="Normal",
-            SpeciesId="species.x",SpeciesName="Parsnip",MasteredAllowed=true,GenotypeMasteredVisible=false,
+            SpeciesId="species.x",SpeciesName="Parsnip",GenotypeAllowed=true,GenotypeVisible=false,
             VisibleGenotypeKey=null,PhenotypeSignature="growth=strong",
-            VisiblePloidyText="Restricted",VisibleGenotypeText=view.VisibleGenotypeText
+            VisiblePloidyText="2n",VisibleGenotypeText="Unknown",VisibleAlleleText="Unknown"
         };
-        var second=new GeneBankRecordView
+        var missingSecond=new GeneBankRecordView
         {
             RecordId="r2",MaterialId="r2",ItemName="Parsnip Seeds",Quantity=1,Quality=0,QualityLabel="Normal",
-            SpeciesId="species.x",SpeciesName="Parsnip",MasteredAllowed=true,GenotypeMasteredVisible=false,
+            SpeciesId="species.x",SpeciesName="Parsnip",GenotypeAllowed=true,GenotypeVisible=false,
             VisibleGenotypeKey=null,PhenotypeSignature="growth=strong",
-            VisiblePloidyText="Restricted",VisibleGenotypeText=view.VisibleGenotypeText
+            VisiblePloidyText="2n",VisibleGenotypeText="Unknown",VisibleAlleleText="Unknown"
         };
-        Assert.Equal(GeneBankGrouping.GroupKey(first,GeneBankGroupMode.MasteredGenotype),
-            GeneBankGrouping.GroupKey(second,GeneBankGroupMode.MasteredGenotype));
-        Assert.Equal("species|species.x",GeneBankGrouping.GroupKey(first,GeneBankGroupMode.Species));
+        var missingKey=GeneBankGrouping.GroupKey(missing,GeneBankGroupMode.Genotype);
+        Assert.Contains("genotype-unknown",missingKey,StringComparison.Ordinal);
+        Assert.Equal(missingKey,GeneBankGrouping.GroupKey(missingSecond,GeneBankGroupMode.Genotype));
+        Assert.Equal("species|species.x",GeneBankGrouping.GroupKey(missing,GeneBankGroupMode.Species));
         Assert.Contains("phenotype|species.x|growth=strong",
-            GeneBankGrouping.GroupKey(first,GeneBankGroupMode.VisiblePhenotype),StringComparison.Ordinal);
+            GeneBankGrouping.GroupKey(missing,GeneBankGroupMode.VisiblePhenotype),StringComparison.Ordinal);
+        var missingRows=GeneBankPresentation.BuildComparison(new[]{missing,missing},fixture.Text);
+        Assert.Contains(missingRows,row=>row.Label=="Genotype"&&row.Values.All(value=>value=="Unknown"));
 
-        var rows=GeneBankPresentation.BuildComparison(new[]{view,view},fixture.Text);
-        Assert.Contains(rows,row=>row.Label=="Genotype"&&row.Values.All(value=>
-            value.Contains("Not yet mastered",StringComparison.Ordinal)));
-        Assert.All(rows,row=>Assert.DoesNotContain(row.Values,
-            value=>value.Contains("Not yet mastered",StringComparison.Ordinal)&&row.Label!="Genotype"&&
-                row.Label!="Alleles"));
+        // 权限受限时进入 restricted 安全桶，比较与分组均不携带隐藏基因型。
+        var restricted=new GeneBankRecordView
+        {
+            RecordId="r3",MaterialId="r3",ItemName="Parsnip Seeds",Quantity=1,Quality=0,QualityLabel="Normal",
+            SpeciesId="species.x",SpeciesName="Parsnip",GenotypeAllowed=false,GenotypeVisible=false,
+            VisibleGenotypeKey=null,PhenotypeSignature="growth=strong",
+            VisiblePloidyText="2n",VisibleGenotypeText="Restricted by research difficulty",
+            VisibleAlleleText="Restricted by research difficulty"
+        };
+        var restrictedSecond=new GeneBankRecordView
+        {
+            RecordId="r4",MaterialId="r4",ItemName="Parsnip Seeds",Quantity=1,Quality=0,QualityLabel="Normal",
+            SpeciesId="species.x",SpeciesName="Parsnip",GenotypeAllowed=false,GenotypeVisible=false,
+            VisibleGenotypeKey=null,PhenotypeSignature="growth=strong",
+            VisiblePloidyText="2n",VisibleGenotypeText="Restricted by research difficulty",
+            VisibleAlleleText="Restricted by research difficulty"
+        };
+        var restrictedKey=GeneBankGrouping.GroupKey(restricted,GeneBankGroupMode.Genotype);
+        Assert.StartsWith("genotype-restricted|species.x",restrictedKey,StringComparison.Ordinal);
+        Assert.Equal(restrictedKey,GeneBankGrouping.GroupKey(restrictedSecond,GeneBankGroupMode.Genotype));
+        var restrictedRows=GeneBankPresentation.BuildComparison(new[]{restricted,restricted},fixture.Text);
+        Assert.All(restrictedRows,row=>Assert.Single(row.Values.Distinct(StringComparer.Ordinal)));
     }
 
     [Fact]
@@ -196,10 +218,12 @@ public sealed class B3GeneBankPresentationTests
             var view=Assert.Single(GeneBankPresentation.BuildRecords(new[]{host},fixture.Catalog,
                 fixture.Core.Query,fixture.State,difficulty,fixture.Text));
             bool ploidy=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy);
-            bool mastered=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics);
+            bool genotype=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype);
+            bool alleles=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles);
             bool lineage=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.LineageAndGeneration);
             Assert.Equal(ploidy,view.PloidyVisible);
-            Assert.Equal(mastered,view.MasteredAllowed);
+            Assert.Equal(genotype,view.GenotypeAllowed);
+            Assert.Equal(genotype,view.GenotypeVisible);
             Assert.Equal(lineage,view.LineageAllowed);
             if(!ploidy)
             {
@@ -207,11 +231,14 @@ public sealed class B3GeneBankPresentationTests
                 Assert.DoesNotContain("2n",view.SearchText,StringComparison.Ordinal);
                 Assert.DoesNotContain("2n",view.VisiblePloidyText,StringComparison.Ordinal);
             }
-            if(!mastered)
+            if(!genotype)
             {
                 Assert.Null(view.VisibleGenotypeKey);
                 Assert.DoesNotContain("F / F",view.SearchText,StringComparison.Ordinal);
+                Assert.DoesNotContain("F / F",view.VisibleGenotypeText,StringComparison.Ordinal);
             }
+            if(!alleles)
+                Assert.DoesNotContain("F / F",view.VisibleAlleleText,StringComparison.Ordinal);
             if(!lineage)
             {
                 Assert.Null(view.VisibleGeneration);
@@ -254,7 +281,8 @@ public sealed class B3GeneBankPresentationTests
             ResearchDifficulty.Hardcore,2);
         var hardcoreShared=hardcoreMessage.Records![0];
         Assert.Null(hardcoreShared.GenotypeKey);
-        Assert.False(hardcoreShared.GenotypeMasteredVisible);
+        Assert.False(hardcoreShared.GenotypeAllowed);
+        Assert.False(hardcoreShared.GenotypeVisible);
         Assert.Null(hardcoreShared.VisiblePloidy);
         Assert.Null(hardcoreShared.VisibleGeneration);
         Assert.DoesNotContain(view.VisibleGenotypeText,System.Text.Json.JsonSerializer.Serialize(hardcoreShared),
@@ -315,7 +343,8 @@ public sealed class B3GeneBankPresentationTests
         Assert.Equal(10_001,large.Records.Count);
         var guestView=GeneBankSharedSync.ToView(hardcoreShared,"","Genetic Details","Help",fixture.Text);
         Assert.Equal("tulip-guest",guestView.RecordId);
-        Assert.False(guestView.MasteredAllowed);
+        Assert.False(guestView.GenotypeAllowed);
+        Assert.False(guestView.GenotypeVisible);
         Assert.Null(guestView.VisibleGenotypeKey);
         Assert.DoesNotContain(view.VisibleGenotypeText,guestView.SearchText,StringComparison.Ordinal);
     }

@@ -30,10 +30,15 @@ public sealed class B2PresentationAndViewModelTests
         var state=new CodexSaveState();
         Assert.Equal(DiscoveryOutcome.Changed,CodexDiscovery.Observe(state,tracked,ObserveMode.Observe,
             ResearchDifficulty.Normal,catalog,core.Query));
+        Assert.Empty(state.Detections);
+        Assert.Empty(state.Genotypes);
         var lookup=B2TestSupport.Lookup(tracked);
 
         var presentation=CodexPresentation.BuildMaterial(lookup,"Parsnip Seeds",catalog,core.Query,state,
             ResearchDifficulty.Normal,text,"F8");
+        Assert.True(CodexPresentation.TryGetActualGenes(record,out var actualGenes));
+        string genotypeText=CodexPresentation.FormatGenotype(actualGenes,text);
+        string alleleText=CodexPresentation.FormatAlleleSymbols(actualGenes);
 
         Assert.True(presentation.Available);
         Assert.Equal("Genetic Details",presentation.Detail.Title);
@@ -46,13 +51,16 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Contains("Genetic Stability",allText);
         Assert.Contains("50%",allText);
         Assert.Contains("2n",allText);
-        Assert.Contains("Not yet mastered",allText);
+        Assert.Contains(genotypeText,allText);
+        Assert.Contains(alleleText,allText);
+        Assert.DoesNotContain("Not yet mastered",allText);
         Assert.Contains("Unknown",allText);
         Assert.DoesNotContain(allText,value=>value.Contains("StardewGenetics.",StringComparison.Ordinal));
         Assert.NotNull(presentation.TooltipSuffix);
         Assert.Contains("Species: Parsnip",presentation.TooltipSuffix,StringComparison.Ordinal);
         Assert.Contains("Ploidy: 2n",presentation.TooltipSuffix,StringComparison.Ordinal);
-        Assert.Contains("Genotype: Not yet mastered",presentation.TooltipSuffix,StringComparison.Ordinal);
+        Assert.Contains("Genotype: Known",presentation.TooltipSuffix,StringComparison.Ordinal);
+        Assert.DoesNotContain("Not yet mastered",presentation.TooltipSuffix,StringComparison.Ordinal);
         Assert.Contains("Press F8 for details",presentation.TooltipSuffix,StringComparison.Ordinal);
     }
 
@@ -95,7 +103,7 @@ public sealed class B2PresentationAndViewModelTests
     }
 
     [Fact]
-    public void MasteredGenotypeIsShownOnlyWhenVisibilityAllowsAndSwitchingDifficultyDoesNotDeleteIt()
+    public void ActualGenotypeVisibilityFollowsDifficultyWithoutMasteredDependencyAndPreservesKnowledge()
     {
         var (core,catalog)=B2TestSupport.LoadOfficial();
         var text=B2TestSupport.EnglishText();
@@ -104,7 +112,7 @@ public sealed class B2PresentationAndViewModelTests
         var state=new CodexSaveState();
         Assert.Equal(DiscoveryOutcome.Changed,CodexDiscovery.Observe(state,tracked,ObserveMode.Observe,
             ResearchDifficulty.Normal,catalog,core.Query));
-        Assert.True(CodexDiscovery.RecordDetection(state,"tulip-1",tracked,catalog,core.Query));
+        Assert.Empty(state.Detections);
         var session=new CodexSession();
         session.LoadHost(state,true,"session-1");
         var lookup=B2TestSupport.Lookup(tracked);
@@ -114,6 +122,18 @@ public sealed class B2PresentationAndViewModelTests
         var normalText=string.Join("\n",SectionText(normal.Detail.Sections));
         Assert.Contains("Flower Color: F / F",normalText,StringComparison.Ordinal);
         Assert.Contains("Genotype: Known",normal.TooltipSuffix,StringComparison.Ordinal);
+        Assert.DoesNotContain("Not yet mastered",normalText,StringComparison.Ordinal);
+
+        // 历史 Mastered 记录存在时仍不能绕过困难/硬核权限。
+        Assert.True(CodexDiscovery.RecordDetection(state,"tulip-1",tracked,catalog,core.Query));
+        Assert.Equal(CodexMutationResult.Applied,session.SetDifficulty(ResearchDifficulty.Hard));
+        var hard=CodexPresentation.BuildMaterial(lookup,"Tulip Seeds",catalog,core.Query,session.State,
+            session.State.Difficulty,text,"F8");
+        var hardText=string.Join("\n",SectionText(hard.Detail.Sections));
+        Assert.DoesNotContain("Flower Color: F / F",hardText,StringComparison.Ordinal);
+        Assert.DoesNotContain("F / F",hardText,StringComparison.Ordinal);
+        Assert.Contains("Restricted by research difficulty",hardText,StringComparison.Ordinal);
+        Assert.DoesNotContain("F / F",hard.TooltipSuffix,StringComparison.Ordinal);
 
         Assert.Equal(CodexMutationResult.Applied,session.SetDifficulty(ResearchDifficulty.Hardcore));
         Assert.NotEmpty(session.State!.Genotypes);

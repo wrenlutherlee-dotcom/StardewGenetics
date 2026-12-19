@@ -443,26 +443,35 @@ public sealed class B51ResearchInfrastructureTests
             Assert.DoesNotContain(contributionReference,allText,StringComparison.Ordinal);
             Assert.Contains(entries,entry=>entry.Kind==CodexEntryKind.Species);
             Assert.Contains(entries,entry=>entry.Kind==CodexEntryKind.Trait);
+            bool actualGenotype=difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal;
+            bool ploidy=difficulty!=ResearchDifficulty.Hardcore;
             bool hardcore=difficulty==ResearchDifficulty.Hardcore;
-            Assert.Equal(!hardcore,entries.Any(entry=>entry.Kind==CodexEntryKind.Genotype));
-            Assert.Equal(!hardcore,entries.Any(entry=>entry.Kind==CodexEntryKind.Allele));
-            Assert.Equal(!hardcore,entries.Any(entry=>entry.Kind==CodexEntryKind.Ploidy));
+            Assert.Equal(actualGenotype,entries.Any(entry=>entry.Kind==CodexEntryKind.Genotype));
+            Assert.Equal(actualGenotype,entries.Any(entry=>entry.Kind==CodexEntryKind.Allele));
+            Assert.Equal(ploidy,entries.Any(entry=>entry.Kind==CodexEntryKind.Ploidy));
             var material=CodexPresentation.BuildMaterial(lookup,"Tulip Seeds",catalog,core.Query,restored,
                 difficulty,text,"F8");
             Assert.True(material.Available);
             string detailText=string.Join("\n",material.Detail.Sections.SelectMany(section=>
                 new[]{section.Header}.Concat(section.Rows.SelectMany(row=>new[]{row.Label,row.Value}))));
-            if(hardcore)
+            if(actualGenotype)
+            {
+                Assert.Contains("Flower Color: F / F",detailText,StringComparison.Ordinal);
+                Assert.Contains("Genotype: Known",material.TooltipSuffix,StringComparison.Ordinal);
+                Assert.DoesNotContain("Not yet mastered",detailText,StringComparison.Ordinal);
+            }
+            else
             {
                 Assert.DoesNotContain("Flower Color: F / F",detailText,StringComparison.Ordinal);
+                Assert.DoesNotContain("F / F",detailText,StringComparison.Ordinal);
                 Assert.DoesNotContain("F / F",material.TooltipSuffix,StringComparison.Ordinal);
                 Assert.Contains("Genotype: Restricted by research difficulty",material.TooltipSuffix,
                     StringComparison.Ordinal);
             }
-            else
+            if(hardcore)
             {
-                Assert.Contains("Flower Color: F / F",detailText,StringComparison.Ordinal);
-                Assert.Contains("Genotype: Known",material.TooltipSuffix,StringComparison.Ordinal);
+                Assert.DoesNotContain("2n",detailText,StringComparison.Ordinal);
+                Assert.Contains("Restricted by research difficulty",detailText,StringComparison.Ordinal);
             }
         }
 

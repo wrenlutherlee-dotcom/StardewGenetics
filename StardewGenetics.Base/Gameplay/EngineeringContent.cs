@@ -65,13 +65,23 @@ internal static class EngineeringContent
     internal static bool IsRecipeUnlocked(int? skillLevel,int requiredLevel)=>
         skillLevel is int level&&level>=Math.Max(0,requiredLevel)&&level<=GeneticsSkillConfig.MaximumLevel;
 
-    /// <summary>四档科研难度到 Host 工程信息可见性档位的保守映射；Normal 隐藏染色体结构、Hard 隐藏等位基因细节、Hardcore 仅物种。</summary>
-    internal static HostEngineeringInfoVisibility HostVisibilityFor(ResearchDifficulty difficulty)=>difficulty switch
+    /// <summary>
+    /// 从统一遗传信息权限派生 Host 工程信息可见性档位，不在 UI 或工程层重复硬编码科研难度：
+    /// 完整结构、允许实际等位基因但隐藏染色体结构、隐藏位点/等位基因细节、仅物种四档保守映射。
+    /// </summary>
+    internal static HostEngineeringInfoVisibility HostVisibilityFor(ResearchDifficulty difficulty)
     {
-        ResearchDifficulty.Casual=>HostEngineeringInfoVisibility.Full,
-        ResearchDifficulty.Normal=>HostEngineeringInfoVisibility.NoChromosomeStructure,
-        ResearchDifficulty.Hard=>HostEngineeringInfoVisibility.NoAlleleDetails,
-        ResearchDifficulty.Hardcore=>HostEngineeringInfoVisibility.SpeciesOnly,
-        _=>HostEngineeringInfoVisibility.SpeciesOnly
-    };
+        var access=GeneticsVisibility.AccessFor(difficulty);
+        if(access.HasFlag(GeneticInfoAccess.ActualAlleles)&&
+            access.HasFlag(GeneticInfoAccess.SpeciesAlleleReference)&&
+            access.HasFlag(GeneticInfoAccess.AlleleDominance))
+        {
+            return access.HasFlag(GeneticInfoAccess.ChromosomeStructure)
+                ?HostEngineeringInfoVisibility.Full
+                :HostEngineeringInfoVisibility.NoChromosomeStructure;
+        }
+        return access.HasFlag(GeneticInfoAccess.MaterialPloidy)
+            ?HostEngineeringInfoVisibility.NoAlleleDetails
+            :HostEngineeringInfoVisibility.SpeciesOnly;
+    }
 }

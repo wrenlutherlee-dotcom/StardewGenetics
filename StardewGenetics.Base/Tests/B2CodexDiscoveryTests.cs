@@ -8,40 +8,43 @@ public sealed class B2CodexDiscoveryTests
     [Fact]
     public void VisibilityMatrixEnforcesProgressiveDifficultyRestrictions()
     {
-        Assert.Equal(GeneticsVisibility.CasualAccess,GeneticsVisibility.AccessFor(ResearchDifficulty.Casual));
-        Assert.Equal(GeneticsVisibility.NormalAccess,GeneticsVisibility.AccessFor(ResearchDifficulty.Normal));
-        Assert.Equal(GeneticsVisibility.HardAccess,GeneticsVisibility.AccessFor(ResearchDifficulty.Hard));
-        Assert.Equal(GeneticsVisibility.HardcoreAccess,GeneticsVisibility.AccessFor(ResearchDifficulty.Hardcore));
-
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Casual,GeneticInfoAccess.ChromosomeStructure));
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Casual,GeneticInfoAccess.TraitConditions));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Normal,GeneticInfoAccess.ChromosomeStructure));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Normal,GeneticInfoAccess.TraitConditions));
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Normal,GeneticInfoAccess.SpeciesAlleleReference));
-
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.SpeciesAlleleReference));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.AlleleDominance));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.TraitConditions));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.ChromosomeStructure));
-        Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.ExactOffspringPrediction));
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.MasteredGenetics));
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Hard,GeneticInfoAccess.MaterialPloidy));
-
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Hardcore,GeneticInfoAccess.SpeciesIdentity));
-        Assert.True(GeneticsVisibility.Allows(ResearchDifficulty.Hardcore,GeneticInfoAccess.ObservablePhenotype));
-        foreach(var restricted in new[]
-                {
-                    GeneticInfoAccess.PhenotypeValues,GeneticInfoAccess.MaterialPloidy,
-                    GeneticInfoAccess.ChromosomeStructure,GeneticInfoAccess.SpeciesAlleleReference,
-                    GeneticInfoAccess.AlleleDominance,GeneticInfoAccess.TraitConditions,
-                    GeneticInfoAccess.MasteredGenetics,GeneticInfoAccess.LineageAndGeneration,
-                    GeneticInfoAccess.ExactOffspringPrediction
-                })
+        var allAccess=Enum.GetValues<GeneticInfoAccess>()
+            .Where(value=>value!=GeneticInfoAccess.None&&(int)value>0&&((int)value&((int)value-1))==0)
+            .ToArray();
+        var expected=new Dictionary<ResearchDifficulty,GeneticInfoAccess>
         {
-            Assert.False(GeneticsVisibility.Allows(ResearchDifficulty.Hardcore,restricted),restricted.ToString());
+            [ResearchDifficulty.Casual]=
+                GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype|
+                GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
+                GeneticInfoAccess.ChromosomeStructure|GeneticInfoAccess.SpeciesAlleleReference|
+                GeneticInfoAccess.AlleleDominance|GeneticInfoAccess.TraitConditions|
+                GeneticInfoAccess.ActualGenotype|GeneticInfoAccess.ActualAlleles|
+                GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.ExactOffspringPrediction|
+                GeneticInfoAccess.UseEvaluationValues,
+            [ResearchDifficulty.Normal]=
+                GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype|
+                GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
+                GeneticInfoAccess.SpeciesAlleleReference|GeneticInfoAccess.AlleleDominance|
+                GeneticInfoAccess.ActualGenotype|GeneticInfoAccess.ActualAlleles|
+                GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.ExactOffspringPrediction|
+                GeneticInfoAccess.UseEvaluationValues,
+            [ResearchDifficulty.Hard]=
+                GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype|
+                GeneticInfoAccess.PhenotypeValues|GeneticInfoAccess.MaterialPloidy|
+                GeneticInfoAccess.LineageAndGeneration|GeneticInfoAccess.UseEvaluationValues,
+            [ResearchDifficulty.Hardcore]=
+                GeneticInfoAccess.SpeciesIdentity|GeneticInfoAccess.ObservablePhenotype
+        };
+        foreach(var difficulty in GeneticsVisibility.All)
+        {
+            Assert.Equal(expected[difficulty],GeneticsVisibility.AccessFor(difficulty));
+            foreach(var access in allAccess)
+                Assert.True(expected[difficulty].HasFlag(access)==GeneticsVisibility.Allows(difficulty,access),
+                    $"{difficulty}:{access}");
         }
         Assert.False(GeneticsVisibility.CanObservePloidy(ResearchDifficulty.Hardcore));
         Assert.True(GeneticsVisibility.CanObservePloidy(ResearchDifficulty.Hard));
+        Assert.True(GeneticsVisibility.CanObservePloidy(ResearchDifficulty.Normal));
     }
 
     [Fact]

@@ -184,6 +184,7 @@ internal sealed class CodexViewModel : ObservableObject
     private CodexCategory? category=null;
     private KnowledgeLevel? levelFilter=null;
     private string searchText="";
+    private ResearchDifficulty? lastDifficulty;
     private string? selectedEntryKey;
     private CodexEntryItem? selectedEntry;
 
@@ -465,6 +466,20 @@ internal sealed class CodexViewModel : ObservableObject
         varietyPage?.Refresh();
         var state=session.State;
         var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
+        bool difficultyChanged=lastDifficulty.HasValue&&lastDifficulty.Value!=difficulty;
+        lastDifficulty=difficulty;
+        if(difficultyChanged)
+        {
+            // 难度切换后清除可能指向旧可见字段的搜索/筛选与选择，重新投影当前可见条目。
+            searchText=string.Empty;
+            category=null;
+            levelFilter=null;
+            selectedEntryKey=null;
+            selectedEntry=null;
+            foreach(var item in categories)item.Selected=item.Category==CodexCategory.All;
+            foreach(var item in levels)item.Selected=item.Level==null;
+            OnPropertyChanged(nameof(SearchText));
+        }
         currentRuleSet=SafeRuleSet();
         lazyEvaluatedUseId=null;
         lazyEntryPhenotypes=new Dictionary<string,EvaluationPhenotypeInput?>(StringComparer.Ordinal);

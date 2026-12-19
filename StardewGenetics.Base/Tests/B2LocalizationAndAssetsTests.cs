@@ -34,7 +34,8 @@ public sealed class B2LocalizationAndAssetsTests
                 {
                     "codex.title","codex.subtitle","codex.search.placeholder","material.title",
                     "material.status.unbound","material.status.unauthorized","tooltip.species","tooltip.traits",
-                    "tooltip.genotype.untested","tooltip.genotype.restricted","difficulty.casual","difficulty.normal",
+                    "tooltip.genotype.known","tooltip.genotype.unknown","tooltip.genotype.not-applicable",
+                    "tooltip.genotype.restricted","difficulty.casual","difficulty.normal",
                     "difficulty.hard","difficulty.hardcore","console.open-codex","codex.help.line1",
                     "lineage.generation","codex.category.species","codex.category.traits",
                     "codex.state.not-applicable","codex.state.untested","codex.state.restricted",

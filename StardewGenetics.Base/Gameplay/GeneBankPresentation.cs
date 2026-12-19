@@ -11,7 +11,7 @@ internal enum GeneBankGroupMode
 {
     Species,
     VisiblePhenotype,
-    MasteredGenotype
+    Genotype
 }
 
 internal sealed record GeneBankVisibleTrait(string EffectId,string Label,string Value);
@@ -40,8 +40,8 @@ internal sealed class GeneBankRecordView
     internal bool PloidyVisible {get;init;}
     internal int? VisiblePloidy {get;init;}
     internal string VisiblePloidyText {get;init;}="";
-    internal bool MasteredAllowed {get;init;}
-    internal bool GenotypeMasteredVisible {get;init;}
+    internal bool GenotypeAllowed {get;init;}
+    internal bool GenotypeVisible {get;init;}
     internal string? VisibleGenotypeKey {get;init;}
     internal string VisibleGenotypeText {get;init;}="";
     internal string VisibleAlleleText {get;init;}="";
@@ -203,8 +203,8 @@ internal static class GeneBankPresentation
             PloidyVisible=false,
             VisiblePloidy=null,
             VisiblePloidyText=notApplicable,
-            MasteredAllowed=false,
-            GenotypeMasteredVisible=false,
+            GenotypeAllowed=false,
+            GenotypeVisible=false,
             VisibleGenotypeKey=null,
             VisibleGenotypeText=notApplicable,
             VisibleAlleleText=notApplicable,
@@ -292,7 +292,7 @@ internal static class GeneBankPresentation
         bool ploidyVisible=false;
         int? ploidy=null;
         string ploidyText=text.Text("codex.state.restricted");
-        bool masteredAllowed=false,genotypeMastered=false;
+        bool genotypeAllowed=false,genotypeVisible=false,allelesAllowed=false;
         string? genotypeKey=null;
         string genotypeText=text.Text("codex.state.restricted");
         string alleleText=text.Text("codex.state.restricted");
@@ -326,30 +326,47 @@ internal static class GeneBankPresentation
                 ploidyText=text.PloidyText(genetic.Ploidy);
                 searchParts.Add(ploidyText);
             }
-            masteredAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MasteredGenetics);
-            if(masteredAllowed)
+            bool individual=genetic.Kind==GeneticMaterialKind.Individual;
+            IReadOnlyList<GenotypeGeneEntry> actualGenes=Array.Empty<GenotypeGeneEntry>();
+            bool actualGenesAvailable=individual&&CodexPresentation.TryGetActualGenes(material.Record,out actualGenes);
+            string? signature=null;
+            if(actualGenesAvailable)
             {
-                var mastered=CodexPresentation.FindMasteredGenotype(state,record.MaterialId,material.Record,catalog);
-                if(mastered!=null)
+                var genomeSchema=catalog.Schemas.FirstOrDefault(item=>item.Identity==genetic.Identity.Schema);
+                if(genomeSchema!=null)signature=GenotypeSignature.Compute(material.Record,genomeSchema);
+            }
+            genotypeAllowed=access.HasFlag(GeneticInfoAccess.ActualGenotype);
+            allelesAllowed=access.HasFlag(GeneticInfoAccess.ActualAlleles);
+            if(genotypeAllowed)
+            {
+                if(actualGenesAvailable)
                 {
-                    genotypeMastered=true;
-                    genotypeKey=mastered.GenotypeKey;
-                    genotypeText=CodexPresentation.FormatGenotype(mastered.Genes,text);
-                    alleleText=CodexPresentation.FormatAlleleSymbols(mastered.Genes);
-                    searchParts.Add(genotypeText);
-                    searchParts.Add(alleleText);
+                    genotypeVisible=true;
+                    genotypeKey=signature;
+                    genotypeText=CodexPresentation.FormatGenotype(actualGenes,text);
                 }
                 else
                 {
-                    genotypeText=text.Text("codex.state.untested");
-                    alleleText=text.Text("codex.state.untested");
-                    searchParts.Add(genotypeText);
+                    genotypeText=individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable");
                 }
+                searchParts.Add(genotypeText);
             }
             else
             {
+                genotypeText=text.Text("codex.state.restricted");
                 searchParts.Add(genotypeText);
             }
+            if(allelesAllowed)
+            {
+                alleleText=actualGenesAvailable
+                    ?CodexPresentation.FormatAlleleSymbols(actualGenes)
+                    :individual?text.Text("codex.state.unknown"):text.Text("codex.state.not-applicable");
+            }
+            else
+            {
+                alleleText=text.Text("codex.state.restricted");
+            }
+            searchParts.Add(alleleText);
             lineageAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.LineageAndGeneration);
             if(lineageAllowed)
             {
@@ -396,9 +413,9 @@ internal static class GeneBankPresentation
             PloidyVisible=ploidyVisible,
             VisiblePloidy=ploidy,
             VisiblePloidyText=ploidyText,
-            MasteredAllowed=masteredAllowed,
-            GenotypeMasteredVisible=genotypeMastered,
-            VisibleGenotypeKey=genotypeKey,
+            GenotypeAllowed=genotypeAllowed,
+            GenotypeVisible=genotypeVisible,
+            VisibleGenotypeKey=genotypeVisible?genotypeKey:null,
             VisibleGenotypeText=genotypeText,
             VisibleAlleleText=alleleText,
             LineageAllowed=lineageAllowed,
@@ -485,10 +502,13 @@ internal static class GeneBankGrouping
         {
             GeneBankGroupMode.VisiblePhenotype=>
                 "phenotype|"+view.SpeciesId+"|"+view.PhenotypeSignature,
-            GeneBankGroupMode.MasteredGenotype=>
-                !view.MasteredAllowed?"genotype-restricted|"+view.SpeciesId:
-                view.VisibleGenotypeKey!=null?"genotype-known|"+view.SpeciesId+"|"+view.VisibleGenotypeKey:
-                "genotype-untested|"+view.SpeciesId+"|"+view.PhenotypeSignature,
+            GeneBankGroupMode.Genotype=>
+                !view.GenotypeAllowed?"genotype-restricted|"+view.SpeciesId:
+                view.GenotypeVisible&&view.VisibleGenotypeKey!=null
+                    ?"genotype-visible|"+view.SpeciesId+"|"+view.VisibleGenotypeKey:
+                view.GenotypeVisible
+                    ?"genotype-unkeyed|"+view.SpeciesId+"|"+view.PhenotypeSignature:
+                "genotype-unknown|"+view.SpeciesId+"|"+view.PhenotypeSignature,
             _=>"species|"+view.SpeciesId
         };
     }
@@ -509,12 +529,12 @@ internal static class GeneBankGrouping
                         :string.Join(text.Text("tooltip.list-separator"),
                             view.VisibleTraits.OrderBy(row=>row.EffectId,StringComparer.Ordinal)
                                 .Select(row=>string.Concat(row.Label,text.Text("tooltip.pair-separator"),row.Value)))),
-            GeneBankGroupMode.MasteredGenotype=>
-                !view.MasteredAllowed
+            GeneBankGroupMode.Genotype=>
+                !view.GenotypeAllowed
                     ?string.Concat(view.SpeciesName," · ",text.Text("codex.state.restricted"))
-                    :view.VisibleGenotypeKey!=null
+                    :view.GenotypeVisible
                         ?string.Concat(view.SpeciesName," · ",view.VisibleGenotypeText)
-                        :string.Concat(view.SpeciesName," · ",text.Text("codex.state.untested"),
+                        :string.Concat(view.SpeciesName," · ",text.Text("codex.state.unknown"),
                             string.IsNullOrEmpty(view.PhenotypeSignature)
                                 ?string.Empty
                                 :text.Text("tooltip.separator")+

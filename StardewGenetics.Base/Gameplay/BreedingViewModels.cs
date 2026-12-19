@@ -684,7 +684,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private string FormatMoney(int amount)=>text.Format("workbench.money",amount.ToString(CultureInfo.InvariantCulture));
 
     private bool PredictionAllowedByDifficulty=>
-        Source().Difficulty is ResearchDifficulty.Casual or ResearchDifficulty.Normal;
+        BreedingPredictionPolicy.Evaluate(Source().Difficulty).ExactAllowed;
 
     private static string FormatPercent(double probability)=>
         (Math.Clamp(probability,0,1)*100).ToString("0.##",CultureInfo.InvariantCulture)+"%";
