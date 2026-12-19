@@ -509,8 +509,14 @@ internal static class EvaluationContentValidator
                 validTasting,diagnostics,known,false,validOwners);
         }
 
+        // 官方 Base 包始终优先校验，避免大量第三方内容包占满数量上限后挤掉官方默认回退。
+        var orderedPacks=packs.OrderBy(item=>item.Key??string.Empty,StringComparer.Ordinal).ToArray();
+        var validationOrder=orderedPacks
+            .Where(item=>string.Equals(item.Key,BaseOfficialContent.OwnerId,StringComparison.Ordinal))
+            .Concat(orderedPacks.Where(item=>
+                !string.Equals(item.Key,BaseOfficialContent.OwnerId,StringComparison.Ordinal)));
         int processed=0;
-        foreach(var pair in packs.OrderBy(item=>item.Key??string.Empty,StringComparer.Ordinal))
+        foreach(var pair in validationOrder)
         {
             processed++;
             if(processed>MaxPacks)

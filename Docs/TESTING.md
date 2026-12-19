@@ -4,6 +4,8 @@
 
 使用 xUnit，优先独立 Core 生产测试。原有有效回归测试不得因重构或 CI 失败而弱化。Core/Host 测试不依赖 Base，也不为 Base 玩法建立强制依赖；Base 工程维护自己的独立测试（`StardewGenetics.Base/Tests`，以纯逻辑/文件静态校验覆盖 Base 运行基础，不引入旧引擎与游戏模拟框架），Core/Host 公共 API/扩展调用方验证不引入 Base 类。验证生产程序集不含旧引擎类型，覆盖显示元数据独立性、无性规则、规则兼容与指纹。
 
+**当前状态（2026-12-19，B7.5 封板）：** B7（缩减后有效开发范围）开发收敛完成、自动化验收候选，真实游戏及 UI 验收待完成；最新结果为 Production Tests **1085/1085**、Base Tests **380/380**（既有 369 + `B75IntegrationTests` 11 项）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution Release Rebuild 0 错误 + 既有 2 个 SpaceCore MSB3277 警告、性能回归与 `git diff --check` 通过，详见文末 B7.5 小节。下方按阶段排列的 B7.0–B7.4/B6 等记录保留当时验证基线与未验证说明作为历史记录，不代表当前状态；最新实机验收清单见 B7.5。
+
 当前工作流命令：
 
 ```powershell
@@ -988,7 +990,7 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   - 提交前 `git diff --name-only` / `git diff --stat`：仅文档文件有改动，无生产源码、测试源码、配置资产（含 `assets/evaluation.json`、csproj、manifest）或公共 API 修改。
   - `git diff --check`：退出码 0（仅既有 LF/CRLF 提示，无空白错误）。
   - **未重新运行的验证（沿用上一轮 `eb97d64` 基线，不是本轮重新验证结果）**：Production Tests **1085/1085**、Base Tests **340/340**（含 B7.3-A/R1 全部 56 项新增测试）；Core/Host/Base/Solution Release 构建结果亦沿用上一轮（Core/Host 0 警告/0 错误；Base/Solution 0 错误 + 既有 2 个 SpaceCore MSB3277 警告）。本轮因仅文档修改未重新执行测试与构建；未启动真实游戏、未运行打包/部署脚本、未发布、未查询 GitHub Actions、未修改/合并 master。
-- **暂缓与授权记录**：B7.3-A 纯逻辑、配置与全部 56 项新增测试保留但不接入真实游戏；**B7.3-B/C 暂缓且未实现，不标记完成**；B7.3-B-T01–T03 已批准架构方案仅作为历史设计记录保留并冻结实施授权，T04 尚未确认、不得记录为已批准；B7.4 继续开发但排除加工产品专属界面及交互（不依赖 B7.3-B/C 运行时）；B7.5 按缩减后的实际开发范围集成验收，不将真实加工产品机制/加工品品鉴/实际经济/机器事务作为完成前置。B5.4 仍未完成，X02/X03 仍在 B7 后 B8 前，B8/B9 方向不变；Automate 仅非冲突兼容；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。
+- **暂缓与授权记录**：B7.3-A 纯逻辑、配置与全部 56 项新增测试保留但不接入真实游戏；**B7.3-B/C 暂缓且未实现，不标记完成**；B7.3-B-T01–T03 已批准架构方案仅作为历史设计记录保留并冻结实施授权，T04 尚未确认、不得记录为已批准；B7.4 继续开发但排除加工产品专属界面及交互（不依赖 B7.3-B/C 运行时）；B7.5 随后已按缩减后的实际开发范围完成开发收敛与自动化验收封板（见文末 B7.5 小节），不将真实加工产品机制/加工品品鉴/实际经济/机器事务作为完成前置。B5.4 仍未完成，X02/X03 仍在 B7 后 B8 前，B8/B9 方向不变；Automate 仅非冲突兼容；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。
 
 ## B7.4 多用途评价界面、筛选排序、性状级改良建议与育种/工程预测联动测试记录（2026-12-19，自动化验收候选；实机未验证）
 
@@ -1008,7 +1010,7 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   3. `B74PredictionAndEngineeringTests`（5 项）：精确自交候选等级概率聚合（75% 可评价/25% NotEvaluable，不重新归一化、不把不可评价当零分、等级范围、受限难度无候选/用途预测、状态编码与隔离随机源不变）；Monte Carlo 近似分布标注/克隆预测沿用既有契约/缺服务或缺规则合法降级为空；候选评价上限 64 与截断未知质量/非截断不完整概率质量显式未知份额/空候选或缺失依赖不虚构概率；BreedingWorkbench 预测用途分布/范围/近似提示/Hardcore 受限提示/规则重载清空预测并重算；EngineeringWorkbench Known 前后用途等级/分值/优势/改良方向/限制变化并保留确定性说明、费用政策、不可逆确认与只读（ExecuteRequests 为空），Restricted/Unknown 明确提示无本地补算，无评价接线时旧行为不变，规则重载刷新重新计算对比。
   4. `B74PerformanceTests`（1 项，纯逻辑/ViewModel 测量，不代表真实 UI 帧率）：环境 .NET 6.0.5 / Windows 10.0.19044 / X64 / 12 CPU；100/1000/10000 模拟材料冷 `EvaluateAll` 72.6/313.8/2103.3 ms，分配 30,455,768/304,136,304/3,041,193,904 B，未命中 600/6000/60000，淘汰 88/5488/59488（512 LRU）；热缓存 50 项 9.28/6.74/5.11 ms、0 未命中、300 命中；预计算后 GeneBank VM 刷新/用途筛选/最低等级/降序排序在 10000 条为 8.914/1.654/1.366/2.004 ms，分配约 3.07/0.97/—/0.54 MB，筛选排序期间评价服务与规则提供器调用 0；规则指纹变化自动清缓存并重算 7 个用途（`NotifyRulesChanged` 后缓存 0）；1000 候选预测截断为 64 项评价约 18.61 ms、分配 1,338,784 B、评价未命中 2、未知质量 0.936。记录真实风险：10,000 条互异主体全量评价纯逻辑约 2.1 s/3.0 GB 分配，需 B10 以真实数据分布/UI 帧率验证。
 - **回归与保留**：既有 B7.1/B7.2 全部测试、B7.3-A/R1 全部 56 项新增测试、B3 图鉴/种质库、B4 育种预测、B64/B65 工程工作台测试保持通过；未删除/跳过/弱化既有测试；Persistence/Tasting 契约测试保持。
-- **未验证/限制**：真实 StardewUI Continued 渲染/输入/滚动/缩放/手柄/分屏/长文本与第三方用途数量变化布局、真实 SMAPI 最终资产/Content Patcher 加载时序与第三方包冲突、真实游戏材料详情/图鉴/种质库/育种/工程手感和主线程帧耗时、真实存档/规则重载/多人客机、实际缓存内存与长期性能、B10 平衡均未实机验证；自动化测试通过仅为 B7.4 自动化验收候选，不代表实机验收通过；B7.4 不含加工产品专属界面/交互，B7.3-B/C 暂缓且未实现，B7.5 待开展；B5.4 未完成，X02/X03 在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.4、[BASE_DESIGN.md](BASE_DESIGN.md) 33、[ARCHITECTURE.md](ARCHITECTURE.md) 与 `StardewGenetics.Base/README.md`。
+- **未验证/限制**：真实 StardewUI Continued 渲染/输入/滚动/缩放/手柄/分屏/长文本与第三方用途数量变化布局、真实 SMAPI 最终资产/Content Patcher 加载时序与第三方包冲突、真实游戏材料详情/图鉴/种质库/育种/工程手感和主线程帧耗时、真实存档/规则重载/多人客机、实际缓存内存与长期性能、B10 平衡均未实机验证；自动化测试通过仅为 B7.4 自动化验收候选，不代表实机验收通过；B7.4 不含加工产品专属界面/交互，B7.3-B/C 暂缓且未实现，B7.5 随后完成（见文末 B7.5 小节）；B5.4 未完成，X02/X03 在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.4、[BASE_DESIGN.md](BASE_DESIGN.md) 33、[ARCHITECTURE.md](ARCHITECTURE.md) 与 `StardewGenetics.Base/README.md`。
 
 ## B7.4-R1 定向收敛、评价性能优化、可见分值排序与可信类别一致性测试记录（2026-12-19，自动化验收候选；实机未验证；随 B7.4 统一提交）
 
@@ -1030,4 +1032,52 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   - `B74R1PerformanceTests` 按需路径 100/1000/10000：普通浏览 23.565/1.455/19.505 ms、分配 95,360/539,688/5,339,248 B、评价调用 0；首启用生产用途筛选 24.125/24.047/222.692 ms、分配 2,143,904/21,197,408/211,406,992 B、调用 100/1000/10000、未命中 100/1000/10000、淘汰 0/488/9488（仅 1/6 用途）；重复筛选/排序/搜索/翻页 4.818/2.8/48.04 ms、评价调用 0；切换用途 1.118/13.373/106.185 ms、调用 100/1000/10000（仅新用途）、淘汰 0/1488/19488；选中记录详情 6 次调用（单记录全部 6 用途，不随列表规模增加；首次 100 条含 JIT 203.84 ms/16,093,728 B，后续 31.904/31.831 ms、约 11.77 MB）；规则重载 1.114/14.862/102.8 ms、未命中 100/1000/10000；难度切换 Hardcore 100 条 0.741 ms/0 未命中/100 命中，1000/10000 条 16.664/106.998 ms/1000/10000 未命中（512 LRU 淘汰，未扩大缓存）且可见等级 0；存档作用域切换 1.261/10.661/121.109 ms、100/1000/10000 未命中（缓存清空隔离）。
   - 剩余瓶颈已如实记录：10,000 条互异主体单用途扫描仍需 10,000 次可信评价（约 106–223 ms、约 129–211 MB 分配），10,000 条场景规则/难度/存档切换因 512 LRU 淘汰会重新扫描；全用途完整详情（10,000×6）仍较昂贵，但普通浏览/单用途筛选/列表排序不承担该成本；真实游戏主线程帧率、真实种质库数据分布与长期性能待 B10/实机验证。
 - **回归与保留**：B7.4 原有 19 项测试保留（其中 `B74FilteringAndViewModelTests` 同等级排序预期按 R1-B 新规则更新并补充断言，未降低整体覆盖）、B7.3-A/R1 全部 56 项新增测试保留、既有 340 项全部保持通过；未删除/跳过/弱化既有测试。`TrustedItemCategoryResolver.cs` 依赖真实游戏程序集仅在生产 Base 编译，测试通过 `EvaluationSubjectFactory.CategoryForItemCategory`/`BuildRecords` 类别解析回调覆盖映射与一致性。
-- **未验证/限制**：真实 StardewUI Continued 渲染/输入/滚动/缩放/手柄/分屏/长文本与第三方用途变化布局、真实游戏物品 `Item.Category`/`Game1.objectData` 运行期解析（含 Content Patcher 修改对象数据）、真实 SMAPI 最终资产/Content Patcher 加载时序与多包冲突、真实游戏材料详情/图鉴/种质库/育种/工程手感与主线程帧耗时、真实存档/规则重载/多人客机、实际缓存内存与长期性能、B10 平衡均未实机验证；自动化通过仅为 B7.4+B7.4-R1 自动化验收候选，不代表实机验收通过；Codex 历史知识条目与预测候选无物品类别，除官方花卉回退外类别受限规则安全降级；B7.3-B/C 暂缓且未实现，B7.5 待开展；B5.4 未完成，X02/X03 在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.4-R1、[BASE_DESIGN.md](BASE_DESIGN.md) 34、[ARCHITECTURE.md](ARCHITECTURE.md) 与 `StardewGenetics.Base/README.md`。
+- **未验证/限制**：真实 StardewUI Continued 渲染/输入/滚动/缩放/手柄/分屏/长文本与第三方用途变化布局、真实游戏物品 `Item.Category`/`Game1.objectData` 运行期解析（含 Content Patcher 修改对象数据）、真实 SMAPI 最终资产/Content Patcher 加载时序与多包冲突、真实游戏材料详情/图鉴/种质库/育种/工程手感与主线程帧耗时、真实存档/规则重载/多人客机、实际缓存内存与长期性能、B10 平衡均未实机验证；自动化通过仅为 B7.4+B7.4-R1 自动化验收候选，不代表实机验收通过；Codex 历史知识条目与预测候选无物品类别，除官方花卉回退外类别受限规则安全降级；B7.3-B/C 暂缓且未实现，B7.5 随后完成（见文末 B7.5 小节）；B5.4 未完成，X02/X03 在 B7 后 B8 前；三项门禁 false 与版本 `0.3.0-alpha` 保持。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.4-R1、[BASE_DESIGN.md](BASE_DESIGN.md) 34、[ARCHITECTURE.md](ARCHITECTURE.md) 与 `StardewGenetics.Base/README.md`。
+
+## B7.5 全局集成审查、定向修复及阶段封板测试记录（2026-12-19，开发收敛完成；自动化验收候选；真实游戏及 UI 验收待完成）
+
+- **起点与范围**：分支 `feature/core-extraction-opencode`，起始 HEAD `3424812a796c4710be3892ec9be870cbd5d02fb2`，远端同名分支一致，工作区起始干净；本轮完整执行 B7.5-A–F 审查、定向修复与验证，未修改 Core/Host 生产源码、公共 API/能力位/版本/持久化或同步协议、未新增依赖/默认性状/加工运行时入口；B7.3-A/R1 纯逻辑/配置与 56 项新增测试保留且未接入真实游戏。环境：.NET SDK 8.0.428、测试运行 `.NET 6.0.5`、Windows 10.0.19044、X64、12 CPU、`GamePath=C:\storygames\8007\steamapps\common\Stardew Valley`（使用本机真实 SpaceCore 1.28.4 引用构建，未修改游戏目录/Mods/存档）。
+- **实际执行命令与结果（本轮最终复测）**：
+  - `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --nologo -v minimal` → **1085/1085 通过**（0 失败/0 跳过；既有 3 个测试工程警告 `CS0219`/`CS8604` 保持，未新增/未屏蔽）。
+  - `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false --nologo -v minimal` → **380/380 通过**（= 既有 369 + 新增 `B75IntegrationTests` 11 项；0 失败/0 跳过；Base Tests 构建 0 警告/0 错误）。
+  - `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild --nologo -v minimal` → **0 警告/0 错误**。
+  - `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 警告/0 错误**。
+  - `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 错误、2 个既有 SpaceCore MSB3277 警告**（System.Reflection.Metadata / System.Collections.Immutable 6.0 vs 8.0；未新增/未屏蔽/未升级依赖）。
+  - `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 错误、2 个既有 MSB3277 警告、0 个 C# 编译警告**。
+  - `git diff --check` → 退出码 0（仅既有 LF/CRLF 行尾提示，无空白错误/冲突标记）；未运行打包脚本（无资产白名单/打包结构变化）、未启动真实游戏/UI、未部署/发布、未查询 GitHub Actions。
+- **新增回归测试（`StardewGenetics.Base/Tests/B75IntegrationTests.cs`，11 项）**：
+  1. `BreedingWorkbenchRuleRecoveryClearsStalePredictionAndRecomputesUseDistribution`：规则不可用→可信→不可用的指纹变化均清空旧预测缓存与旧预测，恢复后重新生成第三方用途分布（修复 P1 回归）。
+  2. `GeneBankPresentationQueriesEachRecordPhenotypeOnceAndSupportsEagerOrLazyEvaluation`：用计数 `IGeneticsQuery` 确认运行期与预计算路径每记录仅 1 次 `EvaluatePhenotype` 且懒路径不预评价（修复 P2 回归）。
+  3. `EvaluationPhenotypeInputFactoryCopiesSourceReadOnlyAndKeepsFingerprintCacheConsistent`：`Trusted`/`Unavailable` 防御复制、`Effects` 不可变/不可写、源字典修改不影响指纹与缓存结果、`CacheKeyPrepared` 与 `CacheKey` 一致（修复 P2 回归）。
+  4. `ContentReloadRefreshesDetailCodexGeneBankFilteringAndCrossInterfaceConsistency`：规则重载清空服务缓存并在 MaterialDetail、Codex、GeneBank 三界面得到一致的新等级/分值/建议/筛选结果，所选用途筛选保留。
+  5. `BatchEvaluationMatchesSingleEvaluationForUsesExplicitRulesConflictsAndHardcoreProjection`：批量 `EvaluateManyAuthoritative/Projected` 与单项结果在官方+第三方用途、显式规则、同层冲突与 Hardcore 投影下一致。
+  6. `ThirdPartyUseFlowsThroughDetailAdviceCodexGeneBankPredictionAndEngineeringPreview`：同一第三方用途贯穿材料详情/改良建议、Codex/GeneBank 筛选、育种子代预测与工程 Known 前后对比，工程无真实执行请求。
+  7. `HardcoreDifficultySwitchClearsHiddenSortKeysAndAdviceWithoutLeakingScores`：难度切换后隐藏分值/等级/详情不泄露，排序按可见等级与稳定顺序变化并可恢复。
+  8. `TastingKnowledgeSurvivesRuleReloadAndHardcoreEvaluationRemainsSeparated`：规则更新不删除/不改写品鉴历史，个人/共享/空存档隔离，Hardcore 完整评价受限而合法感官知识仍展示且状态编码不变。
+  9. `InvalidThirdPartyPackAndProviderFailureKeepOrdinaryCodexAndGeneBankBrowsingUsable`：非法第三方包隔离、合法第三方用途保留，加载整体失败回退官方默认且图鉴/种质库浏览继续可用。
+  10. `ValidationKeepsOfficialPackWhenThirdPartyPackCountReachesLimit`：超过 256 内容包上限时官方 Base 包仍被校验并保留（修复 P2 回归）。
+  11. `AdvisorTargetTextUsesExactConfiguredBoundariesWithoutDisplayRounding`：正/阈值/反向边界目标数字精确显示，不因 4 位舍入产生误导（修复 P2 回归）。
+- **性能回归（与 B7.4-R1 同环境/同数据口径，纯逻辑与 ViewModel 边界，不代表真实 UI 帧率）**：
+  - 隔离执行 `--filter "FullyQualifiedName~B74PerformanceTests"`：100/1000/10000 条冷全用途 `EvaluateAll` 为 58.44/126.68/960.45 ms、分配 12,126,016/120,820,752/1,208,419,336 B、未命中 600/6000/60000、淘汰 88/5488/59488（512 LRU）；热缓存 50 项 3.72/3.86/3.77 ms、0 未命中、300 命中；规则指纹变化自动清缓存并重算 7 个用途（`NotifyRulesChanged` 后缓存 0）；1000 候选截断 64 项 18.72 ms/1,262,008 B、评价未命中 2、未知质量 0.936。与 B7.4-R1 基线（1038.82 ms/1,208,421,880 B；未命中/淘汰/命中次数相同）相比耗时与分配处于同量级，无稳定分配/调用次数回归（并行混合执行时曾测得 1579.5 ms 时间波动，同口径未命中/淘汰/分配仍一致，判定为环境耗时波动；未为追求毫秒数改动算法）。
+  - 隔离执行 `--filter "FullyQualifiedName~B74R1PerformanceTests"`（10000 条）：普通浏览 16.991 ms/5,339,248 B/评价调用 0；首启用生产用途筛选 196.751 ms/211,410,080 B/调用 10000（仅 1/6 用途，未命中 10000、淘汰 9488）；重复筛选/排序/搜索/翻页 42.213 ms/6,787,160 B/评价调用 0；切换用途 100.768 ms/128,661,216 B/调用 10000（仅新用途）；选中记录详情 31.748 ms/11,773,488 B/调用 6 次（不随列表规模增加）；规则重载 93.897 ms/10000 未命中；难度切换 Hardcore 95.303 ms/10000 未命中且可见等级 0（100 条时 0.676 ms/0 未命中/100 命中）；存档范围切换 93.562 ms/10000 未命中。调用/未命中/淘汰/详情 6 次等语义边界与 R1 基线一致，无稳定性能回归；剩余瓶颈仍为 10000 条互异主体单用途全扫描与 512 LRU 淘汰后重扫，真实主线程帧率/真实数据分布待 B10。
+  - 品鉴持久化增量性能（`B72R1TastingPersistencePerformanceTests`）保持通过：16384 条历史插入/重复/容量拒绝 0.089/0.040/0.024 ms、分配 2672/2168/2168 B；大历史插入分配中位数约 2.6 KB 且不随历史长度线性增长；32768 硬上限/4096 共享知识/多玩家共享/序列化上限/读回均通过，未回归为每次完整复制或序列化。
+- **安全门禁核对**：`RealRemoteWritesEnabled=false`（Host `SmapiNetworkAdapter`）、`RealExperienceSettlementEnabled=false` 与 `DailyPracticeSummaryEnabled=false`（`assets/breeding.json`）、版本 `0.3.0-alpha`（Core/Host/Base csproj 与 Host/Base manifest、`GeneticsApiVersion.Current` 一致性）；未新增公共 API/能力位、多人同步/持久化协议、第三方依赖、默认遗传性状、加工产品运行时入口或 Automate 适配；B7.3-B/C 实施授权冻结未变；B7.5 完成不代表加工运行时完成。
+- **B7 后续实机验收清单（供 B10 直接使用；以下全部为未执行/待验收，不得标记通过；暂缓加工运行时不属于本次 B7 封板已实现必测功能）**：
+  1. SMAPI 实际加载（Core/Host/Base 版本与依赖、SpaceCore 1.28.4、启动注册/冻结、失败安全禁用与日志）；
+  2. StardewUI Continued 真实视图渲染（MaterialDetail/Codex/GeneBank/BreedingWorkbench/EngineeringWorkbench 绑定、异常降级与普通浏览）；
+  3. 窗口尺寸、UI 缩放、滚动、长文本、中英本地化与第三方用途数量变化布局；
+  4. 手柄及分屏行为、每屏菜单隔离与关闭释放；
+  5. 原版食用成功、取消、异常路径及普通非遗传物品行为保持（不额外消耗/恢复/结算/XP）；
+  6. Host 消耗事务与 Base 品鉴快照/事件/`doneEating` 完成实际顺序与运行期 Harmony 探针；
+  7. 合法堆叠等价、分堆/转移/重新获得/读档不重置首次品鉴，重复不重复弹首次反馈；
+  8. 品鉴存档保存、读回、损坏/未知版本、容量满安全降级与客机只读不写入；
+  9. 难度切换及信息可见性（四档隐藏字段/排序/筛选/建议/搜索/提示，历史合法知识保留，低难度查看不转化永久知识）；
+  10. 图鉴及种质资源库真实操作（观察/发现/搜索/筛选/排序/比较/存取/合并/保护/收藏及客机过滤快照）；
+  11. 育种与工程预测（精确/Monte Carlo 标注/候选上限 64/截断与未知质量/Hard-Hardcore 限制、工程 Known/Restricted/Unknown、成本与确认提示、只读预览）；
+  12. Content Patcher 最终资产加载（`StardewGenetics.Host/GeneticsContent`、`StardewGenetics.Base/EvaluationContent`/`BreedingContent`）及多包冲突/重载刷新；
+  13. 第三方遗传资源及第三方用途/性状（含自定义曲线/阈值/感官/经济/加工配置、缺少类别安全降级与本地化回退）；
+  14. Automate 非冲突共存（普通物品自动化保持、受管遗传材料消耗门禁 fail-closed、无错误堆叠/复制/数据丢失）；
+  15. 多人主机与客机安全降级（客机评价不可用、GeneBank 无用途筛选/排序、无远端品鉴写入、缓存不跨玩家/存档/权威复用、无新增同步协议）；
+  16. 长期运行、缓存释放、真实游戏帧率与真实数据分布的大规模互异材料性能（含 10,000 条场景）；
+  17. 评价规则及用途平衡、默认阈值/权重/等级门槛与第三方内容平衡调参（B10）。
+- **阶段状态**：**B7（缩减后有效范围）开发收敛完成、自动化验收候选，真实游戏及 UI 验收待完成**；B7.3-A 纯逻辑完成并保留 56 项测试但不接入真实运行时；B7.3-B/C 暂缓未实现；B5.4 未完成；X02/X03 尚未进入开发；B8/B9/B10 尚未进入开发；当前不具备正式发布验收结论。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.5、[BASE_DESIGN.md](BASE_DESIGN.md) 35、[ARCHITECTURE.md](ARCHITECTURE.md) B7.5 与 `StardewGenetics.Base/README.md`。

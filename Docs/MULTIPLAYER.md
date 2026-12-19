@@ -306,7 +306,7 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 
 - **无多人/权限/协议变更**：本轮仅文档修改；未新增网络消息、同步协议、客机写入权限、物品授权视图、能力位或存档键。B7.1 评价只读边界、B7.2 `genetics-tasting-v1` 主机权威/单人及主机本地写入/客机只读降级与现有 Host 远端写入门禁全部保持原状，既有双机/分屏/重连/存档读回未实机验证边界不因本轮变化。
 - **暂缓的多人加工路径**：加工产品真实 modData 同步、Host 通用受保护物品机制、受保护物品提供者注册接口、加工品真实堆叠/拆分/流通保护、联合加工事务扩展、加工品实际经济效果/时间/额外产量、加工品食用品鉴与加工产品专属 UI 按 B7.3-S 暂缓且未实现；B7.3-B/C 不得标记完成，不新增客机加工权限或跨端加工一致性承诺。B7.3-A 纯逻辑保留为 Base internal 本地契约/规则/转换/堆叠判定与评价适配，不新增网络同步/客机写入；`EvaluationContent.ProcessingMappings` 仍为 Base 最终内容配置，不建立新同步协议。
-- **B7.4/B7.5 边界**：B7.4 继续开发但排除加工产品专属界面及交互，不依赖 B7.3-B/C 运行时，不新增加工品多人路径或远端写入；既有原材料评价/品鉴只读展示继续遵守可见性与客机只读边界。B7.5 按缩减后的实际开发范围验收，不将真实加工产品机制/加工品多人路径作为完成前置。
+- **B7.4/B7.5 边界**：B7.4 继续开发但排除加工产品专属界面及交互，不依赖 B7.3-B/C 运行时，不新增加工品多人路径或远端写入；既有原材料评价/品鉴只读展示继续遵守可见性与客机只读边界。B7.5 随后已按缩减后的实际开发范围完成开发收敛与自动化验收封板（见 B7.5 节），不将真实加工产品机制/加工品多人路径作为完成前置。
 - **授权与恢复**：B7.3-B-T01–T03 已批准架构方案仅作历史设计记录保留并冻结实施授权；T04 尚未确认、不得记为已批准；未来恢复 B7.3-B 须重新核查设计/代码基线并重新进行权限/同步/恢复等审批；X02/X03 仍在 B7 后 B8 前，B5.4 仍未完成，Automate 仅非冲突兼容。
 - **验证与门禁**：Production Tests 1085/1085、Base Tests 340/340 为沿用 `eb97d64` 的上一轮验证基线（本轮仅文档，未重新运行测试/构建）；实际执行只读边界扫描、`git diff --check` 与 diff 范围核查。`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 与版本 `0.3.0-alpha` 保持；未修改 master、未查询 GitHub Actions、未发布、未进入 B7.4 实现。权威状态见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。
 
@@ -315,3 +315,8 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **无协议/权限变更**：未修改 `CodexSyncMessage`、`GeneBankGuestSyncMessage`、`BreedingGuestSyncMessage`、同步版本/容量/字段或任何客机写入/远端写入门禁；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 与版本 `0.3.0-alpha` 保持。客机只读 Codex/GeneBank 共享快照内容与协议不变。
 - **客机与主持人评价行为**：客机评价权威未确认（`GuestUnverified`）时按 B7.1 返回 `MissingTrustedInput`，不生成本地权威等级/分值；客机 GeneBank 共享记录不含新增结构化评价摘要，因此 Guest 视图禁用用途筛选/排序但保留只读浏览、比较与收藏；宿主/单人局按当前难度投影展示。品鉴知识查询仅使用本地主机权威品鉴状态（客机味鉴会话只读无权威记录），不新增跨端同步；育种预测在客机沿用既有受限/只读策略，受限难度不返回候选/用途分布；工程预览仅本地主机可请求，原 Host 权限/费用/确认规则不变。
 - **隔离与失效**：评价缓存按存档范围/规则指纹隔离并在存档切换/返回标题清理；主持人难度切换后投影重建，不跨难度复用隐藏字段；历史合法品鉴知识保留且不会因低难度查看转化；合法多人/分屏真实行为仍待 B10/专项实机验证（自动化仅覆盖纯逻辑/ViewModel 权限降级与泄露防护）。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.4、[PERSISTENCE.md](PERSISTENCE.md) 与 [TESTING.md](TESTING.md) B7.4。
+
+### B7.5 集成封板多人/权限边界（2026-12-19；无同步协议/权限/写入变更）
+
+- **无协议/权限/远端写入变更**：B7.5 未修改 `CodexSyncMessage`/`GeneBankGuestSyncMessage`/`BreedingGuestSyncMessage`、同步版本/字段/容量、共享快照或任何客机/远端写入门禁；`RealRemoteWritesEnabled=false` 保持，未新增多人同步字段或共享快照扩展，未开放真实远端品鉴写入。核心玩家/客机权威边界未改：未确认权威的客机评价输入不可用（`MissingTrustedInput`），客机 `GeneBank` 不提供用途筛选/排序但保留只读浏览/比较/收藏；主机/单人局按当前难度投影展示；客机品鉴会话只读不写权威记录；工程预览/编辑仍仅本地主机经 Host 权限与事务执行。
+- **缓存与隔离复核**：评价缓存键含权威与存档范围并在存档切换/返回标题清空，难度切换重新投影且不跨权限复用隐藏字段；规则指纹变化/不可用恢复可信均正确清空预测缓存（本轮 P1 修复）；Codex/GeneBank/Engineering 懒缓存按存档/难度/规则/刷新失效；合法历史品鉴知识保留且不因低难度查看转化。唯一多人风险仍为未实机验证项（真实双机/分屏/客机同步/保存读回/远端门禁），见 [TESTING.md](TESTING.md) B7.5 清单；状态与限制见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.5。

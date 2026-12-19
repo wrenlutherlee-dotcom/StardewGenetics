@@ -257,7 +257,7 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **无任何持久化或运行时变更**：本轮仅文档修改；未新增/修改 Core 检查点、Host 扩展键/恢复日志、Base SMAPI 存档键、同步协议、物品 modData 写入或序列化路径。`genetics-tasting-v1` 保持 B7.2 原材料品鉴契约与既有运行行为不变；`StardewGenetics.Base/processing-v1` 仅作为 B7.3-A 纯逻辑数据契约/编解码规范保留，不写入任何真实物品 modData，不参与真实存档/容器/商店/出货流程。
 - **暂缓的持久化相关能力（均未实现）**：加工产品实际 modData 写入；加工产品真实堆叠、拆分及流通保护；Host 通用受保护物品机制与受保护物品提供者注册接口；联合加工事务扩展；加工产品实际经济效果/时间/额外产量；加工产品食用品鉴记录；加工产品专属 UI。B7.3-B/C 暂缓且未实现，不得标记完成；历史设计记录中 `processing-v1` / 受保护事务/失败回滚/存档读回方案仅作历史参考。
 - **保留配置与历史快照语义**：`EvaluationContent` 最终内容资产及其 `ProcessingMappings` v1 Active 规则保留（非存档，不写 SMAPI 存档数据），由 `EvaluationContentProvider` 作为规则配置加载并参与规则集/指纹；加工产品生成时快照/双指纹/经济上限不改写历史等纯逻辑契约与测试保留。B7.3-A/R1 的 56 项新增测试与既有设计/测试记录保留。
-- **授权与恢复边界**：B7.3-B-T01–T03 已批准架构方案仅作为历史设计记录保留并冻结实施授权；T04 尚未确认、不得记为已批准；未来恢复 B7.3-B 时须重新核查设计及实际代码基线并重新完成持久化/恢复/权限/版本等审批。B7.4 继续开发但排除加工产品专属界面及交互，不依赖 B7.3-B/C 运行时；B7.5 按缩减后的实际开发范围验收，不将真实加工产品机制作为完成前置。
+- **授权与恢复边界**：B7.3-B-T01–T03 已批准架构方案仅作为历史设计记录保留并冻结实施授权；T04 尚未确认、不得记为已批准；未来恢复 B7.3-B 时须重新核查设计及实际代码基线并重新完成持久化/恢复/权限/版本等审批。B7.4 继续开发但排除加工产品专属界面及交互，不依赖 B7.3-B/C 运行时；B7.5 随后已按缩减后的实际开发范围完成开发收敛与自动化验收封板（见 B7.5 节），不将真实加工产品机制作为完成前置。
 - **验证与门禁**：Production Tests 1085/1085、Base Tests 340/340 为沿用 `eb97d64` 的上一轮验证基线（本轮仅文档，未重新运行测试/构建）；实际执行只读边界扫描、`git diff --check` 与 diff 范围核查。三项门禁 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持，版本 `0.3.0-alpha`、B5.4 未完成、X02/X03 在 B7 后 B8 前保持；Automate 仅非冲突兼容。权威状态见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.3-S、[ROADMAP.md](ROADMAP.md) B7 最终决策与阶段计划与 [BASE_DESIGN.md](BASE_DESIGN.md) 32.9。
 
 ### B7.4 持久化边界（2026-12-19，自动化验收候选；无存档/协议变更）
@@ -265,3 +265,9 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **无新增/修改持久化**：B7.4 仅增加 Base internal 展示/筛选/预测/品鉴只读查询与 UI 集成；未新增或修改 SMAPI 存档键（`genetics-codex-v2`、`genetics-tasting-v1`、`genetics-bank-favorites-v1` 等）、编解码、迁移、容量/上限、Core 检查点/Host 恢复日志、物品 modData 或 `EvaluationContent` 资产 schema。品鉴知识仅只读查询，不修改首次品鉴记录/指纹/容量或额外消耗/结算；低难度查看不写入永久品鉴知识；内容规则重载/难度切换不清空合法品鉴历史。
 - **进程内缓存**：评价缓存（`EvaluationCache`，默认 512/上限 1024 LRU）与 UI 展示/筛选模型均为 Base 进程内易失数据，不持久化；`EvaluationService` 按规则指纹/存档范围失效，不可跨存档/跨权限复用受限投影（投影每次由当前难度生成）；`GeneBankRuntime` 宿主视图缓存和 Breeding 预测缓存随规则指纹/难度/存档/修订变化失效。材料详情品鉴只读查询每次从现有 `TastingPersistenceController.State` 读取。
 - **验证与门禁**：本轮重新执行 Production Tests 1085/1085、Base Tests 359/359 及 Core/Host/Base/Solution Release Rebuild（结果见 [TESTING.md](TESTING.md) B7.4）；B7.4-R1 后 Base Tests 为 369/369（见 [TESTING.md](TESTING.md) B7.4-R1），本轮 R1 未新增/修改任何持久化键、协议或迁移；`genetics-tasting-v1` 契约与既有持久化测试保持通过；未运行真实游戏存档读回/崩溃恢复/双机，相关实机验证仍待 B10。三项安全门禁 false、版本 `0.3.0-alpha`、B5.4 未完成、X02/X03 在 B7 后 B8 前、B7.3-B/C 暂缓保持。
+
+### B7.5 集成封板持久化边界（2026-12-19；无存档/协议/迁移变更）
+
+- **无新增/修改持久化**：B7.5 未修改 `genetics-codex-v2`、`genetics-tasting-v1`、`genetics-bank-favorites-v1`、Core 检查点/Host 联合事务与恢复日志、`EvaluationContent` 配置资产、物品 modData 或任何同步协议；未新增存档键、字段、容量、迁移或跨键事务。B7.3-A/R1 加工产品数据/序列化/双指纹纯逻辑与 56 项测试保留，但无实际 modData 写入、无真实堆叠/拆分/流通保护、无 Host 加工事务入口。
+- **品鉴增量与历史语义保持**：本轮未修改 `TastingSaveState`/`TastingStateIndex`/`PlayerTastingState`/`TastingLedger`/`TastingPersistenceController` 的编码、容量、指纹、首次品鉴或保存重试语义；`TastingReadOnlyQuery` 仅只读查询，不写入、不修改 `Index`、不触发保存；B7.2-R1 增量插入性能回归通过（历史长度增加不导致每次全量复制/序列化）。历史合法品鉴知识不因难度切换或评价规则更新删除；规则更新不清空品鉴存档；低难度查看不转化为永久知识；客机不写本地权威存档。
+- **缓存生命周期**：评价 LRU 与 Codex/GeneBank/Breeding/Engineering 懒缓存、预测缓存均为进程内易失数据，不持久化；按规则指纹/存档范围/难度/刷新失效，有界 LRU/缓存上限保持，关闭菜单/返回标题释放视图与控制器；规则由不可用恢复可信时也正确清空旧预测缓存（本轮 P1 修复）。验证见 [TESTING.md](TESTING.md) B7.5，限制见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.5；真实存档读回/损坏/恢复/多人仍待 B10/专项实机验证。

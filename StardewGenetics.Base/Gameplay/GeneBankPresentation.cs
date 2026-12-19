@@ -295,7 +295,7 @@ internal static class GeneBankPresentation
             var access=GeneticsVisibility.AccessFor(difficulty);
             if(genetic.Kind==GeneticMaterialKind.Individual)
             {
-                var phenotype=CodexPresentation.BuildPhenotypePresentation(material.Record,query,difficulty,text);
+                var phenotype=CodexPresentation.BuildPhenotypePresentation(phenotypeEffects,difficulty,text);
                 foreach(var row in phenotype.Details)
                 {
                     visibleTraits.Add(new(row.EffectId,row.Label,row.Value));

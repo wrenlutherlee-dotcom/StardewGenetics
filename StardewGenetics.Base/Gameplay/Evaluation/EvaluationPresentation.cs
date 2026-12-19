@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace StardewGenetics.Base;
 
 /// <summary>面向玩家的用途评价展示状态；由 B7.1 可见性投影映射得到。</summary>
@@ -737,7 +735,7 @@ internal static class EvaluationAdvisor
         return best;
     }
 
-    private static string FormatNumber(decimal value)=>value.ToString("0.####",CultureInfo.InvariantCulture);
+    private static string FormatNumber(decimal value)=>EvaluationFingerprint.NormalizeDecimal(value);
 }
 
 /// <summary>评价展示相关的通用格式化辅助。</summary>

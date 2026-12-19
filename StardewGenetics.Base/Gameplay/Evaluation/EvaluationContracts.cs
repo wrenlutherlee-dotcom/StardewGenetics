@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Contracts;
@@ -162,9 +163,10 @@ internal sealed record EvaluationPhenotypeInput(
     IReadOnlyDictionary<string,PhenotypeEntry> Effects,
     string? SourceFingerprint=null)
 {
-    /// <summary>权威输入不可用时的安全空输入。</summary>
+    /// <summary>权威输入不可用时的安全空输入；字典以只读包装对外暴露，防止指纹缓存依赖被修改。</summary>
     internal static EvaluationPhenotypeInput Unavailable()=>
-        new(EvaluationInputStatus.Unavailable,new Dictionary<string,PhenotypeEntry>(StringComparer.Ordinal));
+        new(EvaluationInputStatus.Unavailable,new ReadOnlyDictionary<string,PhenotypeEntry>(
+            new Dictionary<string,PhenotypeEntry>(StringComparer.Ordinal)));
 
     /// <summary>克隆并规范化表型条目，避免调用方后续修改影响评价缓存或结果。</summary>
     internal static EvaluationPhenotypeInput Trusted(IReadOnlyDictionary<string,PhenotypeEntry>? effects)
@@ -195,7 +197,7 @@ internal sealed record EvaluationPhenotypeInput(
                 }
             }
         }
-        return new(EvaluationInputStatus.Trusted,copy);
+        return new(EvaluationInputStatus.Trusted,new ReadOnlyDictionary<string,PhenotypeEntry>(copy));
     }
 }
 

@@ -744,11 +744,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         string? currentEvaluationFingerprint=SafeEvaluationRuleFingerprint();
         if(!string.Equals(lastEvaluationRuleFingerprint,currentEvaluationFingerprint,StringComparison.Ordinal))
         {
-            if(lastEvaluationRuleFingerprint!=null)
-            {
-                cache.Clear();
-                ClearPredictionResult();
-            }
+            // 规则从不可用恢复为可用同样属于指纹变化，必须清理旧缓存与旧预测结果。
+            cache.Clear();
+            ClearPredictionResult();
             lastEvaluationRuleFingerprint=currentEvaluationFingerprint;
         }
         bool structureChanged=source.SaveGeneration!=lastSaveGeneration||
