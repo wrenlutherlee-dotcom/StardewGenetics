@@ -1,5 +1,17 @@
 # 更新日志
 
+## 未发布（0.3.0-alpha 开发线，2026-12-19）
+
+### English
+
+- Current development line (`0.3.0-alpha`): single-player is the only fully supported launch target. Multiplayer and split-screen are not supported in the first release; do not assume multiplayer safety has been verified. Existing multiplayer code and safety regression tests are retained and frozen; `RealRemoteWritesEnabled=false`, `RealExperienceSettlementEnabled=false`, and `DailyPracticeSummaryEnabled=false` remain unchanged.
+- B8.4 content baseline (60 species, 52 named founder populations, 51 official shop/wild source mappings) is committed. B8.5 completes the remaining channel investigation, single-player launch scope freeze, and the genetic effect fulfillment checklist; yield bonus, regrowth speed, and market value multiplier are scheduled before the B10 feature freeze and are not implemented yet. All real-game/UI/balance verification remains pending.
+
+### 简体中文
+
+- 当前开发线（`0.3.0-alpha`）：首发唯一完整支持目标为单人游戏。首发暂不支持多人联机与分屏，请勿假定联机安全已经验证。既有联机代码与安全回归测试保留并冻结；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持不变。
+- B8.4 内容基线（60 物种、52 命名始祖群、51 条官方商店/野生来源映射）已提交。B8.5 完成剩余渠道调查、单人首发范围冻结与遗传效果兑现清单；产量加成、再生速度、市场售价列入 B10 功能冻结前交付计划，当前尚未实现。全部真实游戏/UI/平衡验收仍待后续完成。
+
 ## 0.8.2 · Gene Bank / 种质资源库
 
 ### English

@@ -1,5 +1,7 @@
 # 内容注册与扩展
 
+> **B8.5 边界（2026-12-19，文档/规划；无生产/资产/契约变更）：** 既有 4 个来源渠道类型（`stardew.shop`/`wild`/`quest`/`mail`）与 X03 精确→通用→默认解析/默认回退不变，不新增来源类型或映射；剩余渠道调查结论与待批准真实缺口（博物馆奖励、浣熊收集包、PrizeTicket、随机掉落/特殊货币商店等）见文末 B8.5 与 [REQUIREMENTS.md](REQUIREMENTS.md) B8.5-A。首发唯一完整支持单人游戏，多人联机/分屏暂不支持并开发冻结（既有基础设施/只读同步/安全测试保留，不新增客机/网络/同步/远端事务/多人 UI，三项门禁 false；第三方/客机/自动化未验证路径继续 fail-closed；仅明确授权后另开独立多人专项）。首发必需 `yield_bonus`/`regrowth_speed`/`market_value_multiplier` 列入 B10 功能冻结前交付计划（未实现；不改变 B9 已批准范围；B7.3-B/C 继续暂缓）。详见 [MULTIPLAYER.md](MULTIPLAYER.md) 与 [REQUIREMENTS.md](REQUIREMENTS.md) B8.5。
+
 ## 分层
 Core 提供定义注册、校验和扩展数据契约；Host 负责 SMAPI 内容发现、可信所有者身份及游戏效果适配；Base 正式定位为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模组，是 Core/Host 的使用者而非通用玩法框架；Extensions 与其他遗传学玩法拓展包原则上处于同一架构层级，可不安装 Base 直接使用 Core/Host 正式公共能力。Base 不承担向第三方提供通用玩法框架、通用持久化框架、通用网络协议、通用事务引擎或插件系统的义务。果树及可种采集物当前仅要求扩展接口。
 
@@ -325,3 +327,11 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
 - **官方平衡不是 Core 限制**：B8.4 的性状档位、稀有位点频率、费用默认值、难度相关可见性均为 Base 内容/配置或 Base 测试内约束；Core 内容/表型/遗传校验保持通用（仅 X02 既有的群体数量/长度/权重/组合数等结构限制），第三方可定义自己的 schema/性状/物种/剂量/群体/成本配置，不受官方上限或档位约束。官方内容完整加载依赖 Host 效果契约（`growth_speed`/`flower_color`）及 Base 内容加载器，与第三方合并时沿用既有启动顺序与 `HostEffectContracts.Register`/`FreezeRules` 要求。
 - **本地化与资产**：`i18n/default.json`/`i18n/zh.json` 新增 14 条野生物种显示名（两文件 1272 键保持对称）；第三方内容包可继续提供自有本地化键或回退，Base 新键不覆盖第三方键。`genetics.json` 体积增长（约 1.1 MB）来自 60 物种默认/命名群体分布；未新增内容包格式字段、文件类型或依赖。
 - **渠道消费者现状**：官方映射接通 B8.1 商店（通用/Joja/SeedShop/节日摊位/Traveler/Sandy）、B8.2 野生采集（14 野生植物 + 葡萄/仙人掌果）与 B8.3 特殊订单/邮件的映射解析层；`stardew.quest`/`stardew.mail` 无官方映射，实际回归默认群体（不虚构映射）。第三方 NPC 赠礼/偏好/普通任务/节日事件等新渠道仍未实现，第三方不能通过修改 `founder_sources.json` 伪造 Host 未接管的渠道来源；官方数值/效果兑现范围（仅 `growth_speed`/`flower_color` 实机生效等）与第三方相同，见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.4 与 [REQUIREMENTS.md](REQUIREMENTS.md) B8.4。
+
+
+## B8.5 来源渠道收敛、多人边界与效果兑现规划（2026-12-19，文档/规划；无生产/资产变更）
+
+- **来源渠道**：既有 `stardew.shop`（标准金币商店，35 官方映射）、`stardew.wild`（自然采集，16 官方映射）、`stardew.quest`（特殊订单单一精确 `ObjectReward` 普通种子，官方无映射、默认回退）、`stardew.mail`（单一确定性 `%item id` 种子邮件，官方无映射、默认回退）及 X03 精确→通用→默认解析、冲突/非法配置 fail-closed 保持，不重复实现；官方 51 条映射与 `stardew.quest`/`stardew.mail` 默认回退不变，未新增映射或官方物种。原版调查确认 NPC 赠礼/冬日星/普通任务/科研主题任务/节日事件直接奖励/社区中心收集包不适用于官方 60 物种；博物馆奖励、浣熊收集包、PrizeTicket 菜单、随机掉落/容器、交易物/特殊货币商店（CalicoEgg/交易物）等存在真实场景但超出既有批准范围/需新 Hook 与事务，均未实现并待明确批准；第三方可继续按既有 `FounderSourceContent` 配置 `stardew.shop`/`wild`/`quest`/`mail`，未配置/未映射保持默认回退，不新增来源类型/字段。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B8.5-A。
+- **多人冻结边界**：首发唯一完整支持目标为单人游戏；多人联机与分屏暂不支持，不宣称联机安全已验证。既有 Host/Base 多人基础设施、只读同步与安全回归测试保留（历史实现/自动化记录，不代表实机验收）；不删除、不重构，不新增客机入口、网络消息、同步字段、远端事务、多人 UI 或双机/分屏专项验收；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持；必要 fail-closed 防护保留；仅明确授权后开启独立多人专项。第三方内容/自动化/客机未验证路径继续遵守 fail-closed 与 Host 权威，不因冻结扩大权限。详见 [MULTIPLAYER.md](MULTIPLAYER.md) B8.5-B。
+- **效果兑现与扩展边界**：仅 `growth_speed`/`flower_color` 为真实游戏 Hook；`genetic_stability` 成熟突变门槛与 Core 内部 `recombination_tendency` 重组互作逻辑已生效（不误列为缺失 Hook）；感官仅 B7.2 品鉴反馈/记录局部真实入口；其余效果为 Core 表型/Base 评价与 B7.3-A 纯逻辑消费者或未实现，B7.3-B/C 继续暂缓，难度费用/XP、NPC 偏好、品质潜力保持原状态。首发必需新增兑现目标产量加成、再生速度、市场售价纳入 B10 功能冻结前交付计划（仅规划未实现，B9 已批准范围不变；B9 商业加成的价格权威/单次叠加须在 B9 实施前协调；`EvaluationContent.EconomicEffects` 尚未接线）。第三方评价/规则/内容扩展契约不变；详见 [REQUIREMENTS.md](REQUIREMENTS.md) B8.5-C 与 [ROADMAP.md](ROADMAP.md) B8.5。
+- **验证**：仅文档修改；Production 1185/1185、Base 404/404、Release 构建、C: 隔离打包与 `git diff --check` 通过；真实游戏/CP/多人未实机验证。

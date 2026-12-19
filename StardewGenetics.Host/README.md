@@ -1,5 +1,7 @@
 # Stardew Genetics Host
 
+> **B8.5-B 首发范围与多人联机开发冻结（2026-12-19，用户已确认）：** 首发唯一完整支持目标为单人游戏；多人联机与分屏暂不支持，不宣称联机安全已验证。既有 A3/A4/A6 多人基础设施与安全回归测试保留为历史软件实现/自动化记录（不删除、不重构、不新增客机入口/网络消息/同步字段/远端事务/多人 UI 或双机分屏专项验收）；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持，必要 fail-closed 安全防护保留；多人完善不作为 B9/B10 或首发前置，仅明确授权后另开独立专项。B8.5-A 渠道调查无新增 Host Hook/映射（待批准缺口见需求 B8.5-A）；B8.5-C 将 `yield_bonus`/`regrowth_speed`/`market_value_multiplier` 列入 B10 功能冻结前交付计划（本轮仅规划未实现，不改变 B9 范围）。详见 [Docs/REQUIREMENTS.md](../Docs/REQUIREMENTS.md) B8.5、[Docs/MULTIPLAYER.md](../Docs/MULTIPLAYER.md) 与 [Docs/TESTING.md](../Docs/TESTING.md) B8.5。
+
 SMAPI 游戏适配与权威事务层，负责游戏实体、存档、恢复、权限及联机；不负责官方玩法设计、经济平衡、NPC 任务及玩法 UI，不依赖 Base。运行依赖仅 SMAPI（`MinimumApiVersion` 4.0.0）；不要求 Base、StardewUI Continued 或 Content Patcher，Content Patcher 仅作为可选最终资产扩展路径。
 
 ## 分发与安装

@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **B8.5 边界（2026-12-19，文档/规划；无 Host 生产代码/公共 API/协议/测试变更）：** 首发唯一完整支持目标为单人游戏；多人联机与分屏暂不支持并开发冻结，不宣称联机安全已验证。本文件既有 A3/A4/A6、B3/B4/B6/B7/B8 多人/双机/分屏章节与验证数字保留为历史软件实现与自动化测试记录（不代表已实现多人玩法或实机验收）；不删除、不重构，不新增客机入口、网络消息、同步字段、远端事务、多人 UI 或双机/分屏专项验收；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持，必要 fail-closed 防护保留；多人完善不作为 B9/B10 或首发前置，仅明确授权后另开独立专项。B8.5-A 无新增渠道 Hook/公共 API/映射（真实待批准缺口见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) B8.5-A）；B8.5-C 将产量加成/再生速度/市场售价列入 B10 功能冻结前交付计划（本轮仅规划未实现，不改变 B9 范围；B7.3-B/C 继续暂缓）。详见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md) B8.5-B、[REQUIREMENTS](../../Docs/REQUIREMENTS.md) B8.5 与 [TESTING](../../Docs/TESTING.md) B8.5。
+
 Host 负责将 Core 接入 Stardew Valley，拥有游戏生命周期、物理实体、库存和 SMAPI 适配职责，不拥有遗传规则。
 
 | 模块 | 职责 |
