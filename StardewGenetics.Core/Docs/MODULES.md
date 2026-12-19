@@ -69,3 +69,7 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 - `Integration/BatchJointPreparation.cs`：候选识别受管载体后调用 `SplitCarrier`/部分 `MergeCarriers`，载体合并要求 `SameGenotype` 且无 mixedFamily；普通材料路径/旧事件/指纹格式保持。
 - `Integration/InventoryTransactionValidation.cs`/`PhysicalInventoryGuard.cs`：库存投影/lifecycle 匹配接受载体状态；物理守卫接受互斥的载体绑定（`InheritanceCarrierBinding`/`CarrierResourceId`）参与计划前态匹配，但消耗仍拒绝绑定/载体槽。
 - 不新增 Core 任务/时钟/容器/费用/金币/持久化模块；`GeneticsApiVersion.Current=0.2.0-alpha` 与旧签名/旧行为保持。验证：Production 1077/1077、Base 193/193、Core Release Rebuild 0/0；真实游戏/实机未验证，详见仓库 `Docs/TESTING.md` B6.3。
+
+## B7.0 Core 模块调查同步（2026-12-19，仅文档；无源码变更）
+
+- B7.0 未新增/修改 Core 模块、公共类型、规则、存档字段或测试；B7.1–B7.5 待批准/未开始。`Expression/PhenotypeService`、`TraitExpression`、`DosageTraits`、`GeneInteractions` 继续是客观表型的唯一实现；现有 `Effects` 全部 Priority 聚合、范围/条件/互作/夹取语义不变，且多数官方物种初始不含 Sweetness/Acidity/Aroma/Spiciness 位点（缺失效果不输出），供 B7.1 评价引擎按可选/必要缺失处理；当前没有苦味/鲜味/口感/涩度/果胶/硬度/含水量/含油量/干物质/风味效果，不在 B7 新增。用途评价/曲线/规则/缓存/品鉴/加工转换/经济/加工品载荷全部归 Base（加工品不进入 Core 生命周期/家系/材料身份）；评价/加工/第三方扩展设计与证据见仓库 `Docs/BASE_DESIGN.md` 2.8/29 与 `Docs/DATA_MODEL.md` B7.0。

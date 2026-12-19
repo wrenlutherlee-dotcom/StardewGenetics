@@ -48,3 +48,9 @@ Core 不依赖 Stardew Valley、SMAPI、Harmony、Host、Base 或第三方游戏
 - `GeneticsApiVersion.Current = "0.3.0-alpha"`，`StardewGenetics.Core.csproj` `<Version>0.3.0-alpha</Version>`；Core 公共接口/记录签名、遗传算法、规则、表型服务、存档/检查点/规则指纹与旧枚举值未修改。
 - B6.5 Host 背包载体只读投影与工程表型预测分别在 Host 层实现：前者仅调用 Core 公共生命周期/载体校验原语；后者直接复用 `PhenotypeService.Evaluate` 与 `InheritanceEngineering.PlanEdit` 的权威候选记录，不在 Core 新增第二套表型/工程 API。存档格式版本（`CoreSaveSnapshot.Version=1`）不变。
 - 自动化与实机边界见仓库 `Docs/TESTING.md` B6.5；真实游戏/UI/双机/旧二进制兼容未验证。
+
+## B7.0 Core API 边界调查（2026-12-19，仅文档；无变更）
+
+- B7.0 未修改 `StardewGenetics.Core` 源码、公共 API、能力位、枚举、存档/规则指纹或版本（`GeneticsApiVersion.Current=0.3.0-alpha` 保持）；B7.1–B7.5 未开始。
+- 多用途评价/品鉴/加工表型/经济规则归 Base 玩法层，不进入 Core 查询或遗传规则；Core 已提供的客观表型入口 `IGeneticsQuery.EvaluatePhenotype(GeneticRecord)`（返回 `PhenotypeEffect`，含 NumericValue/DiscreteValues/Blocked/Contributors/Interactions，无匹配贡献时不输出该效果）以及 `GetCatalog`/`EvaluateExpression`/`PredictReproduction`/`SimulateReproduction` 足够供 Base 评价引擎与预测用途展示使用，无需新增 Core 公共方法。
+- B7 不得通过 Core 新增果胶/硬度/含水量/含油量/干物质/风味/苦味/鲜味/口感/涩度等遗传效果来迁就加工候选示例（当前官方 16 Base 效果 + 2 Host 效果无上述项）；如未来经批准扩展遗传资源，须另行走 Core 内容/白名单/校验/本地化/测试/兼容流程，不属 B7.0 或 B7 默认范围。评价引擎输入必须把 Core 中“效果缺失/`Blocked`/数值 0”严格区分（[BASE_DESIGN.md](../../../Docs/BASE_DESIGN.md) 29.2-A/B）；Core 不感知用途、评分、售价、机器、品鉴记录或加工产品身份，加工品不得写入 Core `LifecycleService`/家系/材料模型。

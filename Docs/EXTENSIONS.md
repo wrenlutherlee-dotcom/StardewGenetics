@@ -127,3 +127,26 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
 - **版本/能力位**：`GeneticsApiVersion.Current`、Core/Host/Base 工程 `<Version>` 与 Host/Base manifest 统一 `0.3.0-alpha`；`HostApiCapabilities` 追加 `EngineeringCarrierProjection=1<<13`、`EngineeringPhenotypePrediction=1<<14`，第三方应通过能力位+接口空检查检测；Base 精确版本校验要求同步升级。不修改内容包 schema/阶段、存档/检查点/同步协议版本或第三方依赖。
 - **第三方实现兼容**：`IGeneticsHostEngineering` 追加带默认实现的 `QueryPlayerCarriers`（旧自实现方可不补方法，调用返回 `Unavailable`/`host.engineering.carrier_query.unsupported`）；`HostEngineeringPreviewResult.PredictedPhenotype` 为 init 增量属性，旧调用方未读取时行为不变；新 `HostEngineeringCarrierQueryStatus/Filter/Entry/QueryResult` 与 `HostEngineeringPhenotypePredictionStatus/Value/Effect/Prediction` 为只读传输类型/枚举；种质库载体查询与黑盒可见性规则不变，仅内部复用同一遮蔽表。仍不承诺旧二进制兼容，第三方不得读取 Host `ModData` 绑定或猜测载体载荷/表型，须以 Host 只读投影与权威预览为准；无 Base 使用工程仍需自备基础费用规则与内容。
 - **边界/验证**：不开放新写入能力、远端写入、批量提取、普通箱/指定槽位输出 UI、异步队列或第三方自动化；`RealRemoteWritesEnabled=false` 保持。自动化与未实机验证边界见 [TESTING.md](TESTING.md) B6.5 与 [API.md](API.md) B6.5。
+
+## B7.0 第三方扩展三级架构与兼容边界（2026-12-19，仅设计归档；未实现）
+
+- **已确认原则（D13.7 / B7-D07）**：采用**默认适配、内容包适配、深度 API 适配**三级架构；优先实现默认适配与内容包扩展，深度 API 仅在 B7.0 调查契约需求，B7 不实现、不承诺。支持通过 JSON、Content Patcher 等适用机制扩展用途定义、权重、评价曲线、加工转换、感官描述及经济规则；缺失性状不得凭空生成（可选缺失重归一化、必要缺失不可评价、不把缺失当 0）；规则优先级 **玩家显式配置 > 物种或机器专用规则 > 分类通用规则 > Base 默认规则**；同优先级冲突必须确定性处理及诊断（同内容去重、不同内容 fail-closed 标冲突，不靠加载顺序）；不新增未批准依赖，不把 Base 变成通用插件/玩法框架，第三方不安装 Base 仍可独立使用 Core/Host（但不自动获得官方默认内容）。
+- **推荐实现路径（待批准，未实现）**：默认适配由 Base 官方内容与 `EvaluationContent`（建议名）内置六类用途/四曲线/候选规则/四台原版候选机器（酒桶、罐头瓶、产油机、脱水机）；内容包适配建议 Base `AssetRequested` 提供 `StardewGenetics.Base/EvaluationContent`（`Dictionary<string, EvaluationContentPack>`，官方 owner 初始内容，Content Patcher 可 `EditData`/`Load`，`BaseFinalContentProvider` 类缓存/失效），owner 必须为已安装模组/内容包 ID，所有用途/曲线/规则 ID 命名空间化；每内容包上限（建议 ≤64 用途、每用途 ≤32 准则、每曲线 ≤16 阈值）、权重/参数/范围/EffectId 引用严格校验、缺失/损坏/冲突诊断、本地化回退（复用 `GeneticsBrowserText` 的未知键/未知物种回退，不把隐藏内部 ID 暴露为玩法文本）。加工转换规则仅可引用已注册的 Core 效果或已注册加工表型键，不得在内容包凭空定义遗传效果/等位基因；经济规则受硬上限夹取，不允许内容包绕过上限/数量守恒/事务/可见性。评估内容资产真实 CP/SMAPI 最终资产读取时序、条件/多包冲突与第三方实机加载均在 B7.4/B7.5 自动化 + B10/专项验证，**当前无实现、未验证，不承诺兼容完成**。
+- **深度 API 契约需求（只调查，不在 B7 实现）**：若未来第三方 C# 模组需要自定义评价曲线/评价器、感官描述模板或第三方机器加工适配器，契约至少需明确：所有者命名空间与启动冻结注册、版本化 schema/能力位、只读评价/上下文输入（不暴露写存储/材料内部对象/跨玩家数据）、校验回调与异常隔离/fail-closed、可见性过滤输出（不可返回受限基因型/条件/Contributors）、加工机器适配器的输入/输出/事务边界（不得直接改受保护实体/库存/金币/Core 状态，须走 Host 权威事务/批准接口）、幂等/恢复/权限/存档兼容、第三方无 Base 时只能使用 Core/Host 既有能力而非 Base 专属扩展。不得为尚未验证的第三方兼容性作完成承诺；不建通用脚本/插件框架。
+- **兼容性矩阵（B7.0 调查结论；非实现/兼容验收）**：
+
+| 对象/路径 | 现状/证据 | B7 计划/边界 | 验证状态/承诺 |
+|---|---|---|---|
+| Base 官方六用途/四曲线/默认四台候选机器 | 当前无实现；官方资源 46 物种/3 结构/18 效果中无果胶/硬度/含水量/含油量/干物质/风味/苦味等 | B7.1 规则/数据、B7.3 加工/经济默认适配（待批准） | 未实现、未验证；不承诺当前可用 |
+| 第三方 genetics.json（Host 最终资产） | Host `SmapiContentDiscovery`/`ContentPackLoader` 已支持 Host 最终资产与启动冻结，真实 CP 时序未实机 | 复用既有 Core/Host 注册通道扩展物种/效果/性状/映射；不把 Base 评价/加工/经济规则塞入 Core 遗传规则 | 既有自动化候选，真实 CP/第三方加载未实机 |
+| Base `EvaluationContent` 内容包/Content Patcher | 当前不存在；Base 仅有 `BreedingContent`/数据资产模式 | 建议 B7.1 新增最终资产、严格校验/上限/优先级/冲突诊断/本地化回退；CP 编辑支持需实现与验证 | 未实现、未验证；不承诺真实 CP/第三方兼容完成 |
+| 原版 AutoLoader（自动上料箱） | 原版 `Chest.CheckAutoLoad`/`AttemptAutoLoad` 调 `performObjectDropInAction`；当前 Host 受管输入要求玩家槽位证明→fail-closed | 普通物品保持原版；已带加工标记物品未安全适配不得半传递/错误堆叠；不纳入默认加工适配 | 未实机验证；当前不是受管材料可用兼容 |
+| Automate（本地未安装；公开 develop 源码核对） | `DataBasedObjectMachine.SetInput` 用 `AttemptAutoLoad(chest.Inventory, Game1.player)`，`GetOutput`/`TryPushOutput` 直接读 `heldObject` 推箱，绕过玩家槽位/原版收取；当前 Host 受管输入在 `FindPlayerSlot` 失败→阻断 | 不承诺 B7.3 支持 Automate 加工表型传递；已标记物品须受保护/fail-closed，普通物品原版行为；若未来适配须专项设计/实机验证 | 未安装、未运行、未兼容验证；不得声称已兼容 |
+| 其他第三方/自定义机器 | `Data/Machines` 可扩展，未逐一调查；Core/Host 无通用第三方机器加工表型事务 | 仅通过显式配置/后续深度 API 才可能适配；无法安全适配保持普通物品原版/已标记物品 fail-closed；不硬编码大型模组 | 未验证；不承诺 |
+| Content Patcher（真实模组） | Host 已有最小就绪信号/最终资产自动化候选；Base 新 `EvaluationContent` 尚未实现 | 复用最终资产/CP `EditData` 模式；版本/冲突/条件/加载顺序需真实环境验证 | 既有部分仅自动化候选，B7 新资产未实现/实机未验证 |
+| StardewUI Continued | Base 已接 0.6.4-unofficial-mushymato.1（现有 UI 自动化候选，实机待 B10） | B7.4 复用现有视图/组件/PerScreen/本地化，不新增框架依赖 | 既有 UI 未实机；B7 UI 未实现 |
+| SpaceCore | Base 必需依赖最低 1.28.4；仅现有技能职业适配；真实 XP 关闭 | B7 **不新增**品鉴技能/职业/等级/XP；不把 SpaceCore 引入 Core/Host 或评价引擎 | 既有注册自动化候选；B7 不接入新技能/XP |
+| GMCM | 已评估未接入（无玩家配置需求） | B7 不接入、不建空配置菜单；本地显式规则若需配置界面另行评估 | 未接入 |
+| 多人客机/远端自动化 | 现有 Base 只读同步，Host 远端写入关闭；Host 机器要求主机本地玩家 | B7 单人/主机先行；客机只读/主动品鉴与远端加工写延期待批，`RealRemoteWritesEnabled=false` | 未验证、不开放远端写入 |
+
+- **B7.0 验证边界**：以上均为调查/设计结论，B7.0 未修改任何内容 schema/Base 资产/Host 能力/CP 兼容代码，未运行真实游戏/CP/Automate/第三方加载测试；推荐内容契约/字段/上限/深度 API 均待 29.6 批准与 B7.1/B7.3/B7.4 实现验证。详见 [BASE_DESIGN.md](BASE_DESIGN.md) 29.2-G/29.4/29.6、[TESTING.md](TESTING.md) B7.0、[API.md](API.md) B7.0。
