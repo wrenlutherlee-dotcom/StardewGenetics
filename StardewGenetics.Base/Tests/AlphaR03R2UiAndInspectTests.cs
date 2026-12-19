@@ -348,7 +348,7 @@ public sealed class AlphaR03R2UiAndInspectTests
     public void GeneBankLayoutKeepsDetailsActionsAndHelpInsidePanelAndGuardsSelectionActions()
     {
         string view=ReadFile("StardewGenetics.Base","assets","views","GeneBank.sml");
-        Assert.Contains("layout=\"96%[560..1440] 88%[300..900]\"",view,StringComparison.Ordinal);
+        Assert.Contains("layout=\"96%[720..1440] 88%[360..900]\"",view,StringComparison.Ordinal);
         Assert.Contains("padding=\"6, 6, 56, 12\"",view,StringComparison.Ordinal);
         Assert.Contains("scrollbar-margin=\"4, 0, 0, 0\"",view,StringComparison.Ordinal);
         Assert.Contains("scrollbar-margin=\"-48, 0, 0, 0\"",view,StringComparison.Ordinal);

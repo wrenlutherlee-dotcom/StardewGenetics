@@ -13,11 +13,20 @@ internal static class SmapiTooltipHook
 {
     private static Func<Item,string?>? suffixProvider;
     private static HoverTracker? hoverTracker;
+    private static Func<bool>? summaryModifier;
+    private static Action<string>? diagnosticLog;
+    private static bool modifierFailureLogged;
+    private static bool renderFailureLogged;
 
-    internal static bool Install(string modId,Func<Item,string?> provider,HoverTracker tracker,Action<string>? log)
+    internal static bool Install(string modId,Func<Item,string?> provider,HoverTracker tracker,Action<string>? log,
+        Func<bool>? modifierDown=null)
     {
         suffixProvider=provider;
         hoverTracker=tracker;
+        summaryModifier=modifierDown;
+        diagnosticLog=log;
+        modifierFailureLogged=false;
+        renderFailureLogged=false;
         var harmony=new Harmony(modId);
         var patched=new List<MethodInfo>();
         try
@@ -78,17 +87,43 @@ internal static class SmapiTooltipHook
         }
     }
 
+    private static bool ModifierDown()
+    {
+        var probe=summaryModifier;
+        if(probe==null)return false;
+        try
+        {
+            bool down=probe();
+            modifierFailureLogged=false;
+            return down;
+        }
+        catch(Exception ex)
+        {
+            if(!modifierFailureLogged)
+            {
+                modifierFailureLogged=true;
+                diagnosticLog?.Invoke($"Base tooltip modifier input could not be recognized: {ex.GetType().Name}: {ex.Message}");
+            }
+            return false;
+        }
+    }
+
     private static void DescriptionPostfix(StardewValley.Object __instance,ref string __result)
     {
-        if(suffixProvider==null)return;
+        if(suffixProvider==null||!ModifierDown())return;
         try
         {
             var suffix=suffixProvider(__instance);
             if(string.IsNullOrWhiteSpace(suffix))return;
             __result=string.IsNullOrEmpty(__result)?suffix:__result+"\n"+suffix;
         }
-        catch(Exception)
+        catch(Exception ex)
         {
+            if(!renderFailureLogged)
+            {
+                renderFailureLogged=true;
+                diagnosticLog?.Invoke($"Base genetic tooltip could not be rendered: {ex.GetType().Name}: {ex.Message}");
+            }
         }
     }
 

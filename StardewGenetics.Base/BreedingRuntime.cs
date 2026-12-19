@@ -315,6 +315,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
             if(!eligibility.Relevant)continue;
             var lookup=nursery.Lookup.Status==HostMaterialLookupStatus.Available?nursery.Lookup:parent.Lookup;
             if(lookup.Status!=HostMaterialLookupStatus.Available)lookup=nursery.Lookup;
+            if(!GeneticEntityIdentity.Classify(lookup,catalog,item.QualifiedItemId).IsRecognized)continue;
             bool resolved=lookup.Resolved&&lookup.Material!=null&&
                 lookup.Material.State=="core.active"&&
                 lookup.Material.Record.Material.Kind==GeneticMaterialKind.Individual;

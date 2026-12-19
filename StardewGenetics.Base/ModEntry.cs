@@ -45,6 +45,7 @@ public sealed class ModEntry : Mod
     private bool runtimeReady;
     private long recipeUnlockTickCounter;
     private long nextGeneRecipeUnlockTick;
+    private bool pendingGeneBankMenuSwitch;
 
     /// <summary>注册生命周期事件、玩家玩法命令与官方遗传内容资产提供回调，不在加载阶段修改受保护游戏状态。</summary>
     public override void Entry(IModHelper helper)
@@ -145,19 +146,10 @@ public sealed class ModEntry : Mod
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
         breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
         engineeringRuntime.StateChanged+=()=>browserUi?.RefreshActiveEngineeringWorkbench();
-        codexRuntime.OpenGeneBankRequested=()=>
-        {
-            browserUi?.CloseActiveMenu();
-            if(!TryOpenGeneBank(out var bankMessage)&&!string.IsNullOrWhiteSpace(bankMessage))
-                Monitor.Log($"Germplasm bank unavailable: {bankMessage}",LogLevel.Trace);
-        };
-        breedingRuntime.OpenGeneBankRequested=()=>
-        {
-            browserUi?.CloseActiveMenu();
-            TryOpenGeneBank(out _);
-        };
+        codexRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
+        breedingRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
-            codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
+            codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn),IsGeneticTooltipSummaryHeld);
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
         LocalizedGameText.RegisterOnce(helper,Monitor);
@@ -669,6 +661,7 @@ public sealed class ModEntry : Mod
         harvestTraitsApi=null;
         policyRegistrationFailed=false;
         founderSourceRegistered=false;
+        pendingGeneBankMenuSwitch=false;
         codexRuntime?.OnReturnedToTitle();
         tastingRuntime?.DetachHost();
         geneBankRuntime?.OnReturnedToTitle();
@@ -771,6 +764,7 @@ public sealed class ModEntry : Mod
         engineeringRuntime?.OnReturnedToTitle();
         varietyRuntime?.OnReturnedToTitle();
         evaluationService?.NotifySaveChanged(null);
+        pendingGeneBankMenuSwitch=false;
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
@@ -809,6 +803,7 @@ public sealed class ModEntry : Mod
         varietyRuntime?.OnUpdateTicked();
         browserUi?.AdvanceBreedingWorkbenchWork();
         browserUi?.AdvanceEngineeringWorkbenchWork();
+        if(pendingGeneBankMenuSwitch)CompleteGeneBankMenuSwitch();
         recipeUnlockTickCounter++;
         if(recipeUnlockTickCounter>=nextGeneRecipeUnlockTick)
         {
@@ -927,6 +922,10 @@ public sealed class ModEntry : Mod
         }
     }
 
+    /// <summary>Shift 遗传悬浮摘要输入：左/右 Shift 任一按住即请求；探测异常由工具提示钩子按输入未识别处理。</summary>
+    private bool IsGeneticTooltipSummaryHeld()=>
+        Helper.Input.IsDown(SButton.LeftShift)||Helper.Input.IsDown(SButton.RightShift);
+
     private static bool MatchKey(string? configured,string fallback,SButton button)
     {
         if(Enum.TryParse<SButton>(string.IsNullOrWhiteSpace(configured)?fallback:configured.Trim(),true,out var parsed))
@@ -1026,6 +1025,17 @@ public sealed class ModEntry : Mod
         var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true);
         message=opened.Message;
         return opened.Success;
+    }
+
+    /// <summary>将种质资源库切换延迟到下一次 UpdateTicked，避免在旧菜单点击事件中同步销毁并重建菜单。</summary>
+    private void RequestGeneBankMenuSwitch()=>pendingGeneBankMenuSwitch=true;
+
+    private void CompleteGeneBankMenuSwitch()
+    {
+        pendingGeneBankMenuSwitch=false;
+        browserUi?.CloseActiveMenu();
+        if(!TryOpenGeneBank(out var bankMessage)&&!string.IsNullOrWhiteSpace(bankMessage))
+            Monitor.Log($"Germplasm bank unavailable: {bankMessage}",LogLevel.Trace);
     }
 
     private bool TryOpenGeneBank(out string message)

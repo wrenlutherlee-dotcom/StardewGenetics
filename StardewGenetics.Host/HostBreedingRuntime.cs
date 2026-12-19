@@ -272,15 +272,45 @@ internal sealed class HostBreedingUprootProof
 
     internal bool IsCurrent()
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player,Player)||
-            !ReferenceEquals(Game1.currentLocation,Location)||!ReferenceEquals(Player.currentLocation,Location)||
-            string.IsNullOrWhiteSpace(SaveId)||string.IsNullOrWhiteSpace(MaterialId)||
-            !HostPlantSite.Matches(Location,Tile,Dirt,IsPot)||!ReferenceEquals(Dirt.crop,Crop)||
-            Crop.netSeedIndex.Value!=SeedObjectId||
-            !Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||raw!=BindingRaw||
-            TargetSlot<0||TargetSlot>=Player.Items.Count||Player.Items[TargetSlot]!=null)
-            return false;
-        return true;
+        bool mainPlayer=Context.IsMainPlayer;
+        bool samePlayer=ReferenceEquals(Game1.player,Player);
+        bool currentLocation=ReferenceEquals(Game1.currentLocation,Location);
+        bool playerLocation=ReferenceEquals(Player.currentLocation,Location);
+        bool hasSaveId=!string.IsNullOrWhiteSpace(SaveId);
+        bool hasMaterialId=!string.IsNullOrWhiteSpace(MaterialId);
+        bool siteMatches=HostPlantSite.Matches(Location,Tile,Dirt,IsPot);
+        bool cropIsOriginal=ReferenceEquals(Dirt.crop,Crop);
+        bool seedMatches=Crop.netSeedIndex.Value==SeedObjectId;
+        bool bindingMatches=Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&raw==BindingRaw;
+        bool targetSlotValid=TargetSlot>=0&&TargetSlot<Player.Items.Count;
+        bool targetSlotEmpty=targetSlotValid&&Player.Items[TargetSlot]==null;
+        return HostBreedingUprootRules.IsCurrentPlant(mainPlayer,samePlayer,currentLocation,playerLocation,
+            hasSaveId,hasMaterialId,siteMatches,cropIsOriginal,seedMatches,bindingMatches,targetSlotValid,
+            targetSlotEmpty);
+    }
+
+    /// <summary>
+    /// 移除作物后仍可安全写入目标槽的证明：允许土壤作物槽已由本次取苗清空或仍为原作物；
+    /// 若目标槽已被占用、地图/土壤/绑定变化或出现其他作物则拒绝，由事务批次补偿已移除的植株。
+    /// </summary>
+    internal bool CanWriteOutput()
+    {
+        bool mainPlayer=Context.IsMainPlayer;
+        bool samePlayer=ReferenceEquals(Game1.player,Player);
+        bool currentLocation=ReferenceEquals(Game1.currentLocation,Location);
+        bool playerLocation=ReferenceEquals(Player.currentLocation,Location);
+        bool hasSaveId=!string.IsNullOrWhiteSpace(SaveId);
+        bool hasMaterialId=!string.IsNullOrWhiteSpace(MaterialId);
+        bool siteMatches=HostPlantSite.Matches(Location,Tile,Dirt,IsPot);
+        bool cropIsNull=Dirt.crop==null;
+        bool cropIsOriginal=ReferenceEquals(Dirt.crop,Crop);
+        bool seedMatches=Crop.netSeedIndex.Value==SeedObjectId;
+        bool bindingMatches=Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)&&raw==BindingRaw;
+        bool targetSlotValid=TargetSlot>=0&&TargetSlot<Player.Items.Count;
+        bool targetSlotEmpty=targetSlotValid&&Player.Items[TargetSlot]==null;
+        return HostBreedingUprootRules.CanWriteOutput(mainPlayer,samePlayer,currentLocation,playerLocation,
+            hasSaveId,hasMaterialId,siteMatches,cropIsNull,cropIsOriginal,seedMatches,bindingMatches,
+            targetSlotValid,targetSlotEmpty);
     }
 }
 
@@ -314,7 +344,7 @@ internal static class SmapiBreedingUprootMutation
             bindings,mappings,candidate);
         if(item==null||item.Stack!=1)return PlayerSlotWriteStatus.Rejected;
         var reservation=SmapiWritablePlayerSlots.ReserveEmptyOutput(proof.Player,proof.TargetSlot,item,
-            requireUnbound:false,proof.IsCurrent);
+            requireUnbound:false,proof.CanWriteOutput);
         if(reservation==null)return PlayerSlotWriteStatus.Rejected;
         var removalProof=new SmapiPlantRemovalProof(proof.Player,proof.Location,proof.Tile,proof.Dirt,
             proof.Crop,proof.SaveId,proof.MaterialId,proof.SpeciesId,proof.SeedObjectId,proof.BindingRaw,

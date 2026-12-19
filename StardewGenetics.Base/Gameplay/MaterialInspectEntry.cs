@@ -20,12 +20,14 @@ internal sealed record MaterialInspectDecision(bool Allowed,HostMaterialLookupSt
 internal static class MaterialInspectEntry
 {
     /// <summary>Host 解析结果是否为可检视的已提交遗传材料。</summary>
-    internal static bool IsInspectable(HostMaterialEntityLookup? lookup)=>lookup?.Resolved==true;
+    internal static bool IsInspectable(HostMaterialEntityLookup? lookup)=>
+        GeneticEntityIdentity.Classify(lookup,null,lookup?.ObjectId).IsViewable;
 
     /// <summary>按 Host 只读查询状态生成统一的入口判定；只有 <see cref="HostMaterialLookupStatus.Available"/> 且已解析材料才允许打开详情。</summary>
     internal static MaterialInspectDecision Evaluate(HostMaterialEntityLookup? lookup)
     {
-        if(IsInspectable(lookup))
+        var identity=GeneticEntityIdentity.Classify(lookup,null,lookup?.ObjectId);
+        if(identity.IsViewable)
             return new(true,HostMaterialLookupStatus.Available,string.Empty);
         if(lookup==null)
             return new(false,null,MaterialInspectDecision.NoTargetMessageKey);

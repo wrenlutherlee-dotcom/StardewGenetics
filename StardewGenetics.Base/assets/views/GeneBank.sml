@@ -1,35 +1,43 @@
-<frame layout="96%[560..1440] 88%[300..900]"
-       padding="14"
+<frame layout="96%[720..1440] 88%[360..900]"
+       padding="12"
        background={@Mods/StardewUI/Sprites/ControlBorder}>
     <lane orientation="vertical" layout="stretch stretch" horizontal-content-alignment="middle">
         <banner background={@Mods/StardewUI/Sprites/BannerBackground}
                 background-border-thickness="48, 0"
-                padding="12"
+                padding="8"
                 text={Title} />
-        <label margin="0, 6, 0, 0"
+        <label margin="0, 4, 0, 0"
                color="#4a2c10"
+               scale="0.88"
                text={Subtitle}
                horizontal-alignment="middle" />
-        <lane orientation="horizontal" layout="stretch stretch" margin="0, 10, 0, 0">
-            <lane orientation="vertical" layout="20%[120..180] stretch" margin="0, 0, 8, 0">
-                <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
-                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:bank} layout="28px 28px" margin="0, 0, 6, 0" />
-                    <label font="dialogue" color="#4a2c10" text={ViewsHeader} />
+        <lane orientation="horizontal"
+              layout="stretch stretch"
+              margin="0, 8, 0, 0">
+            <lane orientation="vertical"
+                  layout="14%[112..180] stretch"
+                  margin="0, 0, 8, 0">
+                <lane orientation="horizontal"
+                      vertical-content-alignment="middle"
+                      layout="100% content"
+                      margin="0, 0, 0, 4">
+                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:bank} layout="26px 26px" margin="0, 0, 6, 0" />
+                    <label font="dialogue" color="#4a2c10" layout="stretch content" text={ViewsHeader} />
                 </lane>
-                <button *repeat={Views}
-                        layout="100% content"
-                        margin="0, 0, 0, 3"
-                        padding="8, 4"
-                        text={DisplayName}
-                        opacity={Opacity}
-                        click=|^SelectView(this)| />
-                <button layout="100% content"
-                        margin="0, 6, 0, 6"
-                        padding="8, 4"
-                        text={ClearFiltersLabel}
-                        click=|^ClearFilters()| />
-                <scrollable layout="stretch stretch" peeking="128" scrollbar-margin="-48, 0, 0, 0">
+                <scrollable layout="stretch stretch" peeking="96" scrollbar-margin="-48, 0, 0, 0">
                     <lane orientation="vertical" layout="stretch content" padding="0, 0, 48, 0">
+                        <button *repeat={Views}
+                                layout="100% content"
+                                margin="0, 0, 0, 3"
+                                padding="8, 4"
+                                text={DisplayName}
+                                opacity={Opacity}
+                                click=|^SelectView(this)| />
+                        <button layout="100% content"
+                                margin="0, 3, 0, 6"
+                                padding="8, 4"
+                                text={ClearFiltersLabel}
+                                click=|^ClearFilters()| />
                         <label font="dialogue" color="#4a2c10" layout="100% content" text={FiltersHeader} />
                         <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" layout="100% content" text={GroupModeHeader} />
                         <button *repeat={GroupModes}
@@ -118,7 +126,7 @@
                                     click=|^SelectTrait(this)| />
                         </lane>
                         <lane *if={HasUseFilter} orientation="vertical" layout="100% content">
-                            <label margin="0, 4, 0, 2" font="dialogue" color="#6b3f19" layout="100% content" text={UseFilterHeader} />
+                            <label margin="0, 6, 0, 2" font="dialogue" color="#6b3f19" layout="100% content" text={UseFilterHeader} />
                             <button *repeat={UseFilters}
                                     layout="100% content"
                                     margin="0, 0, 0, 2"
@@ -154,21 +162,34 @@
                     </lane>
                 </scrollable>
             </lane>
-            <lane orientation="vertical" layout="24%[130..220] stretch" margin="0, 0, 8, 0">
-                <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
-                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:notebook} layout="28px 28px" margin="0, 0, 6, 0" />
+            <lane orientation="vertical"
+                  layout="21%[160..240] stretch"
+                  margin="0, 0, 8, 0">
+                <lane orientation="horizontal"
+                      vertical-content-alignment="middle"
+                      layout="100% content"
+                      margin="0, 0, 0, 4">
+                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:notebook} layout="26px 26px" margin="0, 0, 6, 0" />
                     <label font="dialogue" color="#4a2c10" layout="stretch content" text={InventoryHeader} />
                 </lane>
                 <button layout="100% content"
-                        margin="0, 0, 0, 4"
+                        margin="0, 0, 0, 6"
                         padding="6, 4"
                         text={DepositAllLabel}
                         click=|^DepositAll()| />
                 <frame layout="stretch stretch"
                        padding="6, 6, 56, 12"
                        background={@Mods/StardewUI/Sprites/ControlBorder}>
-                    <scrollable layout="stretch stretch" peeking="128" scrollbar-margin="4, 0, 0, 0">
+                    <scrollable layout="stretch stretch" peeking="96" scrollbar-margin="4, 0, 0, 0">
                         <lane orientation="vertical" layout="stretch content">
+                            <lane *if={IsInventoryEmpty}
+                                  orientation="vertical"
+                                  layout="100% content"
+                                  margin="0, 4, 0, 0">
+                                <label color="#5a3a1a"
+                                       layout="100% content"
+                                       text={InventoryEmptyMessage} />
+                            </lane>
                             <frame *repeat={InventoryItems}
                                    layout="100% content"
                                    margin="0, 0, 0, 4"
@@ -192,26 +213,27 @@
                                             click=|^DepositOne(this)| />
                                 </lane>
                             </frame>
-                            <label *if={IsInventoryEmpty}
-                                   color="#5a3a1a"
-                                   layout="100% content"
-                                   text={InventoryEmptyMessage} />
                         </lane>
                     </scrollable>
                 </frame>
             </lane>
-            <lane orientation="vertical" layout="42%[160..480] stretch" margin="0, 0, 8, 0">
+            <lane orientation="vertical"
+                  layout="40%[260..560] stretch"
+                  margin="0, 0, 8, 0">
                 <textinput text={<>SearchText}
                            placeholder={SearchPlaceholder}
                            background={@Mods/StardewUI/Sprites/ControlBorder}
-                           layout="100% 44px"
+                           layout="100% 42px"
                            focusable="true" />
                 <label color="#5a3a1a"
                        scale="0.8"
                        margin="0, 4, 0, 2"
                        layout="100% content"
                        text={EntriesHeader} />
-                <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
+                <lane orientation="horizontal"
+                      vertical-content-alignment="middle"
+                      layout="100% content"
+                      margin="0, 0, 0, 4">
                     <button layout="content content"
                             padding="6, 2"
                             text={PreviousPageLabel}
@@ -226,9 +248,14 @@
                             text={NextPageLabel}
                             click=|^NextPage()| />
                 </lane>
-                <label font="dialogue" color="#4a2c10" margin="0, 2, 0, 2" layout="100% content" text={BankHeader} />
-                <frame *if={HasEntries}
-                       layout="stretch stretch"
+                <lane orientation="horizontal"
+                      vertical-content-alignment="middle"
+                      layout="100% content"
+                      margin="0, 2, 0, 4">
+                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:bank} layout="24px 24px" margin="0, 0, 6, 0" />
+                    <label font="dialogue" color="#4a2c10" layout="stretch content" text={BankHeader} />
+                </lane>
+                <frame layout="stretch stretch"
                        padding="6, 6, 56, 12"
                        background={@Mods/StardewUI/Sprites/ControlBorder}>
                     <scrollable layout="stretch stretch" peeking="128" scrollbar-margin="4, 0, 0, 0">
@@ -239,26 +266,27 @@
                                     padding="8, 4"
                                     text={DisplayLine}
                                     click=|^SelectRecord(this)| />
+                            <lane *if={IsEmpty}
+                                  orientation="vertical"
+                                  layout="100% content"
+                                  margin="4, 2, 0, 0">
+                                <label color="#5a3a1a"
+                                       layout="100% content"
+                                       text={EmptyMessage} />
+                            </lane>
                         </lane>
                     </scrollable>
                 </frame>
-                <lane *if={IsEmpty}
-                      layout="stretch stretch"
-                      orientation="vertical"
-                      horizontal-content-alignment="middle"
-                      vertical-content-alignment="middle">
-                    <label color="#5a3a1a"
-                           layout="100% content"
-                           horizontal-alignment="middle"
-                           text={EmptyMessage} />
-                </lane>
             </lane>
             <lane orientation="vertical" layout="stretch stretch">
-                <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
-                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:protected} layout="28px 28px" margin="0, 0, 6, 0" />
+                <lane orientation="horizontal"
+                      vertical-content-alignment="middle"
+                      layout="100% content"
+                      margin="0, 0, 0, 4">
+                    <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:protected} layout="26px 26px" margin="0, 0, 6, 0" />
                     <label font="dialogue" color="#4a2c10" layout="stretch content" text={DetailHeader} />
                 </lane>
-                <scrollable layout="stretch stretch" peeking="128" scrollbar-margin="-48, 0, 0, 0">
+                <scrollable layout="stretch stretch" peeking="96" scrollbar-margin="-48, 0, 0, 0">
                     <lane orientation="vertical" layout="stretch content" padding="0, 0, 48, 0">
                         <frame layout="100% content"
                                padding="8"

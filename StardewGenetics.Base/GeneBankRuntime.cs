@@ -424,6 +424,7 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             var eligibility=MaterialEligibilityRules.EvaluateGeneBankItem(queried);
             if(!eligibility.Relevant)continue;
             var lookup=queried.Lookup;
+            if(!GeneticEntityIdentity.Classify(lookup,catalog,item.QualifiedItemId).IsRecognized)continue;
             string? reasonLabel=string.IsNullOrWhiteSpace(eligibility.ReasonKey)
                 ?null
                 :text.SafeText(eligibility.ReasonKey!,eligibility.ReasonKey!);

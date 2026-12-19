@@ -68,18 +68,20 @@ internal static class HostMaterialEligibilityLogic
         if(!Enum.IsDefined(typeof(HostMaterialUse),use))
             return Fail(lookup,false,ReasonInvalidRequest);
         var itemBindings=FindItemBindings(environment?.Catalog,qualifiedItemId);
-        bool invalidStatus=IsInvalidLookupStatus(lookup.Status);
         bool carrierResource=IsCarrierResource(environment?.Catalog,qualifiedItemId,blank:false);
         bool blankCarrierResource=IsCarrierResource(environment?.Catalog,qualifiedItemId,blank:true);
+        // 相关性只由显式目录映射/载体资源或 Host 已解析材料证明；损坏绑定、低层错误状态或宽泛类型
+        // 不能让普通工具/无关物品进入遗传材料列表。
+        bool explicitMaterialMapping=itemBindings.Length>0;
+        bool resolvedMaterial=lookup.Resolved;
         bool relevant=use switch
         {
             HostMaterialUse.BreedingNursery or HostMaterialUse.BreedingParent=>
-                itemBindings.Length>0||invalidStatus||lookup.Status==HostMaterialLookupStatus.Available,
+                explicitMaterialMapping||resolvedMaterial,
             HostMaterialUse.GeneBankDeposit=>
-                itemBindings.Length>0||invalidStatus||lookup.Status==HostMaterialLookupStatus.Available||
-                carrierResource||blankCarrierResource,
+                explicitMaterialMapping||resolvedMaterial||carrierResource||blankCarrierResource,
             HostMaterialUse.EngineeringExtraction or HostMaterialUse.EngineeringGeneEditing=>
-                lookup.Status!=HostMaterialLookupStatus.Unbound,
+                explicitMaterialMapping||resolvedMaterial||carrierResource||blankCarrierResource,
             _=>false
         };
         if(!relevant)
@@ -338,11 +340,6 @@ internal static class HostMaterialEligibilityLogic
         return catalog.InheritanceCarriers.Any(carrier=>carrier!=null&&
             string.Equals(blank?carrier.BlankResourceId:carrier.ResourceId,qualifiedItemId,StringComparison.Ordinal));
     }
-
-    private static bool IsInvalidLookupStatus(HostMaterialLookupStatus status)=>
-        status is HostMaterialLookupStatus.InvalidBinding or HostMaterialLookupStatus.ForeignSave or
-            HostMaterialLookupStatus.MissingMaterial or HostMaterialLookupStatus.InactiveMaterial or
-            HostMaterialLookupStatus.QuantityMismatch or HostMaterialLookupStatus.MappingMismatch;
 
     private static string StatusReason(HostMaterialLookupStatus status)=>status switch
     {

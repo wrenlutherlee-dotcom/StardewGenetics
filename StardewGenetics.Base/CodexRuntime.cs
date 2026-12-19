@@ -516,11 +516,14 @@ internal sealed class CodexRuntime
 
     internal string? BuildTooltipSuffix(Item item)
     {
-        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||
-            inspection==null||!config.ShowGeneticTooltips||!Context.IsWorldReady)return null;
-        // 普通物品悬停每帧调用描述补丁：无遗传/载体绑定键时直接返回，避免无意义排序与 SHA-256。
+        if(!saveLoaded||!config.ShowGeneticTooltips||!Context.IsWorldReady)return null;
+        // 普通物品悬停每帧仅在 Shift 按住时进入；无遗传/载体绑定键时直接返回，避免无意义排序与 SHA-256。
         if(item==null||(!item.modData.ContainsKey(TastingContract.MaterialBindingKey)&&
             !item.modData.ContainsKey(TastingContract.CarrierBindingKey)))return null;
+        if(session.Role==CodexSessionRole.Guest)
+            return Text.Text(GeneticTooltipRules.HostOnlyKey);
+        if(session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||
+            inspection==null)return null;
         string signature=TooltipSignature(item);
         long hostRevision=inspection.InspectionRevision;
         if(tooltipCache.TryGet(item,signature,hostRevision,cacheVersion,out var cached))return cached;
@@ -528,6 +531,7 @@ internal sealed class CodexRuntime
         try
         {
             var lookup=inspection.InspectEntity(BaseOfficialContent.OwnerId,item);
+            var identity=GeneticEntityIdentity.Classify(lookup,catalog,item.QualifiedItemId);
             if(lookup.Resolved&&lookup.Material!=null)
             {
                 if(session.CanWriteSharedState)
@@ -547,15 +551,35 @@ internal sealed class CodexRuntime
                 {
                     monitor.Log($"Base tooltip variety lookup failed: {ex.GetType().Name}",LogLevel.Trace);
                 }
-                var presentation=CodexPresentation.BuildMaterial(lookup,item.DisplayName,catalog,query,session.State,
-                    difficulty,Text,hint,variety:varietyPresentation);
-                suffix=presentation.TooltipSuffix;
+                MaterialPresentation presentation;
+                try
+                {
+                    presentation=CodexPresentation.BuildMaterial(lookup,item.DisplayName,catalog,query,session.State,
+                        difficulty,Text,hint,variety:varietyPresentation);
+                }
+                catch(Exception ex)
+                {
+                    monitor.Log($"Base genetic tooltip presentation failed: {ex.GetType().Name}",LogLevel.Trace);
+                    var failed=GeneticTooltipRules.RenderFailed(Text);
+                    tooltipCache.Set(item,signature,hostRevision,cacheVersion,failed.Suffix);
+                    return failed.Suffix;
+                }
+                bool restricted=!string.IsNullOrWhiteSpace(presentation.Detail.Note)&&
+                    string.Equals(presentation.Detail.Note,Text.Text("material.note.restricted"),
+                        StringComparison.Ordinal);
+                suffix=GeneticTooltipRules.ForResolved(presentation.Available,presentation.TooltipSuffix,
+                    restricted,Text).Suffix;
+            }
+            else
+            {
+                var outcome=GeneticTooltipRules.ForUnresolved(lookup.Status,identity,Text);
+                suffix=outcome.Suffix;
             }
         }
         catch(Exception ex)
         {
             monitor.Log($"Base genetic tooltip evaluation failed: {ex.GetType().Name}",LogLevel.Trace);
-            suffix=null;
+            suffix=GeneticTooltipRules.QueryFailed(Text).Suffix;
         }
         tooltipCache.Set(item,signature,hostRevision,cacheVersion,suffix);
         return suffix;

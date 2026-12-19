@@ -460,7 +460,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
                 ? SafeEligibility(item, HostMaterialUse.EngineeringGeneEditing)
                 : extraction;
             bool relevant = extraction.Relevant || editing.Relevant ||
-                lookup.Status != HostMaterialLookupStatus.Unbound;
+                GeneticEntityIdentity.Classify(lookup, catalog, item.QualifiedItemId).IsRecognized;
             if (lookup.Resolved && lookup.Material?.Record?.Material != null &&
                 lookup.Material.State is "core.active" or "core.stored")
             {

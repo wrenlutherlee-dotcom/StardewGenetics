@@ -362,3 +362,10 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **只读与难度状态**：`CodexPresentation`/`GeneBankPresentation`/`GeneBankViewModel`/`CodexViewModel`/`VarietyPresentation`/`BreedingPredictionPresentation`/工程结构投影等纯读取/构建不修改 `CodexSaveState`、Core 检查点或材料数据；科研难度仍是既有主机权威存档级字段（`CodexRuntime.TryChangeDifficulty`→`CodexSession.SetDifficulty`→既有延迟保存路径），切换仅改 `Difficulty` 与修订号，不修改知识记录或遗传材料，不写 `config.json`。
 - **种质库客机快照兼容**：`GeneBankGuestSync` 保持同步协议版本 1 与既有 JSON 字段名（新 C# 属性 `GenotypeAllowed`/`GenotypeVisible` 通过 `JsonPropertyName` 映射旧 `MasteredAllowed`/`GenotypeMasteredVisible`）；客机仍只接受与当前同步 Codex 难度/修订一致的主机快照，并额外校验受限难度不得携带基因型/倍性/家系标记；困难/硬核快照不包含实际基因型/等位基因/规范键。
 - **验证**：`AlphaR04R2AGeneticsVisibilityTests` 验证旧 v1 存档迁移后历史知识计数与编码保持、切换四档难度不改变知识与材料、只读构建前后检查点/状态编码一致；Production **1228/1228**、Base **455/455** 与 Release 构建结果见 [TESTING.md](TESTING.md)。未实机验证真实存档读回；R04.2-B 新知识写入链与后续登记/匿名单元持久化设计未实现。
+
+## Alpha R04 实机缺陷专项修复持久化边界（2026-12-20，无持久化格式/键/恢复日志变更；自动化验收候选；待实机复验；未提交）
+
+- **无格式变更**：不新增/修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`genetics-codex-v2`、`genetics-bank-favorites-v1`、`genetics-varieties-v1`、`genetics-tasting-v1`、物品 `modData` 绑定键、恢复日志 Entry 字段或同步协议；不新增迁移。
+- **R04-A 事务语义**：仅修正移除作物后的槽位写入谓词（`HostBreedingUprootRules.CanWriteOutput`），仍复用既有 `HostSlotMutationBatch` 逆序补偿、`HostJointInventoryAdapter`、联合恢复日志与 `HostSaveSession` 保存冻结/重载机制；目标槽被占/其他作物出现/身份漂移时批次回滚恢复原作物，不放宽原子性/数量守恒/补偿/持久化一致性。
+- **R04-B/C 只读边界**：悬浮摘要、共享实体身份与列表资格查询均只读，不建绑、不写 `CodexSaveState`/材料/库存/存档；工具提示缓存仅内存并按 Host `InspectionRevision`/本地状态版本失效；R04-D/E 仅视图与菜单延迟切换，不新增存档字段。
+- **验证**：Production 新增 `AlphaR04UprootAndEligibilityTests` 4 项验证批次提交/回滚与谓词边界，Base 新增 `AlphaR04DefectRemediationTests` 8 项验证只读身份/提示/布局/延迟切换；Production **1232/1232**、Base **473/473**（0 失败/0 跳过），Release 重建与开发包校验通过。真实存档读回/取苗实机事务**未实机验证**，详见 [TESTING.md](TESTING.md) Alpha R04 专项。

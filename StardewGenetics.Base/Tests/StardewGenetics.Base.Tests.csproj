@@ -49,6 +49,8 @@
     <Compile Include="../Gameplay/SaveRetryGate.cs" Link="Base/Gameplay/SaveRetryGate.cs" />
     <Compile Include="../Gameplay/InspectTargetCache.cs" Link="Base/Gameplay/InspectTargetCache.cs" />
     <Compile Include="../Gameplay/MaterialInspectEntry.cs" Link="Base/Gameplay/MaterialInspectEntry.cs" />
+    <Compile Include="../Gameplay/GeneticEntityIdentity.cs" Link="Base/Gameplay/GeneticEntityIdentity.cs" />
+    <Compile Include="../Gameplay/GeneticTooltipRules.cs" Link="Base/Gameplay/GeneticTooltipRules.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyContracts.cs" Link="Base/Gameplay/Varieties/VarietyContracts.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyGenotypeIdentity.cs" Link="Base/Gameplay/Varieties/VarietyGenotypeIdentity.cs" />
     <Compile Include="../Gameplay/Varieties/VarietySaveState.cs" Link="Base/Gameplay/Varieties/VarietySaveState.cs" />

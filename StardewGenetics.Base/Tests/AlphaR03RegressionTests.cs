@@ -488,13 +488,22 @@ public sealed class AlphaR03RegressionTests
         int key=entry.IndexOf("MatchKey(config.OpenGeneBankKey,BaseConfig.DefaultOpenGeneBankKey,e.Button)",
             StringComparison.Ordinal);
         int codexCallback=entry.IndexOf("codexRuntime.OpenGeneBankRequested=",StringComparison.Ordinal);
-        int closeCodex=entry.IndexOf("browserUi?.CloseActiveMenu();",codexCallback,StringComparison.Ordinal);
-        int openFromCodex=entry.IndexOf("TryOpenGeneBank(out var bankMessage)",closeCodex,StringComparison.Ordinal);
         int breedCallback=entry.IndexOf("breedingRuntime.OpenGeneBankRequested=",StringComparison.Ordinal);
-        int closeBreed=entry.IndexOf("browserUi?.CloseActiveMenu();",breedCallback,StringComparison.Ordinal);
-        int openFromBreed=entry.IndexOf("TryOpenGeneBank(out _)",closeBreed,StringComparison.Ordinal);
-        Assert.True(command>=0&&key>=0&&codexCallback>=0&&closeCodex>codexCallback&&
-            openFromCodex>closeCodex&&breedCallback>=0&&closeBreed>breedCallback&&openFromBreed>closeBreed);
+        int switchMethod=entry.IndexOf("private void CompleteGeneBankMenuSwitch()",StringComparison.Ordinal);
+        int closeDeferred=entry.IndexOf("browserUi?.CloseActiveMenu();",switchMethod,StringComparison.Ordinal);
+        int openFromDeferred=entry.IndexOf("TryOpenGeneBank(out var bankMessage)",closeDeferred,
+            StringComparison.Ordinal);
+        int tickHook=entry.IndexOf("if(pendingGeneBankMenuSwitch)CompleteGeneBankMenuSwitch();",
+            StringComparison.Ordinal);
+        Assert.True(command>=0&&key>=0&&codexCallback>=0&&breedCallback>=0&&switchMethod>=0&&
+            entry.IndexOf("RequestGeneBankMenuSwitch;",codexCallback,StringComparison.Ordinal)>codexCallback&&
+            entry.IndexOf("RequestGeneBankMenuSwitch;",breedCallback,StringComparison.Ordinal)>breedCallback&&
+            closeDeferred>switchMethod&&openFromDeferred>closeDeferred&&tickHook>0);
+        int requestMethod=entry.IndexOf("private void RequestGeneBankMenuSwitch()",StringComparison.Ordinal);
+        int requestEnd=entry.IndexOf("private void CompleteGeneBankMenuSwitch()",requestMethod,
+            StringComparison.Ordinal);
+        Assert.True(requestMethod>0&&requestEnd>requestMethod);
+        Assert.DoesNotContain("CloseActiveMenu",entry[requestMethod..requestEnd],StringComparison.Ordinal);
         int tryOpen=entry.IndexOf("private bool TryOpenGeneBank(",StringComparison.Ordinal);
         int endEntry=entry.IndexOf("}\n}",tryOpen,StringComparison.Ordinal);
         string tryOpenBody=endEntry>tryOpen?entry[tryOpen..endEntry]:entry[tryOpen..];
@@ -535,7 +544,7 @@ public sealed class AlphaR03RegressionTests
         }
 
         string geneBank=ReadFile("StardewGenetics.Base","assets","views","GeneBank.sml");
-        Assert.Contains("layout=\"96%[560..1440] 88%[300..900]\"",geneBank,StringComparison.Ordinal);
+        Assert.Contains("layout=\"96%[720..1440] 88%[360..900]\"",geneBank,StringComparison.Ordinal);
         int rightStart=geneBank.IndexOf("text={DetailHeader}",StringComparison.Ordinal);
         Assert.True(rightStart>=0);
         int rightScroll=geneBank.IndexOf("<scrollable",rightStart,StringComparison.Ordinal);
