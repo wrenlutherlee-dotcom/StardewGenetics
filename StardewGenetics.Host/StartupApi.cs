@@ -8,7 +8,8 @@ namespace StardewGenetics.Host;
 
 /// <summary>启动回调按所有者排序执行；失败时不发布候选核心。</summary>
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostGeneBank, IGeneticsHostBreeding,
-    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing
+    IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing,
+    IGeneticsHostHarvestTraits
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -17,7 +18,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.EntityInspection|HostApiCapabilities.GeneBank|HostApiCapabilities.Breeding|
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
-        HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing;
+        HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -43,6 +44,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly HostGameplayPolicyAccess policyAccess;
     private readonly HostFounderSourceRegistry founderSources=new();
     private readonly HostMarketPricingRegistry marketPricing=new();
+    private readonly HostHarvestTraitRegistry harvestTraits=new();
     private readonly Action<string>? policyLog;
     private HostGameplayPolicyEngine? gameplayEngine;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
@@ -156,6 +158,20 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     /// <summary>冻结后的市场价值效果 ID 集合；供 Host 售价读取层单次解析使用。</summary>
     internal IReadOnlySet<string> MarketValueEffectIds=>marketPricing.EffectIds;
+    /// <summary>B9.5 注册收获遗传性状策略；仅启动冻结前有效，不覆盖既有策略。</summary>
+    public HostHarvestTraitRegistrationStatus RegisterHarvestTraitPolicy(string ownerId,
+        HostHarvestTraitPolicyDefinition? policy)=>
+        harvestTraits.Register(ownerId,policy,installed);
+    /// <summary>B9.5 读取已注册收获遗传性状策略快照；未安装所有者返回 null。</summary>
+    public HostHarvestTraitPolicySnapshot? GetHarvestTraitPolicies(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return harvestTraits.Snapshot();
+    }
+    /// <summary>冻结后的额外产量效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
+    internal IReadOnlySet<string> YieldBonusEffectIds=>harvestTraits.YieldEffectIds;
+    /// <summary>冻结后的再生速度效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
+    internal IReadOnlySet<string> RegrowthSpeedEffectIds=>harvestTraits.RegrowthEffectIds;
     /// <summary>按已安装所有者权限读取当前存档权威种质库快照；客机、未初始化或无存档时安全拒绝。</summary>
     public HostGeneBankSnapshot GetGeneBank(string ownerId)
     {
@@ -625,6 +641,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
             var frozenEngine=policies.TryFreeze(policyLog);
             marketPricing.Freeze();
+            harvestTraits.Freeze();
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before publishing startup completion.");
@@ -637,6 +654,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         {
             policies.Close();
             marketPricing.Close();
+            harvestTraits.Close();
             gameplayEngine=null;
             query=null;
             registrationCompleted=null;
@@ -647,7 +665,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

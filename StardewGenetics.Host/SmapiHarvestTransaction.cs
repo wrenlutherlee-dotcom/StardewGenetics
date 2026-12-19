@@ -4,6 +4,7 @@ using StardewValley.Characters;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
@@ -17,16 +18,23 @@ internal sealed class SmapiHarvestTransaction
     private readonly HostSaveSession session;
     private readonly HostJointTransactionExecutor transactions;
     private readonly byte[] secret;
+    private readonly HostHarvestTraitPlanner? traitPlanner;
     private readonly HostBreedingBindingIndex? breedingMappings;
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
-        HostJointTransactionExecutor transactions,byte[] secret)
+        HostJointTransactionExecutor transactions,byte[] secret,
+        IReadOnlySet<string>? yieldBonusEffectIds=null,IReadOnlySet<string>? regrowthSpeedEffectIds=null)
     {
         this.core=core??throw new ArgumentNullException(nameof(core));
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.transactions=transactions??throw new ArgumentNullException(nameof(transactions));
         this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
         if(this.secret.Length<32)throw new ArgumentException("Host secret is too short.",nameof(secret));
+        bool hasYield=yieldBonusEffectIds!=null&&yieldBonusEffectIds.Count>0;
+        bool hasRegrowth=regrowthSpeedEffectIds!=null&&regrowthSpeedEffectIds.Count>0;
+        if(hasYield||hasRegrowth)
+            traitPlanner=new HostHarvestTraitPlanner(core.Phenotypes,yieldBonusEffectIds,
+                regrowthSpeedEffectIds,new CalculationRandom(this.secret));
         try
         {
             breedingMappings=new HostBreedingBindingIndex(core.Bindings,
@@ -74,7 +82,7 @@ internal sealed class SmapiHarvestTransaction
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
-            DeriveOutputId,null,out var observedSnapshot,out var observations);
+            DeriveOutputId,null,out var observedSnapshot,out var observations,traitPlanner:traitPlanner);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity||
             observedSnapshot==null)return false;
         // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。

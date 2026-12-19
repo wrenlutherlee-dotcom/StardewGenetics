@@ -71,7 +71,9 @@ public enum HostApiCapabilities
     /// <summary>X03 首次始祖来源映射解析器接入</summary>
     FounderSources=1<<15,
     /// <summary>B9.4 遗传市场售价策略注册与只读快照</summary>
-    MarketPricing=1<<16
+    MarketPricing=1<<16,
+    /// <summary>B9.5 遗传产量与再生周期性状策略注册与只读快照</summary>
+    HarvestTraits=1<<17
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

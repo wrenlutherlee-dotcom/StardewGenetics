@@ -44,7 +44,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.EngineeringCarrierProjection,
         HostApiCapabilities.EngineeringPhenotypePrediction,
         HostApiCapabilities.FounderSources,
-        HostApiCapabilities.MarketPricing
+        HostApiCapabilities.MarketPricing,
+        HostApiCapabilities.HarvestTraits
     };
 
     [Fact]
@@ -88,6 +89,7 @@ public sealed class BaseHostApiContractTests
         Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.EngineeringCarrierProjection));
         Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.EngineeringPhenotypePrediction));
         Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.MarketPricing));
+        Assert.True(status.Capabilities.HasFlag(HostApiCapabilities.HarvestTraits));
         Assert.False(status.RemoteWritesEnabled);
         Assert.Equal(BaseHostApiContract.RequiredCapabilities,
             status.Capabilities&BaseHostApiContract.RequiredCapabilities);

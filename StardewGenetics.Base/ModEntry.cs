@@ -18,6 +18,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
     private IGeneticsHostFounderSources? founderSourcesApi;
     private IGeneticsHostMarketPricing? marketPricingApi;
+    private IGeneticsHostHarvestTraits? harvestTraitsApi;
     private bool policyRegistrationFailed;
     private bool founderSourceRegistered;
     private GeneticsBrowserUi? browserUi;
@@ -299,6 +300,12 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host market pricing API is unavailable.");
                 return;
             }
+            var harvestTraits=Helper.ModRegistry.GetApi<IGeneticsHostHarvestTraits>(BaseHostApiContract.HostModId);
+            if(harvestTraits==null)
+            {
+                FailInitialization("Base initialization failed: Host harvest traits API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             geneBankApi=bankApi;
             breedingApi=breedApi;
@@ -306,6 +313,7 @@ public sealed class ModEntry : Mod
             gameplayPoliciesApi=policyApi;
             founderSourcesApi=founderSourceApi;
             marketPricingApi=marketPricing;
+            harvestTraitsApi=harvestTraits;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -384,6 +392,26 @@ public sealed class ModEntry : Mod
                 policyRegistrationFailed=true;
                 Monitor.Log($"Base market value policy registration returned {marketStatus}; Base will not become ready.",LogLevel.Error);
             }
+            if(harvestTraitsApi==null)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log("Base harvest trait policy registration failed: Host harvest traits API is unavailable.",LogLevel.Error);
+                return;
+            }
+            var yieldStatus=harvestTraitsApi.RegisterHarvestTraitPolicy(BaseOfficialContent.OwnerId,
+                new HostHarvestTraitPolicyDefinition(BaseOfficialContent.YieldBonusEffectId,
+                    HostHarvestTraitKind.YieldBonus,"Official yield bonus",1,
+                    "Applies the official yield_bonus phenotype once to supported managed harvests."));
+            var regrowthStatus=harvestTraitsApi.RegisterHarvestTraitPolicy(BaseOfficialContent.OwnerId,
+                new HostHarvestTraitPolicyDefinition(BaseOfficialContent.RegrowthSpeedEffectId,
+                    HostHarvestTraitKind.RegrowthSpeed,"Official regrowth speed",1,
+                    "Applies the official regrowth_speed phenotype once when initializing regrowth after a successful harvest."));
+            if(yieldStatus!=HostHarvestTraitRegistrationStatus.Registered||
+                regrowthStatus!=HostHarvestTraitRegistrationStatus.Registered)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log($"Base harvest trait policy registration returned yield={yieldStatus}, regrowth={regrowthStatus}; Base will not become ready.",LogLevel.Error);
+            }
         }
         catch(Exception ex)
         {
@@ -434,7 +462,7 @@ public sealed class ModEntry : Mod
             }
             if(policyRegistrationFailed)
             {
-                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies or market value policy.");
+                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies, market value policy or harvest trait policies.");
                 return;
             }
             var marketPolicies=marketPricingApi?.GetMarketValuePolicies(BaseOfficialContent.OwnerId);
@@ -443,6 +471,18 @@ public sealed class ModEntry : Mod
                     string.Equals(policy.EffectId,BaseOfficialContent.MarketValueEffectId,StringComparison.Ordinal)))
             {
                 FailInitialization("Base initialization failed: Host market value pricing policy is unavailable or incompatible.");
+                return;
+            }
+            var harvestPolicies=harvestTraitsApi?.GetHarvestTraitPolicies(BaseOfficialContent.OwnerId);
+            if(harvestPolicies==null||!harvestPolicies.Frozen||
+                !harvestPolicies.Policies.Any(policy=>
+                    string.Equals(policy.EffectId,BaseOfficialContent.YieldBonusEffectId,StringComparison.Ordinal)&&
+                    policy.Kind==HostHarvestTraitKind.YieldBonus)||
+                !harvestPolicies.Policies.Any(policy=>
+                    string.Equals(policy.EffectId,BaseOfficialContent.RegrowthSpeedEffectId,StringComparison.Ordinal)&&
+                    policy.Kind==HostHarvestTraitKind.RegrowthSpeed))
+            {
+                FailInitialization("Base initialization failed: Host harvest trait policies are unavailable or incompatible.");
                 return;
             }
             var catalog=api.GetQuery()?.GetCatalog();
@@ -606,6 +646,7 @@ public sealed class ModEntry : Mod
         gameplayPoliciesApi=null;
         founderSourcesApi=null;
         marketPricingApi=null;
+        harvestTraitsApi=null;
         policyRegistrationFailed=false;
         founderSourceRegistered=false;
         codexRuntime?.OnReturnedToTitle();

@@ -73,6 +73,8 @@ public sealed class ModEntry : Mod
     private string? cachedMaterialSaveId;
     private readonly HostMarketPriceCache marketPriceCache=new();
     private IReadOnlySet<string>? marketValueEffectIds;
+    private IReadOnlySet<string>? yieldBonusEffectIds;
+    private IReadOnlySet<string>? regrowthSpeedEffectIds;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -244,6 +246,8 @@ public sealed class ModEntry : Mod
                     marketPriceCache.Reset();
                     SmapiMarketPricingHook.Reset();
                     marketValueEffectIds=startup.MarketValueEffectIds;
+                    yieldBonusEffectIds=startup.YieldBonusEffectIds;
+                    regrowthSpeedEffectIds=startup.RegrowthSpeedEffectIds;
                     if(marketValueEffectIds.Count>0)
                         SmapiMarketPricingHook.Install(harmony,AdjustGeneticSalePrice);
                 }
@@ -854,7 +858,8 @@ public sealed class ModEntry : Mod
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
                 receipt=>PublishCommitted(receipt));
-            harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret);
+            harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret,
+                yieldBonusEffectIds,regrowthSpeedEffectIds);
             plantingBlocked=false;
             plantRemovalBlocked=false;
             founderBootstrapBlocked=false;
