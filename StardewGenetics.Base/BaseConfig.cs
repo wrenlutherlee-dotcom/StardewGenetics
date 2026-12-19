@@ -36,6 +36,12 @@ internal sealed class BaseConfig
     /// <summary>是否启用开发诊断遗传资源浏览器；默认关闭，避免绕过正式玩法可见性限制。</summary>
     public bool EnableDeveloperDiagnostics {get;set;}=false;
 
+    /// <summary>是否显示首次品鉴非阻塞反馈；关闭后仍正常记录个人与共享品鉴状态。</summary>
+    public bool ShowTastingFeedback {get;set;}=true;
+
+    /// <summary>每位玩家最多保存的首次品鉴记录数；默认 16384，规范化时夹取到安全硬上限。</summary>
+    public int MaxTastingRecordsPerPlayer {get;set;}=TastingContract.DefaultMaxRecordsPerPlayer;
+
     /// <summary>修正空或非法本地偏好字段，缺失字段恢复默认值。</summary>
     internal void Normalize()
     {
@@ -49,5 +55,8 @@ internal sealed class BaseConfig
         else UprootKey=UprootKey.Trim();
         if(string.IsNullOrWhiteSpace(UprootModifier))UprootModifier=DefaultUprootModifier;
         else UprootModifier=UprootModifier.Trim();
+        MaxTastingRecordsPerPlayer=MaxTastingRecordsPerPlayer<=0
+            ?TastingContract.DefaultMaxRecordsPerPlayer
+            :Math.Min(MaxTastingRecordsPerPlayer,TastingContract.HardMaxRecordsPerPlayer);
     }
 }

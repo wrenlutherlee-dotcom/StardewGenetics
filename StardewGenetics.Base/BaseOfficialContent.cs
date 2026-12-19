@@ -44,6 +44,9 @@ internal static class BaseOfficialContent
     internal const string BreedingUiSpriteAsset="Mods/StardewGenetics.Base/Sprites/breeding";
     internal const string BreedingContentAssetName="StardewGenetics.Base/BreedingContent";
     internal const string BreedingContentKey=OwnerId;
+    /// <summary>B7.1 用途评价规则、加工表型转换与遗传经济效果独立内容资产。</summary>
+    internal const string EvaluationContentAssetName="StardewGenetics.Base/EvaluationContent";
+    internal const string EvaluationContentRelativePath="assets/evaluation.json";
 
     internal static readonly string[] SpeciesSlugs=
     {

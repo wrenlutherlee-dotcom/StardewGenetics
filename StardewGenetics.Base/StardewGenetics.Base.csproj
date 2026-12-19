@@ -15,6 +15,7 @@
     <None Update="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/genetics.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/breeding.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/evaluation.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/BreedingWorkbench.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/EngineeringWorkbench.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/workbench.png" CopyToOutputDirectory="PreserveNewest" />

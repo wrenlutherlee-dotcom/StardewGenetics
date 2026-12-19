@@ -107,8 +107,9 @@ internal sealed class HostJointTransactionExecutor
         {
             if(!SmapiGeneticItemFactory.SupportsBatchItem(targetItem!)||
                 sourceItem.GetType()!=targetItem!.GetType()||ReferenceEquals(sourceItem,targetItem)||
-                !SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)||
-                SmapiItemFingerprint.Compute(sourceItem,true)!=SmapiItemFingerprint.Compute(targetItem,true))
+                !HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(sourceItem),
+                    SmapiItemFingerprint.View(targetItem),
+                    SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)))
                 return JointCommitStatus.Rejected;
             maximum=Math.Min(maximum,targetItem.maximumStackSize());
         }

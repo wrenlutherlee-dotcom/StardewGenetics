@@ -20,7 +20,7 @@ internal static class HostGeneBank
     internal const string OwnerId="StardewGenetics.Host";
     internal const string ExtensionKey="gene-bank-v1";
     internal const int ExtensionVersion=1;
-    internal const string MaterialBindingKey="StardewGenetics.Host/material";
+    internal const string MaterialBindingKey=HostStackContract.MaterialBindingKey;
     internal const string AdapterId="stardew.inventory";
     internal const string BankContainerId="gene-bank";
     internal const string ItemRole="item";

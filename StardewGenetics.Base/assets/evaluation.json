@@ -1,0 +1,247 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "GradeThresholds": {
+    "OrdinaryMin": 4000,
+    "GoodMin": 6000,
+    "ExcellentMin": 8000,
+    "OutstandingMin": 9500
+  },
+  "Rules": [
+    {
+      "RuleId": "StardewGenetics.Base.rule.production.default",
+      "UseId": "StardewGenetics.Base.use.production",
+      "Layer": "BaseDefault",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Weight": 3,
+          "Missing": "Required",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.6 }
+        },
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.3 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.regrowth_speed",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.3 }
+        }
+      ]
+    },
+    {
+      "RuleId": "StardewGenetics.Base.rule.fresh_eating.default",
+      "UseId": "StardewGenetics.Base.use.fresh_eating",
+      "Layer": "BaseDefault",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.acidity",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.15, "IdealMax": 0.5, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Weight": 1.5,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Inverse", "Min": 0, "Max": 1 }
+        }
+      ]
+    },
+    {
+      "RuleId": "StardewGenetics.Base.rule.processing.default",
+      "UseId": "StardewGenetics.Base.use.processing",
+      "Layer": "BaseDefault",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+          "Weight": 3,
+          "Missing": "Required",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.5 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Weight": 1.5,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.acidity",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Weight": 1.5,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        }
+      ]
+    },
+    {
+      "RuleId": "StardewGenetics.Base.rule.cooking.default",
+      "UseId": "StardewGenetics.Base.use.cooking",
+      "Layer": "BaseDefault",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.2, "IdealMax": 0.6, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.acidity",
+          "Weight": 1.5,
+          "Missing": "Optional",
+          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.15, "IdealMax": 0.5, "Max": 1 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+        }
+      ]
+    },
+    {
+      "RuleId": "StardewGenetics.Base.rule.ornamental.default",
+      "UseId": "StardewGenetics.Base.use.ornamental",
+      "Layer": "Category",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [ "flower" ],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+          "Weight": 3,
+          "Missing": "Required",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+        }
+      ]
+    },
+    {
+      "RuleId": "StardewGenetics.Base.rule.commercial.default",
+      "UseId": "StardewGenetics.Base.use.commercial",
+      "Layer": "BaseDefault",
+      "SubjectKinds": [ "RawMaterial" ],
+      "SpeciesIds": [],
+      "MachineIds": [],
+      "Categories": [],
+      "ItemIds": [],
+      "ProductKinds": [],
+      "Criteria": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+          "Weight": 3,
+          "Missing": "Required",
+          "Curve": {
+            "Type": "Threshold",
+            "Points": [
+              { "UpTo": 1.0, "Score": 2500 },
+              { "UpTo": 1.2, "Score": 7000 },
+              { "UpTo": null, "Score": 10000 }
+            ]
+          }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Weight": 2,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.6 }
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+          "Weight": 1,
+          "Missing": "Optional",
+          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.5 }
+        }
+      ]
+    }
+  ],
+  "EconomicEffects": {
+    "GrowthTimeReductionCap": 0.30,
+    "HarvestQuantityBonusCap": 0.50,
+    "RawSalePriceBonusCap": 0.50,
+    "ProcessingTimeReductionCap": 0.30,
+    "ProcessingOutputBonusCap": 0.25,
+    "ProcessedSalePriceBonusCap": 0.50,
+    "HealthRecoveryBonusCap": 0.50,
+    "StaminaRecoveryBonusCap": 0.50,
+    "ApplyProcessingTimeReductionToCrossDayMachines": false
+  },
+  "ProcessingMappings": {
+    "ContractVersion": 0,
+    "Status": "PendingB7.3A"
+  },
+  "Tasting": {
+    "SensoryEffectIds": [
+      "StardewGenetics.Base.effect.sweetness",
+      "StardewGenetics.Base.effect.acidity",
+      "StardewGenetics.Base.effect.aroma",
+      "StardewGenetics.Base.effect.spiciness"
+    ]
+  }
+}

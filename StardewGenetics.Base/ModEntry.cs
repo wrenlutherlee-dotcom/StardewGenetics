@@ -20,8 +20,11 @@ public sealed class ModEntry : Mod
     private GeneticsBrowserUi? browserUi;
     private BaseConfig config=new();
     private BaseFinalContentProvider? finalContent;
+    private EvaluationContentProvider? evaluationContent;
+    private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
+    private TastingRuntime? tastingRuntime;
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
     private EngineeringRuntime? engineeringRuntime;
@@ -57,6 +60,12 @@ public sealed class ModEntry : Mod
                 BaseOfficialContent.BreedingContentAssetName),
             ()=>BaseBreedingConfig.Default(),
             message=>Monitor.Log(message,LogLevel.Warn));
+        evaluationContent=new EvaluationContentProvider(
+            ()=>helper.GameContent.Load<Dictionary<string,EvaluationContentPack>>(
+                BaseOfficialContent.EvaluationContentAssetName),
+            KnownEvaluationEffectIds,
+            message=>Monitor.Log(message,LogLevel.Warn));
+        evaluationService=new EvaluationService(evaluationContent);
         var finalContentState=new WorkbenchFinalContentState(finalContent);
         workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
@@ -70,6 +79,8 @@ public sealed class ModEntry : Mod
             skillRegistrar.Registered?skillRegistrar.ReadProgress():null,
             skillRegistrar.Registered?skillRegistrar.GetActiveProfessionKeys():null);
         codexRuntime.BatchOutputsResolver=ResolveBatchOutputs;
+        tastingRuntime=new TastingRuntime(helper,Monitor,config,evaluationService,
+            ()=>evaluationContent.GetRuleSet());
         geneBankRuntime=new GeneBankRuntime(helper,Monitor,config,codexRuntime);
         breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
             ResolveBatchCapacity,CurrentGeneticsSkillLevel);
@@ -94,9 +105,12 @@ public sealed class ModEntry : Mod
         };
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,item=>codexRuntime?.BuildTooltipSuffix(item),
             codexRuntime.Hover,message=>Monitor.Log(message,LogLevel.Warn));
+        tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
+            message=>Monitor.Log(message,LogLevel.Warn)));
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
         helper.Events.Content.AssetsInvalidated+=workbenchContent.OnAssetsInvalidated;
+        helper.Events.Content.AssetsInvalidated+=OnEvaluationAssetsInvalidated;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -127,6 +141,35 @@ public sealed class ModEntry : Mod
                 throw;
             }
         },AssetLoadPriority.Medium);
+    }
+
+    private IReadOnlyCollection<string> KnownEvaluationEffectIds()
+    {
+        try
+        {
+            return hostApi?.GetQuery()?.GetCatalog()?.Effects.Select(effect=>effect.Id).ToArray()
+                ??Array.Empty<string>();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private void OnEvaluationAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(e.NamesWithoutLocale==null)return;
+        bool invalidated=false;
+        foreach(var name in e.NamesWithoutLocale)
+        {
+            string normalized=(name.Name??string.Empty).Trim().Replace('\\','/');
+            if(normalized.Equals(BaseOfficialContent.EvaluationContentAssetName,StringComparison.OrdinalIgnoreCase))
+                invalidated=true;
+        }
+        if(!invalidated)return;
+        evaluationContent?.Invalidate();
+        evaluationService?.NotifyRulesChanged();
+        Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared.",LogLevel.Trace);
     }
 
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
@@ -305,6 +348,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
+            if(entityInspection!=null)tastingRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection,engineeringApi);
             if(entityInspection!=null&&breedingApi!=null)
@@ -344,6 +388,7 @@ public sealed class ModEntry : Mod
         }
         saveLevelReady=state==HostSaveSessionState.Available;
         codexRuntime?.OnHostSaveSessionChanged(state);
+        tastingRuntime?.OnHostSaveSessionChanged(state);
         geneBankRuntime?.OnHostSaveSessionChanged(state);
         breedingRuntime?.OnHostSaveSessionChanged(state);
         engineeringRuntime?.OnHostSaveSessionChanged(state);
@@ -361,9 +406,11 @@ public sealed class ModEntry : Mod
             return;
         }
         codexRuntime?.OnSaveLoaded();
+        tastingRuntime?.OnSaveLoaded();
         geneBankRuntime?.OnSaveLoaded();
         breedingRuntime?.OnSaveLoaded();
         engineeringRuntime?.OnSaveLoaded();
+        evaluationService?.NotifySaveChanged(Constants.SaveFolderName);
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -427,9 +474,11 @@ public sealed class ModEntry : Mod
         gameplayPoliciesApi=null;
         policyRegistrationFailed=false;
         codexRuntime?.OnReturnedToTitle();
+        tastingRuntime?.DetachHost();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         engineeringRuntime?.OnReturnedToTitle();
+        evaluationService?.NotifySaveChanged(null);
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -519,9 +568,11 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         codexRuntime?.OnReturnedToTitle();
+        tastingRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         engineeringRuntime?.OnReturnedToTitle();
+        evaluationService?.NotifySaveChanged(null);
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
@@ -531,6 +582,7 @@ public sealed class ModEntry : Mod
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
         codexRuntime?.OnDayStarted();
+        tastingRuntime?.OnDayStarted();
         geneBankRuntime?.OnDayStarted();
         breedingRuntime?.OnDayStarted();
         engineeringRuntime?.OnDayStarted();
@@ -540,6 +592,7 @@ public sealed class ModEntry : Mod
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         codexRuntime?.OnSaving();
+        tastingRuntime?.OnSaving();
         geneBankRuntime?.OnSaving();
         breedingRuntime?.OnSaving();
         engineeringRuntime?.OnSaving();
@@ -549,6 +602,7 @@ public sealed class ModEntry : Mod
     {
         workbenchContent?.OnUpdateTicked();
         codexRuntime?.OnUpdateTicked();
+        tastingRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();
         breedingRuntime?.OnUpdateTicked();
         engineeringRuntime?.OnUpdateTicked();

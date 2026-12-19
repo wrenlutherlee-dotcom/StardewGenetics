@@ -18,8 +18,8 @@ namespace StardewGenetics.Host;
 /// <summary>Host/核心无关的稳定物品 ModData 键；与旧材料绑定及新遗传承载物绑定保持一致</summary>
 internal static class HostEngineeringKeys
 {
-    internal const string MaterialBinding="StardewGenetics.Host/material";
-    internal const string CarrierBinding="StardewGenetics.Host/inheritanceCarrier";
+    internal const string MaterialBinding=HostStackContract.MaterialBindingKey;
+    internal const string CarrierBinding=HostStackContract.CarrierBindingKey;
 }
 
 /// <summary>B6.2 即时工程稳定错误代码；所有预览/执行失败均不产生部分资源或身份变化</summary>

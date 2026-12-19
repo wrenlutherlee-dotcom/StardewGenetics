@@ -259,9 +259,38 @@ public sealed class BaseArchitectureTests
                         })
                     Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
             }
-            if(!source.EndsWith(Path.Combine("Ui","SmapiTooltipHook.cs"),StringComparison.Ordinal))
+            bool allowedHarmonyPatch=source.EndsWith(Path.Combine("Ui","SmapiTooltipHook.cs"),StringComparison.Ordinal)||
+                source.EndsWith(Path.Combine("SmapiTastingHook.cs"),StringComparison.Ordinal)||
+                source.EndsWith(Path.Combine("SmapiTastingRuntimeProbe.cs"),StringComparison.Ordinal);
+            if(!allowedHarmonyPatch)
                 Assert.DoesNotContain("HarmonyLib",text,StringComparison.Ordinal);
         }
+        var stackProbe=ReadFile("StardewGenetics.Base","SmapiTastingRuntimeProbe.cs");
+        Assert.Contains("HarmonyLib",stackProbe,StringComparison.Ordinal);
+        Assert.Contains("Harmony.GetPatchInfo",stackProbe,StringComparison.Ordinal);
+        Assert.Contains("nameof(Item.canStackWith)",stackProbe,StringComparison.Ordinal);
+        Assert.Contains("TastingStackCompatibilityProbe.CanConfirmStaticContract",stackProbe,StringComparison.Ordinal);
+        Assert.Contains("CreateUnboundClone",stackProbe,StringComparison.Ordinal);
+        Assert.Contains("ForeignPatchOwners",stackProbe,StringComparison.Ordinal);
+        foreach(var forbiddenProbeMutation in new[]
+                {
+                    "eatObject","reduceActiveItemByOne","applyBuff","stamina","health","Items[","modData[",
+                    "WriteSaveData","SubmitOperation","SubmitGeneBankOperation","Payload("
+                })
+            Assert.DoesNotContain(forbiddenProbeMutation,stackProbe,StringComparison.Ordinal);
+        var tastingHook=ReadFile("StardewGenetics.Base","SmapiTastingHook.cs");
+        Assert.Contains("HarmonyLib",tastingHook,StringComparison.Ordinal);
+        Assert.Contains("Priority.First",tastingHook,StringComparison.Ordinal);
+        Assert.Contains("nameof(Farmer.eatHeldObject)",tastingHook,StringComparison.Ordinal);
+        Assert.Contains("nameof(Farmer.doneEating)",tastingHook,StringComparison.Ordinal);
+        Assert.Contains("OnEatingCallReturned",tastingHook,StringComparison.Ordinal);
+        Assert.Contains("OnEatingCompleted",tastingHook,StringComparison.Ordinal);
+        foreach(var forbiddenMutation in new[]
+                {
+                    "eatObject","reduceActiveItemByOne","applyBuff","stamina","health","Items[","modData[",
+                    "WriteSaveData","SubmitOperation","SubmitGeneBankOperation","Payload("
+                })
+            Assert.DoesNotContain(forbiddenMutation,tastingHook,StringComparison.Ordinal);
         var tooltipHook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
         Assert.Contains("HarmonyLib",tooltipHook,StringComparison.Ordinal);
         Assert.Contains("Object",tooltipHook,StringComparison.Ordinal);
