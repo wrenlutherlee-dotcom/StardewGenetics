@@ -197,7 +197,8 @@ public sealed class GeneticsBrowserTests
         var text=EnglishText();
         var viewModel=GeneticsBrowserViewModel.FromCatalog(catalog,text);
 
-        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,viewModel.Species.Count);
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length+BaseOfficialContent.WildSpeciesSlugs.Length,
+            viewModel.Species.Count);
         Assert.True(viewModel.SelectSpecies(BaseOfficialContent.StrawberrySpeciesId));
         var strawberrySections=viewModel.SelectedSections;
         var strawberryOverview=strawberrySections.Single(section=>section.Header==text.Text("browser.section.overview"));
@@ -368,7 +369,9 @@ public sealed class GeneticsBrowserTests
             "browser.field.schema","browser.field.initial-ploidy","browser.field.initial-genes"
         };
         var speciesKeys=BaseOfficialContent.SpeciesSlugs
-            .Select(slug=>"species."+BaseOfficialContent.SpeciesIdFor(slug)).ToArray();
+            .Select(slug=>"species."+BaseOfficialContent.SpeciesIdFor(slug))
+            .Concat(BaseOfficialContent.WildSpeciesSlugs.Select(slug=>"species."+BaseOfficialContent.WildSpeciesIdFor(slug)))
+            .ToArray();
         foreach(var key in required.Concat(speciesKeys))
         {
             Assert.False(string.IsNullOrWhiteSpace(english(key)));

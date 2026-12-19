@@ -21,7 +21,15 @@ internal static class BaseOfficialContent
     internal const string ParsnipHeirloomPopulationId=OwnerId+".population.parsnip.heirloom";
     internal const string ParsnipWildPopulationId=OwnerId+".population.parsnip.wild";
     internal const string StrawberryWildPopulationId=OwnerId+".population.strawberry.wild";
+    internal const string StrawberrySpecialPopulationId=OwnerId+".population.strawberry.special";
     internal const string GrapeWildPopulationId=OwnerId+".population.grape.wild";
+    internal const string GrapeCommercialPopulationId=OwnerId+".population.grape.commercial";
+    internal const string GrapeEfficiencyPopulationId=OwnerId+".population.grape.efficiency";
+    internal const string GrapeMuscatPopulationId=OwnerId+".population.grape.muscat";
+    internal const string CactusFruitWildPopulationId=OwnerId+".population.cactus_fruit.wild";
+    internal const string CactusFruitDesertPopulationId=OwnerId+".population.cactus_fruit.desert";
+    internal const string SweetGemBerryRarePopulationId=OwnerId+".population.sweet_gem_berry.rare";
+    internal const string CoffeeBeanRarePopulationId=OwnerId+".population.coffee_bean.rare";
     internal const string GrowthSpeedEffectId="StardewGenetics.Host.effect.growth_speed";
     internal const string FlowerColorEffectId="StardewGenetics.Host.effect.flower_color";
     internal const string SeedlingRole="seedling";
@@ -52,7 +60,7 @@ internal static class BaseOfficialContent
     /// <summary>B7.1 用途评价规则、加工表型转换与遗传经济效果独立内容资产。</summary>
     internal const string EvaluationContentAssetName="StardewGenetics.Base/EvaluationContent";
     internal const string EvaluationContentRelativePath="assets/evaluation.json";
-    /// <summary>X03 声明式首次始祖来源映射独立内容资产；官方默认不含任何真实渠道绑定。</summary>
+    /// <summary>X03 声明式首次始祖来源映射独立内容资产；B8.4 起包含官方真实渠道映射。</summary>
     internal const string FounderSourceContentAssetName="StardewGenetics.Base/FounderSourceContent";
     internal const string FounderSourceContentRelativePath="assets/founder_sources.json";
 
@@ -65,6 +73,15 @@ internal static class BaseOfficialContent
         "sunflower","fairy_rose","sweet_gem_berry","fiber","qi_fruit","carrot","summer_squash","broccoli",
         "powdermelon"
     };
+
+    /// <summary>B8.4 官方野生采集植物物种 slug；仅物品映射，不创建实验植株或种子映射。</summary>
+    internal static readonly string[] WildSpeciesSlugs=
+    {
+        "wild_horseradish","daffodil","leek","dandelion","fiddlehead_fern","holly","spice_berry","sweet_pea",
+        "wild_plum","hazelnut","blackberry","crystal_fruit","crocus","coconut"
+    };
+
+    internal static readonly string[] AllSpeciesSlugs=SpeciesSlugs.Concat(WildSpeciesSlugs).ToArray();
 
     internal static readonly string[] BaseEffectNames=
     {
@@ -104,6 +121,9 @@ internal static class BaseOfficialContent
     }
 
     internal static string SpeciesIdFor(string slug)=>OwnerId+".species.crop."+slug;
+    internal static string WildSpeciesIdFor(string slug)=>OwnerId+".species.wild."+slug;
+    internal static string CropPopulationIdFor(string slug,string suffix)=>OwnerId+".population."+slug+"."+suffix;
+    internal static string WildPopulationIdFor(string slug)=>OwnerId+".population."+slug+".wild";
     internal static string SeedlingItemId(string slug)=>SeedlingItemPrefix+slug;
     internal static string SeedlingQualifiedItemId(string slug)=>"(O)"+SeedlingItemId(slug);
 
@@ -123,6 +143,12 @@ internal static class BaseOfficialContent
             if(!catalog.Species.Any(definition=>definition.Id==species))
                 missing.Add($"species '{species}'");
         }
+        foreach(var slug in WildSpeciesSlugs)
+        {
+            var species=WildSpeciesIdFor(slug);
+            if(!catalog.Species.Any(definition=>definition.Id==species))
+                missing.Add($"species '{species}'");
+        }
         foreach(var effect in new[]{GrowthSpeedEffectId,FlowerColorEffectId})
             if(!catalog.Effects.Any(item=>item.Id==effect))
                 missing.Add($"effect '{effect}'");
@@ -132,11 +158,29 @@ internal static class BaseOfficialContent
             if(!catalog.Effects.Any(item=>item.Id==effect))
                 missing.Add($"effect '{effect}'");
         }
-        foreach(var (slug,population) in new[]{
-            ("parsnip",ParsnipHeirloomPopulationId),("parsnip",ParsnipWildPopulationId),
-            ("strawberry",StrawberryWildPopulationId),("grape",GrapeWildPopulationId)})
+        foreach(var (speciesId,population) in new[]{
+            (SpeciesIdFor("parsnip"),ParsnipHeirloomPopulationId),(SpeciesIdFor("parsnip"),ParsnipWildPopulationId),
+            (SpeciesIdFor("strawberry"),StrawberryWildPopulationId),
+            (SpeciesIdFor("strawberry"),StrawberrySpecialPopulationId),
+            (SpeciesIdFor("grape"),GrapeWildPopulationId),
+            (SpeciesIdFor("grape"),GrapeCommercialPopulationId),
+            (SpeciesIdFor("grape"),GrapeEfficiencyPopulationId),
+            (SpeciesIdFor("grape"),GrapeMuscatPopulationId),
+            (SpeciesIdFor("cactus_fruit"),CactusFruitWildPopulationId),
+            (SpeciesIdFor("cactus_fruit"),CactusFruitDesertPopulationId),
+            (SpeciesIdFor("sweet_gem_berry"),SweetGemBerryRarePopulationId),
+            (SpeciesIdFor("coffee_bean"),CoffeeBeanRarePopulationId)})
         {
-            var species=catalog.Species.FirstOrDefault(item=>item.Id==SpeciesIdFor(slug));
+            var species=catalog.Species.FirstOrDefault(item=>item.Id==speciesId);
+            if(species?.FounderPopulations==null||
+                !species.FounderPopulations.Any(item=>item!=null&&item.Name==population))
+                missing.Add($"founder population '{population}'");
+        }
+        foreach(var slug in WildSpeciesSlugs)
+        {
+            var speciesId=WildSpeciesIdFor(slug);
+            var population=WildPopulationIdFor(slug);
+            var species=catalog.Species.FirstOrDefault(item=>item.Id==speciesId);
             if(species?.FounderPopulations==null||
                 !species.FounderPopulations.Any(item=>item!=null&&item.Name==population))
                 missing.Add($"founder population '{population}'");
@@ -152,6 +196,11 @@ internal static class BaseOfficialContent
         foreach(var slug in SpeciesSlugs)
         {
             string species=SpeciesIdFor(slug);
+            if(!capabilityIds.Contains(species))missing.Add($"inheritance capability '{species}'");
+        }
+        foreach(var slug in WildSpeciesSlugs)
+        {
+            string species=WildSpeciesIdFor(slug);
             if(!capabilityIds.Contains(species))missing.Add($"inheritance capability '{species}'");
         }
         return missing.Count==0

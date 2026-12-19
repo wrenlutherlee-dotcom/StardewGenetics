@@ -10,10 +10,10 @@
   "PredictionHighPrecisionSamples": 8192,
   "PredictionMaxCombinations": 4096,
   "TransplantGrowthReductionDays": 1,
-  "ExtractionFee": 500,
-  "GeneEditingFee": 2000,
-  "GeneEditingModificationSurcharge": 1000,
-  "BlankCarrierPrice": 1000,
+  "ExtractionFee": 30,
+  "GeneEditingFee": 50,
+  "GeneEditingModificationSurcharge": 50,
+  "BlankCarrierPrice": 150,
   "WorkbenchRecipe": [
     {
       "ItemId": "388",

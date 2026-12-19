@@ -104,10 +104,11 @@ public sealed class B73ProcessingContentAndEvaluationTests
         Assert.NotEqual(validation.RuleSet.Fingerprint,changedValidation.RuleSet.Fingerprint);
         // 官方资产仍保持既有资源规模，未新增遗传性状/物种。
         var genetics=BaseOfficialContent.LoadAsset(baseDir)[BaseOfficialContent.OwnerId];
-        Assert.Equal(46,genetics.Species.Count);
+        Assert.Equal(60,genetics.Species.Count);
         Assert.Equal(16,genetics.Effects.Count);
         Assert.Equal(16,BaseOfficialContent.BaseEffectNames.Length);
         Assert.Equal(46,BaseOfficialContent.SpeciesSlugs.Length);
+        Assert.Equal(14,BaseOfficialContent.WildSpeciesSlugs.Length);
         string json=File.ReadAllText(Path.Combine(baseDir,"assets","evaluation.json"));
         Assert.Contains("\"ContractVersion\": 1",json,StringComparison.Ordinal);
         Assert.Contains("\"Status\": \"Active\"",json,StringComparison.Ordinal);
@@ -1078,8 +1079,9 @@ public sealed class B73ProcessingContentAndEvaluationTests
         // 未新增默认遗传效果/物种资源。
         Assert.Equal(16,BaseOfficialContent.BaseEffectNames.Length);
         Assert.Equal(46,BaseOfficialContent.SpeciesSlugs.Length);
+        Assert.Equal(14,BaseOfficialContent.WildSpeciesSlugs.Length);
         var genetics=BaseOfficialContent.LoadAsset(baseDir)[BaseOfficialContent.OwnerId];
-        Assert.Equal(46,genetics.Species.Count);
+        Assert.Equal(60,genetics.Species.Count);
         Assert.Equal(16,genetics.Effects.Count);
         // 内容资产仍由既有最终资产管线提供，不新建重复加载框架。
         string workbench=File.ReadAllText(Path.Combine(baseDir,"Gameplay","WorkbenchContent.cs"));

@@ -317,3 +317,11 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
   }
   ```
   合法订单键 `"Order_Parsnip"` / 邮件 ID `"ExampleMail"` 先精确命中 `heirloom`；其他合法订单/邮件或非法标识（如 `"Order/Bad"`、`"Mail Bad"` 规范化为 null）回退通用 `wild` 或未配置时的默认初始群体。实际确定性批次键、库存合并/领取联合事务、原版等价与恢复证明见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.3、[PERSISTENCE.md](PERSISTENCE.md) B8.3、[DATA_MODEL.md](DATA_MODEL.md) B8.3 与 [BASE_DESIGN.md](BASE_DESIGN.md) 四十；自动化覆盖见 [TESTING.md](TESTING.md) B8.3。
+
+### B8.4 官方完整内容/来源映射/平衡配置的第三方扩展边界（2026-12-19，未改公共契约/内容包格式）
+
+- **契约零变更**：X02 `FounderPopulations`/`InitialPopulation` 与 X03 `FounderSourceContent`/`founder_sources.json` 的 JSON 字段、校验规则、精确→通用→默认解析、整组 fail-closed 语义未改；B8.4 仅填充官方 Base 包数据。第三方仍可完全不安装 Base，仅用 Core/Host 默认遗传策略或自定义 `FounderPopulations`/显式 `FounderPopulation` 入口；官方 60 物种、52 命名群体、51 条映射仅为 Base 内容，不进入 Core 默认，不覆盖第三方物种/源/映射。
+- **官方来源映射可被覆盖/扩展的既有语义**：最终资产字典由各内容包按所有者提交，官方 Base 映射与第三方映射合并校验；同键重复（同包/跨包）、未知物种、未知或跨物种群体引用、畸形/超限内容包仍使整组映射不可信、不发布部分映射，来源请求随之 fail-closed（默认/显式路径不受影响）。官方 `founder_sources.json` 现已非空（51 条 `stardew.shop`/`stardew.wild`），第三方新增自己的 `Species` 映射不受影响；若第三方复制/冲突官方键会整组失败而非静默覆盖。官方未提供 `stardew.quest`/`stardew.mail` 映射（无合格原版奖励/邮件种子），第三方仍可通过自己的包配置这两类来源；`stardew.shop`/`stardew.wild` 契约及非法来源标识规范化规则不变。
+- **官方平衡不是 Core 限制**：B8.4 的性状档位、稀有位点频率、费用默认值、难度相关可见性均为 Base 内容/配置或 Base 测试内约束；Core 内容/表型/遗传校验保持通用（仅 X02 既有的群体数量/长度/权重/组合数等结构限制），第三方可定义自己的 schema/性状/物种/剂量/群体/成本配置，不受官方上限或档位约束。官方内容完整加载依赖 Host 效果契约（`growth_speed`/`flower_color`）及 Base 内容加载器，与第三方合并时沿用既有启动顺序与 `HostEffectContracts.Register`/`FreezeRules` 要求。
+- **本地化与资产**：`i18n/default.json`/`i18n/zh.json` 新增 14 条野生物种显示名（两文件 1272 键保持对称）；第三方内容包可继续提供自有本地化键或回退，Base 新键不覆盖第三方键。`genetics.json` 体积增长（约 1.1 MB）来自 60 物种默认/命名群体分布；未新增内容包格式字段、文件类型或依赖。
+- **渠道消费者现状**：官方映射接通 B8.1 商店（通用/Joja/SeedShop/节日摊位/Traveler/Sandy）、B8.2 野生采集（14 野生植物 + 葡萄/仙人掌果）与 B8.3 特殊订单/邮件的映射解析层；`stardew.quest`/`stardew.mail` 无官方映射，实际回归默认群体（不虚构映射）。第三方 NPC 赠礼/偏好/普通任务/节日事件等新渠道仍未实现，第三方不能通过修改 `founder_sources.json` 伪造 Host 未接管的渠道来源；官方数值/效果兑现范围（仅 `growth_speed`/`flower_color` 实机生效等）与第三方相同，见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.4 与 [REQUIREMENTS.md](REQUIREMENTS.md) B8.4。

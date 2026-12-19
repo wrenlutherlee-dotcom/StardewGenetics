@@ -52,7 +52,8 @@ public sealed class B63EngineeringBaseTests
         Assert.Equal(BaseOfficialContent.InheritanceCarrierId,carrier.Id);
         Assert.Equal(BaseOfficialContent.LoadedCarrierQualifiedItemId,carrier.ResourceId);
         Assert.Equal(BaseOfficialContent.BlankCarrierQualifiedItemId,carrier.BlankResourceId);
-        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,catalog.InheritanceCapabilities.Count);
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length+BaseOfficialContent.WildSpeciesSlugs.Length,
+            catalog.InheritanceCapabilities.Count);
         foreach(var slug in BaseOfficialContent.SpeciesSlugs)
         {
             var species=BaseOfficialContent.SpeciesIdFor(slug);
@@ -60,6 +61,13 @@ public sealed class B63EngineeringBaseTests
             Assert.Equal(new[]{MaterialRoles.Harvest,MaterialRoles.Seed},
                 capability.ExtractionSourceRoles.OrderBy(role=>role,StringComparer.Ordinal).ToArray());
             Assert.Equal(new[]{MaterialRoles.Seed},capability.EditableRoles.ToArray());
+        }
+        foreach(var slug in BaseOfficialContent.WildSpeciesSlugs)
+        {
+            var species=BaseOfficialContent.WildSpeciesIdFor(slug);
+            var capability=Assert.Single(catalog.InheritanceCapabilities,item=>item.SpeciesId==species);
+            Assert.Equal(new[]{MaterialRoles.Item},capability.ExtractionSourceRoles.ToArray());
+            Assert.Empty(capability.EditableRoles);
         }
         Assert.Empty(catalog.InheritanceCompatibility);
         Assert.Null(BaseOfficialContent.ValidateCatalog(catalog));
@@ -103,10 +111,10 @@ public sealed class B63EngineeringBaseTests
     {
         string json=File.ReadAllText(Path.Combine(B2TestSupport.BaseDirectory(),"assets","breeding.json"));
         var config=BaseBreedingConfig.ParseSingle(json);
-        Assert.Equal(500,config.ExtractionFee);
-        Assert.Equal(2000,config.GeneEditingFee);
-        Assert.Equal(1000,config.GeneEditingModificationSurcharge);
-        Assert.Equal(1000,config.BlankCarrierPrice);
+        Assert.Equal(30,config.ExtractionFee);
+        Assert.Equal(50,config.GeneEditingFee);
+        Assert.Equal(50,config.GeneEditingModificationSurcharge);
+        Assert.Equal(150,config.BlankCarrierPrice);
         Assert.Equal(999,EngineeringContent.BlankCarrierMaximumStack);
         Assert.Equal(5,config.Progression.Technology.GeneEngineeringBasic);
         Assert.Equal(8,config.Progression.Technology.GeneEngineeringAdvanced);
@@ -119,10 +127,10 @@ public sealed class B63EngineeringBaseTests
         Assert.Equal(new[]{("388",25),("771",10)},
             config.WorkbenchRecipe.Select(item=>(item.ItemId,item.Count)).ToArray());
         var defaults=new BreedingContentPack();
-        Assert.Equal(500,defaults.ExtractionFee);
-        Assert.Equal(2000,defaults.GeneEditingFee);
-        Assert.Equal(1000,defaults.GeneEditingModificationSurcharge);
-        Assert.Equal(1000,defaults.BlankCarrierPrice);
+        Assert.Equal(30,defaults.ExtractionFee);
+        Assert.Equal(50,defaults.GeneEditingFee);
+        Assert.Equal(50,defaults.GeneEditingModificationSurcharge);
+        Assert.Equal(150,defaults.BlankCarrierPrice);
         Assert.Equal(5,defaults.Progression.Technology.GeneEngineeringBasic);
         Assert.Equal(8,defaults.Progression.Technology.GeneEngineeringAdvanced);
         foreach(var invalid in new[]
@@ -160,32 +168,32 @@ public sealed class B63EngineeringBaseTests
         Assert.Equal(7,snapshot.BaseRules.Count);
         Assert.Equal(6,snapshot.Policies.Count);
         Assert.Equal(2,snapshot.EngineeringUnlocks.Count);
-        Assert.Equal(500,snapshot.BaseRules.Single(rule=>
+        Assert.Equal(30,snapshot.BaseRules.Single(rule=>
             rule.Id==GameplayProfessionPolicies.EngineeringExtractionGoldFeeRuleId).BaseValue);
-        Assert.Equal(2000,snapshot.BaseRules.Single(rule=>
+        Assert.Equal(50,snapshot.BaseRules.Single(rule=>
             rule.Id==GameplayProfessionPolicies.EngineeringEditGoldFeeRuleId).BaseValue);
-        Assert.Equal(1000,snapshot.BaseRules.Single(rule=>
+        Assert.Equal(50,snapshot.BaseRules.Single(rule=>
             rule.Id==GameplayProfessionPolicies.EngineeringEditSurchargeRuleId).BaseValue);
-        Assert.Equal(500,engine.EvaluateEngineeringFee(ExtractionContext()).Quote!.FinalCost);
-        Assert.Equal(3000,engine.EvaluateEngineeringFee(EditContext(1)).Quote!.FinalCost);
-        Assert.Equal(5000,engine.EvaluateEngineeringFee(EditContext(3)).Quote!.FinalCost);
+        Assert.Equal(30,engine.EvaluateEngineeringFee(ExtractionContext()).Quote!.FinalCost);
+        Assert.Equal(100,engine.EvaluateEngineeringFee(EditContext(1)).Quote!.FinalCost);
+        Assert.Equal(200,engine.EvaluateEngineeringFee(EditContext(3)).Quote!.FinalCost);
         active.Add("gene_engineer");
         var extraction=engine.EvaluateEngineeringFee(ExtractionContext());
         Assert.True(extraction.Success,extraction.ErrorCode);
-        Assert.Equal(375,extraction.Quote!.FinalCost);
+        Assert.Equal(23,extraction.Quote!.FinalCost);
         Assert.Equal(0,extraction.Quote.ModificationCount);
         Assert.Equal(0,extraction.Quote.ModificationSurchargeTotal);
         Assert.Equal(0.75m,extraction.Quote.Multiplier);
         Assert.Contains(extraction.Quote.Policies,line=>
             line.PolicyId==GameplayProfessionPolicies.GeneEngineerExtractionFeePolicyId&&line.Active&&line.Effective);
-        Assert.Equal(2250,engine.EvaluateEngineeringFee(EditContext(1)).Quote!.FinalCost);
+        Assert.Equal(75,engine.EvaluateEngineeringFee(EditContext(1)).Quote!.FinalCost);
         var three=engine.EvaluateEngineeringFee(EditContext(3));
-        Assert.Equal(3750,three.Quote!.FinalCost);
-        Assert.Equal(3000,three.Quote.ModificationSurchargeTotal);
+        Assert.Equal(150,three.Quote!.FinalCost);
+        Assert.Equal(150,three.Quote.ModificationSurchargeTotal);
         // 职业仅作用于费用 GoldFee 策略，不改变消耗/数量（上下文与消耗由 Host 执行）
         Assert.All(three.Quote.Policies,line=>Assert.Equal(HostGameplayPolicyKind.GoldFee,line.Kind));
         // 其他玩家上下文不读取本地职业状态
-        Assert.Equal(500,engine.EvaluateEngineeringFee(ExtractionContext(playerId:7)).Quote!.FinalCost);
+        Assert.Equal(30,engine.EvaluateEngineeringFee(ExtractionContext(playerId:7)).Quote!.FinalCost);
         // 第三方 GoldFee 策略与职业策略可组合并统一向上取整
         var (_,combined)=BuildRegistry(hasProfession:(_,_)=>true,
             extra:registry=>Assert.Equal(HostGameplayPolicyRegistrationStatus.Registered,
@@ -193,10 +201,10 @@ public sealed class B63EngineeringBaseTests
                         "Third.Party.engineering_fee",HostGameplayPolicyKind.GoldFee,
                         new HostGameplayPolicyScope(HostGameplayOperationKind.Extraction),"Third party",1),
                     _=>new HostGameplayPolicyAdjustment(0.5m))));
-        // 0.75 * 0.5 = 0.375; 500 * 0.375 = 187.5 -> ceil 188
+        // 0.75 * 0.5 = 0.375; 30 * 0.375 = 11.25 -> ceil 12
         var third=combined.EvaluateEngineeringFee(ExtractionContext());
         Assert.True(third.Success,third.ErrorCode);
-        Assert.Equal(188,third.Quote!.FinalCost);
+        Assert.Equal(12,third.Quote!.FinalCost);
         Assert.Equal(0.375m,third.Quote.Multiplier);
         // 重复初始化/冻结后注册关闭且不改变快照
         var frozen=registry.ForOwner(BaseOfficialContent.OwnerId);
@@ -242,7 +250,7 @@ public sealed class B63EngineeringBaseTests
         Assert.Equal(47,nurseryResult.GoldCost); // 21*3*0.75=47.25 -> 47
         // 非法配置回退默认规则；负基础值由 Host 注册拒绝
         var invalid=new BreedingContentPack{ExtractionFee=-5};
-        Assert.Equal(500,GameplayProfessionPolicies.BuildBaseRules(invalid)
+        Assert.Equal(30,GameplayProfessionPolicies.BuildBaseRules(invalid)
             .Single(rule=>rule.Id==GameplayProfessionPolicies.EngineeringExtractionGoldFeeRuleId).BaseValue);
         var raw=new HostGameplayPolicyRegistry();
         Assert.Equal(HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate,raw.ForOwner(

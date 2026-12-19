@@ -2,5 +2,312 @@
   "FormatVersion": 1,
   "OwnerId": "StardewGenetics.Base",
   "Version": "1.0.0",
-  "FounderSourceMappings": []
+  "FounderSourceMappings": [
+    {
+      "Species": "StardewGenetics.Base.species.crop.beet",
+      "SourceType": "stardew.shop",
+      "SourceId": "Sandy",
+      "Population": "StardewGenetics.Base.population.beet.desert"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.blueberry",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.blueberry.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cactus_fruit",
+      "SourceType": "stardew.shop",
+      "SourceId": "Sandy",
+      "Population": "StardewGenetics.Base.population.cactus_fruit.desert"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cactus_fruit",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.cactus_fruit.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cauliflower",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.cauliflower.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cauliflower",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.cauliflower.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.coffee_bean",
+      "SourceType": "stardew.shop",
+      "SourceId": "Traveler",
+      "Population": "StardewGenetics.Base.population.coffee_bean.rare"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.corn",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.corn.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.corn",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.corn.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cranberry",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.cranberry.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.cranberry",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.cranberry.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.grape",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.grape.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.grape",
+      "SourceType": "stardew.shop",
+      "SourceId": "Festival_NightMarket_MagicBoat_Day3",
+      "Population": "StardewGenetics.Base.population.grape.muscat"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.grape",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.grape.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.grape",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.grape.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.green_bean",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.green_bean.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.green_bean",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.green_bean.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.hops",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.hops.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.hops",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.hops.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.hot_pepper",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.hot_pepper.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.hot_pepper",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.hot_pepper.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.melon",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.melon.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.melon",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.melon.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.parsnip",
+      "SourceType": "stardew.shop",
+      "SourceId": "Festival_NightMarket_MagicBoat_Day1",
+      "Population": "StardewGenetics.Base.population.parsnip.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.parsnip",
+      "SourceType": "stardew.shop",
+      "SourceId": "SeedShop",
+      "Population": "StardewGenetics.Base.population.parsnip.heirloom"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.potato",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.potato.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.potato",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.potato.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.pumpkin",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.pumpkin.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.pumpkin",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.pumpkin.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.rhubarb",
+      "SourceType": "stardew.shop",
+      "SourceId": "Sandy",
+      "Population": "StardewGenetics.Base.population.rhubarb.desert"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.starfruit",
+      "SourceType": "stardew.shop",
+      "SourceId": "Sandy",
+      "Population": "StardewGenetics.Base.population.starfruit.desert"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.strawberry",
+      "SourceType": "stardew.shop",
+      "SourceId": "Festival_EggFestival_Pierre",
+      "Population": "StardewGenetics.Base.population.strawberry.special"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.sweet_gem_berry",
+      "SourceType": "stardew.shop",
+      "SourceId": "Traveler",
+      "Population": "StardewGenetics.Base.population.sweet_gem_berry.rare"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.tomato",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.tomato.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.tomato",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.tomato.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.wheat",
+      "SourceType": "stardew.shop",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.wheat.commercial"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.crop.wheat",
+      "SourceType": "stardew.shop",
+      "SourceId": "Joja",
+      "Population": "StardewGenetics.Base.population.wheat.efficiency"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.blackberry",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.blackberry.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.coconut",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.coconut.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.crocus",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.crocus.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.crystal_fruit",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.crystal_fruit.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.daffodil",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.daffodil.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.dandelion",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.dandelion.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.fiddlehead_fern",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.fiddlehead_fern.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.hazelnut",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.hazelnut.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.holly",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.holly.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.leek",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.leek.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.spice_berry",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.spice_berry.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.sweet_pea",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.sweet_pea.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.wild_horseradish",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.wild_horseradish.wild"
+    },
+    {
+      "Species": "StardewGenetics.Base.species.wild.wild_plum",
+      "SourceType": "stardew.wild",
+      "SourceId": null,
+      "Population": "StardewGenetics.Base.population.wild_plum.wild"
+    }
+  ]
 }

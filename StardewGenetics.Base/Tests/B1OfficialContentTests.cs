@@ -20,6 +20,14 @@ public sealed class B1OfficialContentTests
     private const string GrapeSchema=BaseOfficialContent.GrapeSchemaId;
     private const string MaturityTrigger="stardew.maturity";
 
+    private static readonly (string Slug,string ItemId)[] ExpectedWildSpecies=
+    {
+        ("wild_horseradish","16"),("daffodil","18"),("leek","20"),("dandelion","22"),
+        ("fiddlehead_fern","259"),("holly","283"),("spice_berry","396"),("sweet_pea","402"),
+        ("wild_plum","406"),("hazelnut","408"),("blackberry","410"),("crystal_fruit","414"),
+        ("crocus","418"),("coconut","88")
+    };
+
     private static readonly (string Slug,string SeedId,string HarvestId)[] ExpectedCrops=
     {
         ("parsnip","472","24"),("green_bean","473","188"),("cauliflower","474","190"),
@@ -117,11 +125,18 @@ public sealed class B1OfficialContentTests
         Assert.Equal(46,ExpectedCrops.Length);
         Assert.Equal(46,ExpectedCrops.Select(crop=>crop.Slug).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(ExpectedCrops.Length,BaseOfficialContent.SpeciesSlugs.Length);
+        Assert.Equal(ExpectedWildSpecies.Length,BaseOfficialContent.WildSpeciesSlugs.Length);
+        Assert.Equal(14,ExpectedWildSpecies.Length);
         Assert.Equal(
             ExpectedCrops.Select(crop=>SpeciesId(crop.Slug)).OrderBy(id=>id,StringComparer.Ordinal),
             BaseOfficialContent.SpeciesSlugs.Select(SpeciesId).OrderBy(id=>id,StringComparer.Ordinal));
         Assert.Equal(
-            ExpectedCrops.Select(crop=>SpeciesId(crop.Slug)).OrderBy(id=>id,StringComparer.Ordinal),
+            ExpectedWildSpecies.Select(crop=>BaseOfficialContent.WildSpeciesIdFor(crop.Slug)).OrderBy(id=>id,StringComparer.Ordinal),
+            BaseOfficialContent.WildSpeciesSlugs.Select(BaseOfficialContent.WildSpeciesIdFor).OrderBy(id=>id,StringComparer.Ordinal));
+        Assert.Equal(
+            ExpectedCrops.Select(crop=>SpeciesId(crop.Slug))
+                .Concat(ExpectedWildSpecies.Select(wild=>BaseOfficialContent.WildSpeciesIdFor(wild.Slug)))
+                .OrderBy(id=>id,StringComparer.Ordinal),
             catalog.Species.Select(species=>species.Id).OrderBy(id=>id,StringComparer.Ordinal));
 
         var expectedBindings=new HashSet<(string Adapter,string ObjectId,string Role,string Species)>();
@@ -138,11 +153,16 @@ public sealed class B1OfficialContentTests
             expectedBindings.Add(("stardew",seedlingItem,MaterialRoles.Plant,species));
             expectedBindings.Add(("stardew","(O)"+seedlingItem,BaseOfficialContent.SeedlingRole,species));
         }
+        foreach(var wild in ExpectedWildSpecies)
+        {
+            var species=BaseOfficialContent.WildSpeciesIdFor(wild.Slug);
+            expectedBindings.Add(("stardew","(O)"+wild.ItemId,MaterialRoles.Item,species));
+        }
         var actualBindings=catalog.Bindings
             .Select(binding=>(binding.AdapterId,binding.ObjectId,binding.Role,binding.SpeciesId))
             .ToHashSet();
         Assert.Equal(expectedBindings,actualBindings);
-        Assert.Equal(367,actualBindings.Count);
+        Assert.Equal(381,actualBindings.Count);
         Assert.DoesNotContain(actualBindings,binding=>binding.ObjectId is "(O)495" or "(O)496" or "(O)497" or "(O)498" or "(O)770");
         Assert.DoesNotContain(actualBindings,binding=>binding.ObjectId is "495" or "496" or "497" or "498");
 
@@ -160,17 +180,21 @@ public sealed class B1OfficialContentTests
         Assert.Contains(catalog.Schemas,schema=>schema.Identity.Id==StandardSchema);
         Assert.Contains(catalog.Schemas,schema=>schema.Identity.Id==StrawberrySchema);
         Assert.Contains(catalog.Schemas,schema=>schema.Identity.Id==GrapeSchema);
-        Assert.Equal(46,catalog.Species.Count);
+        Assert.Equal(60,catalog.Species.Count);
+        Assert.Equal(46,catalog.Species.Count(species=>species.Id.StartsWith(BaseOfficialContent.OwnerId+".species.crop.",StringComparison.Ordinal)));
+        Assert.Equal(14,catalog.Species.Count(species=>species.Id.StartsWith(BaseOfficialContent.OwnerId+".species.wild.",StringComparison.Ordinal)));
         Assert.Equal(3,catalog.MutationStabilityRules.Count);
         Assert.All(catalog.MutationStabilityRules,gate=>Assert.Equal(MaturityTrigger,gate.TriggerId));
         Assert.All(catalog.Mutations,rule=>Assert.Equal(MaturityTrigger,rule.TriggerId));
-        Assert.Equal(138,catalog.ReproductionRules.Count);
+        Assert.Equal(152,catalog.ReproductionRules.Count);
+        Assert.Equal(138,catalog.ReproductionRules.Count(rule=>rule.SpeciesId.StartsWith(BaseOfficialContent.OwnerId+".species.crop.",StringComparison.Ordinal)));
         Assert.All(catalog.ReproductionRules.Where(rule=>rule.Mode==ReproductionMode.CrossFertilization),
             rule=>Assert.Empty(rule.CompatibleSpecies));
 
         var schemaById=catalog.Schemas.ToDictionary(schema=>schema.Identity.Id);
         foreach(var definition in catalog.Species)
         {
+            bool isWild=definition.Id.StartsWith(BaseOfficialContent.OwnerId+".species.wild.",StringComparison.Ordinal);
             var isStrawberry=definition.Id==BaseOfficialContent.StrawberrySpeciesId;
             var isGrape=definition.Id==BaseOfficialContent.GrapeSpeciesId;
             var expectedSchema=isStrawberry?StrawberrySchema:isGrape?GrapeSchema:StandardSchema;
@@ -179,8 +203,8 @@ public sealed class B1OfficialContentTests
 
             var schema=schemaById[expectedSchema];
             var loci=schema.Loci.ToDictionary(locus=>locus.Id,StringComparer.Ordinal);
-            Assert.True(definition.InitialGenes.Count>=3);
-            Assert.True(definition.InitialGenes.Count<=(isStrawberry||isGrape?20:8));
+            Assert.True(definition.InitialGenes.Count>=(isWild?4:3),definition.Id);
+            Assert.True(definition.InitialGenes.Count<=(isStrawberry||isGrape?20:8),definition.Id);
             var initial=core.InitialMaterials.Create(definition.Id);
             Assert.Empty(core.Query.Validate(initial));
             var development=core.Query.AssessDevelopment(initial);
@@ -206,6 +230,22 @@ public sealed class B1OfficialContentTests
 
             var reproduction=catalog.ReproductionRules
                 .Where(rule=>rule.SpeciesId==definition.Id).ToArray();
+            if(isWild)
+            {
+                var wildClone=Assert.Single(reproduction,rule=>rule.Mode==ReproductionMode.Clonal);
+                Assert.Equal(TransferMode.Direct,wildClone.Transfer);
+                Assert.Empty(wildClone.CompatibleSpecies);
+                var wildDev=catalog.DevelopmentRules.Single(rule=>rule.SpeciesId==definition.Id);
+                Assert.Equal(2,wildDev.MinViablePloidy);
+                Assert.Equal(2,wildDev.MaxViablePloidy);
+                Assert.Equal(2,wildDev.MinFertilePloidy);
+                Assert.Equal(2,wildDev.MaxFertilePloidy);
+                Assert.Equal(0,wildDev.RandomDevelopmentFailureChance);
+                Assert.Equal(new[]{0,0},new[]{wildDev.MaxMissingChromosomes,wildDev.MaxExtraChromosomes});
+                Assert.Empty(wildDev.LethalAbnormalityTypes);
+                Assert.Empty(wildDev.SterileAbnormalityTypes);
+                continue;
+            }
             Assert.Equal(3,reproduction.Length);
             var selfing=Assert.Single(reproduction,
                 rule=>rule.Mode==ReproductionMode.SelfFertilization);
@@ -300,7 +340,7 @@ public sealed class B1OfficialContentTests
 
         var sunflower=core.InitialMaterials.Create(SpeciesId("sunflower"));
         Assert.Null(OptionalNumeric(core,sunflower,"StardewGenetics.Base.effect.processing_bonus"));
-        Assert.Equal(0.1,Numeric(core,WithGenes(sunflower,("Processing",new[]{"P","p"})),
+        Assert.Equal(0.12,Numeric(core,WithGenes(sunflower,("Processing",new[]{"P","p"})),
             "StardewGenetics.Base.effect.processing_bonus"));
 
         var ancient=core.InitialMaterials.Create(SpeciesId("ancient_fruit"));
@@ -343,23 +383,32 @@ public sealed class B1OfficialContentTests
         var (core,catalog)=LoadOfficial();
 
         var strawberry=core.InitialMaterials.Create(BaseOfficialContent.StrawberrySpeciesId);
-        Assert.Equal(0.15,Numeric(core,strawberry,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(0.0,Numeric(core,strawberry,"StardewGenetics.Base.effect.yield_bonus"),6);
         Assert.Equal(0.40,Numeric(core,strawberry,"StardewGenetics.Base.effect.sweetness"),6);
         Assert.Equal(0.70,Numeric(core,strawberry,"StardewGenetics.Base.effect.aroma"),6);
         Assert.Equal(0.50,Numeric(core,strawberry,"StardewGenetics.Base.effect.acidity"),6);
         Assert.Equal(0.50,Numeric(core,strawberry,"StardewGenetics.Base.effect.genetic_stability"),6);
-        Assert.Equal(1.12,Numeric(core,strawberry,"StardewGenetics.Base.effect.market_value_multiplier"),6);
+        Assert.Equal(1.10,Numeric(core,strawberry,"StardewGenetics.Base.effect.market_value_multiplier"),6);
         Assert.Equal(0.60,Numeric(core,strawberry,"StardewGenetics.Base.effect.fruit_gloss"),6);
         Assert.Equal(0.50,Numeric(core,strawberry,"StardewGenetics.Base.effect.recombination_tendency"),6);
         var strawberryPlan=PlanFor(core,strawberry,GrowthActionSelection.Trigger);
         Assert.Equal(1.0,GrowthActionSelection.Select(strawberryPlan));
+        var strawberryElite=WithGenes(strawberry,("GrowthRate",new[]{"A","A","A","A"}),
+            ("Yield",new[]{"B","B","B","B"}),("MarketValue",new[]{"V","V","V","V"}));
+        Assert.Equal(2.0,GrowthActionSelection.Select(PlanFor(core,strawberryElite,GrowthActionSelection.Trigger)));
+        Assert.Equal(1.0,Numeric(core,strawberryElite,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(1.35,Numeric(core,strawberryElite,"StardewGenetics.Base.effect.market_value_multiplier"),6);
+        var strawberryEliteRare=WithGenes(strawberryElite,("Sweetness",new[]{"Sw","Sw","Sw","Sx"}));
+        Assert.Equal(0.85,Numeric(core,strawberryEliteRare,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(1.5,Numeric(core,strawberryEliteRare,"StardewGenetics.Base.effect.market_value_multiplier"),6);
 
         var trans=WithGenes(strawberry,("Aroma",new[]{"ar","ar","Ar","Ar"}));
         Assert.Equal(0.50,Numeric(core,trans,"StardewGenetics.Base.effect.aroma"),6);
-        var rare=WithGenes(strawberry,("Sweetness",new[]{"Sw","Sw","Sw","Sx"}));
+        var rare=WithGenes(strawberry,("Sweetness",new[]{"Sw","Sw","Sw","Sx"}),
+            ("Yield",new[]{"B","b","b","b"}));
         Assert.Equal(0.90,Numeric(core,rare,"StardewGenetics.Base.effect.sweetness"),6);
-        Assert.Equal(0.1275,Numeric(core,rare,"StardewGenetics.Base.effect.yield_bonus"),6);
-        Assert.Equal(1.288,Numeric(core,rare,"StardewGenetics.Base.effect.market_value_multiplier"),6);
+        Assert.Equal(0.2125,Numeric(core,rare,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(1.265,Numeric(core,rare,"StardewGenetics.Base.effect.market_value_multiplier"),6);
 
         var grape=core.InitialMaterials.Create(BaseOfficialContent.GrapeSpeciesId);
         Assert.Equal(0.6666667,Numeric(core,grape,"StardewGenetics.Base.effect.sweetness"),6);
@@ -369,14 +418,21 @@ public sealed class B1OfficialContentTests
         Assert.Equal(0.40,Numeric(core,grape,"StardewGenetics.Base.effect.cold_resistance"),6);
         Assert.Equal(0.50,Numeric(core,grape,"StardewGenetics.Base.effect.recombination_tendency"),6);
         var diluted=WithGenes(grape,("Yield",new[]{"B","B","b"}));
-        Assert.Equal(0.30,Numeric(core,diluted,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(0.6666667,Numeric(core,diluted,"StardewGenetics.Base.effect.yield_bonus"),6);
         Assert.Equal(0.6666667*0.85,Numeric(core,diluted,"StardewGenetics.Base.effect.sweetness"),6);
 
         var muscat=WithGenes(grape,("Aroma",new[]{"Mu","ar","ar"}),
             ("MarketValue",new[]{"V","v","v"}),("Processing",new[]{"P","p","p"}));
         Assert.Equal(1.0/3.0+0.2,Numeric(core,muscat,"StardewGenetics.Base.effect.aroma"),6);
-        Assert.Equal(1.12*1.2,Numeric(core,muscat,"StardewGenetics.Base.effect.market_value_multiplier"),6);
-        Assert.Equal(0.15,Numeric(core,muscat,"StardewGenetics.Base.effect.processing_bonus"),6);
+        Assert.Equal(1.10*1.2,Numeric(core,muscat,"StardewGenetics.Base.effect.market_value_multiplier"),6);
+        Assert.Equal(0.17,Numeric(core,muscat,"StardewGenetics.Base.effect.processing_bonus"),6);
+        var grapeElite=WithGenes(grape,("GrowthRate",new[]{"A","A","A"}),("Yield",new[]{"B","B","B"}),
+            ("MarketValue",new[]{"V","V","V"}),("Aroma",new[]{"Mu","ar","ar"}),
+            ("Processing",new[]{"P","P","P"}));
+        Assert.Equal(1.75,GrowthActionSelection.Select(PlanFor(core,grapeElite,GrowthActionSelection.Trigger)));
+        Assert.Equal(1.0,Numeric(core,grapeElite,"StardewGenetics.Base.effect.yield_bonus"),6);
+        Assert.Equal(1.5,Numeric(core,grapeElite,"StardewGenetics.Base.effect.market_value_multiplier"),6);
+        Assert.Equal(0.40,Numeric(core,grapeElite,"StardewGenetics.Base.effect.processing_bonus"),6);
 
         Assert.DoesNotContain(catalog.Mutations,rule=>rule.LocusId=="Sweetness"&&rule.From=="sw"&&rule.To=="Sx");
         Assert.Contains(catalog.Mutations,rule=>rule.LocusId=="Sweetness"&&rule.From=="Sw"&&rule.To=="Sx");

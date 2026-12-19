@@ -42,7 +42,8 @@ public sealed class BaseOfficialContentTests
         Assert.Equal(BaseOfficialContent.OwnerId,entry.Key);
         Assert.Equal(BaseOfficialContent.OwnerId,entry.Value.OwnerId);
         Assert.Equal(1,entry.Value.FormatVersion);
-        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,entry.Value.Species.Count);
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length+BaseOfficialContent.WildSpeciesSlugs.Length,
+            entry.Value.Species.Count);
         Assert.Equal(BaseOfficialContent.SchemaId,entry.Value.Schemas[0].Identity.Id);
         Assert.DoesNotContain("sample_vigor",File.ReadAllText(
             Path.Combine(BaseDirectory(),"assets","genetics.json")),StringComparison.Ordinal);

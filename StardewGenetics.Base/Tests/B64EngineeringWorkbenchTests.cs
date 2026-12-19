@@ -50,9 +50,10 @@ public sealed class B64EngineeringWorkbenchTests
         Assert.Contains("Lv.8", vm.Tabs[1].LockCondition, StringComparison.Ordinal);
         Assert.Contains("Lv.5", vm.Tabs[0].DisplayName, StringComparison.Ordinal);
         Assert.Contains("Lv.8", vm.Tabs[1].DisplayName, StringComparison.Ordinal);
-        Assert.Contains("500g", vm.FeeParametersLabel, StringComparison.Ordinal);
-        Assert.Contains("2000g", vm.FeeParametersLabel, StringComparison.Ordinal);
-        Assert.Contains("1000g", vm.FeeParametersLabel, StringComparison.Ordinal);
+        Assert.Contains("30g", vm.FeeParametersLabel, StringComparison.Ordinal);
+        Assert.Contains("50g", vm.FeeParametersLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("500g", vm.FeeParametersLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("2000g", vm.FeeParametersLabel, StringComparison.Ordinal);
         Assert.Contains("Lv.4", vm.SkillLabel, StringComparison.Ordinal);
         Assert.Contains("not active", vm.ProfessionLabel, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("locked", vm.ExtractionUnlockLabel, StringComparison.OrdinalIgnoreCase);

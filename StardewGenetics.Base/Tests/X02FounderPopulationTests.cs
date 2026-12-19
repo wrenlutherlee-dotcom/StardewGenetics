@@ -61,10 +61,18 @@ public sealed class X02FounderPopulationTests
         var grape=Assert.Single(catalog.Species,item=>item.Id==BaseOfficialContent.GrapeSpeciesId);
         Assert.Equal(new[]{BaseOfficialContent.ParsnipHeirloomPopulationId,BaseOfficialContent.ParsnipWildPopulationId},
             parsnip.FounderPopulations!.Select(item=>item.Name).ToArray());
-        Assert.Equal(new[]{BaseOfficialContent.StrawberryWildPopulationId},
+        Assert.Equal(new[]{BaseOfficialContent.StrawberryWildPopulationId,BaseOfficialContent.StrawberrySpecialPopulationId},
             strawberry.FounderPopulations!.Select(item=>item.Name).ToArray());
-        Assert.Equal(new[]{BaseOfficialContent.GrapeWildPopulationId},
+        Assert.Equal(new[]{
+                BaseOfficialContent.GrapeWildPopulationId,BaseOfficialContent.GrapeCommercialPopulationId,
+                BaseOfficialContent.GrapeEfficiencyPopulationId,BaseOfficialContent.GrapeMuscatPopulationId},
             grape.FounderPopulations!.Select(item=>item.Name).ToArray());
+        var strawberrySpecial=strawberry.FounderPopulations!.Single(item=>item.Name==BaseOfficialContent.StrawberrySpecialPopulationId);
+        Assert.NotNull(strawberrySpecial.AlleleDistribution);
+        Assert.Contains(strawberrySpecial.AlleleDistribution!["Sweetness"],entry=>entry.Allele=="Sx"&&entry.Weight>0);
+        var grapeMuscat=grape.FounderPopulations!.Single(item=>item.Name==BaseOfficialContent.GrapeMuscatPopulationId);
+        Assert.NotNull(grapeMuscat.AlleleDistribution);
+        Assert.Contains(grapeMuscat.AlleleDistribution!["Aroma"],entry=>entry.Allele=="Mu"&&entry.Weight>0);
         var heirloom=parsnip.FounderPopulations!.Single(item=>item.Name==BaseOfficialContent.ParsnipHeirloomPopulationId);
         Assert.NotNull(heirloom.WeightedGenotypes);
         Assert.Null(heirloom.AlleleDistribution);
@@ -131,6 +139,10 @@ public sealed class X02FounderPopulationTests
             Assert.All(grapeWild.Material.Genes.Values,copies=>Assert.Equal(3,copies.Count));
             Assert.Equal(grape.InitialGenes["Processing"].ToArray(),grapeWild.Material.Genes["Processing"].ToArray());
             Assert.DoesNotContain("Mu",grapeWild.Material.Genes["Aroma"]);
+            var grapeMuscatSample=core.InitialMaterials.Select(grape.Id,new Random(seed),null,
+                BaseOfficialContent.GrapeMuscatPopulationId)!;
+            Assert.Equal(3,grapeMuscatSample.Material.Ploidy);
+            Assert.All(grapeMuscatSample.Material.Genes.Values,copies=>Assert.Equal(3,copies.Count));
         }
 
         // 未指定群体时原有默认行为（初始模板与 InitialPopulation）保持不变。

@@ -26,14 +26,14 @@ internal sealed class BreedingContentPack
     public int PredictionHighPrecisionSamples {get;set;}=8192;
     public int PredictionMaxCombinations {get;set;}=4096;
     public int TransplantGrowthReductionDays {get;set;}=1;
-    /// <summary>B6.3 默认即时提取基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
-    public int ExtractionFee {get;set;}=500;
-    /// <summary>B6.3 默认即时精准编辑基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
-    public int GeneEditingFee {get;set;}=2000;
-    /// <summary>B6.3 默认每项有效改造附加金币费用（合法 1..1000，受 Host ModificationSurcharge 基础值上限约束）</summary>
-    public int GeneEditingModificationSurcharge {get;set;}=1000;
-    /// <summary>B6.3 通用空白承载物建议售价（玩家出售价格；默认不加入商店购买库存）</summary>
-    public int BlankCarrierPrice {get;set;}=1000;
+    /// <summary>B8.4 官方默认即时提取基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
+    public int ExtractionFee {get;set;}=30;
+    /// <summary>B8.4 官方默认即时精准编辑基础金币费用（合法 0..1,000,000；B10 统一平衡）</summary>
+    public int GeneEditingFee {get;set;}=50;
+    /// <summary>B8.4 官方默认每项有效改造附加金币费用（合法 1..1000，受 Host ModificationSurcharge 基础值上限约束）</summary>
+    public int GeneEditingModificationSurcharge {get;set;}=50;
+    /// <summary>B8.4 通用空白承载物建议售价（玩家出售价格；默认不加入商店购买库存）</summary>
+    public int BlankCarrierPrice {get;set;}=150;
     public List<BreedingRecipeIngredient> WorkbenchRecipe {get;set;}=new()
     {
         new() {ItemId="388",Count=25},

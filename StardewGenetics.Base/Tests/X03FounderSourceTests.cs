@@ -399,7 +399,7 @@ public sealed class X03FounderSourceTests
     }
 
     [Fact]
-    public void OfficialSourceAssetIsEmptyAndIndependentOfOfficialGeneticContent()
+    public void OfficialSourceAssetCarriesValidatedChannelMappingsAndStaysIndependentOfGeneticContent()
     {
         string officialJson=File.ReadAllText(Path.Combine(BaseDirectory(),"assets","genetics.json"));
         var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(BaseOfficialContent.OwnerId,officialJson)});
@@ -414,13 +414,42 @@ public sealed class X03FounderSourceTests
         Assert.Equal(BaseOfficialContent.OwnerId,pack.OwnerId);
         Assert.Equal(1,pack.FormatVersion);
         Assert.NotNull(pack.FounderSourceMappings);
-        Assert.Empty(pack.FounderSourceMappings!);
+        Assert.Equal(51,pack.FounderSourceMappings!.Count);
         var validation=FounderSourceContentValidator.Validate(official,core.Query.GetCatalog());
         Assert.True(validation.IsTrusted);
         Assert.Empty(validation.Diagnostics);
-        Assert.Equal(0,Assert.IsType<FounderSourceMappingTable>(validation.Table).Count);
+        var table=Assert.IsType<FounderSourceMappingTable>(validation.Table);
+        Assert.Equal(51,table.Count);
+        Assert.Equal(BaseOfficialContent.ParsnipHeirloomPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"stardew.shop","SeedShop").Population);
+        Assert.Equal(BaseOfficialContent.ParsnipWildPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"stardew.shop","Festival_NightMarket_MagicBoat_Day1").Population);
+        Assert.Equal(BaseOfficialContent.GrapeCommercialPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("grape"),"stardew.shop","SeedShop").Population);
+        Assert.Equal(BaseOfficialContent.GrapeEfficiencyPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("grape"),"stardew.shop","Joja").Population);
+        Assert.Equal(BaseOfficialContent.GrapeMuscatPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("grape"),"stardew.shop","Festival_NightMarket_MagicBoat_Day3").Population);
+        Assert.Equal(BaseOfficialContent.GrapeWildPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("grape"),"stardew.wild","Backwoods").Population);
+        Assert.Equal(BaseOfficialContent.StrawberrySpecialPopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("strawberry"),"stardew.shop","Festival_EggFestival_Pierre").Population);
+        Assert.Equal(BaseOfficialContent.SweetGemBerryRarePopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("sweet_gem_berry"),"stardew.shop","Traveler").Population);
+        Assert.Equal(BaseOfficialContent.CoffeeBeanRarePopulationId,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("coffee_bean"),"stardew.shop","Traveler").Population);
+        Assert.Equal(BaseOfficialContent.CropPopulationIdFor("starfruit","desert"),
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("starfruit"),"stardew.shop","Sandy").Population);
+        Assert.Equal(BaseOfficialContent.WildPopulationIdFor("wild_horseradish"),
+            table.Resolve(BaseOfficialContent.WildSpeciesIdFor("wild_horseradish"),"stardew.wild","Forest").Population);
         Assert.Equal(HostFounderSourceResolutionStatus.Default,
-            validation.Table!.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"Wild",null).Status);
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"stardew.quest","MissingOrder").Status);
+        Assert.Equal(HostFounderSourceResolutionStatus.Default,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"stardew.mail","MissingMail").Status);
+        Assert.DoesNotContain(table.Entries,entry=>entry.SourceType is "stardew.quest" or "stardew.mail");
+        Assert.Equal(HostFounderSourceResolutionStatus.Failed,
+            table.Resolve(BaseOfficialContent.SpeciesIdFor("parsnip"),"stardew.shop"," ").Status);
+        Assert.Null(BaseOfficialContent.ValidateCatalog(core.Query.GetCatalog()));
         Assert.Equal(fingerprintBefore,core.EffectiveRuleFingerprint);
 
         // 单包与最终资产字典序列化往返保持格式；错误所有者明确失败。

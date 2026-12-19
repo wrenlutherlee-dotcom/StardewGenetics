@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>GeneticsSim</AssemblyName>
+    <RootNamespace>StardewGenetics.Simulation</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\StardewGenetics.Core\StardewGenetics.Core.csproj" AdditionalProperties="IncludeLegacyReference=false" />
+  </ItemGroup>
+</Project>

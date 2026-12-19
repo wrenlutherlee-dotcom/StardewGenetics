@@ -572,7 +572,8 @@ public sealed class B71EvaluationContentAndServiceTests
         Assert.Contains("BaseEvaluationContent.LoadAsset",workbench,StringComparison.Ordinal);
 
         var genetics=BaseOfficialContent.LoadAsset(baseDir)[BaseOfficialContent.OwnerId];
-        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length,genetics.Species.Count);
+        Assert.Equal(BaseOfficialContent.SpeciesSlugs.Length+BaseOfficialContent.WildSpeciesSlugs.Length,
+            genetics.Species.Count);
         Assert.Equal(BaseOfficialContent.BaseEffectNames.Length,genetics.Effects.Count);
         Assert.DoesNotContain(BaseOfficialContent.BaseEffectNames,
             name=>name is "pectin" or "hardness" or "water_content" or "oil_content" or "dry_matter"
