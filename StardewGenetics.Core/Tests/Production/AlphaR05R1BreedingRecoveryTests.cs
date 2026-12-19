@@ -457,25 +457,22 @@ public sealed class AlphaR05R1BreedingRecoveryTests:IDisposable
         var reloaded=SaveBoundCheckpoint.Open(initial,savedCheckpoint,env.Restore);
         Assert.Equal(3,reloaded.Store.Read().Revision);
         var reloadedState=env.Restore(reloaded.Store.Read())!;
-        var claimedParentSlot=claimOutcome.Projected!.Slots.Single(slot=>
-            slot.Address.ContainerId==BreedingTestEnv.PlayerContainer&&slot.MaterialId=="p1");
+        // 成功育种已消耗亲本 p1：不生成任何返还物品，历史与家系记录保留，但不能再作为可用亲本。
+        Assert.DoesNotContain(claimOutcome.Projected!.Slots,slot=>slot.MaterialId=="p1");
+        Assert.Equal("core.consumed",reloadedState.Lifecycle.Find("p1")!.State);
+        Assert.NotNull(reloadedState.Lifecycle.Find("p1")!.Record.Lineage);
         var reloadedLookup=HostMaterialEntityLookupLogic.ResolveItem(binding,BreedingTestEnv.SeedlingItemId,1,
             BreedingTestEnv.SaveId,env.Core.Bindings,reloadedState.Lifecycle.Find);
-        Assert.Equal(HostMaterialLookupStatus.Available,reloadedLookup.Status);
-        var reloadedEligibility=new HostMaterialEligibilityEnvironment(env.Core.Query.GetCatalog(),
-            env.Core.Query,env.Mappings,id=>reloadedState.Lifecycle.History(id),
-            id=>reloadedState.Lifecycle.FindBatchOrigin(id),id=>reloaded.Store.Find(id));
-        Assert.True(HostMaterialEligibilityLogic.Evaluate(HostMaterialUse.BreedingParent,
-            BreedingTestEnv.SeedlingItemId,reloadedLookup,reloadedEligibility).Eligible);
+        Assert.Equal(HostMaterialLookupStatus.InactiveMaterial,reloadedLookup.Status);
         var nextPlanner=Planner(env,reloaded.Store,policies);
         var nextAttempts=env.ComputeAttempts(
-            new ReproductionParent("p1",reloadedState.Lifecycle.Find("p1")!.Record),
-            new ReproductionParent("p1",reloadedState.Lifecycle.Find("p1")!.Record),
+            new ReproductionParent("p4",reloadedState.Lifecycle.Find("p4")!.Record),
+            new ReproductionParent("p4",reloadedState.Lifecycle.Find("p4")!.Record),
             BreedingTestEnv.SelfRule,1);
-        int nextSlot=int.Parse(claimedParentSlot.Address.SlotId,System.Globalization.CultureInfo.InvariantCulture);
+        int nextSlot=3;
         var afterReloadOutcome=nextPlanner.PlanStart(
-            SelfStart("req-after-reload",3,claimedRevision,nextSlot,"p1"),HostBreedingBatchKind.Self,
-            new[]{env.SourceItem(nextSlot,"p1",1,999,BreedingTestEnv.SeedlingItemId)},nextAttempts,
+            SelfStart("req-after-reload",3,claimedRevision,nextSlot,"p4"),HostBreedingBatchKind.Self,
+            new[]{env.SourceItem(nextSlot,"p4",1,999,BreedingTestEnv.SeedlingItemId)},nextAttempts,
             claimOutcome.Projected!,env.Ids("after-reload",1),ClaimTime,2,100,
             new HostGameplayPolicyEnvironment(2,600,"spring"));
         Assert.Equal(HostBreedingPlanStatus.Prepared,afterReloadOutcome.Status);

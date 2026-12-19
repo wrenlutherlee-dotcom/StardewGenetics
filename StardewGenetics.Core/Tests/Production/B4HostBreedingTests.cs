@@ -393,10 +393,12 @@ public sealed class B4HostBreedingTests
         env.Commit(claim);
         var claimed=env.Current();
         Assert.Equal(HostBreedingPersistedStatus.Claimed,env.Breeding().Find(ids.BatchId)!.Status);
-        Assert.Equal("core.active",claimed.Lifecycle.Find("parent-1")!.State);
+        // 成功育种在开始时消耗亲本：生命周期终结但保留遗传记录，领取阶段不返还任何亲本物品。
+        Assert.Equal("core.consumed",claimed.Lifecycle.Find("parent-1")!.State);
         Assert.Equal(1,claimed.Lifecycle.Find("parent-1")!.Quantity);
-        // 最终育种产物仅为子代种子；亲本在全部产物领取完毕后同事务解除占用返还，但不计入领取产物。
-        Assert.Contains(claim.Projected!.Slots,slot=>slot.Address==env.PlayerSlot(1+outputCount)&&slot.MaterialId=="parent-1");
+        Assert.NotNull(claimed.Lifecycle.Find("parent-1")!.Record.Lineage);
+        Assert.DoesNotContain(claim.Projected!.Slots,slot=>slot.MaterialId=="parent-1");
+        Assert.DoesNotContain(claim.Projected!.Slots,slot=>slot.Address==env.PlayerSlot(1+outputCount));
         Assert.DoesNotContain(claim.Projected!.Slots,slot=>HostBreedingAddress.IsCanonical(slot.Address));
         Assert.Equal(outputCount,claim.CreatedCount);
         Assert.Equal(outputCount,claim.OutputCount);

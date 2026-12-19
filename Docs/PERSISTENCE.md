@@ -401,3 +401,11 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - 种质资源库记录模板现在允许并保留 `seedling` 显式映射物品及其 ModData（如 `transplant-days`），材料状态在 `core.active`/`core.stored` 间按既有事务切换，数量守恒。
 - 堆叠稳定指纹排除 Host 内部技术元数据键但不写入/迁移存档字段；同家系合并继续使用 Core 既有 `Mixed` 家系语义与 `BatchOrigin` 双来源记录。
 - 本轮未新增持久化键、同步协议或版本号。
+
+
+## Alpha R05-R2-R1 定向修复（2026-12-20，未提交；实机复核待完成）
+
+- **R1-A 亲本消耗契约**：人工自交/杂交成功开始时即在 `HostBreedingPlanner.PlanStart` 的 Core 候选事务中消耗投入亲本（自交 1 个体、杂交 2 个体；同槽堆叠按既有拆出个体规则后消耗），亲本进入 `core.consumed` 终结生命周期但保留遗传历史/家系节点与批次元数据；`HostBreedingBatchState.ParentsConsumed=true` 持久化。新批次不再为亲本建立虚拟槽，`HostBreedingObservation`/`BreedingMatchesInventory` 仅映射未领取子代种子虚拟槽；`HostBreedingInvariant` 校验活动批次已消耗亲本状态。`HostBreedingPlanner.PlanClaim` 只交付子代种子，绝不向玩家背包写入亲本返还；部分领取/重复领取不会再次消耗亲本；全失败/无子代批次无领取产物。旧存档（`ParentsConsumed=false`，含上一版本未领取或部分领取批次）在首次领取事务中一次性消耗仍在虚拟槽内的遗留亲本并移除虚拟槽（不产生玩家物品），随后标记 `ParentsConsumed=true`，确保不重复消耗、不返还、不产生非法状态。领取校验 `HostBreedingIntentValidation.ValidateClaim` 允许“仅虚拟槽移除（消耗遗留亲本）”与“虚拟槽→玩家子代种子”混合形状。
+- **R1-B 堆叠失败定向诊断**：新增 `HostStackDiagnostics`（默认关闭，仅在环境变量 `STARDEW_GENETICS_STACK_DIAGNOSTICS=1` 或 Mod 目录存在 `stack-diagnostics.enabled` 标记文件时启用，LogLevel.Warn，按拒绝位置/物品去重并限制不同条目 ≤96，不在普通发布环境默认输出）。覆盖 `SmapiBatchHook.Handle` 每次点击入口/管理标记/原生 `canStackWith` 结果/数量/最大堆叠/稳定指纹/合并分支拒绝、`SmapiBatchHook.LeftPrefix`→`HostJointTransactionExecutor.ExecuteBatch/ExecuteTransfer` 每个拒绝分支（首个拒绝精确行号 与原因、物品类型/QualifiedItemId/Name/Stack/Quality/OrderData/maxStack/modData/稳定指纹、材料绑定与角色解析、原生 canStackWith、基因型等价与错误、世代/家系/节点状态、玩法属性差异、源/目标材料生命周期状态、合并事务准备失败详情）、`SmapiJointPlayerInventory` 的 `SmapiPlayerInventoryPreparation.Prepare` 与 `SmapiWritablePlayerSlots.Apply` 精确拒绝行与写入清单、`CanMoveManagedCursor` 扫描失败问题码。本轮未再猜测修改堆叠条件；实际拒绝位置需在上述诊断开启后的实机日志中确认。
+- **测试同步**：修正上一轮错误断言亲本返还的既有测试（`AlphaR05R2ConvergenceTests`、`B4HostBreedingTests`、`AlphaR05R1BreedingRecoveryTests`）为“成功育种仅新增子代种子、亲本 `core.consumed` 不返还且历史保留”；本轮未新增模拟测试。
+- **工程校验**：Release 编译 0 错误、仅保留既有 SpaceCore MSB3277 警告组；SML/JSON 基础格式校验、`git diff --check` 与现有打包校验见交付报告。

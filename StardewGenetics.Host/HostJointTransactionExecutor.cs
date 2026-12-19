@@ -1,5 +1,6 @@
 using System.Globalization;
 using StardewModdingAPI;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Materials;
 using StardewValley;
 using StardewGenetics.Core.Integration;
@@ -85,7 +86,18 @@ internal sealed class HostJointTransactionExecutor
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !SmapiItemContainer.IsValidPlayerIndex(player,sourceIndex)||
             !SmapiItemContainer.IsValidPlayerIndex(player,targetIndex)||
-            split!=(SmapiItemContainer.ReadPlayerSlot(player,targetIndex)==null))return JointCommitStatus.Rejected;
+            split!=(SmapiItemContainer.ReadPlayerSlot(player,targetIndex)==null))
+        {
+            HostStackDiagnostics.Trace($"execute-batch-reject:{sourceIndex}:{targetIndex}:{split}",
+                $"ExecuteBatch precondition rejected source={sourceIndex} target={targetIndex} quantity={quantity} "+
+                $"split={split} targetEmpty={SmapiItemContainer.ReadPlayerSlot(player,targetIndex)==null} "+
+                $"main={Context.IsMainPlayer} samePlayer={ReferenceEquals(player,Game1.player)} "+
+                $"sourceValid={SmapiItemContainer.IsValidPlayerIndex(player,sourceIndex)} "+
+                $"targetValid={SmapiItemContainer.IsValidPlayerIndex(player,targetIndex)} "+
+                $"cursor=[{HostStackDiagnostics.DescribeItem(player.CursorSlotItem)}] "+
+                $"target=[{HostStackDiagnostics.DescribeItem(SmapiItemContainer.IsValidPlayerIndex(player,targetIndex)?SmapiItemContainer.ReadPlayerSlot(player,targetIndex):null)}].");
+            return JointCommitStatus.Rejected;
+        }
         return ExecuteTransfer(player,SmapiPhysicalItemSlot.Player(player,sourceIndex),
             SmapiPhysicalItemSlot.Player(player,targetIndex),quantity,policy,secret);
     }
@@ -95,39 +107,107 @@ internal sealed class HostJointTransactionExecutor
         SmapiPhysicalItemSlot targetPhysical,int quantity,MergePolicy policy,byte[] secret,
         HostSlotMutation? sideEffect=null)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
-            !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||quantity<=0||
-            sourcePhysical.Address==targetPhysical.Address||!sourcePhysical.Available()||!targetPhysical.Available()||
-            sourcePhysical.Read() is not Item sourceItem||!SmapiGeneticItemFactory.SupportsBatchItem(sourceItem)||
-            quantity>sourceItem.Stack)return JointCommitStatus.Rejected;
+        JointCommitStatus Reject(string reason,[System.Runtime.CompilerServices.CallerLineNumber] int line=0,
+            Item? sourceItem=null,Item? targetItem=null,CoreSaveState? state=null,GeneticRecord? sourceRecord=null,
+            GeneticRecord? targetRecord=null,string? mixedFamilyId=null,string? extra=null)
+        {
+            string details="";
+            try
+            {
+                Func<string,TrackedMaterial?>? stateFind=state==null?null:id=>state.Lifecycle.Find(id);
+                details=HostStackDiagnostics.DescribePair(sourceItem,targetItem,core.Bindings,
+                    stateFind,sourceRecord,targetRecord,policy,mixedFamilyId,core.Merge);
+            }
+            catch(Exception ex){details="diagnostic-error="+ex.GetType().Name;}
+            HostStackDiagnostics.Trace($"transfer:{reason}:{line}:{sourceItem?.QualifiedItemId}:{targetItem?.QualifiedItemId}",
+                $"ExecuteTransfer first rejection line {line}: {reason} {(extra??"")} "+
+                $"sourceSlot={sourcePhysical.Address.ContainerId}:{sourcePhysical.Address.SlotId} "+
+                $"targetSlot={targetPhysical.Address.ContainerId}:{targetPhysical.Address.SlotId} "+
+                $"quantity={quantity} policy={policy} {details}");
+            return JointCommitStatus.Rejected;
+        }
+        if(!Context.IsMainPlayer)
+            return Reject("not-main-player");
+        if(!ReferenceEquals(player,Game1.player))
+            return Reject("player-reference-mismatch");
+        if(!session.CanBeginTransaction)
+            return Reject("save-session-cannot-begin");
+        if(!core.RulesFrozen)
+            return Reject("core-rules-not-frozen");
+        if(moving||gate.IsExecuting)
+            return Reject("executor-busy-or-gate-executing");
+        if(secret==null||secret.Length<32)
+            return Reject("host-secret-invalid");
+        if(quantity<=0)
+            return Reject("quantity-not-positive");
+        if(sourcePhysical.Address==targetPhysical.Address)
+            return Reject("same-source-target-address");
+        if(!sourcePhysical.Available()||!targetPhysical.Available())
+            return Reject("physical-slot-unavailable");
+        if(sourcePhysical.Read() is not Item sourceItem||!SmapiGeneticItemFactory.SupportsBatchItem(sourceItem)||
+            quantity>sourceItem.Stack)
+            return Reject("source-item-unsupported-or-quantity-exceeds-stack",
+                sourceItem:sourcePhysical.Read() as Item);
         var source=sourcePhysical.Address;var target=targetPhysical.Address;
         var targetItem=targetPhysical.Read();
         int maximum=sourceItem.maximumStackSize();
         bool split=targetItem==null;
+        CoreSaveState? current=null;
         if(!split)
         {
             if(!SmapiGeneticItemFactory.SupportsBatchItem(targetItem!)||
-                sourceItem.GetType()!=targetItem!.GetType()||ReferenceEquals(sourceItem,targetItem)||
-                !HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(sourceItem),
-                    SmapiItemFingerprint.View(targetItem),
-                    SmapiBatchHook.VanillaCompatible(targetItem,sourceItem)))
-                return JointCommitStatus.Rejected;
+                sourceItem.GetType()!=targetItem!.GetType()||ReferenceEquals(sourceItem,targetItem))
+                return Reject("target-item-unsupported-or-same-instance",sourceItem:sourceItem,targetItem:targetItem);
+            bool vanillaCanStack=SmapiBatchHook.VanillaCompatible(targetItem,sourceItem);
+            if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(sourceItem),
+                SmapiItemFingerprint.View(targetItem),vanillaCanStack))
+            {
+                CoreSaveState? diagState=null;
+                GeneticRecord? diagSource=null,diagTarget=null;
+                try
+                {
+                    var diagSnapshot=session.Store.Read();
+                    if(core.TryRestoreSave(diagSnapshot.SaveId,diagSnapshot,out var diagRestored))
+                        diagState=diagRestored;
+                    if(diagState!=null)
+                    {
+                        string? sid=BindingId(sourceItem), tid=BindingId(targetItem);
+                        diagSource=sid==null?null:diagState.Lifecycle.Find(sid)?.Record;
+                        diagTarget=tid==null?null:diagState.Lifecycle.Find(tid)?.Record;
+                    }
+                }
+                catch(Exception){}
+                return Reject(vanillaCanStack?"merge-contract-incompatible":"vanilla-can-stack-with-false",
+                    sourceItem:sourceItem,targetItem:targetItem,state:diagState,sourceRecord:diagSource,
+                    targetRecord:diagTarget,extra:$"vanillaCanStackWith={vanillaCanStack} "+
+                    $"sourceStable={SmapiItemFingerprint.Compute(sourceItem,true)} "+
+                    $"targetStable={SmapiItemFingerprint.Compute(targetItem,true)}");
+            }
             maximum=Math.Min(maximum,targetItem.maximumStackSize());
         }
         var snapshot=session.Store.Read();
         CoreSaveState? Restore(CoreSaveSnapshot value)=>
             core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
-        var current=Restore(snapshot);
-        if(current==null)return JointCommitStatus.Rejected;
+        current=Restore(snapshot);
+        if(current==null)return Reject("core-restore-failed",sourceItem:sourceItem,targetItem:targetItem);
         var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
             current.Lifecycle.Find,out var observations,null,current.Lifecycle.FindCarrier,
             core.InheritanceDefinitions);
-        if(scan.Snapshot==null)return JointCommitStatus.Rejected;
+        if(scan.Snapshot==null)
+            return Reject("inventory-scan-failed",sourceItem:sourceItem,targetItem:targetItem,state:current,
+                extra:"issues=["+string.Join(",",scan.Issues.Select(issue=>issue.Code+"@"+
+                    issue.Address.ContainerId+":"+issue.Address.SlotId))+"]");
         var sourceSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==source);
         var targetSlot=scan.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==target);
         if(sourceSlot==null||sourceSlot.Quantity!=sourceItem.Stack||
             (split?targetSlot!=null:targetSlot==null||targetSlot.Quantity!=targetItem!.Stack))
-            return JointCommitStatus.Rejected;
+            return Reject("slot-binding-or-quantity-mismatch-in-joint-snapshot",
+                sourceItem:sourceItem,targetItem:targetItem,state:current,
+                sourceRecord:sourceSlot==null?null:current.Lifecycle.Find(sourceSlot.MaterialId)?.Record,
+                targetRecord:targetSlot==null?null:current.Lifecycle.Find(targetSlot.MaterialId)?.Record,
+                extra:$"snapshotSource={(sourceSlot==null?"missing":sourceSlot.MaterialId+":"+sourceSlot.Quantity)} "+
+                    $"snapshotTarget={(targetSlot==null?"missing":targetSlot.MaterialId+":"+targetSlot.Quantity)} "+
+                    $"sourceStack={sourceItem.Stack} targetStack={targetItem?.Stack}");
         if(split&&quantity==sourceItem.Stack)
         {
             string fingerprint=SmapiItemFingerprint.Compute(sourceItem);
@@ -150,6 +230,10 @@ internal sealed class HostJointTransactionExecutor
                 var result=HostExactSlotTransfer.Move(sourceItem,sourcePhysical.Available,sourcePhysical.Read,
                     sourcePhysical.Write,Matches,destination,Verify,sideEffect);
                 if(result==PlayerSlotWriteStatus.RecoveryRequired)session.BlockTransactions();
+                if(result==PlayerSlotWriteStatus.Rejected)
+                    HostStackDiagnostics.Trace("transfer:full-move-rejected",
+                        $"ExecuteTransfer full-move rejected source={source.ContainerId}:{source.SlotId} "+
+                        $"target={target.ContainerId}:{target.SlotId} item=[{HostStackDiagnostics.DescribeItem(sourceItem)}].");
                 return result==PlayerSlotWriteStatus.Applied?JointCommitStatus.Committed:
                     result==PlayerSlotWriteStatus.RecoveryRequired?JointCommitStatus.RecoveryRequired:JointCommitStatus.Rejected;
             }
@@ -180,12 +264,30 @@ internal sealed class HostJointTransactionExecutor
                 string.Equals(sourceFamily,targetRecord?.Lineage?.FamilyId,StringComparison.Ordinal))
                 mergeFamilyId=sourceFamily;
         }
+        var sourceMaterialRecord=current.Lifecycle.Find(sourceSlot.MaterialId)?.Record;
+        var targetMaterialRecord=targetSlot?.MaterialId==null?null:current.Lifecycle.Find(targetSlot.MaterialId)?.Record;
         var intent=new BatchJointPreparation(session.Store,Restore,core.Merge).Prepare(id,
             core.EffectiveRuleFingerprint!,snapshot.Revision,scan.Snapshot,source,target,outputId,time,
             split?quantity:null,maximum,policy,split?null:mergeFamilyId,split?null:quantity);
-        if(intent==null)return JointCommitStatus.Rejected;
+        if(intent==null)
+        {
+            var sourceTracked=current.Lifecycle.Find(sourceSlot.MaterialId);
+            var targetTracked=targetSlot==null?null:current.Lifecycle.Find(targetSlot.MaterialId);
+            string targetState=targetTracked==null?"none":targetTracked.State+"@"+targetTracked.UpdatedAt.Tick;
+            return Reject("batch-joint-preparation-failed",sourceItem:sourceItem,targetItem:targetItem,state:current,
+                sourceRecord:sourceMaterialRecord,targetRecord:targetMaterialRecord,mixedFamilyId:mergeFamilyId,
+                extra:$"split={split} maximum={maximum} time={time.ClockId}@{time.Tick} "+
+                    $"sourceState={sourceTracked?.State}@{sourceTracked?.UpdatedAt.Tick} "+
+                    $"sourceBiological={sourceTracked?.BiologicalStatus} "+
+                    $"sourceQuantity={sourceTracked?.Quantity} targetState={targetState} "+
+                    $"targetQuantity={targetTracked?.Quantity} "+
+                    $"mergeFamilyId={mergeFamilyId} sourceLineage={sourceMaterialRecord?.Lineage?.Status} "+
+                    $"targetLineage={targetMaterialRecord?.Lineage?.Status}");
+        }
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
-        if(guard==null)return JointCommitStatus.Rejected;
+        if(guard==null)
+            return Reject("physical-inventory-guard-null",sourceItem:sourceItem,targetItem:targetItem,state:current,
+                sourceRecord:sourceMaterialRecord,targetRecord:targetMaterialRecord);
         SmapiPhysicalItemSlot? Resolve(InventoryAddress address)=>address==source?sourcePhysical:
             address==target?targetPhysical:null;
         return Execute(player,intent.Core,scan.Snapshot,intent.Inventory,guard,_=>null,_=>true,
@@ -194,6 +296,13 @@ internal sealed class HostJointTransactionExecutor
                 context.OutputItemId,context.Checkpoint,split,Resolve,sideEffect:sideEffect,
                 carrierCurrent:context.CurrentCarrier,carrierCandidate:context.CandidateCarrier,
                 inheritance:context.Inheritance));
+    }
+
+    private static string? BindingId(Item? item)
+    {
+        if(item==null||!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            string.IsNullOrWhiteSpace(raw))return null;
+        return MaterialBindingCodec.TryDecode(raw,out var binding)&&binding!=null?binding.MaterialId:null;
     }
 
     /// <summary>精确背包或游标消耗。</summary>
@@ -304,13 +413,22 @@ internal sealed class HostJointTransactionExecutor
             {
                 if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
                 // 仅在日志格式已无法表示下一笔时正常拒绝；不设置固定事务笔数配额。
-                if(!journal.CanAppendIntent())return JointCommitStatus.Rejected;
+                if(!journal.CanAppendIntent())
+                {
+                    HostStackDiagnostics.Trace("execute-no-append-capacity",
+                        $"Execute rejected tx={prepared.Id}: recovery journal cannot append another intent.");
+                    return JointCommitStatus.Rejected;
+                }
                 var snapshot=session.Store.Read();
                 CoreSaveState? Restore(CoreSaveSnapshot value)=>
                     core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
                 if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _)||
                     !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)
+                {
+                    HostStackDiagnostics.Trace("execute-validation:"+prepared.Id,
+                        $"Execute rejected tx={prepared.Id}: pre-commit inventory/lifecycle validation failed.");
                     return JointCommitStatus.Rejected;
+                }
                 var current=Restore(snapshot);
                 var candidate=Restore(next);
                 if(current==null||candidate==null)return JointCommitStatus.Rejected;

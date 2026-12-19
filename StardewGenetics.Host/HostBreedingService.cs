@@ -401,6 +401,8 @@ internal sealed class HostBreedingService
             {
                 // 已终结（全部领取完成/已取消结算）批次保留后台家系与恢复记录，但不再参与活动列表查询。
                 if(batch.Status is HostBreedingPersistedStatus.Claimed or HostBreedingPersistedStatus.Failed)continue;
+                // 新契约下亲本已在开始时消耗；无存活子代种子的批次到期后无可领取产物，自动退出活动列表。
+                if(batch.ParentsConsumed&&currentDay>=batch.ReadyDay&&batch.Outputs.All(output=>output.Claimed))continue;
                 var effective=currentDay>=batch.ReadyDay
                     ?HostBreedingBatchStatus.Ready:HostBreedingBatchStatus.InProgress;
                 var parents=batch.Parents.Select(parent=>new HostBreedingParentView(parent.Index,

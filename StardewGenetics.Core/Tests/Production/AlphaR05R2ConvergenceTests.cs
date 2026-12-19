@@ -91,7 +91,12 @@ public sealed class AlphaR05R2ConvergenceTests
             Assert.Equal(new[]{"p1","p1"},child.Annotations.Origin!.ParentRecordIds);
             Assert.Equal(BreedingTestEnv.SeedItemId,output.Template.QualifiedItemId);
         }
-        Assert.Equal(3,HostBreedingObservation.Build(BreedingTestEnv.SaveId,env.Breeding(),env.Mappings,env.Core.Bindings).Count);
+        Assert.Equal(2,HostBreedingObservation.Build(BreedingTestEnv.SaveId,env.Breeding(),env.Mappings,env.Core.Bindings).Count);
+        // 成功育种开始时即消耗投入亲本：仅保留遗传历史/家系记录，不再作为虚拟槽或返还物品存在。
+        Assert.Equal("core.consumed",env.Current().Lifecycle.Find("p1")!.State);
+        Assert.Equal(1,env.Current().Lifecycle.Find("p1")!.Quantity);
+        Assert.Equal(parentFamily,env.Current().Lifecycle.Find("p1")!.Record.Lineage!.FamilyId);
+        Assert.True(batch.ParentsConsumed);
 
         long revision=env.Store.Read().Revision;
         int breedingRevision=ReadBreedingRevision(env);
@@ -109,12 +114,13 @@ public sealed class AlphaR05R2ConvergenceTests
         Assert.Equal(HostBreedingPersistedStatus.InProgress,afterPartial.Status);
         Assert.True(afterPartial.Outputs[0].Claimed);
         Assert.False(afterPartial.Outputs[1].Claimed);
-        Assert.Equal(2,HostBreedingObservation.Build(BreedingTestEnv.SaveId,env.Breeding(),env.Mappings,env.Core.Bindings).Count);
+        Assert.True(afterPartial.ParentsConsumed);
+        Assert.Equal(1,HostBreedingObservation.Build(BreedingTestEnv.SaveId,env.Breeding(),env.Mappings,env.Core.Bindings).Count);
 
         long partialRevision=env.Store.Read().Revision;
         int partialBreedingRevision=ReadBreedingRevision(env);
         var noSpace=env.Planner().PlanClaim(ClaimRequest("claim-nospace",partialRevision,partialBreedingRevision,batch.BatchId),
-            new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1)},env.Snapshot(env.Breeding()),
+            Array.Empty<HostBreedingEmptySlot>(),env.Snapshot(env.Breeding()),
             env.Ids("claim-nospace",0),ClaimTime,currentDay:2);
         Assert.Equal(HostBreedingPlanStatus.Rejected,noSpace.Status);
         Assert.Equal("host.breeding.no_space",noSpace.ErrorCode);
@@ -122,8 +128,7 @@ public sealed class AlphaR05R2ConvergenceTests
         Assert.False(env.Breeding().Find(batch.BatchId)!.Outputs[1].Claimed);
 
         var completeSlots=new[]{
-            new HostBreedingEmptySlot(env.PlayerSlot(1),1),
-            new HostBreedingEmptySlot(env.PlayerSlot(2),2)
+            new HostBreedingEmptySlot(env.PlayerSlot(1),1)
         };
         var complete=env.Planner().PlanClaim(ClaimRequest("claim-complete",partialRevision,partialBreedingRevision,batch.BatchId),
             completeSlots,env.Snapshot(env.Breeding()),env.Ids("claim-complete",0),ClaimTime,currentDay:2);
@@ -131,14 +136,14 @@ public sealed class AlphaR05R2ConvergenceTests
         Assert.Equal(1,complete.CreatedCount);
         Assert.Equal(new[]{batch.Outputs[1].MaterialId},complete.OutputMaterialIds);
         Assert.Contains(complete.Projected!.Slots,slot=>slot.Address==env.PlayerSlot(1)&&slot.MaterialId==batch.Outputs[1].MaterialId);
-        Assert.Contains(complete.Projected.Slots,slot=>slot.Address==env.PlayerSlot(2)&&slot.MaterialId=="p1");
+        Assert.DoesNotContain(complete.Projected.Slots,slot=>slot.MaterialId=="p1");
         Assert.DoesNotContain(complete.Projected.Slots,slot=>HostBreedingAddress.IsCanonical(slot.Address));
         env.Commit(complete);
         var claimed=env.Breeding().Find(batch.BatchId)!;
         Assert.Equal(HostBreedingPersistedStatus.Claimed,claimed.Status);
         Assert.All(claimed.Outputs,output=>Assert.True(output.Claimed));
         var finalState=env.Current();
-        Assert.Equal("core.active",finalState.Lifecycle.Find("p1")!.State);
+        Assert.Equal("core.consumed",finalState.Lifecycle.Find("p1")!.State);
         Assert.Equal(1,finalState.Lifecycle.Find("p1")!.Quantity);
         foreach(var output in claimed.Outputs)
             Assert.Equal("core.active",finalState.Lifecycle.Find(output.MaterialId)!.State);
@@ -184,31 +189,34 @@ public sealed class AlphaR05R2ConvergenceTests
         Assert.Equal(1,crossChild.Lineage!.Generation);
         Assert.Equal(crossIds.OutputFamilyIds[0],crossChild.Lineage.FamilyId);
         Assert.Equal(new[]{"p1","p2"},crossChild.Annotations.Origin!.ParentRecordIds);
-        Assert.Equal(3,HostBreedingObservation.Build(BreedingTestEnv.SaveId,crossEnv.Breeding(),crossEnv.Mappings,crossEnv.Core.Bindings).Count);
+        Assert.Equal(1,HostBreedingObservation.Build(BreedingTestEnv.SaveId,crossEnv.Breeding(),crossEnv.Mappings,crossEnv.Core.Bindings).Count);
+        Assert.Equal("core.consumed",crossEnv.Current().Lifecycle.Find("p1")!.State);
+        Assert.Equal("core.consumed",crossEnv.Current().Lifecycle.Find("p2")!.State);
 
         long crossRevision=crossEnv.Store.Read().Revision;
         int crossBreedingRevision=ReadBreedingRevision(crossEnv);
         var tooSmall= crossEnv.Planner().PlanClaim(ClaimRequest("claim-cross-small",crossRevision,crossBreedingRevision,crossBatch.BatchId),
-            new[]{new HostBreedingEmptySlot(crossEnv.PlayerSlot(2),2),new HostBreedingEmptySlot(crossEnv.PlayerSlot(3),3)},
+            Array.Empty<HostBreedingEmptySlot>(),
             crossEnv.Snapshot(crossEnv.Breeding()),crossEnv.Ids("claim-cross-small",0),ClaimTime,currentDay:2);
         Assert.Equal("host.breeding.no_space",tooSmall.ErrorCode);
         var crossComplete=crossEnv.Planner().PlanClaim(ClaimRequest("claim-cross",crossRevision,crossBreedingRevision,crossBatch.BatchId),
             new[]{
-                new HostBreedingEmptySlot(crossEnv.PlayerSlot(2),2),
-                new HostBreedingEmptySlot(crossEnv.PlayerSlot(3),3),
-                new HostBreedingEmptySlot(crossEnv.PlayerSlot(4),4)
+                new HostBreedingEmptySlot(crossEnv.PlayerSlot(2),2)
             },crossEnv.Snapshot(crossEnv.Breeding()),crossEnv.Ids("claim-cross",0),ClaimTime,currentDay:2);
         Assert.Equal(HostBreedingPlanStatus.Prepared,crossComplete.Status);
         Assert.Equal(1,crossComplete.CreatedCount);
         Assert.Equal(new[]{crossBatch.Outputs[0].MaterialId},crossComplete.OutputMaterialIds);
         Assert.Contains(crossComplete.Projected!.Slots,slot=>slot.Address==crossEnv.PlayerSlot(2)&&slot.MaterialId==crossBatch.Outputs[0].MaterialId);
-        Assert.Contains(crossComplete.Projected.Slots,slot=>slot.Address==crossEnv.PlayerSlot(3)&&slot.MaterialId=="p1");
-        Assert.Contains(crossComplete.Projected.Slots,slot=>slot.Address==crossEnv.PlayerSlot(4)&&slot.MaterialId=="p2");
+        Assert.DoesNotContain(crossComplete.Projected.Slots,slot=>slot.MaterialId=="p1");
+        Assert.DoesNotContain(crossComplete.Projected.Slots,slot=>slot.MaterialId=="p2");
         Assert.DoesNotContain(crossComplete.Projected.Slots,slot=>HostBreedingAddress.IsCanonical(slot.Address));
         crossEnv.Commit(crossComplete);
         Assert.Equal(HostBreedingPersistedStatus.Claimed,crossEnv.Breeding().Find(crossBatch.BatchId)!.Status);
-        Assert.Equal("core.active",crossEnv.Current().Lifecycle.Find("p1")!.State);
-        Assert.Equal("core.active",crossEnv.Current().Lifecycle.Find("p2")!.State);
+        Assert.Equal("core.consumed",crossEnv.Current().Lifecycle.Find("p1")!.State);
+        Assert.Equal("core.consumed",crossEnv.Current().Lifecycle.Find("p2")!.State);
+        Assert.Equal(1,crossEnv.Current().Lifecycle.Find("p1")!.Quantity);
+        Assert.Equal(1,crossEnv.Current().Lifecycle.Find("p2")!.Quantity);
+        Assert.NotNull(crossEnv.Current().Lifecycle.Find("p2")!.Record.Lineage);
     }
 
     private static (HostBreedingState State,int Revision) ReadBreeding(BreedingTestEnv env)

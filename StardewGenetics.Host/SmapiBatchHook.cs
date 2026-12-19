@@ -192,10 +192,23 @@ internal static class SmapiBatchHook
         bool valid=index>=0&&index<player.Items.Count;
         var slot=valid?player.Items[index]:null;
         var cursor=player.CursorSlotItem;
+        if(HostStackDiagnostics.Enabled)
+        {
+            string slotDiag=HostStackDiagnostics.DescribeItem(slot);
+            string cursorDiag=HostStackDiagnostics.DescribeItem(cursor);
+            HostStackDiagnostics.Trace("handle-entry:"+index+":"+slotDiag.GetHashCode()+"_"+cursorDiag.GetHashCode(),
+                $"Handle entry right={right} x={x} y={y} index={index} valid={valid} "+
+                $"managedSlot={IsManaged(slot)} managedCursor={IsManaged(cursor)} "+
+                $"slot=[{slotDiag}] cursor=[{cursorDiag}]");
+        }
         if(!IsManaged(slot)&&!IsManaged(cursor))return true;
+        HostStackDiagnostics.Trace("handle:"+index+":"+(IsManaged(slot)?"s":"-")+(IsManaged(cursor)?"c":"-")+":"+right,
+            $"Handle right={right} index={index} valid={valid} slot=[{HostStackDiagnostics.DescribeItem(slot)}] "+
+            $"cursor=[{HostStackDiagnostics.DescribeItem(cursor)}]");
         if(!Context.IsMainPlayer)return false;
         if(!valid)
         {
+            HostStackDiagnostics.Trace("handle-invalid:"+index,"Handle rejected: inventory click index invalid/outside slots.");
             if(!right&&IsManaged(cursor)&&cursor!=null&&cursor.canBeTrashed())
             {
                 if(page.trashCan.containsPoint(x,y))TrashCursor(player);
@@ -219,13 +232,46 @@ internal static class SmapiBatchHook
                     if(quantity>0)ok=batch?.Invoke(player,index,SmapiItemContainer.CursorIndex,quantity,false)==true;
                 }
             }
+            if(!ok)HostStackDiagnostics.Trace("right-rejected:"+index,
+                "Right-click managed batch/split returned false (see Host transfer rejection log).");
         }
-        else if(IsManaged(cursor)&&IsManaged(slot)&&cursor!=null&&slot!=null&&VanillaCompatible(slot,cursor))
+        else if(IsManaged(cursor)&&IsManaged(slot)&&cursor!=null&&slot!=null)
         {
+            bool compatible=VanillaCompatible(slot,cursor);
             int quantity=Math.Min(cursor.Stack,slot.maximumStackSize()-slot.Stack);
-            if(quantity>0)ok=batch?.Invoke(player,SmapiItemContainer.CursorIndex,index,quantity,false)==true;
+            HostStackDiagnostics.Trace("merge-branch:"+(compatible?"compat":"incompat")+":"+quantity+":"+
+                    HostStackDiagnostics.DescribeItem(slot).GetHashCode()+"_"+HostStackDiagnostics.DescribeItem(cursor).GetHashCode(),
+                $"Merge branch nativeCanStackWith={compatible} quantity={quantity} "+
+                $"slotMaxStack={slot.maximumStackSize()} cursorMaxStack={cursor.maximumStackSize()} "+
+                $"slotStableFp={SmapiItemFingerprint.Compute(slot,true)} "+
+                $"cursorStableFp={SmapiItemFingerprint.Compute(cursor,true)}");
+            if(!compatible)
+            {
+                // 兼容由原生 Item.canStackWith 判定；以下诊断记录稳定指纹/实际玩法属性/绑定解析，
+                // 以便实机区分原版字段差异与材料/家系差异。
+                HostStackDiagnostics.Trace("merge-incompat-detail:"+HostStackDiagnostics.DescribeItem(slot)+
+                    HostStackDiagnostics.DescribeItem(cursor),
+                    "Native canStackWith rejected pair: "+HostStackDiagnostics.DescribePair(slot,cursor,null,null,null,null));
+                ok=TryMoveCursor(player,index);
+            }
+            else if(quantity>0)
+            {
+                ok=batch?.Invoke(player,SmapiItemContainer.CursorIndex,index,quantity,false)==true;
+                if(!ok)HostStackDiagnostics.Trace("merge-batch-rejected:"+index,
+                    "Host merge batch returned false (see Host transfer rejection log).");
+            }
+            else
+            {
+                HostStackDiagnostics.Trace("merge-zero-quantity:"+index,
+                    $"Merge quantity is zero: cursor.Stack={cursor.Stack} slot.Stack={slot.Stack} slotMax={slot.maximumStackSize()}.");
+            }
         }
-        else ok=TryMoveCursor(player,index);
+        else
+        {
+            ok=TryMoveCursor(player,index);
+            if(!ok)HostStackDiagnostics.Trace("cursor-move-rejected:"+index,
+                "Cursor move/swap rejected (see CanMoveManagedCursor / joint inventory scan logs).");
+        }
         if(playSound&&ok)Game1.playSound("stoneStep");
         return false;
     }

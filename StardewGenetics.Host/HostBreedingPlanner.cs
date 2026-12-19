@@ -217,8 +217,9 @@ internal sealed class HostBreedingPlanner
         var expected=new Dictionary<InventoryAddress,string>();
         foreach(var batch in state.Active)
         {
-            foreach(var parent in batch.Parents)
-                expected[HostBreedingAddress.Create(parent.MaterialId)]=parent.MaterialId;
+            if(!batch.ParentsConsumed)
+                foreach(var parent in batch.Parents)
+                    expected[HostBreedingAddress.Create(parent.MaterialId)]=parent.MaterialId;
             foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 expected[HostBreedingAddress.Create(output.MaterialId)]=output.MaterialId;
         }
@@ -564,8 +565,6 @@ internal sealed class HostBreedingPlanner
                 result.ParentMaterialIds.Add(source.MaterialId);
                 result.Changes.Add(new InventorySlotChange(source.Address,
                     new GeneticInventorySlot(source.Address,source.MaterialId,1),null));
-                result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(source.MaterialId),null,
-                    new GeneticInventorySlot(HostBreedingAddress.Create(source.MaterialId),source.MaterialId,1)));
             }
             else
             {
@@ -576,8 +575,6 @@ internal sealed class HostBreedingPlanner
                 var slot=inventory.Slots.Single(slot=>slot.Address==source.Address);
                 result.Changes.Add(new InventorySlotChange(source.Address,slot,
                     new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-1)));
-                result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(newId),null,
-                    new GeneticInventorySlot(HostBreedingAddress.Create(newId),newId,1)));
                 result.CoreActions.Add(core=>
                 {
                     core.Lifecycle.SplitBatch(source.MaterialId,newId,1,time,
@@ -603,10 +600,6 @@ internal sealed class HostBreedingPlanner
                     result.ParentMaterialIds.Add(newId);
                     result.SplitNewIds.Add(newId);
                     result.Changes.Add(new InventorySlotChange(source.Address,slot,null));
-                    result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(source.MaterialId),null,
-                        new GeneticInventorySlot(HostBreedingAddress.Create(source.MaterialId),source.MaterialId,1)));
-                    result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(newId),null,
-                        new GeneticInventorySlot(HostBreedingAddress.Create(newId),newId,1)));
                     result.CoreActions.Add(core=>
                     {
                         core.Lifecycle.SplitBatch(source.MaterialId,newId,1,time,
@@ -628,10 +621,6 @@ internal sealed class HostBreedingPlanner
                     result.SplitNewIds.Add(second);
                     result.Changes.Add(new InventorySlotChange(source.Address,slot,
                         new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-2)));
-                    result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(first),null,
-                        new GeneticInventorySlot(HostBreedingAddress.Create(first),first,1)));
-                    result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(second),null,
-                        new GeneticInventorySlot(HostBreedingAddress.Create(second),second,1)));
                     result.CoreActions.Add(core=>
                     {
                         core.Lifecycle.SplitBatch(source.MaterialId,first,1,time,
@@ -661,8 +650,6 @@ internal sealed class HostBreedingPlanner
                     {
                         result.ParentMaterialIds.Add(source.MaterialId);
                         result.Changes.Add(new InventorySlotChange(source.Address,slot,null));
-                        result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(source.MaterialId),null,
-                            new GeneticInventorySlot(HostBreedingAddress.Create(source.MaterialId),source.MaterialId,1)));
                     }
                     else
                     {
@@ -677,8 +664,6 @@ internal sealed class HostBreedingPlanner
                         result.SplitNewIds.Add(newId);
                         result.Changes.Add(new InventorySlotChange(source.Address,slot,
                             new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-1)));
-                        result.Changes.Add(new InventorySlotChange(HostBreedingAddress.Create(newId),null,
-                            new GeneticInventorySlot(HostBreedingAddress.Create(newId),newId,1)));
                         result.CoreActions.Add(core=>
                         {
                             core.Lifecycle.SplitBatch(source.MaterialId,newId,1,time,
@@ -881,7 +866,7 @@ internal sealed class HostBreedingPlanner
             parents.Add(new HostBreedingParentState(i,parentPlan.ParentMaterialIds[i],parentPlan.Templates[i]));
         var batch=new HostBreedingBatchState(ids.BatchId,kind,species,request.RuleId??"", 
             HostBreedingPersistedStatus.InProgress,currentDay,currentDay+request.DurationDays,attempts.Count,
-            parents.AsReadOnly(),attemptsList.AsReadOnly(),outputs.AsReadOnly());
+            parents.AsReadOnly(),attemptsList.AsReadOnly(),outputs.AsReadOnly(),ParentsConsumed:true);
         var nextState=PruneHistory(state.With(state.Batches.Append(batch).ToArray()),ids.BatchId);
         if(BreedingMatchesInventory(inventory,state)==false)
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
@@ -911,6 +896,13 @@ internal sealed class HostBreedingPlanner
                     var tracked=core.Lifecycle.Find(parentId);
                     if(tracked==null||tracked.State!="core.active"||tracked.Quantity!=1)return false;
                     parentRecords.Add(tracked.Record);
+                }
+                // 人工自交/杂交成功的投入亲本立即消耗：保留遗传历史与家系记录，但不作为物品返还。
+                for(int i=0;i<parentPlan.ParentMaterialIds.Count;i++)
+                {
+                    if(!core.Lifecycle.ConsumeBatch(parentPlan.ParentMaterialIds[i],1,time,
+                        ids.TransactionId+":parent-consume:"+i.ToString(CultureInfo.InvariantCulture)))
+                        return false;
                 }
                 foreach(var (outputIndex,attemptIndex,materialId,nodeId,familyId,child) in outputsToRegister)
                 {
@@ -980,56 +972,63 @@ internal sealed class HostBreedingPlanner
             claimedOutputs=Array.Empty<HostBreedingOutputState>();
             complete=true;
         }
+        else if(targets.Length>=remaining.Length)
+        {
+            claimedOutputs=remaining;
+            complete=true;
+        }
         else
         {
-            int fullNeeded=remaining.Length+batch.Parents.Count;
-            if(targets.Length>=fullNeeded)
-            {
-                claimedOutputs=remaining;
-                complete=true;
-            }
-            else
-            {
-                // 空格不足时仅部分领取子代种子；至少保留一个待领取产物以维持亲本占用与批次未终结状态。
-                int partial=Math.Min(remaining.Length-1,targets.Length);
-                if(partial<=0)return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
-                claimedOutputs=remaining.Take(partial).ToArray();
-                complete=false;
-            }
+            // 空格不足时仅部分领取子代种子；至少保留一个待领取产物以维持批次未终结状态。
+            int partial=Math.Min(remaining.Length-1,targets.Length);
+            if(partial<=0)return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
+            claimedOutputs=remaining.Take(partial).ToArray();
+            complete=false;
         }
-        var deliveries=new List<(string MaterialId,HostGeneBankTemplate Template,string Kind)>();
-        foreach(var output in claimedOutputs)
-            deliveries.Add((output.MaterialId,output.Template,"output:"+output.Index.ToString(CultureInfo.InvariantCulture)));
-        if(complete)
-        {
-            foreach(var parent in batch.Parents)
-                deliveries.Add((parent.MaterialId,parent.Template,"parent:"+parent.Index.ToString(CultureInfo.InvariantCulture)));
-        }
-        if(targets.Length<deliveries.Count)
-            return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
-        var chosen=targets.Take(deliveries.Count).ToArray();
-        var changes=new List<InventorySlotChange>(deliveries.Count*2);
+        var changes=new List<InventorySlotChange>();
         var templates=new Dictionary<InventoryAddress,HostGeneBankTemplate>();
-        for(int i=0;i<deliveries.Count;i++)
+        for(int i=0;i<claimedOutputs.Length;i++)
         {
-            var delivery=deliveries[i];
-            var virtualAddress=HostBreedingAddress.Create(delivery.MaterialId);
+            var output=claimedOutputs[i];
+            var virtualAddress=HostBreedingAddress.Create(output.MaterialId);
             var virtualSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==virtualAddress);
-            if(virtualSlot==null||virtualSlot.MaterialId!=delivery.MaterialId||virtualSlot.Quantity!=1)
+            if(virtualSlot==null||virtualSlot.MaterialId!=output.MaterialId||virtualSlot.Quantity!=1)
                 return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-            var tracked=current.Lifecycle.Find(delivery.MaterialId);
+            var tracked=current.Lifecycle.Find(output.MaterialId);
             if(tracked==null||tracked.State!="core.active"||tracked.Quantity!=1||
-                tracked.Record.MaterialId!=delivery.MaterialId||
-                mappings.UniqueSpeciesForItem(delivery.Template.QualifiedItemId)!=batch.SpeciesId)
+                tracked.Record.MaterialId!=output.MaterialId||
+                mappings.UniqueSpeciesForItem(output.Template.QualifiedItemId)!=batch.SpeciesId)
                 return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-            var target=chosen[i];
+            var target=targets[i];
             if(inventory.Slots.Any(slot=>slot.Address==target.Address))
                 return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
+            // 领取产物仅为子代种子；亲本永不写入玩家背包槽。
             changes.Add(new InventorySlotChange(virtualAddress,virtualSlot,null));
             changes.Add(new InventorySlotChange(target.Address,null,
-                new GeneticInventorySlot(target.Address,delivery.MaterialId,1)));
-            templates[target.Address]=delivery.Template;
+                new GeneticInventorySlot(target.Address,output.MaterialId,1)));
+            templates[target.Address]=output.Template;
         }
+        // 旧存档/上一版本未领取或部分领取批次：亲本仍作为核心 active 材料占用虚拟槽。
+        // 首次领取事务中一次性消耗这些亲本并移除虚拟槽（不生成任何玩家物品返还），随后批次标记 ParentsConsumed。
+        bool consumeLegacyParents=!batch.ParentsConsumed;
+        if(consumeLegacyParents)
+        {
+            foreach(var parent in batch.Parents)
+            {
+                var virtualAddress=HostBreedingAddress.Create(parent.MaterialId);
+                var virtualSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==virtualAddress);
+                if(virtualSlot==null||virtualSlot.MaterialId!=parent.MaterialId||virtualSlot.Quantity!=1)
+                    return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
+                var tracked=current.Lifecycle.Find(parent.MaterialId);
+                if(tracked==null||tracked.State!="core.active"||tracked.Quantity!=1||
+                    tracked.Record.MaterialId!=parent.MaterialId||
+                    mappings.UniqueSpeciesForItem(parent.Template.QualifiedItemId)!=batch.SpeciesId)
+                    return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
+                changes.Add(new InventorySlotChange(virtualAddress,virtualSlot,null));
+            }
+        }
+        if(changes.Count==0)
+            return HostBreedingPlanOutcome.Reject("host.breeding.nothing_to_claim");
         var plan=new GeneticInventoryPlan(ids.TransactionId,HostBreeding.AdapterId,inventory.Revision,
             changes.AsReadOnly());
         var claimedIds=claimedOutputs.Select(output=>output.MaterialId).ToHashSet(StringComparer.Ordinal);
@@ -1038,7 +1037,8 @@ internal sealed class HostBreedingPlanner
         var nextBatch=batch with
         {
             Status=complete?HostBreedingPersistedStatus.Claimed:HostBreedingPersistedStatus.InProgress,
-            Outputs=Array.AsReadOnly(nextOutputs)
+            Outputs=Array.AsReadOnly(nextOutputs),
+            ParentsConsumed=true
         };
         var nextState=PruneHistory(state.With(state.Batches.Select(item=>item.BatchId==batch.BatchId?nextBatch:item)
             .ToArray()),batch.BatchId);
@@ -1047,9 +1047,21 @@ internal sealed class HostBreedingPlanner
             null,null,null,null,null,null,null,null,null,null);
         return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,remainders,remainderRevision,
             remainders,false,inventory,plan,payload,
-            "core.breeding.claim",batch.BatchId,core=>true,templates,batch.BatchId,claimedOutputs.Length,
+            "core.breeding.claim",batch.BatchId,core=>
+            {
+                if(consumeLegacyParents)
+                {
+                    for(int i=0;i<batch.Parents.Count;i++)
+                    {
+                        if(!core.Lifecycle.ConsumeBatch(batch.Parents[i].MaterialId,1,time,
+                            ids.TransactionId+":parent-consume:"+i.ToString(CultureInfo.InvariantCulture)))
+                            return false;
+                    }
+                }
+                return true;
+            },templates,batch.BatchId,claimedOutputs.Length,
             claimedOutputs.Length,batch.Attempts-batch.Outputs.Count,0,0,
-            deliveries.Count>0?chosen[0].SlotIndex:-1,
+            claimedOutputs.Length>0?targets[0].SlotIndex:-1,
             claimedOutputs.Select(output=>output.MaterialId).ToArray());
     }
 

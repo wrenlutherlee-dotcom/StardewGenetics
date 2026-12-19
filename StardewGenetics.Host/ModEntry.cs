@@ -93,6 +93,7 @@ public sealed class ModEntry : Mod
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
     {
+        HostStackDiagnostics.Configure(helper.DirectoryPath,message=>Monitor.Log(message,LogLevel.Warn));
         startup=new StartupApi(id=>helper.ModRegistry.IsLoaded(id),
             ()=>network?.CurrentAuthorizedInventoryView(),
             ()=>network?.RequestInventoryRefresh()==true,
@@ -1658,7 +1659,14 @@ public sealed class ModEntry : Mod
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)
     {
         if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
-            !save.CanBeginTransaction||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return false;
+            !save.CanBeginTransaction||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
+        {
+            HostStackDiagnostics.Trace("intercept-precondition",
+                $"InterceptManagedBatch precondition rejected: blocked={blocked} core={core!=null} save={save!=null} "+
+                $"executor={groundTransactions!=null} secret={hostSecret!=null} canBegin={save?.CanBeginTransaction} "+
+                $"main={Context.IsMainPlayer} samePlayer={ReferenceEquals(player,Game1.player)} split={split} quantity={quantity}.");
+            return false;
+        }
         try
         {
             var result=groundTransactions.ExecuteBatch(player,source,target,quantity,split,
@@ -1668,6 +1676,9 @@ public sealed class ModEntry : Mod
                 save.BlockTransactions();
                 Monitor.Log("Genetic batch transaction requires recovery.",LogLevel.Error);
             }
+            if(result!=JointCommitStatus.Committed)
+                HostStackDiagnostics.Trace($"batch-result:{source}:{target}:{split}:{result}",
+                    $"ExecuteBatch source={source} target={target} quantity={quantity} split={split} result={result}.");
             return result==JointCommitStatus.Committed;
         }
         catch(Exception ex)
@@ -1872,13 +1883,27 @@ public sealed class ModEntry : Mod
         try
         {
             var snapshot=save.Store.Read();
-            return core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)&&state!=null&&
-                SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
-                    state.Lifecycle.Find,out _,null,state.Lifecycle.FindCarrier,
-                    core.InheritanceDefinitions).Snapshot!=null;
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)
+            {
+                HostStackDiagnostics.Trace("canmove-restore",
+                    "CanMoveManagedCursor rejected: core save restore failed.");
+                return false;
+            }
+            var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
+                state.Lifecycle.Find,out var observations,null,state.Lifecycle.FindCarrier,
+                core.InheritanceDefinitions);
+            if(scan.Snapshot==null)
+                HostStackDiagnostics.Trace("canmove-scan:"+index,
+                    $"CanMoveManagedCursor rejected: joint inventory scan failed issues=["+
+                    string.Join(",",scan.Issues.Select(issue=>issue.Code+"@"+issue.Address.ContainerId+":"+
+                        issue.Address.SlotId))+"] item=[{HostStackDiagnostics.DescribeItem(player.Items[index])}] "+
+                    $"observations={observations.Count}.");
+            return scan.Snapshot!=null;
         }
         catch(Exception ex)
         {
+            HostStackDiagnostics.Trace("canmove-exception:"+ex.GetType().Name,
+                $"CanMoveManagedCursor exception: {ex.GetType().Name}: {ex.Message}");
             save.BlockTransactions();
             Monitor.Log($"Genetic cursor validation failed: {ex}",LogLevel.Error);
             return false;

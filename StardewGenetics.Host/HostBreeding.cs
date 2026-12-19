@@ -165,7 +165,7 @@ internal sealed record HostBreedingOutputState(int Index,int AttemptIndex,string
 internal sealed record HostBreedingBatchState(string BatchId,HostBreedingBatchKind Kind,string SpeciesId,string RuleId,
     HostBreedingPersistedStatus Status,long SubmittedDay,long ReadyDay,int Attempts,
     IReadOnlyList<HostBreedingParentState> Parents,IReadOnlyList<HostBreedingAttemptState> AttemptsList,
-    IReadOnlyList<HostBreedingOutputState> Outputs);
+    IReadOnlyList<HostBreedingOutputState> Outputs,bool ParentsConsumed=false);
 
 internal sealed class HostBreedingState
 {
@@ -245,6 +245,7 @@ internal static class HostBreedingStateCodec
         public List<ParentDto>? Parents {get;set;}
         public List<AttemptDto>? AttemptResults {get;set;}
         public List<OutputDto>? Outputs {get;set;}
+        public bool ParentsConsumed {get;set;}
     }
 
     private sealed class PayloadDto
@@ -307,7 +308,8 @@ internal static class HostBreedingStateCodec
                     MaterialId=output.MaterialId,
                     Template=ToDto(output.Template),
                     Claimed=output.Claimed
-                }).ToList()
+                }).ToList(),
+                ParentsConsumed=batch.ParentsConsumed
             }).ToList()
         };
         return JsonSerializer.Serialize(payload,Options);
@@ -367,7 +369,8 @@ internal static class HostBreedingStateCodec
                     output.Claimed));
             }
             batches.Add(new HostBreedingBatchState(batch.BatchId,batch.Kind,batch.SpeciesId,batch.RuleId,
-                batch.Status,batch.SubmittedDay,batch.ReadyDay,batch.Attempts,parents,attempts,outputs));
+                batch.Status,batch.SubmittedDay,batch.ReadyDay,batch.Attempts,parents,attempts,outputs,
+                batch.ParentsConsumed));
         }
         var candidate=new HostBreedingState(batches);
         if(!TryValidate(candidate,out error))return false;
@@ -406,7 +409,8 @@ internal static class HostBreedingStateCodec
                     error="host.breeding.payload_invalid";
                     return false;
                 }
-                if(batch.Status==HostBreedingPersistedStatus.InProgress&&!activeSlotIds.Add(parent.MaterialId))
+                if(batch.Status==HostBreedingPersistedStatus.InProgress&&!batch.ParentsConsumed&&
+                    !activeSlotIds.Add(parent.MaterialId))
                 {
                     error="host.breeding.payload_invalid";
                     return false;
@@ -518,9 +522,35 @@ internal static class HostBreedingInvariant
         foreach(var batch in state.Active)
         {
             foreach(var parent in batch.Parents)
-                if(!ValidateMaterial(core,batch,parent.MaterialId,parent.Template,mappings,out error))return false;
+            {
+                bool valid=batch.ParentsConsumed
+                    ?ValidateConsumedParent(core,batch,parent.MaterialId,parent.Template,mappings,out error)
+                    :ValidateMaterial(core,batch,parent.MaterialId,parent.Template,mappings,out error);
+                if(!valid)return false;
+            }
             foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 if(!ValidateOutput(core,batch,output.MaterialId,output.Template,mappings,out error))return false;
+        }
+        return true;
+    }
+
+    /// <summary>成功育种已消耗的亲本：保留遗传历史与家系记录，但必须处于已将投入个体消耗的终结生命周期状态。</summary>
+    private static bool ValidateConsumedParent(CoreSaveState core,HostBreedingBatchState batch,string materialId,
+        HostGeneBankTemplate template,HostBreedingBindingIndex mappings,out string? error)
+    {
+        error=null;
+        var material=core.Lifecycle.Find(materialId);
+        if(material==null||material.Record.MaterialId!=materialId||material.State!="core.consumed"||
+            material.Quantity!=1||material.Record.Material.Kind!=GeneticMaterialKind.Individual)
+        {
+            error="host.breeding.parent_not_consumed";
+            return false;
+        }
+        string? species=mappings.UniqueSpeciesForItem(template.QualifiedItemId);
+        if(species!=batch.SpeciesId||material.Record.Material.Identity.SpeciesId!=batch.SpeciesId)
+        {
+            error="host.breeding.template_mapping";
+            return false;
         }
         return true;
     }
@@ -577,8 +607,9 @@ internal static class HostBreedingObservation
         var result=new List<ObservedInventorySlot>();
         foreach(var batch in state.Active)
         {
-            foreach(var parent in batch.Parents)
-                Add(result,saveId,parent.MaterialId,parent.Template,batch.SpeciesId);
+            if(!batch.ParentsConsumed)
+                foreach(var parent in batch.Parents)
+                    Add(result,saveId,parent.MaterialId,parent.Template,batch.SpeciesId);
             foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 Add(result,saveId,output.MaterialId,output.Template,batch.SpeciesId);
         }
@@ -709,7 +740,7 @@ internal static class HostBreedingIntentValidation
     {
         if(evt.SubjectId!=GetString(root,"BatchId")||!Text(GetString(root,"RuleId")))return false;
         int attempts=GetInt(root,"Attempts");
-        if(attempts<1||attempts>HostBreeding.MaximumAttemptsPerBatch||plan.Changes.Count<2)return false;
+        if(attempts<1||attempts>HostBreeding.MaximumAttemptsPerBatch||plan.Changes.Count<1)return false;
         if(HasPolicyFields(root))
         {
             int? gold=GetOptionalInt(root,"GoldCost");
@@ -721,8 +752,8 @@ internal static class HostBreedingIntentValidation
         }
         var player=plan.Changes.Where(change=>PlayerAddress(change.Address)).ToArray();
         var virtualSlots=plan.Changes.Where(change=>HostBreedingAddress.IsCanonical(change.Address)).ToArray();
-        if(player.Length<1||player.Length>2||virtualSlots.Length<1||
-            virtualSlots.Length>2+attempts||
+        // 新契约仅产出子代种子虚拟槽（可为 0 个存活产出）；旧版日志可能仍包含亲本虚拟槽，兼容保留上限。
+        if(player.Length<1||player.Length>2||virtualSlots.Length>2+attempts||
             player.Length+virtualSlots.Length!=plan.Changes.Count)return false;
         var virtualIds=new HashSet<string>(StringComparer.Ordinal);
         foreach(var slot in virtualSlots)
@@ -747,7 +778,8 @@ internal static class HostBreedingIntentValidation
         if(evt.SubjectId!=GetString(root,"BatchId"))return false;
         var virtualSlots=plan.Changes.Where(change=>HostBreedingAddress.IsCanonical(change.Address)).ToArray();
         var player=plan.Changes.Where(change=>PlayerAddress(change.Address)).ToArray();
-        if(virtualSlots.Length==0||virtualSlots.Length!=player.Length||
+        // 领取仅向玩家交付子代种子；旧版遗留亲本虚拟槽可在首次领取时直接消耗移除而不产生玩家交付。
+        if(virtualSlots.Length==0||player.Length>virtualSlots.Length||
             virtualSlots.Length+player.Length!=plan.Changes.Count)return false;
         var materials=new HashSet<string>(StringComparer.Ordinal);
         foreach(var change in virtualSlots)
@@ -763,7 +795,7 @@ internal static class HostBreedingIntentValidation
                 change.After.Quantity!=1||change.After.MaterialId==null||
                 !materials.Contains(change.After.MaterialId)||!outputs.Add(change.After.MaterialId))return false;
         }
-        return outputs.Count==materials.Count;
+        return outputs.Count==player.Length;
     }
 
     private static bool ValidateUproot(GeneticEventDraft evt,JsonElement root,GeneticInventoryPlan plan)

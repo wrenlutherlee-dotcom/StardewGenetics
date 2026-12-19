@@ -62,10 +62,15 @@ internal static class SmapiWritablePlayerSlots
 
     internal static PlayerSlotWriteStatus Apply(Farmer player,IReadOnlyList<PlayerSlotWrite> writes,
         Func<InventoryAddress,SmapiPhysicalItemSlot?>? resolveSlot=null,
-        Func<bool>? verify=null,HostSlotMutation? sideEffect=null)
+        Func<bool>? verify=null,HostSlotMutation? sideEffect=null,Action<string>? diagnostic=null)
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||writes.Count==0)
+        PlayerSlotWriteStatus Fail(string reason,[System.Runtime.CompilerServices.CallerLineNumber] int line=0)
+        {
+            diagnostic?.Invoke($"line {line}: {reason}");
             return PlayerSlotWriteStatus.Rejected;
+        }
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||writes.Count==0)
+            return Fail("apply-precondition-rejected");
         var container="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         var addresses=new HashSet<InventoryAddress>();
         var prepared=new List<(SmapiPhysicalItemSlot Slot,PlayerSlotWrite Write)>();
@@ -73,16 +78,16 @@ internal static class SmapiWritablePlayerSlots
         foreach(var write in writes)
         {
             if(write.Address.AdapterId!=SmapiInventoryScanner.AdapterId||
-                !addresses.Add(write.Address))return PlayerSlotWriteStatus.Rejected;
+                !addresses.Add(write.Address))return Fail("slot-write-rejected");
             var slot=resolveSlot!=null?resolveSlot(write.Address):
                 write.Address.ContainerId==container&&SmapiItemContainer.TryPlayerIndex(player,write.Address.SlotId,out int index)
                     ?SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player)):null;
-            if(slot==null||slot.Address!=write.Address||!slot.Available())return PlayerSlotWriteStatus.Rejected;
+            if(slot==null||slot.Address!=write.Address||!slot.Available())return Fail("slot-write-rejected");
             var actual=slot.Read();
             if(!ReferenceEquals(actual,write.ExpectedItem)||
                 (actual==null?write.ExpectedQuantity!=0||write.ExpectedFingerprint!=null:
                     actual.Stack!=write.ExpectedQuantity||SmapiItemFingerprint.Compute(actual)!=write.ExpectedFingerprint))
-                return PlayerSlotWriteStatus.Rejected;
+                return Fail("slot-write-rejected");
 
             if(write.StateChange is { } update)
             {
@@ -96,18 +101,18 @@ internal static class SmapiWritablePlayerSlots
                     !actual.modData.TryGetValue(stateKey,out var raw)||raw!=update.BeforeBinding||
                     SmapiItemFingerprint.Compute(actual,true)!=update.StableFingerprint||
                     (actual.Stack==update.Quantity&&raw==update.AfterBinding))
-                    return PlayerSlotWriteStatus.Rejected;
+                    return Fail("slot-write-rejected");
                 if(update.IsCarrier)
                 {
                     if(!InheritanceCarrierBindingCodec.TryDecode(update.BeforeBinding,out var beforeCarrier)||
                         !InheritanceCarrierBindingCodec.TryDecode(update.AfterBinding,out var afterCarrier)||
-                        beforeCarrier!.SaveId!=afterCarrier!.SaveId)return PlayerSlotWriteStatus.Rejected;
+                        beforeCarrier!.SaveId!=afterCarrier!.SaveId)return Fail("slot-write-rejected");
                 }
                 else
                 {
                     if(!MaterialBindingCodec.TryDecode(update.BeforeBinding,out var beforeBinding)||
                         !MaterialBindingCodec.TryDecode(update.AfterBinding,out var afterBinding)||
-                        beforeBinding!.SaveId!=afterBinding!.SaveId)return PlayerSlotWriteStatus.Rejected;
+                        beforeBinding!.SaveId!=afterBinding!.SaveId)return Fail("slot-write-rejected");
                 }
             }
             else if(write.BindMaterialId!=null)
@@ -115,29 +120,29 @@ internal static class SmapiWritablePlayerSlots
                 if(actual==null||write.Replacement!=null||string.IsNullOrWhiteSpace(write.BindSaveId)||
                     string.IsNullOrWhiteSpace(write.BindSpeciesId)||write.BindKind==null||
                     write.ExpectedBinding!=null||write.FindMaterial==null||write.StateChange!=null)
-                    return PlayerSlotWriteStatus.Rejected;
+                    return Fail("slot-write-rejected");
                 int targetQuantity=write.BindQuantity??write.ExpectedQuantity;
                 if(write.BindQuantity is int bindQuantity&&
                     (bindQuantity<=write.ExpectedQuantity||bindQuantity>actual.maximumStackSize()||
                      actual.modData.ContainsKey(SmapiMaterialBinding.Key)))
-                    return PlayerSlotWriteStatus.Rejected;
+                    return Fail("slot-write-rejected");
                 var material=write.FindMaterial(write.BindMaterialId);
                 if(material==null||material.Record.MaterialId!=write.BindMaterialId||
                     material.State!="core.active"||material.Quantity!=targetQuantity||
                     material.Record.Material.Identity.SpeciesId!=write.BindSpeciesId||
-                    material.Record.Material.Kind!=write.BindKind)return PlayerSlotWriteStatus.Rejected;
+                    material.Record.Material.Kind!=write.BindKind)return Fail("slot-write-rejected");
             }
             else
             {
                 if(write.BindSaveId!=null||write.BindSpeciesId!=null||write.BindKind!=null||
-                    write.ExpectedBinding!=null||write.FindMaterial!=null)return PlayerSlotWriteStatus.Rejected;
+                    write.ExpectedBinding!=null||write.FindMaterial!=null)return Fail("slot-write-rejected");
                 // 新物品必须是独立实例，不得引用背包中任何现有物品。
                 if(write.Replacement!=null&&(write.Replacement.Stack<=0||
                     write.Replacement.Stack>write.Replacement.maximumStackSize()||
                     !replacements.Add(write.Replacement)||
                     (player.Items.Any(item=>ReferenceEquals(item,write.Replacement))||
                      ReferenceEquals(player.CursorSlotItem,write.Replacement))))
-                    return PlayerSlotWriteStatus.Rejected;
+                    return Fail("slot-write-rejected");
             }
             prepared.Add((slot,write));
         }

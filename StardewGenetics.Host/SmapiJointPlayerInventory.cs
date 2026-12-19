@@ -53,7 +53,17 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
             writes=SmapiPlayerInventoryPreparation.Prepare(player,saveId,baseline,plan,guard,
                 bindings,current,candidate,outputItemId,cloneSplit,resolveSlot,ordinaryReplacement,
                 allowControlledClonalOutputIncrease,carrierCurrent,carrierCandidate,inheritance,
-                outputItemFactory);
+                outputItemFactory,reason=>
+                {
+                    string changes=string.Join(";",plan.Changes.Select(change=>change.Address.ContainerId+":"+
+                        change.Address.SlotId+" "+(change.Before?.MaterialId??"empty")+"->"+
+                        (change.After?.MaterialId??"empty")));
+                    string slots=string.Join(";",baseline.Slots.Select(slot=>slot.Address.ContainerId+":"+
+                        slot.Address.SlotId+"="+slot.MaterialId+":"+slot.Quantity));
+                    HostStackDiagnostics.Trace("prepare:"+plan.TransactionId+":"+reason,
+                        $"SmapiPlayerInventoryPreparation rejected tx={plan.TransactionId} {reason} "+
+                        $"changes=[{changes}] baselineSlots=[{slots}]");
+                });
             return writes!=null;
         }
 
@@ -66,12 +76,30 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
                     bindings,candidate,out _,null,carrierCandidate,inheritance);
                 return actual.Snapshot!=null&&actual.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
             }
-            var status=SmapiWritablePlayerSlots.Apply(player,writes,resolveSlot,Verify,sideEffect);
+            var status=SmapiWritablePlayerSlots.Apply(player,writes,resolveSlot,Verify,sideEffect,reason=>
+            {
+                string writeList=string.Join(";",writes.Select(write=>write.Address.ContainerId+":"+write.Address.SlotId+
+                    " expQty="+write.ExpectedQuantity+" replacement="+(write.Replacement!=null)+
+                    " stateChange="+(write.StateChange!=null)));
+                HostStackDiagnostics.Trace("apply-line:"+plan.TransactionId+":"+reason,
+                    $"SmapiWritablePlayerSlots.Apply tx={plan.TransactionId} {reason} writes={writes.Count} "+
+                    $"writes=[{writeList}]");
+            });
+            if(status!=PlayerSlotWriteStatus.Applied)
+                HostStackDiagnostics.Trace("apply:"+plan.TransactionId+":"+status,
+                    $"SmapiWritablePlayerSlots.Apply tx={plan.TransactionId} status={status} "+
+                    $"writes={writes.Count} verify={SafeVerify(Verify)}.");
             if(status==PlayerSlotWriteStatus.Applied)physicalApplied=true;
             return status;
         }
 
         joint=new HostJointInventoryAdapter(baseline,expected,checkpoint,journal,ReadPhysical,ApplyPhysical,PreparePhysical);
+    }
+
+    private static string SafeVerify(Func<bool> verify)
+    {
+        try{return verify().ToString();}
+        catch(Exception ex){return "exception:"+ex.GetType().Name;}
     }
 
     public string Id=>joint.Id;
