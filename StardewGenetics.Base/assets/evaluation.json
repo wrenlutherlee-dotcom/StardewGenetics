@@ -13,30 +13,53 @@
       "RuleId": "StardewGenetics.Base.rule.production.default",
       "UseId": "StardewGenetics.Base.use.production",
       "Layer": "BaseDefault",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": null,
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.yield_bonus",
           "Weight": 3,
           "Missing": "Required",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.6 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 0.6,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Host.effect.growth_speed",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.3 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 1.0,
+            "Max": 1.3,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.regrowth_speed",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.3 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 1.0,
+            "Max": 1.3,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     },
@@ -44,48 +67,92 @@
       "RuleId": "StardewGenetics.Base.rule.fresh_eating.default",
       "UseId": "StardewGenetics.Base.use.fresh_eating",
       "Layer": "BaseDefault",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": null,
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 1.0,
+            "Max": 1.5,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 1.0,
+            "Max": 1.5,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.sweetness",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.acidity",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.15, "IdealMax": 0.5, "Max": 1 }
+          "Curve": {
+            "Type": "Optimal",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": 0.15,
+            "IdealMax": 0.5,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.aroma",
           "Weight": 1.5,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.spiciness",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Inverse", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Inverse",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     },
@@ -93,36 +160,66 @@
       "RuleId": "StardewGenetics.Base.rule.processing.default",
       "UseId": "StardewGenetics.Base.use.processing",
       "Layer": "BaseDefault",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": null,
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.processing_bonus",
           "Weight": 3,
           "Missing": "Required",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.5 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 0.5,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.sweetness",
           "Weight": 1.5,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.acidity",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.aroma",
           "Weight": 1.5,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     },
@@ -130,36 +227,66 @@
       "RuleId": "StardewGenetics.Base.rule.cooking.default",
       "UseId": "StardewGenetics.Base.use.cooking",
       "Layer": "BaseDefault",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": null,
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.spiciness",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.2, "IdealMax": 0.6, "Max": 1 }
+          "Curve": {
+            "Type": "Optimal",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": 0.2,
+            "IdealMax": 0.6,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.aroma",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.acidity",
           "Weight": 1.5,
           "Missing": "Optional",
-          "Curve": { "Type": "Optimal", "Min": 0, "IdealMin": 0.15, "IdealMax": 0.5, "Max": 1 }
+          "Curve": {
+            "Type": "Optimal",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": 0.15,
+            "IdealMax": 0.5,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 1.0, "Max": 1.5 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 1.0,
+            "Max": 1.5,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     },
@@ -167,18 +294,29 @@
       "RuleId": "StardewGenetics.Base.rule.ornamental.default",
       "UseId": "StardewGenetics.Base.use.ornamental",
       "Layer": "Category",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [ "flower" ],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": [
+        "flower"
+      ],
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
           "Weight": 3,
           "Missing": "Required",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 1 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 1,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     },
@@ -186,12 +324,14 @@
       "RuleId": "StardewGenetics.Base.rule.commercial.default",
       "UseId": "StardewGenetics.Base.use.commercial",
       "Layer": "BaseDefault",
-      "SubjectKinds": [ "RawMaterial" ],
-      "SpeciesIds": [],
-      "MachineIds": [],
-      "Categories": [],
-      "ItemIds": [],
-      "ProductKinds": [],
+      "SubjectKinds": [
+        "RawMaterial"
+      ],
+      "SpeciesIds": null,
+      "MachineIds": null,
+      "Categories": null,
+      "ItemIds": null,
+      "ProductKinds": null,
       "Criteria": [
         {
           "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
@@ -199,10 +339,23 @@
           "Missing": "Required",
           "Curve": {
             "Type": "Threshold",
+            "Min": null,
+            "Max": null,
+            "IdealMin": null,
+            "IdealMax": null,
             "Points": [
-              { "UpTo": 1.0, "Score": 2500 },
-              { "UpTo": 1.2, "Score": 7000 },
-              { "UpTo": null, "Score": 10000 }
+              {
+                "UpTo": 1.0,
+                "Score": 2500
+              },
+              {
+                "UpTo": 1.2,
+                "Score": 7000
+              },
+              {
+                "UpTo": null,
+                "Score": 10000
+              }
             ]
           }
         },
@@ -210,13 +363,27 @@
           "EffectId": "StardewGenetics.Base.effect.yield_bonus",
           "Weight": 2,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.6 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 0.6,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         },
         {
           "EffectId": "StardewGenetics.Base.effect.processing_bonus",
           "Weight": 1,
           "Missing": "Optional",
-          "Curve": { "Type": "Positive", "Min": 0, "Max": 0.5 }
+          "Curve": {
+            "Type": "Positive",
+            "Min": 0,
+            "Max": 0.5,
+            "IdealMin": null,
+            "IdealMax": null,
+            "Points": null
+          }
         }
       ]
     }
@@ -233,8 +400,1641 @@
     "ApplyProcessingTimeReductionToCrossDayMachines": false
   },
   "ProcessingMappings": {
-    "ContractVersion": 0,
-    "Status": "PendingB7.3A"
+    "ContractVersion": 1,
+    "Status": "Active",
+    "Rules": [
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.keg.wine",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)12"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "wine"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.75,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.15,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.25,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.80,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.keg.juice",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)12"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "juice"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.00,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.00,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.00,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.90,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.preserves_jar.jelly",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)15"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "jelly"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.25,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.90,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.15,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.85,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.preserves_jar.pickle",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)15"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "pickle"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.80,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.25,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.05,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.20,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.oil_maker.oil",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)19"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "oil"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.85,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.85,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.10,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.90,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.oil_maker.truffle_oil",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)19"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "truffle_oil"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.80,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.90,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.30,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.95,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.dehydrator.dried_fruit",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)Dehydrator"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "dried_fruit"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.30,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.10,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.15,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.90,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.dehydrator.dried_mushrooms",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)Dehydrator"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [],
+        "Categories": [],
+        "ProductKinds": [
+          "dried_mushrooms"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.75,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.85,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.30,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.10,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      },
+      {
+        "RuleId": "StardewGenetics.Base.processing.rule.dehydrator.raisins",
+        "RuleRevision": "1.0.0",
+        "Layer": "BaseDefault",
+        "MachineIds": [
+          "(BC)Dehydrator"
+        ],
+        "SpeciesIds": [],
+        "SourceItemIds": [
+          "(O)398"
+        ],
+        "Categories": [],
+        "ProductKinds": [
+          "raisins"
+        ],
+        "Outputs": [
+          {
+            "EffectId": "StardewGenetics.Base.effect.sweetness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.sweetness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.35,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.acidity",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.acidity",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.05,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.aroma",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.aroma",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 1.15,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.spiciness",
+            "Operation": "Scale",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.spiciness",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 1
+              }
+            ],
+            "Factor": 0.85,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0,
+                "AcceptedMaximum": 0.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0,
+            "Maximum": 0.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          },
+          {
+            "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Operation": "Direct",
+            "Inputs": [
+              {
+                "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+                "Weight": 1,
+                "Missing": "Optional",
+                "AcceptedMinimum": 0.8,
+                "AcceptedMaximum": 1.5
+              }
+            ],
+            "Factor": null,
+            "Offset": null,
+            "InputMinimum": null,
+            "InputMaximum": null,
+            "Minimum": 0.8,
+            "Maximum": 1.5
+          }
+        ],
+        "ProductEconomicEffects": [
+          {
+            "EffectId": "StardewGenetics.Base.economic.processed_sale_price_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 1,
+            "Offset": 0
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.health_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.healing_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          },
+          {
+            "EffectId": "StardewGenetics.Base.economic.stamina_recovery_bonus",
+            "SourceEffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+            "Factor": 1,
+            "Offset": -1
+          }
+        ],
+        "MachineEffects": {
+          "ProcessingTimeReduction": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.6,
+            "Offset": 0
+          },
+          "ProcessingOutputBonus": {
+            "SourceEffectId": "StardewGenetics.Base.effect.processing_bonus",
+            "Factor": 0.5,
+            "Offset": 0
+          }
+        }
+      }
+    ]
   },
   "Tasting": {
     "SensoryEffectIds": [

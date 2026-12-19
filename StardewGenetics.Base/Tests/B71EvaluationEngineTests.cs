@@ -45,11 +45,7 @@ public sealed class B71EvaluationEngineTests
         if(official||owner==BaseOfficialContent.OwnerId)
         {
             pack.EconomicEffects=BaseEvaluationContent.DefaultEconomicEffectsConfig();
-            pack.ProcessingMappings=new EvaluationProcessingMappingsConfig
-            {
-                ContractVersion=BaseEvaluationContent.ProcessingContractVersion,
-                Status=BaseEvaluationContent.ProcessingPendingStatus
-            };
+            pack.ProcessingMappings=BaseProcessingContent.DefaultMappingsConfig();
             pack.Tasting=BaseEvaluationContent.DefaultTastingConfig();
         }
         return pack;

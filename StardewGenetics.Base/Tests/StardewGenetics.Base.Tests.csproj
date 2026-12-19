@@ -28,6 +28,12 @@
     <Compile Include="../Gameplay/Tasting/TastingLedger.cs" Link="Base/Gameplay/Tasting/TastingLedger.cs" />
     <Compile Include="../Gameplay/Tasting/TastingPersistenceController.cs" Link="Base/Gameplay/Tasting/TastingPersistenceController.cs" />
     <Compile Include="../Gameplay/Tasting/TastingEatingFlow.cs" Link="Base/Gameplay/Tasting/TastingEatingFlow.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingContracts.cs" Link="Base/Gameplay/Processing/ProcessingContracts.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingContent.cs" Link="Base/Gameplay/Processing/ProcessingContent.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingCodec.cs" Link="Base/Gameplay/Processing/ProcessingCodec.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingStackPolicy.cs" Link="Base/Gameplay/Processing/ProcessingStackPolicy.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingConversionEngine.cs" Link="Base/Gameplay/Processing/ProcessingConversionEngine.cs" />
+    <Compile Include="../Gameplay/Processing/ProcessingEvaluationAdapter.cs" Link="Base/Gameplay/Processing/ProcessingEvaluationAdapter.cs" />
     <Compile Include="../Gameplay/BreedingPrediction.cs" Link="Base/Gameplay/BreedingPrediction.cs" />
     <Compile Include="../Gameplay/BreedingPredictionPresentation.cs" Link="Base/Gameplay/BreedingPredictionPresentation.cs" />
     <Compile Include="../Gameplay/BreedingViewModels.cs" Link="Base/Gameplay/BreedingViewModels.cs" />

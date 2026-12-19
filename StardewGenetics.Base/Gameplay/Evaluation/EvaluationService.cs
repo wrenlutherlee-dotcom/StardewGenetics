@@ -342,7 +342,8 @@ internal sealed class EvaluationContentProvider
                         mergedValidation.RuleSet.ProcessingContracts,Array.AsReadOnly(combined),
                         known,mergedValidation.RuleSet.IsTrusted,
                         mergedValidation.RuleSet.TastingSensoryEffectIds,
-                        mergedValidation.RuleSet.OfficialTastingSensoryEffectIds);
+                        mergedValidation.RuleSet.OfficialTastingSensoryEffectIds,
+                        mergedValidation.RuleSet.ProcessingRules);
                     validation=new EvaluationContentValidationResult(combinedSet,
                         Array.AsReadOnly(combined),mergedValidation.ValidOwners);
                 }

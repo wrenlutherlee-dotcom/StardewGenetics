@@ -233,3 +233,14 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - **公共契约保持冻结（B7.2 实际状态）**：`GeneticsApiVersion.Current` 与 Core/Host/Base 工程及 manifest 保持 `0.3.0-alpha`；Core `IGeneticsQuery`/`IGeneticsRegistry`/目录/指纹/存档格式、Host `IGeneticsHostApi`/全部能力接口/能力位/枚举/记录/事务/恢复/网络协议、Base manifest/存档键/同步协议均未修改；未新增公共类型、方法、能力位、第三方依赖或同步消息。Base 品鉴领域/服务/运行时/兼容投影、R1 增量索引 `TastingStateIndex`、纯兼容策略 `TastingStackCompatibilityProbe`、只读探针 `SmapiTastingRuntimeProbe` 与 `genetics-tasting-v1` 均为 Base internal 玩法实现；Host 仅新增 internal 纯逻辑 `HostStackContract`（`HostStackView`/原版字段兼容/稳定物品指纹/合并兼容）并被 `SmapiItemFingerprint` 与 `HostJointTransactionExecutor` 生产复用，不构成公共 API，也不改变既有指纹字节/堆叠语义（Production `B72HostStackContractTests` 3 项固定 SHA-256/字段/合并回归保护）；`SmapiTastingRuntimeProbe` 仅以 `HarmonyLib` 读取 `Item.canStackWith` 补丁信息并创建未绑定克隆探针，不注册补丁、不修改任何游戏实体。
 - **复用既有 Host 能力**：Base 通过 `IGeneticsHostEntityInspection.InspectEntity` 获取可信材料身份、`IGeneticsQuery` 获取冻结目录/校验/客观表型、Host 既有 `SmapiConsumptionHook.EatPrefix`/`HostJointTransactionExecutor.ExecuteConsumption`（reason `"food"`）完成权威消耗；Base `SmapiTastingHook` 仅只读观测并通过 Harmony `Priority.First` 捕获食用前快照、后置验证原版接受与精确扣料、`doneEating` 完成后记录，不调用/修改 Host 事务或原版效果 API。Base 未新增独立品鉴快捷键/动作/工作台/菜单/物品/配方/技能职业/XP/贡献；`EvaluationContent.Tasting.SensoryEffectIds` 为 Base 内容契约兼容扩展。
 - **后续阶段**：B7.3-B 加工品 Host 通用受保护物品事务协作及任何公共接口/能力位/版本扩展、B7.3-C 经济/加工品品鉴、B7.4 UI/历史展示仍需后续阶段按最终决策评估/批准；本轮未实现、未预先批准。B7.2 自动化结果与未实机限制见 [TESTING.md](TESTING.md) B7.2/B7.2-R1 与 [BASE_DESIGN.md](BASE_DESIGN.md) 31。
+
+
+## B7.3-A 公共 API 状态（2026-12-19，无公共 API/能力位/协议变更；B7.3-B/C 未开始）
+
+- **公共契约保持冻结**：`GeneticsApiVersion.Current`、Core/Host/Base 工程与 Host/Base manifest 保持 `0.3.0-alpha`；Core `IGeneticsQuery`/`IGeneticsRegistry`/目录/指纹/存档格式、Host `IGeneticsHostApi` 及全部能力接口/能力位/枚举/记录/事务/恢复/网络协议、Base 存档键/同步协议与 `ModEntry` 均未修改；未新增公共类型、方法、能力位、第三方依赖或安全门禁。B7.3-A 全部加工类型/规则/编解码/双指纹/转换/堆叠纯策略/评价适配均为 `StardewGenetics.Base` internal 纯逻辑（`Gameplay/Processing/`），不构成第三方 C# 公共 API；B7 不开放第三方 C# 深度 API。`EvaluationContent` 兼容扩展加工规则契约（v1 Active；旧 v0 占位保持合法）；官方资产 `assets/evaluation.json` 规则集指纹已纳入加工规则。
+- **复用既有公共能力**：加工评价适配继续复用 Base 内部 `EvaluationService`（其 B7.1 材料输入复用 `IGeneticsQuery.EvaluatePhenotype`/Host `IGeneticsHostEntityInspection`）；B7.3-A 不查询 consumed 原材料、不修改 Core/Host 状态。B7.3-B 加工品受保护物品事务协作、机器输入输出/收取/销毁/商店/箱子/自动化边界及任何 Host 公共接口/能力位/版本/存档/恢复扩展尚未批准且未实现，须在 B7.3-B 单独提交影响/兼容/权限/恢复/测试/版本评估；B7.3-C 经济/加工品品鉴与 B7.4 UI 同样未实现。`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持。详见 [BASE_DESIGN.md](BASE_DESIGN.md) 32、[EXTENSIONS.md](EXTENSIONS.md) B7.3-A 与 [TESTING.md](TESTING.md) B7.3-A。
+
+
+### B7.3-A-R1 公共 API 与配置边界补充（2026-12-19，无公共 API 变更）
+
+- R1-A/R1-B/R1-C 全部修复限于 Base internal `Gameplay/Processing/` 转换/校验逻辑及既有 `EvaluationContent` 内容资产/规则解析；未修改 Core/Host 公共 API、能力位、枚举、存档/恢复/同步协议、ModEntry/BaseConfig、第三方依赖或版本 `0.3.0-alpha`。R1-B 未新增全局经济配置契约、玩家显式经济上限授权 API 或 UI（现有玩家配置路径为既有 `EvaluationContent` 最终资产/Content Patcher/本地 JSON；若未来需要独立显式经济上限配置契约须单独审批）；三项门禁 false 保持。

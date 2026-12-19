@@ -294,3 +294,10 @@ Core 修订和物理/授权视图修订须分离：目前整批移动不推进 C
 - **写入权威**：Base `TastingRuntime` 仅在 `Context.IsMainPlayer && Context.ScreenId==0 && player.IsLocalPlayer && ReferenceEquals(player,Game1.player)` 且 Host 状态 `IsInitialized && IsSaveSessionAvailable`、角色为 `SinglePlayer`/`Host` 时观测并写入 `genetics-tasting-v1`；`TastingAuthority.CanWriteHostRecord` 纯逻辑拒绝客机、非主玩家、非本地玩家与未确认角色。拆分屏非主机屏不创建食用快照。主机存档由游戏主机权威管理（农场共享感官知识与按稳定玩家 ID 隔离的个人记录），不向客机复制个人数据。**R1 事件关联**：`OnEatingCompleted` 经 `TastingEatingAuthority.IsObservedFarmer` 仅接受当前世界就绪的主机本地 `Game1.player` 的 `doneEating`，其他本地/远端 Farmer 的完成事件直接忽略、不取消主机玩家待完成快照；`ConfirmConsumption` 绑定当前尝试快照引用与载荷稳定指纹，防旧调用/旧快照错配；`OnEatingCallReturned` 对非观测目标清理自身调用状态并标记完成。上述为单进程事件隔离与纯逻辑测试，不新增多人同步消息/协议。
 - **客机路径**：客机在 `SaveLoaded` 只加载只读 `Guest` 会话（不读取/写入 `genetics-tasting-v1`），`SmapiTastingHook` 前缀因 `CanObserveEating=false` 不建立快照、不显示品鉴反馈、不修改任何状态；Base 不改变现有 Host 对客机受管遗传材料的消耗/库存安全策略（本阶段未开放客机考核消耗权限），普通原版食物保持原版。**不新增任何多人同步消息/协议**，客机不写入新权威记录、不能伪造品鉴/共享知识；后续只读展示与客机写入留待多人专项/B10。
 - **安全与未验证**：自动化覆盖客机只读拒绝、未确认权威/角色矩阵、跨存档隔离、共享知识去重与容量/损坏不覆盖、R1 非目标 `doneEating` 忽略与快照引用/载荷绑定、4096/16384/32768 压力与多玩家共享知识（Base Tests 284/284、Production 1085/1085，详见 [TESTING.md](TESTING.md) B7.2/B7.2-R1）；真实双机、分屏玩家身份/SMAPI 事件时序、运行期 `Harmony.GetPatchInfo`/克隆探针、客机实际食用体验、重连与存档读回未实机验证，不将自动化/纯逻辑测试表述为联机验收通过；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持。
+
+
+### B7.3-A 加工数据契约/转换/规则引擎多人边界（2026-12-19，纯逻辑自动化验收候选；B7.3-B/C 未实现）
+
+- **无新增同步协议/写入权限**：B7.3-A 全部为 Base internal 纯逻辑（数据契约、规则校验/解析、转换、双指纹、堆叠等价纯判定、评价适配），不新增网络消息、客机写入、权限/能力位、存档键或同步协议；`RealRemoteWritesEnabled=false` 保持。
+- **权威规则边界**：T05/T07 要求主机权威规则决定真实加工结果，客机不能自行决定加工加成；本阶段加工规则集来自 Base 最终内容资产并按存档/规则集指纹管理，加工产品 `SaveId` 必须与当前存档匹配且完整性校验通过才可评价/加成/堆叠（`ProcessingStackPolicy.CanUseGeneticBonus` 要求明确当前存档上下文）；`ProcessingEvaluationAdapter` 对客机未确认权威（`GuestUnverified`）、跨存档或隔离产品返回 `MissingTrustedInput`，Hardcore 投影不泄露分值/等级/诊断/来源；`BuildSubject` 不携带来源摘要，避免堆叠等价产品因来源不同评价不同。
+- **后续阶段**：真实机器输入输出/库存堆叠/收取/商店/销毁的 Host 受保护事务协作、客机权限与跨端一致性须在 B7.3-B 单独评估并获批（不新增完整多人配置同步协议；未知权威规则不得产生客机权威评价或加工加成）；加工产品品鉴多人/客机路径留 B7.3-C；真实双机/分屏/存档读回/B10 平衡未实机验证。B5.4 保持未完成，X02/X03 仍在 B7 后 B8 前。

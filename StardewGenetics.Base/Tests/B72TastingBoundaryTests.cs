@@ -79,8 +79,9 @@ public sealed class B72TastingBoundaryTests
             B72TestSupport.Acidity,B72TestSupport.Aroma,B72TestSupport.Spiciness,B72TestSupport.Sweetness
         }.OrderBy(value=>value,StringComparer.Ordinal).ToArray(),
             asset[BaseOfficialContent.OwnerId].Tasting!.SensoryEffectIds!.OrderBy(value=>value,StringComparer.Ordinal).ToArray());
-        Assert.Equal(0,asset[BaseOfficialContent.OwnerId].ProcessingMappings!.ContractVersion);
-        Assert.Equal("PendingB7.3A",asset[BaseOfficialContent.OwnerId].ProcessingMappings!.Status);
+        Assert.Equal(1,asset[BaseOfficialContent.OwnerId].ProcessingMappings!.ContractVersion);
+        Assert.Equal("Active",asset[BaseOfficialContent.OwnerId].ProcessingMappings!.Status);
+        Assert.Equal(9,asset[BaseOfficialContent.OwnerId].ProcessingMappings!.Rules!.Count);
         Assert.Equal(new[]{"RawMaterial"},Enum.GetNames(typeof(TastingSubjectKind)));
     }
 

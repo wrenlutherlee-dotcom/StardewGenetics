@@ -89,11 +89,12 @@ internal sealed class EvaluationEconomicEffectsConfig
     public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
-/// <summary>加工表型映射待定契约；B7.3-A 调查完成前不实现具体映射字段或执行器。</summary>
+/// <summary>加工表型映射契约：旧版 ContractVersion 0/PendingB7.3A 占位保持兼容，ContractVersion 1/Active 声明实际转换规则。</summary>
 internal sealed class EvaluationProcessingMappingsConfig
 {
     public int? ContractVersion {get;set;}
     public string? Status {get;set;}
+    public List<ProcessingRuleConfig>? Rules {get;set;}
 
     [JsonExtensionData]
     public Dictionary<string,JsonElement>? Additional {get;set;}
@@ -136,8 +137,8 @@ internal sealed record EvaluationEconomicEffectsDefinition(
     decimal StaminaRecoveryBonusCap,
     bool ApplyProcessingTimeReductionToCrossDayMachines);
 
-/// <summary>已校验的加工映射待定契约标记。</summary>
-internal sealed record EvaluationProcessingContractDefinition(int ContractVersion,string Status);
+/// <summary>已校验的加工映射契约标记；RuleCount 为当前契约声明的有效加工规则数量。</summary>
+internal sealed record EvaluationProcessingContractDefinition(int ContractVersion,string Status,int RuleCount);
 
 /// <summary>有效内容包元数据，参与规则集指纹与诊断。</summary>
 internal sealed record EvaluationPackInfo(string OwnerId,string Version,int FormatVersion);
@@ -154,7 +155,8 @@ internal sealed class EvaluationRuleSet
         IReadOnlySet<string> knownEffectIds,
         bool isTrusted,
         IReadOnlyList<string>? tastingSensoryEffectIds=null,
-        IReadOnlyList<string>? officialTastingSensoryEffectIds=null)
+        IReadOnlyList<string>? officialTastingSensoryEffectIds=null,
+        IReadOnlyList<ProcessingRuleDefinition>? processingRules=null)
     {
         Rules=rules??Array.Empty<EvaluationRuleDefinition>();
         Packs=packs??Array.Empty<EvaluationPackInfo>();
@@ -171,14 +173,18 @@ internal sealed class EvaluationRuleSet
             .OrderBy(id=>id,StringComparer.Ordinal).ToArray());
         UseIds=Array.AsReadOnly(Rules.Select(rule=>rule.UseId).Distinct(StringComparer.Ordinal)
             .OrderBy(id=>id,StringComparer.Ordinal).ToArray());
+        ProcessingRules=Array.AsReadOnly((processingRules??Array.Empty<ProcessingRuleDefinition>())
+            .OrderBy(rule=>rule.OwnerId,StringComparer.Ordinal)
+            .ThenBy(rule=>rule.RuleId,StringComparer.Ordinal).ToArray());
         Fingerprint=EvaluationFingerprint.RuleSet(Rules,Packs,EconomicEffects,ProcessingContracts,
-            TastingSensoryEffectIds);
+            TastingSensoryEffectIds,ProcessingRules);
     }
 
     internal IReadOnlyList<EvaluationRuleDefinition> Rules {get;}
     internal IReadOnlyList<EvaluationPackInfo> Packs {get;}
     internal IReadOnlyDictionary<string,EvaluationEconomicEffectsDefinition> EconomicEffects {get;}
     internal IReadOnlyDictionary<string,EvaluationProcessingContractDefinition> ProcessingContracts {get;}
+    internal IReadOnlyList<ProcessingRuleDefinition> ProcessingRules {get;}
     internal IReadOnlyList<string> Diagnostics {get;}
     internal IReadOnlySet<string> KnownEffectIds {get;}
     internal IReadOnlyList<string> UseIds {get;}
@@ -212,8 +218,11 @@ internal sealed class EvaluationContentValidationResult
 internal static class BaseEvaluationContent
 {
     internal const int CurrentFormatVersion=1;
-    internal const int ProcessingContractVersion=0;
-    internal const string ProcessingPendingStatus="PendingB7.3A";
+    internal const int ProcessingContractVersion=1;
+    internal const string ProcessingActiveStatus="Active";
+    internal const int LegacyProcessingContractVersion=0;
+    internal const string LegacyProcessingPendingStatus="PendingB7.3A";
+    internal const string ProcessingPendingStatus=LegacyProcessingPendingStatus;
 
     internal const string ProductionUseId=BaseOfficialContent.OwnerId+".use.production";
     internal const string FreshEatingUseId=BaseOfficialContent.OwnerId+".use.fresh_eating";
@@ -357,10 +366,7 @@ internal static class BaseEvaluationContent
                 }
             },
             EconomicEffects=DefaultEconomicEffectsConfig(),
-            ProcessingMappings=new EvaluationProcessingMappingsConfig
-            {
-                ContractVersion=ProcessingContractVersion,Status=ProcessingPendingStatus
-            },
+            ProcessingMappings=BaseProcessingContent.DefaultMappingsConfig(),
             Tasting=DefaultTastingConfig()
         };
     }
@@ -461,12 +467,14 @@ internal static class EvaluationContentValidator
         var validPacks=new List<EvaluationPackInfo>();
         var validEconomics=new Dictionary<string,EvaluationEconomicEffectsDefinition>(StringComparer.Ordinal);
         var validProcessing=new Dictionary<string,EvaluationProcessingContractDefinition>(StringComparer.Ordinal);
+        var validProcessingRules=new List<ProcessingRuleDefinition>();
         var validTasting=new Dictionary<string,List<string>>(StringComparer.Ordinal);
         var validOwners=new HashSet<string>(StringComparer.Ordinal);
         if(packs==null)
         {
             diagnostics.Add("Evaluation content asset is unavailable.");
-            return BuildResult(validRules,validPacks,validEconomics,validProcessing,validTasting,diagnostics,known,false,validOwners);
+            return BuildResult(validRules,validPacks,validEconomics,validProcessing,validProcessingRules,
+                validTasting,diagnostics,known,false,validOwners);
         }
 
         int processed=0;
@@ -481,7 +489,7 @@ internal static class EvaluationContentValidator
             var packDiagnostics=new List<string>();
             string packKey=pair.Key??string.Empty;
             string owner=ValidateOnePack(packKey,pair.Value,known,packDiagnostics,validRules,validPacks,
-                validEconomics,validProcessing,validTasting);
+                validEconomics,validProcessing,validProcessingRules,validTasting);
             if(packDiagnostics.Count==0&&owner.Length>0)
             {
                 validOwners.Add(owner);
@@ -491,14 +499,15 @@ internal static class EvaluationContentValidator
                 diagnostics.Add($"Content pack '{pair.Key??"<null>"}': {diagnostic}");
         }
         diagnostics.Sort(StringComparer.Ordinal);
-        return BuildResult(validRules,validPacks,validEconomics,validProcessing,validTasting,diagnostics,known,
-            catalogTrusted,validOwners);
+        return BuildResult(validRules,validPacks,validEconomics,validProcessing,validProcessingRules,validTasting,
+            diagnostics,known,catalogTrusted,validOwners);
     }
 
     private static EvaluationContentValidationResult BuildResult(
         List<EvaluationRuleDefinition> rules,List<EvaluationPackInfo> packs,
         Dictionary<string,EvaluationEconomicEffectsDefinition> economics,
         Dictionary<string,EvaluationProcessingContractDefinition> processing,
+        List<ProcessingRuleDefinition> processingRules,
         Dictionary<string,List<string>> tasting,
         List<string> diagnostics,HashSet<string> known,bool catalogTrusted,
         HashSet<string> validOwners)
@@ -516,7 +525,9 @@ internal static class EvaluationContentValidator
             new Dictionary<string,EvaluationEconomicEffectsDefinition>(economics,StringComparer.Ordinal),
             new Dictionary<string,EvaluationProcessingContractDefinition>(processing,StringComparer.Ordinal),
             diagnostics.AsReadOnly(),known,catalogTrusted&&validOwners.Contains(BaseOfficialContent.OwnerId),
-            sensory,officialSensory);
+            sensory,officialSensory,
+            processingRules.OrderBy(rule=>rule.OwnerId,StringComparer.Ordinal)
+                .ThenBy(rule=>rule.RuleId,StringComparer.Ordinal).ToArray());
         return new EvaluationContentValidationResult(ruleSet,diagnostics.AsReadOnly(),validOwners);
     }
 
@@ -524,6 +535,7 @@ internal static class EvaluationContentValidator
         List<string> diagnostics,List<EvaluationRuleDefinition> rules,List<EvaluationPackInfo> packs,
         Dictionary<string,EvaluationEconomicEffectsDefinition> economics,
         Dictionary<string,EvaluationProcessingContractDefinition> processing,
+        List<ProcessingRuleDefinition> processingRules,
         Dictionary<string,List<string>> tasting)
     {
         if(pack==null)
@@ -597,19 +609,14 @@ internal static class EvaluationContentValidator
             diagnostics.Add("Official Base content must define EconomicEffects.");
 
         EvaluationProcessingContractDefinition? processingContract=null;
+        var localProcessingRules=new List<ProcessingRuleDefinition>();
         if(pack.ProcessingMappings!=null)
         {
-            if(HasUnknownFields(pack.ProcessingMappings.Additional,out var processingUnknown))
-                diagnostics.Add("ProcessingMappings unknown fields: "+processingUnknown);
-            else if(pack.ProcessingMappings.ContractVersion!=BaseEvaluationContent.ProcessingContractVersion)
-                diagnostics.Add($"ProcessingMappings ContractVersion must be {BaseEvaluationContent.ProcessingContractVersion} (pending B7.3-A contract).");
-            else if(!string.Equals(pack.ProcessingMappings.Status,BaseEvaluationContent.ProcessingPendingStatus,StringComparison.Ordinal))
-                diagnostics.Add($"ProcessingMappings Status must be '{BaseEvaluationContent.ProcessingPendingStatus}' (pending B7.3-A contract).");
-            else processingContract=new EvaluationProcessingContractDefinition(
-                pack.ProcessingMappings.ContractVersion.Value,pack.ProcessingMappings.Status!);
+            processingContract=ProcessingContentValidator.ValidateMappings(pack.OwnerId,pack.Version??string.Empty,
+                pack.ProcessingMappings,known,diagnostics,localProcessingRules);
         }
         else if(string.Equals(pack.OwnerId,BaseOfficialContent.OwnerId,StringComparison.Ordinal))
-            diagnostics.Add("Official Base content must define ProcessingMappings pending contract.");
+            diagnostics.Add("Official Base content must define ProcessingMappings.");
 
         List<string>? sensoryEffects=null;
         if(pack.Tasting!=null)
@@ -656,6 +663,7 @@ internal static class EvaluationContentValidator
         packs.Add(new EvaluationPackInfo(pack.OwnerId,pack.Version!,pack.FormatVersion));
         if(economic!=null)economics[pack.OwnerId]=economic;
         if(processingContract!=null)processing[pack.OwnerId]=processingContract;
+        processingRules.AddRange(localProcessingRules);
         if(sensoryEffects!=null)tasting[pack.OwnerId]=sensoryEffects;
         return pack.OwnerId;
     }
@@ -786,7 +794,7 @@ internal static class EvaluationContentValidator
         rules.Add(normalized);
     }
 
-    private static List<string> NormalizeConstraint(List<string>? values,string field,string ruleId,
+    internal static List<string> NormalizeConstraint(List<string>? values,string field,string ruleId,
         List<string> diagnostics)
     {
         var result=new List<string>();
@@ -1202,7 +1210,8 @@ internal static class EvaluationFingerprint
         IReadOnlyList<EvaluationPackInfo> packs,
         IReadOnlyDictionary<string,EvaluationEconomicEffectsDefinition> economics,
         IReadOnlyDictionary<string,EvaluationProcessingContractDefinition> processing,
-        IReadOnlyList<string>? tastingSensoryEffectIds=null)
+        IReadOnlyList<string>? tastingSensoryEffectIds=null,
+        IReadOnlyList<ProcessingRuleDefinition>? processingRules=null)
     {
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))
@@ -1243,6 +1252,17 @@ internal static class EvaluationFingerprint
                 writer.WriteString("OwnerId",pair.Key);
                 writer.WriteNumber("ContractVersion",pair.Value.ContractVersion);
                 writer.WriteString("Status",pair.Value.Status);
+                writer.WriteNumber("RuleCount",pair.Value.RuleCount);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("ProcessingRules");
+            foreach(var rule in (processingRules??Array.Empty<ProcessingRuleDefinition>())
+                         .OrderBy(item=>item.OwnerId,StringComparer.Ordinal)
+                         .ThenBy(item=>item.RuleId,StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                ProcessingFingerprint.WriteRuleBody(writer,rule,includeIdentity:true);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();

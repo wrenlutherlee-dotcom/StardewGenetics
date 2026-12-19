@@ -34,11 +34,8 @@ public sealed class B71EvaluationContentAndServiceTests
 
     private static EvaluationEconomicEffectsConfig EconomicConfig()=>BaseEvaluationContent.DefaultEconomicEffectsConfig();
 
-    private static EvaluationProcessingMappingsConfig ProcessingConfig()=>new()
-    {
-        ContractVersion=BaseEvaluationContent.ProcessingContractVersion,
-        Status=BaseEvaluationContent.ProcessingPendingStatus
-    };
+    private static EvaluationProcessingMappingsConfig ProcessingConfig()=>
+        BaseProcessingContent.DefaultMappingsConfig();
 
     private static EvaluationContentPack Pack(string owner,IEnumerable<EvaluationRuleConfig> rules,
         EvaluationGradeThresholdsConfig? thresholds=null,bool includeContracts=false)
@@ -557,8 +554,10 @@ public sealed class B71EvaluationContentAndServiceTests
         Assert.False(economic.ApplyProcessingTimeReductionToCrossDayMachines);
         var processing=Assert.Single(validation.RuleSet.ProcessingContracts);
         Assert.Equal(BaseOfficialContent.OwnerId,processing.Key);
-        Assert.Equal(0,processing.Value.ContractVersion);
-        Assert.Equal("PendingB7.3A",processing.Value.Status);
+        Assert.Equal(1,processing.Value.ContractVersion);
+        Assert.Equal("Active",processing.Value.Status);
+        Assert.Equal(9,processing.Value.RuleCount);
+        Assert.Equal(9,validation.RuleSet.ProcessingRules.Count);
         var known=KnownOfficial();
         Assert.All(validation.RuleSet.Rules.SelectMany(rule=>rule.Criteria),
             criterion=>Assert.Contains(criterion.EffectId,known));
