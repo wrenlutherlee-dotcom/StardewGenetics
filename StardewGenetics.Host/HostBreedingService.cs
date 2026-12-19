@@ -399,12 +399,10 @@ internal sealed class HostBreedingService
             var batches=new List<HostBreedingBatchView>(breeding.Batches.Count);
             foreach(var batch in breeding.Batches)
             {
-                var effective=batch.Status switch
-                {
-                    HostBreedingPersistedStatus.Claimed=>HostBreedingBatchStatus.Claimed,
-                    HostBreedingPersistedStatus.Failed=>HostBreedingBatchStatus.Failed,
-                    _=>currentDay>=batch.ReadyDay?HostBreedingBatchStatus.Ready:HostBreedingBatchStatus.InProgress
-                };
+                // 已终结（全部领取完成/已取消结算）批次保留后台家系与恢复记录，但不再参与活动列表查询。
+                if(batch.Status is HostBreedingPersistedStatus.Claimed or HostBreedingPersistedStatus.Failed)continue;
+                var effective=currentDay>=batch.ReadyDay
+                    ?HostBreedingBatchStatus.Ready:HostBreedingBatchStatus.InProgress;
                 var parents=batch.Parents.Select(parent=>new HostBreedingParentView(parent.Index,
                     parent.MaterialId,parent.Template.QualifiedItemId,ResolveDisplayName(parent.Template),
                     parent.Template.Quality,parent.Template.Color,
@@ -418,7 +416,10 @@ internal sealed class HostBreedingService
                     ResolveLookup(output.MaterialId,output.Template,batch.SpeciesId,state))).ToArray();
                 batches.Add(new HostBreedingBatchView(batch.BatchId,batch.Kind.ToString(),batch.RuleId,
                     batch.SpeciesId,effective,batch.SubmittedDay,batch.ReadyDay,batch.Attempts,
-                    batch.Outputs.Count,parents,attempts,outputs));
+                    batch.Outputs.Count,parents,attempts,outputs)
+                {
+                    ClaimedOutputCount=batch.Outputs.Count(output=>output.Claimed)
+                });
             }
             return new HostBreedingSnapshot(HostBreedingReadStatus.Available,null,raw.Revision,revision,
                 currentDay,batches.AsReadOnly());

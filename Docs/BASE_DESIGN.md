@@ -1449,3 +1449,11 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 
 - Base `GameplayProfessionPolicies.EvaluateEngineeringUnlock` 接受合法负 `long` 玩家 ID，与 Host 有符号身份解析统一；`BreedingRuntime.Submit` 对所有育种 API 结果设置 `pendingUiRefresh=true`，使失败补偿后工作台按 Host 权威资格重建列表（不修改/放宽任何过滤、资格或存档门禁，不绕过 Host 重新校验）。
 - 材料资格与列表映射继续复用 `MaterialEligibilityRules`/`HostMaterialEligibilityLogic`：实验植株在育种父本列表保持 Relevant/Eligible，在种质资源库保持 Relevant 且以 `bank.inventory.reason.seedling-not-allowed` 展示禁用原因；未新增 Base 存档字段、API、版本或配置变更。新增 Base `AlphaR05R1BreedingBaseTests` 3 项；Base **488/488**、Production **1247/1247**，真实游戏/UI 未实机验证。
+
+
+## Alpha R05-R2 设计修订（2026-12-20）
+
+- **修订人工育种领取契约**：此前“领取同时交付亲本与产物”的约定作废。最终育种产物仅为子代种子；亲本保留且不消耗，在全部子代种子领取完毕后同事务解除占用返还，但不计为领取产物、不进入领取产物列表、不计入领取产物数量；子代种子数量继续遵循现有产量规则。支持空槽不足时分批领取与失败重试；全部领取完毕后批次自动退出工作台列表（保留后台家系/恢复记录）；一键领取按稳定顺序复用单批领取事务。
+- **实验植株种质资源库**：实验植株以显式 `seedling` 角色支持存入/取出/整叠存取，与普通遗传材料同等的数量与模板保真；界面资格与 Host 执行一致。
+- **等价堆叠与家系**：同物种/基因型/世代/始祖来源且实际玩法属性一致的实验植株允许原生堆叠；技术元数据不单独阻断；不同个体节点的同基因型合并沿用 Core 既有 `Mixed` 家系语义并保留原家系标识与双来源追溯。
+- **背包 F8**：原版背包打开时可对当前悬停的合法遗传绑定物品按 F8 打开详情，关闭后恢复原背包；不误用手持/世界植株，不修改物品；世界 Shift 摘要和普通背包无 Shift 摘要保持。

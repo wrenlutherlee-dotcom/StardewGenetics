@@ -159,7 +159,8 @@ internal enum HostBreedingPersistedStatus { InProgress, Claimed, Failed }
 internal sealed record HostBreedingParentState(int Index,string MaterialId,HostGeneBankTemplate Template);
 internal sealed record HostBreedingAttemptState(int Index,string Status,string? FusionStatus,bool? Viable,bool? Fertile,
     int? Ploidy,string? OutputMaterialId);
-internal sealed record HostBreedingOutputState(int Index,int AttemptIndex,string MaterialId,HostGeneBankTemplate Template);
+internal sealed record HostBreedingOutputState(int Index,int AttemptIndex,string MaterialId,HostGeneBankTemplate Template,
+    bool Claimed=false);
 
 internal sealed record HostBreedingBatchState(string BatchId,HostBreedingBatchKind Kind,string SpeciesId,string RuleId,
     HostBreedingPersistedStatus Status,long SubmittedDay,long ReadyDay,int Attempts,
@@ -228,6 +229,7 @@ internal static class HostBreedingStateCodec
         public int AttemptIndex {get;set;}
         public string MaterialId {get;set;}="";
         public TemplateDto? Template {get;set;}
+        public bool Claimed {get;set;}
     }
 
     private sealed class BatchDto
@@ -303,7 +305,8 @@ internal static class HostBreedingStateCodec
                     Index=output.Index,
                     AttemptIndex=output.AttemptIndex,
                     MaterialId=output.MaterialId,
-                    Template=ToDto(output.Template)
+                    Template=ToDto(output.Template),
+                    Claimed=output.Claimed
                 }).ToList()
             }).ToList()
         };
@@ -360,7 +363,8 @@ internal static class HostBreedingStateCodec
             {
                 var template=FromDto(output.Template);
                 if(template==null){error="host.breeding.payload_invalid";return false;}
-                outputs.Add(new HostBreedingOutputState(output.Index,output.AttemptIndex,output.MaterialId,template));
+                outputs.Add(new HostBreedingOutputState(output.Index,output.AttemptIndex,output.MaterialId,template,
+                    output.Claimed));
             }
             batches.Add(new HostBreedingBatchState(batch.BatchId,batch.Kind,batch.SpeciesId,batch.RuleId,
                 batch.Status,batch.SubmittedDay,batch.ReadyDay,batch.Attempts,parents,attempts,outputs));
@@ -444,7 +448,8 @@ internal static class HostBreedingStateCodec
                     error="host.breeding.payload_invalid";
                     return false;
                 }
-                if(batch.Status==HostBreedingPersistedStatus.InProgress&&!activeSlotIds.Add(output.MaterialId))
+                if(batch.Status==HostBreedingPersistedStatus.InProgress&&!output.Claimed&&
+                    !activeSlotIds.Add(output.MaterialId))
                 {
                     error="host.breeding.payload_invalid";
                     return false;
@@ -514,7 +519,7 @@ internal static class HostBreedingInvariant
         {
             foreach(var parent in batch.Parents)
                 if(!ValidateMaterial(core,batch,parent.MaterialId,parent.Template,mappings,out error))return false;
-            foreach(var output in batch.Outputs)
+            foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 if(!ValidateOutput(core,batch,output.MaterialId,output.Template,mappings,out error))return false;
         }
         return true;
@@ -574,7 +579,7 @@ internal static class HostBreedingObservation
         {
             foreach(var parent in batch.Parents)
                 Add(result,saveId,parent.MaterialId,parent.Template,batch.SpeciesId);
-            foreach(var output in batch.Outputs)
+            foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 Add(result,saveId,output.MaterialId,output.Template,batch.SpeciesId);
         }
         return result.AsReadOnly();

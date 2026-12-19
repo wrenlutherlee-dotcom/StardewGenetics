@@ -218,6 +218,9 @@ internal sealed class BreedingBatchEntry : ObservableObject
     public string Summary {get;}
     public string AttemptBreakdown {get;}
     public bool HasAttemptBreakdown=>!string.IsNullOrWhiteSpace(AttemptBreakdown);
+    public int RemainingOutputCount=>Math.Max(0,Batch.OutputCount-Batch.ClaimedOutputCount);
+    public bool HasRemainingOutputs=>RemainingOutputCount>0;
+    public bool CanAutoClaim=>CanClaim&&HasRemainingOutputs;
     public string DisplayLine=>string.Concat(KindLabel," · ",StatusLabel," · ",Summary);
     public float Opacity=>CanClaim?1f:0.8f;
 }
@@ -305,6 +308,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private HostGameplayQuoteResult? nurseryQuote;
     private HostGameplayQuoteResult? batchQuote;
     private bool showPolicyDetails;
+    private bool claimingAll;
 
     internal BreedingWorkbenchViewModel(Func<BreedingViewSource> sourceReader,IGeneticsQuery? query,
         GeneticsCatalog? catalog,BreedingContentPack config,GeneticsBrowserText text,
@@ -657,6 +661,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public bool IsInventoryEmpty=>inventory.Count==0;
     public bool HasBatches=>batches.Count>0;
     public bool IsBatchesEmpty=>batches.Count==0;
+    public string ClaimAllLabel=>text.Text("workbench.batch.claim-all");
+    public bool CanClaimAll=>Source().CanWrite&&!claimingAll&&batches.Any(entry=>entry.CanAutoClaim);
+    public float ClaimAllOpacity=>CanClaimAll?1f:0.45f;
     public string FirstParentActionLabel=>page switch
     {
         BreedingWorkbenchPage.Nursery=>text.Text("workbench.action.select-harvest"),
@@ -803,7 +810,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         lastBreedingRevision=source.BreedingRevision;
         SyncSelections();
         RebuildInventory();
-        batches=source.Batches.Select(BuildBatch).ToArray();
+        batches=(source.Batches??Array.Empty<HostBreedingBatchView>())
+            .Where(batch=>batch!=null&&batch.Status is not (HostBreedingBatchStatus.Claimed or HostBreedingBatchStatus.Failed))
+            .Select(BuildBatch).ToArray();
         RefreshQuotes();
         if(source.Status!=HostBreedingReadStatus.Available)
             statusMessage=text.Text("workbench.status."+(source.Status==HostBreedingReadStatus.Corrupt
@@ -1014,8 +1023,13 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 CultureInfo.InvariantCulture))
             :batch.Status==HostBreedingBatchStatus.Ready
                 ?text.Text("workbench.batch.ready_progress"):string.Empty;
-        string summary=text.Format("workbench.batch.summary",
-            batch.Attempts.ToString(CultureInfo.InvariantCulture),batch.OutputCount.ToString(CultureInfo.InvariantCulture));
+        string summary=batch.ClaimedOutputCount>0&&batch.RemainingOutputCount>0
+            ?text.Format("workbench.batch.summary.partial",batch.Attempts.ToString(CultureInfo.InvariantCulture),
+                batch.OutputCount.ToString(CultureInfo.InvariantCulture),
+                batch.ClaimedOutputCount.ToString(CultureInfo.InvariantCulture),
+                batch.RemainingOutputCount.ToString(CultureInfo.InvariantCulture))
+            :text.Format("workbench.batch.summary",
+                batch.Attempts.ToString(CultureInfo.InvariantCulture),batch.OutputCount.ToString(CultureInfo.InvariantCulture));
         var breakdown=new List<string>();
         foreach(var group in (batch.AttemptResults??Array.Empty<HostBreedingAttemptView>())
             .GroupBy(AttemptKey).OrderBy(group=>group.Key,StringComparer.Ordinal))
@@ -1023,7 +1037,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             string label=text.SafeText("breeding.outcome."+group.Key,group.Key);
             breakdown.Add(string.Concat(label," x",group.Count().ToString(CultureInfo.InvariantCulture)));
         }
-        bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite;
+        bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite&&!claimingAll;
         string claim=canClaim?text.Text("workbench.batch.claim"):text.Text("workbench.batch.claim_unavailable");
         return new BreedingBatchEntry(batch,status,claim,canClaim,progress,summary,
             string.Join(text.Text("tooltip.separator"),breakdown),text);
@@ -1044,7 +1058,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         foreach(var name in new[]
         {
             nameof(Pages),nameof(InventoryHeader),nameof(Entries),nameof(HasEntries),nameof(IsInventoryEmpty),
-            nameof(Batches),nameof(HasBatches),nameof(IsBatchesEmpty),nameof(StatusLabel),nameof(LastActionLabel),
+            nameof(Batches),nameof(HasBatches),nameof(IsBatchesEmpty),nameof(ClaimAllLabel),
+            nameof(CanClaimAll),nameof(ClaimAllOpacity),nameof(StatusLabel),nameof(LastActionLabel),
             nameof(LastErrorLabel),nameof(HasLastError),nameof(LastActionFailed),nameof(StartOperationLabel),
             nameof(SecondaryOperationLabel),nameof(ShowNurseryControls),nameof(ShowBatchControls),
             nameof(ShowPredictionControls),nameof(ShowHighPrecisionAction),nameof(ShowTargetSelection),
@@ -1617,6 +1632,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public void ClaimBatch(BreedingBatchEntry? entry)
     {
         lastActionFailed=false;
+        if(claimingAll)return;
         if(!CheckWritable())return;
         if(entry==null||!entry.CanClaim){SetError("workbench.error.claim-unavailable");return;}
         var source=Source();
@@ -1631,6 +1647,87 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             r=>text.Format("workbench.action.claim.success",
                 r.CreatedCount.ToString(CultureInfo.InvariantCulture)));
         lastActionMessage=lastError??statusMessage;
+        Refresh();
+    }
+
+    /// <summary>
+    /// 一键领取：按稳定顺序逐批复用现有单批领取事务，跳过未完成/无剩余产物/不具资格批次；
+    /// 背包不足或任一事务失败立即停止后续并保留已成功结果，统一刷新并反馈批次数、产物数与原因。
+    /// </summary>
+    public void ClaimAllBatches()
+    {
+        if(claimingAll)return;
+        lastActionFailed=false;
+        if(!CheckWritable())return;
+        Refresh();
+        var candidates=batches.Where(entry=>entry.Batch.Status==HostBreedingBatchStatus.Ready&&
+                entry.Batch.RemainingOutputCount>0&&Source().CanWrite)
+            .OrderBy(entry=>entry.Batch.SubmittedDay)
+            .ThenBy(entry=>entry.Batch.ReadyDay)
+            .ThenBy(entry=>entry.Batch.BatchId,StringComparer.Ordinal)
+            .Select(entry=>entry.Batch.BatchId).ToArray();
+        if(candidates.Length==0)
+        {
+            statusMessage=text.Text("workbench.action.claim-all.empty");
+            lastActionMessage=statusMessage;
+            lastActionFailed=false;
+            Refresh();
+            return;
+        }
+        claimingAll=true;
+        int claimedBatches=0,claimedOutputs=0;
+        string? stopReason=null;
+        try
+        {
+            NotifyAll();
+            foreach(string batchId in candidates)
+            {
+                Refresh();
+                var current=batches.FirstOrDefault(entry=>string.Equals(entry.Batch.BatchId,batchId,StringComparison.Ordinal));
+                if(current==null||current.Batch.Status!=HostBreedingBatchStatus.Ready||
+                    current.Batch.RemainingOutputCount<=0||!Source().CanWrite)continue;
+                var source=Source();
+                var request=new HostBreedingRequest(
+                    RequestId:Guid.NewGuid().ToString("N"),
+                    Action:HostBreedingAction.ClaimBatch,
+                    ExpectedCoreRevision:source.CoreRevision,
+                    ExpectedBreedingRevision:source.BreedingRevision,
+                    Quantity:1,
+                    BatchId:batchId);
+                var result=operations.Submit(request);
+                if(result.Status is not (HostOperationStatus.Completed or HostOperationStatus.Reused))
+                {
+                    stopReason=ResolveError(result.ErrorCode);
+                    lastError=stopReason;
+                    break;
+                }
+                claimedBatches++;
+                claimedOutputs+=Math.Max(0,result.CreatedCount);
+                cache.Clear();
+                ClearPredictionResult();
+                Refresh();
+                var after=batches.FirstOrDefault(entry=>string.Equals(entry.Batch.BatchId,batchId,StringComparison.Ordinal));
+                if(after!=null&&after.Batch.Status==HostBreedingBatchStatus.Ready&&after.Batch.RemainingOutputCount>0)
+                {
+                    // 事务成功但该批次仍有剩余产物（空槽不足导致的部分领取）：停止后续批次。
+                    stopReason=ResolveError("host.breeding.no_space");
+                    lastError=stopReason;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            claimingAll=false;
+        }
+        lastActionFailed=stopReason!=null;
+        var summary=text.Format("workbench.action.claim-all.success",
+            claimedBatches.ToString(CultureInfo.InvariantCulture),claimedOutputs.ToString(CultureInfo.InvariantCulture));
+        if(stopReason!=null)
+            summary=string.Concat(summary," ",text.Format("workbench.action.claim-all.stopped",stopReason));
+        statusMessage=summary;
+        lastActionMessage=summary;
+        if(stopReason==null)lastError=null;
         Refresh();
     }
 

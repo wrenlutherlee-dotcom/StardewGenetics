@@ -262,3 +262,5 @@
 - `GameplayProfessionPolicies.EvaluateEngineeringUnlock` 接受合法负 `long` 玩家 ID（与 Host 有符号 ID 统一），其余上下文/等级/提供器失败仍 fail-closed。
 - `BreedingRuntime.Submit` 在每次育种 API 结果后设置 `pendingUiRefresh=true`，失败补偿后工作台/共享资格列表可刷新显示仍合法的材料；存档可用/写入门禁、多人只读/Alpha 单人限制与既有本地化错误处理未放宽。
 - 自动化验证：Production **1247/1247**、Base **488/488** 通过，Release 构建与开发包校验通过；真实 Stardew Valley/StardewUI 仍未实机验证。
+
+> **Alpha R05-R2（2026-12-20，自动化验收候选；待实机复验；未提交）：** 人工育种领取产物仅为子代种子（亲本不消耗、不列为领取产物，支持部分领取/失败重试/终结批次退出列表）；实验植株可按显式 seedling 角色存入/取出种质资源库；等价实验植株堆叠忽略 Host 内部技术元数据并保留同家系标识与既有 Core 混合家系/双来源语义；原版背包悬停合法遗传绑定物品按 F8 只读查看详情、关闭恢复背包，世界 Shift 摘要与普通背包无 Shift 摘要保持；批次列表顶部新增一键领取并稳定顺序复用单批事务、失败/空槽停止并反馈结果。Production 1250/1250、Base 491/491；真实游戏/StardewUI 未实机验证；详见 Docs/TESTING.md。

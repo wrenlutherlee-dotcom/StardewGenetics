@@ -34,3 +34,5 @@ B7.2（2026-12-19，B7.2-R1 定向自审后自动化验收候选）：Host 仅�
 - 实验植株堆叠/拆分/合并统一通过 `HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies` 解析显式非载体角色映射（不依赖缺失的 `item` 角色），保留移植天数/已移植等玩法属性；不同基因型继续由 Core 合并校验拒绝。
 - 育种提交在 `ExecuteOutcome` 中按 `outcome.AfterState` 重建 `afterSlots`；可拒绝且完整补偿的育种/规范批次事务通过恢复日志 `TryCancelUnapplied` 与 `WasRejectedCleanly` 净收敛，不再保留 `Applying` 意向或错误冻结会话/清空材料列表；真正不确定仍 fail-closed。`Submit` 异常仅在事务门禁已隔离时冻结。
 - 全 Host 单人玩家 ID 路径支持有符号 `long`（负 `UniqueMultiplayerID` 合法），单人育种路径不依赖多人会话/网络/远端协调器；多人仍明确暂停写入。Production **1247/1247**、Base **488/488**；真实游戏未实机验证。
+
+> **Alpha R05-R2（2026-12-20，自动化验收候选；待实机复验；未提交）：** 人工育种领取产物仅为子代种子（亲本不消耗、不列为领取产物，支持部分领取/失败重试/终结批次退出列表）；实验植株可按显式 seedling 角色存入/取出种质资源库；等价实验植株堆叠忽略 Host 内部技术元数据并保留同家系标识与既有 Core 混合家系/双来源语义；原版背包悬停合法遗传绑定物品按 F8 只读查看详情、关闭恢复背包，世界 Shift 摘要与普通背包无 Shift 摘要保持；批次列表顶部新增一键领取并稳定顺序复用单批事务、失败/空槽停止并反馈结果。Production 1250/1250、Base 491/491；真实游戏/StardewUI 未实机验证；详见 Docs/TESTING.md。

@@ -7,6 +7,7 @@ using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
+using StardewValley.Menus;
 using StardewValley.Objects;
 using StardewValley.TerrainFeatures;
 
@@ -504,9 +505,49 @@ internal sealed class CodexRuntime
         return false;
     }
 
+    /// <summary>当前活动菜单是否为原版背包页（独立 InventoryPage 或 GameMenu 背包标签页）。</summary>
+    internal static bool IsVanillaInventoryOpen()
+    {
+        var menu=Game1.activeClickableMenu;
+        if(menu is InventoryPage)return true;
+        return menu is GameMenu gameMenu&&gameMenu.currentTab==GameMenu.inventoryTab&&
+            gameMenu.GetCurrentPage() is InventoryPage;
+    }
+
+    private static InventoryPage? ActiveVanillaInventoryPage()
+    {
+        var menu=Game1.activeClickableMenu;
+        if(menu is InventoryPage page)return page;
+        if(menu is GameMenu gameMenu&&gameMenu.currentTab==GameMenu.inventoryTab)
+            return gameMenu.GetCurrentPage() as InventoryPage;
+        return null;
+    }
+
+    /// <summary>
+    /// 背包 F8 只读取当前鼠标悬停的原版背包槽物品：空槽、非存活引用返回 null，
+    /// 不回退到手持/游标物品、世界作物或过期的悬停缓存，也不修改物品或绑定。
+    /// </summary>
+    internal Item? ResolveOpenInventoryHoveredItem()
+    {
+        if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
+        var page=ActiveVanillaInventoryPage();
+        if(page?.inventory==null)return null;
+        var hovered=page.inventory.getItemAt(Game1.getMouseX(),Game1.getMouseY());
+        var player=Game1.player;
+        return InventoryInspectTarget.Select(InventoryInspectTarget.IsInventoryMenu(
+                Game1.activeClickableMenu is InventoryPage,
+                Game1.activeClickableMenu is GameMenu,PageTab(),GameMenu.inventoryTab),
+            hovered,item=>player.Items.Any(slot=>ReferenceEquals(slot,item)));
+    }
+
+    private static int PageTab()=>Game1.activeClickableMenu is GameMenu gameMenu?gameMenu.currentTab:-1;
+
     internal object? ResolveInspectTarget()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
+        // 背包打开时仅解析当前背包悬停物品；空槽/普通物/工具绝不回退到手持物品或世界植株。
+        if(IsVanillaInventoryOpen())return ResolveOpenInventoryHoveredItem();
+        if(Game1.activeClickableMenu!=null)return null;
         var recent=Hover.Recent(60);
         if(recent is Item recentItem)
         {

@@ -4,6 +4,7 @@ using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 using StardewUI.Framework;
 using StardewValley;
+using StardewValley.Menus;
 
 namespace StardewGenetics.Base;
 
@@ -56,6 +57,8 @@ internal sealed class GeneticsBrowserUi
         internal GeneBankViewModel? GeneBank;
         internal BreedingWorkbenchViewModel? Workbench;
         internal EngineeringWorkbenchViewModel? EngineeringWorkbench;
+        internal IClickableMenu? ReturnMenu;
+        internal bool ReturnMenuDependency;
     }
 
     private readonly IMonitor monitor;
@@ -181,6 +184,13 @@ internal sealed class GeneticsBrowserUi
         var controller=screen?.Controller;
         if(controller==null)return;
         var menu=controller.Menu;
+        var returnMenu=screen?.ReturnMenu;
+        bool returnDependency=screen?.ReturnMenuDependency==true;
+        if(screen!=null)
+        {
+            screen.ReturnMenu=null;
+            screen.ReturnMenuDependency=false;
+        }
         try
         {
             controller.Close();
@@ -190,6 +200,10 @@ internal sealed class GeneticsBrowserUi
             monitor.Log($"Base genetics browser close failed: {ex}",LogLevel.Warn);
         }
         if(ReferenceEquals(Game1.activeClickableMenu,menu))Game1.activeClickableMenu=null;
+        if(returnMenu!=null&&returnDependency)
+        {
+            try{returnMenu.RemoveDependency();}catch(Exception){}
+        }
         if(screen!=null&&ReferenceEquals(screen.Controller,controller))
         {
             screen.Controller=null;
@@ -236,23 +250,38 @@ internal sealed class GeneticsBrowserUi
 
     /// <summary>打开遗传材料详情面板；默认仅当前屏幕无其他菜单时打开，可按调用方要求安全替换当前菜单。</summary>
     internal (bool Success,string Message) OpenMaterialDetail(MaterialDetailViewModel viewModel,bool worldReady,
-        bool replaceExistingMenu)
+        bool replaceExistingMenu,IClickableMenu? returnMenu=null)
     {
         if(!IsReady)return (false,"StardewUI Continued UI is not initialized.");
         if(!worldReady)return (false,"Open material details after a save has been loaded.");
         var screen=CurrentScreen();
         if(screen.Controller!=null)return (false,"Another genetics menu is already open.");
+        IClickableMenu? detached=null;
         if(Game1.activeClickableMenu!=null)
         {
             if(!replaceExistingMenu)return (false,"Another menu is already open.");
-            try{Game1.activeClickableMenu.exitThisMenu(false);}
-            catch(Exception ex)
+            if(returnMenu!=null&&ReferenceEquals(Game1.activeClickableMenu,returnMenu))
             {
-                monitor.Log($"Base material detail could not close the previous menu: {ex.GetType().Name}",LogLevel.Warn);
-                return (false,"The previous menu could not be closed.");
+                // 背包详情：保留原版背包实例，增加依赖计数避免被 activeClickableMenu setter 释放。
+                try{returnMenu.AddDependency();}
+                catch(Exception ex)
+                {
+                    monitor.Log($"Base material detail could not retain the inventory menu: {ex.GetType().Name}",LogLevel.Warn);
+                    return (false,"The previous menu could not be retained.");
+                }
+                detached=returnMenu;
             }
-            if(Game1.activeClickableMenu!=null)
-                return (false,"Another menu is already open.");
+            else
+            {
+                try{Game1.activeClickableMenu.exitThisMenu(false);}
+                catch(Exception ex)
+                {
+                    monitor.Log($"Base material detail could not close the previous menu: {ex.GetType().Name}",LogLevel.Warn);
+                    return (false,"The previous menu could not be closed.");
+                }
+                if(Game1.activeClickableMenu!=null)
+                    return (false,"Another menu is already open.");
+            }
         }
         IMenuController? controller=null;
         try
@@ -267,11 +296,19 @@ internal sealed class GeneticsBrowserUi
             screen.GeneBank=null;
             screen.Workbench=null;
             screen.EngineeringWorkbench=null;
+            screen.ReturnMenu=detached;
+            screen.ReturnMenuDependency=detached!=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Material detail menu created.");
         }
         catch(Exception ex)
         {
+            if(detached!=null)
+            {
+                screen.ReturnMenu=null;
+                screen.ReturnMenuDependency=false;
+                try{detached.RemoveDependency();}catch(Exception){}
+            }
             DisposeFailedController(controller,screen);
             return (false,$"Opening the material detail menu failed: {ex.GetType().Name}: {ex.Message}");
         }
@@ -447,6 +484,11 @@ internal sealed class GeneticsBrowserUi
     private void OnControllerClosed(ScreenState screen,IMenuController controller)
     {
         if(!ReferenceEquals(screen.Controller,controller))return;
+        var returnMenu=screen.ReturnMenu;
+        bool returnDependency=screen.ReturnMenuDependency;
+        var closedMenu=controller.Menu;
+        screen.ReturnMenu=null;
+        screen.ReturnMenuDependency=false;
         screen.Controller=null;
         screen.Codex=null;
         screen.Detail=null;
@@ -455,5 +497,14 @@ internal sealed class GeneticsBrowserUi
         ReleaseEngineeringWorkbench(screen);
         try{controller.Dispose();}
         catch(Exception ex){monitor.Log($"Base genetics browser cleanup failed: {ex}",LogLevel.Warn);}
+        if(returnMenu==null)return;
+        try
+        {
+            // 详情关闭后返回打开详情前的原版背包实例；仅在当前没有其他菜单或仍是详情菜单时恢复。
+            if(Game1.activeClickableMenu==null||ReferenceEquals(Game1.activeClickableMenu,closedMenu))
+                Game1.activeClickableMenu=returnMenu;
+            if(returnDependency)returnMenu.RemoveDependency();
+        }
+        catch(Exception ex){monitor.Log($"Base material detail could not restore the inventory menu: {ex.GetType().Name}",LogLevel.Warn);}
     }
 }

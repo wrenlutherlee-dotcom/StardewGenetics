@@ -24,6 +24,15 @@ internal static class HostStackContract
     internal const string MaterialBindingKey="StardewGenetics.Host/material";
     internal const string CarrierBindingKey="StardewGenetics.Host/inheritanceCarrier";
 
+    /// <summary>
+    /// 堆叠稳定比较忽略绑定身份与 Host 内部技术元数据（批次、创建时间等），
+    /// 但保留实际玩法属性（如实验植株移栽减免/已使用标记），避免不同玩法效果误堆叠。
+    /// </summary>
+    internal static bool IsTechnicalMetadataKey(string key)=>
+        key==MaterialBindingKey||key==CarrierBindingKey||
+        key.StartsWith("StardewGenetics.Host/",StringComparison.Ordinal)&&
+            key!=HostBreeding.TransplantDaysKey&&key!=HostBreeding.TransplantUsedKey;
+
     /// <summary>判断原版 Item.canStackWith 的确定性字段条件是否满足（不含第三方动态补丁）</summary>
     internal static bool VanillaStackFieldsCompatible(HostStackView first,HostStackView second)
     {
@@ -50,8 +59,7 @@ internal static class HostStackContract
     {
         ArgumentNullException.ThrowIfNull(view);
         var data=view.ModData
-            .Where(pair=>!excludeBindingKeys||
-                pair.Key!=MaterialBindingKey&&pair.Key!=CarrierBindingKey)
+            .Where(pair=>!excludeBindingKeys||!IsTechnicalMetadataKey(pair.Key))
             .OrderBy(pair=>pair.Key,StringComparer.Ordinal)
             .Select(pair=>new[]{pair.Key,pair.Value}).ToArray();
         var bytes=JsonSerializer.SerializeToUtf8Bytes(new

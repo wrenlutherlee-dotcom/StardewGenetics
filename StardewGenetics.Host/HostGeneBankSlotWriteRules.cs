@@ -243,8 +243,8 @@ internal static class HostGeneBankSlotWriteRules
             }
 
             if(change.After.Quantity<=change.Before.Quantity)return null;
-            var mapping=bindings.Find("stardew",state.QualifiedItemId,HostGeneBank.ItemRole);
-            if(mapping==null||mapping.CarrierDefinitionId!=null||
+            var mapping=HostGeneBank.FindItemMapping(bindings,state.QualifiedItemId);
+            if(mapping==null||
                 !string.Equals(mapping.SpeciesId,
                     candidate(change.After.MaterialId)?.Record.Material.Identity.SpeciesId,StringComparison.Ordinal)||
                 !ValidateTemplateMaterial(outputTemplate,bindings,candidate,change.After.MaterialId,
@@ -275,8 +275,8 @@ internal static class HostGeneBankSlotWriteRules
         Func<string,TrackedMaterial?> find,string? materialId,int? exactQuantity,bool allowStored)
     {
         if(template==null||!template.Valid()||!HostGeneBank.ValidIdentifier(materialId))return false;
-        var mapping=bindings.Find("stardew",template.QualifiedItemId,HostGeneBank.ItemRole);
-        if(mapping==null||mapping.CarrierDefinitionId!=null)return false;
+        var mapping=HostGeneBank.FindItemMapping(bindings,template.QualifiedItemId);
+        if(mapping==null)return false;
         var material=find(materialId!);
         if(material==null||!string.Equals(material.Record.MaterialId,materialId,StringComparison.Ordinal)||
             material.Record.Material.Kind!=GeneticMaterialKind.Individual||

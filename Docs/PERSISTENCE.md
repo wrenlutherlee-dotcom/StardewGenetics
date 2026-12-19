@@ -393,3 +393,11 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **取消未应用尾项的确切条件**：`HostJointRecoveryJournal.TryCancelUnapplied(transactionId, checkpoint, baseline)` 仅在：日志当前头事务 ID 匹配、`CoreCompleted=false`、状态为 `NotApplied` 或 `Unknown`、未变更证据（`HarvestMutation`/`PlantingMutation`/`OrdinaryHarvestOutputs`/`InitialHarvestCheckpoint`/`EngineeringResources` 均为 null）、`BeforeCheckpointFingerprint` 精确等于同一会话 `session.Capture()` 指纹、提交计划所有变更槽在重新扫描基线中精确等于变更前态（`InspectCurrentIntentInventory == Before`）时允许：`NotApplied` 要求 `IsBatchInventoryOnly`（规范育种/批处理/种质库/工程意图）；`Unknown` 仅允许 `HostBreedingIntentValidation.IsBreedingInventoryOnly`（育种事务，含已完整补偿的 `BreedingMoney` 证据）。无历史时删除日志；有历史时仅保留上一已完成且匹配当前检查点的前缀（`RetainedBoundary`），要求 `CoreCompleted && Applied && MatchesCheckpoint(checkpoint, previous, previousHistory)`；任何不匹配/异常/非育种 Unknown 返回 false 并保持现有恢复阻断。该路径不修改 Core、库存、金币或事件，仅撤销从未进入 Core 提交且实体已证明回到基线的日志尾项。
 - **协调器与适配器契约**：`HostJointInventoryAdapter` 在 `preparePhysical` 拒绝（尚未 `MarkApplying`）或 `applyPhysical` 返回 `Rejected` 且重新读取物理库存/修订精确等于基线时尝试取消日志，并实现 `IRecoverableGeneticInventoryAdapter.WasRejectedCleanly`（默认 false，包装适配器转发；仅取消成功才返回 true）；`JointInventoryTransaction.Recover` 仅在此显式干净拒绝时返回 `Rejected`，否则仍返回 `RecoveryRequired`。育种 `HostBreedingService` 在 `ExecuteOutcome` 以 `outcome.AfterState` 重建 `afterSlots` 后才进行物理准备/写入/复核，失败时 `SmapiWritablePlayerSlots.Apply` 已按逆序补偿金币与槽位；旧版已存在的失败日志（`Unknown`+`BreedingMoney`）仍按 `ModEntry.OnSaveLoaded` 既有的 `HasBreedingMoneyEvidence`/检查点边界/库存对账规则处理，不修改真实日志或存档文件。
 - **行为结果**：可拒绝且已完整补偿的育种/批处理失败返回 `Rejected`（不调用 `BlockTransactions`、不阻塞后续事务、保持材料绑定/数量/资格与 Base 列表）；真正不确定、补偿失败、证据缺失、提交后不一致仍返回 `RecoveryRequired` 并冻结写入直至重载核验。新增 `AlphaR05R1BreedingRecoveryTests` 覆盖无历史失败、带历史失败截断、非育种 fail-closed 与检查点重载；未做实机存档窗口/崩溃恢复验证。
+
+
+## Alpha R05-R2 持久化与生命周期补充（2026-12-20）
+
+- `breeding-v1` 批次输出新增可选 `Claimed` 标记（旧载荷缺省 false，版本/键名不变）；部分领取批次保持 `InProgress` 持久状态并保留未领取产物虚拟槽与亲本占用，全部子代领取完毕置 `Claimed` 并同事务返还亲本；终结批次保留在扩展记录历史中有界裁剪，但不再进入活动快照。
+- 种质资源库记录模板现在允许并保留 `seedling` 显式映射物品及其 ModData（如 `transplant-days`），材料状态在 `core.active`/`core.stored` 间按既有事务切换，数量守恒。
+- 堆叠稳定指纹排除 Host 内部技术元数据键但不写入/迁移存档字段；同家系合并继续使用 Core 既有 `Mixed` 家系语义与 `BatchOrigin` 双来源记录。
+- 本轮未新增持久化键、同步协议或版本号。

@@ -214,11 +214,6 @@ internal static class HostMaterialEligibilityLogic
         TrackedMaterial material,GeneticMaterial definition,string[] provenRoles,bool active,
         SpeciesBinding[] itemBindings,string speciesId)
     {
-        bool seedlingMapping=itemBindings.Any(binding=>
-            string.Equals(binding.Role,HostBreeding.SeedlingRole,StringComparison.Ordinal)&&
-            string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal));
-        if(seedlingMapping)
-            return Fail(lookup,true,ReasonBankSeedlingNotAllowed,provenRoles);
         if(definition.Kind!=GeneticMaterialKind.Individual)
             return Fail(lookup,true,ReasonBankNotIndividual,provenRoles);
         if(!active)
@@ -226,9 +221,13 @@ internal static class HostMaterialEligibilityLogic
         bool hasItemMapping=itemBindings.Any(binding=>
             string.Equals(binding.Role,MaterialRoles.Item,StringComparison.Ordinal)&&
             string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal));
-        if(material.Quantity<1||!hasItemMapping)
+        bool hasSeedlingMapping=itemBindings.Any(binding=>
+            string.Equals(binding.Role,HostBreeding.SeedlingRole,StringComparison.Ordinal)&&
+            string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal));
+        if(material.Quantity<1||(!hasItemMapping&&!hasSeedlingMapping))
             return Fail(lookup,true,ReasonBankUnsupportedItem,provenRoles);
-        return Ok(lookup,provenRoles,MaterialRoles.Item);
+        // 实验植株与普通遗传材料同为个体材料，可按显式 seedling 角色存入/取出种质资源库。
+        return Ok(lookup,provenRoles,hasSeedlingMapping?HostBreeding.SeedlingRole:MaterialRoles.Item);
     }
 
     private static HostMaterialEligibility EvaluateEngineeringExtraction(HostMaterialEntityLookup lookup,

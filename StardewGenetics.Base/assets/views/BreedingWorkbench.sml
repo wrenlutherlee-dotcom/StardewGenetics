@@ -251,6 +251,12 @@
                         <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 8, 0, 4">
                             <image sprite={@Mods/StardewGenetics.Base/Sprites/breeding:batch} layout="26px 26px" margin="0, 0, 6, 0" />
                             <label font="dialogue" color="#4a2c10" layout="stretch content" text={BatchesHeader} />
+                            <button layout="content content"
+                                    margin="6, 0, 0, 0"
+                                    padding="8, 3"
+                                    text={ClaimAllLabel}
+                                    opacity={ClaimAllOpacity}
+                                    click=|^ClaimAllBatches()| />
                         </lane>
                         <label *if={IsBatchesEmpty} color="#5a3a1a" layout="100% content" text={BatchesEmptyMessage} />
                         <lane *repeat={Batches}

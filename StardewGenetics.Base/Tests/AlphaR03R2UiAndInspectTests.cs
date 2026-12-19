@@ -156,8 +156,10 @@ public sealed class AlphaR03R2UiAndInspectTests
         Assert.True(resolveStart>0&&resolveEnd>resolveStart);
         string resolveBody=runtime[resolveStart..resolveEnd];
         foreach(var marker in new[]{"Hover.Recent(60)","IsLiveInspectedItem(recentItem)","HoeDirt",
-                    "IndoorPot","Game1.player.CurrentItem"})
+                    "IndoorPot","Game1.player.CurrentItem","IsVanillaInventoryOpen()",
+                    "ResolveOpenInventoryHoveredItem()"})
             Assert.Contains(marker,resolveBody,StringComparison.Ordinal);
+        Assert.Contains("InventoryInspectTarget.Select",runtime,StringComparison.Ordinal);
 
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
         int tryOpen=entry.IndexOf("private bool TryOpenMaterialDetail",StringComparison.Ordinal);
@@ -168,7 +170,8 @@ public sealed class AlphaR03R2UiAndInspectTests
         Assert.Contains("if(detail==null)return false;",tryOpenBody,StringComparison.Ordinal);
         Assert.True(tryOpenBody.IndexOf("if(detail==null)return false;",StringComparison.Ordinal) <
             tryOpenBody.IndexOf("browserUi.OpenMaterialDetail",StringComparison.Ordinal));
-        Assert.Contains("Game1.addHUDMessage(new HUDMessage(message));",entry,StringComparison.Ordinal);
+        Assert.Contains("Game1.addHUDMessage(new HUDMessage(inspectMessage));",entry,StringComparison.Ordinal);
+        Assert.Contains("returnMenu:inventoryOpen?Game1.activeClickableMenu:null",tryOpenBody,StringComparison.Ordinal);
         int openCalls=Regex.Matches(entry,@"browserUi\.OpenMaterialDetail\(").Count;
         Assert.Equal(1,openCalls);
 

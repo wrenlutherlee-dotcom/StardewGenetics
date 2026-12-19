@@ -73,7 +73,13 @@ public sealed record HostBreedingBatchView(
     int OutputCount,
     IReadOnlyList<HostBreedingParentView> Parents,
     IReadOnlyList<HostBreedingAttemptView> AttemptResults,
-    IReadOnlyList<HostBreedingOutputView> Outputs);
+    IReadOnlyList<HostBreedingOutputView> Outputs)
+{
+    /// <summary>已成功领取的子代产物数；部分领取时介于 0 与 OutputCount 之间。</summary>
+    public int ClaimedOutputCount {get;init;}
+    /// <summary>尚待领取的子代产物数。</summary>
+    public int RemainingOutputCount=>Math.Max(0,OutputCount-ClaimedOutputCount);
+}
 
 /// <summary>当前存档育种权威只读快照；仅 Available 携带批次数据。</summary>
 public sealed record HostBreedingSnapshot(

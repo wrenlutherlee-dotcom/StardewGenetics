@@ -169,9 +169,20 @@ internal sealed class HostJointTransactionExecutor
         var familyId=HostStableIdentity.Derive(secret,"batch-family",id);
         var time=new GeneticTime("stardew:"+snapshot.SaveId,
             checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        // 同始祖家系内合并时沿用原家系标识，避免仅因内部个体/批次标识不同把家系改写为全新家系。
+        string? mergeFamilyId=familyId;
+        if(!split)
+        {
+            var sourceRecord=current.Lifecycle.Find(sourceSlot.MaterialId)?.Record;
+            var targetRecord=targetSlot?.MaterialId==null?null:current.Lifecycle.Find(targetSlot.MaterialId)?.Record;
+            string? sourceFamily=sourceRecord?.Lineage?.FamilyId;
+            if(!string.IsNullOrWhiteSpace(sourceFamily)&&
+                string.Equals(sourceFamily,targetRecord?.Lineage?.FamilyId,StringComparison.Ordinal))
+                mergeFamilyId=sourceFamily;
+        }
         var intent=new BatchJointPreparation(session.Store,Restore,core.Merge).Prepare(id,
             core.EffectiveRuleFingerprint!,snapshot.Revision,scan.Snapshot,source,target,outputId,time,
-            split?quantity:null,maximum,policy,familyId,split?null:quantity);
+            split?quantity:null,maximum,policy,split?null:mergeFamilyId,split?null:quantity);
         if(intent==null)return JointCommitStatus.Rejected;
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
         if(guard==null)return JointCommitStatus.Rejected;

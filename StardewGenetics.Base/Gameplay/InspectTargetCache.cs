@@ -93,6 +93,19 @@ internal sealed class InspectCache<TKey> where TKey:class
 }
 
 /// <summary>判断最近悬停物品是否仍存在于当前可见容器/手持位置。</summary>
+internal static class InventoryInspectTarget
+{
+    internal static bool IsInventoryMenu(bool isInventoryPage,bool isGameMenu,int currentTab,int inventoryTab)=>
+        isInventoryPage||(isGameMenu&&currentTab==inventoryTab);
+
+    internal static TItem? Select<TItem>(bool inventoryMenuOpen,TItem? hoveredSlotItem,
+        Func<TItem,bool>? isLiveInventoryItem) where TItem:class
+    {
+        if(!inventoryMenuOpen||hoveredSlotItem==null)return null;
+        return isLiveInventoryItem==null||isLiveInventoryItem(hoveredSlotItem)?hoveredSlotItem:null;
+    }
+}
+
 internal static class LiveInspectTarget
 {
     internal static bool IsLiveItem<TItem>(TItem? target,IEnumerable<TItem?>? playerSlots,TItem? cursor,TItem? current,

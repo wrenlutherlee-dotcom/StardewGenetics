@@ -219,7 +219,7 @@ internal sealed class HostBreedingPlanner
         {
             foreach(var parent in batch.Parents)
                 expected[HostBreedingAddress.Create(parent.MaterialId)]=parent.MaterialId;
-            foreach(var output in batch.Outputs)
+            foreach(var output in batch.Outputs.Where(output=>!output.Claimed))
                 expected[HostBreedingAddress.Create(output.MaterialId)]=output.MaterialId;
         }
         var actual=inventory.Slots.Where(slot=>HostBreedingAddress.IsCanonical(slot.Address)).ToArray();
@@ -940,7 +940,10 @@ internal sealed class HostBreedingPlanner
             outputs.Select(output=>output.MaterialId).ToArray());
     }
 
-    /// <summary>规划领取已完成批次：将亲本与全部合法产出精确交付至空背包槽。</summary>
+    /// <summary>
+    /// 规划领取已完成批次：最终育种产物仅为尚待领取的子代种子；按空槽容量可分批领取，
+    /// 全部子代领取完毕后同事务解除亲本占用并返还合法亲本，亲本不计入领取产物。
+    /// </summary>
     internal HostBreedingPlanOutcome PlanClaim(HostBreedingRequest request,
         IReadOnlyList<HostBreedingEmptySlot> emptySlots,GeneticInventorySnapshot inventory,
         HostBreedingIds ids,GeneticTime time,long currentDay)
@@ -965,15 +968,44 @@ internal sealed class HostBreedingPlanner
             return HostBreedingPlanOutcome.Reject("host.breeding.not_ready");
         if(!BreedingMatchesInventory(inventory,state))
             return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-        var deliveries=new List<(string MaterialId,HostGeneBankTemplate Template)>();
-        foreach(var parent in batch.Parents)
-            deliveries.Add((parent.MaterialId,parent.Template));
-        foreach(var output in batch.Outputs)
-            deliveries.Add((output.MaterialId,output.Template));
+        var remaining=batch.Outputs.Where(output=>!output.Claimed).OrderBy(output=>output.Index).ToArray();
         var targets=emptySlots.Where(slot=>slot!=null).OrderBy(slot=>slot.SlotIndex).ToArray();
         if(targets.Select(slot=>slot.SlotIndex).Distinct().Count()!=targets.Length||
-            targets.Any(slot=>!PlayerAddressMatches(slot.Address,slot.SlotIndex))||
-            targets.Length<deliveries.Count)
+            targets.Any(slot=>!PlayerAddressMatches(slot.Address,slot.SlotIndex)))
+            return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
+        HostBreedingOutputState[] claimedOutputs;
+        bool complete;
+        if(remaining.Length==0)
+        {
+            claimedOutputs=Array.Empty<HostBreedingOutputState>();
+            complete=true;
+        }
+        else
+        {
+            int fullNeeded=remaining.Length+batch.Parents.Count;
+            if(targets.Length>=fullNeeded)
+            {
+                claimedOutputs=remaining;
+                complete=true;
+            }
+            else
+            {
+                // 空格不足时仅部分领取子代种子；至少保留一个待领取产物以维持亲本占用与批次未终结状态。
+                int partial=Math.Min(remaining.Length-1,targets.Length);
+                if(partial<=0)return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
+                claimedOutputs=remaining.Take(partial).ToArray();
+                complete=false;
+            }
+        }
+        var deliveries=new List<(string MaterialId,HostGeneBankTemplate Template,string Kind)>();
+        foreach(var output in claimedOutputs)
+            deliveries.Add((output.MaterialId,output.Template,"output:"+output.Index.ToString(CultureInfo.InvariantCulture)));
+        if(complete)
+        {
+            foreach(var parent in batch.Parents)
+                deliveries.Add((parent.MaterialId,parent.Template,"parent:"+parent.Index.ToString(CultureInfo.InvariantCulture)));
+        }
+        if(targets.Length<deliveries.Count)
             return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
         var chosen=targets.Take(deliveries.Count).ToArray();
         var changes=new List<InventorySlotChange>(deliveries.Count*2);
@@ -1000,17 +1032,25 @@ internal sealed class HostBreedingPlanner
         }
         var plan=new GeneticInventoryPlan(ids.TransactionId,HostBreeding.AdapterId,inventory.Revision,
             changes.AsReadOnly());
-        var nextBatch=batch with {Status=HostBreedingPersistedStatus.Claimed};
+        var claimedIds=claimedOutputs.Select(output=>output.MaterialId).ToHashSet(StringComparer.Ordinal);
+        var nextOutputs=batch.Outputs.Select(output=>output.Claimed||claimedIds.Contains(output.MaterialId)
+            ?output with {Claimed=true}:output).ToArray();
+        var nextBatch=batch with
+        {
+            Status=complete?HostBreedingPersistedStatus.Claimed:HostBreedingPersistedStatus.InProgress,
+            Outputs=Array.AsReadOnly(nextOutputs)
+        };
         var nextState=PruneHistory(state.With(state.Batches.Select(item=>item.BatchId==batch.BatchId?nextBatch:item)
             .ToArray()),batch.BatchId);
         var payload=new HostBreedingEventPayload("claim",rulesFingerprint,plan,time,batch.BatchId,batch.SpeciesId,
-            batch.RuleId,batch.Attempts,null,0,deliveries.Count,null,
+            batch.RuleId,batch.Attempts,null,0,claimedOutputs.Length,null,
             null,null,null,null,null,null,null,null,null,null);
         return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,remainders,remainderRevision,
             remainders,false,inventory,plan,payload,
-            "core.breeding.claim",batch.BatchId,core=>true,templates,batch.BatchId,deliveries.Count,
-            batch.Outputs.Count,batch.Attempts-batch.Outputs.Count,0,0,chosen[0].SlotIndex,
-            batch.Outputs.Select(output=>output.MaterialId).ToArray());
+            "core.breeding.claim",batch.BatchId,core=>true,templates,batch.BatchId,claimedOutputs.Length,
+            claimedOutputs.Length,batch.Attempts-batch.Outputs.Count,0,0,
+            deliveries.Count>0?chosen[0].SlotIndex:-1,
+            claimedOutputs.Select(output=>output.MaterialId).ToArray());
     }
 
     /// <summary>规划田间取苗：移除原作物槽并在空背包槽创建保留身份的对应实验植株物品。</summary>

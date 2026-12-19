@@ -24,6 +24,7 @@ internal static class HostGeneBank
     internal const string AdapterId="stardew.inventory";
     internal const string BankContainerId="gene-bank";
     internal const string ItemRole="item";
+    internal const string SeedlingRole=HostBreeding.SeedlingRole;
     internal const int MaximumPayloadLength=4_000_000;
     internal const int MaximumRecords=50_000;
     internal const int MaximumIdentifierLength=256;
@@ -42,6 +43,19 @@ internal static class HostGeneBank
     }
 
     internal static bool ValidQuality(int quality)=>quality is 0 or 1 or 2 or 4;
+
+    /// <summary>
+    /// 解析种质库可保存的显式物品映射：普通遗传材料使用 item 角色，实验植株使用 seedling 角色。
+    /// 仅接受已注册且无载体定义的单一物种映射，不按名称或类型推断。
+    /// </summary>
+    internal static SpeciesBinding? FindItemMapping(SpeciesBindings? bindings,string? qualifiedItemId)
+    {
+        if(bindings==null||string.IsNullOrWhiteSpace(qualifiedItemId))return null;
+        var mapping=bindings.Find("stardew",qualifiedItemId,ItemRole);
+        if(mapping!=null&&mapping.CarrierDefinitionId==null)return mapping;
+        var seedling=bindings.Find("stardew",qualifiedItemId,SeedlingRole);
+        return seedling!=null&&seedling.CarrierDefinitionId==null?seedling:null;
+    }
 }
 
 /// <summary>种质库保存的原版物品模板；保留品质、花色以及非遗传 ModData。</summary>
@@ -409,8 +423,8 @@ internal static class HostGeneBankInvariant
                 error="host.bank.material_kind";
                 return false;
             }
-            var mapping=bindings.Find("stardew",record.Template.QualifiedItemId,HostGeneBank.ItemRole);
-            if(mapping==null||mapping.CarrierDefinitionId!=null||
+            var mapping=HostGeneBank.FindItemMapping(bindings,record.Template.QualifiedItemId);
+            if(mapping==null||
                 !string.Equals(mapping.SpeciesId,material.Record.Material.Identity.SpeciesId,StringComparison.Ordinal))
             {
                 error="host.bank.template_mapping";
@@ -491,8 +505,8 @@ internal static class HostGeneBankObservation
                 });
                 continue;
             }
-            var mapping=bindings.Find("stardew",record.Template.QualifiedItemId,HostGeneBank.ItemRole);
-            string? speciesId=mapping?.CarrierDefinitionId==null?mapping?.SpeciesId:null;
+            var mapping=HostGeneBank.FindItemMapping(bindings,record.Template.QualifiedItemId);
+            string? speciesId=mapping?.SpeciesId;
             string binding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,record.MaterialId));
             result.Add(new ObservedInventorySlot(
                 HostGeneBankAddress.Create(record.RecordId),
@@ -859,9 +873,8 @@ internal sealed class HostGeneBankPlanner
     private bool ValidateTemplateMapping(HostGeneBankTemplate template,string speciesId)
     {
         if(!template.Valid())return false;
-        var mapping=bindings.Find("stardew",template.QualifiedItemId,HostGeneBank.ItemRole);
-        return mapping!=null&&mapping.CarrierDefinitionId==null&&
-            string.Equals(mapping.SpeciesId,speciesId,StringComparison.Ordinal);
+        var mapping=HostGeneBank.FindItemMapping(bindings,template.QualifiedItemId);
+        return mapping!=null&&string.Equals(mapping.SpeciesId,speciesId,StringComparison.Ordinal);
     }
 
     private static bool IsFreshMaterialId(string? id,CoreSaveState state,HostGeneBankState bank,

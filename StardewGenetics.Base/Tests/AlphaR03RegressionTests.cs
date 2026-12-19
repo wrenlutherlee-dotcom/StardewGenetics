@@ -159,8 +159,8 @@ public sealed class AlphaR03RegressionTests
         Assert.True(depositSeed.CanDeposit);
         var depositSeedling=Bank(env.QueryItem(seedlingItem,"seedling-1",1,HostMaterialUse.GeneBankDeposit));
         Assert.True(depositSeedling.Relevant);
-        Assert.False(depositSeedling.CanDeposit);
-        Assert.Equal("bank.inventory.reason.seedling-not-allowed",depositSeedling.ReasonKey);
+        Assert.True(depositSeedling.CanDeposit);
+        Assert.Null(depositSeedling.ReasonKey);
         var depositPlant=Bank(env.Evaluate(env.LookupPlant("472","plant-1"),null,
             HostMaterialUse.GeneBankDeposit));
         Assert.True(depositPlant.Relevant);

@@ -363,3 +363,11 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - 未新增/修改公共 API 签名、能力位、版本 `1.0.0-alpha.1`/`0.3.0-alpha`、持久化格式或同步协议。内部适配器新增默认 `WasRejectedCleanly`（默认 false，仅完整补偿且日志已安全撤销时返回 true），恢复日志新增 `TryCancelUnapplied`（默认 false，严格同会话检查点/基线/育种或规范批次证据限制）。
 - 玩家身份统一按 `long` 有符号规范字符串解析（`NumberStyles.AllowLeadingSign` + 往返校验），合法负 `UniqueMultiplayerID` 在 Host 单人门禁、育种/玩法策略、工程策略与 Base 职业解锁中均被接受；无效/非规范格式仍拒绝。
 - 可拒绝且已完整补偿的育种/批次事务返回 `Rejected`（常见错误码 `host.breeding.transaction_rejected`/`host.operation.failed`）且不冻结；真正不确定状态仍返回 `RecoveryRequired`/`host.transaction.recovery_required` 并保持写入冻结直至重载核验。失败后材料数量/绑定/资格不变，Base 育种工作台刷新后继续显示符合条件材料。
+
+
+## Alpha R05-R2 接口/视图补充（2026-12-20）
+
+- `HostBreedingBatchView` 新增只读计算属性 `ClaimedOutputCount`（init）与 `RemainingOutputCount`，用于部分领取展示；公共 API 版本与能力位保持 `0.3.0-alpha` 不变。
+- `HostBreedingRequest`/`HostBreedingAction` 未新增动作或字段；一键领取由 Base 复用现有 `ClaimBatch` 请求逐批提交，单批与一键遵循同一 Host 契约。
+- 种质资源库接口未变更；合法实验植株按既有 `DepositInventory`/`WithdrawToInventory`/`MergeRecords` 请求按显式 `seedling` 映射执行。
+- 未新增同步消息、远端权限或持久化协议字段。

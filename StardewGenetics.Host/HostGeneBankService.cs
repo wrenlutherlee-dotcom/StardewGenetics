@@ -203,8 +203,8 @@ internal sealed class HostGeneBankService
             };
             return true;
         }
-        var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
-        if(mapping==null||mapping.CarrierDefinitionId!=null)return false;
+        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId);
+        if(mapping==null)return false;
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
             GeneticMaterialKind.Individual);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
@@ -251,8 +251,8 @@ internal sealed class HostGeneBankService
         }
         if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||string.IsNullOrWhiteSpace(raw)||
             observed.Binding!=raw)return null;
-        var mapping=core.Bindings.Find("stardew",item.QualifiedItemId,HostGeneBank.ItemRole);
-        if(mapping==null||mapping.CarrierDefinitionId!=null)return null;
+        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId);
+        if(mapping==null)return null;
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
             GeneticMaterialKind.Individual);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||

@@ -367,8 +367,9 @@ public sealed class AlphaR05R1BreedingRecoveryTests:IDisposable
         var bankEligibility=HostMaterialEligibilityLogic.Evaluate(HostMaterialUse.GeneBankDeposit,
             BreedingTestEnv.SeedlingItemId,lookup,eligibilityEnv);
         Assert.True(bankEligibility.Relevant);
-        Assert.False(bankEligibility.Eligible);
-        Assert.Equal(HostMaterialEligibilityLogic.ReasonBankSeedlingNotAllowed,bankEligibility.ReasonCode);
+        Assert.True(bankEligibility.Eligible);
+        Assert.Null(bankEligibility.ReasonCode);
+        Assert.Equal(HostBreeding.SeedlingRole,bankEligibility.OperationRole);
 
         // 重新执行合法自交（新请求）成功，并记录提交与亲本可用性。
         var selfOutcome=Planner(env,session.Store,policies).PlanStart(

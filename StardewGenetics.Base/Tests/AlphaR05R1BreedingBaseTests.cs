@@ -76,15 +76,16 @@ public sealed class AlphaR05R1BreedingBaseTests
         Assert.False(breeding.CanNursery);
         Assert.NotNull(breeding.NurseryReasonKey);
 
-        // 种质资源库列表必须继续显示该相关材料及禁用原因，而不是因不可存入或事务失败整项消失。
+        // 种质资源库列表必须继续显示该相关材料；实验植株具备显式 seedling 映射，可按条件存入且界面资格与执行一致。
         var bank=env.QueryItem(itemId,"seedling-parent",1,HostMaterialUse.GeneBankDeposit);
         Assert.True(bank.Relevant);
-        Assert.False(bank.Eligible);
-        Assert.Equal(HostMaterialEligibilityLogic.ReasonBankSeedlingNotAllowed,bank.ReasonCode);
+        Assert.True(bank.Eligible);
+        Assert.Null(bank.ReasonCode);
+        Assert.Equal(HostBreeding.SeedlingRole,bank.OperationRole);
         var bankList=MaterialEligibilityRules.EvaluateGeneBankItem(bank);
         Assert.True(bankList.Relevant);
-        Assert.False(bankList.CanDeposit);
-        Assert.Equal("bank.inventory.reason.seedling-not-allowed",bankList.ReasonKey);
+        Assert.True(bankList.CanDeposit);
+        Assert.Null(bankList.ReasonKey);
 
         // 事务失败未提交时 Core 快照与检查点重载后绑定/资格保持可用。
         string checkpoint=env.Checkpoint();

@@ -860,7 +860,24 @@ public sealed class ModEntry : Mod
     private void OnButtonPressed(object? sender,ButtonPressedEventArgs e)
     {
         if(initializationFailed||!runtimeReady||hostApi==null||!Context.IsWorldReady)return;
-        if(!Game1.player.IsLocalPlayer||Game1.activeClickableMenu!=null)return;
+        if(!Game1.player.IsLocalPlayer)return;
+        // 背包（原版 InventoryPage 或 GameMenu 背包页）打开时仅放行 F8 遗传详情；
+        // 世界行为与其他快捷键在菜单打开期间保持原样不触发。
+        if(MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button))
+        {
+            if(TryOpenMaterialDetail(out var inspectMessage))
+            {
+                Helper.Input.Suppress(e.Button);
+                Monitor.Log("Material detail opened.",LogLevel.Trace);
+            }
+            else if(!string.IsNullOrWhiteSpace(inspectMessage))
+            {
+                Monitor.Log($"Material detail unavailable: {inspectMessage}",LogLevel.Trace);
+                Game1.addHUDMessage(new HUDMessage(inspectMessage));
+            }
+            return;
+        }
+        if(Game1.activeClickableMenu!=null)return;
         if(MatchKey(config.UprootKey,BaseConfig.DefaultUprootKey,e.Button)&&
             ModifierDown(config.UprootModifier,BaseConfig.DefaultUprootModifier)&&
             breedingRuntime!=null&&breedingRuntime.TryHandleUproot(e,out var uprootMessage))
@@ -913,20 +930,6 @@ public sealed class ModEntry : Mod
             else if(!string.IsNullOrWhiteSpace(message))
             {
                 Monitor.Log($"Genetics codex unavailable: {message}",LogLevel.Trace);
-            }
-            return;
-        }
-        if(MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button))
-        {
-            if(TryOpenMaterialDetail(out var message))
-            {
-                Helper.Input.Suppress(e.Button);
-                Monitor.Log("Material detail opened.",LogLevel.Trace);
-            }
-            else if(!string.IsNullOrWhiteSpace(message))
-            {
-                Monitor.Log($"Material detail unavailable: {message}",LogLevel.Trace);
-                Game1.addHUDMessage(new HUDMessage(message));
             }
             return;
         }
@@ -1042,7 +1045,10 @@ public sealed class ModEntry : Mod
         }
         var detail=codexRuntime.BuildMaterialDetail(target,out message);
         if(detail==null)return false;
-        var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true);
+        // 背包打开时保留原背包菜单引用（不调用 exitThisMenu 销毁），关闭详情后恢复原背包界面。
+        var inventoryOpen=CodexRuntime.IsVanillaInventoryOpen();
+        var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true,
+            returnMenu:inventoryOpen?Game1.activeClickableMenu:null);
         message=opened.Message;
         return opened.Success;
     }
