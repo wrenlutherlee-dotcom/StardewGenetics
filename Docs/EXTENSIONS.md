@@ -279,3 +279,41 @@ B0.4 确认开发从框架驱动转向玩法驱动：第三方玩法数据开放
   }
   ```
   对合法地点 `"Forest"` 先精确命中森林群体；其他合法地点如 `"Town"`/`"Beach"` 与非法地点（如 `"Forest/Deep"` 规范化为 null）精确未命中后回退通用 `wild`；未配置映射的物种走默认初始群体。数据/证据/恢复边界见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.2、[PERSISTENCE.md](PERSISTENCE.md) B8.2 与 [BASE_DESIGN.md](BASE_DESIGN.md) 三十九；自动化覆盖见 [TESTING.md](TESTING.md) B8.2。
+
+### B8.3 `stardew.quest` 特殊订单奖励与 `stardew.mail` 确定性邮件附件来源契约与最小示例（2026-12-19；未进入 B8.4 官方平衡）
+
+- **来源标识契约**：B8.3 复用既有 X03 `FounderSourceContent`/`founder_sources.json` 与解析优先级，不新增字段、配置框架或渠道注册中心，新增来源类型 `stardew.quest`（特殊订单单项对象奖励）与 `stardew.mail`（确定性单物品邮件附件）。`stardew.quest` 的 `SourceId` 取 `SpecialOrder.questKey.Value` 原始字符串，`stardew.mail` 的 `SourceId` 取邮件 ID（`mailbox[0]`/`Data/Mail` 键）原始字符串；仅当满足 `HostFounderSourceIdentifier.IsValid`（1–128 字符点分段 Ordinal，段字符字母/数字/`_`/`-`，不 trim、不折叠大小写）时作为精确 `SourceId` 参与匹配；非法/不可靠值以 `SourceId=null` 送往既有解析器，仅可命中通用 `SourceId=null` 条目或默认初始群体，不能碰撞或伪造精确映射。无匹配/无映射走默认初始群体；非法配置/解析失败/异常在规划与事务写入前 fail-closed 且无部分写入；解析结果不写入材料身份/存档/来源历史，配置变化只影响未提交的后续规划；`stardew.shop`/`stardew.wild` 解析契约未变。官方 `StardewGenetics.Base/assets/founder_sources.json` 保持空映射，不生成官方订单/邮件群体或平衡数值（留 B8.4）。
+- **适用对象**：`stardew.quest` 仅适用于主机主玩家、`SpecialOrderStatus.Complete`、`unclaimedRewards` 含本玩家、单一奖励且运行时精确 `typeof(ObjectReward)`、订单键非空、奖励物品解析为 `(O)` 类别 `-74` 且经 `HostFounderCandidateSelection.IsEligibleSeed` 一致映射已知物种、模板为精确普通 `Object`/非大件/品质 0/无颜色/空 `modData`/非配方/非 `specialItem`/无 `SetFlagOnPickup`、数量正值且不超过最大堆叠的种子奖励；其它奖励类型/多奖励/非种子/未映射/子类奖励保留原版。`stardew.mail` 仅适用于主机主玩家当前地点邮箱首个邮件（无活动菜单、非 `passedOut`/`Cooking`、邮件 ID 唯一且未读），邮件文本在 `[#]` 前恰好包含一个 `%item id <id> [amount]` 指令（无 `%action`、无其它 `%item`、普通空格分词、1 或 2 参数且数量合法），物品满足同一普通映射种子与模板约束；含其它 `%item` 子命令/动作/不闭合/多指令/非遗传/未映射/缺失数据邮件保留原版。第三方为自定义作物注册一致 `stardew` item/seed 映射即可通过这两类来源获得带遗传身份的始祖，无需 Base/Host 新增公共 API；官方资产仍为空映射。
+- **最小测试配置示例**（仅契约示意；官方资产仍为空映射，不新增官方订单/邮件群体或平衡数值）：
+  ```json
+  {
+    "FormatVersion": 1,
+    "OwnerId": "Example.SpecialChannelMappings",
+    "Version": "1.0.0",
+    "FounderSourceMappings": [
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.quest",
+        "SourceId": "Order_Parsnip",
+        "Population": "Example.ThirdParty.population.parsnip.heirloom"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.quest",
+        "Population": "Example.ThirdParty.population.parsnip.wild"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.mail",
+        "SourceId": "ExampleMail",
+        "Population": "Example.ThirdParty.population.parsnip.heirloom"
+      },
+      {
+        "Species": "Example.ThirdParty.species.crop.parsnip",
+        "SourceType": "stardew.mail",
+        "Population": "Example.ThirdParty.population.parsnip.wild"
+      }
+    ]
+  }
+  ```
+  合法订单键 `"Order_Parsnip"` / 邮件 ID `"ExampleMail"` 先精确命中 `heirloom`；其他合法订单/邮件或非法标识（如 `"Order/Bad"`、`"Mail Bad"` 规范化为 null）回退通用 `wild` 或未配置时的默认初始群体。实际确定性批次键、库存合并/领取联合事务、原版等价与恢复证明见 [ARCHITECTURE.md](ARCHITECTURE.md) B8.3、[PERSISTENCE.md](PERSISTENCE.md) B8.3、[DATA_MODEL.md](DATA_MODEL.md) B8.3 与 [BASE_DESIGN.md](BASE_DESIGN.md) 四十；自动化覆盖见 [TESTING.md](TESTING.md) B8.3。

@@ -6,6 +6,7 @@ using StardewModdingAPI;
 using HarmonyLib;
 using StardewValley;
 using StardewValley.Menus;
+using StardewValley.SpecialOrders;
 using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
 using StardewModdingAPI.Events;
@@ -231,6 +232,8 @@ public sealed class ModEntry : Mod
                     SmapiMaturityHook.Install(harmony,ApplyMaturity);
                     SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
                     SmapiWildForagePickupHook.Install(harmony,InterceptWildForagePickup);
+                    SmapiSpecialOrderRewardHook.Install(harmony,InterceptSpecialOrderReward);
+                    SmapiMailAttachmentHook.Install(harmony,InterceptMailAttachment);
                     SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
                         InterceptManagedConsumption,InterceptManagedCursorDrop,InterceptManagedChestMove,InterceptManagedShippingMove);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
@@ -446,7 +449,9 @@ public sealed class ModEntry : Mod
                             if(journal.TryConfirmSavedBatchBoundary(core,()=>ReadLoadedCheckpoint(player),
                                 CaptureSavedInventory,AddressExists,SmapiItemContainer.Player(player).Id,
                                 SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers,
-                                SmapiWildForagePickupHook.HasOriginalForagePresent,out int retained))
+                                SmapiWildForagePickupHook.HasOriginalForagePresent,
+                                SmapiSpecialOrderRewardHook.VerifyBeforeClaim,
+                                SmapiMailAttachmentHook.VerifyBeforeClaim,out int retained))
                             {
                                 reconciled=retained==0||
                                     (CaptureSavedInventory() is { } finalView&&
@@ -740,7 +745,9 @@ public sealed class ModEntry : Mod
                                         (hadHarvestMarkers||journal.TryConfirmRollback(saved,scan.Snapshot,
                                             address=>IsCurrentInventoryAddress(address,scan.Snapshot),
                                             SmapiWildForagePickupHook.HasOriginalForageRemoved,
-                                            SmapiWildForagePickupHook.HasOriginalForagePresent)))
+                                            SmapiWildForagePickupHook.HasOriginalForagePresent,
+                                            SmapiSpecialOrderRewardHook.VerifyBeforeClaim,
+                                            SmapiMailAttachmentHook.VerifyBeforeClaim)))
                                     {
                                         // 有标记时只完成内存恢复并保留日志；后续加载确认标记清理已进入存档后再清除。
                                         // 若没有标记，才可立即确认回滚并处理此前已持久化的事务链。
@@ -865,6 +872,18 @@ public sealed class ModEntry : Mod
     private bool? InterceptWildForagePickup(GameLocation location,int tileX,int tileY,Farmer who)=>
         SmapiWildForagePickupHook.TryPickup(location,tileX,tileY,who,core,save,groundTransactions,
             hostSecret,startup==null?null:startup.ResolveFounderSource,blocked,
+            message=>Monitor.Log(message,LogLevel.Warn));
+
+    /// <summary>B8.3 特殊订单单项对象奖励接管；true 表示继续原版 Update，false 表示已接管或安全暂缓。</summary>
+    private bool InterceptSpecialOrderReward(SpecialOrder order)=>
+        SmapiSpecialOrderRewardHook.ProcessUpdate(order,core,save,groundTransactions,hostSecret,
+            startup==null?null:startup.ResolveFounderSource,blocked,
+            message=>Monitor.Log(message,LogLevel.Warn));
+
+    /// <summary>B8.3 确定性单物品邮件附件接管；true 表示继续原版 mailbox，false 表示已接管或安全暂缓。</summary>
+    private bool InterceptMailAttachment(GameLocation location)=>
+        SmapiMailAttachmentHook.ProcessMailbox(location,core,save,groundTransactions,hostSecret,
+            startup==null?null:startup.ResolveFounderSource,blocked,
             message=>Monitor.Log(message,LogLevel.Warn));
 
     /// <summary>接管明确映射的普通种子；失败时也阻止原版绕过遗传绑定。</summary>
@@ -2401,6 +2420,8 @@ public sealed class ModEntry : Mod
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiConsumptionHook.ClearBuybackStocks();
+        SmapiSpecialOrderRewardHook.ResetState();
+        SmapiMailAttachmentHook.ResetState();
         resourceSession?.Close();
         resourceSession=null;
         save?.SetExternalGate(null);

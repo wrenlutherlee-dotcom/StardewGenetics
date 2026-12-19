@@ -170,6 +170,33 @@ internal static class SmapiGeneticItemFactory
             SmapiItemFingerprint.Compute(item,true)==stable?item:null;
     }
 
+    /// <summary>
+    /// 将已通过运行时核对的普通种子模板直接绑定为新材料实体，供 B8.3 新槽写入复用，
+    /// 避免提交阶段再次 ItemRegistry.Create 造成额外对象构造与全局随机消耗；失败不重试模板。
+    /// </summary>
+    internal static Item? BindValidatedPlainTemplate(Item? template,string saveId,GeneticInventorySlot? output,
+        SpeciesBindings? bindings,Func<string,TrackedMaterial?>? find)
+    {
+        if(!Context.IsMainPlayer||template==null||output==null||output.Quantity<=0||
+            string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return null;
+        if(template.GetType()!=typeof(StardewValley.Object)||template.HasBeenInInventory||
+            template.modData.Length!=0||output.Quantity>template.maximumStackSize())return null;
+        var mapping=bindings.Find("stardew",template.QualifiedItemId,"item");
+        var material=find(output.MaterialId);
+        if(mapping==null||mapping.CarrierDefinitionId!=null||material==null||
+            material.Record.Material.Identity.SpeciesId!=mapping.SpeciesId||
+            material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            material.State!="core.active"||material.Quantity!=output.Quantity||
+            material.Record.MaterialId!=output.MaterialId)return null;
+        template.Stack=output.Quantity;
+        if(template.Stack!=output.Quantity)return null;
+        if(!SmapiMaterialBinding.TryBind(template,saveId,output.MaterialId,output.Quantity,
+            SmapiItemFingerprint.Compute(template),null,find,mapping.SpeciesId,GeneticMaterialKind.Individual))
+            return null;
+        return SmapiMaterialBinding.Resolve(template,saveId,find,mapping.SpeciesId,GeneticMaterialKind.Individual)
+            .Status==MaterialBindingStatus.Resolved?template:null;
+    }
+
     internal static Item? Create(string qualifiedItemId,string saveId,GeneticInventorySlot output,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,FlowerColor? color=null,
         int quality=0)

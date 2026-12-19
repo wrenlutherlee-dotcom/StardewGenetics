@@ -48,7 +48,10 @@ internal static class SmapiJointCropHistory
                 var state=SmapiWildForagePickupHook.InspectOriginalForageState(forage);
                 return HostWildForageEntityStateInspector.MatchesCommitted(state,transactionDay,
                     Game1.stats.DaysPlayed);
-            });
+            },
+            verifyQuestRewardClaimed:SmapiSpecialOrderRewardHook.VerifyCommittedClaim,
+            verifyMailClaimed:(evidence,committed)=>
+                SmapiMailAttachmentHook.VerifyCommittedClaim(evidence,committed,saveId));
     }
 
     /// <summary>使用真实作物历史与标记证据识别部分补偿候选，不执行实体写入。</summary>
