@@ -75,3 +75,10 @@ A6 扩展 `IGeneticsQuery`：保留校验、发育评估、表型计算和遗传
 - B7.0 未新增/修改 Core 模块、公共类型、规则、存档字段或测试；B7.1–B7.5 待批准/未开始。`Expression/PhenotypeService`、`TraitExpression`、`DosageTraits`、`GeneInteractions` 继续是客观表型的唯一实现；现有 `Effects` 全部 Priority 聚合、范围/条件/互作/夹取语义不变，且多数官方物种初始不含 Sweetness/Acidity/Aroma/Spiciness 位点（缺失效果不输出），供 B7.1 评价引擎按可选/必要缺失处理；当前没有苦味/鲜味/口感/涩度/果胶/硬度/含水量/含油量/干物质/风味效果，不在 B7 新增。用途评价/曲线/规则/缓存/品鉴/加工转换/经济/加工品载荷全部归 Base（加工品不进入 Core 生命周期/家系/材料身份）；评价/加工/第三方扩展设计与证据见仓库 `Docs/BASE_DESIGN.md` 2.8/29 与 `Docs/DATA_MODEL.md` B7.0。
 - **B7.3-S 后续状态（2026-12-19，仅文档；无 Core 源码/API 变更）**：B7.1/B7.2 已自动化验收候选完成；B7.3-A/R1 加工纯逻辑完成并保留但暂不接入真实游戏；**B7.3-B/C 暂缓且未实现**，加工品仍不进入 Core 模块/生命周期/家系/材料身份；T01–T03 已批准架构方案仅作历史设计记录并冻结实施授权，T04 尚未确认；B7.4 继续开发但排除加工产品专属界面及交互，B7.5 随后完成；版本 `0.3.0-alpha` 与三项门禁 false 保持；详见仓库 `Docs/REQUIREMENTS.md` B7.3-S、`Docs/ROADMAP.md` 与 `Docs/BASE_DESIGN.md` 32.9。
 - **B7.5 最终状态（2026-12-19，无 Core 源码/API 变更）**：B7（缩减后有效开发范围）开发收敛完成、自动化验收候选，真实游戏及 UI 验收待完成；Core 仍唯一提供客观表型与遗传规则，未新增/修改 Core 模块、公共类型、规则、存档字段或测试；B7.3-A 加工纯逻辑保留但不接入游戏、加工品不进入 Core 生命周期/家系/材料身份；B7.3-B/C 暂缓未实现、B5.4 未完成、X02/X03 与 B8–B10 未进入。详见仓库 `Docs/REQUIREMENTS.md` B7.5 与 `Docs/TESTING.md` B7.5。
+
+## X02 多命名始祖群 Core 模块增补（2026-12-19，自动化验收候选）
+
+- `Definitions/GeneticDefinitions.cs`：`SpeciesDefinition.FounderPopulations`（可选/`WhenWritingNull`）、`FounderPopulationDefinition`、`AlleleWeightEntry`（嵌套于既有物种定义，不新增注册类别/持久化模型）。
+- `Definitions/DefinitionRegistry.cs`：物种内群体名称唯一/标识规范/数量上限 256、加权池与等位基因分布二选一校验、模板位点/等位基因/倍性/重复/正整数权重/long 边界校验、深拷贝快照；非法整体拒绝且不落库。
+- `Definitions/InitialMaterialFactory.cs` 与 `Integration/FlowerFounderSelection.cs`：既有默认签名/行为保持，新增显式命名群体重载（加权池相对权重/单一候选固定；等位基因分布逐副本 `NextInt64` 抽取/模板未覆盖位点回退 `InitialGenes`/谓词精确枚举上限 100000/显式未知群体 `ArgumentException` 不回退）；输出普通 `GeneticRecord`；`DefinitionFingerprint` 不含群体配置、既有内容/有效规则指纹在未配置时保持固定基线。
+- 不修改繁殖、家系、克隆、生命周期、存档/检查点/事务/网络模块；Core 不依赖 Base/SpaceCore；真实游戏/CP 未实机。详见仓库 `Docs/REQUIREMENTS.md` X02、`Docs/TESTING.md` X02；测试 Production 1099/1099、Base 383/383。X02-R1 定向自审未发现生产缺陷，未改 Core 生产源码/配置，仅增补上述回归测试与文档。

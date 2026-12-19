@@ -54,9 +54,12 @@ internal sealed class SmapiFounderBootstrap
             player.Items[index]==expected&&SmapiBatchHook.IsManaged(expected);
     }
 
-    /// <summary>处理一次主机玩家背包快照；任一事务不确定时立即停止后续登记。</summary>
+    /// <summary>
+    /// 处理一次主机玩家背包快照；任一事务不确定时立即停止后续登记。
+    /// populationName 为 null 时沿用原有默认初始化，显式未知群体在任何写入前明确拒绝。
+    /// </summary>
     internal FounderBootstrapReport RegisterMappedPlayerItems(Farmer player,
-        bool allowMappedHarvest=false,int? onlyIndex=null)
+        bool allowMappedHarvest=false,int? onlyIndex=null,string? populationName=null)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !session.CanBeginTransaction||!core.RulesFrozen)
@@ -98,6 +101,14 @@ internal sealed class SmapiFounderBootstrap
                 clonalOnly||allowMappedHarvest);
         }).ToArray();
 
+        if(populationName!=null)
+            foreach(var candidate in seedCandidates)
+                if(!HostFounderCandidateSelection.IsEligiblePopulation(
+                    core.Definitions.TryGetSpecies(candidate.SpeciesId,out var candidateSpecies)
+                        ?candidateSpecies:null,populationName))
+                    return new(0,JointCommitStatus.Rejected,
+                        new[]{new InventoryScanIssue(candidate.Address,"founder-population-unknown")});
+
         int registered=0;
         JointCommitStatus? lastStatus=null;
         long inventoryRevision=0;
@@ -137,10 +148,16 @@ internal sealed class SmapiFounderBootstrap
             var nodeId=HostStableIdentity.Derive(secret,"founder-node",materialId);
             var familyId=HostStableIdentity.Derive(secret,"founder-family",materialId);
             var eventId=HostStableIdentity.Derive(secret,"founder-event",materialId);
-            var transactionFingerprint=HostStableIdentity.Fingerprint(
-                "core.founder.registration.v1",saveId,core.EffectiveRuleFingerprint!,
-                materialId,observed.SpeciesId!,observed.PhysicalFingerprint!,
-                observed.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var transactionFingerprint=populationName==null
+                ?HostStableIdentity.Fingerprint(
+                    "core.founder.registration.v1",saveId,core.EffectiveRuleFingerprint!,
+                    materialId,observed.SpeciesId!,observed.PhysicalFingerprint!,
+                    observed.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                :HostStableIdentity.Fingerprint(
+                    "core.founder.registration.v1",saveId,core.EffectiveRuleFingerprint!,
+                    materialId,observed.SpeciesId!,observed.PhysicalFingerprint!,
+                    observed.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "population",populationName);
 
             var plan=FounderInventoryPlan.Register(transactionId,scan.Snapshot,observed,materialId);
             if(plan==null)return new(registered,JointCommitStatus.Rejected,
@@ -161,7 +178,7 @@ internal sealed class SmapiFounderBootstrap
                 var flowerColor=new FlowerColor(observedColor.R,observedColor.G,observedColor.B);
                 var flowerSelection=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects);
                 var selected=flowerSelection.Select(core.InitialMaterials,observed.SpeciesId!,
-                    flowerColor,founderRandom);
+                    flowerColor,founderRandom,populationName);
                 if(selected==null)continue;
                 founderPredicate=candidate=>
                     candidate.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
@@ -177,7 +194,7 @@ internal sealed class SmapiFounderBootstrap
                     {
                         var founder=core.InitialMaterials.CreateTrackedFounder(state,
                             observed.SpeciesId!,materialId,observed.Quantity,time,eventId,
-                            nodeId,familyId,founderRandom,HistoryLevel.Basic,founderPredicate);
+                            nodeId,familyId,founderRandom,populationName,HistoryLevel.Basic,founderPredicate);
                         return founder.Material.Kind==GeneticMaterialKind.Individual&&
                             founder.Material.Identity.SpeciesId==observed.SpeciesId;
                     }

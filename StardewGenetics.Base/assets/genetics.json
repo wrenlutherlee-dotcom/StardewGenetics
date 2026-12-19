@@ -1,7 +1,7 @@
 {
   "FormatVersion": 1,
   "OwnerId": "StardewGenetics.Base",
-  "Version": "1.2.0",
+  "Version": "1.3.0",
   "Dependencies": [],
   "Schemas": [
     {
@@ -808,6 +808,80 @@
             "Yield": [
               "b",
               "b"
+            ]
+          }
+        }
+      ],
+      "FounderPopulations": [
+        {
+          "Name": "StardewGenetics.Base.population.parsnip.heirloom",
+          "WeightedGenotypes": [
+            {
+              "Weight": 3,
+              "Genes": {
+                "GrowthRate": [
+                  "A",
+                  "a"
+                ],
+                "Nutrition": [
+                  "e",
+                  "e"
+                ],
+                "Stability": [
+                  "S",
+                  "S"
+                ],
+                "Yield": [
+                  "b",
+                  "b"
+                ]
+              }
+            },
+            {
+              "Weight": 1,
+              "Genes": {
+                "GrowthRate": [
+                  "a",
+                  "a"
+                ],
+                "Nutrition": [
+                  "e",
+                  "e"
+                ],
+                "Stability": [
+                  "S",
+                  "s"
+                ],
+                "Yield": [
+                  "b",
+                  "b"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "Name": "StardewGenetics.Base.population.parsnip.wild",
+          "AlleleDistribution": {
+            "GrowthRate": [
+              {
+                "Allele": "A",
+                "Weight": 2
+              },
+              {
+                "Allele": "a",
+                "Weight": 8
+              }
+            ],
+            "Stability": [
+              {
+                "Allele": "S",
+                "Weight": 5
+              },
+              {
+                "Allele": "s",
+                "Weight": 5
+              }
             ]
           }
         }
@@ -1907,6 +1981,43 @@
               "b",
               "b",
               "b"
+            ]
+          }
+        }
+      ],
+      "FounderPopulations": [
+        {
+          "Name": "StardewGenetics.Base.population.strawberry.wild",
+          "AlleleDistribution": {
+            "GrowthRate": [
+              {
+                "Allele": "A",
+                "Weight": 1
+              },
+              {
+                "Allele": "a",
+                "Weight": 9
+              }
+            ],
+            "Stability": [
+              {
+                "Allele": "S",
+                "Weight": 6
+              },
+              {
+                "Allele": "s",
+                "Weight": 4
+              }
+            ],
+            "Sweetness": [
+              {
+                "Allele": "Sw",
+                "Weight": 7
+              },
+              {
+                "Allele": "sw",
+                "Weight": 3
+              }
             ]
           }
         }
@@ -3757,6 +3868,63 @@
               "B",
               "b",
               "b"
+            ]
+          }
+        }
+      ],
+      "FounderPopulations": [
+        {
+          "Name": "StardewGenetics.Base.population.grape.wild",
+          "AlleleDistribution": {
+            "Aroma": [
+              {
+                "Allele": "Ar",
+                "Weight": 8
+              },
+              {
+                "Allele": "ar",
+                "Weight": 2
+              }
+            ],
+            "GrowthRate": [
+              {
+                "Allele": "A",
+                "Weight": 2
+              },
+              {
+                "Allele": "a",
+                "Weight": 8
+              }
+            ],
+            "Stability": [
+              {
+                "Allele": "S",
+                "Weight": 5
+              },
+              {
+                "Allele": "s",
+                "Weight": 5
+              }
+            ],
+            "Sweetness": [
+              {
+                "Allele": "Sg",
+                "Weight": 7
+              },
+              {
+                "Allele": "sg",
+                "Weight": 3
+              }
+            ],
+            "Yield": [
+              {
+                "Allele": "B",
+                "Weight": 3
+              },
+              {
+                "Allele": "b",
+                "Weight": 7
+              }
             ]
           }
         }

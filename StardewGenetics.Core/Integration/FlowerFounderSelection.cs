@@ -16,12 +16,17 @@ public sealed class FlowerFounderSelection
 
     /// <summary>Select a founder from the registered population conditioned on exact observed color.</summary>
     public GeneticRecord? Select(InitialMaterialFactory factory,string speciesId,FlowerColor observed,Random random)
+        =>Select(factory,speciesId,observed,random,null);
+
+    /// <summary>按可选命名始祖群选择与精确观察花色匹配的初始候选；null 使用原有默认群体。</summary>
+    public GeneticRecord? Select(InitialMaterialFactory factory,string speciesId,FlowerColor observed,
+        Random random,string? populationName)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(random);
         if(string.IsNullOrWhiteSpace(speciesId)||observed==null)return null;
         return factory.Select(speciesId,random,candidate=>
-            Match(speciesId,observed,new[]{candidate}).Count==1);
+            Match(speciesId,observed,new[]{candidate}).Count==1,populationName);
     }
 
     public IReadOnlyList<GeneticRecord> Match(string speciesId,FlowerColor observed,

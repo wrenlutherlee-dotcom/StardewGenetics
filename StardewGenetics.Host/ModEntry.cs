@@ -2597,7 +2597,8 @@ public sealed class ModEntry : Mod
             {
                 case HostOperationKind.RegisterInventoryFounder:
                     if(request.TargetSlot!=-1||request.Quantity!=1||
-                        request.SourceSlot<0||request.SourceSlot>=Game1.player.Items.Count)
+                        request.SourceSlot<0||request.SourceSlot>=Game1.player.Items.Count||
+                        (request.FounderPopulation!=null&&string.IsNullOrWhiteSpace(request.FounderPopulation)))
                     {
                         result=new(HostOperationStatus.InvalidRequest,"host.founder.invalid_request");
                         break;
@@ -2613,7 +2614,8 @@ public sealed class ModEntry : Mod
                         break;
                     }
                     var report=founderBootstrap.RegisterMappedPlayerItems(Game1.player,
-                        allowMappedHarvest:false,onlyIndex:request.SourceSlot);
+                        allowMappedHarvest:false,onlyIndex:request.SourceSlot,
+                        populationName:request.FounderPopulation);
                     if(report.LastStatus==JointCommitStatus.RecoveryRequired)
                     {
                         founderBootstrapBlocked=true;

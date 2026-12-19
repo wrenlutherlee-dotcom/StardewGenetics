@@ -17,6 +17,11 @@ internal static class BaseOfficialContent
     internal const string PotatoSpeciesId=OwnerId+".species.crop.potato";
     internal const string StrawberrySpeciesId=OwnerId+".species.crop.strawberry";
     internal const string GrapeSpeciesId=OwnerId+".species.crop.grape";
+    /// <summary>X02 官方命名始祖群配置标识（仅内容配置，未映射任何来源渠道或玩法奖励）。</summary>
+    internal const string ParsnipHeirloomPopulationId=OwnerId+".population.parsnip.heirloom";
+    internal const string ParsnipWildPopulationId=OwnerId+".population.parsnip.wild";
+    internal const string StrawberryWildPopulationId=OwnerId+".population.strawberry.wild";
+    internal const string GrapeWildPopulationId=OwnerId+".population.grape.wild";
     internal const string GrowthSpeedEffectId="StardewGenetics.Host.effect.growth_speed";
     internal const string FlowerColorEffectId="StardewGenetics.Host.effect.flower_color";
     internal const string SeedlingRole="seedling";
@@ -123,6 +128,15 @@ internal static class BaseOfficialContent
             var effect=OwnerId+".effect."+name;
             if(!catalog.Effects.Any(item=>item.Id==effect))
                 missing.Add($"effect '{effect}'");
+        }
+        foreach(var (slug,population) in new[]{
+            ("parsnip",ParsnipHeirloomPopulationId),("parsnip",ParsnipWildPopulationId),
+            ("strawberry",StrawberryWildPopulationId),("grape",GrapeWildPopulationId)})
+        {
+            var species=catalog.Species.FirstOrDefault(item=>item.Id==SpeciesIdFor(slug));
+            if(species?.FounderPopulations==null||
+                !species.FounderPopulations.Any(item=>item!=null&&item.Name==population))
+                missing.Add($"founder population '{population}'");
         }
         if(!catalog.InheritanceCarriers.Any(item=>item!=null&&
             item.Id==InheritanceCarrierId&&

@@ -88,7 +88,11 @@ public enum HostOperationStatus
 
 /// <summary>Host 遗传操作请求；请求标识用于同存档内重复提交幂等。</summary>
 public sealed record HostOperationRequest(string RequestId,HostOperationKind Kind,
-    int SourceSlot,int TargetSlot=-1,int Quantity=1);
+    int SourceSlot,int TargetSlot=-1,int Quantity=1)
+{
+    /// <summary>可选命名始祖群；null 沿用原有默认初始化，显式非法或未知名称由 Host 拒绝。</summary>
+    public string? FounderPopulation {get;init;}
+}
 
 /// <summary>Host 遗传操作结果及稳定失败代码。</summary>
 public sealed record HostOperationResult(HostOperationStatus Status,string? ErrorCode=null);

@@ -347,6 +347,9 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             return new(HostOperationStatus.Unavailable,"host.save.unavailable");
         if(canWrite?.Invoke()!=true)
             return new(HostOperationStatus.Unavailable,"host.write.unavailable");
+        if(request.FounderPopulation!=null&&(request.Kind!=HostOperationKind.RegisterInventoryFounder||
+            string.IsNullOrWhiteSpace(request.FounderPopulation)))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
         string key=RequestKey(request);
         if(operationResults.TryGetValue(request.RequestId,out var previous))
         {
@@ -368,7 +371,10 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         return result;
     }
     private static string RequestKey(HostOperationRequest request)=>
-        $"{(int)request.Kind}|{request.SourceSlot}|{request.TargetSlot}|{request.Quantity}";
+        $"{(int)request.Kind}|{request.SourceSlot}|{request.TargetSlot}|{request.Quantity}|"+
+        (request.FounderPopulation==null?"-":
+            "+"+request.FounderPopulation.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+
+            ":"+request.FounderPopulation);
     public HostAuthorizedInventoryView? GetAuthorizedInventoryView()=>authorizedView?.Invoke();
     public bool RequestAuthorizedInventoryViewRefresh()=>requestViewRefresh?.Invoke()==true;
     public event Action? AuthorizedInventoryViewChanged

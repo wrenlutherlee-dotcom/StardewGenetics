@@ -1081,3 +1081,38 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   16. 长期运行、缓存释放、真实游戏帧率与真实数据分布的大规模互异材料性能（含 10,000 条场景）；
   17. 评价规则及用途平衡、默认阈值/权重/等级门槛与第三方内容平衡调参（B10）。
 - **阶段状态**：**B7（缩减后有效范围）开发收敛完成、自动化验收候选，真实游戏及 UI 验收待完成**；B7.3-A 纯逻辑完成并保留 56 项测试但不接入真实运行时；B7.3-B/C 暂缓未实现；B5.4 未完成；X02/X03 尚未进入开发；B8/B9/B10 尚未进入开发；当前不具备正式发布验收结论。详见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.5、[BASE_DESIGN.md](BASE_DESIGN.md) 35、[ARCHITECTURE.md](ARCHITECTURE.md) B7.5 与 `StardewGenetics.Base/README.md`。
+
+## X02 多命名始祖群测试记录（2026-12-19，自动化验收候选；未进入 X03/B8）
+
+- **起点与环境**：分支 `feature/core-extraction-opencode`，基线 HEAD `2dd64dc5f55d23be67aabf5a563e1a905ae470a0`，工作区起始干净；.NET SDK 8.0.428 / 测试运行时 .NET 6.0.5 / Windows 10.0.19044 X64，`GamePath=C:\storygames\8007\steamapps\common\Stardew Valley`（仅只读构建引用，`EnableModDeploy=false`/`EnableModZip=false`，未修改游戏目录/存档）。
+- **实际执行命令与结果（最终复测）**：
+  - `dotnet test StardewGenetics.Core/Tests/Production/StardewGenetics.Production.Tests.csproj -c Release -p:IncludeLegacyReference=false --nologo -v minimal` → **1099/1099 通过**（既有 1085 + X02 `X02FounderPopulationTests` 10 项 + X02-R1 新增 4 项 = 14 项；0 失败/0 跳过；既有测试工程警告保持，未新增/未屏蔽）。
+  - `dotnet test StardewGenetics.Base/Tests/StardewGenetics.Base.Tests.csproj -c Release -p:IncludeLegacyReference=false --nologo -v minimal` → **383/383 通过**（既有 380 + X02 2 项 + X02-R1 新增 1 项 = 3 项；0 失败/0 跳过；Base Tests 构建 0 警告/0 错误）。
+  - `dotnet build StardewGenetics.Core/StardewGenetics.Core.csproj -c Release --no-restore -t:Rebuild --nologo -v minimal` → **0 警告/0 错误**。
+  - `dotnet build StardewGenetics.Host/StardewGenetics.Host.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 警告/0 错误**。
+  - `dotnet build StardewGenetics.Base/StardewGenetics.Base.csproj -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 错误、2 个既有 SpaceCore MSB3277 警告**（System.Reflection.Metadata / System.Collections.Immutable 6.0 vs 8.0；未新增/未屏蔽/未升级依赖）。
+  - `dotnet build StardewGenetics.sln -c Release -t:Rebuild -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley" --nologo -v minimal` → **0 错误、2 个既有 MSB3277 警告、0 个 C# 编译警告**。
+  - `git diff --check` → 退出码 0（仅既有 LF/CRLF 行尾提示，无空白错误/冲突标记）；未运行打包脚本/未启动真实游戏或部署/未查询 GitHub Actions。
+- **新增测试覆盖（Production `X02FounderPopulationTests` 14 项 = X02 10 + X02-R1 4；Base `X02FounderPopulationTests` 3 项 = X02 2 + X02-R1 1）**：
+  1. `NamedPopulationsAreIsolatedPerSpeciesAndDefaultPathRemainsCompatible`：同物种多命名群体、同名称跨物种隔离、未指定走原 `InitialPopulation`/`InitialGenes` 默认路径、显式未知/大小写错误拒绝；
+  2. `WeightedPoolSelectionUsesDeclaredWeightsAndSingleCandidateIsFixed`：受控 `Random` 权重边界（含 `int.MaxValue` 三类权重 long 总计）、单一候选零随机消耗；
+  3. `AlleleDistributionProducesLegalPhasedPloidyAndUsesTemplateFallback`：三倍体逐副本分布抽取值/调用次数、未覆盖位点回退 `InitialGenes`、单一等位基因固定零随机、固定种子确定性、严格校验/结构完整；
+  4. `AlleleDistributionConditionalPredicateUsesExactFilteredWeights`：谓词筛选后精确权重选择、单一匹配零随机、无匹配返回 null/`CreateTrackedFounder` 拒绝且无材料/家系写入；
+  5. `ExplicitMissingPopulationFailsWithoutFallbackOrPartialWrite`：空白/未知群体在 `Select`/`Create`/`CreateFounder`/`CreateTrackedFounder` 明确失败、无副作用、合法命名群体生成记录与默认材料同身份指纹且无标签、存档编码不含群体名、恢复一致；
+  6. `InvalidFounderPopulationConfigurationsAreRejectedAtomically`：24 类非法配置（重复/非法名称、双策略/无策略、空池/空分布/空等位基因、零负权重、未知/重复等位基因、未知/模板外位点、错误副本/位点键等）拒绝且不注册/可继续合法注册，注册深拷贝防外部修改；
+  7. `ContentPacksAndThirdPartyRegistrationSupportNamedPopulationsWithoutPartialLoad`：第三方内容包序列化与原始 JSON 注册（无 Base）、两种策略选择、坏包与好包同载返回空 Core/错误 Owner/Stage/ResourceId 不部分注册；
+  8. `PopulationConfigChangesOnlyAffectFutureInitializationAndFingerprints`：材料定义指纹不变、有效规则指纹随现有机制变化、繁殖/发育/性状规则不变、旧材料恢复与 Strict 校验/幂等重试保持、未来初始化用新配置、未配置基线固定；
+  9. `HostInitializationPathValidatesPopulationAndCommitsThroughExistingTransaction`：`HostFounderCandidateSelection` 验证、`CoreTransactions` 既有 Host 候选/提交路径、未知群体 Prepare 拒绝无回执/修订/材料/家系副作用、合法群体提交/事件/复用；
+  10. `HostOperationRequestCarriesOptionalPopulationWithoutChangingIdempotency`：`StartupApi` 转发可选 `FounderPopulation`、幂等复用、同 RequestId 不同群体冲突、默认 null 兼容、空白/非始祖操作 `InvalidRequest`；
+  11. Base `OfficialContentConfiguresNamedFounderPopulationsWithBothStrategies`：官方 `1.3.0` 防风草两类策略/草莓四倍体/葡萄三倍体配置、固定种子确定性与合法结构/倍性/回退、无稀有 `Sx`/`Mu`、默认路径不变、跨物种名称/未知名称拒绝；
+  12. Base `OfficialPopulationConfigChangesDoNotAffectExistingMaterialsOrBreeding`：仅改官方命名群体配置后材料定义指纹/繁殖规则不变、旧存档恢复/Strict 校验/幂等保持、快照不含群体名、仅未来初始化变化；
+  13. X02-R1 `SingleAlleleDistributionFillsAllCopiesForDiploidAndPolyploid`：默认 `InitialGenes` 为 `AA` 等全默认等位基因，显式单一等位基因分布 `a` 在二倍体/三倍体/四倍体均填满全部副本为 `aa`/`aaa`/`aaaa`，未覆盖位点 `B` 仍回退 `InitialGenes` 副本，无条件与条件谓词路径均不消耗随机数且 Strict 校验/结构完整；
+  14. X02-R1 `ConditionalEnumerationEnforcesCandidateLimitWhileUnconditionalSelectionBypassesEnumeration`：10 等位基因×3 倍性×2 位点组合空间 1,000,000 时无条件生成按副本直接抽取成功（不进入枚举路径），条件谓词在候选数量上限处先抛 `InvalidOperationException` 且未消耗随机；直接 `CreateTrackedFounder` 与 `CoreTransactions.Prepare` 均无材料/家系/修订/回执写入；
+  15. X02-R1 `ConditionalWeightOverflowFailsWithoutPartialMaterialLineageOrTransactionWrites`：每等位基因 `int.MaxValue` 权重在无条件生成按单倍点总和 `2×int.MaxValue` 正常抽取，条件枚举跨位点权重乘积溢出时在生成候选前抛明确异常，直接调用与事务 Prepare 均零写入；
+  16. X02-R1 `PopulationConfigChangePreservesTransactionCheckpointRecoveryAndIdempotentRetry`：`SaveBoundCheckpoint` 生成/恢复事务检查点跨越命名群体配置变化，旧材料身份/严格校验与新分组结果不变，旧事务同 ID 同指纹 Prepare 返回 `Reused` 不重放、不同指纹返回 `Conflict`，新事务按新配置提交并保持旧材料；Base X02-R1 `PopulationConfigChangeDoesNotReuseBreedingPredictionCacheEntry` 验证仅修改官方命名群体配置即改变 `EffectiveRuleFingerprint` 并使 `BreedingPredictionEngine.CacheKey` 从原键变为新键（同配置键稳定），不会命中旧繁殖预测缓存。
+- **X02-R1 定向自审记录（2026-12-19）**：仅核查三项，不重新设计 X02、不进入 X03/B8；**未发现需要修改生产源码的缺陷，未修改 Core/Host/Base 生产源码或配置，仅补充回归测试与文档**。
+  1. 单一等位基因填充：源码 `InitialMaterialFactory.cs` 无条件 `SelectAlleleDistribution` 与条件 `SelectEnumeratedDistribution` 均以 `Copies(alleles[0].Allele, species.InitialPloidy)` 填充全部副本，仅分支外未配置位点使用 `species.InitialGenes[locusId]`；新增测试 13 以默认 `AA`、显式单一 `a`、预期 `aa` 覆盖二/三/四倍体与未覆盖位点回退。
+  2. 条件枚举上限/溢出/无部分写入：源码 `SelectEnumeratedDistribution` 在 `BuildAlleleSequences` 前按 `MaxConditionalDistributionCandidates=100000` 预检并抛 `conditional selection limit`，`BuildAlleleSequences`/`Visit` 使用 `CheckedWeight` 溢出即抛；`Select` 纯内存构建后返回，`CreateTrackedFounder` 仅在 `Select` 成功后写家系/材料，Host `CoreTransactions.Prepare` 候选失败不提交；`SelectAlleleDistribution` 仅 `predicate != null` 才进入枚举，新增测试 14/15 验证无条件（含超上限空间与超大权重总和）不进入枚举、超限/溢出无材料/家系/事务修订/回执写入。
+  3. 旧材料/事务恢复/幂等/预测缓存：`DefinitionFingerprint` 排除 `FounderPopulations`，新增测试 16 覆盖 `SaveBoundCheckpoint` 检查点跨配置恢复、Strict 校验、同事务 ID 同/异指纹 `Reused`/`Conflict` 与新配置事务提交；Base 源码 `BreedingPredictionEngine.CacheKey` 包含 `catalog.EffectiveRuleFingerprint`，配置变化改变该指纹并改变缓存键，新增 Base 测试验证不错误复用旧预测缓存。既有 X02 测试 8/12 继续覆盖旧材料恢复/幂等与官方配置变化。
+  - X02-R1 最终回归实测：Production **1099/1099**（0 失败/0 跳过）、Base **383/383**（0 失败/0 跳过）、Core Release Rebuild **0 警告/0 错误**、Host Release Rebuild **0 警告/0 错误**、Base Release Rebuild **0 错误/2 个既有 SpaceCore MSB3277 警告**、Solution Release Rebuild **0 错误/2 个既有 MSB3277 警告/0 个 C# 编译警告**、`git diff --check` 退出码 0（仅 LF/CRLF 行尾提示）。
+- **未验证/限制**：真实游戏/SMAPI 加载、真实 Content Patcher 最终资产编辑/时序、真实 Host 背包扫描与 `SubmitOperation(RegisterInventoryFounder)` 实机事务/恢复、真实多人/分屏/客机（远端始祖登记仍仅默认群体）、真实 UI/渠道映射均未实机验证；不虚构实机或联机验收。未新增存档字段/始祖群身份标签/繁殖/家系/克隆/生命周期规则/多人权限；`RealRemoteWritesEnabled=false`、版本 `0.3.0-alpha`、Base 内容版本 `1.3.0` 保持；X03/B8–B10 未进入。

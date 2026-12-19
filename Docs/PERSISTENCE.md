@@ -124,7 +124,7 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
   4. 委托交付/奖励在多人中的具体权限与提交者/归属实现（D06 已明确成果归农场、贡献归个人、交付不重复结算；X03-A 原版任务/特别订单消耗安全因需新增 Host 订单容器/托管契约而阻塞，X03-B B8 前专项）；
   5. 隐性需求发现、品鉴记录、采用/历史/商业记录的可见范围与客机同步细节；
   6. 个人/农场事业档案的展示、聚合与去重实现及性能；
-  7. X02 来源化初始群体（D03 原则批准）的存储/指纹/存档兼容/多人方案，B8 前专项、不阻塞 B5；
+  7. X02 来源化初始群体（D03 原则批准）的存储/指纹/存档兼容/多人方案，B8 前专项、不阻塞 B5；**X02 状态更新（2026-12-19）**：命名初始群体已实现且不新增存档字段/标签，旧材料指纹/恢复保持，来源/渠道映射持久化仍未实现（见文末 X02 节）；
   8. 业务记录上限/归档/压缩、分页/缓存与长期性能验收阈值；X04 优先 Base 有界分批/缓存；
   9. 第三方内容配置字段/版本/命名空间/本地化回退/自动适配范围（D07 原则已确认，具体 schema 后续设计）；
   10. 真实游戏/CP/双机/分屏/存档读回/损坏恢复/性能实机验收。
@@ -271,3 +271,10 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **无新增/修改持久化**：B7.5 未修改 `genetics-codex-v2`、`genetics-tasting-v1`、`genetics-bank-favorites-v1`、Core 检查点/Host 联合事务与恢复日志、`EvaluationContent` 配置资产、物品 modData 或任何同步协议；未新增存档键、字段、容量、迁移或跨键事务。B7.3-A/R1 加工产品数据/序列化/双指纹纯逻辑与 56 项测试保留，但无实际 modData 写入、无真实堆叠/拆分/流通保护、无 Host 加工事务入口。
 - **品鉴增量与历史语义保持**：本轮未修改 `TastingSaveState`/`TastingStateIndex`/`PlayerTastingState`/`TastingLedger`/`TastingPersistenceController` 的编码、容量、指纹、首次品鉴或保存重试语义；`TastingReadOnlyQuery` 仅只读查询，不写入、不修改 `Index`、不触发保存；B7.2-R1 增量插入性能回归通过（历史长度增加不导致每次全量复制/序列化）。历史合法品鉴知识不因难度切换或评价规则更新删除；规则更新不清空品鉴存档；低难度查看不转化为永久知识；客机不写本地权威存档。
 - **缓存生命周期**：评价 LRU 与 Codex/GeneBank/Breeding/Engineering 懒缓存、预测缓存均为进程内易失数据，不持久化；按规则指纹/存档范围/难度/刷新失效，有界 LRU/缓存上限保持，关闭菜单/返回标题释放视图与控制器；规则由不可用恢复可信时也正确清空旧预测缓存（本轮 P1 修复）。验证见 [TESTING.md](TESTING.md) B7.5，限制见 [REQUIREMENTS.md](REQUIREMENTS.md) B7.5；真实存档读回/损坏/恢复/多人仍待 B10/专项实机验证。
+
+### X02 多命名始祖群持久化边界（2026-12-19；无新增存档字段/键/迁移）
+
+- **无新增持久化模型**：未修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`LifecycleSnapshot`、`LineageSnapshot`、Host 检查点/恢复日志、Base 存档键（`genetics-codex-v2`、`genetics-tasting-v1`、`genetics-bank-favorites-v1` 等）、物品 modData 或同步协议；未新增始祖群名称/身份标签/血统/来源字段。`SpeciesDefinition.FounderPopulations` 仅存在于冻结前注册定义/内容资产（`assets/genetics.json` `1.3.0`）和只读目录，不写入材料、家系、事件载荷、存档或恢复日志。
+- **已有材料与配置变化**：`DefinitionFingerprint.Compute` 继续只覆盖结构/物种/倍性/`InitialGenes`，不含 `InitialPopulation` 或 `FounderPopulations`，因此旧材料身份指纹、严格校验与 `TryRestoreSave` 在命名群体新增/修改/移除后保持兼容且不重抽；`CreateTrackedFounder` 对已登记且一致材料返回原记录（显式群体名仍须存在，不重抽/不回退）。`FounderPopulations` 为可选 `WhenWritingNull` 属性，未配置时 `ContentFingerprint`/`EffectiveRuleFingerprint` 固定基线不变；配置群体后由既有 `EffectiveRuleRevision`/`ContentFingerprint` 自然纳入（规则修订/网络握手随内容变化，属既有机制，未新增独立指纹算法）。
+- **事务与失败**：显式未知群体在 Core `ResolvePopulation` 写入前失败；Host 本地 `RegisterInventoryFounder` 在事务前验证全部候选群体并返回 `founder-population-unknown`，不改库存/Core/日志；候选谓词无匹配时 `CreateTrackedFounder` 在 `CoreTransactions.Prepare` 候选状态失败，丢弃候选不产生部分保存。`HostOperationRequest.FounderPopulation` 仅进程内请求字段（`StartupApi` 内存幂等表），不持久化。
+- **验证与门禁**：Production Tests 1099/1099、Base Tests 383/383（含 X02 存档往返、配置变化恢复、快照不含群体名/旧材料身份不变；X02-R1 增补 `SaveBoundCheckpoint` 事务检查点跨配置恢复、同/异指纹事务重试 `Reused`/`Conflict` 与旧材料严格校验）、Core/Host Release Rebuild 0 警告/0 错误、Base/Solution Release Rebuild 0 错误与既有 2 个 SpaceCore MSB3277 警告；真实存档读回/崩溃窗口未实机验证，`RealRemoteWritesEnabled=false` 保持，X03/B8 未进入。详见 [TESTING.md](TESTING.md) X02 与 [DATA_MODEL.md](DATA_MODEL.md) X02。
