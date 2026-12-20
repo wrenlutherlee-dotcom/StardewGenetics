@@ -1431,7 +1431,7 @@
   "gmcm.open-codex.name": "Open Genetics Codex",
   "gmcm.open-codex.tooltip": "Key that opens the genetics codex (default F7). Takes effect immediately. Stored in local config.json, not in the save.",
   "gmcm.inspect.name": "Inspect Genetics",
-  "gmcm.inspect.tooltip": "Key that opens genetic details for an eligible hovered item or plant, including chest slots (default Left Shift: tap and release; hold for world crop summary). Takes effect immediately. Stored in local config.json, not in the save.",
+  "gmcm.inspect.tooltip": "Key that opens genetic details for an eligible hovered item or plant, including chest slots (default Left Shift). Takes effect immediately. Stored in local config.json, not in the save.",
   "gmcm.open-bank.name": "Open Germplasm Bank",
   "gmcm.open-bank.tooltip": "Key that opens the official germplasm bank (default F9). Takes effect immediately. Stored in local config.json, not in the save.",
   "gmcm.uproot-key.name": "Field Uproot Key",

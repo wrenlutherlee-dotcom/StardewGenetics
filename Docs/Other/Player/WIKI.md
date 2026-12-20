@@ -13,7 +13,7 @@
 ### Start a breeding project
 
 1. Buy or obtain supported crop seeds and plant them normally. Genetic material can enter ordinary planting, pollination, maturation and harvest; compare inherited traits and preserve lines you like. Ordinary wild forage and seasonal/mixed seeds remain vanilla.
-2. Press F7 for the genetic codex. Hold Shift over a crop for its genetic summary; tap and release Left Shift to inspect an eligible hovered item or plant, including items in an open chest. Closing details returns to the original menu. Research difficulty governs the information shown.
+2. Press F7 for the genetic codex. Hold Shift over a crop for its genetic summary; press Left Shift (or your configured inspect key) on an eligible hovered item or plant to inspect it, including items in an open chest. Closing details returns to the original menu. Research difficulty governs the information shown. Left Shift is also a vanilla modifier key; if it conflicts with Shift shortcuts, rebind the inspect key in GMCM or `config.json`.
 3. F9 opens the Gene Bank. Manage, compare and retrieve eligible material; variety registration is in the codex. Neither requires constructing an old Gene Bank terminal. Material eligibility, knowledge and a writable save still apply.
 4. At Genetics Lv1, craft the breeding workbench (25 wood, 10 fiber), use eligible harvests to raise experimental seedlings, and select eligible plants for artificial self/cross breeding. Review fees, parents and predicted outcomes; claim completed batches from the workbench. Use Shift + right-click on an eligible growing plant to uproot it; experimental planting is also gated by Lv1. Actual eligibility and current resources are checked when submitting.
 5. Use the vanilla Seed Maker with eligible genetic material for controlled clonal propagation. This is not the same as producing a sexually bred offspring.
@@ -37,7 +37,7 @@ Growth, regrowth, extra yield, market price and other supported features depend 
 ### 从种植到育种
 
 1. 正常获取并种植受支持的作物种子；原版种植、授粉、成熟与收获接入遗传流程，选择继承性状并保留喜欢的材料。普通采集物、四季野种与混合种保持原版未管理行为。
-2. F7 打开遗传图鉴；按住 Shift 在田间作物上显示遗传摘要；短按并松开左 Shift 检视合格的悬停物品或植株（支持箱子和背包），关闭详情返回原菜单。科研难度控制可见信息，详见[设置](SETTINGS.md)。
+2. F7 打开遗传图鉴；按住 Shift 在田间作物上显示遗传摘要；对合格的悬停物品或植株按左 Shift（或已配置的检视键）打开遗传详情（支持箱子和背包），关闭详情返回原菜单。科研难度控制可见信息，详见[设置](SETTINGS.md)。左 Shift 同时是原版修饰键；如与 Shift 组合操作冲突，可在 GMCM 或 `config.json` 中改键。
 3. F9 打开种质资源库，用于存取、筛选和比较合格的遗传材料；图鉴提供品种登记。无需建造旧版种质资源库终端，但材料资格、知识要求和会话可写状态仍有效。
 4. 遗传学 Lv1 解锁基础育种工作台（25 木材、10 纤维）、育苗、人工自交/杂交和实验植株操作。用合格收获物育苗，选取亲本，查看费用与预测，完成后领取批次产物。对符合条件的成长中植株使用 Shift + 右键取苗；实验植株移栽同样受 Lv1 限制。提交时以实际资格及资源检查为准。
 5. 通过原版种子制造机对合格遗传材料受控无性繁殖；这不同于有性育种产生的后代。

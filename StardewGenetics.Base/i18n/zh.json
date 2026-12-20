@@ -1431,7 +1431,7 @@
   "gmcm.open-codex.name": "打开遗传图鉴",
   "gmcm.open-codex.tooltip": "打开遗传图鉴的按键（默认 F7）。修改后立即生效；保存在本地 config.json，不写入存档。",
   "gmcm.inspect.name": "检视遗传信息",
-  "gmcm.inspect.tooltip": "打开合格的悬停物品、箱子内物品或植株遗传详情的按键（默认左 Shift，短按松开打开详情，长按显示田间植株摘要）。修改后立即生效；保存在本地 config.json，不写入存档。",
+  "gmcm.inspect.tooltip": "打开合格的悬停物品、箱子内物品或植株遗传详情的按键（默认左 Shift）。修改后立即生效；保存在本地 config.json，不写入存档。",
   "gmcm.open-bank.name": "打开种质资源库",
   "gmcm.open-bank.tooltip": "打开官方种质资源库的按键（默认 F9）。修改后立即生效；保存在本地 config.json，不写入存档。",
   "gmcm.uproot-key.name": "田间取苗按键",

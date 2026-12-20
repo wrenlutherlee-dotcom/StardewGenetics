@@ -568,7 +568,7 @@ internal sealed class HostBreedingPlanner
             var address=HostBreedingAddress.Create(outputId);
             changes.Add(new InventorySlotChange(address,null,new GeneticInventorySlot(address,outputId,1)));
             outputs.Add(new HostBreedingOutputState(i,i,outputId,seedlingTemplate));
-            attempts.Add(new HostBreedingAttemptState(i,"Formed",null,null,null,outputId));
+            attempts.Add(new HostBreedingAttemptState(i,"Formed",null,null,null,null,outputId));
             outputIdList.Add(outputId);
         }
         var batch=new HostBreedingBatchState(ids.BatchId,HostBreedingBatchKind.Nursery,species,

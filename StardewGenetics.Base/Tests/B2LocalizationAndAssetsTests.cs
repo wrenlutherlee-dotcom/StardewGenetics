@@ -130,6 +130,9 @@ public sealed class B2LocalizationAndAssetsTests
         config.Normalize();
         Assert.Equal("F7",config.OpenCodexKey);
         Assert.Equal("K",config.InspectKey);
+        config.InspectKey="F8";
+        config.Normalize();
+        Assert.Equal("F8",config.InspectKey);
         var configProperties=typeof(BaseConfig).GetProperties(BindingFlags.Public|BindingFlags.Instance)
             .Select(property=>property.Name).ToArray();
         Assert.DoesNotContain(configProperties,name=>name.Contains("Difficulty",StringComparison.OrdinalIgnoreCase));

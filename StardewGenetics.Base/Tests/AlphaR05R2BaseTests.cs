@@ -4,7 +4,7 @@ using Xunit;
 
 namespace StardewGenetics.Base.Tests;
 
-/// <summary>Alpha R05-R2 专项：背包 F8 只读检视、关闭恢复背包与育种批次一键领取/列表收敛。</summary>
+/// <summary>Alpha R05-R2 专项：背包/箱子遗传详情只读检视、关闭恢复原界面与育种批次一键领取/列表收敛。</summary>
 public sealed class AlphaR05R2BaseTests
 {
     private static string ReadBase(params string[] parts)=>
@@ -66,13 +66,13 @@ public sealed class AlphaR05R2BaseTests
         int pressed=entry.IndexOf("private void OnButtonPressed",StringComparison.Ordinal);
         int inspect=entry.IndexOf("MatchKey(config.InspectKey",pressed,StringComparison.Ordinal);
         int menuGuard=entry.IndexOf("if(Game1.activeClickableMenu!=null)return;",pressed,StringComparison.Ordinal);
-        Assert.True(inspect>pressed&&menuGuard>inspect,"F8 必须在菜单拦截前放行");
+        Assert.True(inspect>pressed&&menuGuard>inspect,"检视键必须在菜单拦截前放行");
         Assert.Contains("if(!Game1.player.IsLocalPlayer)return;",entry[pressed..inspect],StringComparison.Ordinal);
         Assert.Contains("var inventoryOpen=CodexRuntime.IsVanillaInspectMenuOpen();",entry,StringComparison.Ordinal);
         Assert.Contains("returnMenu:inventoryOpen?Game1.activeClickableMenu:null",entry,StringComparison.Ordinal);
-        Assert.Contains("ButtonReleased+=OnButtonReleased",entry,StringComparison.Ordinal);
-        Assert.Contains("pendingInspectShift.Value!=e.Button",entry,StringComparison.Ordinal);
-        Assert.Contains("Environment.TickCount64-pendingInspectShiftAt>350",entry,StringComparison.Ordinal);
+        Assert.DoesNotContain("ButtonReleased",entry,StringComparison.Ordinal);
+        Assert.DoesNotContain("OnButtonReleased",entry,StringComparison.Ordinal);
+        Assert.DoesNotContain("pendingInspectShift",entry,StringComparison.Ordinal);
         Assert.Equal("LeftShift",BaseConfig.DefaultInspectKey);
         int openCalls=Regex.Matches(entry,@"browserUi\.OpenMaterialDetail\(").Count;
         Assert.Equal(1,openCalls);

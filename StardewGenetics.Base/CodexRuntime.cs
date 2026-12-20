@@ -618,7 +618,7 @@ internal sealed class CodexRuntime
     internal object? ResolveInspectTarget()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
-        // 背包打开时仅解析当前背包悬停物品；空槽/普通物/工具绝不回退到手持物品或世界植株。
+        // 背包或箱子打开时仅解析当前悬停槽物品；空槽/普通物/工具绝不回退到手持物品或世界植株。
         if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();
         if(Game1.activeClickableMenu!=null)return null;
         var recent=Hover.Recent(60);
