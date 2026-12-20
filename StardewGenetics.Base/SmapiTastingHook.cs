@@ -113,7 +113,7 @@ internal static class SmapiTastingHook
                 if(__exception!=null)
                 {
                     if(__state!=null)__state.Completed=true;
-                    runtime?.Pending.Cancel();
+                    runtime?.OnEatingCallAborted(null);
                 }
                 else runtime?.OnEatingCallAborted(__state);
             }

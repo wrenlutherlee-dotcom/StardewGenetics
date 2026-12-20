@@ -1,7 +1,9 @@
+using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Characters;
 using StardewValley.TerrainFeatures;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Operations;
@@ -82,17 +84,28 @@ internal sealed class SmapiHarvestTransaction
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
-            DeriveOutputId,null,out var observedSnapshot,out var observations,traitPlanner:traitPlanner);
+            DeriveOutputId,null,out var observedSnapshot,out var observations,
+            traitPlanner:traitPlanner,merge:core.Merge,core:core);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity||
             observedSnapshot==null)return false;
+        proof=AssignMergeIdentities(proof,saveId);
+        if(proof==null)return false;
         // 多产量使用独立遗传身份及预留槽；无法证明的中断状态仍由恢复门禁隔离。
 
         var plantSlot=observedSnapshot.Slots.SingleOrDefault(slot=>
             slot.Address==proof.Evidence.PlantAddress);
         if(plantSlot==null||plantSlot.MaterialId!=proof.Evidence.MaterialId||
-            plantSlot.Quantity!=1||
-            proof.OutputSlots.Any(output=>observedSnapshot.Slots.Any(slot=>slot.Address==output.Address)))
-            return false;
+            plantSlot.Quantity!=1)return false;
+        foreach(var output in proof.OutputSlots)
+        {
+            var existing=observedSnapshot.Slots.SingleOrDefault(slot=>slot.Address==output.Address);
+            if(output.Merge)
+            {
+                if(existing==null||existing.MaterialId!=output.PreviousMaterialId||
+                    existing.Quantity!=output.PreviousQuantity)return false;
+            }
+            else if(existing!=null)return false;
+        }
 
         long tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);
         var time=new GeneticTime("stardew:"+saveId,tick);
@@ -101,7 +114,14 @@ internal sealed class SmapiHarvestTransaction
             string materialId=DeriveOutputId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle,
                 proof.OutputSlots.Count,index);
             return new HarvestOutputRequest(slot.Address,materialId,1,
-                proof.MaximumStackSize,slot.Quality);
+                proof.MaximumStackSize,slot.Quality)
+            {
+                IntoExistingStack=slot.Merge,
+                PreviousMaterialId=slot.PreviousMaterialId,
+                PreviousQuantity=slot.PreviousQuantity,
+                MergedMaterialId=slot.MergedMaterialId,
+                MixedFamilyId=slot.MixedFamilyId
+            };
         }).ToArray();
 
         CoreSaveState? Restore(CoreSaveSnapshot value)
@@ -165,6 +185,33 @@ internal sealed class SmapiHarvestTransaction
         if(status==JointCommitStatus.RecoveryRequired)
             session.BlockTransactions();
         return false;
+    }
+
+    /// <summary>为进入已有兼容堆叠的收获输出派生稳定的合并材料与混合家系身份。</summary>
+    private SmapiHarvestSlotProof? AssignMergeIdentities(SmapiHarvestSlotProof proof,string saveId)
+    {
+        if(proof.OutputSlots.All(slot=>!slot.Merge))return proof;
+        var slots=proof.OutputSlots.ToArray();
+        for(int index=0;index<slots.Length;index++)
+        {
+            var slot=slots[index];
+            if(!slot.Merge)continue;
+            if(string.IsNullOrWhiteSpace(slot.PreviousMaterialId)||slot.PreviousQuantity<=0)
+                return null;
+            string cycle=proof.Evidence.MaturityCycle.ToString(CultureInfo.InvariantCulture);
+            string indexValue=index.ToString(CultureInfo.InvariantCulture);
+            string slotValue=slot.Slot.ToString(CultureInfo.InvariantCulture);
+            string quantityValue=slot.PreviousQuantity.ToString(CultureInfo.InvariantCulture);
+            string countValue=proof.OutputQuantity.ToString(CultureInfo.InvariantCulture);
+            string? merged=HostStableIdentity.Derive(secret,"harvest-merge-material",saveId,
+                proof.Evidence.MaterialId,cycle,indexValue,slot.PreviousMaterialId,quantityValue,slotValue,countValue);
+            string? mixed=HostStableIdentity.Derive(secret,"harvest-merge-family",saveId,
+                proof.Evidence.MaterialId,cycle,indexValue,slot.PreviousMaterialId,quantityValue,slotValue,countValue);
+            if(string.IsNullOrWhiteSpace(merged)||string.IsNullOrWhiteSpace(mixed)||
+                merged==slot.PreviousMaterialId||merged==mixed)return null;
+            slots[index]=slot with {MergedMaterialId=merged,MixedFamilyId=mixed};
+        }
+        return proof with {OutputSlots=Array.AsReadOnly(slots)};
     }
 
     /// <summary>容量不足时保留 Crop 与全部材料，使用原版背包满提示。</summary>

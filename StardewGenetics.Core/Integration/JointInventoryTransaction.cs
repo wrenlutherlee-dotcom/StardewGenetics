@@ -106,10 +106,15 @@ public sealed class JointInventoryTransaction
         if(intent.Core.Id!=HarvestPreparation.CreateTransactionId(plantId,cycle,true))return false;
 
         var changes=intent.Inventory.Changes;
+        bool OutputMetadataAllowed(InventorySlotChange change)=>
+            (change.Before==null&&change.After!=null)||
+            (change.Before!=null&&change.After!=null&&change.After.Address==change.Address&&
+             change.After.Quantity>change.Before.Quantity);
         if(changes.Any(change=>
-            change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)))return false;
+            change.OutputQuality!=null&&!OutputMetadataAllowed(change)||
+            change.OutputFlowerColor!=null&&!OutputMetadataAllowed(change)))return false;
         var removals=changes.Where(change=>change.Before!=null&&change.After==null).ToArray();
-        var outputs=changes.Where(change=>change.Before==null&&change.After!=null).ToArray();
+        var outputs=changes.Where(change=>change.After!=null).ToArray();
         if(outputs.Length==0||changes.Count!=outputs.Length+removals.Length||
             removals.Length!=(regrows?0:1))return false;
         if(!regrows)

@@ -42,6 +42,9 @@ public sealed record HarvestSlotEvidence(
 
     /// <summary>由 Host 权威记录的祝尼魔自动收获；产物写入祝尼魔屋输出箱。</summary>
     public bool IsJunimoHarvest {get;init;}
+
+    /// <summary>背包首件输出合并到已存在兼容堆叠时由 Host 预检确认。</summary>
+    public bool OutputSlotIsExistingStack {get;init;}
 }
 
 /// <summary>验证并比较一次收获预检的全部身份与实体证据。</summary>
@@ -78,7 +81,7 @@ public static class HarvestSlotGuard
                 ?!evidence.IsAuthorizedForcedScytheRoute
                 :evidence.IsScytheRoute&&evidence.IsAuthorizedForcedScytheRoute)&&
             evidence.HasValidPlantMapping&&evidence.HasValidHarvestMapping&&
-            evidence.OutputSlotIsEmpty;
+            (evidence.OutputSlotIsEmpty!=evidence.OutputSlotIsExistingStack);
 
     /// <summary>实体写入前重新取得证据；任何变化均使原预检失效。</summary>
     public static bool Matches(HarvestSlotEvidence? expected,HarvestSlotEvidence? actual)
@@ -95,6 +98,8 @@ public static class HarvestSlotGuard
             expected.CropFingerprint==actual.CropFingerprint&&
             expected.MaturityCycle==actual.MaturityCycle&&
             expected.OutputSlot==actual.OutputSlot&&
+            expected.OutputSlotIsEmpty==actual.OutputSlotIsEmpty&&
+            expected.OutputSlotIsExistingStack==actual.OutputSlotIsExistingStack&&
             expected.UsesNonIndexedOutput==actual.UsesNonIndexedOutput&&
             expected.IsGrabRoute==actual.IsGrabRoute&&expected.IsScytheRoute==actual.IsScytheRoute&&
             expected.IsJunimoHarvest==actual.IsJunimoHarvest&&

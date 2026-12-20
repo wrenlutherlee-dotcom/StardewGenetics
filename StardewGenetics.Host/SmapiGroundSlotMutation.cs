@@ -244,6 +244,54 @@ internal static class SmapiGroundSlotMutation
     /// 将现有遗传掉落移入主机背包：优先合并兼容堆叠（复用既有联合转移事务），
     /// 剩余数量再进入空槽；容量不足时拒绝且不改写实体或生命周期。
     /// </summary>
+    internal static bool CouldAcceptManagedItem(Item? item,Farmer player,string saveId,
+        GeneticsCore core,Func<string,TrackedMaterial?> find)
+    {
+        if(item==null||player==null||core==null||find==null||string.IsNullOrWhiteSpace(saveId)||
+            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !item.modData.ContainsKey(SmapiMaterialBinding.Key)||
+            item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||
+            !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+            binding.SaveId!=saveId||item.Stack<=0||!SmapiGeneticItemFactory.SupportsBatchItem(item))
+            return false;
+        var sourceTracked=find(binding.MaterialId);
+        if(sourceTracked==null||sourceTracked.State!="core.active"||
+            sourceTracked.Quantity!=item.Stack||
+            sourceTracked.Record.MaterialId!=binding.MaterialId||
+            sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        int remaining=item.Stack;
+        bool hasEmpty=false;
+        for(int index=0;index<player.Items.Count&&remaining>0;index++)
+        {
+            if(player.Items[index] is not Item targetItem)
+            {
+                hasEmpty=true;
+                continue;
+            }
+            if(ReferenceEquals(targetItem,item)||!SmapiBatchHook.IsManaged(targetItem)||
+                SmapiBatchHook.IsCarrier(targetItem)||targetItem.Stack<=0||
+                targetItem.Stack>=targetItem.maximumStackSize()||
+                !targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var targetRaw)||
+                !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
+                targetBinding.SaveId!=saveId)continue;
+            var targetTracked=find(targetBinding.MaterialId);
+            if(targetTracked==null||targetTracked.State!="core.active"||
+                targetTracked.Quantity!=targetItem.Stack||
+                targetTracked.Record.MaterialId!=targetBinding.MaterialId||
+                targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)continue;
+            if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
+                SmapiItemFingerprint.View(targetItem),
+                SmapiBatchHook.VanillaCompatible(targetItem,item)))continue;
+            if(!core.Merge.Prepare(sourceTracked.Record,targetTracked.Record,
+                StardewGenetics.Core.Materials.MergePolicy.SameGenotype,"ground-accept-check").Allowed)continue;
+            int capacity=targetItem.maximumStackSize()-targetItem.Stack;
+            if(capacity<=0)continue;
+            remaining-=Math.Min(remaining,capacity);
+        }
+        return remaining<=0||hasEmpty;
+    }
+
     internal static PlayerSlotWriteStatus TryPickup(Debris debris,Farmer player,string saveId,
         GeneticsCore? core,SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
         HostJointTransactionExecutor? executor,byte[]? secret)

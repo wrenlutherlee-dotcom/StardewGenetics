@@ -357,7 +357,9 @@ internal sealed class BreedingPredictionEngine
             IsComplete=false,
             StrategyLabel=text.Text("breeding.prediction.strategy.restricted"),
             ReasonCode=code,
-            ReasonText=text.SafeText(textKey,code),
+            ReasonText=text.SafeText(textKey,
+                text.SafeText("breeding.prediction.reason.prediction_failed",
+                    "Prediction is restricted by current visibility rules.")),
             Compatible=compatibility.Compatible,
             BlockingStatus=compatibility.BlockingStatus?.ToString(),
             CompatibilityStatus=CompatibilityText(compatibility),
@@ -773,7 +775,9 @@ internal sealed class BreedingPredictionEngine
                 IsComplete=true,
                 StrategyLabel=engine.text.Text("breeding.prediction.strategy.approximate"),
                 ReasonCode=limitation,
-                ReasonText=engine.text.SafeText(reasonKey,limitation),
+                ReasonText=engine.text.SafeText(reasonKey,
+                    engine.text.SafeText("breeding.prediction.reason.approximate",
+                        "Complex genetic rules require statistical estimation.")),
                 Compatible=true,
                 CompatibilityStatus=engine.CompatibilityText(compatibility),
                 RequestedSamples=samples,
@@ -846,7 +850,8 @@ internal sealed class BreedingPredictionEngine
         return true;
     }
 
-    private string OutcomeLabel(string key)=>text.SafeText("breeding.outcome."+key,key);
+    private string OutcomeLabel(string key)=>text.SafeText("breeding.outcome."+key,
+        text.SafeText("breeding.outcome.unknown","Unknown outcome"));
 
     private static string OutcomeKey(ReproductionStatus status,FusionStatus? fusion,bool formed,
         DevelopmentAssessment? assessment)

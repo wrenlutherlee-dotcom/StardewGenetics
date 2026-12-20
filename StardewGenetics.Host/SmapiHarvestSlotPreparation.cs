@@ -11,6 +11,9 @@ using StardewValley.Tools;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Materials;
+using StardewGenetics.Core.Runtime;
+using StardewValley.Objects;
 
 namespace StardewGenetics.Host;
 
@@ -53,6 +56,14 @@ internal sealed record SmapiHarvestSlotProof(
 internal sealed record SmapiHarvestOutputSlot(InventoryAddress Address,int Slot,int Quality)
 {
     internal bool IsGround=>Slot==-1;
+    /// <summary>目标为玩家背包中已存在的兼容遗传堆叠。</summary>
+    internal bool Merge {get;init;}
+    internal string? PreviousMaterialId {get;init;}
+    internal int PreviousQuantity {get;init;}
+    internal string? PreviousPhysicalFingerprint {get;init;}
+    internal string? PreviousBindingRaw {get;init;}
+    internal string? MergedMaterialId {get;init;}
+    internal string? MixedFamilyId {get;init;}
 }
 
 /// <summary>仅 Host 使用的普通产物及其临时交付地址，不进入遗传库存计划。</summary>
@@ -68,10 +79,13 @@ internal static class SmapiHarvestSlotPreparation
         IReadOnlyList<int>? reservedOutputSlots=null,Action? onInsufficientSlots=null,
         Func<string,long,int,int,string>? deriveOutputId=null,
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs=null,
-        HostHarvestTraitPlanner? traitPlanner=null)
+        HostHarvestTraitPlanner? traitPlanner=null,
+        IReadOnlyList<SmapiHarvestOutputSlot>? reservedPlayerOutputs=null,
+        MaterialMergeService? merge=null,GeneticsCore? core=null)
         =>Observe(player,location,dirt,crop,saveId,bindings,find,junimoHarvester,isForcedScytheHarvest,
             reservedOutputSlot,reservedOutputSlots,onInsufficientSlots,deriveOutputId,reservedGroundOutputs,
-            out _,out _,traitPlanner:traitPlanner);
+            out _,out _,traitPlanner:traitPlanner,reservedPlayerOutputs:reservedPlayerOutputs,
+            merge:merge,core:core);
 
     internal static SmapiHarvestSlotProof? Observe(Farmer player,GameLocation location,
         HoeDirt dirt,Crop crop,string saveId,SpeciesBindings bindings,
@@ -82,7 +96,9 @@ internal static class SmapiHarvestSlotPreparation
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedGroundOutputs,
         out GeneticInventorySnapshot? snapshot,out IReadOnlyList<ObservedInventorySlot> observations,
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedHutOutputs=null,
-        HostHarvestTraitPlanner? traitPlanner=null,HostHarvestTraitValues? precomputedTraitValues=null)
+        HostHarvestTraitPlanner? traitPlanner=null,HostHarvestTraitValues? precomputedTraitValues=null,
+        IReadOnlyList<SmapiHarvestOutputSlot>? reservedPlayerOutputs=null,
+        MaterialMergeService? merge=null,GeneticsCore? core=null)
     {
         snapshot=null;
         observations=Array.Empty<ObservedInventorySlot>();
@@ -191,19 +207,77 @@ internal static class SmapiHarvestSlotPreparation
         }
         else if(!scythe)
         {
-            if(reservedOutputSlot!=null&&reservedOutputSlots!=null)return null;
-            if(reservedOutputSlots!=null&&reservedOutputSlots.Count!=1)return null;
-            int slot=reservedOutputSlot??(reservedOutputSlots!=null?reservedOutputSlots[0]:
-                FindEmptyPlayerSlots(player,1).DefaultIfEmpty(-1).First());
-            if(slot<0||slot>=player.Items.Count||player.Items[slot]!=null)
+            if(reservedPlayerOutputs!=null)
             {
-                onInsufficientSlots?.Invoke();
-                return null;
+                if(reservedOutputSlot!=null||reservedOutputSlots!=null||reservedPlayerOutputs.Count!=1)
+                    return null;
+                var reserved=reservedPlayerOutputs[0];
+                if(reserved==null||reserved.IsGround||reserved.Slot<0||reserved.Slot>=player.Items.Count||
+                    reserved.Address.AdapterId!=SmapiInventoryScanner.AdapterId||
+                    reserved.Address.ContainerId!=playerContainer||
+                    reserved.Address.SlotId!=reserved.Slot.ToString(CultureInfo.InvariantCulture))
+                    return null;
+                if(reserved.Merge)
+                {
+                    if(!ValidateReservedMergeTarget(player,reserved.Slot,reserved,saveId,find))
+                        return null;
+                }
+                else if(player.Items[reserved.Slot]!=null)
+                {
+                    onInsufficientSlots?.Invoke();
+                    return null;
+                }
+                outputs.Add(reserved);
             }
-            outputs.Add(new(new(SmapiInventoryScanner.AdapterId,playerContainer,
-                slot.ToString(CultureInfo.InvariantCulture)),slot,harvest.Quality));
+            else
+            {
+                if(reservedOutputSlot!=null&&reservedOutputSlots!=null)return null;
+                if(reservedOutputSlots!=null&&reservedOutputSlots.Count!=1)return null;
+                int slot=-1;
+                if(reservedOutputSlots!=null)
+                    slot=reservedOutputSlots[0];
+                else if(reservedOutputSlot!=null)
+                    slot=reservedOutputSlot.Value;
+                else
+                {
+                    // 优先合并到已有兼容遗传堆叠的剩余容量；找不到兼容堆叠后再使用首个空槽。
+                    Item? probe=CreateOutputProbeItem(core,resolved.Binding.Material.Record,
+                        harvestObjectId,harvest.Quality,crop.programColored.Value,find);
+                    if(merge!=null&&probe!=null)
+                    {
+                        for(int index=0;index<player.Items.Count;index++)
+                        {
+                            if(player.Items[index] is not Item targetItem||
+                                !TrySelectMergeTarget(player,index,targetItem,probe,
+                                    resolved.Binding.Material.Record,harvest.Quality,saveId,find,merge,
+                                    playerContainer,out var mergedSlot))
+                                continue;
+                            slot=index;
+                            outputs.Add(mergedSlot!);
+                            break;
+                        }
+                    }
+                    if(outputs.Count==0)
+                        slot=FindEmptyPlayerSlots(player,1).DefaultIfEmpty(-1).First();
+                }
+                if(slot<0||slot>=player.Items.Count)
+                {
+                    onInsufficientSlots?.Invoke();
+                    return null;
+                }
+                if(outputs.Count==0)
+                {
+                    if(player.Items[slot]!=null)
+                    {
+                        onInsufficientSlots?.Invoke();
+                        return null;
+                    }
+                    outputs.Add(new(new(SmapiInventoryScanner.AdapterId,playerContainer,
+                        slot.ToString(CultureInfo.InvariantCulture)),slot,harvest.Quality));
+                }
+            }
         }
-        else if(reservedOutputSlot!=null||reservedOutputSlots!=null)return null;
+        else if(reservedOutputSlot!=null||reservedOutputSlots!=null||reservedPlayerOutputs!=null)return null;
 
         if(!junimo&&reservedGroundOutputs!=null)
         {
@@ -231,9 +305,18 @@ internal static class SmapiHarvestSlotPreparation
         var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out var observed);
         snapshot=inventory.Snapshot;
         observations=observed;
-        if(inventory.Snapshot==null||inventory.Issues.Count!=0||
-            outputAddresses.Any(address=>inventory.Snapshot.Slots.Any(slot=>slot.Address==address)))
+        if(inventory.Snapshot==null||inventory.Issues.Count!=0)
             return null;
+        foreach(var output in outputProofs)
+        {
+            var existing=inventory.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==output.Address);
+            if(output.Merge)
+            {
+                if(existing==null||existing.MaterialId!=output.PreviousMaterialId||
+                    existing.Quantity!=output.PreviousQuantity)return null;
+            }
+            else if(existing!=null)return null;
+        }
         var plantSlot=inventory.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==plantAddress);
         if(plantSlot==null||plantSlot.MaterialId!=materialId||plantSlot.Quantity!=1)
             return null;
@@ -247,8 +330,9 @@ internal static class SmapiHarvestSlotPreparation
             IsGrabRoute:!isForcedScytheHarvest&&crop.GetHarvestMethod()==HarvestMethod.Grab,
             HasNoJunimoHarvester:!junimo,
             IsNotForcedScytheHarvest:!isForcedScytheHarvest,HasValidPlantMapping:true,
-            HasValidHarvestMapping:true,OutputSlotIsEmpty:true)
+            HasValidHarvestMapping:true,OutputSlotIsEmpty:!outputProofs[0].Merge)
         {
+            OutputSlotIsExistingStack=outputProofs[0].Merge,
             IsScytheRoute=scythe,
             UsesNonIndexedOutput=scythe&&!junimo,
             IsAuthorizedForcedScytheRoute=isForcedScytheHarvest,
@@ -350,7 +434,7 @@ internal static class SmapiHarvestSlotPreparation
         bool ground=proof.Evidence.UsesNonIndexedOutput;
         if(proof.IsJunimoRoute)
         {
-            if(ground||proof.OutputSlots.Any(slot=>slot.IsGround))return false;
+            if(ground||proof.OutputSlots.Any(slot=>slot.IsGround||slot.Merge))return false;
             foreach(var slot in proof.OutputSlots)
                 if(!HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out int slotIndex)||
                     kind!="junimo-hut"||owner!=proof.JunimoHutOwner||
@@ -358,8 +442,11 @@ internal static class SmapiHarvestSlotPreparation
         }
         else if(ground!=proof.Evidence.IsScytheRoute||
             proof.OutputSlots.Where((slot,index)=>slot.IsGround!=(ground||index>0)).Any())return false;
+        if(proof.OutputSlots.Any(slot=>slot.Merge&&(slot.IsGround||slot.Slot<0||slot.Slot!=proof.OutputSlot)))
+            return false;
         if(proof.OffspringSlot is { } seed)
         {
+            if(seed.Merge)return false;
             var id=PollinationOffspringRegistration.MaterialId(proof.Evidence.MaterialId,proof.Evidence.MaturityCycle);
             if(proof.IsJunimoRoute)
             {
@@ -380,14 +467,15 @@ internal static class SmapiHarvestSlotPreparation
             saveId,bindings,find,junimoHarvester:proof.Junimo,
             isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
             reservedOutputSlot:null,
-            reservedOutputSlots:proof.Evidence.IsScytheRoute||proof.IsJunimoRoute?null:
-                proof.OutputSlots.Where(slot=>!slot.IsGround).Select(slot=>slot.Slot).ToArray(),
+            reservedOutputSlots:null,
             onInsufficientSlots:null,deriveOutputId:null,
             reservedGroundOutputs:proof.IsJunimoRoute?null:
                 proof.OutputSlots.Where(slot=>slot.IsGround).ToArray(),
             out _,out _,
             reservedHutOutputs:proof.IsJunimoRoute?proof.OutputSlots:null,
-            traitPlanner:proof.TraitPlanner,precomputedTraitValues:proof.TraitValues);
+            traitPlanner:proof.TraitPlanner,precomputedTraitValues:proof.TraitValues,
+            reservedPlayerOutputs:proof.Evidence.IsScytheRoute||proof.IsJunimoRoute?null:
+                proof.OutputSlots.Where(slot=>!slot.IsGround).ToArray());
         return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
             actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
             actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
@@ -473,6 +561,83 @@ internal static class SmapiHarvestSlotPreparation
         return !proof.OutputSlots.Any(slot=>slot.Address==groundAddress)&&
             SmapiGroundInventoryScanner.MatchesAddress(groundAddress,false,proof.Player)
             ?new SmapiHarvestOutputSlot(groundAddress,-1,0):null;
+    }
+
+    private static Item? CreateOutputProbeItem(GeneticsCore? core,GeneticRecord record,
+        string harvestObjectId,int quality,bool flower,Func<string,TrackedMaterial?> find)
+    {
+        try
+        {
+            Item? item=ItemRegistry.Create(harvestObjectId,1,quality);
+            if(item==null||item.QualifiedItemId!=harvestObjectId)return null;
+            if(!flower)return item;
+            if(core==null||string.IsNullOrWhiteSpace(record.MaterialId))return null;
+            var plan=new PhenotypeEffectPlanning(core.Phenotypes,core.Effects)
+                .PlanHarvest(record.MaterialId,FlowerColorSelection.Trigger,find);
+            var color=plan==null?null:FlowerColorSelection.Select(plan);
+            if(color==null||item is not StardewValley.Object obj)return null;
+            var colored=new ColoredObject(obj.ItemId,1,new Color(color.Red,color.Green,color.Blue))
+            {
+                Quality=quality
+            };
+            return colored.QualifiedItemId==harvestObjectId?colored:null;
+        }
+        catch(Exception){return null;}
+    }
+
+    private static bool TrySelectMergeTarget(Farmer player,int index,Item targetItem,Item probe,
+        GeneticRecord sourceRecord,int quality,string saveId,Func<string,TrackedMaterial?> find,
+        MaterialMergeService merge,string playerContainer,out SmapiHarvestOutputSlot? output)
+    {
+        output=null;
+        if(targetItem==null||!SmapiBatchHook.IsManaged(targetItem)||SmapiBatchHook.IsCarrier(targetItem)||
+            targetItem.Stack<=0||targetItem.Stack>=targetItem.maximumStackSize()||
+            !targetItem.modData.TryGetValue(SmapiMaterialBinding.Key,out var targetRaw)||
+            !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
+            targetBinding.SaveId!=saveId)return false;
+        var targetTracked=find(targetBinding.MaterialId);
+        if(targetTracked==null||targetTracked.State!="core.active"||
+            targetTracked.Quantity!=targetItem.Stack||
+            targetTracked.Record.MaterialId!=targetBinding.MaterialId||
+            targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(probe),
+            SmapiItemFingerprint.View(targetItem),
+            SmapiBatchHook.VanillaCompatible(targetItem,probe)))return false;
+        if(!merge.Prepare(sourceRecord,targetTracked.Record,MergePolicy.SameGenotype,
+            "harvest-merge-check").Allowed)return false;
+        if(targetItem.maximumStackSize()-targetItem.Stack<=0)return false;
+        output=new SmapiHarvestOutputSlot(new(SmapiInventoryScanner.AdapterId,playerContainer,
+            index.ToString(CultureInfo.InvariantCulture)),index,quality)
+        {
+            Merge=true,
+            PreviousMaterialId=targetBinding.MaterialId,
+            PreviousQuantity=targetItem.Stack,
+            PreviousPhysicalFingerprint=SmapiItemFingerprint.Compute(targetItem),
+            PreviousBindingRaw=targetRaw
+        };
+        return true;
+    }
+
+    private static bool ValidateReservedMergeTarget(Farmer player,int slot,SmapiHarvestOutputSlot reserved,
+        string saveId,Func<string,TrackedMaterial?> find)
+    {
+        if(string.IsNullOrWhiteSpace(reserved.PreviousMaterialId)||reserved.PreviousQuantity<=0||
+            string.IsNullOrWhiteSpace(reserved.PreviousPhysicalFingerprint)||
+            string.IsNullOrWhiteSpace(reserved.PreviousBindingRaw)||
+            string.IsNullOrWhiteSpace(reserved.MergedMaterialId)||
+            string.IsNullOrWhiteSpace(reserved.MixedFamilyId))return false;
+        if(slot<0||slot>=player.Items.Count||player.Items[slot] is not Item item||
+            item.Stack!=reserved.PreviousQuantity||item.Stack>=item.maximumStackSize()||
+            SmapiItemFingerprint.Compute(item)!=reserved.PreviousPhysicalFingerprint||
+            !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            raw!=reserved.PreviousBindingRaw||
+            !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+            binding.SaveId!=saveId||binding.MaterialId!=reserved.PreviousMaterialId)return false;
+        var tracked=find(reserved.PreviousMaterialId);
+        return tracked!=null&&tracked.State=="core.active"&&
+            tracked.Quantity==reserved.PreviousQuantity&&
+            tracked.Record.MaterialId==reserved.PreviousMaterialId&&
+            tracked.Record.Material.Kind==GeneticMaterialKind.Individual;
     }
 
     internal static bool IsSupportedRoute(Crop crop,Farmer player,bool forced,bool junimo=false)

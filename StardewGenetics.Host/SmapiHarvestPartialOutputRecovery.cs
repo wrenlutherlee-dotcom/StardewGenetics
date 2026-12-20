@@ -9,7 +9,8 @@ namespace StardewGenetics.Host;
 /// <summary>只回滚可证明属于未提交收获事务的部分产物；任何不确定状态均保留日志并隔离。</summary>
 internal static class SmapiHarvestPartialOutputRecovery
 {
-    private sealed record VerifiedOutput(int Slot,Item Item,string Fingerprint);
+    private sealed record VerifiedOutput(int Slot,Item Item,string Fingerprint,bool Merge=false,
+        int BeforeQuantity=0,string? BeforeBinding=null,int AfterQuantity=0,string? AfterBinding=null);
 
     internal static bool TryRollback(Farmer player,string saveId,string savedCheckpoint,
         JointInventoryIntent intent,GeneticInventorySnapshot snapshot,
@@ -68,10 +69,66 @@ internal static class SmapiHarvestPartialOutputRecovery
             itemMapping.SpeciesId!=source.Record.Material.Identity.SpeciesId)return false;
 
         var verified=new List<VerifiedOutput>();
+        const string bindingKey=SmapiMaterialBinding.Key;
+        string species=source.Record.Material.Identity.SpeciesId;
         foreach(var output in plan.Outputs)
         {
             if(output.PlayerSlot>=player.Items.Count)return false;
             var expectedSlot=output.Change.After!;
+            if(output.Change.Before!=null)
+            {
+                var beforeSlot=output.Change.Before;
+                if(output.Evidence==HostInventoryEvidence.Before)
+                {
+                    var beforeObserved=snapshot.Slots.SingleOrDefault(slot=>
+                        slot.Address==output.Change.Address);
+                    var beforeItem=player.Items[output.PlayerSlot];
+                    if(beforeObserved!=beforeSlot||beforeItem==null||
+                        beforeItem.Stack!=beforeSlot.Quantity||
+                        !beforeItem.modData.TryGetValue(bindingKey,out var beforeRaw)||
+                        !MaterialBindingCodec.TryDecode(beforeRaw,out var beforeBinding)||
+                        beforeBinding==null||beforeBinding.SaveId!=saveId||
+                        beforeBinding.MaterialId!=beforeSlot.MaterialId)return false;
+                    continue;
+                }
+                var mergeObserved=snapshot.Slots.SingleOrDefault(slot=>
+                    slot.Address==output.Change.Address);
+                var mergeActual=player.Items[output.PlayerSlot];
+                int mergeQuality=output.Change.OutputQuality!.Value;
+                if(mergeObserved!=expectedSlot||mergeActual==null||
+                    mergeActual.QualifiedItemId!=plan.HarvestObjectId||
+                    mergeActual.Stack!=expectedSlot.Quantity||
+                    (mergeActual is StardewValley.Object mergeObject?mergeObject.Quality:0)!=mergeQuality)
+                    return false;
+                var beforeMaterial=current(beforeSlot.MaterialId);
+                var afterMaterial=candidate(expectedSlot.MaterialId);
+                if(beforeMaterial==null||beforeMaterial.State!="core.active"||
+                    beforeMaterial.Quantity!=beforeSlot.Quantity||
+                    beforeMaterial.Record.MaterialId!=beforeSlot.MaterialId||
+                    beforeMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                    beforeMaterial.Record.Material.Identity.SpeciesId!=species||
+                    afterMaterial==null||afterMaterial.State!="core.active"||
+                    afterMaterial.Quantity!=expectedSlot.Quantity||
+                    afterMaterial.Record.MaterialId!=expectedSlot.MaterialId||
+                    afterMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                    afterMaterial.Record.Material.Identity.SpeciesId!=species)return false;
+                var mergeResolved=SmapiMaterialBinding.Resolve(mergeActual,saveId,candidate,
+                    species,GeneticMaterialKind.Individual);
+                if(mergeResolved.Status!=MaterialBindingStatus.Resolved||
+                    mergeResolved.Material?.Record.MaterialId!=expectedSlot.MaterialId||
+                    mergeResolved.Material.Quantity!=expectedSlot.Quantity||
+                    !mergeActual.modData.TryGetValue(bindingKey,out var afterBindingRaw)||
+                    string.IsNullOrWhiteSpace(afterBindingRaw))return false;
+                var mergeExpected=SmapiGeneticItemFactory.Create(plan.HarvestObjectId,saveId,
+                    expectedSlot,bindings,candidate,output.Change.OutputFlowerColor,mergeQuality);
+                if(mergeExpected==null||
+                    SmapiItemFingerprint.Compute(mergeExpected)!=SmapiItemFingerprint.Compute(mergeActual))
+                    return false;
+                string beforeBindingRaw=MaterialBindingCodec.Encode(new(1,saveId,beforeSlot.MaterialId));
+                verified.Add(new(output.PlayerSlot,mergeActual,SmapiItemFingerprint.Compute(mergeActual),
+                    true,beforeSlot.Quantity,beforeBindingRaw,expectedSlot.Quantity,afterBindingRaw));
+                continue;
+            }
             if(output.Evidence==HostInventoryEvidence.Before)
             {
                 if(player.Items[output.PlayerSlot]!=null||
@@ -95,11 +152,11 @@ internal static class SmapiHarvestPartialOutputRecovery
                 material==null||material.State!="core.active"||
                 material.Quantity!=expectedSlot.Quantity||
                 material.Record.Material.Kind!=GeneticMaterialKind.Individual||
-                material.Record.Material.Identity.SpeciesId!=source.Record.Material.Identity.SpeciesId)
+                material.Record.Material.Identity.SpeciesId!=species)
                 return false;
 
             var resolved=SmapiMaterialBinding.Resolve(actual,saveId,candidate,
-                source.Record.Material.Identity.SpeciesId,GeneticMaterialKind.Individual);
+                species,GeneticMaterialKind.Individual);
             if(resolved.Status!=MaterialBindingStatus.Resolved||
                 resolved.Material?.Record.MaterialId!=expectedSlot.MaterialId||
                 resolved.Material.Quantity!=expectedSlot.Quantity)return false;
@@ -115,14 +172,34 @@ internal static class SmapiHarvestPartialOutputRecovery
         }
 
         // 先完成所有槽位的只读身份验证，再通过可故障注入的逆序批次逐个移除。
-        var removals=verified.Select(output=>new HostPartialHarvestOutputRollback(
-            ()=>output.Slot<player.Items.Count&&
-                ReferenceEquals(player.Items[output.Slot],output.Item)&&
-                SmapiItemFingerprint.Compute(output.Item)==output.Fingerprint,
-            ()=>{
-                player.Items[output.Slot]=null;
-                return player.Items[output.Slot]==null;
-            })).ToArray();
+        var removals=verified.Select(output=>output.Merge
+            ?new HostPartialHarvestOutputRollback(
+                ()=>output.Slot<player.Items.Count&&
+                    ReferenceEquals(player.Items[output.Slot],output.Item)&&
+                    output.Item.Stack==output.AfterQuantity&&
+                    output.Item.modData.TryGetValue(bindingKey,out var afterRaw)&&
+                    afterRaw==output.AfterBinding&&
+                    SmapiItemFingerprint.Compute(output.Item)==output.Fingerprint,
+                ()=>{
+                    if(output.Slot>=player.Items.Count||
+                        !ReferenceEquals(player.Items[output.Slot],output.Item)||
+                        output.Item.Stack!=output.AfterQuantity||
+                        !output.Item.modData.TryGetValue(bindingKey,out var raw)||
+                        raw!=output.AfterBinding)return false;
+                    output.Item.Stack=output.BeforeQuantity;
+                    output.Item.modData[bindingKey]=output.BeforeBinding!;
+                    return output.Item.Stack==output.BeforeQuantity&&
+                        output.Item.modData.TryGetValue(bindingKey,out var restored)&&
+                        restored==output.BeforeBinding;
+                })
+            :new HostPartialHarvestOutputRollback(
+                ()=>output.Slot<player.Items.Count&&
+                    ReferenceEquals(player.Items[output.Slot],output.Item)&&
+                    SmapiItemFingerprint.Compute(output.Item)==output.Fingerprint,
+                ()=>{
+                    player.Items[output.Slot]=null;
+                    return player.Items[output.Slot]==null;
+                })).ToArray();
         if(!HostPartialHarvestOutputRollbackBatch.Apply(removals))return false;
 
         var rescanned=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,

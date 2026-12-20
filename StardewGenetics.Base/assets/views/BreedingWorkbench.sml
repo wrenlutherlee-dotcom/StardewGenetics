@@ -46,9 +46,9 @@
                             </lane>
                         </frame>
                         <label font="dialogue" color="#4a2c10" margin="0, 6, 0, 2" layout="100% content" text={OperationHeader} />
-                        <label color="#5a3a1a" scale="0.78" layout="100% content" text={StatusLabel} />
+                        <label *if={HasStatusLabel} color="#5a3a1a" scale="0.78" layout="100% content" text={StatusLabel} />
                         <label *if={HasLastError} color="#9a2a1a" scale="0.78" layout="100% content" text={LastErrorLabel} />
-                        <label color="#7a4a21" scale="0.75" layout="100% content" text={LastActionLabel} />
+                        <label *if={HasLastActionLabel} color="#7a4a21" scale="0.75" layout="100% content" text={LastActionLabel} />
                     </lane>
                 </scrollable>
             </lane>

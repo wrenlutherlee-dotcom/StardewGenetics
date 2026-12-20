@@ -171,13 +171,13 @@ internal sealed class TechnologyUnlockConfig
     }
 }
 
-/// <summary>B5.3 完整成长配置：真实经验开关默认关闭、科研/实践经验、递减阈值、技术等级与每日汇总开关。</summary>
+/// <summary>B5.3 完整成长配置：真实经验结算与每日实践汇总默认启用，科研/实践经验、递减阈值及技术等级保持既定值。</summary>
 internal sealed class ProgressionConfig
 {
     internal const int CurrentFormatVersion=1;
     public int FormatVersion {get;set;}=CurrentFormatVersion;
-    public bool RealExperienceSettlementEnabled {get;set;}=false;
-    public bool DailyPracticeSummaryEnabled {get;set;}=false;
+    public bool RealExperienceSettlementEnabled {get;set;}=true;
+    public bool DailyPracticeSummaryEnabled {get;set;}=true;
     public ResearchExperienceConfig Research {get;set;}=new();
     public PracticeExperienceConfig Practice {get;set;}=new();
     public TechnologyUnlockConfig Technology {get;set;}=new();

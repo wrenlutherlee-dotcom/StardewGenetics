@@ -215,7 +215,7 @@ internal static class TastingEatingAuthority
 internal static class TastingFeedbackFormatter
 {
     internal static string Format(string? itemDisplayName,IReadOnlyList<SensoryObservation>? observations,
-        TastingConclusion conclusion,Func<string,string?>? translate)
+        TastingConclusion conclusion,Func<string,string?>? translate,bool firstTime=true)
     {
         string Resolve(string key)=>translate?.Invoke(key) is { Length: > 0 } value?value:key;
         string FormatKey(string key,string fallback,params object?[] args)
@@ -230,7 +230,9 @@ internal static class TastingFeedbackFormatter
             name=name[..TastingContract.MaxDisplayNameLength];
         var lines=new List<string>
         {
-            FormatKey("tasting.feedback.title","First tasting: {0}",name)
+            firstTime
+                ?FormatKey("tasting.feedback.title","First tasting: {0}",name)
+                :FormatKey("tasting.feedback.repeat-title","Tasting notes: {0}",name)
         };
         if(observations==null||observations.Count==0)
         {

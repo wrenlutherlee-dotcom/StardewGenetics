@@ -39,8 +39,10 @@ internal static class HostHarvestPlanPreparation
         InventoryAddress? offspringOutput=null,string? offspringObjectId=null)
     {
         if(core==null||store==null||restore==null||outputs==null||outputs.Count==0)return null;
-        var outputIds=outputs.Select(output=>output.MaterialId).ToArray();
-        var preparation=new HarvestPreparation(store,restore,core.Bindings);
+        var outputIds=outputs.Select(output=>output.IntoExistingStack
+            ?output.MergedMaterialId??string.Empty:output.MaterialId).ToArray();
+        if(outputIds.Any(string.IsNullOrWhiteSpace))return null;
+        var preparation=new HarvestPreparation(store,restore,core.Bindings,core.Merge);
         HarvestFlowerColorPlanning? colors=null;
         JointInventoryIntent? intent;
         if(outputs.Count>1||offspringOutput!=null)
@@ -61,14 +63,21 @@ internal static class HostHarvestPlanPreparation
                 new PhenotypeEffectPlanning(core.Phenotypes,core.Effects),restore);
             intent=preparation.PrepareFlower(colors,rulesRevision,coreRevision,inventory,plant,
                 outputs[0].Address,adapterId,plantObjectId,harvestObjectId,outputs[0].MaterialId,
-                cycle,outputs[0].Quantity,outputs[0].MaximumStackSize,regrows,time,outputs[0].Quality);
+                cycle,outputs[0].Quantity,outputs[0].MaximumStackSize,regrows,time,outputs[0].Quality,
+                outputs[0].IntoExistingStack,outputs[0].PreviousMaterialId,outputs[0].PreviousQuantity,
+                outputs[0].MergedMaterialId,outputs[0].MixedFamilyId);
         }
         else
         {
             intent=preparation.Prepare(rulesRevision,coreRevision,inventory,plant,outputs[0].Address,
                 adapterId,plantObjectId,harvestObjectId,outputs[0].MaterialId,cycle,
                 outputs[0].Quantity,outputs[0].MaximumStackSize,regrows,time,
-                requiresFlowerColor:false,quality:outputs[0].Quality);
+                requiresFlowerColor:false,quality:outputs[0].Quality,
+                intoExistingStack:outputs[0].IntoExistingStack,
+                previousMaterialId:outputs[0].PreviousMaterialId,
+                previousQuantity:outputs[0].PreviousQuantity,
+                mergedMaterialId:outputs[0].MergedMaterialId,
+                mixedFamilyId:outputs[0].MixedFamilyId);
         }
         if(intent==null)return null;
         if(!requiresFlowerColor&&intent.Inventory.Changes.Any(change=>change.OutputFlowerColor!=null))

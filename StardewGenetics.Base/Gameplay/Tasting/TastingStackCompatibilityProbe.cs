@@ -11,9 +11,8 @@ internal sealed record TastingStackCloneProbe(
     bool DifferentQualityRejected);
 
 /// <summary>
-/// 第三方动态 canStackWith 安全门禁（纯逻辑）：
-/// 生产运行时通过 Harmony.GetPatchInfo 识别 Item.canStackWith 上的未知所有者补丁，并以未绑定克隆探针核对默认静态契约；
-/// 任何无法确认的第三方动态堆叠规则都会关闭品鉴记录（不影响普通食用/Host 现有消耗）。
+/// Item.canStackWith 静态探针的纯逻辑校验：
+/// 第三方 Harmony 补丁 owner 不再作为独占拒绝条件；生产运行时以权威材料身份、表型记录、实际消耗与堆叠等价指纹作为品鉴资格依据。
 /// </summary>
 internal static class TastingStackCompatibilityProbe
 {
@@ -36,14 +35,8 @@ internal static class TastingStackCompatibilityProbe
             reason="stack.patch_owners_untrusted";
             return false;
         }
-        foreach(var owner in patches.ForeignPatchOwners)
-        {
-            if(!IsAllowedPatchOwner(owner))
-            {
-                reason="stack.foreign_canstack_patch";
-                return false;
-            }
-        }
+        // 其他模组的 Harmony 补丁可能只扩展堆叠展示或无关逻辑；不再仅凭 owner 拒绝合法品鉴。
+        // 品鉴正确性由权威材料身份、食用前快照、表型记录、实际消耗证据与持久化校验保障。
         if(probe==null||!probe.ClonesUnbound||!probe.FingerprintsStable)
         {
             reason="stack.clone_probe_untrusted";

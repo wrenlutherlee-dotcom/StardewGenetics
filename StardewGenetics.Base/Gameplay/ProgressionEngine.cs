@@ -45,6 +45,10 @@ internal sealed class ProgressionPlan
     internal int TotalExperience {get;init;}
     internal bool ShouldCallSkill {get;init;}
     internal bool PracticeRecordAdded {get;init;}
+    internal bool IsBackfill {get;init;}
+    internal int BackfilledAwardCount {get;init;}
+    internal int DeferredUnsettledCount {get;init;}
+    internal int UnresolvableUnsettledCount {get;init;}
 
     internal static ProgressionPlan NoChange(string error="")=>new(){Status=ProgressionPlanStatus.NoChange,Error=error};
     internal static ProgressionPlan Fail(ProgressionPlanStatus status,string error)=>new(){Status=status,Error=error};
@@ -230,6 +234,73 @@ internal static class ProgressionEngine
         }
     }
 
+    /// <summary>
+    /// 为旧版本已登记但未结算的科研事实准备安全补发：只读取现有 ResearchAwards，
+    /// 仅处理当前本地玩家、可确定基础值且尚未尝试的记录；不重新生成事实、不追溯实践记录。
+    /// 候选状态先把选中记录标为 Attempted，调用方必须先持久化候选状态再调用一次 SpaceCore。
+    /// </summary>
+    internal static ProgressionPlan PlanResearchBackfill(CodexSaveState? state,ProgressionConfig? config,
+        GeneticsProfessionEffectConfig? professionEffects,bool settlementEnabled,bool gatewayAvailable,
+        string? ownerPlayerId,bool hasResearcher)
+    {
+        if(state==null||config==null||!config.Valid()||professionEffects==null||!professionEffects.Valid()||
+            !ContributionIdentity.ValidToken(ownerPlayerId))
+            return ProgressionPlan.Fail(ProgressionPlanStatus.Invalid,"invalid_input");
+        if(!settlementEnabled)return ProgressionPlan.NoChange("settlement_disabled");
+        if(!gatewayAvailable)return ProgressionPlan.Fail(ProgressionPlanStatus.Unavailable,"skill_gateway_unavailable");
+        CodexSaveState candidate;
+        try{candidate=CodexSaveStateCodec.Normalize(state);}
+        catch(InvalidOperationException){return ProgressionPlan.Fail(ProgressionPlanStatus.Invalid,"invalid_state");}
+        var grantIds=new List<string>();
+        int deferred=0,unresolvable=0,xp=0;
+        foreach(var award in candidate.ResearchAwards)
+        {
+            if(award==null||award.RewardState!=ResearchRewardState.Unsettled)continue;
+            if(!string.Equals(award.PlayerId,ownerPlayerId,StringComparison.Ordinal))
+            {
+                deferred++;
+                continue;
+            }
+            var fact=new ResearchFact(award.Kind,award.FactKey);
+            if(!TryResolveResearchBase(config.Research,fact,out int baseXp)||baseXp<=0)
+            {
+                unresolvable++;
+                continue;
+            }
+            int adjusted=GeneticsProfessionEffects.ResolveResearchExperience(baseXp,professionEffects,hasResearcher);
+            if(adjusted<=0)
+            {
+                unresolvable++;
+                continue;
+            }
+            if(grantIds.Count>0&&(long)xp+adjusted>MaximumExperiencePerSettlement)break;
+            award.RewardState=ResearchRewardState.Attempted;
+            grantIds.Add(award.AwardId);
+            xp=checked(xp+adjusted);
+        }
+        if(grantIds.Count==0)
+            return new ProgressionPlan
+            {
+                Status=ProgressionPlanStatus.NoChange,
+                DeferredUnsettledCount=deferred,
+                UnresolvableUnsettledCount=unresolvable
+            };
+        candidate=CodexSaveStateCodec.Normalize(candidate);
+        return new ProgressionPlan
+        {
+            Status=ProgressionPlanStatus.Prepared,
+            CandidateState=candidate,
+            AwardIdsToGrant=grantIds.AsReadOnly(),
+            ResearchExperience=xp,
+            TotalExperience=xp,
+            ShouldCallSkill=true,
+            IsBackfill=true,
+            BackfilledAwardCount=grantIds.Count,
+            DeferredUnsettledCount=deferred,
+            UnresolvableUnsettledCount=unresolvable
+        };
+    }
+
     private static string ResearchFactToken(ResearchAwardRecord award)=>
         ((int)award.Kind).ToString(System.Globalization.CultureInfo.InvariantCulture)+"|"+award.FactKey;
 
@@ -324,7 +395,7 @@ internal sealed record ProgressionExecutionResult(
 internal static class ProgressionSettlementCoordinator
 {
     internal static ProgressionExecutionResult Execute(CodexSession? session,ProgressionPlan? plan,
-        ISkillExperienceGateway? gateway)
+        ISkillExperienceGateway? gateway,Func<bool>? persistBeforeSkill=null)
     {
         if(session==null||plan==null||plan.Status!=ProgressionPlanStatus.Prepared||plan.CandidateState==null)
             return new(CodexMutationResult.Invalid,false,false,null,false,"not_prepared");
@@ -339,6 +410,15 @@ internal static class ProgressionSettlementCoordinator
             if(gateway==null)
                 return new(CodexMutationResult.Applied,true,false,ExperienceApplyResult.Unavailable,false,
                     "gateway_missing_after_registration");
+            if(persistBeforeSkill!=null)
+            {
+                bool persisted=false;
+                try{persisted=persistBeforeSkill();}
+                catch(Exception){persisted=false;}
+                if(!persisted)
+                    return new(CodexMutationResult.Applied,true,false,null,false,
+                        "pre_settlement_persistence_failed");
+            }
             called=true;
             try{callResult=gateway.TryAddExperienceOnce(plan.TotalExperience);}
             catch(Exception){callResult=ExperienceApplyResult.Uncertain;}
@@ -590,7 +670,6 @@ internal static class ProgressionEventReader
             {
                 if(change.ValueKind!=JsonValueKind.Object)continue;
                 var before=ReadSlot(change,"Before","before");
-                if(before!=null)continue;
                 var after=ReadSlot(change,"After","after");
                 if(after==null)continue;
                 if(!after.Value.TryGetProperty("Address",out var address)&&
@@ -599,7 +678,16 @@ internal static class ProgressionEventReader
                     !string.Equals(ReadString(address,"ContainerId","containerId"),container,StringComparison.Ordinal))
                     continue;
                 string? materialId=ReadString(after.Value,"MaterialId","materialId");
-                if(!string.IsNullOrWhiteSpace(materialId))count=checked(count+1);
+                if(string.IsNullOrWhiteSpace(materialId))continue;
+                int afterQuantity=ReadPositiveQuantity(after.Value)??1;
+                if(before==null)
+                {
+                    count=checked(count+afterQuantity);
+                    continue;
+                }
+                int beforeQuantity=ReadPositiveQuantity(before.Value)??0;
+                if(afterQuantity>beforeQuantity)
+                    count=checked(count+(afterQuantity-beforeQuantity));
             }
         }
         catch(JsonException){}
@@ -607,6 +695,17 @@ internal static class ProgressionEventReader
         catch(ArgumentException){}
         catch(OverflowException){return 0;}
         return count;
+    }
+
+    private static int? ReadPositiveQuantity(JsonElement slot)
+    {
+        foreach(string name in new[]{"Quantity","quantity"})
+        {
+            if(!slot.TryGetProperty(name,out var value)||value.ValueKind!=JsonValueKind.Number||
+                !value.TryGetInt32(out int quantity)||quantity<=0)continue;
+            return quantity;
+        }
+        return null;
     }
 
     private static List<MutationView> ReadMutations(string payload)

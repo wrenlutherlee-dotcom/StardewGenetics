@@ -256,7 +256,8 @@ public sealed class ModEntry : Mod
                             save.CanBeginTransaction&&Context.IsMainPlayer);
                     SmapiContainerHook.Install(harmony,message=>Monitor.Log(message,LogLevel.Warn));
                     SmapiMaturityHook.Install(harmony,ApplyMaturity);
-                    SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,InterceptManagedGroundRetirement);
+                    SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,
+                        InterceptManagedGroundRetirement,CanAcceptManagedGroundItem);
                     SmapiWildForagePickupHook.Install(harmony,InterceptWildForagePickup);
                     SmapiSpecialOrderRewardHook.Install(harmony,InterceptSpecialOrderReward);
                     SmapiMailAttachmentHook.Install(harmony,InterceptMailAttachment);
@@ -1426,6 +1427,22 @@ public sealed class ModEntry : Mod
     }
 
     /// <summary>仅权威主机允许全量拾取已绑定掉落；普通掉落继续原版路径。</summary>
+    private bool CanAcceptManagedGroundItem(Farmer player,Item item)
+    {
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||
+            !save.CanBeginTransaction||!Context.IsMainPlayer||player==null||
+            !ReferenceEquals(player,Game1.player))return false;
+        try
+        {
+            var snapshot=save.Store.Read();
+            if(string.IsNullOrWhiteSpace(snapshot.SaveId)||
+                !core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            return SmapiGroundSlotMutation.CouldAcceptManagedItem(item,player,snapshot.SaveId,core,
+                state.Lifecycle.Find);
+        }
+        catch{return false;}
+    }
+
     private bool InterceptManagedGroundPickup(Debris debris,Farmer player)
     {
         if(!Context.IsMainPlayer)

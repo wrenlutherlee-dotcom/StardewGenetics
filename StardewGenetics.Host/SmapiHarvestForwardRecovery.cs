@@ -118,15 +118,28 @@ internal static class SmapiHarvestForwardRecovery
             change.Before!=null&&change.After==null&&
             change.Before.MaterialId==mutationMarker.MaterialId).ToArray();
         var outputChanges=intent.Inventory.Changes.Where(change=>
-            change.Before==null&&change.After!=null).ToArray();
+            change.After!=null).ToArray();
         int seedOutputs=outputChanges.Count(change=>change.After!.MaterialId==seedId);
         if(sourceChanges.Length!=(regrows?0:1)||outputChanges.Length<1||
             intent.Inventory.Changes.Count!=sourceChanges.Length+outputChanges.Length||
-            seedOutputs!=(formed?1:0)||
-            outputChanges.Any(change=>change.After!.MaterialId==seedId
+            seedOutputs!=(formed?1:0))return false;
+        foreach(var change in outputChanges)
+        {
+            if(change.OutputQuality is not (0 or 1 or 2 or 4))return false;
+            if(change.Before!=null)
+            {
+                if(change.Before.Address!=change.Address||
+                    string.IsNullOrWhiteSpace(change.Before.MaterialId)||change.Before.Quantity<=0||
+                    change.After!.Address!=change.Address||
+                    change.Before.MaterialId==change.After.MaterialId||
+                    change.After.Quantity!=change.Before.Quantity+1||
+                    change.After.MaterialId==seedId||
+                    (change.OutputFlowerColor!=null)!=requiresFlowerColor)return false;
+            }
+            else if(change.After!.MaterialId==seedId
                 ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
-                :(change.OutputFlowerColor!=null)!=requiresFlowerColor))
-            return false;
+                :(change.OutputFlowerColor!=null)!=requiresFlowerColor)return false;
+        }
 
         if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null||
             !core.TryRestoreSave(saveId,next,out var restoredCandidate)||restoredCandidate==null)
@@ -204,6 +217,12 @@ internal static class SmapiHarvestForwardRecovery
                 material.Record.Material.Kind!=GeneticMaterialKind.Individual||
                 material.Record.Material.Identity.SpeciesId!=source.Record.Material.Identity.SpeciesId)
                 return false;
+            if(change.Before!=null)
+            {
+                var consumedTarget=candidateState.Lifecycle.Find(change.Before.MaterialId);
+                if(consumedTarget==null||consumedTarget.State!="core.consumed"||
+                    consumedTarget.Record.MaterialId!=change.Before.MaterialId)return false;
+            }
 
             var resolved=SmapiMaterialBinding.Resolve(actual,saveId,
                 id=>candidateState!.Lifecycle.Find(id),

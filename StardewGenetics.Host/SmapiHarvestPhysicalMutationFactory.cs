@@ -26,10 +26,11 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 output.Evidence.Quantity!=1))return PlayerSlotWriteStatus.Rejected;
 
         var outputChanges=context.Plan.Changes.Where(change=>
-            change.Before==null&&change.After!=null).ToArray();
+            change.After!=null).ToArray();
         if(outputChanges.Length!=proof.AllOutputSlots.Count()||
             outputChanges.Length!=context.Plan.Changes.Count-(proof.Regrows?0:1)||
-            outputChanges.Any(change=>!proof.AllOutputSlots.Any(slot=>slot.Address==change.Address)))
+            outputChanges.Any(change=>change.Address==proof.Evidence.PlantAddress||
+                !proof.AllOutputSlots.Any(slot=>slot.Address==change.Address)))
             return PlayerSlotWriteStatus.Rejected;
 
         var plantAddress=proof.Evidence.PlantAddress;
@@ -59,12 +60,21 @@ internal static class SmapiHarvestPhysicalMutationFactory
                 return PlayerSlotWriteStatus.Rejected;
         }
 
-        var outputMutations=new List<HostExactEmptySlotWrite<Item>>(outputChanges.Length+proof.OrdinaryOutputs.Count);
+        var outputMutations=new List<IHostHarvestPreparedWrite>(outputChanges.Length+proof.OrdinaryOutputs.Count);
         foreach(var change in outputChanges)
         {
             var slot=proof.AllOutputSlots.SingleOrDefault(output=>output.Address==change.Address);
-            if(slot==null||change.After==null||
-                slot.Quality!=(change.OutputQuality??0))return PlayerSlotWriteStatus.Rejected;
+            if(slot==null||change.After==null||change.OutputQuality!=slot.Quality)
+                return PlayerSlotWriteStatus.Rejected;
+            if(slot.Merge)
+            {
+                var merge=SmapiHarvestMergeOutputAttempt.TryCreate(proof,context.SaveId,
+                    context.Bindings,context.Current,context.Candidate,slot,change);
+                if(merge==null)return PlayerSlotWriteStatus.Rejected;
+                outputMutations.Add(merge);
+                continue;
+            }
+            if(change.Before!=null)return PlayerSlotWriteStatus.Rejected;
             var outputAttempt=new SmapiHarvestOutputAttempt(proof,context.SaveId,
                 context.Bindings,context.Candidate,context.OutputItemId,context.Plan,change,slot);
             var prepared=outputAttempt.Prepare();
@@ -95,7 +105,7 @@ internal static class SmapiHarvestPhysicalMutationFactory
                     proof.OrdinaryOutputs.Select(output=>output.Evidence).ToArray(),cropEvidence))
                 return PlayerSlotWriteStatus.Rejected;
         }
-        return HostHarvestPhysicalMutationBatch.ApplyPrepared(outputMutations,
+        return HostHarvestPhysicalMutationBatch.ApplyPreparedWrites(outputMutations,
             ()=>cropAttempt.TryApply()==PlayerSlotWriteStatus.Applied,
             cropAttempt.TryRollback);
     }

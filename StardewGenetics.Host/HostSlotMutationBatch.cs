@@ -8,7 +8,14 @@ internal enum PlayerSlotWriteStatus { Applied, Rejected, RecoveryRequired }
 internal sealed record HostSlotMutation(Func<bool> Apply,Func<bool> Rollback);
 
 /// <summary>已预留空槽的一次物理写入；仅补偿实际尝试写入的同一实体，不覆盖其他物品。</summary>
-internal sealed class HostExactEmptySlotWrite<T> where T:class
+internal interface IHostHarvestPreparedWrite
+{
+    bool IsReady();
+    bool IsApplied();
+    HostSlotMutation Mutation {get;}
+}
+
+internal sealed class HostExactEmptySlotWrite<T> : IHostHarvestPreparedWrite where T:class
 {
     private readonly T item;
     private readonly Func<bool> available;
@@ -95,6 +102,9 @@ internal sealed class HostExactEmptySlotWrite<T> where T:class
     }
 
     internal HostSlotMutation Mutation=>new(TryApply,TryRollback);
+    bool IHostHarvestPreparedWrite.IsReady()=>IsReady();
+    bool IHostHarvestPreparedWrite.IsApplied()=>IsApplied();
+    HostSlotMutation IHostHarvestPreparedWrite.Mutation=>Mutation;
 }
 
 /// <summary>同一材料实体的全量物理转移，不新建、消费或改写 Core 材料。</summary>

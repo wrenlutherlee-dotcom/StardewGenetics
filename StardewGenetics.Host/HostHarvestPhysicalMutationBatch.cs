@@ -37,6 +37,34 @@ internal static class HostHarvestPhysicalMutationBatch
             prepared.Select(output=>output.Mutation).ToArray()));
     }
 
+    /// <summary>统一执行空槽/地面/容器/兼容堆叠合并等异构已准备输出，然后原子写入 Crop 变更。</summary>
+    internal static PlayerSlotWriteStatus ApplyPreparedWrites(
+        IReadOnlyList<IHostHarvestPreparedWrite> outputs,
+        Func<bool> applyCrop,Func<bool> rollbackCrop)
+    {
+        if(outputs==null||outputs.Count==0||applyCrop==null||rollbackCrop==null)
+            return PlayerSlotWriteStatus.Rejected;
+        var prepared=outputs.ToArray();
+        try
+        {
+            if(prepared.Any(output=>output==null||!output.IsReady())||
+                prepared.Distinct().Count()!=prepared.Length)
+                return PlayerSlotWriteStatus.Rejected;
+        }
+        catch{return PlayerSlotWriteStatus.Rejected;}
+
+        bool cropAttempted=false;
+        bool ApplyCrop()
+        {
+            if(!prepared.All(output=>output.IsApplied()))return false;
+            cropAttempted=true;
+            return applyCrop()&&prepared.All(output=>output.IsApplied());
+        }
+        bool RollbackCrop()=>!cropAttempted||rollbackCrop();
+        return Apply(new HostHarvestPhysicalMutation(ApplyCrop,RollbackCrop,
+            prepared.Select(output=>output.Mutation).ToArray()));
+    }
+
     internal static PlayerSlotWriteStatus Apply(HostHarvestPhysicalMutation mutation)
     {
         if(mutation==null||mutation.ApplyCrop==null||mutation.RollbackCrop==null||

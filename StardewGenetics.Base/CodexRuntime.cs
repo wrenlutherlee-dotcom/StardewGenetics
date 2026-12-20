@@ -57,6 +57,7 @@ internal sealed class CodexRuntime
     private int? lastObservedSkillLevel;
     private string? lastProgressionWarning;
     private long nextSkillObservationTick;
+    private long nextProgressionBackfillTick=long.MaxValue;
 
     internal CodexRuntime(IModHelper helper,IMonitor monitor,BaseConfig config)
     {
@@ -130,6 +131,7 @@ internal sealed class CodexRuntime
         lastObservedSkillLevel=null;
         lastProgressionWarning=null;
         nextSkillObservationTick=tickCounter+60;
+        nextProgressionBackfillTick=tickCounter;
         session.Close();
         if(!Context.IsMainPlayer)
         {
@@ -190,6 +192,7 @@ internal sealed class CodexRuntime
         dayPracticeExperience=0;
         lastObservedSkillLevel=null;
         lastProgressionWarning=null;
+        nextProgressionBackfillTick=long.MaxValue;
     }
 
     internal void OnDayStarted()
@@ -239,6 +242,7 @@ internal sealed class CodexRuntime
                 if(pendingDelayTicks==0)ProcessPendingItems();
             }
             if(pendingKnowledgeEvents.Count>0)ProcessPendingKnowledgeEvents();
+            if(tickCounter>=nextProgressionBackfillTick)ProcessProgressionBackfill();
             if(saveRetry.Dirty&&saveRetry.ShouldAttempt(tickCounter))FlushSharedState();
         }
         if(saveLoaded&&awaitingHostSave&&session.Role==CodexSessionRole.None&&tickCounter%60==0)
@@ -755,7 +759,7 @@ internal sealed class CodexRuntime
         if(progressionConfig==null||!progressionConfig.Valid())
         {
             progressionConfig=ProgressionConfig.Default();
-            LogProgressionIssue("Base progression configuration is missing or invalid; safe defaults are used and no experience is settled unless enabled.");
+            LogProgressionIssue("Base progression configuration is missing or invalid; safe default progression settings are used.");
         }
         bool settlementEnabled=progressionConfig.RealExperienceSettlementEnabled;
         var gateway=SkillGateway;
@@ -798,18 +802,21 @@ internal sealed class CodexRuntime
                     {
                         if(!string.IsNullOrEmpty(plan.Error))
                             LogProgressionIssue($"Base progression practice settlement was skipped ({plan.Error}); permanent research facts in the same event remain eligible.");
-                        var execution=ProgressionSettlementCoordinator.Execute(session,plan,gateway);
+                        var execution=ProgressionSettlementCoordinator.Execute(session,plan,gateway,
+                            ()=>TryPersistProgressionStaging("event "+item.Type));
                         if(execution.Registered)
                         {
                             outcome=true;
                             bool callSucceeded=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
                             if(execution.Called&&!callSucceeded)
                                 LogProgressionIssue($"Base progression experience settlement was not confirmed ({execution.CallResult}); registered state is retained and no automatic retry or compensation will be attempted.");
+                            else if(!execution.Called)
+                                LogProgressionIssue($"Base progression experience settlement was not called ({execution.Error}); registered state is retained without automatic retry.");
                             if(execution.Called&&callSucceeded&&!execution.MarkedGranted)
                                 LogProgressionIssue("Base progression settlement result could not be marked as granted; reward remains consumed at-most-once.");
-                            if(plan.PracticeExperience>0&&(!execution.Called||callSucceeded))
+                            if(plan.PracticeExperience>0&&execution.Called&&callSucceeded)
                                 dayPracticeExperience=(int)Math.Min(int.MaxValue,(long)dayPracticeExperience+plan.PracticeExperience);
-                            DeliverProgressionFeedback(plan,execution.Called,callSucceeded,settlementEnabled);
+                            DeliverProgressionFeedback(plan,execution,settlementEnabled);
                             pendingUiRefresh=true;
                         }
                         else
@@ -845,21 +852,163 @@ internal sealed class CodexRuntime
         catch(Exception){return false;}
     }
 
-    private void DeliverProgressionFeedback(ProgressionPlan plan,bool called,bool callSucceeded,bool settlementEnabled)
+    private void DeliverProgressionFeedback(ProgressionPlan plan,ProgressionExecutionResult execution,
+        bool settlementEnabled)
     {
-        if(plan.NewAwards.Count<=0)return;
+        if(plan==null||execution==null)return;
         try
         {
-            bool major=plan.NewAwards.Any(award=>ProgressionEngine.IsMajorBreakthrough(award.Kind));
-            string key=!settlementEnabled
-                ?(major?"progression.notice.breakthrough-disabled":"progression.notice.research-disabled")
-                :(major?"progression.notice.breakthrough":"progression.notice.research");
-            ShowHud(Text.Format(key,plan.NewAwards.Count));
+            bool success=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
+            if(plan.IsBackfill)
+            {
+                if(success)
+                    ShowHud(Text.Format("progression.notice.backfill-xp",plan.TotalExperience,
+                        plan.BackfilledAwardCount));
+                else if(execution.Registered)
+                    ShowHud(Text.Text(execution.Called
+                        ?"progression.notice.settlement-pending"
+                        :"progression.notice.settlement-deferred"));
+                return;
+            }
+            if(!settlementEnabled)
+            {
+                if(plan.NewAwards.Count<=0)return;
+                bool majorDisabled=plan.NewAwards.Any(award=>ProgressionEngine.IsMajorBreakthrough(award.Kind));
+                string disabledKey=majorDisabled
+                    ?"progression.notice.breakthrough-disabled":"progression.notice.research-disabled";
+                ShowHud(Text.Format(disabledKey,plan.NewAwards.Count));
+                return;
+            }
+            bool research=plan.ResearchExperience>0&&plan.NewAwards.Count>0;
+            bool practice=plan.PracticeExperience>0;
+            if(plan.ShouldCallSkill&&!success&&execution.Registered)
+            {
+                ShowHud(Text.Text(execution.Called
+                    ?"progression.notice.settlement-pending"
+                    :"progression.notice.settlement-deferred"));
+                return;
+            }
+            if(research)
+            {
+                bool major=plan.NewAwards.Any(award=>ProgressionEngine.IsMajorBreakthrough(award.Kind));
+                ShowHud(Text.Format(major
+                    ?"progression.notice.research-xp-breakthrough"
+                    :"progression.notice.research-xp",plan.ResearchExperience,plan.NewAwards.Count));
+            }
+            else if(plan.NewAwards.Count>0)
+            {
+                bool major=plan.NewAwards.Any(award=>ProgressionEngine.IsMajorBreakthrough(award.Kind));
+                ShowHud(Text.Format(major
+                    ?"progression.notice.breakthrough":"progression.notice.research",plan.NewAwards.Count));
+            }
+            if(practice&&success)
+                ShowHud(Text.Format("progression.notice.practice-xp",plan.PracticeExperience));
         }
         catch(Exception ex)
         {
-            monitor.Log($"Base progression feedback failed: {ex.GetType().Name}",LogLevel.Trace);
+            monitor.Log($"Base progression feedback failed: {ex.GetType().Name}.",LogLevel.Trace);
         }
+    }
+
+    /// <summary>在调用 SpaceCore 前同步落盘候选结算状态，缩小异常窗口并保证不确定状态不被自动重试。</summary>
+    private bool TryPersistProgressionStaging(string context)
+    {
+        if(session.Role!=CodexSessionRole.Host||session.State==null||!session.CanWriteSharedState)
+            return false;
+        try
+        {
+            var encoded=CodexSaveStateCodec.Encode(session.State);
+            helper.Data.WriteSaveData(CodexSaveMigration.CurrentSaveDataKey,encoded);
+            saveRetry.MarkSuccess();
+            return true;
+        }
+        catch(Exception ex)
+        {
+            saveRetry.MarkDirty(tickCounter);
+            LogProgressionIssue($"Base progression staging state could not be persisted before settlement ({context}): {ex.GetType().Name}; experience call skipped and Attempted state retained without automatic retry.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 对旧版已登记但未结算的科研事实执行受控补发：仅处理当前玩家、可确定基础值且仍为 Unsettled 的记录。
+    /// 先持久化 Attempted 状态，再调用一次 SpaceCore；成功标记 Granted，失败/不确定不重试。
+    /// </summary>
+    private void ProcessProgressionBackfill()
+    {
+        if(session.Role!=CodexSessionRole.Host||session.State==null||!LocalKnowledgeWritable())
+        {
+            nextProgressionBackfillTick=tickCounter+60;
+            return;
+        }
+        var progressionConfig=ProgressionConfigProvider?.Invoke();
+        if(progressionConfig==null||!progressionConfig.Valid())
+        {
+            progressionConfig=ProgressionConfig.Default();
+            LogProgressionIssue("Base progression configuration is missing or invalid; safe defaults are used for historical research settlement.");
+        }
+        if(!progressionConfig.RealExperienceSettlementEnabled)
+        {
+            nextProgressionBackfillTick=tickCounter+600;
+            return;
+        }
+        var gateway=SkillGateway;
+        if(gateway==null||!SafeGatewayAvailable(gateway))
+        {
+            LogProgressionIssue("Base progression backfill is waiting for the SpaceCore skill gateway to become available.");
+            nextProgressionBackfillTick=tickCounter+60;
+            return;
+        }
+        string? owner=CurrentPlayerId;
+        if(!Context.IsWorldReady||string.IsNullOrWhiteSpace(owner))
+        {
+            nextProgressionBackfillTick=tickCounter+60;
+            return;
+        }
+        bool hasResearcher=false;
+        try{hasResearcher=gateway.HasProfession("researcher");}
+        catch(Exception){hasResearcher=false;}
+        var plan=ProgressionEngine.PlanResearchBackfill(session.State,progressionConfig,SkillConfig.Effects,
+            true,true,owner,hasResearcher);
+        if(plan.Status==ProgressionPlanStatus.NoChange)
+        {
+            if(plan.DeferredUnsettledCount>0||plan.UnresolvableUnsettledCount>0)
+                LogProgressionIssue($"Base progression backfill left {plan.DeferredUnsettledCount} unsettled award(s) for other players and {plan.UnresolvableUnsettledCount} unresolvable award(s) unchanged.");
+            int attempted=session.State.ResearchAwards.Count(award=>award!=null&&
+                award.RewardState==ResearchRewardState.Attempted);
+            if(attempted>0)
+                LogProgressionIssue($"Base progression found {attempted} research award(s) in uncertain Attempted state; they are retained without automatic retry.");
+            nextProgressionBackfillTick=long.MaxValue;
+            return;
+        }
+        if(plan.Status!=ProgressionPlanStatus.Prepared||plan.CandidateState==null)
+        {
+            LogProgressionIssue($"Base progression backfill was not prepared ({plan.Status}:{plan.Error}); no experience was granted.");
+            nextProgressionBackfillTick=long.MaxValue;
+            return;
+        }
+        var execution=ProgressionSettlementCoordinator.Execute(session,plan,gateway,
+            ()=>TryPersistProgressionStaging("historical backfill"));
+        if(!execution.Registered)
+        {
+            LogProgressionIssue($"Base progression backfill registration was not applied ({execution.Registration}); no experience was granted.");
+            nextProgressionBackfillTick=long.MaxValue;
+            return;
+        }
+        bool callSucceeded=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
+        if(execution.Called&&!callSucceeded)
+            LogProgressionIssue($"Base progression backfill settlement was not confirmed ({execution.CallResult}); registered state is retained and no automatic retry or duplicate grant will be attempted.");
+        else if(!execution.Called)
+            LogProgressionIssue($"Base progression backfill was not called ({execution.Error}); registered state is retained without automatic retry.");
+        if(execution.Called&&callSucceeded&&!execution.MarkedGranted)
+            LogProgressionIssue("Base progression backfill result could not be marked as granted; reward remains consumed at-most-once.");
+        if(callSucceeded)
+            monitor.Log($"Base progression backfilled {plan.BackfilledAwardCount} previous research award(s) for +{plan.ResearchExperience} research experience.",LogLevel.Info);
+        DeliverProgressionFeedback(plan,execution,true);
+        pendingUiRefresh=true;
+        if(callSucceeded)MarkSharedDirty();
+        // 继续处理下一批旧版未结算记录；下一轮若无剩余记录会自行停止并记录剩余不可解析状态。
+        nextProgressionBackfillTick=tickCounter+1;
     }
 
     private void ShowDailyPracticeSummary()
@@ -997,6 +1146,7 @@ internal sealed class CodexRuntime
         }
         SubscribeKnowledgeEvents();
         ObserveInventoryEncounter();
+        nextProgressionBackfillTick=tickCounter;
         if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
         monitor.Log($"Base codex session loaded (writable={writable}).",LogLevel.Info);
     }

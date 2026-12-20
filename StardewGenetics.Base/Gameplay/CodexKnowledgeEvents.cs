@@ -419,14 +419,25 @@ internal static class CodexKnowledgeEvents
         foreach(var change in changes.EnumerateArray())
         {
             if(change.ValueKind!=JsonValueKind.Object)continue;
-            if(change.TryGetProperty("Before",out var before)&&before.ValueKind!=JsonValueKind.Null)
-                continue;
+            bool hasBefore=change.TryGetProperty("Before",out var before)&&before.ValueKind==JsonValueKind.Object;
             if(!change.TryGetProperty("After",out var after)||after.ValueKind!=JsonValueKind.Object)
+                continue;
+            if(hasBefore&&ReadQuantity(after)<=ReadQuantity(before))
                 continue;
             string? id=ReadMaterialId(after);
             if(!string.IsNullOrWhiteSpace(id)&&!result.Contains(id,StringComparer.Ordinal))result.Add(id!);
         }
         return result;
+    }
+
+    private static int ReadQuantity(JsonElement slot)
+    {
+        foreach(string name in new[]{"Quantity","quantity"})
+        {
+            if(slot.TryGetProperty(name,out var value)&&value.ValueKind==JsonValueKind.Number&&
+                value.TryGetInt32(out int quantity))return quantity;
+        }
+        return 0;
     }
 
     private static string? ReadMaterialId(JsonElement slot)

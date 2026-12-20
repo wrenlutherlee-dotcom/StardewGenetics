@@ -505,13 +505,28 @@ internal sealed class BreedingRuntime : IBreedingOperations
 
     internal string ErrorText(string? code)
     {
-        if(string.IsNullOrWhiteSpace(code))return helper.Translation.Get("workbench.error.failed");
+        string fallback=helper.Translation.Get("workbench.error.failed").ToString();
+        if(string.IsNullOrWhiteSpace(fallback)||string.Equals(fallback,"workbench.error.failed",StringComparison.Ordinal)||
+            fallback.StartsWith("(no translation:",StringComparison.Ordinal))
+            fallback="Operation failed.";
+        if(string.IsNullOrWhiteSpace(code))return fallback;
         if(string.Equals(code,AlphaRuntimePolicy.SinglePlayerOnlyError,StringComparison.Ordinal)||
             string.Equals(code,"host.main_player_required",StringComparison.Ordinal)&&Context.IsMultiplayer)
             return helper.Translation.Get("workbench.readonly.multiplayer");
-        string key="workbench.error."+code.Replace("host.breeding.","",StringComparison.Ordinal);
-        string value=helper.Translation.Get(key);
-        return value==key?code:value;
+        string trimmed=code.Trim();
+        string normalized=trimmed.Replace("host.breeding.","",StringComparison.Ordinal)
+            .Replace("host.gameplay_policy.","",StringComparison.Ordinal);
+        string? Localized(string key)
+        {
+            string value=helper.Translation.Get(key).ToString();
+            return string.IsNullOrWhiteSpace(value)||string.Equals(value,key,StringComparison.Ordinal)||
+                value.StartsWith("(no translation:",StringComparison.Ordinal)?null:value;
+        }
+        string alternate=normalized.Contains('-')?normalized.Replace('-','_'):normalized.Replace('_','-');
+        return Localized("workbench.error."+normalized)
+            ??(string.Equals(alternate,normalized,StringComparison.Ordinal)?null:Localized("workbench.error."+alternate))
+            ??Localized("workbench.error."+trimmed)
+            ??fallback;
     }
 
     /// <summary>处理 Shift+右键相邻未成熟健康植株取苗；返回是否已接管输入。</summary>

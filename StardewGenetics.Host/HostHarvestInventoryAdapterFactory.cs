@@ -40,15 +40,45 @@ internal static class HostHarvestInventoryAdapterFactory
             return null;
 
         var outputChanges=context.Plan.Changes.Where(change=>
-            change.Before==null&&change.After!=null).ToArray();
+            change.After!=null).ToArray();
         if(outputChanges.Length!=proof.AllOutputSlots.Count()||
-            outputChanges.Any(change=>!proof.AllOutputSlots.Any(slot=>
-                slot.Address==change.Address&&(change.OutputQuality??proof.OutputQuality)==slot.Quality))||
+            outputChanges.Any(change=>change.Address==proof.Evidence.PlantAddress||
+                !proof.AllOutputSlots.Any(slot=>
+                    slot.Address==change.Address&&(change.OutputQuality??proof.OutputQuality)==slot.Quality))||
             outputChanges.Any(change=>change.After==null||
                 context.OutputItemId(change)!=(proof.OffspringSlot?.Address==change.Address
                     ?proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId
                     :proof.Evidence.HarvestObjectId)))
             return null;
+        foreach(var outputChange in outputChanges)
+        {
+            var slot=proof.AllOutputSlots.Single(output=>output.Address==outputChange.Address);
+            if(slot.Merge)
+            {
+                if(slot.IsGround||outputChange.Before==null||
+                    outputChange.Before.Address!=outputChange.Address||
+                    outputChange.Before.MaterialId!=slot.PreviousMaterialId||
+                    outputChange.Before.Quantity!=slot.PreviousQuantity||
+                    outputChange.After==null||outputChange.After.Address!=outputChange.Address||
+                    outputChange.After.MaterialId!=slot.MergedMaterialId||
+                    outputChange.After.Quantity!=outputChange.Before.Quantity+1)
+                    return null;
+                var beforeMaterial=context.Current(outputChange.Before.MaterialId);
+                var afterMaterial=context.Candidate(outputChange.After.MaterialId);
+                if(beforeMaterial==null||beforeMaterial.State!="core.active"||
+                    beforeMaterial.Quantity!=outputChange.Before.Quantity||
+                    beforeMaterial.Record.MaterialId!=outputChange.Before.MaterialId||
+                    beforeMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                    beforeMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId||
+                    afterMaterial==null||afterMaterial.State!="core.active"||
+                    afterMaterial.Quantity!=outputChange.After.Quantity||
+                    afterMaterial.Record.MaterialId!=outputChange.After.MaterialId||
+                    afterMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                    afterMaterial.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
+                    return null;
+            }
+            else if(outputChange.Before!=null)return null;
+        }
 
         var harvestMapping=context.Bindings.Find("stardew",
             proof.Evidence.HarvestObjectId,MaterialRoles.Harvest);

@@ -47,10 +47,14 @@ public static class GeneticInventoryValidation
         var changed=new HashSet<InventoryAddress>();
         foreach(var change in plan.Changes)
         {
+            bool mergeIncrease=change!=null&&change.Before!=null&&change.After!=null&&
+                change.After.Address==change.Address&&change.After.Quantity>change.Before.Quantity;
+            bool outputMetadataAllowed=change!=null&&
+                ((change.Before==null&&change.After!=null)||mergeIncrease);
             if(change==null||!Address(change.Address,snapshot.AdapterId)||!changed.Add(change.Address)||
                 change.Before!=slots.GetValueOrDefault(change.Address)||change.Before==change.After||
-                change.OutputFlowerColor!=null&&(change.Before!=null||change.After==null)||
-                change.OutputQuality!=null&&(change.Before!=null||change.After==null||
+                change.OutputFlowerColor!=null&&!outputMetadataAllowed||
+                change.OutputQuality!=null&&(!outputMetadataAllowed||
                     change.OutputQuality is not (0 or 1 or 2 or 4))||
                 change.After!=null&&(!Slot(change.After,snapshot.AdapterId)||change.After.Address!=change.Address))return false;
             if(change.After==null)slots.Remove(change.Address);else slots[change.Address]=change.After;

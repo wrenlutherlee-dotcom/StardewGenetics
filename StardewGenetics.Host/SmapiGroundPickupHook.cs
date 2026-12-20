@@ -8,17 +8,33 @@ internal static class SmapiGroundPickupHook
 {
     private static Func<Debris,Farmer,bool>? callback;
     private static Func<Debris,GameLocation,bool>? retire;
+    private static Func<Farmer,Item,bool>? canAccept;
     internal static void Install(Harmony harmony,Func<Debris,Farmer,bool> handle,
-        Func<Debris,GameLocation,bool> handleRetirement)
+        Func<Debris,GameLocation,bool> handleRetirement,
+        Func<Farmer,Item,bool>? canAcceptManagedItem=null)
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
         var target=SmapiHarmonyTargets.Declared(typeof(Debris),nameof(Debris.collect));
         var update=SmapiHarmonyTargets.Declared(typeof(Debris),nameof(Debris.updateChunks));
+        var accept=SmapiHarmonyTargets.Declared(typeof(Farmer),nameof(Farmer.couldInventoryAcceptThisItem),
+            new[]{typeof(Item)});
         callback=handle;
         retire=handleRetirement??throw new ArgumentNullException(nameof(handleRetirement));
+        canAccept=canAcceptManagedItem;
         harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(Prefix)));
         harmony.Patch(update,postfix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(UpdatePostfix)));
+        if(canAccept!=null)
+            harmony.Patch(accept,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(AcceptPrefix)));
+    }
+
+    /// <summary>背包已满但存在兼容遗传堆叠时，让原版地面吸附预检按真实合并能力放行。</summary>
+    private static bool AcceptPrefix(Farmer __instance,Item item,ref bool __result)
+    {
+        if(item==null||!item.modData.ContainsKey(SmapiMaterialBinding.Key))return true;
+        if(canAccept?.Invoke(__instance,item)!=true)return true;
+        __result=true;
+        return false;
     }
 
     /// <summary>成功拾取已清空 Item；仅仍有遗传 Item 的原版自然清理请求需要生命周期提交。</summary>

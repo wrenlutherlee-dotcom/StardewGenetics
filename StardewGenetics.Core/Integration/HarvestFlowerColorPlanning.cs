@@ -23,7 +23,7 @@ public sealed class HarvestFlowerColorPlanning
         var color=Plan(state,changes,outputId);
         if(color==null)return null;
         if(changes.Any(c=>c.OutputFlowerColor!=null))return null;
-        var updated=changes.Select(c=>c.Before==null&&c.After?.MaterialId==outputId
+        var updated=changes.Select(c=>c.After?.MaterialId==outputId
             ?c with {OutputFlowerColor=color}:c).ToArray();
         return intent with {Inventory=intent.Inventory with {Changes=Array.AsReadOnly(updated)}};
     }
@@ -42,7 +42,7 @@ public sealed class HarvestFlowerColorPlanning
             var color=Plan(state,changes,outputId);
             if(color==null)return null;
             var matches=updated.Select((change,index)=>(change,index)).Where(x=>
-                x.change.Before==null&&x.change.After?.MaterialId==outputId).ToArray();
+                x.change.After?.MaterialId==outputId).ToArray();
             if(matches.Length!=1)return null;
             var match=matches[0];
             updated[match.index]=match.change with {OutputFlowerColor=color};
@@ -61,7 +61,7 @@ public sealed class HarvestFlowerColorPlanning
         foreach(var outputId in outputIds)
         {
             var expected=Plan(state,changes,outputId);
-            var actual=colored.Where(c=>c.Before==null&&c.After?.MaterialId==outputId).ToArray();
+            var actual=colored.Where(c=>c.After?.MaterialId==outputId).ToArray();
             if(expected==null||actual.Length!=1||actual[0].OutputFlowerColor!=expected)return false;
         }
         return true;
@@ -74,8 +74,8 @@ public sealed class HarvestFlowerColorPlanning
         var expected=Plan(state,changes,outputId);
         if(expected==null)return false;
         var colored=changes.Where(c=>c.OutputFlowerColor!=null).ToArray();
-        return colored.Length==1&&colored[0].Before==null&&
-            colored[0].After?.MaterialId==outputId&&colored[0].OutputFlowerColor==expected;
+        return colored.Length==1&&colored[0].After?.MaterialId==outputId&&
+            colored[0].OutputFlowerColor==expected;
     }
 
     public FlowerColor? Plan(JointInventoryIntent intent,string outputId)
@@ -103,8 +103,8 @@ public sealed class HarvestFlowerColorPlanning
     private FlowerColor? Plan(CoreSaveState state,IReadOnlyList<InventorySlotChange> changes,string outputId)
     {
         if(state==null||changes==null||string.IsNullOrWhiteSpace(outputId))return null;
-        var outputs=changes.Where(change=>change.Before==null&&
-            change.After!=null&&change.After.MaterialId==outputId).ToArray();
+        var outputs=changes.Where(change=>change.After!=null&&
+            change.After.MaterialId==outputId).ToArray();
         if(outputs.Length!=1)return null;
         var material=state.Lifecycle.Find(outputId);
         if(material==null||material.Quantity!=outputs[0].After!.Quantity)return null;

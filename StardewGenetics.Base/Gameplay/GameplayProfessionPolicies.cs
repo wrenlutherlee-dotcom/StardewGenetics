@@ -1,3 +1,4 @@
+using System.Globalization;
 using StardewGenetics.Host;
 
 namespace StardewGenetics.Base;
@@ -49,6 +50,11 @@ internal static class GameplayProfessionPolicies
     internal const string GeneEngineerExtractionFeeDescriptionKey="gameplay.policy.gene_engineer.extraction_fee.description";
     internal const string GeneEngineerEditFeeNameKey="gameplay.policy.gene_engineer.gene_editing_fee.name";
     internal const string GeneEngineerEditFeeDescriptionKey="gameplay.policy.gene_engineer.gene_editing_fee.description";
+    internal const string ProfessionRequiredReasonKey="gameplay.policy.reason.profession_required";
+    internal const string ProfessionRequiredReasonFallback="Requires the {0} profession.";
+    internal const string BreederProfessionNameKey="skill.genetics.profession.breeder.name";
+    internal const string PropagationExpertProfessionNameKey="skill.genetics.profession.propagation_expert.name";
+    internal const string GeneEngineerProfessionNameKey="skill.genetics.profession.gene_engineer.name";
 
     internal static decimal ToHostMultiplier(double value,double minimum,double maximum)
     {
@@ -146,23 +152,39 @@ internal static class GameplayProfessionPolicies
             GeneticsProfessionEffectConfig.MinimumCostMultiplier,GeneticsProfessionEffectConfig.MaximumCostMultiplier);
         decimal engineeringCostMultiplier=ToHostMultiplier(effects.GeneEngineeringCostMultiplier,
             GeneticsProfessionEffectConfig.MinimumCostMultiplier,GeneticsProfessionEffectConfig.MaximumCostMultiplier);
+        string SafeLocalize(string key,string fallback)
+        {
+            string value=localize(key);
+            return string.IsNullOrWhiteSpace(value)||string.Equals(value,key,StringComparison.Ordinal)||
+                value.StartsWith("(no translation:",StringComparison.Ordinal)?fallback:value;
+        }
+        string InactiveProfessionReason(string professionNameKey,string professionKey)
+        {
+            string template=SafeLocalize(ProfessionRequiredReasonKey,ProfessionRequiredReasonFallback);
+            try{return string.Format(CultureInfo.InvariantCulture,template,SafeLocalize(professionNameKey,professionKey));}
+            catch(FormatException){return template;}
+        }
+        string breederInactiveReason=InactiveProfessionReason(BreederProfessionNameKey,"Breeder");
+        string propagationInactiveReason=InactiveProfessionReason(PropagationExpertProfessionNameKey,
+            "Propagation Expert");
+        string geneEngineerInactiveReason=InactiveProfessionReason(GeneEngineerProfessionNameKey,"Gene Engineer");
 
         HostGameplayPolicyAdjustment BreederAdjustment(HostGameplayPolicyContext context)=>
             hasProfession(context,"breeder")
                 ?new HostGameplayPolicyAdjustment(costMultiplier,true)
-                :new HostGameplayPolicyAdjustment(1m,false);
+                :new HostGameplayPolicyAdjustment(1m,false,breederInactiveReason);
         HostGameplayPolicyAdjustment PropagationOutputAdjustment(HostGameplayPolicyContext context)=>
             hasProfession(context,"propagation_expert")
                 ?new HostGameplayPolicyAdjustment(propagationMultiplier,true)
-                :new HostGameplayPolicyAdjustment(1m,false);
+                :new HostGameplayPolicyAdjustment(1m,false,propagationInactiveReason);
         HostGameplayPolicyAdjustment PropagationResourceAdjustment(HostGameplayPolicyContext context)=>
             hasProfession(context,"propagation_expert")
                 ?new HostGameplayPolicyAdjustment(nurseryResourceMultiplier,true)
-                :new HostGameplayPolicyAdjustment(1m,false);
+                :new HostGameplayPolicyAdjustment(1m,false,propagationInactiveReason);
         HostGameplayPolicyAdjustment GeneEngineerAdjustment(HostGameplayPolicyContext context)=>
             hasProfession(context,"gene_engineer")
                 ?new HostGameplayPolicyAdjustment(engineeringCostMultiplier,true)
-                :new HostGameplayPolicyAdjustment(1m,false);
+                :new HostGameplayPolicyAdjustment(1m,false,geneEngineerInactiveReason);
 
         success&=registry.RegisterGoldFeePolicy(
             new HostGameplayPolicyDefinition(BreederNurseryFeePolicyId,HostGameplayPolicyKind.GoldFee,

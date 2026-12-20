@@ -96,10 +96,10 @@ internal static class HostPartialHarvestRecoveryPlanner
 
         var changes=intent.Inventory.Changes;
         var outputChanges=changes.Where(change=>
-            change!=null&&change.Before==null&&change.After!=null).ToArray();
+            change!=null&&change.After!=null&&change.Address!=sourceSlots[0].Address).ToArray();
         var plantChanges=changes.Where(change=>
             change!=null&&change.Address==sourceSlots[0].Address).ToArray();
-        if(outputChanges.Length<2||plantChanges.Length!=(regrows?0:1)||
+        if(outputChanges.Length<1||plantChanges.Length!=(regrows?0:1)||
             changes.Count!=outputChanges.Length+plantChanges.Length)return false;
 
         if(!regrows)
@@ -125,11 +125,24 @@ internal static class HostPartialHarvestRecoveryPlanner
                 change.After.Quantity<=0||string.IsNullOrWhiteSpace(change.After.MaterialId)||
                 !outputMaterials.Add(change.After.MaterialId)||
                 change.OutputQuality is not (0 or 1 or 2 or 4)||
-                (change.After.MaterialId==PollinationOffspringRegistration.MaterialId(sourceMaterialId,maturityCycle)
-                    ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
-                    :(change.OutputFlowerColor!=null)!=requiresFlowerColor)||
                 !evidenceByAddress.TryGetValue(change.Address,out var state)||
                 state is not (HostInventoryEvidence.Before or HostInventoryEvidence.After))
+                return false;
+            if(change.Before!=null)
+            {
+                // 兼容堆叠合并：前态为已有目标槽，后态为数量增加的合并槽。
+                if(change.Before.Address!=change.Address||
+                    string.IsNullOrWhiteSpace(change.Before.MaterialId)||change.Before.Quantity<=0||
+                    change.Before.MaterialId==change.After.MaterialId||
+                    change.After.Quantity!=change.Before.Quantity+1||
+                    change.After.MaterialId==PollinationOffspringRegistration.MaterialId(
+                        sourceMaterialId,maturityCycle)||
+                    (change.OutputFlowerColor!=null)!=requiresFlowerColor)return false;
+            }
+            else if(change.After.MaterialId==PollinationOffspringRegistration.MaterialId(
+                        sourceMaterialId,maturityCycle)
+                ?change.After.Quantity!=1||change.OutputQuality!=0||change.OutputFlowerColor!=null
+                :(change.OutputFlowerColor!=null)!=requiresFlowerColor)
                 return false;
 
             if(state==HostInventoryEvidence.Before)beforeCount++;
@@ -137,7 +150,7 @@ internal static class HostPartialHarvestRecoveryPlanner
             outputs.Add(new(change,state,slot));
         }
 
-        if(beforeCount==0||afterCount==0)return false;
+        if(afterCount==0)return false;
         plan=new(sourceMaterialId,plantObjectId,harvestObjectId,maturityCycle,
             regrows,requiresFlowerColor,Array.AsReadOnly(outputs.ToArray()));
         return true;

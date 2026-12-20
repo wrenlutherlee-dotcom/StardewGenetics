@@ -391,7 +391,12 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public string StatusLabel=>statusMessage;
     public string LastActionLabel=>lastActionMessage;
     public string LastErrorLabel=>lastError??string.Empty;
+    public bool HasStatusLabel=>!string.IsNullOrWhiteSpace(statusMessage)&&
+        !string.Equals(statusMessage,lastError,StringComparison.Ordinal);
     public bool HasLastError=>!string.IsNullOrWhiteSpace(lastError);
+    public bool HasLastActionLabel=>!string.IsNullOrWhiteSpace(lastActionMessage)&&
+        !string.Equals(lastActionMessage,lastError,StringComparison.Ordinal)&&
+        !string.Equals(lastActionMessage,statusMessage,StringComparison.Ordinal);
     public bool LastActionFailed=>lastActionFailed;
     public string StartOperationLabel=>page switch
     {
@@ -447,10 +452,57 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             HostGameplayQuoteStatus.InvalidRequest;
 
     private string BlockedText(HostGameplayQuoteResult? result)=>
-        result==null?text.Text("workbench.error.failed"):ResolveError(result.ErrorCode??"policy_blocked");
+        result==null?GenericErrorText():ResolveError(result.ErrorCode??"policy_blocked");
 
     private static string FormatMultiplier(decimal value)=>
         value.ToString("0.############",CultureInfo.InvariantCulture);
+
+    private string GenericErrorText()=>text.SafeText("workbench.error.failed","Operation failed.");
+
+    private string? TryTranslate(string key)
+    {
+        string value=text.SafeText(key,string.Empty);
+        return string.IsNullOrWhiteSpace(value)?null:value;
+    }
+
+    private static bool LooksLikeInternalCode(string? value)
+    {
+        if(string.IsNullOrWhiteSpace(value))return true;
+        string trimmed=value.Trim();
+        if(trimmed.StartsWith("(no translation:",StringComparison.Ordinal))return true;
+        foreach(string prefix in new[]{"host.","core.","workbench.","gameplay.","skill.","breeding."})
+            if(trimmed.StartsWith(prefix,StringComparison.Ordinal))return true;
+        if(trimmed.Any(c=>c>127))return false;
+        if(trimmed.Contains(' '))return false;
+        if(trimmed.Contains('.')||trimmed.Contains('_'))return true;
+        if(trimmed.All(c=>char.IsLower(c)||char.IsDigit(c)||c=='-'))return true;
+        return trimmed.Length>1&&char.IsUpper(trimmed[0])&&trimmed.Skip(1).Any(char.IsUpper);
+    }
+
+    private string PolicyName(HostGameplayPolicyLine policy)
+    {
+        if(!LooksLikeInternalCode(policy.Name))return policy.Name.Trim();
+        return text.SafeText("workbench.policy.unknown-name","Profession policy");
+    }
+
+    private string PolicyDescription(HostGameplayPolicyLine policy)=>
+        LooksLikeInternalCode(policy.Description)?"":policy.Description!.Trim();
+
+    private string PolicyReason(HostGameplayPolicyLine policy)
+    {
+        if(!LooksLikeInternalCode(policy.Note))return policy.Note!.Trim();
+        return text.SafeText("workbench.policy.inactive.reason.unknown","condition not met");
+    }
+
+    private string InactivePolicyText(HostGameplayPolicyLine policy)
+    {
+        string name=PolicyName(policy);
+        if(!LooksLikeInternalCode(policy.Note))
+            return text.Format("workbench.policy.inactive.reason",name,policy.Note!.Trim());
+        string template=text.SafeText("workbench.policy.inactive",name+": not active (condition not met)");
+        try{return string.Format(CultureInfo.InvariantCulture,template,name);}
+        catch(FormatException){return template;}
+    }
 
     private string BuildQuoteSummary(HostGameplayQuoteResult? result,bool nursery)
     {
@@ -476,10 +528,14 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 produced.ToString(CultureInfo.InvariantCulture),
                 FormatMultiplier(quote.OutputQuantityMultiplier)));
         var active=quote.Policies.Where(policy=>policy.Active&&policy.Effective)
-            .Select(policy=>text.Format("workbench.policy.badge.active",policy.Name,
+            .Select(policy=>text.Format("workbench.policy.badge.active",PolicyName(policy),
                 FormatMultiplier(policy.Multiplier))).ToArray();
         if(active.Length>0)parts.Add(string.Join(", ",active));
-        var inactive=quote.Policies.Where(policy=>!policy.Active).Select(policy=>policy.Name).ToArray();
+        var inactive=quote.Policies.Where(policy=>!policy.Active)
+            .Select(policy=>LooksLikeInternalCode(policy.Note)
+                ?PolicyName(policy)
+                :string.Concat(PolicyName(policy)," ",text.Format("workbench.policy.note-suffix",PolicyReason(policy))))
+            .ToArray();
         if(inactive.Length>0)parts.Add(text.Format("workbench.policy.badge.inactive",string.Join(", ",inactive)));
         return string.Join(" · ",parts);
     }
@@ -507,13 +563,16 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             lines.Add(text.Text("workbench.policy.none"));
         foreach(var policy in quote.Policies)
         {
+            string name=PolicyName(policy);
             string line=!policy.Active
-                ?text.Format("workbench.policy.inactive",policy.Name)
+                ?InactivePolicyText(policy)
                 :policy.Effective
-                    ?text.Format("workbench.policy.active",FormatMultiplier(policy.Multiplier),policy.Name)
-                    :text.Format("workbench.policy.neutral",policy.Name);
-            if(!string.IsNullOrWhiteSpace(policy.Description))line=string.Concat(line," — ",policy.Description);
-            if(!string.IsNullOrWhiteSpace(policy.Note))line=string.Concat(line," (",policy.Note,")");
+                    ?text.Format("workbench.policy.active",FormatMultiplier(policy.Multiplier),name)
+                    :text.Format("workbench.policy.neutral",name);
+            string description=PolicyDescription(policy);
+            if(!string.IsNullOrWhiteSpace(description))line=string.Concat(line," - ",description);
+            if(policy.Active&&policy.Effective&&!LooksLikeInternalCode(policy.Note))
+                line=string.Concat(line," ",text.Format("workbench.policy.note-suffix",PolicyReason(policy)));
             lines.Add(line);
         }
         return string.Join("\n",lines);
@@ -918,7 +977,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private string? ResolveReason(string? reasonKey,string fallbackKey)
     {
         string key=string.IsNullOrWhiteSpace(reasonKey)?fallbackKey:reasonKey!;
-        string value=text.SafeText(key,key);
+        string? value=TryTranslate(key)??TryTranslate(fallbackKey);
         return string.IsNullOrWhiteSpace(value)?null:value;
     }
 
@@ -1034,7 +1093,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         foreach(var group in (batch.AttemptResults??Array.Empty<HostBreedingAttemptView>())
             .GroupBy(AttemptKey).OrderBy(group=>group.Key,StringComparer.Ordinal))
         {
-            string label=text.SafeText("breeding.outcome."+group.Key,group.Key);
+            string label=text.SafeText("breeding.outcome."+group.Key,
+                text.SafeText("breeding.outcome.unknown","Unknown outcome"));
             breakdown.Add(string.Concat(label," x",group.Count().ToString(CultureInfo.InvariantCulture)));
         }
         bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite&&!claimingAll;
@@ -1060,6 +1120,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             nameof(Pages),nameof(InventoryHeader),nameof(Entries),nameof(HasEntries),nameof(IsInventoryEmpty),
             nameof(Batches),nameof(HasBatches),nameof(IsBatchesEmpty),nameof(ClaimAllLabel),
             nameof(CanClaimAll),nameof(ClaimAllOpacity),nameof(StatusLabel),nameof(LastActionLabel),
+            nameof(HasStatusLabel),nameof(HasLastActionLabel),
             nameof(LastErrorLabel),nameof(HasLastError),nameof(LastActionFailed),nameof(StartOperationLabel),
             nameof(SecondaryOperationLabel),nameof(ShowNurseryControls),nameof(ShowBatchControls),
             nameof(ShowPredictionControls),nameof(ShowHighPrecisionAction),nameof(ShowTargetSelection),
@@ -1094,7 +1155,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             nameof(SelectionText),nameof(CompatibilityText),nameof(NurseryCostPreview),nameof(BatchCostPreview),
             nameof(IsPolicyBlocked),nameof(PolicyBlockedLabel),nameof(PolicyDetails),nameof(HasPolicyDetails),
             nameof(NurseryQuantityText),nameof(BatchQuantityText),nameof(Entries),nameof(StartOperationLabel),
-            nameof(StatusLabel)
+            nameof(StatusLabel),nameof(HasStatusLabel),nameof(LastActionLabel),nameof(HasLastActionLabel),
+            nameof(LastErrorLabel),nameof(HasLastError),nameof(LastActionFailed)
         })OnPropertyChanged(name);
     }
 
@@ -1102,6 +1164,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         if(option==null)return;
         page=option.Page;
+        lastError=null;lastActionMessage=string.Empty;lastActionFailed=false;statusMessage=string.Empty;
         foreach(var item in pages)item.Selected=item.Page==page;
         ClearPredictionResult();
         ClearSelectionsForPage();
@@ -1305,6 +1368,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         RebuildInventory();
         RefreshQuotes();
         lastError=null;
+        lastActionMessage=string.Empty;
         lastActionFailed=false;
         statusMessage=SelectionText;
         NotifyAll();
@@ -1360,6 +1424,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         RebuildInventory();
         RefreshQuotes();
         lastError=null;
+        lastActionMessage=string.Empty;
         lastActionFailed=false;
         statusMessage=SelectionText;
         NotifyAll();
@@ -1403,7 +1468,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             if(second==null)return text.Format("workbench.selection.parent1",first.Item.ItemName,first.Item.Quantity.ToString(
                 CultureInfo.InvariantCulture));
             return text.Format("workbench.selection.parents",first.Item.ItemName,second.Item.ItemName,
-                first.Item.SlotIndex==second.Item.SlotIndex?"same":"distinct");
+                first.Item.SlotIndex==second.Item.SlotIndex
+                    ?text.SafeText("workbench.selection.relation.same","same slot")
+                    :text.SafeText("workbench.selection.relation.distinct","different slots"));
         }
         return text.Format("workbench.selection.parent1",first.Item.ItemName,first.Item.Quantity.ToString(
             CultureInfo.InvariantCulture));
@@ -1416,7 +1483,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             return text.Text("workbench.compatibility.operation-none");
         var selection=BuildParentChoice(out _,out var error);
         if(selection==null)return string.IsNullOrEmpty(error)?text.Text("workbench.compatibility.select-parents"):
-            text.SafeText("workbench.error."+error,error);
+            ResolveError(error);
         var ruleId=BreedingRuleSelector.Select(query,catalog,selection.Value.First,selection.Value.Second,out var compatibility,out _);
         if(ruleId==null||compatibility==null)
         {
@@ -1477,20 +1544,39 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
 
     private string ResolveError(string? code)
     {
-        if(string.IsNullOrWhiteSpace(code))return text.Text("workbench.error.failed");
-        string key=code.Replace("host.breeding.","",StringComparison.Ordinal)
+        if(string.IsNullOrWhiteSpace(code))return GenericErrorText();
+        string trimmed=code.Trim();
+        string key=trimmed.Replace("host.breeding.","",StringComparison.Ordinal)
             .Replace("host.gameplay_policy.","",StringComparison.Ordinal);
-        return text.SafeText("workbench.error."+key,code);
+        string? value=TryTranslate("workbench.error."+key);
+        if(value!=null)return value;
+        string alternate=key.Contains('-')?key.Replace('-','_'):key.Replace('_','-');
+        if(!string.Equals(alternate,key,StringComparison.Ordinal))
+        {
+            value=TryTranslate("workbench.error."+alternate);
+            if(value!=null)return value;
+        }
+        value=TryTranslate("workbench.error."+trimmed);
+        if(value!=null)return value;
+        if(key.StartsWith("material.",StringComparison.Ordinal)||
+            key.StartsWith("host.material.",StringComparison.Ordinal))
+            return TryTranslate("workbench.error.unavailable")??GenericErrorText();
+        return GenericErrorText();
     }
 
     private void SetError(string key,string? explicitText=null)
     {
-        lastError=explicitText??text.SafeText(key,key);
+        lastError=!string.IsNullOrWhiteSpace(explicitText)
+            ?explicitText
+            :TryTranslate(key)??GenericErrorText();
         lastActionFailed=true;
         statusMessage=lastError;
+        lastActionMessage=lastError;
         NotifySelection();
         OnPropertyChanged(nameof(LastErrorLabel));
         OnPropertyChanged(nameof(HasLastError));
+        OnPropertyChanged(nameof(HasStatusLabel));
+        OnPropertyChanged(nameof(HasLastActionLabel));
         OnPropertyChanged(nameof(LastActionFailed));
     }
 
@@ -1589,6 +1675,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             lastError=ResolveError(ruleError??"incompatible");
             lastActionFailed=true;
             statusMessage=lastError;
+            lastActionMessage=lastError;
             NotifyAll();
             return;
         }
@@ -1739,7 +1826,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         if(!source.CanWrite)
         {
             lastError=source.IsGuestReadOnly?text.Text("workbench.readonly.guest"):text.Text("workbench.readonly.host");
-            lastActionFailed=true;statusMessage=lastError;
+            lastActionFailed=true;statusMessage=lastError;lastActionMessage=lastError;
             NotifyAll();
             return false;
         }
