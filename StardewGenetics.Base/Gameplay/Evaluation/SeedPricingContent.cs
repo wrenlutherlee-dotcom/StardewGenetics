@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Expression;
 
 namespace StardewGenetics.Base;
 
@@ -358,29 +360,70 @@ internal static class SeedPricingContentValidator
         value.All(c=>!char.IsControl(c));
 }
 
-/// <summary>种子繁育价值纯计算引擎：复用既有表型适配、曲线求值与定点舍入，缺失/阻塞/非数值性状直接省略。</summary>
+/// <summary>
+/// 种子繁育价值纯计算引擎：复用既有表型适配、曲线求值与定点舍入；
+/// 旧重载仅按已表达准则归一化（兼容既有第三方/调用），物种感知重载跳过不适用准则，
+/// 对适用但当前未表达/阻塞的准则按策略基准分中性计入，避免缺失重归一化造成虚高溢价。
+/// </summary>
 internal static class SeedPricingEngine
 {
-    /// <summary>按策略准则计算 0—10000 加权评价分；没有可评价性状时返回 null。</summary>
-    internal static int? EvaluateScore(SeedPricingPolicy? policy,EvaluationPhenotypeInput? phenotype)
+    /// <summary>按策略准则计算 0—10000 加权评价分；没有可评价性状时返回 null（旧兼容语义）。</summary>
+    internal static int? EvaluateScore(SeedPricingPolicy? policy,EvaluationPhenotypeInput? phenotype)=>
+        EvaluateScore(policy,phenotype,null);
+
+    /// <summary>
+    /// 物种感知评分：applicableEffectIds 为 null 时保持旧语义（仅已表达准则归一化）；
+    /// 非 null 时仅统计适用准则，适用但缺失/阻塞/非数值的准则按策略基准分中性计入。
+    /// 无任何适用准则时返回 null；全部适用准则均未表达时返回基准分（倍率 1.0）。
+    /// </summary>
+    internal static int? EvaluateScore(SeedPricingPolicy? policy,EvaluationPhenotypeInput? phenotype,
+        IReadOnlySet<string>? applicableEffectIds)
     {
         if(policy==null||phenotype==null||phenotype.Status!=EvaluationInputStatus.Trusted||
             policy.Criteria.Count==0)return null;
         decimal totalWeight=0m;
         decimal weighted=0m;
         int scored=0;
-        foreach(var criterion in policy.Criteria)
+        if(applicableEffectIds==null)
         {
-            if(!phenotype.Effects.TryGetValue(criterion.EffectId,out var entry)||entry==null||
-                entry.Presence!=PhenotypePresence.PresentNumeric||!entry.NumericValue.HasValue)continue;
-            int score;
-            try{score=EvaluationMath.EvaluateCurve(criterion.Curve,entry.NumericValue.Value);}
-            catch(OverflowException){continue;}
-            totalWeight+=criterion.Weight;
-            weighted+=criterion.Weight*score;
-            scored++;
+            foreach(var criterion in policy.Criteria)
+            {
+                if(!phenotype.Effects.TryGetValue(criterion.EffectId,out var entry)||entry==null||
+                    entry.Presence!=PhenotypePresence.PresentNumeric||!entry.NumericValue.HasValue)continue;
+                int score;
+                try{score=EvaluationMath.EvaluateCurve(criterion.Curve,entry.NumericValue.Value);}
+                catch(OverflowException){continue;}
+                totalWeight+=criterion.Weight;
+                weighted+=criterion.Weight*score;
+                scored++;
+            }
+            if(scored==0||totalWeight<=0m)return null;
         }
-        if(scored==0||totalWeight<=0m)return null;
+        else
+        {
+            foreach(var criterion in policy.Criteria)
+            {
+                if(!applicableEffectIds.Contains(criterion.EffectId))continue;
+                totalWeight+=criterion.Weight;
+                if(phenotype.Effects.TryGetValue(criterion.EffectId,out var entry)&&entry!=null&&
+                    entry.Presence==PhenotypePresence.PresentNumeric&&entry.NumericValue.HasValue)
+                {
+                    try
+                    {
+                        int score=EvaluationMath.EvaluateCurve(criterion.Curve,entry.NumericValue.Value);
+                        weighted+=criterion.Weight*score;
+                        scored++;
+                        continue;
+                    }
+                    catch(OverflowException)
+                    {
+                    }
+                }
+                weighted+=criterion.Weight*policy.BaselineScore;
+            }
+            if(totalWeight<=0m)return null;
+            if(scored==0)return policy.BaselineScore;
+        }
         try
         {
             return Math.Clamp(EvaluationMath.RoundAwayFromZero(weighted/totalWeight),0,
@@ -392,15 +435,60 @@ internal static class SeedPricingEngine
         }
     }
 
+    /// <summary>
+    /// 依据冻结目录与物种初始基因解析策略适用准则；目录/物种不可用时返回 null 以回退旧语义。
+    /// 仅使用物种模板位点与目录中匹配物种/模式的性状/剂量规则，不重新解释表型。
+    /// </summary>
+    internal static IReadOnlySet<string>? ApplicableCriteria(SeedPricingPolicy? policy,
+        GeneticsCatalog? catalog,string? speciesId)
+    {
+        if(policy==null||catalog==null||!catalog.RulesFrozen||string.IsNullOrWhiteSpace(speciesId))
+            return null;
+        var species=catalog.Species?.FirstOrDefault(item=>item!=null&&
+            string.Equals(item.Id,speciesId,StringComparison.Ordinal));
+        if(species?.InitialGenes==null)return null;
+        if(!catalog.Schemas.Any(schema=>schema!=null&&schema.Identity==species.Schema))return null;
+        var loci=new HashSet<string>(species.InitialGenes.Keys.Where(key=>!string.IsNullOrWhiteSpace(key)),
+            StringComparer.Ordinal);
+        if(loci.Count==0)return new HashSet<string>(StringComparer.Ordinal);
+        var result=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var criterion in policy.Criteria)
+        {
+            if(string.IsNullOrWhiteSpace(criterion.EffectId))continue;
+            bool applies=catalog.Traits.Any(rule=>rule!=null&&
+                string.Equals(rule.EffectId,criterion.EffectId,StringComparison.Ordinal)&&
+                rule.Schema==species.Schema&&
+                (rule.SpeciesId==null||string.Equals(rule.SpeciesId,species.Id,StringComparison.Ordinal))&&
+                rule.Conditions!=null&&rule.Conditions.Count>0&&
+                rule.Conditions.All(condition=>condition!=null&&loci.Contains(condition.LocusId)));
+            if(!applies)
+                applies=catalog.DosageTraits.Any(rule=>rule!=null&&
+                    string.Equals(rule.EffectId,criterion.EffectId,StringComparison.Ordinal)&&
+                    rule.Schema==species.Schema&&
+                    (rule.SpeciesId==null||string.Equals(rule.SpeciesId,species.Id,StringComparison.Ordinal))&&
+                    loci.Contains(rule.LocusId));
+            if(applies)result.Add(criterion.EffectId);
+        }
+        return result;
+    }
+
     /// <summary>从 Host 提供的可信表型计算种子倍率；缺失、非法或无可评价性状时返回 null 回退。</summary>
     internal static double? ResolveMultiplier(SeedPricingPolicy? policy,
-        IReadOnlyList<StardewGenetics.Core.Expression.PhenotypeEffect>? effects)
+        IReadOnlyList<PhenotypeEffect>? effects)=>
+        ResolveMultiplier(policy,effects,null);
+
+    /// <summary>
+    /// 物种感知种子倍率：applicableEffectIds 为 null 时使用旧兼容语义；
+    /// 非 null 时按适用准则中性处理缺失，避免不适用/缺失性状重归一化产生虚高倍率。
+    /// </summary>
+    internal static double? ResolveMultiplier(SeedPricingPolicy? policy,
+        IReadOnlyList<PhenotypeEffect>? effects,IReadOnlySet<string>? applicableEffectIds)
     {
         if(policy==null||effects==null||effects.Count==0)return null;
         EvaluationPhenotypeInput input;
         try{input=EvaluationPhenotypeAdapter.FromCore(effects);}
         catch(Exception){return null;}
-        int? score=EvaluateScore(policy,input);
+        int? score=EvaluateScore(policy,input,applicableEffectIds);
         if(!score.HasValue)return null;
         try
         {

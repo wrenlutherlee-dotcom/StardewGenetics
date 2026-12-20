@@ -606,17 +606,27 @@ internal static class CodexPresentation
             overview.Add(new(text.Text("codex.field.description"),description));
         var rules=catalog.Traits.Where(rule=>rule.EffectId==entry.EffectId&&rule.Schema==schema.Identity&&
             (rule.SpeciesId==null||rule.SpeciesId==species.Id)).ToArray();
+        var dosageRules=catalog.DosageTraits.Where(rule=>rule.EffectId==entry.EffectId&&
+            rule.Schema==schema.Identity&&(rule.SpeciesId==null||rule.SpeciesId==species.Id)).ToArray();
         if(access.HasFlag(GeneticInfoAccess.TraitConditions))
         {
-            var rows=rules.SelectMany(rule=>rule.Conditions.Select(condition=>new PresentationRow(
-                    text.LocusName(condition.LocusId),
-                    text.Format("codex.template.trait-condition",condition.AlleleId,condition.Minimum,
-                        condition.Maximum.HasValue?condition.Maximum.Value.ToString(CultureInfo.InvariantCulture)
-                            :text.Text("codex.value.unbounded")))))
-                .ToArray();
-            if(rows.Length>0)sections.Add(new(text.Text("codex.section.genetic-basis"),rows));
+            var rows=new List<PresentationRow>();
+            rows.AddRange(rules.SelectMany(rule=>rule.Conditions.Select(condition=>new PresentationRow(
+                text.LocusName(condition.LocusId),
+                text.Format("codex.template.trait-condition",condition.AlleleId,condition.Minimum,
+                    condition.Maximum.HasValue?condition.Maximum.Value.ToString(CultureInfo.InvariantCulture)
+                        :text.Text("codex.value.unbounded"))))));
+            rows.AddRange(dosageRules.Select(rule=>new PresentationRow(
+                text.LocusName(rule.LocusId),
+                text.Format("codex.template.trait-dosage",rule.Mode,
+                    rule.Baseline.ToString("0.###",CultureInfo.InvariantCulture),
+                    string.Join(text.Text("tooltip.separator"),rule.AlleleValues
+                        .OrderBy(pair=>pair.Key,StringComparer.Ordinal)
+                        .Select(pair=>string.Concat(pair.Key,"=",
+                            pair.Value.ToString("0.###",CultureInfo.InvariantCulture))))))));
+            if(rows.Count>0)sections.Add(new(text.Text("codex.section.genetic-basis"),rows.ToArray()));
         }
-        else if(rules.Length>0)
+        else if(rules.Length>0||dosageRules.Length>0)
         {
             overview.Add(new(text.Text("codex.field.genetic-basis"),text.Text("codex.state.restricted")));
         }

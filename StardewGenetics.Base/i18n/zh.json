@@ -128,6 +128,7 @@
   "codex.template.allele-title": "{0} {1}",
   "codex.template.genotype-title": "{0} 基因型",
   "codex.template.trait-condition": "等位基因 {0}，数量 {1}–{2}",
+  "codex.template.trait-dosage": "剂量规则（{0}，基线 {1}）：{2}",
   "difficulty.casual": "休闲",
   "difficulty.casual.desc": "显示全部遗传信息：实际基因型与等位基因、物种参考等位基因、显性度、染色体结构、性状遗传条件、倍性、家系与世代、精确表型数值、精确子代预测与用途评价数值；倍性观察不受限制。",
   "difficulty.normal": "普通",

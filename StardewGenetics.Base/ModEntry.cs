@@ -28,6 +28,7 @@ public sealed class ModEntry : Mod
     private BaseFinalContentProvider? finalContent;
     private EvaluationContentProvider? evaluationContent;
     private SeedPricingContentProvider? seedPricing;
+    private GeneticsCatalog? seedPricingCatalog;
     private FounderSourceContentProvider? founderSources;
     private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
@@ -591,6 +592,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             var catalog=api.GetQuery()?.GetCatalog();
+            seedPricingCatalog=catalog;
             var missing=BaseOfficialContent.ValidateCatalog(catalog);
             if(missing!=null)
             {
@@ -820,7 +822,8 @@ public sealed class ModEntry : Mod
         try
         {
             var policy=seedPricing?.GetPolicy();
-            return SeedPricingEngine.ResolveMultiplier(policy,request.Phenotype);
+            var applicable=SeedPricingEngine.ApplicableCriteria(policy,seedPricingCatalog,request.SpeciesId);
+            return SeedPricingEngine.ResolveMultiplier(policy,request.Phenotype,applicable);
         }
         catch(Exception ex)
         {

@@ -14,12 +14,14 @@ internal static class SmapiGiftPreferenceHook
 {
     private sealed class GiftScope
     {
-        internal GiftScope(NPC npc,Farmer giver,Object item,NpcGiftPreferencePlan plan,int vanillaTaste,
-            GiftScope? previous)
+        internal GiftScope(NPC npc,Farmer giver,Object item,int inventoryIndex,int initialStack,
+            NpcGiftPreferencePlan plan,int vanillaTaste,GiftScope? previous)
         {
             Npc=npc;
             Giver=giver;
             Item=item;
+            InventoryIndex=inventoryIndex;
+            InitialStack=initialStack;
             Plan=plan;
             VanillaTaste=vanillaTaste;
             Previous=previous;
@@ -28,10 +30,12 @@ internal static class SmapiGiftPreferenceHook
         internal NPC Npc {get;}
         internal Farmer Giver {get;}
         internal Object Item {get;}
+        internal int InventoryIndex {get;}
+        internal int InitialStack {get;}
         internal NpcGiftPreferencePlan Plan {get;}
         internal int VanillaTaste {get;}
         internal GiftScope? Previous {get;}
-        internal bool TasteOverridePending=true;
+        internal bool TasteOverridden;
         internal bool Compatible=true;
         internal bool BonusPending;
         internal bool Completed;
@@ -113,6 +117,12 @@ internal static class SmapiGiftPreferenceHook
         try
         {
             if(currentGift!=null&&ReferenceEquals(currentGift.Npc,__instance))return;
+            // Host only consumes gifts from the giver's active backpack slot; capture that
+            // exact source so the postfix can verify real consumption before committing.
+            int inventoryIndex=giver.CurrentToolIndex;
+            if(inventoryIndex<0||inventoryIndex>=giver.Items.Count||
+                !ReferenceEquals(giver.Items[inventoryIndex],o)||o.Stack<=0)return;
+            int initialStack=o.Stack;
             int vanillaTaste;
             bool previous=evaluatingVanillaTaste;
             evaluatingVanillaTaste=true;
@@ -121,7 +131,7 @@ internal static class SmapiGiftPreferenceHook
             if(!NpcPreferenceEngine.IsStandardTaste(vanillaTaste))return;
             var plan=current.TryPrepareGift(__instance,giver,o,vanillaTaste);
             if(plan==null||!NpcPreferenceEngine.IsStandardTaste(plan.Evaluation.FinalTaste))return;
-            var scope=new GiftScope(__instance,giver,o,plan,vanillaTaste,currentGift);
+            var scope=new GiftScope(__instance,giver,o,inventoryIndex,initialStack,plan,vanillaTaste,currentGift);
             currentGift=scope;
             __state=scope;
         }
@@ -135,14 +145,14 @@ internal static class SmapiGiftPreferenceHook
     {
         if(evaluatingVanillaTaste)return;
         var scope=currentGift;
-        if(scope==null||!scope.TasteOverridePending||!ReferenceEquals(scope.Npc,__instance))return;
-        scope.TasteOverridePending=false;
+        if(scope==null||!scope.Compatible||!ReferenceEquals(scope.Npc,__instance))return;
         if(__result!=scope.VanillaTaste)
         {
             scope.Compatible=false;
             return;
         }
         __result=scope.Plan.Evaluation.FinalTaste;
+        scope.TasteOverridden=true;
         if(scope.Plan.Evaluation.BonusEligible)scope.BonusPending=true;
     }
 
@@ -157,10 +167,29 @@ internal static class SmapiGiftPreferenceHook
         if(extra>0)amount+=extra;
     }
 
+    private static bool Consumed(GiftScope scope)
+    {
+        var giver=scope.Giver;
+        if(scope.InventoryIndex<0||scope.InventoryIndex>=giver.Items.Count)return false;
+        var current=giver.Items[scope.InventoryIndex];
+        if(scope.InitialStack<=1)
+            return current==null;
+        return current!=null&&ReferenceEquals(current,scope.Item)&&
+            scope.Item.Stack==scope.InitialStack-1;
+    }
+
     private static void ReceiveGiftPostfix(GiftScope? __state)
     {
         if(__state==null||!__state.Compatible||__state.Completed)return;
         __state.Completed=true;
+        // receiveGift can return normally when Host/another prefix skipped the original
+        // body. Only commit after the taste override ran and the exact source stack
+        // shows the single Host consumption; rollback/skip/rejection records nothing.
+        if(!__state.TasteOverridden||!Consumed(__state))
+        {
+            __state.Compatible=false;
+            return;
+        }
         try{runtime?.CommitGift(__state.Plan);}
         catch(Exception ex){log?.Invoke($"Base NPC gift preference commit failed safely: {ex.GetType().Name}");}
     }

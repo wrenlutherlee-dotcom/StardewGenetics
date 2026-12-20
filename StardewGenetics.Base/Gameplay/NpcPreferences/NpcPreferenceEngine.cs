@@ -28,10 +28,12 @@ internal sealed record NpcPreferenceEvaluation(
 
 /// <summary>
 /// NPC 遗传性状偏好纯逻辑引擎：复用客观表型输入与评价曲线/定点舍入，
-/// 按原版喜好表最多调整一个等级，原版厌恶保持不变；缺失、阻塞与非数值性状直接省略而不视为负面。
+/// 按原版喜好表最多调整一个等级，原版厌恶保持不变；缺失、阻塞与非数值性状按中性中点计入权重，
+/// 不视为负面，也不因重新归一化让单一已表达性状单独产生虚高的多性状匹配。
 /// </summary>
 internal static class NpcPreferenceEngine
 {
+    internal const int MissingPreferenceNeutralScore=5000;
     internal static readonly EvaluationPhenotypeInput Unavailable=EvaluationPhenotypeInput.Unavailable();
 
     /// <summary>评价单个 NPC 档案对给定表型的匹配并计算最终原版礼物喜好等级与额外奖励。</summary>
@@ -46,20 +48,26 @@ internal static class NpcPreferenceEngine
             return Normal(npcId,vanillaTaste);
         decimal totalWeight=0m;
         decimal weighted=0m;
+        decimal missingWeight=0m;
         var scored=new List<(NpcTraitPreferenceDefinition Preference,int Score)>();
         foreach(var preference in profile.Preferences)
         {
             if(preference==null||string.IsNullOrWhiteSpace(preference.EffectId)||preference.Weight<=0m)continue;
+            totalWeight+=preference.Weight;
             if(!phenotype.Effects.TryGetValue(preference.EffectId,out var entry)||entry==null||
-                entry.Presence!=PhenotypePresence.PresentNumeric||!entry.NumericValue.HasValue)continue;
+                entry.Presence!=PhenotypePresence.PresentNumeric||!entry.NumericValue.HasValue)
+            {
+                missingWeight+=preference.Weight;
+                continue;
+            }
             int score;
             try{score=EvaluationMath.EvaluateCurve(preference.Curve,entry.NumericValue.Value);}
-            catch(OverflowException){continue;}
-            totalWeight+=preference.Weight;
+            catch(OverflowException){missingWeight+=preference.Weight;continue;}
             weighted+=preference.Weight*score;
             scored.Add((preference,score));
         }
         if(scored.Count==0||totalWeight<=0m)return Normal(npcId,vanillaTaste);
+        weighted+=missingWeight*MissingPreferenceNeutralScore;
         int raw;
         try{raw=Math.Clamp(EvaluationMath.RoundAwayFromZero(weighted/totalWeight),0,EvaluationMath.MaxScore);}
         catch(OverflowException){return Normal(npcId,vanillaTaste);}

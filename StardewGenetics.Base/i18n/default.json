@@ -128,6 +128,7 @@
   "codex.template.allele-title": "{0} {1}",
   "codex.template.genotype-title": "{0} genotype",
   "codex.template.trait-condition": "Allele {0}, count {1}–{2}",
+  "codex.template.trait-dosage": "Dosage rule ({0}, baseline {1}): {2}",
   "difficulty.casual": "Casual",
   "difficulty.casual.desc": "Shows all genetic information: actual genotypes and alleles, species reference alleles, dominance, chromosome structure, trait inheritance conditions, ploidy, lineage and generation, exact phenotype values, exact offspring prediction and use evaluation values. Ploidy can also be observed freely.",
   "difficulty.normal": "Normal",

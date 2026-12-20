@@ -64,8 +64,8 @@
   ],
   "Progression": {
     "FormatVersion": 1,
-    "RealExperienceSettlementEnabled": true,
-    "DailyPracticeSummaryEnabled": true,
+    "RealExperienceSettlementEnabled": false,
+    "DailyPracticeSummaryEnabled": false,
     "Research": {
       "Species": 25,
       "Allele": 20,
