@@ -1,5 +1,34 @@
 # 更新日志
 
+
+## 1.0.0-alpha.2 — development candidate (2026-12-20)
+
+### English
+
+- Current scope: 46 cultivated crop profiles; ordinary wild forage, seasonal wild and mixed seeds remain unmanaged. Existing genetic wild bindings are preserved.
+- Single-player only; multiplayer and split-screen writes/synchronization remain suspended.
+- Genetics experience settlement and daily practice summary are enabled. Technology route: Lv1 breeding, Lv5 basic engineering and first profession tier, Lv8 precision editing, Lv10 second profession tier.
+- Correct gameplay unlock registration and align nursery/hybridization preview and submission context. Engineering uses its own unlock registration.
+- Decouple local build paths and synchronize player and developer documentation. Actual compilation, packaging and real-game validation of the current changes remain pending.
+
+### 简体中文
+
+- 正式范围收敛至 46 种常规作物；普通野外采集、四季野种及混合种保持原版未管理行为，保留已有野生遗传绑定。
+- 单人运行；多人与分屏写入及同步继续暂停。
+- 单人科研经验与每日实践汇总开启；Lv1 育种、Lv5 基础工程与一阶职业、Lv8 精准编辑、Lv10 二阶职业。
+- 修正通用解锁注册范围，统一育苗和人工繁殖预览与提交上下文；工程独立注册。
+- 解耦本地构建路径，更新玩家与开发者文档；本轮实际编译、打包与实机验收仍待执行。
+
+## 1.0.0-alpha.1 — historical candidate
+
+- Initial single-player Alpha feature baseline; layered Core/Host/Base package, breeding, engineering, gene bank, codex, variety registration, evaluation and research progression; subsequent fixes and feedback are recorded in the technical documents and Git.
+- 首版单人 Alpha 候选基线，Core/Host/Base 分层安装包及育种、工程、种质库、图鉴、登记、评价与科研成长；后续修复与反馈记录见技术文档和 Git。
+
+## Historical records / 历史记录
+
+The following entries describe their original development stage, not current gates or feature status.
+下文为当时阶段记录，不代表当前门禁或功能状态。
+
 ## 未发布（0.3.0-alpha 开发线，2026-12-19）
 
 ### English

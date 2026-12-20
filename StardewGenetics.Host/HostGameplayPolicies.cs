@@ -157,7 +157,6 @@ internal sealed class HostGameplayPolicyRegistry
     internal static bool SupportsGameplayUnlock(HostGameplayOperationKind operation)=>
         Enum.IsDefined(typeof(HostGameplayOperationKind),operation)&&
         operation is HostGameplayOperationKind.Nursery or HostGameplayOperationKind.ArtificialHybridization or
-            HostGameplayOperationKind.Extraction or HostGameplayOperationKind.GeneEditing or
             HostGameplayOperationKind.BatchClaim or HostGameplayOperationKind.UprootPlant or
             HostGameplayOperationKind.ExperimentalPlanting;
 

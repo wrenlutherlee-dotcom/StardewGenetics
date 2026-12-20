@@ -5,6 +5,11 @@
 # Third-party dependencies (StardewUI Continued, SpaceCore, optional Content Patcher) are installed separately.
 # SpaceCore 1.28.4+ is required at runtime and referenced at build time via the configurable SpaceCorePath.
 
+param(
+    [string]$GamePath = $env:GamePath,
+    [string]$SpaceCorePath = $env:SpaceCorePath
+)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -13,6 +18,27 @@ $outRoot = Join-Path $repoRoot 'out'
 $packageName = 'StardewGenetics.Dev'
 $stageRoot = Join-Path $outRoot $packageName
 $configuration = 'Release'
+
+# Machine-specific directories are supplied by the caller; never hard-code them.
+if ([string]::IsNullOrWhiteSpace($GamePath))
+{
+    throw "GamePath is required. Use -GamePath <installation-directory> or set the GamePath environment variable."
+}
+if (-not (Test-Path -LiteralPath $GamePath -PathType Container))
+{
+    throw "GamePath is not a directory: $GamePath"
+}
+$GamePath = (Resolve-Path -LiteralPath $GamePath).Path
+if ([string]::IsNullOrWhiteSpace($SpaceCorePath))
+{
+    $SpaceCorePath = Join-Path $GamePath 'Mods\SpaceCore'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $SpaceCorePath 'SpaceCore.dll') -PathType Leaf))
+{
+    throw "SpaceCore.dll was not found in '$SpaceCorePath'. Set -SpaceCorePath or the SpaceCorePath environment variable."
+}
+$SpaceCorePath = (Resolve-Path -LiteralPath $SpaceCorePath).Path
+
 
 $hostSource = Join-Path $repoRoot "StardewGenetics.Host\bin\$configuration\net6.0"
 $baseSource = Join-Path $repoRoot "StardewGenetics.Base\bin\$configuration\net6.0"
@@ -36,7 +62,8 @@ function Get-RelativeFiles([string]$Root)
 
 Write-Host "Building StardewGenetics.sln ($configuration, Rebuild)..."
 & dotnet build (Join-Path $repoRoot 'StardewGenetics.sln') -c $configuration -t:Rebuild `
-    -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false
+    -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false `
+    "-p:GamePath=$GamePath" "-p:SpaceCorePath=$SpaceCorePath"
 if ($LASTEXITCODE -ne 0)
 {
     throw "Solution build failed with exit code $LASTEXITCODE."

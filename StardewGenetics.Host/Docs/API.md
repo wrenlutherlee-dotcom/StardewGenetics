@@ -1,5 +1,9 @@
 # Host API
 
+> **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
+>
+> 通用 `RegisterGameplayUnlock` 只接受 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；Extraction、GeneEditing 必须使用工程专用 `RegisterEngineeringUnlock`。育苗与人工杂交预览和提交使用同一策略上下文构造方式（操作、变体、数量、基础消耗/产出、输出物品 ID 等），不把预览许可当成提交授权；提交仍独立校验。
+
 Host 是 Core 的 Stardew Valley / SMAPI 宿主适配层。跨层公共契约见仓库级 [API](../../Docs/API.md)。当前 Host API 版本为 `0.3.0-alpha`（B6.5 统一；下文历史小节中的 `0.2.0-alpha` 记录为当时基线）。
 
 - **启动与注册**：加载受信任内容定义和宿主映射，创建 Core 运行时并冻结注册；内容入口包括 Host 自有 SMAPI 内容包 `genetics.json` 与 SMAPI 内容管线最终资产 `StardewGenetics.Host/GeneticsContent`（`Dictionary<string, GeneticContentPack>`，键为已安装所有者 ID；Base 通过 `AssetRequested` 提供 46 种原版常规作物正式官方内容，Content Patcher `EditData` 可修改同一资产，Host 以空字典 `AssetLoadPriority.Low` 兜底）；B1 起 `StartupApi.Complete` 在注册回调与冻结前通过 `HostEffectContracts` 注册 Host 内置游戏效果定义/执行契约/纯计划处理器（`StardewGenetics.Host.effect.growth_speed`、`flower_color`），不内置官方物种、性状数值或平衡；存在 Content Patcher 时先等待其公开 `IsConditionsApiReady` 状态（SMAPI `GetApi` 最小接口契约，不引用其程序集，超时 fail-closed）再读取最终资产、注册、冻结并发布 `RegistrationCompleted`；`RegisterStartup` 仅接受已安装模组所有者的启动回调，按所有者确定性排序执行，冻结后补注册拒绝且 `GetStatus().IsInitialized` 仅在规则冻结并发布查询后为真；冻结后遗传内容资产失效仅记录警告，不热更新或重复注册。

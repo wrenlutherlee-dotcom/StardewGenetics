@@ -1,14 +1,20 @@
 # Stardew Genetics — Developer Guide (Framework Developer Preview)
 
+> **Alpha.2 update (2026-12-20):** The B6.5 examples below describe a historical baseline. See [API.md](API.md) for the current contracts. Alpha.2 targets single-player only. Multiplayer and split-screen writes/synchronization remain suspended, `RealRemoteWritesEnabled=false`; single-player experience settlement and daily practice summaries are enabled. Ordinary wild forage and mixed/seasonal wild seeds are not automatically managed. Existing genetic wild materials remain compatible.
+>
+> `RegisterGameplayUnlock` accepts only Nursery, ArtificialHybridization, BatchClaim, UprootPlant and ExperimentalPlanting; use `RegisterEngineeringUnlock` for Extraction and GeneEditing. Nursery/hybridization preview and submission construct the same policy context; submission still independently validates permissions.
+>
+> Supply local build paths using `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"` or environment variables of the same names. Game and third-party DLLs are not distributed.
+
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 
 > **Source baseline (Git SHA):** `f218a78004fbb090f4664fec8eac0384635acc47` (`feature/core-extraction-opencode`, B6.4 baseline; this guide includes B6.5 changes on top of that baseline)
-> **Framework preview version:** `0.3.0-alpha` (`StardewGenetics.Core`/`Host`/`Base` project versions and `Host`/`Base` manifest versions)
+> **Current distribution version:** `1.0.0-alpha.2` (public API remains `0.3.0-alpha`)
 > **Public API version:** `0.3.0-alpha` (`GeneticsApiVersion.Current`, `IGeneticsHostApi.ApiVersion`, `HostApiStatus.ApiVersion`)
 > **Status:** Framework Developer Preview — APIs, DTOs, content formats and save formats may change; no long-term source/binary compatibility is promised.
-> **Last reviewed:** 2026-12-19
+> **Historical guide baseline date:** 2026-12-19
 
-This guide describes how third-party SMAPI mod and content-pack developers integrate with the Stardew Genetics Core/Host framework. The English document is the primary external version; the Chinese document is a parallel translation with the same structure, examples and technical semantics. If any existing document disagrees with the actual production source, the actual production behavior at the baseline commit above is authoritative. Do not infer planned or legacy behavior from older documents or from the frozen 0.8.x source tree.
+This guide describes how third-party SMAPI mod and content-pack developers integrate with the Stardew Genetics Core/Host framework. The English document is the primary external version; the Chinese document is a parallel translation with the same structure, examples and technical semantics. If any existing document disagrees with the actual production source, the current branch source and current public API document are authoritative. Do not infer planned or legacy behavior from older documents or from the frozen 0.8.x source tree.
 
 ---
 

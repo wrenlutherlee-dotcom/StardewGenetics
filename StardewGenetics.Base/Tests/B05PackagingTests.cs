@@ -83,7 +83,16 @@ public sealed class B05PackagingTests
         Assert.Contains("-p:EnableModZip=false",script,StringComparison.Ordinal);
         Assert.DoesNotContain("EnableModDeploy=true",script,StringComparison.Ordinal);
         Assert.DoesNotContain("EnableModZip=true",script,StringComparison.Ordinal);
-        Assert.DoesNotContain("GamePath",script,StringComparison.Ordinal);
+        // Build paths may be supplied by the caller, but must never bind to a developer's machine.
+        Assert.Contains("$env:GamePath",script,StringComparison.Ordinal);
+        Assert.Contains("$env:SpaceCorePath",script,StringComparison.Ordinal);
+        Assert.Contains("-p:GamePath=$GamePath",script,StringComparison.Ordinal);
+        Assert.Contains("-p:SpaceCorePath=$SpaceCorePath",script,StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?i)\b[a-z]:[\\/]",script);
+        var batch=ReadFile("package.bat");
+        Assert.Contains("GamePath=%~1",batch,StringComparison.Ordinal);
+        Assert.Contains("SpaceCorePath=%~2",batch,StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?i)\b[a-z]:[\\/]",batch);
         Assert.DoesNotContain("StardewGenetics/StardewGenetics.csproj",script,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewGenetics.Tests",script,StringComparison.Ordinal);
 

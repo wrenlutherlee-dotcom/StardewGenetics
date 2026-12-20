@@ -1,60 +1,60 @@
-# 原版作物初始基因对照表
+# Supported crops / 作物参考
 
-本表对应随包的 `genetics.json`。数值为默认遗传加成，原版周期、品质、产量和职业效果仍然存在。玩家修改 `InitialCrops` 或性状参数后，以游戏图鉴和物品提示为准。
+**Alpha.2 (`1.0.0-alpha.2`)**
 
-- A 首次生长、B 额外产量、R 再生、S 稳定性、Q 品质、V 售价、E 体力恢复、H 生命恢复。C 耐寒、T 耐暑、D 抗旱为独立位点，花色 F+ 红、F- 蓝。
-- 每组同一位点的两个副本表示二倍体。带符号的副本用斜线分隔。没有写出的位点实际缺失，不能通过该位点的自然突变获得新副本。
-- 未列出特殊表现的作物仍可提取和育种。原版的多产、快速成熟或多轮收获不会自动变成可遗传的显性加成。
-- 生长、再生、额外产量和品质取母株基因。售价和食用加成取收获物自身基因，仅作用于原产物的正值。原版生命恢复会引用体力恢复，加上滋养时再应用生命加成。
-- 四季野生种子 495–498 走随机采集物逻辑，未列入常规作物。混合种子按游戏最终选出的作物处理。
+The 46 official cultivated crop profiles below are derived from `StardewGenetics.Base/assets/genetics.json` (species, Stardew item mappings and initial ploidy). Founder populations can have different initial genotypes; there is no single fixed genotype for every seed. See the in-game codex for the actual visible information, which depends on research difficulty. An effect defined in a crop's genetic data does not necessarily have a physical gameplay implementation.
 
-默认每套 2 条染色体。蓝莓、菠萝、玫瑰仙子每套 3 条，草莓、杨桃 4 条，远古水果、宝石甜莓 5 条，齐瓜 6 条。此为游戏参数。每套条数与倍性分开计算。未标注基因的染色体仍计数。位点总表及作物覆盖见 `genetics.json` 的 positions。
+下表直接依据 Base 正式资产的物种、显式映射与初始倍性。始祖群可能有不同基因型，不能把一条模板基因型当成所有种子的固定值；实际按图鉴和科研难度显示。遗传数据中存在某项效果定义，不意味着游戏中已实际兑现该效果。
 
-| 种子 ID | 作物 | 初始基因型 | 特殊表现 |
-|---|---|---|---|
-| 472 | 防风草 | aa bb ee Ss | — |
-| 473 | 青豆 | aa B+/b rr Ss | 额外 1 件，60% 概率再多 1 件 |
-| 474 | 花椰菜 | aa bb qq vv Ss | — |
-| 475 | 土豆 | A+/a bb Ss | 首次生长缩短 32% |
-| 476 | 大蒜 | aa hh Ss | — |
-| 273 | 未碾米 | aa bb ee Ss | — |
-| 831 | 芋头 | aa ee hh Ss | — |
-| 477 | 甘蓝菜 | aa ee qq Ss | — |
-| 478 | 大黄 | aa vv ss | — |
-| 745 | 草莓 | Aa bb rr Ss | 首次生长缩短 22% |
-| 479 | 甜瓜 | aa bb qq ee Ss TT | 耐暑100% |
-| 480 | 西红柿 | aa rr bb ee Ss TT | 耐暑100% |
-| 481 | 蓝莓 | aa bb rr Ss TT | 耐暑100% |
-| 482 | 辣椒 | aa rr ee hh Ss TT | 耐暑100% |
-| 483 | 小麦 | aa bb Ss Tt dD | 耐暑60%，抗旱60% |
-| 484 | 萝卜 | aa ee Ss Tt dD | 耐暑60%，抗旱60% |
-| 485 | 红叶卷心菜 | aa Qq vv Ss TT | 至少银星，耐暑100% |
-| 486 | 杨桃 | aa qq V+/v Ss TT | 原产物售价 +32%，耐暑100% |
-| 833 | 菠萝 | aa bb R+/r Ss TT | 再生缩短 32%，耐暑100% |
-| 433 | 咖啡豆 | aa rr bb Ss Tt dD | 耐暑60%，抗旱60% |
-| 802 | 仙人掌果 | rr Ee hh Ss DD | 食用体力恢复 +44%，抗旱100% |
-| 487 | 玉米 | aa bb rr ee Ss Tt dD | 耐暑60%，抗旱60% |
-| 302 | 啤酒花 | bb rr Ss Tt dD | 耐暑60%，抗旱60% |
-| 301 | 葡萄 | aa rr vv Ss | — |
-| 299 | 苋菜 | aa ee Ss | — |
-| 488 | 茄子 | aa rr bb Ss | — |
-| 489 | 洋蓟 | aa qq ee Ss | — |
-| 490 | 南瓜 | aa bb qq vv Ss | — |
-| 491 | 小白菜 | aa ee Ss | — |
-| 492 | 山药 | aa ee hh Ss | — |
-| 493 | 蔓越莓 | aa B-/b rr Ss | 额外 1 件，5% 概率再多 1 件 |
-| 494 | 甜菜 | aa bb vv Ss | — |
-| 499 | 远古水果 | aa bb rr SS | 稳定，不进入自然突变判定 |
-| 427 | 郁金香 | aa qq Ss 花色=F+F+ | 红色 |
-| 429 | 蓝爵 | aa vv Ss 花色=F-F- | 蓝色 |
-| 453 | 虞美人 | aa Hh ss Tt dD 花色=F+F+ | 食用生命恢复 +55%，耐暑60%，抗旱60%，红色 |
-| 455 | 夏季亮片 | aa qq vv Ss Tt dD 花色=F+F- | 耐暑60%，抗旱60%，红蓝混色 |
-| 431 | 向日葵 | aa bb qq Ss | — |
-| 425 | 玫瑰仙子 | qq H+/h vv Ss 花色=F+F- | 食用生命恢复 +80%，红蓝混色 |
-| 347 | 宝石甜莓 | Q+/q vv ss | 至少金星 |
-| 885 | 纤维 | bb Ss | — |
-| 890 | 齐瓜 | aa ss | — |
-| CarrotSeeds | 胡萝卜 | A-/a ee Ss Cc dD | 首次生长缩短 23.1%，耐寒60%，抗旱60% |
-| SummerSquashSeeds | 夏季南瓜 | aa bb R-/r ee Ss Tt dD | 再生缩短 21%，耐暑60%，抗旱60% |
-| BroccoliSeeds | 西兰花 | aa rr E+/e Ss | 食用体力恢复 +64% |
-| PowdermelonSeeds | 霜瓜 | aa qq ee SS CC | 稳定，不进入自然突变判定，耐寒100% |
+| Crop | 作物 | Seed-role IDs (including seedlings) | Harvest ID | Initial ploidy |
+|---|---|---|---|---|
+| Parsnip | 防风草 | (O)472, (O)StardewGenetics.Base_Seedling_parsnip | (O)24 | 2 |
+| Green Bean | 青豆 | (O)473, (O)StardewGenetics.Base_Seedling_green_bean | (O)188 | 2 |
+| Cauliflower | 花椰菜 | (O)474, (O)StardewGenetics.Base_Seedling_cauliflower | (O)190 | 2 |
+| Potato | 土豆 | (O)475, (O)StardewGenetics.Base_Seedling_potato | (O)192 | 2 |
+| Garlic | 大蒜 | (O)476, (O)StardewGenetics.Base_Seedling_garlic | (O)248 | 2 |
+| Unmilled Rice | 未碾米 | (O)273, (O)StardewGenetics.Base_Seedling_rice | (O)271 | 2 |
+| Taro Root | 芋头 | (O)831, (O)StardewGenetics.Base_Seedling_taro | (O)830 | 2 |
+| Kale | 甘蓝菜 | (O)477, (O)StardewGenetics.Base_Seedling_kale | (O)250 | 2 |
+| Rhubarb | 大黄 | (O)478, (O)StardewGenetics.Base_Seedling_rhubarb | (O)252 | 2 |
+| Strawberry | 草莓 | (O)745, (O)StardewGenetics.Base_Seedling_strawberry | (O)400 | 4 |
+| Melon | 甜瓜 | (O)479, (O)StardewGenetics.Base_Seedling_melon | (O)254 | 2 |
+| Tomato | 西红柿 | (O)480, (O)StardewGenetics.Base_Seedling_tomato | (O)256 | 2 |
+| Blueberry | 蓝莓 | (O)481, (O)StardewGenetics.Base_Seedling_blueberry | (O)258 | 2 |
+| Hot Pepper | 辣椒 | (O)482, (O)StardewGenetics.Base_Seedling_hot_pepper | (O)260 | 2 |
+| Wheat | 小麦 | (O)483, (O)StardewGenetics.Base_Seedling_wheat | (O)262 | 2 |
+| Radish | 萝卜 | (O)484, (O)StardewGenetics.Base_Seedling_radish | (O)264 | 2 |
+| Red Cabbage | 红叶卷心菜 | (O)485, (O)StardewGenetics.Base_Seedling_red_cabbage | (O)266 | 2 |
+| Starfruit | 杨桃 | (O)486, (O)StardewGenetics.Base_Seedling_starfruit | (O)268 | 2 |
+| Pineapple | 菠萝 | (O)833, (O)StardewGenetics.Base_Seedling_pineapple | (O)832 | 2 |
+| Coffee Bean | 咖啡豆 | (O)433, (O)StardewGenetics.Base_Seedling_coffee_bean | (O)433 | 2 |
+| Cactus Fruit | 仙人掌果 | (O)802, (O)StardewGenetics.Base_Seedling_cactus_fruit | (O)90 | 2 |
+| Corn | 玉米 | (O)487, (O)StardewGenetics.Base_Seedling_corn | (O)270 | 2 |
+| Hops | 啤酒花 | (O)302, (O)StardewGenetics.Base_Seedling_hops | (O)304 | 2 |
+| Grape | 葡萄 | (O)301, (O)StardewGenetics.Base_Seedling_grape | (O)398 | 3 |
+| Amaranth | 苋菜 | (O)299, (O)StardewGenetics.Base_Seedling_amaranth | (O)300 | 2 |
+| Eggplant | 茄子 | (O)488, (O)StardewGenetics.Base_Seedling_eggplant | (O)272 | 2 |
+| Artichoke | 洋蓟 | (O)489, (O)StardewGenetics.Base_Seedling_artichoke | (O)274 | 2 |
+| Pumpkin | 南瓜 | (O)490, (O)StardewGenetics.Base_Seedling_pumpkin | (O)276 | 2 |
+| Bok Choy | 小白菜 | (O)491, (O)StardewGenetics.Base_Seedling_bok_choy | (O)278 | 2 |
+| Yam | 山药 | (O)492, (O)StardewGenetics.Base_Seedling_yam | (O)280 | 2 |
+| Cranberries | 蔓越莓 | (O)493, (O)StardewGenetics.Base_Seedling_cranberry | (O)282 | 2 |
+| Beet | 甜菜 | (O)494, (O)StardewGenetics.Base_Seedling_beet | (O)284 | 2 |
+| Ancient Fruit | 远古水果 | (O)499, (O)StardewGenetics.Base_Seedling_ancient_fruit | (O)454 | 2 |
+| Tulip | 郁金香 | (O)427, (O)StardewGenetics.Base_Seedling_tulip | (O)591 | 2 |
+| Blue Jazz | 蓝爵 | (O)429, (O)StardewGenetics.Base_Seedling_blue_jazz | (O)597 | 2 |
+| Poppy | 虞美人 | (O)453, (O)StardewGenetics.Base_Seedling_poppy | (O)376 | 2 |
+| Summer Spangle | 夏季亮片 | (O)455, (O)StardewGenetics.Base_Seedling_summer_spangle | (O)593 | 2 |
+| Sunflower | 向日葵 | (O)431, (O)StardewGenetics.Base_Seedling_sunflower | (O)421 | 2 |
+| Fairy Rose | 玫瑰仙子 | (O)425, (O)StardewGenetics.Base_Seedling_fairy_rose | (O)595 | 2 |
+| Sweet Gem Berry | 宝石甜莓 | (O)347, (O)StardewGenetics.Base_Seedling_sweet_gem_berry | (O)417 | 2 |
+| Fiber | 纤维 | (O)885, (O)StardewGenetics.Base_Seedling_fiber | (O)771 | 2 |
+| Qi Fruit | 齐瓜 | (O)890, (O)StardewGenetics.Base_Seedling_qi_fruit | (O)889 | 2 |
+| Carrot | 胡萝卜 | (O)CarrotSeeds, (O)StardewGenetics.Base_Seedling_carrot | (O)Carrot | 2 |
+| Summer Squash | 夏季南瓜 | (O)SummerSquashSeeds, (O)StardewGenetics.Base_Seedling_summer_squash | (O)SummerSquash | 2 |
+| Broccoli | 西兰花 | (O)BroccoliSeeds, (O)StardewGenetics.Base_Seedling_broccoli | (O)Broccoli | 2 |
+| Powdermelon | 霜瓜 | (O)PowdermelonSeeds, (O)StardewGenetics.Base_Seedling_powdermelon | (O)Powdermelon | 2 |
+
+Ordinary wild forage, seasonal wild seeds (495–498) and mixed seeds (770) remain unmanaged. The separately defined 14 wild species are reserved, not additional supported crop profiles. Existing bound wild material is retained. Giant crops from managed plants are blocked for safety.
+
+普通野外采集、四季野种（495–498）及混合种子（770）保持原版未管理行为；14 种野生模板属于预留，不计入正式 46 种作物。已有野生遗传材料继续兼容；受管理植株组成巨型作物的路径暂时阻止。

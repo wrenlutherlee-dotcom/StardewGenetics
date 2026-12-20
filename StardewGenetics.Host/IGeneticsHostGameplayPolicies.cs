@@ -191,6 +191,8 @@ public interface IGeneticsHostPolicyRegistry
         Func<HostEngineeringUnlockContext, bool> evaluate);
     /// <summary>
     /// Alpha.2 注册通用玩法解锁规则（只读上下文返回是否允许）；冻结后返回 Closed。
+    /// 仅支持 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；
+    /// Extraction 与 GeneEditing 必须通过 RegisterEngineeringUnlock 注册。
     /// 未注册规则的操作保持默认开放，独立 Host/第三方通用遗传能力不强制依赖 Base。
     /// </summary>
     HostGameplayPolicyRegistrationStatus RegisterGameplayUnlock(HostGameplayUnlockDefinition definition,

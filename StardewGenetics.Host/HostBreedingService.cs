@@ -552,9 +552,8 @@ internal sealed class HostBreedingService
             failure=Reject(HostGameplayPolicyErrors.InvalidContext);
             return false;
         }
-        var environment=CurrentEnvironment();
-        var context=new HostGameplayPolicyContext(playerId,saveId,operation,Math.Max(1,quantity),species,
-            materialId,itemId,null,environment.GameDay,environment.TimeOfDay,environment.Season,variant,1,1);
+        var context=CreateGameplayPolicyContext(playerId,operation,variant,species,materialId,itemId,
+            quantity,CurrentEnvironment());
         if(!gameplayPolicies.EvaluateGameplayUnlocks(context,out _,out string? error))
         {
             failure=Reject(error??"host.breeding.locked");
@@ -562,6 +561,23 @@ internal sealed class HostBreedingService
             return false;
         }
         return true;
+    }
+
+    /// <summary>育苗和人工繁殖的预览、提交共用权威解锁上下文；数量和产出从相同的宿主信息推导。</summary>
+    private HostGameplayPolicyContext CreateGameplayPolicyContext(long playerId,
+        HostGameplayOperationKind operation,string? variant,string? species,string? materialId,
+        string? itemId,int quantity,HostGameplayPolicyEnvironment environment)
+    {
+        int units=Math.Max(1,quantity);
+        int baseConsumption=operation==HostGameplayOperationKind.Nursery?units:
+            operation==HostGameplayOperationKind.ArtificialHybridization&&variant=="cross"?2:1;
+        int baseOutput=(operation is HostGameplayOperationKind.Nursery or
+            HostGameplayOperationKind.ArtificialHybridization)?units:1;
+        string? outputItemId=operation==HostGameplayOperationKind.Nursery&&species!=null
+            ?mappings.SeedlingItemId(species):null;
+        return new HostGameplayPolicyContext(playerId,saveId,operation,units,species,materialId,itemId,
+            null,environment.GameDay,environment.TimeOfDay,environment.Season,variant,
+            baseConsumption,baseOutput,outputItemId);
     }
 
     private string? EvaluateGameplayUnlockCode(HostGameplayPolicyContext context)
@@ -628,7 +644,8 @@ internal sealed class HostBreedingService
             return new(HostGameplayQuoteStatus.InvalidRequest,"host.request.invalid");
         if(gameplayPolicies==null)
             return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unsupported");
-        if(request.Operation==HostGameplayOperationKind.ClonalProduction)
+        if(request.Operation is not (HostGameplayOperationKind.Nursery or
+            HostGameplayOperationKind.ArtificialHybridization))
             return new(HostGameplayQuoteStatus.InvalidRequest,"host.gameplay_policy.invalid_context");
         try
         {
@@ -666,10 +683,8 @@ internal sealed class HostBreedingService
                 if(seedling==null)
                     return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.unsupported_item",null,
                         raw.Revision,stateRevision);
-                context=new HostGameplayPolicyContext(playerId,saveId,HostGameplayOperationKind.Nursery,
-                    request.Quantity,species,source.MaterialId,source.Template.QualifiedItemId,null,
-                    environment.GameDay,environment.TimeOfDay,environment.Season,null,request.Quantity,
-                    request.Quantity,seedling);
+                context=CreateGameplayPolicyContext(playerId,HostGameplayOperationKind.Nursery,null,
+                    species,source.MaterialId,source.Template.QualifiedItemId,request.Quantity,environment);
                 string? nurseryUnlockError=EvaluateGameplayUnlockCode(context);
                 if(nurseryUnlockError!=null)
                     return new(HostGameplayQuoteStatus.Blocked,nurseryUnlockError,null,raw.Revision,stateRevision);
@@ -721,10 +736,8 @@ internal sealed class HostBreedingService
                     return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.source_changed",null,
                         raw.Revision,stateRevision);
                 string species=material.Record.Material.Identity.SpeciesId;
-                int parentCount=1;
                 if(request.Cross)
                 {
-                    parentCount=2;
                     if(request.SecondSlot==request.SourceSlot)
                     {
                         if(first.Quantity<2)
@@ -747,10 +760,9 @@ internal sealed class HostBreedingService
                                 null,raw.Revision,stateRevision);
                     }
                 }
-                context=new HostGameplayPolicyContext(playerId,saveId,HostGameplayOperationKind.ArtificialHybridization,
-                    request.Quantity,species,first.MaterialId,first.Template.QualifiedItemId,null,
-                    environment.GameDay,environment.TimeOfDay,environment.Season,
-                    request.Cross?"cross":"self",parentCount,request.Quantity,null);
+                context=CreateGameplayPolicyContext(playerId,HostGameplayOperationKind.ArtificialHybridization,
+                    request.Cross?"cross":"self",species,first.MaterialId,first.Template.QualifiedItemId,
+                    request.Quantity,environment);
                 string? hybridizationUnlockError=EvaluateGameplayUnlockCode(context);
                 if(hybridizationUnlockError!=null)
                     return new(HostGameplayQuoteStatus.Blocked,hybridizationUnlockError,null,raw.Revision,

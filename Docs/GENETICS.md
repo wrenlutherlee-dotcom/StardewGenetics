@@ -597,11 +597,11 @@ Modifications 不能替代结构校验。先核对材料、所选副本、有效
 
 ### 规则加载与数据
 
-[ModEntry.Entry](../ModEntry.cs) 从 [genetics.json](../genetics.json) 读取配置，创建 [GeneticsService](../Core/GeneticsService.cs) 并记录指纹。入口注册[游戏绑定](../Game/CropBinding.cs)，覆盖常规种子的背包初始化、种植、每轮成熟和常规收获。构造时 ValidateConfiguration 拒绝无效配置，Snapshot 复制可变集合，等位基因及突变定义只读。位点键须与 Id 一致，等位基因 ID 在位点内唯一且区分大小写。三项全局概率与各位点概率须在 [0,1] 内。突变方向须连接同位点的不同 ID。
+[ModEntry.Entry](../StardewGenetics/ModEntry.cs) 从 [genetics.json](../StardewGenetics/genetics.json) 读取配置，创建 [GeneticsService](../StardewGenetics/Core/GeneticsService.cs) 并记录指纹。入口注册[游戏绑定](../StardewGenetics/Game/CropBinding.cs)，覆盖常规种子的背包初始化、种植、每轮成熟和常规收获。构造时 ValidateConfiguration 拒绝无效配置，Snapshot 复制可变集合，等位基因及突变定义只读。位点键须与 Id 一致，等位基因 ID 在位点内唯一且区分大小写。三项全局概率与各位点概率须在 [0,1] 内。突变方向须连接同位点的不同 ID。
 
 版本 2 的结构指纹包含位点 ID、等位基因 ID、显性等级和突变方向。名称、描述、模板、生存位点及平衡参数未计入。版本 1 的混合指纹也按第 3.1 节兼容读取。
 
-CreateInitialGenome 优先采用专属初始基因列表，未登记来源回退到全局模板并保留传入 ID。模板至少二倍体，至少一个位点，且必须包含生存位点。默认全局为 aa bb Ss，不自带生长、产量或再生优势。46 种原版作物分别指定部分位点，详见[作物对照表](Other/Player/CROPS.md)。缺失的位点不自动从全局模板补齐。全局 requiredLoci 暂为空数组，未擅自指定某个性状为生存必需。配置非空时要同步补齐各继承模板的初始副本。
+CreateInitialGenome 优先采用专属初始基因列表，未登记来源回退到全局模板并保留传入 ID。模板至少二倍体，至少一个位点，且必须包含生存位点。默认全局为 aa bb Ss，不自带生长、产量或再生优势。46 种原版作物分别指定部分位点，详见[冻结的旧版遗传数据](../StardewGenetics/genetics.json)（现行作物表见 [Alpha.2 作物参考](Other/Player/CROPS.md)，不使用旧模板数值）。缺失的位点不自动从全局模板补齐。全局 requiredLoci 暂为空数组，未擅自指定某个性状为生存必需。配置非空时要同步补齐各继承模板的初始副本。
 
 ValidateGenome 核对指纹、倍性下限、非空位点、键与 LocusId、各位点副本数以及等位基因归属。允许部分位点和未知来源，生存条件另行判定。GenomeData.Clone 复制元数据及各副本列表。IsSameGenotype 比较指纹、倍性、染色体数量差异、位点集合和按整条副本排序后的 ID 序列，保留重复次数，不单独比较来源。
 
@@ -614,17 +614,17 @@ ValidateGenome 核对指纹、倍性下限、非空位点、键与 LocusId、各
 | ExtractGametesSegregation | 只调用正常分离算法确定 k，逐位点复制、洗牌并分成 k 和 n−k。结果不预先过滤。 |
 | ValidateGameteStructure | 核对指纹、来源和副本归属。空配子必须为零倍，均衡配子记录实际倍性，不均衡配子保留正整数记录倍性。 |
 | ValidateGamete | 按保留来源的初代倍性判断自然窗口，互补组合另行检查。 |
-| [GeneEditingService](../Core/GeneEditingService.cs) | TryEngineer 在独立副本上生成万能产物。TryRemoveSourceRestriction 仅设置来源解除标记。TryApplyEdit 接受编辑后的整套副本及倍性，先验证候选结果，通过后才替换原数据。失败不提交候选。 |
+| [GeneEditingService](../StardewGenetics/Core/GeneEditingService.cs) | TryEngineer 在独立副本上生成万能产物。TryRemoveSourceRestriction 仅设置来源解除标记。TryApplyEdit 接受编辑后的整套副本及倍性，先验证候选结果，通过后才替换原数据。失败不提交候选。 |
 | TryGetCombinedPloidy、TryCombineGametes | 预览和提交共用按位点并集计算的子代倍性。仅提交时抽取异常及双万能异源子代的来源。 |
 | GetSeedStatus、CanSeedGerminate | 已知来源按初代窗口和生存位点判定。仅 Normal 可种植。UnknownSource 与 Abnormal 分开处理。 |
 
 ### 成熟突变
 
-[收获与表达](../Core/GeneticsService.Harvest.cs) 提供每轮收获入口与普通性状倍率。全局概率、位点条件概率、方向权重和普通性状效果由 config.json 覆盖 genetics.json 中的默认值。权重改变不会增删突变方向。
+[收获与表达](../StardewGenetics/Core/GeneticsService.Harvest.cs) 提供每轮收获入口与普通性状倍率。全局概率、位点条件概率、方向权重和普通性状效果由 config.json 覆盖 genetics.json 中的默认值。权重改变不会增删突变方向。
 
 ## 冻结版设计与实现差异（历史记录）
 
-下表只记录旧版 0.8.x 的历史验证情况，不代表当前 Core/Host 状态。已测试验证仅指[单元测试](../../StardewGenetics.Tests/GeneticsServiceTests.cs)覆盖的核心行为，未启动游戏。
+下表只记录旧版 0.8.x 的历史验证情况，不代表当前 Core/Host 状态。已测试验证仅指[单元测试](../StardewGenetics.Tests/GeneticsServiceTests.cs)覆盖的核心行为，未启动游戏。
 
 | 编号及机制 | 状态 | 证据或缺口 |
 |---|---|---|

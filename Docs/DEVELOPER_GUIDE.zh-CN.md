@@ -1,14 +1,22 @@
 # Stardew Genetics — 开发者指南（框架开发者预览）
 
+> **Alpha.2 更新（2026-12-20）**：以下 B6.5 示例为历史基线，新增与调整的公共契约以 [API.md](API.md) 为准。
+>
+> 单人运行是唯一支持目标；多人/分屏写入和同步暂停，`RealRemoteWritesEnabled=false` 继续保持。单人科研经验结算 `RealExperienceSettlementEnabled=true`、每日实践汇总 `DailyPracticeSummaryEnabled=true`，两者不是远端写入门禁。普通野外采集、四季野种（495–498）及混合种子（770）不自动纳入当前遗传材料生产；46 种常规作物为正式范围，既有野生遗传绑定保留兼容。
+>
+> 通用 `RegisterGameplayUnlock` 只接受 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；Extraction、GeneEditing 必须使用工程专用 `RegisterEngineeringUnlock`。育苗与人工杂交预览和提交使用同一策略上下文构造方式（操作、变体、数量、基础消耗/产出、输出物品 ID 等），不把预览许可当成提交授权；提交仍独立校验。
+>
+> 本地构建路径由调用者提供：`./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"`，或设置同名环境变量。游戏与第三方 DLL 不随包分发。
+
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 
 > **对应源码基线（Git SHA）：** `f218a78004fbb090f4664fec8eac0384635acc47`（`feature/core-extraction-opencode`，B6.4 基线；本指南包含其上的 B6.5 变更）
-> **框架预览版本：** `0.3.0-alpha`（`StardewGenetics.Core`/`Host`/`Base` 工程版本与 `Host`/`Base` manifest 版本）
+> **当前发行版本：** `1.0.0-alpha.2`（公共 API 仍为 `0.3.0-alpha`）
 > **公共 API 版本：** `0.3.0-alpha`（`GeneticsApiVersion.Current`、`IGeneticsHostApi.ApiVersion`、`HostApiStatus.ApiVersion`）
 > **状态：** Framework Developer Preview（框架开发者预览）——API、DTO、内容格式及存档格式可能变化，不承诺长期源码/二进制兼容。
-> **最后核查日期：** 2026-12-19
+> **指南历史基线日期：** 2026-12-19
 
-本指南面向第三方 SMAPI 模组与内容包开发者，说明如何接入 Stardew Genetics Core/Host 框架。英文文档为主要对外版本，中文文档为保持相同章节、示例与技术语义的并行翻译。如现有文档与生产源码不一致，以上述基线提交的实际生产行为为准。不要依据旧文档或冻结的 0.8.x 旧源码树推断计划中或历史能力。
+本指南面向第三方 SMAPI 模组与内容包开发者，说明如何接入 Stardew Genetics Core/Host 框架。英文文档为主要对外版本，中文文档为保持相同章节、示例与技术语义的并行翻译。如现有文档与生产源码不一致，以当前分支实际生产源码及最新公共 API 文档为准。不要依据旧文档或冻结的 0.8.x 旧源码树推断计划中或历史能力。
 
 ---
 
