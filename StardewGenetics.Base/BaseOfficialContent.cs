@@ -65,6 +65,12 @@ internal static class BaseOfficialContent
     /// <summary>B7.1 用途评价规则、加工表型转换与遗传经济效果独立内容资产。</summary>
     internal const string EvaluationContentAssetName="StardewGenetics.Base/EvaluationContent";
     internal const string EvaluationContentRelativePath="assets/evaluation.json";
+    /// <summary>Alpha R5 种子繁育价值独立内容资产。</summary>
+    internal const string SeedPricingContentAssetName="StardewGenetics.Base/SeedPricingContent";
+    internal const string SeedPricingContentRelativePath="assets/seed_pricing.json";
+    /// <summary>Alpha R5 NPC 遗传性状偏好独立内容资产。</summary>
+    internal const string NpcPreferenceContentAssetName="StardewGenetics.Base/NpcPreferenceContent";
+    internal const string NpcPreferenceContentRelativePath="assets/npc_preferences.json";
     /// <summary>X03 声明式首次始祖来源映射独立内容资产；B8.4 起包含官方真实渠道映射。</summary>
     internal const string FounderSourceContentAssetName="StardewGenetics.Base/FounderSourceContent";
     internal const string FounderSourceContentRelativePath="assets/founder_sources.json";

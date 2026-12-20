@@ -371,3 +371,9 @@ B0.4 确认 Base 初版玩法需求（见 BASE_DESIGN.md）后，对现有公共
 - `HostBreedingRequest`/`HostBreedingAction` 未新增动作或字段；一键领取由 Base 复用现有 `ClaimBatch` 请求逐批提交，单批与一键遵循同一 Host 契约。
 - 种质资源库接口未变更；合法实验植株按既有 `DepositInventory`/`WithdrawToInventory`/`MergeRecords` 请求按显式 `seedling` 映射执行。
 - 未新增同步消息、远端权限或持久化协议字段。
+
+## Alpha R5 种子繁育价值兼容扩展（2026-12-20；保留 `0.3.0-alpha`，增量向后兼容）
+
+- **新增公共接口**：Host 新增 `IGeneticsHostSeedPricing`（`StartupApi` 同时实现并经 `GetApi()` 暴露）：`HostMarketPricingRegistrationStatus RegisterSeedValuePolicy(string ownerId, HostSeedValuePolicyDefinition? policy, Func<HostSeedValueRequest,double?>? evaluate, Func<long>? revisionProvider = null)` 与 `HostSeedValuePolicySnapshot? GetSeedValuePolicy(string ownerId)`；记录 `HostSeedValuePolicyDefinition(Name, Version=1, Description=null)`、`HostSeedValuePolicySnapshot(Frozen, OwnerId, Policy)`、`HostSeedValueRequest(SpeciesId, MaterialId, ItemId, Phenotype)`。仅启动冻结前全局注册一个纯计算策略，无材料/物品/金币写入能力；未授权/未安装/重复/非法/冻结后返回既有 `HostMarketPricingRegistrationStatus` 对应状态。`HostApiCapabilities` 追加 `SeedPricing=1<<19`；`IGeneticsHostMarketPricing` 既有成员与 `IGeneticsHostApi` 既有成员签名不变；Base `BaseHostApiContract.RequiredCapabilities` 追加 `SeedPricing` 并要求冻结快照属于官方 Base 且 `Version==1`，不兼容 Host fail-closed 不进入 ready。
+- **原有契约保持**：`HostMarketValuePolicyDefinition`/`IGeneticsHostMarketPricing` 继续用于 `market_value_multiplier`（收获产物与种子回退）；`GeneticsApiVersion.Current`、Host/Base 工程版本、manifest 依赖、远程写入门禁与既有存档/同步协议不变。NPC 偏好、内容、发现持久化与送礼 Hook 均为 Base internal，不新增公共 API。
+- **Host/Base 专属说明**：Host 内部实现说明同步见 `StardewGenetics.Host/Docs/API.md`/`MODULES.md`；验证与未验证见 [TESTING.md](TESTING.md) Alpha R5。

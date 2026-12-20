@@ -19,6 +19,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostGameplayPolicies? gameplayPoliciesApi;
     private IGeneticsHostFounderSources? founderSourcesApi;
     private IGeneticsHostMarketPricing? marketPricingApi;
+    private IGeneticsHostSeedPricing? seedPricingApi;
     private IGeneticsHostHarvestTraits? harvestTraitsApi;
     private bool policyRegistrationFailed;
     private bool founderSourceRegistered;
@@ -26,12 +27,14 @@ public sealed class ModEntry : Mod
     private BaseConfig config=new();
     private BaseFinalContentProvider? finalContent;
     private EvaluationContentProvider? evaluationContent;
+    private SeedPricingContentProvider? seedPricing;
     private FounderSourceContentProvider? founderSources;
     private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
     private WorldCropTooltipRuntime? worldCropTooltip;
     private TastingRuntime? tastingRuntime;
+    private NpcPreferenceRuntime? npcPreferenceRuntime;
     private GeneBankRuntime? geneBankRuntime;
     private BreedingRuntime? breedingRuntime;
     private EngineeringRuntime? engineeringRuntime;
@@ -74,6 +77,11 @@ public sealed class ModEntry : Mod
                 BaseOfficialContent.EvaluationContentAssetName),
             KnownEvaluationEffectIds,
             message=>Monitor.Log(message,LogLevel.Warn));
+        seedPricing=new SeedPricingContentProvider(
+            ()=>helper.GameContent.Load<Dictionary<string,SeedPricingContentPack>>(
+                BaseOfficialContent.SeedPricingContentAssetName),
+            KnownEvaluationEffectIds,
+            message=>Monitor.Log(message,LogLevel.Warn));
         founderSources=new FounderSourceContentProvider(
             ()=>helper.GameContent.Load<Dictionary<string,FounderSourceContentPack>>(
                 BaseOfficialContent.FounderSourceContentAssetName),
@@ -83,6 +91,12 @@ public sealed class ModEntry : Mod
         var finalContentState=new WorkbenchFinalContentState(finalContent);
         workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
+        npcPreferenceRuntime=new NpcPreferenceRuntime(helper,Monitor,
+            ()=>helper.GameContent.Load<Dictionary<string,NpcPreferenceContentPack>>(
+                BaseOfficialContent.NpcPreferenceContentAssetName));
+        npcPreferenceRuntime.CodexStateProvider=()=>codexRuntime.Session.State;
+        npcPreferenceRuntime.DiscoveryRecorder=findings=>codexRuntime.RecordNpcPreferenceDiscoveries(findings);
+        codexRuntime.NpcPreferencePageProvider=()=>npcPreferenceRuntime.CreatePageViewModel();
         worldCropTooltip=new WorldCropTooltipRuntime(helper,Monitor,config,codexRuntime);
         codexRuntime.SkillConfig=skillConfig;
         codexRuntime.ProgressionConfigProvider=()=>finalContent.GetBreedingConfig().Progression;
@@ -155,11 +169,15 @@ public sealed class ModEntry : Mod
             message=>Monitor.Log(message,LogLevel.Warn));
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
+        SmapiGiftPreferenceHook.Install(BaseOfficialContent.OwnerId,npcPreferenceRuntime,
+            message=>Monitor.Log(message,LogLevel.Warn));
         LocalizedGameText.RegisterOnce(helper,Monitor);
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
         helper.Events.Content.AssetsInvalidated+=workbenchContent.OnAssetsInvalidated;
         helper.Events.Content.AssetsInvalidated+=OnEvaluationAssetsInvalidated;
+        helper.Events.Content.AssetsInvalidated+=OnSeedPricingAssetsInvalidated;
+        helper.Events.Content.AssetsInvalidated+=OnNpcPreferenceAssetsInvalidated;
         helper.Events.Content.AssetsInvalidated+=OnFounderSourceAssetsInvalidated;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
@@ -227,6 +245,34 @@ public sealed class ModEntry : Mod
         varietyRuntime?.OnEvaluationRulesChanged();
         try{browserUi?.RefreshActiveCodex();}catch(Exception){}
         Monitor.Log("Base evaluation content asset invalidated; evaluation rules cache cleared and active use evaluation views refreshed.",LogLevel.Trace);
+    }
+
+    private void OnSeedPricingAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(e.NamesWithoutLocale==null)return;
+        foreach(var name in e.NamesWithoutLocale)
+        {
+            string normalized=(name.Name??string.Empty).Trim().Replace('\\','/');
+            if(!normalized.Equals(BaseOfficialContent.SeedPricingContentAssetName,
+                StringComparison.OrdinalIgnoreCase))continue;
+            seedPricing?.Invalidate();
+            Monitor.Log("Base seed pricing content asset invalidated; seed pricing cache cleared.",LogLevel.Trace);
+            return;
+        }
+    }
+
+    private void OnNpcPreferenceAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(e.NamesWithoutLocale==null)return;
+        foreach(var name in e.NamesWithoutLocale)
+        {
+            string normalized=(name.Name??string.Empty).Trim().Replace('\\','/');
+            if(!normalized.Equals(BaseOfficialContent.NpcPreferenceContentAssetName,
+                StringComparison.OrdinalIgnoreCase))continue;
+            npcPreferenceRuntime?.InvalidateContent();
+            Monitor.Log("Base NPC preference content asset invalidated; preference cache cleared.",LogLevel.Trace);
+            return;
+        }
     }
 
     private void OnFounderSourceAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
@@ -311,6 +357,12 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host market pricing API is unavailable.");
                 return;
             }
+            var seedPricingHost=Helper.ModRegistry.GetApi<IGeneticsHostSeedPricing>(BaseHostApiContract.HostModId);
+            if(seedPricingHost==null)
+            {
+                FailInitialization("Base initialization failed: Host seed pricing API is unavailable.");
+                return;
+            }
             var harvestTraits=Helper.ModRegistry.GetApi<IGeneticsHostHarvestTraits>(BaseHostApiContract.HostModId);
             if(harvestTraits==null)
             {
@@ -325,6 +377,7 @@ public sealed class ModEntry : Mod
             gameplayPoliciesApi=policyApi;
             founderSourcesApi=founderSourceApi;
             marketPricingApi=marketPricing;
+            seedPricingApi=seedPricingHost;
             harvestTraitsApi=harvestTraits;
             var status=check.Status!;
             Monitor.Log(
@@ -403,6 +456,22 @@ public sealed class ModEntry : Mod
             {
                 policyRegistrationFailed=true;
                 Monitor.Log($"Base market value policy registration returned {marketStatus}; Base will not become ready.",LogLevel.Error);
+            }
+            if(seedPricingApi==null)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log("Base seed pricing policy registration failed: Host seed pricing API is unavailable.",LogLevel.Error);
+                return;
+            }
+            var seedStatus=seedPricingApi.RegisterSeedValuePolicy(BaseOfficialContent.OwnerId,
+                new HostSeedValuePolicyDefinition("Official seed breeding value",1,
+                    "Evaluates seed breeding value from expressed crop traits with bounded premium and depreciation."),
+                EvaluateSeedValuePolicy,
+                ()=>seedPricing?.Revision??0);
+            if(seedStatus!=HostMarketPricingRegistrationStatus.Registered)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log($"Base seed pricing policy registration returned {seedStatus}; Base will not become ready.",LogLevel.Error);
             }
             if(harvestTraitsApi==null)
             {
@@ -494,6 +563,14 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host market value pricing policy is unavailable or incompatible.");
                 return;
             }
+            var seedPolicy=seedPricingApi?.GetSeedValuePolicy(BaseOfficialContent.OwnerId);
+            if(seedPolicy==null||!seedPolicy.Frozen||
+                !string.Equals(seedPolicy.OwnerId,BaseOfficialContent.OwnerId,StringComparison.Ordinal)||
+                seedPolicy.Policy==null||seedPolicy.Policy.Version!=1)
+            {
+                FailInitialization("Base initialization failed: Host seed pricing policy is unavailable or incompatible.");
+                return;
+            }
             var harvestPolicies=harvestTraitsApi?.GetHarvestTraitPolicies(BaseOfficialContent.OwnerId);
             if(harvestPolicies==null||!harvestPolicies.Frozen||
                 !harvestPolicies.Policies.Any(policy=>
@@ -546,6 +623,7 @@ public sealed class ModEntry : Mod
             if(entityInspection!=null)codexRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null)worldCropTooltip?.AttachHost(api,entityInspection);
             if(entityInspection!=null)tastingRuntime?.AttachHost(api,entityInspection);
+            if(entityInspection!=null)npcPreferenceRuntime?.AttachHost(api,entityInspection);
             if(entityInspection!=null&&geneBankApi!=null)
                 geneBankRuntime?.AttachHost(api,geneBankApi,entityInspection,engineeringApi);
             if(entityInspection!=null&&breedingApi!=null)
@@ -694,6 +772,7 @@ public sealed class ModEntry : Mod
         gameplayPoliciesApi=null;
         founderSourcesApi=null;
         marketPricingApi=null;
+        seedPricingApi=null;
         harvestTraitsApi=null;
         policyRegistrationFailed=false;
         founderSourceRegistered=false;
@@ -701,6 +780,7 @@ public sealed class ModEntry : Mod
         codexRuntime?.OnReturnedToTitle();
         worldCropTooltip?.OnReturnedToTitle();
         tastingRuntime?.DetachHost();
+        npcPreferenceRuntime?.DetachHost();
         geneBankRuntime?.OnReturnedToTitle();
         breedingRuntime?.OnReturnedToTitle();
         engineeringRuntime?.OnReturnedToTitle();
@@ -731,6 +811,22 @@ public sealed class ModEntry : Mod
     private void OnGeneBankCommand(string command,string[] args)
     {
         if(!TryOpenGeneBank(out var message))Monitor.Log($"Germplasm bank unavailable: {message}",LogLevel.Warn);
+    }
+
+    // Alpha R5 种子繁育价值纯计算回调：仅由 Host 可信售价层以当前材料表型调用，不写物品、金币或存档。
+    private double? EvaluateSeedValuePolicy(HostSeedValueRequest? request)
+    {
+        if(request==null||request.Phenotype==null||request.Phenotype.Count==0)return null;
+        try
+        {
+            var policy=seedPricing?.GetPolicy();
+            return SeedPricingEngine.ResolveMultiplier(policy,request.Phenotype);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Base seed pricing evaluation failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            return null;
+        }
     }
 
     private int ResolveBatchCapacity(int baseMaximum)=>

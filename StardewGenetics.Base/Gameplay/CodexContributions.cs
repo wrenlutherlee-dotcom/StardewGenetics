@@ -159,7 +159,8 @@ internal static class ContributionLedger
             Contributions=new List<ContributionRecord>(state.Contributions){candidate},
             ResearchAwards=state.ResearchAwards,
             PracticeStates=state.PracticeStates,
-            RecentPracticeEvents=state.RecentPracticeEvents
+            RecentPracticeEvents=state.RecentPracticeEvents,
+            NpcPreferenceDiscoveries=state.NpcPreferenceDiscoveries
         };
         var status=CodexSaveStateCodec.TryEncode(trial,out _);
         if(status==CodexEncodeStatus.SizeLimitExceeded)return ContributionOutcome.CapacityExceeded;

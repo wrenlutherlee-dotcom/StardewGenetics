@@ -46,7 +46,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.FounderSources,
         HostApiCapabilities.MarketPricing,
         HostApiCapabilities.HarvestTraits,
-        HostApiCapabilities.MaterialEligibility
+        HostApiCapabilities.MaterialEligibility,
+        HostApiCapabilities.SeedPricing
     };
 
     [Fact]

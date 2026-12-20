@@ -451,3 +451,7 @@ A 阶段已完成 C31/C32/H51–H53 扩展能力核查与 Core/Host 开发冻结
 
 - 在 Alpha R05 单人收敛基础上完成用户实机反馈三项阻塞修复：等价实验植株堆叠/拆分/合并、有符号玩家 ID 单人门禁/策略兼容、`core.breeding.start` 失败导致的会话冻结与材料列表消失（真实根因为事务前 `afterSlots` 与已完整补偿失败仍保留 Applying 日志并阻塞会话）；新增 Production/Base 专项回归并同步文档。
 - 当前状态：Production **1247/1247**、Base **488/488** 通过，Release 构建/打包校验完成；仍为自动化验收候选，真实游戏/StardewUI 与旧版遗留日志恢复路径待实机复验；不改变 B10/后续路线图，不解除多人暂缓与三项安全门禁。
+
+## Alpha R5 状态补充（2026-12-20；实现与编译/定向校验完成；实机未验证）
+
+- 分支 `feature/core-extraction-opencode`，起点 HEAD `374ed68`（Alpha R4）。R5-A 完成 B9.4 市场定价核查并补齐种子繁育价值独立评价（Host `IGeneticsHostSeedPricing` 兼容扩展 + Base `SeedPricingContent` 默认 0.85—1.30 有界倍率，收获产物保持 `market_value_multiplier`，商店/回购/出货单次一致）；R5-B 完成 Base NPC 性状偏好内容契约、默认 34 居民、纯逻辑评价、`receiveGift`/`getGiftTasteForThisItem`/`changeFriendship` 最小接入、发现持久化与既有图鉴内嵌居民偏好页（休闲直看/普通发现/困难硬核模糊反馈，默认 10% 额外奖励）。Core 未改；未新增商业订单/专利/授权/动态供需/商业登记/代销/独立经济或偏好界面/NPC AI/季节或历史礼物偏好/育种委托/外部依赖；`RealRemoteWritesEnabled=false` 保持。JSON 合法性、Release 编译、定向测试（新增 5 项 + 相关 47/14 项）通过；未运行完整测试/模拟套件，真实游戏验收留待玩家实机；版本号与发布未变，未合并 master、未查询 Actions。详见 [REQUIREMENTS.md](REQUIREMENTS.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[EXTENSIONS.md](EXTENSIONS.md)、[PERSISTENCE.md](PERSISTENCE.md)、[TESTING.md](TESTING.md) Alpha R5。

@@ -1,0 +1,121 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "MinimumMultiplier": 0.85,
+  "MaximumMultiplier": 1.3,
+  "BaselineMultiplier": 1,
+  "BaselineScore": 2500,
+  "Criteria": [
+    {
+      "EffectId": "StardewGenetics.Host.effect.growth_speed",
+      "Weight": 2.5,
+      "Direction": "Positive",
+      "Min": 0.9,
+      "Max": 1.3,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+      "Weight": 3,
+      "Direction": "Positive",
+      "Min": -0.2,
+      "Max": 0.6,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.regrowth_speed",
+      "Weight": 1,
+      "Direction": "Positive",
+      "Min": 0.9,
+      "Max": 1.3,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+      "Weight": 1.5,
+      "Direction": "Positive",
+      "Min": 0.5,
+      "Max": 1.5,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+      "Weight": 1,
+      "Direction": "Positive",
+      "Min": -0.1,
+      "Max": 0.5,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0.8,
+      "Max": 1.5,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0.8,
+      "Max": 1.5,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0,
+      "Max": 1,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.cold_resistance",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0,
+      "Max": 1,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.heat_resistance",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0,
+      "Max": 1,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    },
+    {
+      "EffectId": "StardewGenetics.Base.effect.drought_resistance",
+      "Weight": 0.5,
+      "Direction": "Positive",
+      "Min": 0,
+      "Max": 1,
+      "IdealMin": null,
+      "IdealMax": null,
+      "Points": null
+    }
+  ]
+}

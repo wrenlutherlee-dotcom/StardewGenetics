@@ -127,6 +127,12 @@
                             padding="8, 4"
                             text={VarietyPageEntryLabel}
                             click=|^OpenVarietiesPage()| />
+                    <button *if={HasNpcPreferencePage}
+                            layout="stretch content"
+                            margin="0, 0, 0, 4"
+                            padding="8, 4"
+                            text={NpcPreferenceEntryLabel}
+                            click=|^OpenNpcPreferencePage()| />
                     <label color="#5a3a1a"
                            scale="0.75"
                            layout="100% content"
@@ -464,6 +470,100 @@
                            scale="0.78"
                            layout="100% content"
                            text={VarietyReadOnlyReason} />
+                </lane>
+            </frame>
+        </lane>
+        <lane *if={IsNpcPreferencePage} orientation="horizontal" layout="stretch stretch" margin="0, 10, 0, 0">
+            <lane orientation="vertical" layout="24%[160..240] stretch" margin="0, 0, 10, 0">
+                <button layout="100% content"
+                        margin="0, 0, 0, 6"
+                        padding="8, 4"
+                        text={NpcPreferenceBackLabel}
+                        click=|^OpenCodexPage()| />
+                <label font="dialogue"
+                       color="#4a2c10"
+                       layout="100% content"
+                       margin="0, 0, 0, 4"
+                       text={NpcPreferenceListHeader} />
+                <label color="#5a3a1a"
+                       scale="0.8"
+                       layout="100% content"
+                       margin="0, 0, 0, 4"
+                       text={NpcPreferenceEntriesHeader} />
+                <frame *if={HasNpcPreferenceEntries}
+                       layout="stretch stretch"
+                       padding="6, 6, 56, 10"
+                       background={@Mods/StardewUI/Sprites/ControlBorder}>
+                    <scrollable layout="stretch stretch" peeking="64" scrollbar-margin="4, 0, 0, 0">
+                        <lane orientation="vertical" layout="stretch content">
+                            <button *repeat={NpcPreferenceEntries}
+                                    layout="100% content"
+                                    margin="0, 0, 0, 4"
+                                    padding="8, 4"
+                                    text={DisplayLine}
+                                    opacity={Opacity}
+                                    click=|^SelectNpcPreferenceEntry(this)| />
+                        </lane>
+                    </scrollable>
+                </frame>
+                <label *if={IsNpcPreferenceEmpty}
+                       color="#5a3a1a"
+                       layout="100% content"
+                       margin="0, 4, 0, 0"
+                       text={NpcPreferenceEmptyMessage} />
+            </lane>
+            <frame layout="stretch stretch"
+                   padding="12"
+                   background={@Mods/StardewUI/Sprites/ControlBorder}>
+                <lane orientation="vertical" layout="stretch stretch">
+                    <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
+                        <image sprite={@Mods/StardewGenetics.Base/Sprites/codex:sprout} layout="32px 32px" margin="0, 0, 8, 0" />
+                        <label font="dialogue" color="#4a2c10" layout="stretch content" text={NpcPreferenceDetailHeader} />
+                    </lane>
+                    <lane *if={HasSelectedNpcPreference} orientation="vertical" layout="100% content">
+                        <label font="dialogue"
+                               color="#6b3f19"
+                               layout="100% content"
+                               text={SelectedNpcPreferenceTitle} />
+                        <label color="#7a4a21"
+                               layout="100% content"
+                               margin="0, 0, 0, 4"
+                               text={SelectedNpcPreferenceSubtitle} />
+                    </lane>
+                    <label *if={HasSelectedNpcPreferenceNote}
+                           color="#5a3a1a"
+                           layout="100% content"
+                           margin="0, 0, 0, 6"
+                           text={SelectedNpcPreferenceNote} />
+                    <frame layout="stretch stretch"
+                           padding="8, 8, 56, 12"
+                           background={@Mods/StardewUI/Sprites/ControlBorder}>
+                        <scrollable layout="stretch stretch" peeking="128" scrollbar-margin="4, 0, 0, 0">
+                            <lane orientation="vertical" layout="stretch content">
+                                <lane *repeat={SelectedNpcPreferenceSections}
+                                      orientation="vertical"
+                                      layout="100% content"
+                                      margin="0, 0, 0, 8">
+                                    <label font="dialogue"
+                                           color="#6b3f19"
+                                           layout="100% content"
+                                           text={Header} />
+                                    <lane *repeat={Rows}
+                                          orientation="vertical"
+                                          layout="100% content"
+                                          margin="10, 0, 0, 3">
+                                        <label color="#7a4a21"
+                                               layout="100% content"
+                                               text={Label} />
+                                        <label margin="6, 0, 0, 0"
+                                               color="#4a2c10"
+                                               layout="100% content"
+                                               text={Value} />
+                                    </lane>
+                                </lane>
+                            </lane>
+                        </scrollable>
+                    </frame>
                 </lane>
             </frame>
         </lane>

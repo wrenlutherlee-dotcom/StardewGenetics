@@ -115,7 +115,9 @@ public enum HostApiCapabilities
     /// <summary>B9.5 遗传产量与再生周期性状策略注册与只读快照</summary>
     HarvestTraits=1<<17,
     /// <summary>Alpha R03-R1 统一材料资格只读查询（角色、来源证明与用途资格）</summary>
-    MaterialEligibility=1<<18
+    MaterialEligibility=1<<18,
+    /// <summary>Alpha R5 种子繁育价值策略注册与只读快照</summary>
+    SeedPricing=1<<19
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

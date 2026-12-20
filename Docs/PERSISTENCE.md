@@ -410,3 +410,11 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **R1-B 堆叠失败定向诊断**：新增 `HostStackDiagnostics`（默认关闭，仅在环境变量 `STARDEW_GENETICS_STACK_DIAGNOSTICS=1` 或 Mod 目录存在 `stack-diagnostics.enabled` 标记文件时启用，LogLevel.Warn，按拒绝位置/物品去重并限制不同条目 ≤96，不在普通发布环境默认输出）。覆盖 `SmapiBatchHook.Handle` 每次点击入口/管理标记/原生 `canStackWith` 结果/数量/最大堆叠/稳定指纹/合并分支拒绝、`SmapiBatchHook.LeftPrefix`→`HostJointTransactionExecutor.ExecuteBatch/ExecuteTransfer` 每个拒绝分支（首个拒绝精确行号 与原因、物品类型/QualifiedItemId/Name/Stack/Quality/OrderData/maxStack/modData/稳定指纹、材料绑定与角色解析、原生 canStackWith、基因型等价与错误、世代/家系/节点状态、玩法属性差异、源/目标材料生命周期状态、合并事务准备失败详情）、`SmapiJointPlayerInventory` 的 `SmapiPlayerInventoryPreparation.Prepare` 与 `SmapiWritablePlayerSlots.Apply` 精确拒绝行与写入清单、`CanMoveManagedCursor` 扫描失败问题码。本轮未再猜测修改堆叠条件；实际拒绝位置需在上述诊断开启后的实机日志中确认。
 - **测试同步**：修正上一轮错误断言亲本返还的既有测试（`AlphaR05R2ConvergenceTests`、`B4HostBreedingTests`、`AlphaR05R1BreedingRecoveryTests`）为“成功育种仅新增子代种子、亲本 `core.consumed` 不返还且历史保留”；本轮未新增模拟测试。
 - **工程校验**：Release 编译 0 错误、仅保留既有 SpaceCore MSB3277 警告组；SML/JSON 基础格式校验、`git diff --check` 与现有打包校验见交付报告。
+
+## Alpha R5 持久化边界：种子价值与 NPC 偏好发现（2026-12-20）
+
+- **无新存档键/无版本升级/无迁移**：继续使用 `genetics-codex-v2`，`CodexSaveState.CurrentVersion` 保持 2；不修改 `CoreSaveSnapshot`、`TransactionCheckpoint`、`genetics-bank-favorites-v1`、`genetics-varieties-v1`、`genetics-tasting-v1`、`joint-recovery` 日志、物品 `modData`、同步消息字段或版本。
+- **`NpcPreferenceDiscoveries` 兼容扩展**：`CodexSaveState` v2 与 `SaveDto` 追加可选列表 `NpcPreferenceDiscoveries`，元素为 `NpcPreferenceDiscoveryEntry { NpcId, EffectId, Evidence }`（`Evidence` 仅 `HighMatch`/`SevereMismatch`）。旧 v2 JSON 缺少该字段时解码为空列表，保持兼容并可写；显式 null、未知字段、空/非法 ID、重复 `(NpcId, EffectId)`、超过 4096 条或越界枚举均严格拒绝并保留原文；编码按 `NpcId`/`EffectId` 排序确定性输出并计入 4,000,000 字符上限。v1 迁移保持 `NpcPreferenceDiscoveries` 为空，不伪造发现。
+- **归属与共享边界**：偏好发现属于 Base 农场共享知识，由主机 `CodexSession.RecordNpcPreferenceDiscoveries` 在可写会话中去重写入、递增修订；客机只读/暂停状态拒绝；主机快照编码不清理该共享列表（仅清理个人贡献/奖励/实践字段），但本阶段多人同步冻结，不新增同步字段。仅成功送礼的 `receiveGift` 正常返回后可写入；预览/拒绝/取消/异常/只读不写入。发现不保存礼物、材料 ID、基因型或每次送礼历史。
+- **种子价值内容**：`assets/seed_pricing.json` 仅作为最终内容资产内存加载/失效刷新，不写入存档；缓存仅 Host 内存 `HostMarketPriceCache`（弱引用物品条目 + 有界 4096 材料条目，随存档/规则/策略/回调修订/提交变化失效），不持久化、不写物品 `Price` 或 `modData`。资产失效仅递增种子策略修订号使缓存失效。
+- **验证与未验证**：`AlphaR5Tests` 覆盖编码往返、显式非法/重复/客机拒绝；真实游戏保存退出读回、旧 v2 存档加载与崩溃窗口未实机验证。

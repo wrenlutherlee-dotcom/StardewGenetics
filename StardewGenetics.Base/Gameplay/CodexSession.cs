@@ -233,6 +233,51 @@ internal sealed class CodexSession
         return changed;
     }
 
+    /// <summary>记录有成功送礼证据支持的 NPC 偏好发现；客机与只读状态拒绝，重复发现不重复写入。</summary>
+    internal CodexMutationResult RecordNpcPreferenceDiscoveries(IEnumerable<NpcPreferenceDiscoveryEntry>? entries,
+        out IReadOnlyList<NpcPreferenceDiscoveryEntry> added)
+    {
+        added=Array.Empty<NpcPreferenceDiscoveryEntry>();
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
+        if(entries==null)return CodexMutationResult.Invalid;
+        var candidate=new List<NpcPreferenceDiscoveryEntry>();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var entry in entries)
+        {
+            if(entry==null||string.IsNullOrWhiteSpace(entry.NpcId)||entry.NpcId.Length>128||
+                entry.NpcId.Trim()!=entry.NpcId||entry.NpcId.Any(char.IsControl)||
+                string.IsNullOrWhiteSpace(entry.EffectId)||entry.EffectId.Length>128||
+                entry.EffectId.Trim()!=entry.EffectId||entry.EffectId.Any(char.IsControl)||
+                entry.Evidence is not (NpcPreferenceDiscoveryEvidence.HighMatch or
+                    NpcPreferenceDiscoveryEvidence.SevereMismatch))
+                return CodexMutationResult.Invalid;
+            string key=entry.NpcId+"/"+entry.EffectId;
+            if(!seen.Add(key))continue;
+            if(State.NpcPreferenceDiscoveries.Any(existing=>existing!=null&&
+                string.Equals(existing.NpcId,entry.NpcId,StringComparison.Ordinal)&&
+                string.Equals(existing.EffectId,entry.EffectId,StringComparison.Ordinal)))continue;
+            candidate.Add(entry);
+        }
+        if(candidate.Count==0)return CodexMutationResult.NoChange;
+        if(State.NpcPreferenceDiscoveries.Count+candidate.Count>
+            CodexSaveStateCodec.MaximumNpcPreferenceDiscoveries)
+            return CodexMutationResult.CapacityExceeded;
+        int before=State.NpcPreferenceDiscoveries.Count;
+        State.NpcPreferenceDiscoveries.AddRange(candidate);
+        var status=CodexSaveStateCodec.TryEncode(State,out _);
+        if(status!=CodexEncodeStatus.Ok)
+        {
+            State.NpcPreferenceDiscoveries.RemoveRange(before,State.NpcPreferenceDiscoveries.Count-before);
+            return status==CodexEncodeStatus.SizeLimitExceeded
+                ?CodexMutationResult.CapacityExceeded
+                :CodexMutationResult.Invalid;
+        }
+        Revision++;
+        added=Array.AsReadOnly(candidate.ToArray());
+        return CodexMutationResult.Applied;
+    }
+
     /// <summary>清理日期早于当前游戏日的实践累计与近期幂等记录；研究永久成果不删除。</summary>
     internal CodexMutationResult PruneProgression(int currentDay)
     {

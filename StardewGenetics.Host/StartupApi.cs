@@ -10,7 +10,7 @@ namespace StardewGenetics.Host;
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostMaterialEligibility,
     IGeneticsHostGeneBank, IGeneticsHostBreeding,
     IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing,
-    IGeneticsHostHarvestTraits
+    IGeneticsHostHarvestTraits, IGeneticsHostSeedPricing
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -20,7 +20,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
         HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits|
-        HostApiCapabilities.MaterialEligibility;
+        HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -49,6 +49,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly HostFounderSourceRegistry founderSources=new();
     private readonly HostMarketPricingRegistry marketPricing=new();
     private readonly HostHarvestTraitRegistry harvestTraits=new();
+    private readonly HostSeedValueRegistry seedPricing=new();
     private readonly HostNaturalPollinationSettingsRegistry naturalPollination=new();
     private readonly Action<string>? policyLog;
     private HostGameplayPolicyEngine? gameplayEngine;
@@ -219,6 +220,21 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     /// <summary>冻结后的市场价值效果 ID 集合；供 Host 售价读取层单次解析使用。</summary>
     internal IReadOnlySet<string> MarketValueEffectIds=>marketPricing.EffectIds;
+    /// <summary>Alpha R5 注册种子繁育价值策略；仅启动冻结前有效，全局最多一个策略。</summary>
+    public HostMarketPricingRegistrationStatus RegisterSeedValuePolicy(string ownerId,
+        HostSeedValuePolicyDefinition? policy,Func<HostSeedValueRequest,double?>? evaluate,
+        Func<long>? revisionProvider=null)=>
+        seedPricing.Register(ownerId,policy,evaluate,revisionProvider,installed);
+    /// <summary>Alpha R5 读取已冻结的种子繁育价值策略快照；未安装所有者返回 null。</summary>
+    public HostSeedValuePolicySnapshot? GetSeedValuePolicy(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return seedPricing.Snapshot();
+    }
+    /// <summary>冻结后的种子繁育价值纯计算回调；供 Host 售价读取层使用。</summary>
+    internal Func<HostSeedValueRequest,double?>? SeedValueResolver=>seedPricing.Resolver;
+    /// <summary>冻结后的种子繁育价值策略修订读取器；变化时使售价缓存失效。</summary>
+    internal Func<long>? SeedValueRevisionProvider=>seedPricing.RevisionProvider;
     /// <summary>B9.5 注册收获遗传性状策略；仅启动冻结前有效，不覆盖既有策略。</summary>
     public HostHarvestTraitRegistrationStatus RegisterHarvestTraitPolicy(string ownerId,
         HostHarvestTraitPolicyDefinition? policy)=>
@@ -715,6 +731,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             var frozenEngine=policies.TryFreeze(policyLog);
             marketPricing.Freeze();
             harvestTraits.Freeze();
+            seedPricing.Freeze();
             naturalPollination.Freeze();
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
@@ -729,6 +746,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             policies.Close();
             marketPricing.Close();
             harvestTraits.Close();
+            seedPricing.Close();
             naturalPollination.Close();
             gameplayEngine=null;
             query=null;
@@ -740,7 +758,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();naturalPollination.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();seedPricing.Close();naturalPollination.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

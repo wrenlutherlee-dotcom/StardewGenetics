@@ -54,9 +54,15 @@ internal static class HostMarketPricing
     }
 
     internal static TrackedMaterial? ResolveEligibleMaterial(string? rawBinding,string? itemId,int quantity,
-        string? saveId,SpeciesBindings? bindings,Func<string,TrackedMaterial?>? find,out string? materialId)
+        string? saveId,SpeciesBindings? bindings,Func<string,TrackedMaterial?>? find,out string? materialId)=>
+        ResolveEligibleMaterial(rawBinding,itemId,quantity,saveId,bindings,find,out materialId,out _);
+
+    internal static TrackedMaterial? ResolveEligibleMaterial(string? rawBinding,string? itemId,int quantity,
+        string? saveId,SpeciesBindings? bindings,Func<string,TrackedMaterial?>? find,out string? materialId,
+        out string? role)
     {
         materialId=null;
+        role=null;
         if(string.IsNullOrWhiteSpace(rawBinding)||string.IsNullOrWhiteSpace(itemId)||quantity<=0||
             string.IsNullOrWhiteSpace(saveId)||bindings==null||find==null)return null;
         var lookup=HostMaterialEntityLookupLogic.ResolveItem(rawBinding,itemId,quantity,saveId,bindings,find);
@@ -64,7 +70,26 @@ internal static class HostMarketPricing
             string.IsNullOrWhiteSpace(lookup.MaterialId)||
             lookup.Role!=MaterialRoles.Seed&&lookup.Role!=MaterialRoles.Harvest)return null;
         materialId=lookup.MaterialId;
+        role=lookup.Role;
         return lookup.Material;
+    }
+
+    /// <summary>执行玩法策略提供的种子繁育价值回调；回调异常或返回非法数值时安全回退。</summary>
+    internal static double? EvaluateSeedResolver(Func<HostSeedValueRequest,double?>? resolver,
+        HostSeedValueRequest? request,out bool invoked)
+    {
+        invoked=false;
+        if(resolver==null||request==null)return null;
+        invoked=true;
+        try
+        {
+            double? value=resolver(request);
+            return value is double numeric&&double.IsFinite(numeric)&&numeric>0?numeric:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
     }
 
     internal static double? ResolveMultiplier(string? rawBinding,string? itemId,int quantity,string? saveId,
@@ -134,7 +159,8 @@ internal sealed class HostMarketPriceCache
     private sealed class MaterialEntry
     {
         internal GeneticRecord Record=null!;
-        internal double? Multiplier;
+        internal double? EffectMultiplier;
+        internal double? SeedMultiplier;
     }
 
     private readonly int maximumMaterialEntries;
@@ -147,6 +173,8 @@ internal sealed class HostMarketPriceCache
     private IReadOnlySet<string>? effectIds;
     private SpeciesBindings? bindings;
     private PhenotypeService? phenotypes;
+    private Func<HostSeedValueRequest,double?>? seedResolver;
+    private long seedPolicyRevision;
 
     internal HostMarketPriceCache(int maximumMaterialEntries=4096)
     {
@@ -156,6 +184,7 @@ internal sealed class HostMarketPriceCache
 
     internal int BindingResolutionCount {get;private set;}
     internal int PhenotypeEvaluationCount {get;private set;}
+    internal int SeedPolicyEvaluationCount {get;private set;}
     internal int ContextResetCount {get;private set;}
     internal int EntryRevalidationCount {get;private set;}
     internal int CachedMaterialCount=>byMaterial.Count;
@@ -170,20 +199,24 @@ internal sealed class HostMarketPriceCache
         effectIds=null;
         bindings=null;
         phenotypes=null;
+        seedResolver=null;
+        seedPolicyRevision=0;
         byMaterial.Clear();
         items=new ConditionalWeakTable<object,ItemEntry>();
     }
 
     internal double? Resolve(object itemKey,string? rawBinding,string? itemId,int quantity,string? saveId,
         long revision,string? rules,SpeciesBindings? bindings,PhenotypeService? phenotypes,
-        IReadOnlySet<string>? effectIds,Func<string,TrackedMaterial?>? find)
+        IReadOnlySet<string>? effectIds,Func<string,TrackedMaterial?>? find,
+        Func<HostSeedValueRequest,double?>? seedResolver=null,long seedPolicyRevision=0)
     {
         if(itemKey==null||string.IsNullOrWhiteSpace(saveId)||bindings==null||phenotypes==null||
-            effectIds==null||effectIds.Count==0||find==null)return null;
+            effectIds==null||(effectIds.Count==0&&seedResolver==null)||find==null)return null;
         if(!hasContext||!string.Equals(saveId,this.saveId,StringComparison.Ordinal)||
             !string.Equals(rules,this.rules,StringComparison.Ordinal)||
             !ReferenceEquals(effectIds,this.effectIds)||!ReferenceEquals(bindings,this.bindings)||
-            !ReferenceEquals(phenotypes,this.phenotypes))
+            !ReferenceEquals(phenotypes,this.phenotypes)||
+            !ReferenceEquals(seedResolver,this.seedResolver)||seedPolicyRevision!=this.seedPolicyRevision)
         {
             if(hasContext)ContextResetCount++;
             hasContext=true;
@@ -193,6 +226,8 @@ internal sealed class HostMarketPriceCache
             this.effectIds=effectIds;
             this.bindings=bindings;
             this.phenotypes=phenotypes;
+            this.seedResolver=seedResolver;
+            this.seedPolicyRevision=seedPolicyRevision;
             byMaterial.Clear();
         }
         var entry=items.GetValue(itemKey,_=>new ItemEntry());
@@ -208,31 +243,47 @@ internal sealed class HostMarketPriceCache
         if(rawBinding!=null&&itemId!=null)
         {
             var material=HostMarketPricing.ResolveEligibleMaterial(rawBinding,itemId,quantity,saveId,
-                bindings,find,out materialId);
+                bindings,find,out materialId,out string? role);
             if(material?.Record!=null&&!string.IsNullOrWhiteSpace(materialId))
             {
                 if(byMaterial.TryGetValue(materialId,out var cached)&&
                     HostMarketPricing.SameGeneticRecord(cached.Record,material.Record))
                 {
-                    multiplier=cached.Multiplier;
+                    multiplier=role==MaterialRoles.Seed?cached.SeedMultiplier:cached.EffectMultiplier;
                 }
                 else
                 {
                     PhenotypeEvaluationCount++;
-                    try
+                    IReadOnlyList<PhenotypeEffect>? effects=null;
+                    try{effects=phenotypes.Evaluate(material.Record);}
+                    catch(Exception){effects=null;}
+                    double? effectMultiplier=effects==null
+                        ?null
+                        :HostMarketPricing.SelectMultiplier(effects,effectIds);
+                    double? seedMultiplier=effectMultiplier;
+                    if(effects!=null&&seedResolver!=null)
                     {
-                        multiplier=HostMarketPricing.SelectMultiplier(
-                            phenotypes.Evaluate(material.Record),effectIds);
+                        var request=new HostSeedValueRequest(
+                            material.Record.Material.Identity.SpeciesId,materialId,itemId,effects);
+                        double? resolved=HostMarketPricing.EvaluateSeedResolver(seedResolver,request,out bool invoked);
+                        if(invoked)SeedPolicyEvaluationCount++;
+                        if(resolved.HasValue)seedMultiplier=resolved;
                     }
-                    catch(Exception){multiplier=null;}
+                    multiplier=role==MaterialRoles.Seed?seedMultiplier:effectMultiplier;
                     if(cached!=null)
                     {
                         cached.Record=material.Record;
-                        cached.Multiplier=multiplier;
+                        cached.EffectMultiplier=effectMultiplier;
+                        cached.SeedMultiplier=seedMultiplier;
                     }
                     else if(byMaterial.Count<maximumMaterialEntries)
                     {
-                        byMaterial[materialId]=new MaterialEntry{Record=material.Record,Multiplier=multiplier};
+                        byMaterial[materialId]=new MaterialEntry
+                        {
+                            Record=material.Record,
+                            EffectMultiplier=effectMultiplier,
+                            SeedMultiplier=seedMultiplier
+                        };
                     }
                 }
             }

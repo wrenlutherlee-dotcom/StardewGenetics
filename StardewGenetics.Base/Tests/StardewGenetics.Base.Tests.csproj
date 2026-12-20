@@ -29,6 +29,10 @@
     <Compile Include="../Gameplay/Evaluation/EvaluationPresentation.cs" Link="Base/Gameplay/Evaluation/EvaluationPresentation.cs" />
     <Compile Include="../Gameplay/Evaluation/UseEvaluationFiltering.cs" Link="Base/Gameplay/Evaluation/UseEvaluationFiltering.cs" />
     <Compile Include="../Gameplay/Evaluation/BreedingUseEvaluation.cs" Link="Base/Gameplay/Evaluation/BreedingUseEvaluation.cs" />
+    <Compile Include="../Gameplay/Evaluation/SeedPricingContent.cs" Link="Base/Gameplay/Evaluation/SeedPricingContent.cs" />
+    <Compile Include="../Gameplay/NpcPreferences/NpcPreferenceContent.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferenceContent.cs" />
+    <Compile Include="../Gameplay/NpcPreferences/NpcPreferenceEngine.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferenceEngine.cs" />
+    <Compile Include="../Gameplay/NpcPreferences/NpcPreferencePresentation.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferencePresentation.cs" />
     <Compile Include="../Gameplay/Tasting/TastingContracts.cs" Link="Base/Gameplay/Tasting/TastingContracts.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackFingerprint.cs" Link="Base/Gameplay/Tasting/TastingStackFingerprint.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackCompatibilityProbe.cs" Link="Base/Gameplay/Tasting/TastingStackCompatibilityProbe.cs" />
@@ -105,6 +109,7 @@
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostGameplayPolicies.cs" Link="Host/IGeneticsHostGameplayPolicies.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostMarketPricing.cs" Link="Host/IGeneticsHostMarketPricing.cs" />
     <Compile Include="../../StardewGenetics.Host/HostMarketPricing.cs" Link="Host/HostMarketPricing.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostSeedPricing.cs" Link="Host/IGeneticsHostSeedPricing.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostHarvestTraits.cs" Link="Host/IGeneticsHostHarvestTraits.cs" />
     <Compile Include="../../StardewGenetics.Host/HostHarvestTraits.cs" Link="Host/HostHarvestTraits.cs" />
     <Compile Include="../../StardewGenetics.Host/HostMaterialEntityLookupLogic.cs" Link="Host/HostMaterialEntityLookupLogic.cs" />

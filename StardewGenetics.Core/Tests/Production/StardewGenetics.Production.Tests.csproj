@@ -43,6 +43,7 @@
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostGameplayPolicies.cs" Link="Host/IGeneticsHostGameplayPolicies.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostMarketPricing.cs" Link="Host/IGeneticsHostMarketPricing.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostMarketPricing.cs" Link="Host/HostMarketPricing.cs" />
+    <Compile Include="../../../StardewGenetics.Host/IGeneticsHostSeedPricing.cs" Link="Host/IGeneticsHostSeedPricing.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostHarvestTraits.cs" Link="Host/IGeneticsHostHarvestTraits.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostHarvestTraits.cs" Link="Host/HostHarvestTraits.cs" />
     <Compile Include="../../../StardewGenetics.Host/IGeneticsHostEngineering.cs" Link="Host/IGeneticsHostEngineering.cs" />

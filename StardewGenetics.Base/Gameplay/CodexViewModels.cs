@@ -177,8 +177,10 @@ internal sealed class CodexViewModel : ObservableObject
     private readonly Func<string>? saveScopeProvider;
     private readonly int evaluationDisplayDecimals;
     private readonly VarietyPageViewModel? varietyPage;
+    private readonly NpcPreferencePageViewModel? npcPreferencePage;
     private readonly bool showDifficultyControls;
     private bool showingVarieties;
+    private bool showingNpcPreferences;
     private readonly UseEvaluationFilterPanel evaluationFilterPanel=new();
     private EvaluationRuleSet? currentRuleSet;
     private string? lazyEvaluatedUseId;
@@ -205,11 +207,14 @@ internal sealed class CodexViewModel : ObservableObject
         EvaluationAuthority evaluationAuthority=EvaluationAuthority.HostAuthoritative,
         Func<string>? saveScopeProvider=null,
         IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
-        VarietyPageViewModel? varietyPage=null,bool showDifficultyControls=true)
+        VarietyPageViewModel? varietyPage=null,bool showDifficultyControls=true,
+        NpcPreferencePageViewModel? npcPreferencePage=null)
     {
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.varietyPage=varietyPage;
+        this.npcPreferencePage=npcPreferencePage;
         if(this.varietyPage!=null)this.varietyPage.PropertyChanged+=(_,_)=>NotifyVarietyAll();
+        if(this.npcPreferencePage!=null)this.npcPreferencePage.PropertyChanged+=(_,_)=>NotifyNpcAll();
         this.catalog=catalog;
         this.query=query;
         this.config=config??throw new ArgumentNullException(nameof(config));
@@ -341,8 +346,30 @@ internal sealed class CodexViewModel : ObservableObject
     public string HelpLine4=>text.Text("codex.help.line4");
 
     public bool HasVarietyPage=>varietyPage!=null;
-    public bool IsCodexPage=>!showingVarieties||varietyPage==null;
+    public bool IsCodexPage=>(!showingVarieties||varietyPage==null)&&
+        (!showingNpcPreferences||npcPreferencePage==null);
     public bool IsVarietyPage=>showingVarieties&&varietyPage!=null;
+    public bool HasNpcPreferencePage=>npcPreferencePage!=null;
+    public bool IsNpcPreferencePage=>showingNpcPreferences&&npcPreferencePage!=null;
+    public string NpcPreferenceEntryLabel=>npcPreferencePage?.OpenEntryLabel??string.Empty;
+    public string NpcPreferenceBackLabel=>npcPreferencePage?.BackToCodexLabel??string.Empty;
+    public string NpcPreferenceTitle=>npcPreferencePage?.Title??string.Empty;
+    public string NpcPreferenceSubtitle=>npcPreferencePage?.Subtitle??string.Empty;
+    public string NpcPreferenceListHeader=>npcPreferencePage?.ListHeader??string.Empty;
+    public string NpcPreferenceDetailHeader=>npcPreferencePage?.DetailHeader??string.Empty;
+    public string NpcPreferenceEmptyMessage=>npcPreferencePage?.EmptyMessage??string.Empty;
+    public string NpcPreferenceEntriesHeader=>npcPreferencePage?.EntriesHeader??string.Empty;
+    public IReadOnlyList<NpcPreferenceEntryItem> NpcPreferenceEntries=>
+        npcPreferencePage?.Entries??Array.Empty<NpcPreferenceEntryItem>();
+    public bool HasNpcPreferenceEntries=>npcPreferencePage?.HasEntries==true;
+    public bool IsNpcPreferenceEmpty=>npcPreferencePage==null||npcPreferencePage.IsEmpty;
+    public bool HasSelectedNpcPreference=>npcPreferencePage?.HasSelected==true;
+    public string SelectedNpcPreferenceTitle=>npcPreferencePage?.SelectedTitle??string.Empty;
+    public string SelectedNpcPreferenceSubtitle=>npcPreferencePage?.SelectedSubtitle??string.Empty;
+    public string SelectedNpcPreferenceNote=>npcPreferencePage?.SelectedNote??string.Empty;
+    public bool HasSelectedNpcPreferenceNote=>npcPreferencePage?.HasSelectedNote==true;
+    public IReadOnlyList<PresentationSection> SelectedNpcPreferenceSections=>
+        npcPreferencePage?.SelectedSections??Array.Empty<PresentationSection>();
     public string VarietyPageEntryLabel=>varietyPage?.OpenEntryLabel??string.Empty;
     public string VarietyPageBackLabel=>varietyPage?.BackToCodexLabel??string.Empty;
     public string VarietyTitle=>varietyPage?.Title??string.Empty;
@@ -424,18 +451,37 @@ internal sealed class CodexViewModel : ObservableObject
     {
         if(varietyPage==null)return;
         showingVarieties=true;
+        showingNpcPreferences=false;
         varietyPage.Refresh();
         OnPropertyChanged(nameof(IsCodexPage));
         OnPropertyChanged(nameof(IsVarietyPage));
+        OnPropertyChanged(nameof(IsNpcPreferencePage));
         NotifyVarietyAll();
     }
+
+    /// <summary>打开图鉴内嵌的居民遗传偏好只读页面并刷新当前难度投影。</summary>
+    public void OpenNpcPreferencePage()
+    {
+        if(npcPreferencePage==null)return;
+        showingNpcPreferences=true;
+        showingVarieties=false;
+        npcPreferencePage.Refresh();
+        OnPropertyChanged(nameof(IsCodexPage));
+        OnPropertyChanged(nameof(IsVarietyPage));
+        OnPropertyChanged(nameof(IsNpcPreferencePage));
+        NotifyNpcAll();
+    }
+
+    public void SelectNpcPreferenceEntry(NpcPreferenceEntryItem? item)=>npcPreferencePage?.SelectEntry(item);
 
     /// <summary>返回遗传图鉴主页。</summary>
     public void OpenCodexPage()
     {
         showingVarieties=false;
+        showingNpcPreferences=false;
         OnPropertyChanged(nameof(IsCodexPage));
         OnPropertyChanged(nameof(IsVarietyPage));
+        OnPropertyChanged(nameof(IsNpcPreferencePage));
     }
 
     public void SelectVarietySpecies(VarietySpeciesFilterOption? option)=>varietyPage?.SelectSpecies(option);
@@ -475,10 +521,25 @@ internal sealed class CodexViewModel : ObservableObject
             OnPropertyChanged(property);
     }
 
+    private void NotifyNpcAll()
+    {
+        if(npcPreferencePage==null)return;
+        foreach(var property in new[]
+                {
+                    nameof(NpcPreferenceEntriesHeader),nameof(NpcPreferenceEntries),
+                    nameof(HasNpcPreferenceEntries),nameof(IsNpcPreferenceEmpty),
+                    nameof(HasSelectedNpcPreference),nameof(SelectedNpcPreferenceTitle),
+                    nameof(SelectedNpcPreferenceSubtitle),nameof(SelectedNpcPreferenceNote),
+                    nameof(HasSelectedNpcPreferenceNote),nameof(SelectedNpcPreferenceSections)
+                })
+            OnPropertyChanged(property);
+    }
+
     /// <summary>重新从会话状态构建全部过滤后条目的显示模型。</summary>
     public void Refresh()
     {
         varietyPage?.Refresh();
+        npcPreferencePage?.Refresh();
         var state=session.State;
         var difficulty=state?.Difficulty??ResearchDifficulty.Normal;
         bool difficultyChanged=lastDifficulty.HasValue&&lastDifficulty.Value!=difficulty;

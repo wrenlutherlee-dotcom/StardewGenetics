@@ -882,7 +882,7 @@ internal static class EvaluationContentValidator
         return true;
     }
 
-    private static bool TryValidateCurve(EvaluationCurveConfig? config,string ruleId,string effectId,
+    internal static bool TryValidateCurve(EvaluationCurveConfig? config,string ruleId,string effectId,
         out EvaluationCurveDefinition? curve,out string? error)
     {
         curve=null;

@@ -76,6 +76,16 @@ internal sealed class WorkbenchContent
             e.LoadFrom(()=>BaseEvaluationContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
             return;
         }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.SeedPricingContentAssetName))
+        {
+            e.LoadFrom(()=>BaseSeedPricingContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.NpcPreferenceContentAssetName))
+        {
+            e.LoadFrom(()=>BaseNpcPreferenceContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
+            return;
+        }
         if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.FounderSourceContentAssetName))
         {
             e.LoadFrom(()=>BaseFounderSourceContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);

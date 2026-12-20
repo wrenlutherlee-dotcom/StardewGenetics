@@ -294,6 +294,7 @@ public sealed class BaseArchitectureTests
             }
             bool allowedHarmonyPatch=source.EndsWith(Path.Combine("Ui","SmapiTooltipHook.cs"),StringComparison.Ordinal)||
                 source.EndsWith(Path.Combine("SmapiTastingHook.cs"),StringComparison.Ordinal)||
+                source.EndsWith(Path.Combine("SmapiGiftPreferenceHook.cs"),StringComparison.Ordinal)||
                 source.EndsWith(Path.Combine("SmapiTastingRuntimeProbe.cs"),StringComparison.Ordinal);
             if(!allowedHarmonyPatch)
                 Assert.DoesNotContain("HarmonyLib",text,StringComparison.Ordinal);

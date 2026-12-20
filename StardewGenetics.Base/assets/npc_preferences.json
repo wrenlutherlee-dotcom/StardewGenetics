@@ -1,0 +1,910 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "Settings": {
+    "HighMatchMin": 7000,
+    "SevereMismatchMax": 3000,
+    "HighMatchLoveBonusPercent": 10
+  },
+  "Npcs": [
+    {
+      "NpcId": "Abigail",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Alex",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Caroline",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Clint",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 0.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.5,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Demetrius",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.9,
+          "Max": 1.3,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Dwarf",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.heat_resistance",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.5,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Elliott",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Emily",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Evelyn",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "George",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Inverse",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Gus",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.acidity",
+          "Direction": "Optimal",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": 0.15,
+          "IdealMax": 0.5,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Haley",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.fruit_gloss",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 0.75,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Harvey",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.healing_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Jas",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Jodi",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Kent",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Krobus",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.drought_resistance",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Inverse",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Leah",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.acidity",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Leo",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.9,
+          "Max": 1.3,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Lewis",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.5,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.9,
+          "Max": 1.3,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Linus",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.drought_resistance",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Marnie",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.9,
+          "Max": 1.3,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Maru",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.processing_bonus",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 0.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Pam",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Penny",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Pierre",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.market_value_multiplier",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.5,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Robin",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Host.effect.growth_speed",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0.9,
+          "Max": 1.3,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Sam",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Sandy",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.heat_resistance",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Sebastian",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Inverse",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Shane",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.spiciness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": 0.8,
+          "Max": 1.5,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Vincent",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.sweetness",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Willy",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.cold_resistance",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": -0.1,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.yield_bonus",
+          "Direction": "Positive",
+          "Weight": 1,
+          "Min": -0.2,
+          "Max": 0.6,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        }
+      ]
+    },
+    {
+      "NpcId": "Wizard",
+      "DisplayName": null,
+      "Priority": 0,
+      "Preferences": [
+        {
+          "EffectId": "StardewGenetics.Base.effect.aroma",
+          "Direction": "Positive",
+          "Weight": 1.5,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": null,
+          "IdealMax": null,
+          "Points": null
+        },
+        {
+          "EffectId": "StardewGenetics.Base.effect.recombination_tendency",
+          "Direction": "Optimal",
+          "Weight": 1,
+          "Min": 0,
+          "Max": 1,
+          "IdealMin": 0.4,
+          "IdealMax": 0.6,
+          "Points": null
+        }
+      ]
+    }
+  ]
+}

@@ -87,6 +87,8 @@ public sealed class ModEntry : Mod
     private readonly Dictionary<(HostMaterialUse Use,string RecordId),HostMaterialEligibility> geneBankMaterialEligibilityCache=new();
     private GeneticsCatalog? frozenCatalog;
     private IReadOnlySet<string>? marketValueEffectIds;
+    private Func<HostSeedValueRequest,double?>? seedValueResolver;
+    private Func<long>? seedValueRevisionProvider;
     private IReadOnlySet<string>? yieldBonusEffectIds;
     private IReadOnlySet<string>? regrowthSpeedEffectIds;
     private HostNaturalPollinationSettings naturalPollinationSettings=HostNaturalPollinationSettings.Default;
@@ -272,10 +274,12 @@ public sealed class ModEntry : Mod
                     marketPriceCache.Reset();
                     SmapiMarketPricingHook.Reset();
                     marketValueEffectIds=startup.MarketValueEffectIds;
+                    seedValueResolver=startup.SeedValueResolver;
+                    seedValueRevisionProvider=startup.SeedValueRevisionProvider;
                     yieldBonusEffectIds=startup.YieldBonusEffectIds;
                     regrowthSpeedEffectIds=startup.RegrowthSpeedEffectIds;
                     naturalPollinationSettings=startup.NaturalPollinationSettings;
-                    if(marketValueEffectIds.Count>0)
+                    if(marketValueEffectIds.Count>0||seedValueResolver!=null)
                         SmapiMarketPricingHook.Install(harmony,AdjustGeneticSalePrice);
                 }
                 catch
@@ -2941,14 +2945,21 @@ public sealed class ModEntry : Mod
         try
         {
             var effects=marketValueEffectIds;
-            if(effects==null||effects.Count==0)return vanillaPrice;
+            if((effects==null||effects.Count==0)&&seedValueResolver==null)return vanillaPrice;
+            effects??=new HashSet<string>(StringComparer.Ordinal);
             // 普通物品/无绑定物品先快速返回，避免事务提交后为无关售价查询重建全量材料索引。
             var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
             if(raw==null)return vanillaPrice;
             if(!TryEnsureMaterialIndex())return vanillaPrice;
+            long seedRevision=0;
+            if(seedValueResolver!=null)
+            {
+                try{seedRevision=seedValueRevisionProvider?.Invoke()??0;}
+                catch{seedRevision=-1;}
+            }
             var multiplier=marketPriceCache.Resolve(item,raw,item.QualifiedItemId,item.Stack,
                 cachedMaterialSaveId!,materialInspectionGeneration,core.EffectiveRuleFingerprint,core.Bindings,
-                core.Phenotypes,effects,FindCachedMaterial);
+                core.Phenotypes,effects,FindCachedMaterial,seedValueResolver,seedRevision);
             return HostMarketPricing.FinalizePrice(vanillaPrice,multiplier);
         }
         catch

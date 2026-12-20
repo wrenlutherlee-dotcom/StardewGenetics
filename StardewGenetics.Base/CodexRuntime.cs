@@ -92,6 +92,7 @@ internal sealed class CodexRuntime
     internal Func<object?,string,VarietyMutationResult>? RegisterVarietyFromEntity {get;set;}
     internal Func<object?,bool>? IsVarietyRegistrationTarget {get;set;}
     internal Func<VarietyPageViewModel?>? VarietyPageProvider {get;set;}
+    internal Func<NpcPreferencePageViewModel?>? NpcPreferencePageProvider {get;set;}
     internal string? CurrentPlayerId=>Context.IsWorldReady&&Game1.player!=null
         ?Game1.player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture)
         :null;
@@ -356,6 +357,9 @@ internal sealed class CodexRuntime
         VarietyPageViewModel? varietyPage=null;
         try{varietyPage=VarietyPageProvider?.Invoke();}
         catch(Exception ex){monitor.Log($"Base variety page view model creation failed: {ex.GetType().Name}",LogLevel.Trace);}
+        NpcPreferencePageViewModel? npcPreferencePage=null;
+        try{npcPreferencePage=NpcPreferencePageProvider?.Invoke();}
+        catch(Exception ex){monitor.Log($"Base NPC preference page view model creation failed: {ex.GetType().Name}",LogLevel.Trace);}
         var viewModel=new CodexViewModel(session,catalog,query,config,Text,MarkSharedDirty,null,
             ()=>OpenGeneBankRequested?.Invoke(),OverviewProvider,EvaluationService,
             EvaluationRuleSetProvider,
@@ -364,13 +368,37 @@ internal sealed class CodexRuntime
                 :EvaluationAuthority.HostAuthoritative,
             ()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
             effectRanges,varietyPage:varietyPage,
-            showDifficultyControls:!GmcmConfigIntegration.IsRegistered);
+            showDifficultyControls:!GmcmConfigIntegration.IsRegistered,
+            npcPreferencePage:npcPreferencePage);
         message="Genetics codex view model created.";
         return viewModel;
     }
 
     /// <summary>GMCM 难度选项读取当前存档共享难度；未加载/客机使用默认显示值，修改仍由主机权威门禁拒绝。</summary>
     internal ResearchDifficulty CurrentDifficultyForMenu=>session.State?.Difficulty??ResearchDifficulty.Normal;
+
+    /// <summary>记录成功送礼确认的 NPC 偏好发现；复用主机权威知识状态与有界持久化重试。</summary>
+    internal NpcPreferenceDiscoveryCommitResult RecordNpcPreferenceDiscoveries(
+        IReadOnlyList<NpcPreferenceDiscoveryEntry>? entries)
+    {
+        if(!saveLoaded)return new(CodexMutationResult.DeniedUnavailable,Array.Empty<NpcPreferenceDiscoveryEntry>());
+        if(LocalKnowledgeWritable()&&session.Role==CodexSessionRole.Host&&session.State!=null)
+        {
+            var status=session.RecordNpcPreferenceDiscoveries(entries,out var added);
+            if(status==CodexMutationResult.Applied)MarkSharedDirty();
+            return new(status,added);
+        }
+        var denied=session.Role==CodexSessionRole.Guest
+            ?CodexMutationResult.DeniedGuestReadOnly
+            :CodexMutationResult.DeniedUnavailable;
+        return new(denied,Array.Empty<NpcPreferenceDiscoveryEntry>());
+    }
+
+    /// <summary>读取当前共享 NPC 偏好发现快照；无存档时返回空集合。</summary>
+    internal IReadOnlyList<NpcPreferenceDiscoveryEntry> CurrentNpcPreferenceDiscoveries=>
+        session.State is { NpcPreferenceDiscoveries: { } entries }
+            ?entries
+            :Array.Empty<NpcPreferenceDiscoveryEntry>();
 
     /// <summary>GMCM 难度选项复用既有存档级主机权威变更与延迟持久化路径；未加载存档或非主机一律拒绝。</summary>
     internal CodexMutationResult TryChangeDifficulty(ResearchDifficulty difficulty)

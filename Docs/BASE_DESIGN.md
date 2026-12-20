@@ -1465,3 +1465,8 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 - **R1-B 堆叠失败定向诊断**：新增 `HostStackDiagnostics`（默认关闭，仅在环境变量 `STARDEW_GENETICS_STACK_DIAGNOSTICS=1` 或 Mod 目录存在 `stack-diagnostics.enabled` 标记文件时启用，LogLevel.Warn，按拒绝位置/物品去重并限制不同条目 ≤96，不在普通发布环境默认输出）。覆盖 `SmapiBatchHook.Handle` 每次点击入口/管理标记/原生 `canStackWith` 结果/数量/最大堆叠/稳定指纹/合并分支拒绝、`SmapiBatchHook.LeftPrefix`→`HostJointTransactionExecutor.ExecuteBatch/ExecuteTransfer` 每个拒绝分支（首个拒绝精确行号 与原因、物品类型/QualifiedItemId/Name/Stack/Quality/OrderData/maxStack/modData/稳定指纹、材料绑定与角色解析、原生 canStackWith、基因型等价与错误、世代/家系/节点状态、玩法属性差异、源/目标材料生命周期状态、合并事务准备失败详情）、`SmapiJointPlayerInventory` 的 `SmapiPlayerInventoryPreparation.Prepare` 与 `SmapiWritablePlayerSlots.Apply` 精确拒绝行与写入清单、`CanMoveManagedCursor` 扫描失败问题码。本轮未再猜测修改堆叠条件；实际拒绝位置需在上述诊断开启后的实机日志中确认。
 - **测试同步**：修正上一轮错误断言亲本返还的既有测试（`AlphaR05R2ConvergenceTests`、`B4HostBreedingTests`、`AlphaR05R1BreedingRecoveryTests`）为“成功育种仅新增子代种子、亲本 `core.consumed` 不返还且历史保留”；本轮未新增模拟测试。
 - **工程校验**：Release 编译 0 错误、仅保留既有 SpaceCore MSB3277 警告组；SML/JSON 基础格式校验、`git diff --check` 与现有打包校验见交付报告。
+
+## Alpha R5 设计落地记录：种子繁育价值与 NPC 性状偏好（2026-12-20，实机未验证）
+
+- **种子经济**：在既有 B9.4 单一售价读取层内区分种子繁育价值与收获产物市场价值：收获产物继续使用 `market_value_multiplier`；种子由 Base 内容规则按生长、产量、再生、市场、加工、营养、恢复、光泽与抗性等已表达有益性状加权计算有界倍率（0.85—1.30，普通种子基准约 1.0），规则数据驱动可经 Content Patcher 覆盖；不新增商业订单/专利/授权/动态供需/商业登记/代销/独立经济界面。
+- **NPC 性状偏好**：以原版礼物喜好等级为基础，按 NPC 稳定标识配置正向/负向/区间/多性状权重偏好，映射为最多一级的喜好调整（原版厌恶不变），原版最爱且高度匹配默认额外 10% 好感奖励（可配）；缺失/不可评价/不适用性状不视为负面；未配置 NPC 保持原版；默认内容覆盖 34 名原版居民且只使用既有数值性状，不新增性状；仅成功送出的礼物结算，复用原版对白与轻量 HUD，休闲直看/普通送礼发现并记录/困难与硬核模糊反馈，复用既有难度与图鉴知识状态及内嵌图鉴页面，不新增独立图鉴界面、NPC AI、动态/季节偏好、历史礼物记忆或育种委托。详细契约见 [EXTENSIONS.md](EXTENSIONS.md) Alpha R5 与 [ARCHITECTURE.md](ARCHITECTURE.md) Alpha R5。

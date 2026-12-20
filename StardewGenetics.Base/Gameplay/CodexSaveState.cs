@@ -92,9 +92,20 @@ internal sealed class MaterialDetectionEntry
     public Dictionary<string,JsonElement>? Additional {get;set;}
 }
 
+/// <summary>NPC 遗传性状偏好发现记录：仅有成功送礼证据支持的具体性状偏好，不保存礼物或材料身份。</summary>
+internal sealed class NpcPreferenceDiscoveryEntry
+{
+    public string NpcId {get;set;}="";
+    public string EffectId {get;set;}="";
+    public NpcPreferenceDiscoveryEvidence Evidence {get;set;}=NpcPreferenceDiscoveryEvidence.HighMatch;
+
+    [JsonExtensionData]
+    public Dictionary<string,JsonElement>? Additional {get;set;}
+}
+
 /// <summary>
 /// Base 存档玩法状态 v2：农场共享遗传图鉴知识、主机权威科研难度、既有个人贡献引用，
-/// 以及 B5.3 兼容扩展的个人永久科研成果、有界每日实践累计与近期实践幂等记录。
+/// 以及 B5.3 兼容扩展的个人永久科研成果、有界每日实践累计与近期实践幂等记录，Alpha R5 增加共享 NPC 偏好发现。
 /// 不保存权威经验/等级/职业，那些状态由 SpaceCore 管理。
 /// </summary>
 internal sealed class CodexSaveState
@@ -112,6 +123,7 @@ internal sealed class CodexSaveState
     public List<ResearchAwardRecord> ResearchAwards {get;set;}=new();
     public List<PracticeStateRecord> PracticeStates {get;set;}=new();
     public List<RecentPracticeEventRecord> RecentPracticeEvents {get;set;}=new();
+    public List<NpcPreferenceDiscoveryEntry> NpcPreferenceDiscoveries {get;set;}=new();
 }
 
 /// <summary>科研数据编码结果：成功、结构非法或超过总长度上限。</summary>
@@ -135,6 +147,7 @@ internal static class CodexSaveStateCodec
     internal const int MaximumResearchAwards=10_000;
     internal const int MaximumPracticeStates=16;
     internal const int MaximumRecentPracticeEvents=512;
+    internal const int MaximumNpcPreferenceDiscoveries=4096;
     internal const int MaximumStoredPracticeBase=1_000_000;
     internal const int PracticeUnitScale=100;
 
@@ -157,6 +170,7 @@ internal static class CodexSaveStateCodec
         public List<ResearchAwardRecord>? ResearchAwards {get;set;}
         public List<PracticeStateRecord>? PracticeStates {get;set;}
         public List<RecentPracticeEventRecord>? RecentPracticeEvents {get;set;}
+        public List<NpcPreferenceDiscoveryEntry>? NpcPreferenceDiscoveries {get;set;}
 
         [JsonExtensionData]
         public Dictionary<string,JsonElement>? Additional {get;set;}
@@ -193,7 +207,8 @@ internal static class CodexSaveStateCodec
             Contributions=normalized.Contributions,
             ResearchAwards=normalized.ResearchAwards,
             PracticeStates=normalized.PracticeStates,
-            RecentPracticeEvents=normalized.RecentPracticeEvents
+            RecentPracticeEvents=normalized.RecentPracticeEvents,
+            NpcPreferenceDiscoveries=normalized.NpcPreferenceDiscoveries
         },Options);
         if(serialized.Length>MaximumJsonLength)return CodexEncodeStatus.SizeLimitExceeded;
         json=serialized;
@@ -242,7 +257,8 @@ internal static class CodexSaveStateCodec
             Contributions=dto.Contributions,
             ResearchAwards=dto.ResearchAwards??new List<ResearchAwardRecord>(),
             PracticeStates=dto.PracticeStates??new List<PracticeStateRecord>(),
-            RecentPracticeEvents=dto.RecentPracticeEvents??new List<RecentPracticeEventRecord>()
+            RecentPracticeEvents=dto.RecentPracticeEvents??new List<RecentPracticeEventRecord>(),
+            NpcPreferenceDiscoveries=dto.NpcPreferenceDiscoveries??new List<NpcPreferenceDiscoveryEntry>()
         };
         if(!IsValid(candidate))return false;
         state=Normalize(candidate);
@@ -255,7 +271,8 @@ internal static class CodexSaveStateCodec
         {
             using var document=JsonDocument.Parse(json);
             if(document.RootElement.ValueKind!=JsonValueKind.Object)return false;
-            foreach(var name in new[]{"ResearchAwards","PracticeStates","RecentPracticeEvents"})
+            foreach(var name in new[]{"ResearchAwards","PracticeStates","RecentPracticeEvents",
+                        "NpcPreferenceDiscoveries"})
             {
                 if(document.RootElement.TryGetProperty(name,out var value)&&
                     value.ValueKind==JsonValueKind.Null)return true;
@@ -294,7 +311,8 @@ internal static class CodexSaveStateCodec
             Contributions=new List<ContributionRecord>(),
             ResearchAwards=new List<ResearchAwardRecord>(),
             PracticeStates=new List<PracticeStateRecord>(),
-            RecentPracticeEvents=new List<RecentPracticeEventRecord>()
+            RecentPracticeEvents=new List<RecentPracticeEventRecord>(),
+            NpcPreferenceDiscoveries=new List<NpcPreferenceDiscoveryEntry>()
         };
         if(!IsValidCore(candidate,includeContributions:false))return false;
         state=NormalizeCore(candidate,includeContributions:false);
@@ -318,7 +336,8 @@ internal static class CodexSaveStateCodec
             Contributions=new List<ContributionRecord>(),
             ResearchAwards=new List<ResearchAwardRecord>(),
             PracticeStates=new List<PracticeStateRecord>(),
-            RecentPracticeEvents=new List<RecentPracticeEventRecord>()
+            RecentPracticeEvents=new List<RecentPracticeEventRecord>(),
+            NpcPreferenceDiscoveries=new List<NpcPreferenceDiscoveryEntry>()
         };
         return Normalize(migrated);
     }
@@ -469,7 +488,16 @@ internal static class CodexSaveStateCodec
                         PlayerId=entry.PlayerId,
                         GameDay=entry.GameDay
                     }).ToList()
-                :new List<RecentPracticeEventRecord>()
+                :new List<RecentPracticeEventRecord>(),
+            NpcPreferenceDiscoveries=state.NpcPreferenceDiscoveries
+                .OrderBy(entry=>entry.NpcId,StringComparer.Ordinal)
+                .ThenBy(entry=>entry.EffectId,StringComparer.Ordinal)
+                .Select(entry=>new NpcPreferenceDiscoveryEntry
+                {
+                    NpcId=entry.NpcId,
+                    EffectId=entry.EffectId,
+                    Evidence=entry.Evidence
+                }).ToList()
         };
     }
 
@@ -477,7 +505,7 @@ internal static class CodexSaveStateCodec
     {
         if(state==null||state.Version!=CodexSaveState.CurrentVersion||
             state.Contributions==null||state.ResearchAwards==null||state.PracticeStates==null||
-            state.RecentPracticeEvents==null)return false;
+            state.RecentPracticeEvents==null||state.NpcPreferenceDiscoveries==null)return false;
         return IsValidCore(state,includeContributions:true);
     }
 
@@ -485,10 +513,19 @@ internal static class CodexSaveStateCodec
     {
         if(state==null||!Enum.IsDefined(typeof(ResearchDifficulty),state.Difficulty)||
             state.Species==null||state.Traits==null||state.Alleles==null||
-            state.Genotypes==null||state.Detections==null)return false;
+            state.Genotypes==null||state.Detections==null||state.NpcPreferenceDiscoveries==null)return false;
         if(state.Species.Count>MaximumEntriesPerKind||state.Traits.Count>MaximumEntriesPerKind||
             state.Alleles.Count>MaximumEntriesPerKind||state.Genotypes.Count>MaximumEntriesPerKind||
             state.Detections.Count>MaximumEntriesPerKind)return false;
+        if(state.NpcPreferenceDiscoveries.Count>MaximumNpcPreferenceDiscoveries)return false;
+        var discoveryKeys=new HashSet<(string NpcId,string EffectId)>();
+        foreach(var entry in state.NpcPreferenceDiscoveries)
+        {
+            if(entry==null||!NoExtra(entry.Additional)||!ValidId(entry.NpcId)||!ValidId(entry.EffectId)||
+                entry.Evidence is not (NpcPreferenceDiscoveryEvidence.HighMatch or
+                    NpcPreferenceDiscoveryEvidence.SevereMismatch)||
+                !discoveryKeys.Add((entry.NpcId,entry.EffectId)))return false;
+        }
         var speciesKeys=new HashSet<(string,string,int)>();
         foreach(var entry in state.Species)
         {

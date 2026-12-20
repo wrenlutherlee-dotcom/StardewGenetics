@@ -55,6 +55,8 @@ $baseFiles = @(
     'assets/genetics.json',
     'assets/breeding.json',
     'assets/evaluation.json',
+    'assets/seed_pricing.json',
+    'assets/npc_preferences.json',
     'assets/founder_sources.json',
     'assets/views/GeneticsBrowser.sml',
     'assets/views/Codex.sml',
