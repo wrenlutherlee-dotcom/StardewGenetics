@@ -1517,5 +1517,8 @@
   "commission.feedback.inventory-full": "请先腾出背包空间再交付该委托。",
   "commission.feedback.material-changed": "材料已变化或不再符合该委托。",
   "commission.feedback.delivery-failed": "交付失败，未消耗任何材料。",
-  "commission.feedback.delivery-unavailable": "游戏正在保存或切换状态，暂时无法交付；物品未被消耗。"
+  "commission.feedback.delivery-unavailable": "游戏正在保存或切换状态，暂时无法交付；物品未被消耗。",
+  "commission.feedback.escrow-inventory-full": "该特别订单已完成，正在等待结算托管材料。请至少腾出一个背包空槽；材料与奖励不会丢失，结算会自动继续。",
+  "commission.feedback.escrow-invalid": "该已完成特别订单的托管材料未通过权威校验。未消耗任何材料；请检查日志或重新加载有效存档。",
+  "commission.feedback.quest-completion-pending": "交付已记录，但游戏尚未确认任务完成。系统会自动重试，无需再次交付材料。"
 }

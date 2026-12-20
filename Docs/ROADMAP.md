@@ -483,3 +483,10 @@ A 阶段已完成 C31/C32/H51–H53 扩展能力核查与 Core/Host 开发冻结
 - **实现概览**：Base 新增 `Gameplay/Commissions/CommissionContent.cs`、`assets/breeding_commissions.json`（17 条中英模板：8 普通+9 特别订单，设置默认 15%/20%）、`Commissions/CommissionRuntime.cs`、`SmapiCommissionHook.cs`，扩展 `WorkbenchContent` 派生 `Data/SpecialOrders`/`Strings/SpecialOrderStrings`、`FinalContentAssets` 失效队列、`CodexRuntime.SettleCommissionReward` 经验结算、`ModEntry` 接线与 26 个 `commission.*` 本地化键；Host 新增 `IGeneticsHostCommissions`/`HostCommissionService`、能力位 `Commissions=1<<20`、`StartupApi`/`ModEntry` 接线、`"commission"` 消费原因与恢复日志校验、`ReturnedDonations` 受管物品取出放行；`scripts/package-dev.ps1` 纳入新资产。
 - **验证**：仅源码/静态调用链自审、JSON/内容/本地化语法与键对称检查、默认模板静态可达性核对、Release 编译（`StardewGenetics.sln`，0 错误，Base 保留既有 2 组 SpaceCore MSB3277 警告、无新增 C# 警告）与 `git diff --check`；未新增测试工程/用例，未运行测试套件或游戏模拟。自动化/静态检查通过不等于实机验收；公告栏/订单板真实生成、交付事务、特别订单托管/完成/失败归还、读档对账、XP 实发与本地化显示等待实机复验。
 - **同步文档**：`Docs/ARCHITECTURE.md`、`BASE_DESIGN.md`、`REQUIREMENTS.md`、`EXTENSIONS.md`、`PERSISTENCE.md`、`API.md`、`ROADMAP.md`、`TESTING.md`、`StardewGenetics.Base/README.md`、`StardewGenetics.Host/Docs/API.md`、`StardewGenetics.Host/Docs/MODULES.md`。
+
+
+## Alpha R6-R1 委托事务与兼容性收敛（2026-12-20，自动化验收候选；实机未验证；未提交）
+
+- **基线与边界**：基线 `7ec991dc0155b4fffdd87204b445bff0fb0039ca`；仅处理 R1-A/B/C/D，不新增玩法或模板、不调整经济/经验、Core 未改；保持三项安全门禁（`false/true/true`）；未 push、未改 master、未查 Actions、未发布。
+- **修复摘要**：R1-A 将特别订单刷新从高优先级完整替换改为低优先级观察前缀 + 后置候选注入，保持原版与第三方候选兼容、未触发零改动；R1-B 修复托管状态判断阻塞缺陷、强化托管预验证/返还失败恢复、失物招领取出唯一性与身份验证；R1-C 普通任务完成/好感/经验可恢复且幂等、特别订单 Complete 托管清空后本地奖励恢复不依赖 Host 写入门禁、事实键仅防重复不推断任务完成、重试/提示节流；R1-D 保留空槽暂存保护并增加满包明确提示与自动恢复路径（直接消费需扩展 Host 容器/恢复体系，本轮不做）。
+- **验证**：静态调用链核查、JSON/本地化校验（对称 1522 键，29 个 `commission.*`）、Release 编译 0 错误（Base 保留既有 2 组 SpaceCore MSB3277 警告，无新增 C# 警告）、`git diff --check`；无新增测试/未运行测试或模拟。实机未验收；详见 REQUIREMENTS/ARCHITECTURE/TESTING 的 Alpha R6-R1 节。

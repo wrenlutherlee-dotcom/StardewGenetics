@@ -22,6 +22,7 @@ internal static class SmapiConsumptionHook
     private static Func<Farmer,Item,int,bool,bool>? shippingMove;
     private static Func<bool>? settle;
     private static Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? shopSeedPurchase;
+    private static Func<Item,bool>? returnedDonationWithdrawal;
     private static readonly Dictionary<ShopMenu,SmapiContainerDiscovery.Stock> buybacks=new(ReferenceEqualityComparer.Instance);
     [ThreadStatic] private static GiftScope? gift;
     [ThreadStatic] private static SaleScope? sale;
@@ -52,12 +53,14 @@ internal static class SmapiConsumptionHook
         Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool> executeTransfer,
         Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool> executeRetirement,
         Func<Farmer,Item,int,bool,bool> executeShipping,Func<bool> settleBeforeNight,
-        Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? executeShopSeedPurchase=null)
+        Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? executeShopSeedPurchase=null,
+        Func<Item,bool>? validateReturnedDonationWithdrawal=null)
     {
         consume=execute??throw new ArgumentNullException(nameof(execute));
         block=onUncertain??throw new ArgumentNullException(nameof(onUncertain));
         transfer=executeTransfer;retire=executeRetirement;shippingMove=executeShipping;settle=settleBeforeNight;
         shopSeedPurchase=executeShopSeedPurchase;
+        returnedDonationWithdrawal=validateReturnedDonationWithdrawal;
         void Patch(Type type,string name,Type[] args,string prefix,string? finalizer=null)
         {
             var target=SmapiHarmonyTargets.Declared(type,name,args);
@@ -373,9 +376,11 @@ internal static class SmapiConsumptionHook
         // Alpha R6：失败特别订单退回原版 Lost & Found 的遗传材料仍保留完整 modData 绑定；
         // 原版取出流程使用 getOne() 复制物品并同步移除原归还记录，不改变 Core 活跃材料数量，允许按原版零价取出。
         if(string.Equals(shop.ShopId,"ReturnedDonations",StringComparison.Ordinal)&&
-            info.ItemToSyncStack==null&&item is Item returned&&SmapiBatchHook.IsManaged(returned)&&
-            Game1.player!=null&&Host(Game1.player)&&Game1.player.team?.returnedDonations!=null&&
-            Game1.player.team.returnedDonations.Any(entry=>ReferenceEquals(entry,returned)))
+            info.ItemToSyncStack==null&&info.Price==0&&info.Stock==1&&item is Item returned&&
+            SmapiBatchHook.IsManaged(returned)&&Game1.player!=null&&Host(Game1.player)&&
+            Game1.player.team?.returnedDonations!=null&&
+            Game1.player.team.returnedDonations.Any(entry=>ReferenceEquals(entry,returned))&&
+            returnedDonationWithdrawal?.Invoke(returned)==true)
             return true;
         var actual=info.ItemToSyncStack as Item;
         if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))

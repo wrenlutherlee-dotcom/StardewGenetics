@@ -301,3 +301,11 @@
 - `Commissions/CommissionRuntime.cs` + `SmapiCommissionHook.cs`：普通公告栏后置生成（`Utility.getQuestOfTheDay`，仅替换原版非空任务、不增槽位/不保证每日）；特别订单候选刷新前缀（`SpecialOrder.UpdateAvailableSpecialOrders`，仅 `orderType==""`，保持原版随机序列与 2 槽位、不保证每周）；`SpecialOrder.GetSpecialOrder` 实例元数据写入 `preSelectedItems["StardewGenetics.Base/commission"]`；`NPC.tryToReceiveActiveObject` 高优先级统一交付（Host 成功后才推进，不合格不消耗、无关物品交还原版）；`DonateObjective.IsValidItem` 前缀；`SpecialOrder.Update` 完成时先 Host 托管消耗并幂等结算 XP、失败时空槽不足暂停等待、失败/到期由原版 `OnFail` 原样归还；Quest/SpecialOrder 文本 getter 后置按快照动态本地化且不显示内部效果 ID。
 - `WorkbenchContent`：请求 `CommissionContent`，编辑 `Data/SpecialOrders`（`sg.commission.<templateId>`、`RequiredTags="sg_commission_direct_only"`、Donate 目标/数量 `{sg_quantity}`、原版 Money/Friendship 奖励、`CustomFields` 快照、无世界 DropBox）与 `Strings/SpecialOrderStrings`；`WorkbenchFinalContentState` 在内容失效时排队失效派生资产。`CodexRuntime.SettleCommissionReward` 复用 `ProgressionEngine`/`ProgressionSettlementCoordinator` 与 `ResearchKind.Commission` 稳定事实键幂等结算 SpaceCore 经验。`i18n/default.json` 与 `zh.json` 对称新增 26 个 `commission.*` 键。
 - 保持 `RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`、`RealRemoteWritesEnabled=false`；仅单人主机生效，不新增多人同步/远端写入/独立 UI/存档文件；Host API 能力位 `Commissions=1<<20` 与 `IGeneticsHostCommissions` 为必需依赖。验证仅静态核查、JSON/本地化检查、默认模板静态可达性核对、Release 编译与 `git diff --check`；未新增测试/未运行测试或模拟，真实游戏验收待实机。
+
+
+## Alpha R6-R1 委托事务与兼容性收敛（2026-12-20，自动化验收候选；实机未验证）
+
+- **R1-A**：`SmapiCommissionHook` 对 `SpecialOrder.UpdateAvailableSpecialOrders` 改为低优先级观察前缀 + 后置注入；原版方法完整保留资格/刷新/随机/重复/第三方候选，委托候选仅在证明刷新后按概率注入，候选满 2 时替换最后一个同类型候选，不增槽位；未触发零改动。
+- **R1-C**：`CommissionRuntime` 普通任务收尾改为 `FinalizeNormalQuest` + 周期本地对账，原版完成未确认时保留进度 0 自动重试，好感使用 `StardewGenetics.Base/commission.friendship.v1` 标记单次，经验独立幂等；特别订单 `Complete` 托管清空后可用本地奖励路径恢复（`CodexRuntime.CommissionRewardRecorded` 仅跳过重复 XP，不推断任务完成），`CanOperate` 增加 Host 写入门禁；托管失败重试/提示节流。`i18n/default.json` 与 `zh.json` 对称新增 `escrow-inventory-full`、`escrow-invalid`、`quest-completion-pending`（共 29 个 `commission.*` 键）。
+- **R1-D**：保留“空槽暂存后 Host 联合事务消耗”保护并增加清晰本地化提示与自动恢复路径（腾出 1 空槽即继续）；不重构 Host 容器体系。
+- 未新增玩法/模板、未调整经济/经验、Core 未改；保持三项安全门禁（`false/true/true`）。验证仅静态核查、JSON/本地化校验、Release 编译与 `git diff --check`，未运行测试或模拟；实机未验收。

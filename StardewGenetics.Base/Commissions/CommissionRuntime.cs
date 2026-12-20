@@ -40,6 +40,9 @@ internal sealed record CommissionDeliveryTarget(
     int Remaining,
     int Total);
 
+/// <summary>特别订单候选刷新观察：记录原版刷新前同类型候选，用于后置仅在实际刷新后注入委托候选。</summary>
+internal sealed record CommissionRefreshObservation(bool ForceRefresh,SpecialOrder[] BeforeOrders);
+
 /// <summary>
 /// Alpha R6 育种委托运行时：复用 Host 权威材料身份/事务、Base 内容配置与科研进度契约，
 /// 在真实原版日常任务生成、特别订单候选刷新、NPC 交付与特别订单更新入口接入；
@@ -49,6 +52,7 @@ internal sealed class CommissionRuntime
 {
     internal const string QuestModDataKey="StardewGenetics.Base/commission.instance.v1";
     internal const string QuestProgressKey="StardewGenetics.Base/commission.remaining.v1";
+    internal const string QuestFriendshipKey="StardewGenetics.Base/commission.friendship.v1";
     internal const string SpecialOrderPreSelectedKey="StardewGenetics.Base/commission";
 
     private readonly IModHelper helper;
@@ -66,7 +70,9 @@ internal sealed class CommissionRuntime
     private bool reconcilePending;
     private long tickCounter;
     private long nextReconcileTick;
+    private long nextLocalReconcileTick;
     private readonly Dictionary<string,long> retryAfter=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,long> completionNoticeAfter=new(StringComparer.Ordinal);
     private readonly Dictionary<string,long> lastFeedbackTick=new(StringComparer.Ordinal);
     private readonly HashSet<string> settledExperiences=new(StringComparer.Ordinal);
 
@@ -106,6 +112,7 @@ internal sealed class CommissionRuntime
         query=null;
         catalog=null;
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
         lastFeedbackTick.Clear();
         settledExperiences.Clear();
     }
@@ -113,9 +120,11 @@ internal sealed class CommissionRuntime
     internal void OnContentInvalidated()
     {
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
         lastFeedbackTick.Clear();
         reconcilePending=true;
         nextReconcileTick=tickCounter;
+        nextLocalReconcileTick=tickCounter;
     }
 
     internal void OnHostSaveSessionChanged(HostSaveSessionState state)
@@ -124,8 +133,10 @@ internal sealed class CommissionRuntime
         {
             reconcilePending=saveLoaded;
             nextReconcileTick=tickCounter;
+            nextLocalReconcileTick=tickCounter;
         }
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
     }
 
     internal void OnSaveLoaded()
@@ -133,7 +144,9 @@ internal sealed class CommissionRuntime
         saveLoaded=true;
         reconcilePending=true;
         nextReconcileTick=tickCounter;
+        nextLocalReconcileTick=tickCounter;
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
         lastFeedbackTick.Clear();
         settledExperiences.Clear();
     }
@@ -143,6 +156,7 @@ internal sealed class CommissionRuntime
         saveLoaded=false;
         reconcilePending=false;
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
         lastFeedbackTick.Clear();
         settledExperiences.Clear();
     }
@@ -151,17 +165,27 @@ internal sealed class CommissionRuntime
     {
         reconcilePending=true;
         nextReconcileTick=tickCounter;
+        nextLocalReconcileTick=tickCounter;
         retryAfter.Clear();
+        completionNoticeAfter.Clear();
     }
 
     internal void OnUpdateTicked()
     {
         tickCounter++;
-        if(!saveLoaded||!reconcilePending||tickCounter<nextReconcileTick)return;
-        if(!CanOperate())return;
-        reconcilePending=false;
-        nextReconcileTick=tickCounter+60;
-        ReconcileSpecialOrders();
+        if(!saveLoaded)return;
+        if(reconcilePending&&tickCounter>=nextReconcileTick&&CanOperate())
+        {
+            reconcilePending=false;
+            nextReconcileTick=tickCounter+60;
+            ReconcileSpecialOrders();
+        }
+        if(tickCounter>=nextLocalReconcileTick&&Context.IsWorldReady&&Context.IsMainPlayer&&
+            Context.ScreenId==0&&CanRunLocalRewards())
+        {
+            nextLocalReconcileTick=tickCounter+60;
+            ReconcileNormalQuests();
+        }
     }
 
     private HostApiStatus? SafeStatus()
@@ -177,8 +201,22 @@ internal sealed class CommissionRuntime
         if(!Context.IsWorldReady||!Context.IsMainPlayer||Context.ScreenId!=0||Game1.player==null)
             return false;
         var status=SafeStatus();
+        return status!=null&&AlphaRuntimePolicy.CanWriteLocalSinglePlayer(status,Context.IsMultiplayer,
+            Context.ScreenId!=0,saveLoaded,Context.IsWorldReady,Context.IsMainPlayer,Game1.player!=null);
+    }
+
+    /// <summary>
+    /// 仅执行 Base 本地奖励结算与任务完成收尾的上下文检查：不要求 Host 事务写入门禁开启，
+    /// 用于已完成特别订单在托管清空后恢复原版奖励领取，以及普通任务已扣料但完成尚未确认的本地重试。
+    /// </summary>
+    private bool CanRunLocalRewards()
+    {
+        if(!saveLoaded||!hooksInstalled||hostApi==null||inspection==null||query==null||
+            catalog==null||!catalog.RulesFrozen)return false;
+        if(!Context.IsWorldReady||!Context.IsMainPlayer||Game1.player==null)return false;
+        var status=SafeStatus();
         return status!=null&&AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,
-            Context.ScreenId!=0,requireSaveAvailable:true);
+            secondaryScreen:false,requireSaveAvailable:false)&&status.Role==HostMultiplayerRole.SinglePlayer;
     }
 
     private bool CanOfferContent()
@@ -356,87 +394,85 @@ internal sealed class CommissionRuntime
         }
     }
 
-    /// <summary>原版特别订单候选刷新前缀：按原版双槽位/确定性刷新语义注入配置概率的育种订单候选。</summary>
-    internal bool HandleUpdateAvailableSpecialOrders(string orderType,bool forceRefresh)
+    /// <summary>
+    /// 特别订单候选刷新前置观察：不拦截、不替换原版方法，只记录同类型候选引用，
+    /// 供后置在原版实际完成候选刷新后按概率注入 1 个育种委托候选。
+    /// </summary>
+    internal CommissionRefreshObservation? ObserveSpecialOrderRefresh(bool forceRefresh)
     {
         try
         {
-            if(!string.Equals(orderType,"",StringComparison.Ordinal)||!CanOfferContent())return false;
-            var snapshot=content.GetRuntimeCatalog();
-            double chance=snapshot.Settings.SpecialOrderChancePercent;
-            if(chance<=0)return false;
-            var eligible=EligibleTemplates(snapshot,CommissionType.SpecialOrder);
-            if(eligible.Count==0)return false;
-            var team=Game1.player.team;
-            foreach(var available in team.availableSpecialOrders)
-            {
-                if(available==null)continue;
-                if((available.questDuration.Value==QuestDuration.TwoDays||
-                    available.questDuration.Value==QuestDuration.ThreeDays)&&
-                    !team.acceptedSpecialOrderTypes.Contains(available.orderType.Value))
-                    available.SetDuration(available.questDuration.Value);
-            }
-            if(!forceRefresh)
-            {
-                foreach(var available in team.availableSpecialOrders)
-                    if(available!=null&&string.Equals(available.orderType.Value,orderType,StringComparison.Ordinal))
-                        return true;
-            }
-            SpecialOrder.RemoveAllSpecialOrders(orderType);
-            var list=new List<string>();
-            var list2=new List<string>();
-            foreach(var pair in DataLoader.SpecialOrders(Game1.content))
-            {
-                if(pair.Value==null||!string.Equals(pair.Value.OrderType,orderType,StringComparison.Ordinal))
-                    continue;
-                if(pair.Value.CustomFields?.ContainsKey(BaseCommissionContent.SpecialOrderMetadataField)==true)
-                    continue;
-                if(!SpecialOrder.CanStartOrderNow(pair.Key,pair.Value))continue;
-                list.Add(pair.Key);
-                list2.Add(pair.Key);
-            }
-            if(orderType=="")list.RemoveAll(id=>team.completedSpecialOrders.Contains(id));
-            var random=Utility.CreateRandom(Game1.uniqueIDForThisGame,
-                (double)Game1.stats.DaysPlayed*1.3);
-            int slots=0;
-            var breedRandom=Utility.CreateRandom(Game1.uniqueIDForThisGame,
-                (double)Game1.stats.DaysPlayed*1.3,7719.0);
-            if(breedRandom.NextDouble()*100.0<chance)
-            {
-                var template=PickWeighted(eligible,breedRandom);
-                if(template!=null)
-                {
-                    int generationSeed=breedRandom.Next();
-                    var order=SpecialOrder.GetSpecialOrder(template.SpecialOrderKey,generationSeed);
-                    if(order!=null&&TryReadSpecialOrderMetadata(order,out _))
-                    {
-                        team.availableSpecialOrders.Add(order);
-                        slots++;
-                        monitor.Log($"Base breeding special order offered: template={template.Id}, key={template.SpecialOrderKey}, seed={generationSeed}.",
-                            LogLevel.Trace);
-                    }
-                }
-            }
-            for(int index=slots;index<2;index++)
-            {
-                if(list.Count==0)
-                {
-                    if(list2.Count==0)break;
-                    list=new List<string>(list2);
-                }
-                string id=random.ChooseFrom(list);
-                var order=SpecialOrder.GetSpecialOrder(id,random.Next());
-                if(order!=null)team.availableSpecialOrders.Add(order);
-                list.Remove(id);
-                list2.Remove(id);
-            }
-            return true;
+            if(!CanOfferContent())return null;
+            var team=Game1.player?.team;
+            if(team?.availableSpecialOrders==null)return null;
+            var before=team.availableSpecialOrders
+                .Where(order=>order!=null&&string.Equals(order.orderType.Value,"",StringComparison.Ordinal))
+                .ToArray();
+            return new CommissionRefreshObservation(forceRefresh,before);
         }
         catch(Exception ex)
         {
-            monitor.Log($"Base special order breeding candidate refresh failed safely: {ex.GetType().Name}",LogLevel.Trace);
-            return false;
+            monitor.Log($"Base special order refresh observation failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            return null;
         }
+    }
+
+    /// <summary>
+    /// 特别订单候选刷新后置注入：原版方法完整保留资格、刷新、随机选择、重复限制与第三方候选；
+    /// 仅在观察证明原版确实刷新时以独立确定性 RNG 按配置概率注入至多 1 个委托候选，
+    /// 候选已满 2 个时替换最后一个同类型候选，绝不增加槽位；未触发时完全不改动原版结果。
+    /// </summary>
+    internal void InjectSpecialOrderCandidate(CommissionRefreshObservation observation)
+    {
+        if(observation==null||!CanOfferContent())return;
+        var team=Game1.player?.team;
+        if(team?.availableSpecialOrders==null)return;
+        var after=team.availableSpecialOrders
+            .Where(order=>order!=null&&string.Equals(order.orderType.Value,"",StringComparison.Ordinal))
+            .ToArray();
+        bool oldStillPresent=observation.BeforeOrders.Any(old=>
+            team.availableSpecialOrders.Any(current=>ReferenceEquals(current,old)));
+        bool refreshed=observation.BeforeOrders.Length>0
+            ?!oldStillPresent&&(observation.ForceRefresh||after.Length>0)
+            :observation.ForceRefresh||after.Length>0;
+        if(!refreshed)return;
+        var snapshot=content.GetRuntimeCatalog();
+        double chance=snapshot.Settings.SpecialOrderChancePercent;
+        if(chance<=0)return;
+        var eligible=EligibleTemplates(snapshot,CommissionType.SpecialOrder);
+        if(eligible.Count==0)return;
+        var breedRandom=Utility.CreateRandom(Game1.uniqueIDForThisGame,
+            (double)Game1.stats.DaysPlayed*1.3,7719.0);
+        if(breedRandom.NextDouble()*100.0>=chance)return;
+        var template=PickWeighted(eligible,breedRandom);
+        if(template==null)return;
+        int generationSeed=breedRandom.Next();
+        if(team.availableSpecialOrders.Any(order=>order!=null&&
+            string.Equals(order.orderType.Value,"",StringComparison.Ordinal)&&
+            string.Equals(order.questKey.Value,template.SpecialOrderKey,StringComparison.Ordinal)))return;
+        var order=SpecialOrder.GetSpecialOrder(template.SpecialOrderKey,generationSeed);
+        if(order==null||!TryReadSpecialOrderMetadata(order,out _))return;
+        var current=team.availableSpecialOrders
+            .Where(candidate=>candidate!=null&&string.Equals(candidate.orderType.Value,"",StringComparison.Ordinal))
+            .ToArray();
+        if(current.Length>=2)
+        {
+            int removeIndex=-1;
+            for(int index=team.availableSpecialOrders.Count-1;index>=0;index--)
+            {
+                var existing=team.availableSpecialOrders[index];
+                if(existing!=null&&string.Equals(existing.orderType.Value,"",StringComparison.Ordinal))
+                {
+                    removeIndex=index;
+                    break;
+                }
+            }
+            if(removeIndex<0)return;
+            team.availableSpecialOrders.RemoveAt(removeIndex);
+        }
+        team.availableSpecialOrders.Add(order);
+        monitor.Log($"Base breeding special order offered: template={template.Id}, key={template.SpecialOrderKey}, seed={generationSeed}.",
+            LogLevel.Trace);
     }
 
     /// <summary>原版 GetSpecialOrder 后置：为育种订单实例写入不可变元数据快照（保存在原版 preSelectedItems）。</summary>
@@ -892,8 +928,12 @@ internal sealed class CommissionRuntime
             try{quest.number.Value=Math.Max(1,remaining);}catch(Exception){}
             if(remaining<=0)
             {
-                CompleteNormalQuest(npc,quest,target.Metadata);
-                ShowFeedback("commission.feedback.completed",false);
+                // 已达成交付数量：禁止在完成确认前手动取消，完成失败时由周期对账自动重试。
+                quest.canBeCancelled.Value=false;
+                if(FinalizeNormalQuest(npc,quest,target.Metadata))
+                    ShowFeedback("commission.feedback.completed",false);
+                else
+                    ShowFeedback("commission.feedback.quest-completion-pending",true);
             }
             else
                 ShowFeedback("commission.feedback.delivered",false,response.ConsumedQuantity,
@@ -963,50 +1003,105 @@ internal sealed class CommissionRuntime
         catch(Exception){}
     }
 
-    private void CompleteNormalQuest(NPC npc,Quest quest,CommissionInstanceMetadata metadata)
+    /// <summary>
+    /// 普通任务收尾：仅当原版任务状态确认 completed 后才应用一次好感与幂等经验；
+    /// 若原版完成调用失败，则保留剩余进度 0 与待完成状态，由周期对账自动重试，避免任务永久卡死。
+    /// </summary>
+    private bool FinalizeNormalQuest(NPC? npc,Quest quest,CommissionInstanceMetadata metadata)
     {
-        try
+        if(quest==null)return false;
+        if(!quest.completed.Value)
         {
-            if(!quest.completed.Value)quest.questComplete();
-        }
-        catch(Exception ex)
-        {
-            monitor.Log($"Base breeding commission vanilla completion failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            try{quest.questComplete();}
+            catch(Exception ex)
+            {
+                monitor.Log($"Base breeding commission vanilla completion failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            }
         }
         if(!quest.completed.Value)
         {
-            monitor.Log("Base breeding commission completion was not confirmed by the vanilla quest state; friendship and experience rewards were withheld.",LogLevel.Warn);
-            return;
-        }
-        try
-        {
-            if(metadata.FriendshipReward>0)Game1.player.changeFriendship(metadata.FriendshipReward,npc);
-        }
-        catch(Exception ex)
-        {
-            monitor.Log($"Base breeding commission friendship reward failed safely: {ex.GetType().Name}",LogLevel.Trace);
-        }
-        SettleExperience(metadata);
-    }
-
-    private void SettleExperience(CommissionInstanceMetadata metadata)
-    {
-        if(!settledExperiences.Add(metadata.InstanceId))return;
-        try
-        {
-            string factKey="commission.v1:"+metadata.InstanceId;
-            bool handled=codex.SettleCommissionReward(factKey,metadata.ExperienceReward);
-            if(!handled)
+            string noticeKey="quest-completion|"+metadata.InstanceId;
+            if(!completionNoticeAfter.TryGetValue(noticeKey,out long next)||Game1.ticks>=next)
             {
-                settledExperiences.Remove(metadata.InstanceId);
-                monitor.Log($"Base breeding commission XP settlement was not applied for '{metadata.TemplateId}'; reward remains at-most-once.",
-                    LogLevel.Warn);
+                completionNoticeAfter[noticeKey]=Game1.ticks+300;
+                monitor.Log("Base breeding commission completion was not confirmed by the vanilla quest state; completion and rewards remain pending for automatic retry.",LogLevel.Warn);
+            }
+            return false;
+        }
+        bool friendshipApplied=quest.modData.TryGetValue(QuestFriendshipKey,out var appliedFor)&&
+            string.Equals(appliedFor,metadata.InstanceId,StringComparison.Ordinal);
+        if(!friendshipApplied)
+        {
+            if(metadata.FriendshipReward<=0)
+            {
+                try{quest.modData[QuestFriendshipKey]=metadata.InstanceId;}catch(Exception){}
+            }
+            else
+            {
+                NPC? target=npc??Game1.getCharacterFromName(metadata.NpcId);
+                if(target!=null)
+                {
+                    try
+                    {
+                        Game1.player.changeFriendship(metadata.FriendshipReward,target);
+                        quest.modData[QuestFriendshipKey]=metadata.InstanceId;
+                    }
+                    catch(Exception ex)
+                    {
+                        monitor.Log($"Base breeding commission friendship reward failed safely: {ex.GetType().Name}",LogLevel.Trace);
+                    }
+                }
             }
         }
+        if(!TrySettleExperience(metadata))
+            monitor.Log($"Base breeding commission XP settlement is deferred for '{metadata.TemplateId}'; task completion is retained and will retry locally.",LogLevel.Trace);
+        return true;
+    }
+
+    private void ReconcileNormalQuests()
+    {
+        var player=Game1.player;
+        if(player?.questLog==null)return;
+        foreach(var quest in player.questLog.ToArray())
+        {
+            if(quest==null||!TryReadNormalMetadata(quest,out var metadata)||metadata==null)continue;
+            int remaining=ReadNormalRemaining(quest,metadata);
+            if(!quest.completed.Value&&remaining>0)continue;
+            if(!quest.completed.Value&&remaining<=0)quest.canBeCancelled.Value=false;
+            FinalizeNormalQuest(null,quest,metadata);
+        }
+    }
+
+    /// <summary>
+    /// 幂等协调委托经验：先检查既有科研奖励记录（仅用于避免重复调用，不用于推断任务完成），
+    /// 再在 Base 本地奖励上下文可用时经既有 ProgressionSettlementCoordinator 结算一次。
+    /// 返回 false 仅表示本地结算上下文尚未就绪、需要稍后重试；终态失败记录警告并按至多一次继续任务流程。
+    /// </summary>
+    private bool TrySettleExperience(CommissionInstanceMetadata metadata)
+    {
+        string id=metadata.InstanceId;
+        if(settledExperiences.Contains(id))return true;
+        string factKey="commission.v1:"+id;
+        try
+        {
+            if(codex.CommissionRewardRecorded(factKey))
+            {
+                settledExperiences.Add(id);
+                return true;
+            }
+            if(!codex.CanSettleCommissionReward())return false;
+            if(!settledExperiences.Add(id))return true;
+            bool handled=codex.SettleCommissionReward(factKey,metadata.ExperienceReward);
+            if(!handled)
+                monitor.Log($"Base breeding commission XP settlement was not applied for '{metadata.TemplateId}'; task completion continues and the reward remains at-most-once.",
+                    LogLevel.Warn);
+            return true;
+        }
         catch(Exception ex)
         {
-            settledExperiences.Remove(metadata.InstanceId);
+            settledExperiences.Remove(id);
             monitor.Log($"Base breeding commission XP settlement failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            return false;
         }
     }
 
@@ -1090,40 +1185,41 @@ internal sealed class CommissionRuntime
             bool hasEscrow=HasEscrow(order);
             if(!hasEscrow)
             {
-                // 托管已清空且经验已在本次会话处理：仅剩原版奖励领取/移除流程，无需阻断 Update。
+                // 订单已经完成且 Host 托管已清空：先用持久科研记录判断经验是否已登记；
+                // 该判断只用于避免重复结算，不用于推断任务完成或材料消耗（二者由订单状态与托管实况独立证明）。
                 if(settledExperiences.Contains(metadata.InstanceId))return true;
-                if(!CanOperate())return false;
-                SettleExperience(metadata);
-                return true;
+                if(!CanRunLocalRewards())return false;
+                if(TrySettleExperience(metadata))return true;
+                AnnounceCompletionWaiting(order,"local-wait","commission.feedback.completion-waiting");
+                return false;
             }
             // 委托订单已完成但当前不能安全访问 Host 事务时，必须暂停原版 Update，
             // 避免尚未消耗 donatedItems 托管材料就发放奖励并移除订单造成材料丢失。
             if(!CanOperate())
             {
-                LogCompletionBlocked(order);
+                AnnounceCompletionWaiting(order,"blocked","commission.feedback.completion-waiting");
                 return false;
             }
-            string throttleKey=order.questKey.Value+"|"+order.generationSeed.Value.ToString(CultureInfo.InvariantCulture);
+            string orderKey=order.questKey.Value+"|"+order.generationSeed.Value.ToString(CultureInfo.InvariantCulture);
+            string retryKey="escrow|"+orderKey;
+            if(retryAfter.TryGetValue(retryKey,out long next)&&Game1.ticks<next)return false;
             var response=commissions!.ConsumeCompletedSpecialOrderEscrow(BaseOfficialContent.OwnerId,
                 new HostCommissionEscrowRequest(order.questKey.Value,order.generationSeed.Value));
             if(response.Status!=HostOperationStatus.Completed)
             {
-                if(retryAfter.TryGetValue(throttleKey,out long next)&&Game1.ticks<next)return false;
-                retryAfter[throttleKey]=Game1.ticks+30;
-                string code=response.Status==HostOperationStatus.RecoveryRequired
-                    ?"commission.feedback.recovery":
-                    response.ErrorCode=="host.commission.inventory_full"
-                        ?"commission.feedback.inventory-full":"commission.feedback.delivery-failed";
-                ShowFeedback(code,true);
-                monitor.Log($"Base breeding special order escrow settlement delayed ({response.Status}/{response.ErrorCode}): {order.questKey.Value}.",
-                    LogLevel.Warn);
+                retryAfter[retryKey]=Game1.ticks+15;
+                AnnounceCompletionWaiting(order,"escrow",CompletionFeedbackKey(response));
                 return false;
             }
-            retryAfter.Remove(throttleKey);
+            retryAfter.Remove(retryKey);
             if(response.ConsumedStacks>0)
                 monitor.Log($"Base breeding special order escrow consumed {response.ConsumedStacks} stack(s), {response.ConsumedQuantity} item(s).",
                     LogLevel.Trace);
-            SettleExperience(metadata);
+            if(!TrySettleExperience(metadata))
+            {
+                AnnounceCompletionWaiting(order,"local-wait","commission.feedback.completion-waiting");
+                return false;
+            }
             return true;
         }
         catch(Exception ex)
@@ -1139,16 +1235,28 @@ internal sealed class CommissionRuntime
         catch(Exception){return false;}
     }
 
-    private void LogCompletionBlocked(SpecialOrder order)
+    private static string CompletionFeedbackKey(HostCommissionEscrowResult response)
+    {
+        if(response.Status==HostOperationStatus.RecoveryRequired||
+            response.ErrorCode=="host.commission.recovery_required")
+            return "commission.feedback.recovery";
+        if(response.ErrorCode=="host.commission.inventory_full")
+            return "commission.feedback.escrow-inventory-full";
+        if(response.ErrorCode is "host.commission.escrow_invalid" or "host.commission.order_unavailable")
+            return "commission.feedback.escrow-invalid";
+        return "commission.feedback.delivery-failed";
+    }
+
+    private void AnnounceCompletionWaiting(SpecialOrder order,string phase,string code)
     {
         try
         {
-            string throttleKey="blocked|"+order.questKey.Value+"|"+
+            string noticeKey=phase+"|"+order.questKey.Value+"|"+
                 order.generationSeed.Value.ToString(CultureInfo.InvariantCulture);
-            if(retryAfter.TryGetValue(throttleKey,out long next)&&Game1.ticks<next)return;
-            retryAfter[throttleKey]=Game1.ticks+60;
-            ShowFeedback("commission.feedback.completion-waiting",true);
-            monitor.Log($"Base breeding special order completion is waiting for the single-player host transaction gate: {order.questKey.Value}.",
+            if(completionNoticeAfter.TryGetValue(noticeKey,out long next)&&Game1.ticks<next)return;
+            completionNoticeAfter[noticeKey]=Game1.ticks+300;
+            if(Context.ScreenId==0)ShowFeedback(code,true);
+            monitor.Log($"Base breeding special order completion is waiting ({phase}/{code}): {order.questKey.Value}.",
                 LogLevel.Warn);
         }
         catch(Exception){}

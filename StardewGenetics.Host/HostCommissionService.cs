@@ -123,6 +123,7 @@ internal sealed class HostCommissionService
         }
         catch(Exception)
         {
+            session.BlockTransactions();
             blocked=true;
             errorCode="host.commission.internal_error";
             return false;
@@ -297,7 +298,7 @@ internal sealed class HostCommissionService
             SmapiItemFingerprint.Compute(actual)==fingerprint&&
             SmapiItemFingerprint.Compute(actual,true)==stable&&
             actual.modData.TryGetValue(SmapiMaterialBinding.Key,out var current)&&current==bindingRaw;
-        bool SourceAvailable()=>OrderAvailable(order,SpecialOrderStatus.Complete)&&playerIndex<player.Items.Count;
+        bool SourceAvailable()=>OrderAvailable(order)&&playerIndex<player.Items.Count;
         Item? ReadSource()=>player.Items[playerIndex];
         void WriteSource(Item? value)=>player.Items[playerIndex]=value;
         var destination=HostExactEmptySlotWrite<Item>.ReserveList(item,order.donatedItems,donatedIndex,
@@ -338,16 +339,25 @@ internal sealed class HostCommissionService
             if(item!=null)pending.Add((index,item));
         }
         if(pending.Count==0)return new(HostOperationStatus.Completed);
+        // 当前实现复用既有玩家背包联合事务完成精确消耗；先确认至少存在一个可复用空槽，
+        // 避免在背包已满时对托管堆叠执行昂贵的核心状态恢复/身份校验。
+        if(FindEmptyPlayerSlot(-1)<0)
+            return new(HostOperationStatus.Rejected,"host.commission.inventory_full");
         if(pending.Any(entry=>!SmapiBatchHook.IsManaged(entry.Item)||entry.Item.Stack<=0))
             return RejectEscrow("host.commission.escrow_invalid");
         try
         {
+            foreach(var (index,item) in pending)
+            {
+                if(!ReferenceEquals(order.donatedItems[index],item)||!ValidateEscrowItem(item,out _))
+                    return blocked
+                        ?RejectEscrow("host.commission.recovery_required",HostOperationStatus.RecoveryRequired)
+                        :RejectEscrow("host.commission.escrow_invalid");
+            }
             int consumedStacks=0,consumedQuantity=0;
             foreach(var (index,item) in pending)
             {
-                if(!ReferenceEquals(order.donatedItems[index],item))
-                    return RejectEscrow("host.commission.escrow_invalid");
-                if(!ValidateEscrowItem(item,out var bindingId))
+                if(!ReferenceEquals(order.donatedItems[index],item)||item.Stack<=0)
                     return RejectEscrow("host.commission.escrow_invalid");
                 int playerSlot=FindEmptyPlayerSlot(-1);
                 if(playerSlot<0)
@@ -380,8 +390,10 @@ internal sealed class HostCommissionService
                         consumedStacks,consumedQuantity);
                 }
                 var restore=MovePlayerToDonated(order,playerSlot,index,item);
-                if(restore==JointCommitStatus.RecoveryRequired)
+                if(restore!=JointCommitStatus.Committed)
                 {
+                    // 消费未提交但托管返还未能证明完成：不能放行奖励或让物品脱离托管，
+                    // 必须阻塞并等待读档/恢复，避免出现已消耗判定不一致或免费保留材料。
                     session.BlockTransactions();
                     blocked=true;
                     return new(HostOperationStatus.RecoveryRequired,"host.commission.recovery_required",
@@ -425,6 +437,7 @@ internal sealed class HostCommissionService
         }
         catch(Exception)
         {
+            session.BlockTransactions();
             blocked=true;
             return false;
         }

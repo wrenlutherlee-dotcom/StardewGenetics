@@ -1517,5 +1517,8 @@
   "commission.feedback.inventory-full": "Make room in your inventory before handing in this commission.",
   "commission.feedback.material-changed": "The material changed or is no longer valid for this commission.",
   "commission.feedback.delivery-failed": "Delivery failed; no items were consumed.",
-  "commission.feedback.delivery-unavailable": "Delivery is temporarily unavailable while the game is saving or another transition is in progress; the item was not consumed."
+  "commission.feedback.delivery-unavailable": "Delivery is temporarily unavailable while the game is saving or another transition is in progress; the item was not consumed.",
+  "commission.feedback.escrow-inventory-full": "This completed special order is waiting to settle its escrowed materials. Free at least one inventory slot; your materials and rewards are safe and settlement will continue automatically.",
+  "commission.feedback.escrow-invalid": "This completed special order's escrowed materials failed authoritative validation. Nothing was consumed; check the log or reload a valid save.",
+  "commission.feedback.quest-completion-pending": "Delivery was recorded, but the game has not confirmed quest completion yet. It will retry automatically; no additional materials are needed."
 }

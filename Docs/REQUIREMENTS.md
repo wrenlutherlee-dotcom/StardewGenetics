@@ -972,3 +972,13 @@ Base 实现现状与差异（2026-12-17 B0.3 源码核查；B1 已替换为正�
 - **奖励**：遗传学经验仅完成时以既有 `ResearchKind.Commission` 与 SpaceCore 经验入口结算，稳定事实键 + 既有 `ResearchAwardRecord` 去重/至多一次调用，防接受即发、部分交付重复发、重复领取、存读档重复结算、取消/失败发奖；金币/好感优先原版字段与奖励类，不新增经验体系。
 - **持久化与本地化**：普通任务在 `Quest.modData` 保存实例快照与剩余进度；特别订单数据资产携带静态模板快照，实例元数据保存在原版 `preSelectedItems["StardewGenetics.Base/commission"]`，托管物品保存在原版 `donatedItems` 并对应 Core 活跃材料；读档/日初/会话恢复对账；`i18n/default.json` 与 `zh.json` 对称新增 26 个 `commission.*` 键，中英文文本与动态占位符显示不泄露内部效果 ID/隐藏数值；默认文档只更新既有文件。
 - **验证与状态**：本轮仅执行源码/静态调用链核查、JSON/内容/本地化语法与键对称检查、默认模板静态可达性核对、相关工程 Release 编译与 `git diff --check`；未新增测试工程或用例，未运行测试套件或游戏模拟，未 push、未改 master、未查询 Actions、未发布。Release 编译通过（Base 保留既有 2 组 SpaceCore MSB3277 警告，无新增 C# 警告）仅代表自动化验收候选，不等于实机验收；真实游戏公告栏/订单板、交付事务、托管/失败归还、存读档与 XP 实发均待实机复验。
+
+
+## Alpha R6-R1 委托事务与兼容性收敛（2026-12-20，自动化验收候选；实机未验证；未提交）
+
+- **范围/状态**：基线 `7ec991dc0155b4fffdd87204b445bff0fb0039ca`，分支 `feature/core-extraction-opencode`。仅收敛 R1-A 生成兼容性、R1-B 托管/归还生命周期、R1-C 完成与奖励恢复一致性、R1-D 完成消耗空槽依赖；不新增玩法/模板、不调整经济经验、Core 未改；保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；不 push、不改 master、不查 Actions、不发布。
+- **R1-A**：`UpdateAvailableSpecialOrders` 由高优先级完整替换改为“低优先级只读观察前缀 + 后置候选注入”，完整保留原版与第三方候选资格、刷新、随机选择、重复限制与其他补丁；未触发时零改动；触发时独立确定性 RNG、最多注入 1 个委托候选、候选满 2 时替换最后一个同类型候选、不增槽位、不重复同模板。
+- **R1-B**：修复进行中订单托管误用 `Complete` 状态检查导致托管失败的实际缺陷；托管前/消耗前身份校验；完成消耗先检查空槽并对全部待消耗堆叠预验证，部分失败返还必须 Committed 否则阻塞恢复；失物招领受管物品取出新增 Host 身份/活跃/数量/映射/唯一性（归还列表、扫描容器、ShopMenu 持有物）只读校验，仅放行 `ReturnedDonations` 零价 Stock=1 的原始归还条目；不扩大零价范围、不绕过 Host 门禁；部分拆分保持独立 MaterialId；失败/到期原样归还；未引入全局活跃材料清理且各路径不终止仍有实体物品的 Core 记录。
+- **R1-C**：普通任务以原版 `quest.completed` 为完成依据，未确认时周期自动重试，好感单次 modData 标记，经验独立幂等；特别订单区分 Host 写入门禁与 Base 本地奖励恢复，Complete 且托管清空后依据既有科研奖励记录仅跳过重复 XP、不推断任务完成；经验未就绪可重试、终态失败不阻塞原版奖励/任务清理；托管消耗重试与提示节流；取消/失败/到期不发奖；重复 Update/领取/存读档保持至多一次。
+- **R1-D**：确认直接消费 `donatedItems` 需要扩展 Host 容器扫描/恢复日志/槽位证据体系，属于大规模重构，不采用；保留空槽暂存保护并新增清晰本地化提示 `commission.feedback.escrow-inventory-full` 与自动恢复路径（腾出 1 个空槽即继续、订单保持 Complete、材料和奖励不丢失），无效托管提示 `escrow-invalid`。
+- **验证**：仅源码/静态调用链核查、JSON/本地化键对称检查、Release 编译与 `git diff --check`；未新增测试工程/用例，未运行测试或游戏模拟。编译/静态检查通过不代表实机验收；第三方特别订单模组兼容、真实刷新/托管/取回/完成恢复/空槽提示待实机复验。

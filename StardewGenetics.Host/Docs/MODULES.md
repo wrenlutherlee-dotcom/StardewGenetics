@@ -285,3 +285,11 @@ Host 负责游戏成熟时机、空间候选、蜂房及环境采集、自然授
 - `HostJointTransactionExecutor.cs`/`HostJointRecoveryJournal.cs`：消费原因白名单加入 `"commission"`，恢复校验将其归入需规范玩家槽位的原因并复用既有计划/事件/指纹校验，不改变其他原因语义。
 - `SmapiConsumptionHook.cs`：`PurchasePrefix` 对 `ShopId=="ReturnedDonations"`、`ItemToSyncStack==null`、受管物品且仍在 `team.returnedDonations` 的零价取出放行原版流程，保留 `getOne()` 的完整 `modData` 与 Core 绑定；顺手补齐既有非受管分支 `Game1.player` 空值防护。
 - 未改动 Core；未新增测试；真实游戏 Hook/事务/归还取回/恢复行为待实机验证。
+
+
+## Alpha R6-R1 育种委托 Host 模块修正（2026-12-20）
+
+- `HostCommissionService.cs`：修复 `MovePlayerStackToDonated` 的 `SourceAvailable` 误用 `SpecialOrderStatus.Complete` 导致进行中订单托管始终拒绝的缺陷；`ConsumeCompletedSpecialOrderEscrow` 增加空槽早检、全量预验证与返还失败阻塞恢复；`MoveDonatedToPlayer`/`MovePlayerToDonated` 保持 Complete 阶段校验与精确引用/补偿。
+- `ModEntry.cs`：`SmapiConsumptionHook.Install` 传入 `ValidateReturnedDonationWithdrawal`；新增 `ReturnedDonationMaterialId` 与失物招领取回只读验证（单主机会话/存档/绑定活跃/数量/映射/归还列表唯一/已扫描容器与 ShopMenu 持有物无副本），验证失败仅拒绝放行、不清理/不删除物品。
+- `SmapiConsumptionHook.cs`：新增静态 `returnedDonationWithdrawal` 回调与安装参数；`PurchasePrefix` 的 `ReturnedDonations` 分支收窄为 `ItemToSyncStack==null && Price==0 && Stock==1`、仍在 `returnedDonations` 且回调验证通过才放行原版 `getOne()` 流程。
+- 保持 `HostJointTransactionExecutor`/`HostJointRecoveryJournal` 的 `"commission"` 原因与玩家槽位校验；未新增 Host 容器扫描/恢复类型，未改 Core 或公共 API 签名。

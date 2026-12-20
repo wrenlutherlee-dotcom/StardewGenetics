@@ -277,7 +277,7 @@ public sealed class ModEntry : Mod
                     SmapiInventoryAddHook.Install(harmony,TryAutoStackIncomingItem);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                         InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
-                        TryPurchaseShopSeed);
+                        TryPurchaseShopSeed,ValidateReturnedDonationWithdrawal);
                     marketPriceCache.Reset();
                     SmapiMarketPricingHook.Reset();
                     marketValueEffectIds=startup.MarketValueEffectIds;
@@ -3011,6 +3011,75 @@ public sealed class ModEntry : Mod
                 core.Bindings,FindCachedMaterial);
         }
         return new(HostMaterialLookupStatus.UnsupportedEntity);
+    }
+
+    private static string? ReturnedDonationMaterialId(Item? item)
+    {
+        if(item==null||!SmapiBatchHook.IsManaged(item)||item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key))
+            return null;
+        if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+            string.IsNullOrWhiteSpace(binding.MaterialId))return null;
+        return binding.MaterialId;
+    }
+
+    /// <summary>
+    /// Alpha R6-R1：失物招领取回受管遗传材料前的只读身份/数量/唯一性复核。
+    /// 仅允许核心记录仍为活跃个体、数量与绑定完全一致、且当前背包/容器/持有槽/归还清单中不存在同材料副本的零价取出；
+    /// 保持原版 getOne 复制与归还列表移除流程，不绕过既有 Host 安全门禁与恢复日志。
+    /// </summary>
+    private bool ValidateReturnedDonationWithdrawal(Item item)
+    {
+        if(blocked||core==null||save==null||!save.SessionUsable||!Context.IsWorldReady||
+            !Context.IsMainPlayer||Context.IsMultiplayer||Game1.player==null||
+            !ReferenceEquals(Game1.player,sessionPlayer)||Game1.player.UniqueMultiplayerID!=sessionPlayerId||
+            string.IsNullOrWhiteSpace(sessionSaveId)||
+            !string.Equals(Constants.SaveFolderName,sessionSaveId,StringComparison.Ordinal))
+            return false;
+        try
+        {
+            var team=Game1.player.team;
+            if(team?.returnedDonations==null||!SmapiBatchHook.IsManaged(item)||
+                item.modData.ContainsKey(SmapiInheritanceCarrierBinding.Key)||item.Stack<=0||
+                !item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+                !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
+                string.IsNullOrWhiteSpace(binding.MaterialId))return false;
+            bool listed=false;
+            int returnedCopies=0;
+            foreach(var entry in team.returnedDonations)
+            {
+                if(entry==null||!SmapiBatchHook.IsManaged(entry))continue;
+                if(ReferenceEquals(entry,item))listed=true;
+                string? entryId=ReturnedDonationMaterialId(entry);
+                if(string.Equals(entryId,binding.MaterialId,StringComparison.Ordinal))returnedCopies++;
+            }
+            if(!listed||returnedCopies!=1)return false;
+            var snapshot=save.Store.Read();
+            if(string.IsNullOrWhiteSpace(snapshot.SaveId)||
+                !string.Equals(binding.SaveId,snapshot.SaveId,StringComparison.Ordinal))return false;
+            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var material=state.Lifecycle.Find(binding.MaterialId);
+            if(material==null||material.State!="core.active"||material.Quantity!=item.Stack||
+                material.Record.MaterialId!=binding.MaterialId||
+                material.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+            var lookup=HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,
+                snapshot.SaveId,core.Bindings,state.Lifecycle.Find);
+            if(!lookup.Resolved)return false;
+            if(Game1.activeClickableMenu is ShopMenu activeShop&&activeShop.heldItem is Item heldCopy&&
+                (ReferenceEquals(heldCopy,item)||
+                 string.Equals(ReturnedDonationMaterialId(heldCopy),binding.MaterialId,StringComparison.Ordinal)))
+                return false;
+            var scan=SmapiJointInventoryScanner.Scan(Game1.player,snapshot.SaveId,0,core.Bindings,
+                state.Lifecycle.Find,out _,null,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+            if(scan.Snapshot==null||scan.Issues.Count!=0)return false;
+            return !scan.Snapshot.Slots.Any(slot=>
+                string.Equals(slot.MaterialId,binding.MaterialId,StringComparison.Ordinal));
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Returned donation withdrawal validation failed closed: {ex.GetType().Name}.",LogLevel.Warn);
+            return false;
+        }
     }
 
     private static HostMaterialEligibility FailMaterialEligibility(HostMaterialLookupStatus status,string reason)=>

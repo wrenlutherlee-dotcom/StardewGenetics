@@ -888,15 +888,35 @@ internal sealed class CodexRuntime
         if(changed)MarkSharedDirty();
     }
 
+    /// <summary>当前单人主机 Base 本地奖励结算上下文是否可尝试写入 Commission 经验；不要求 Host 事务门禁开启。</summary>
+    internal bool CanSettleCommissionReward()=>
+        saveLoaded&&session.Role==CodexSessionRole.Host&&LocalKnowledgeWritable()&&
+        session.State!=null&&catalog!=null&&query!=null&&hostApi!=null&&Context.IsWorldReady&&
+        CurrentPlayerId!=null;
+
+    /// <summary>
+    /// 检查稳定 Commission 事实键是否已在既有科研奖励记录中登记（含 Unsettled/Attempted/Granted）；
+    /// 仅用于避免对同一任务实例重复调用结算，不用于推断材料消耗或任务完成状态。
+    /// </summary>
+    internal bool CommissionRewardRecorded(string factKey)
+    {
+        if(!ContributionIdentity.ValidToken(factKey)||factKey.Length>512)return false;
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||session.State==null)return false;
+        string? playerId=CurrentPlayerId;
+        if(playerId==null)return false;
+        return session.State.ResearchAwards.Any(award=>award!=null&&
+            award.Kind==ResearchKind.Commission&&
+            string.Equals(award.FactKey,factKey,StringComparison.Ordinal)&&
+            string.Equals(award.PlayerId,playerId,StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Alpha R6 育种委托经验结算：复用既有 Commission 科研事实、固定基础值范围校验、
     /// 不可重复领取登记与 SpaceCore 至多一次调用契约；稳定事实键确保保存恢复/重复触发不重复发放。
     /// </summary>
     internal bool SettleCommissionReward(string factKey,int baseExperience)
     {
-        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable()||
-            session.State==null||catalog==null||query==null||hostApi==null||!Context.IsWorldReady)
-            return false;
+        if(!CanSettleCommissionReward())return false;
         if(!ContributionIdentity.ValidToken(factKey)||factKey.Length>512||baseExperience<=0)return false;
         try
         {

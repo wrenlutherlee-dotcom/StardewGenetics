@@ -38,8 +38,8 @@ internal static class SmapiCommissionHook
             patched.Add(refresh!);
             harmony.Patch(refresh!,prefix:new HarmonyMethod(Require(nameof(SpecialOrderRefreshPrefix)))
             {
-                priority=Priority.High
-            });
+                priority=Priority.Low
+            },postfix:new HarmonyMethod(Require(nameof(SpecialOrderRefreshPostfix))));
 
             var create=AccessTools.Method(typeof(SpecialOrder),nameof(SpecialOrder.GetSpecialOrder),
                 new[]{typeof(string),typeof(int?)});
@@ -153,12 +153,22 @@ internal static class SmapiCommissionHook
         catch(Exception ex){LogSafe(ex,"daily generation");}
     }
 
-    private static bool SpecialOrderRefreshPrefix(string orderType,bool forceRefresh)
+    private static void SpecialOrderRefreshPrefix(string orderType,bool forceRefresh,
+        out CommissionRefreshObservation? __state)
+    {
+        __state=null;
+        var current=runtime;
+        if(current==null||!string.Equals(orderType,"",StringComparison.Ordinal))return;
+        try{__state=current.ObserveSpecialOrderRefresh(forceRefresh);}
+        catch(Exception ex){LogSafe(ex,"special order refresh observation");}
+    }
+
+    private static void SpecialOrderRefreshPostfix(CommissionRefreshObservation? __state)
     {
         var current=runtime;
-        if(current==null)return true;
-        try{return !current.HandleUpdateAvailableSpecialOrders(orderType,forceRefresh);}
-        catch(Exception ex){LogSafe(ex,"special order refresh");return true;}
+        if(current==null||__state==null)return;
+        try{current.InjectSpecialOrderCandidate(__state);}
+        catch(Exception ex){LogSafe(ex,"special order candidate injection");}
     }
 
     private static void SpecialOrderCreatedPostfix(SpecialOrder? __result)

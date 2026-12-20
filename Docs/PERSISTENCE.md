@@ -450,3 +450,12 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **失败/到期归还**：原版 `SpecialOrder.OnFail` 将 `donatedItems` 原样移入 `team.returnedDonations`，Core 材料保持活跃且 `modData` 绑定不变；玩家在 Lost & Found（`ShopMenu("ReturnedDonations")`）取出时，Host `PurchasePrefix` 仅对零价、无 `ItemToSyncStack`、仍在 `team.returnedDonations` 中的受管物品放行原版 `getOne()` 复制与同步移除流程，入包经既有 `SmapiInventoryAddHook`/Host 合并规则保持一致；失败/过期不结算 XP/好感。
 - **读档与对账**：Base `CommissionRuntime` 在 `SaveLoaded`、`DayStarted`、Host 会话恢复为 Available 时及周期更新（约每 60 tick）对账：进行中特别订单调用 `UpdateDonationCounts` 重新派生有效计数并在满足时完成；已完成订单尝试托管消耗与幂等 XP 结算；普通任务仅按 `modData` 剩余值继续。XP 稳定事实键 `commission.v1:<InstanceId>` 由既有 `ResearchAwardRecord` 去重，跨存读档/重复更新不会重复发放；`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`、`RealRemoteWritesEnabled=false` 保持。
 - **兼容/边界**：不迁移或改写既有存档材料/任务；不保存派生表型/倍率快照，实例快照只含内容与契约身份。真实存档读写、失败归还取回、托管消费失败补偿、异常恢复与旧档兼容未实机验证。
+
+
+## Alpha R6-R1 委托持久化与恢复补充（2026-12-20）
+
+- **普通任务**：`StardewGenetics.Base/commission.remaining.v1` 仍保存剩余进度，新增 `StardewGenetics.Base/commission.friendship.v1` 保存已应用好感奖励的 `InstanceId`。Host 消耗成功后进度与完成在同一次同步调用内写入；若原版 `questComplete()` 失败/未确认完成，进度保持 0、任务留在任务日志并由周期本地对账重试；读档后同样自动恢复完成与 XP 结算，不重复消耗、不重复好感。
+- **特别订单完成**：`Complete` 状态与 `donatedItems` 实况是材料消耗/任务完成依据；`preSelectedItems["StardewGenetics.Base/commission"]` 保存实例快照，原有 `donatedItems` 托管物品及其 `modData` 绑定随原版保存。完成且托管清空后，`CodexRuntime.CommissionRewardRecorded` 仅用于判断同一稳定事实键是否已登记（跳过重复 SpaceCore 调用），不替代订单状态/托管证明；已结算订单在 Host 写入门禁关闭或玩家打开菜单时仍可由 Base 本地奖励路径完成原版奖励领取/清理。
+- **托管消耗与失败**：Host `ConsumeCompletedSpecialOrderEscrow` 先确认空槽、预验证全部托管堆叠身份/活跃/数量/映射，再逐项暂存空玩家槽并经 `"commission"` 联合事务消费；任一项消费失败时返还托管必须成功，否则阻塞并等待恢复（不放行奖励）；多堆叠可复用同一释放出的空槽。失败/到期仍由原版 `OnFail` 原样归还 Lost & Found，Core 保持活跃且绑定完整。
+- **失物招领取回**：Host `ValidateReturnedDonationWithdrawal` 在放行 `ReturnedDonations` 零价取出前验证 Host 会话可用、主玩家同存档、`core.active` 个体材料数量/物种映射一致、归还列表与已扫描容器/持有物中无同 MaterialId 副本；随后沿用原版 `getOne()` 复制与归还列表移除，入包经既有 Host 合并逻辑保持 Core 一致。异常/无效/重复状态失败关闭，不删除或清理异常实体。
+- **恢复边界**：未新增独立 Base 存档项或 Host 容器日志类型；`"commission"` 继续复用 `HostJointRecoveryJournal.IsPlayerConsumption` 的规范玩家槽位消费判定；真实保存退出/崩溃窗口/第三方重复物品/空槽提示与恢复仍待实机验证。

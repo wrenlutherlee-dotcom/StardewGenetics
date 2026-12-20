@@ -1598,3 +1598,15 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   4. 特别订单失败/到期：部分托管后过期或失败，Lost & Found 零价取回物品保留原物种/基因型/堆叠/绑定，取出后可继续种植/交付/拆分/合并/收获，不产生复制或 Core 不一致；失败不发 XP。
   5. 持久化/恢复：进行中普通任务与特别订单、完成待结算（背包满）、失败归还待领取各阶段保存退出重进；重复读档/日初/更新不重复结算；损坏/旧存档/移除内容包模板时不崩溃并诊断。
   6. 内容/兼容：Content Patcher 编辑 `StardewGenetics.Base/CommissionContent` 后派生 `Data/SpecialOrders`/`Strings/SpecialOrderStrings` 刷新；非法/未知/不可达模板跳过并日志诊断；`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`、`RealRemoteWritesEnabled=false`；多人/分屏只读门禁与既有 NPC 赠礼/普通任务/非遗传物品行为不变；未安装/失败 Host 时委托功能 fail-closed。
+
+
+## Alpha R6-R1 验证记录与剩余实机风险（2026-12-20，自动化验收候选；实机未验证）
+
+- **本轮实际执行**：源码与反编译 1.6.15 静态调用链核查（`SpecialOrder.UpdateAvailableSpecialOrders`/`GetSpecialOrder`/`Update`/`OnFail`、`DonateObjective`、`ShopMenu`/`ReturnedDonations`/`Lost & Found`、`HostJointTransactionExecutor`/`HostJointRecoveryJournal`/`SmapiJointInventoryScanner`、`ProgressionSettlementCoordinator`、`Utility.getQuestOfTheDay`/`ItemDeliveryQuest`）；JSON/本地化语法与键对称校验（`default.json` 与 `zh.json` 各 1522 键，29 个 `commission.*` 键对称齐全）；Release 编译（`StardewGenetics.sln`，0 错误，Base 保留既有 2 组 SpaceCore MSB3277 警告、无新增 C# 警告）；`git diff --check` 通过。
+- **明确未执行**：未新增测试工程或用例，未运行测试套件或游戏模拟，未进行真实游戏/StardewUI/Content Patcher/第三方特别订单模组/Harmony 多补丁实机验收，未打包/部署/推送/发布。
+- **实机验收重点**：
+  1. R1-A：安装第三方特别订单/补丁模组时检查 1/8/15/22 日刷新与订单板打开，确认委托候选出现时不增加槽位、替换最后同类型候选、未触发时原版/第三方候选与随机序列不变、重复同模板不出现、第三方候选可正常接受/完成/重复限制。
+  2. R1-B：进行中订单整堆/部分堆叠拆分托管（需 1 空槽）；失败/到期后 Lost & Found 原样取回（完整基因型/堆叠/绑定，取回后可继续交付/合并/使用）；背包满/已有副本/损坏绑定时取出被拒绝；托管多堆叠完成消耗与部分失败恢复；保存退出重进后 Core 与物品数量守恒，无“物品存在但 Core 已清理”或“Core 活跃但物品消失”。
+  3. R1-C：普通任务部分交付→完成→金币领取/好感/XP 仅一次；模拟 `questComplete` 异常时进度保持 0 并自动重试直至完成；特别订单 Complete 后保存退出重进、重复 Update、先领取金币后托管结清、经验里程碑/结算失败与重试；取消/失败/到期不发奖；材料消耗/XP/任务状态一致。
+  4. R1-D：完成时背包满：确认 5 秒级明确 HUD 提示、订单保持 Complete、材料/奖励不丢；腾出 1 个空槽后自动完成消耗与奖励；无效托管显示 `escrow-invalid`；菜单开关/读档后提示与恢复符合预期。
+  5. 保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；多人/分屏只读门禁与既有 NPC 赠礼/普通任务/非遗传物品行为不变。
