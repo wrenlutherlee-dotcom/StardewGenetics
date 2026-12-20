@@ -1127,13 +1127,14 @@ internal sealed class CommissionRuntime
     // 特别订单进度、托管消耗与失败返还
     // ---------------------------------------------------------------------
 
-    /// <summary>DonateObjective.IsValidItem 前置：育种特别订单仅按真实材料身份与表型条件计入进度。</summary>
+    /// <summary>DonateObjective.IsValidItem 前置：育种特别订单仅按真实材料身份与表型条件计入进度；已识别的订单在不可检查或异常时拒绝材料，不回退原版。</summary>
     internal bool HandleDonateValidity(DonateObjective? objective,Item? item,out bool valid)
     {
         valid=false;
+        bool commissionOrder=false;
         try
         {
-            if(objective==null||item==null||!CanOperate()||Game1.player?.team?.specialOrders==null)return false;
+            if(objective==null||Game1.player?.team?.specialOrders==null)return false;
             SpecialOrder? order=null;
             foreach(var candidate in Game1.player.team.specialOrders)
             {
@@ -1145,14 +1146,22 @@ internal sealed class CommissionRuntime
                 }
             }
             if(order==null||!TryReadSpecialOrderMetadata(order,out var metadata)||metadata==null)return false;
+            // 先确认所属订单，再检查会话和物品资格；已识别的遗传订单不允许原版放行。
+            commissionOrder=true;
+            if(item==null||!CanOperate())return true;
             valid=EvaluateItem(metadata,item,out _,out _)==CommissionItemEvaluation.Valid;
             return true;
         }
         catch(Exception ex)
         {
-            monitor.Log($"Base breeding commission item validity check failed safely: {ex.GetType().Name}",LogLevel.Trace);
             valid=false;
-            return false;
+            try
+            {
+                monitor.Log($"Base breeding commission item validity check failed: {ex.GetType().Name}; vanilla fallback {(commissionOrder?"suppressed":"allowed")}.",
+                    commissionOrder?LogLevel.Warn:LogLevel.Trace);
+            }
+            catch(Exception){}
+            return commissionOrder;
         }
     }
 
@@ -1200,7 +1209,12 @@ internal sealed class CommissionRuntime
             if(!TryReadSpecialOrderMetadata(order,out var metadata)||metadata==null)return true;
             commissionOrder=true;
             if(order.questState.Value!=SpecialOrderStatus.Complete)return true;
-            bool hasEscrow=HasEscrow(order);
+            // 只有成功读取 donatedItems 并证明无材料时，才允许进入奖励结算。
+            if(!TryReadEscrow(order,out bool hasEscrow))
+            {
+                AnnounceCompletionWaiting(order,"escrow-state","commission.feedback.completion-waiting");
+                return false;
+            }
             if(!hasEscrow)
             {
                 // 订单已经完成且 Host 托管已清空：先用持久科研记录判断经验是否已登记；
@@ -1229,6 +1243,13 @@ internal sealed class CommissionRuntime
                 AnnounceCompletionWaiting(order,"escrow",CompletionFeedbackKey(response));
                 return false;
             }
+            // Host 返回完成后仍以实际托管列表确认全部清空；读取异常或残留材料时继续等待。
+            if(!TryReadEscrow(order,out bool remainingEscrow)||remainingEscrow)
+            {
+                retryAfter[retryKey]=Game1.ticks+15;
+                AnnounceCompletionWaiting(order,"escrow-state","commission.feedback.completion-waiting");
+                return false;
+            }
             retryAfter.Remove(retryKey);
             if(response.ConsumedStacks>0)
                 monitor.Log($"Base breeding special order escrow consumed {response.ConsumedStacks} stack(s), {response.ConsumedQuantity} item(s).",
@@ -1242,14 +1263,28 @@ internal sealed class CommissionRuntime
         }
         catch(Exception ex)
         {
-            monitor.Log($"Base breeding special order completion settlement failed safely: {ex.GetType().Name}",LogLevel.Trace);
+            // 防止异常日志本身再抛出，导致 Harmony 外层回退原版 Update。
+            try
+            {
+                monitor.Log($"Base breeding special order completion settlement failed: {ex.GetType().Name}; vanilla fallback {(!commissionOrder?"allowed":"suppressed")}.",
+                    commissionOrder?LogLevel.Warn:LogLevel.Trace);
+            }
+            catch(Exception){}
             return !commissionOrder;
         }
     }
 
-    private static bool HasEscrow(SpecialOrder order)
+    /// <summary>读取托管实况；返回 false 表示未知状态，而非空托管。</summary>
+    private static bool TryReadEscrow(SpecialOrder order,out bool hasEscrow)
     {
-        try{return order.donatedItems!=null&&order.donatedItems.Any(item=>item!=null);}
+        hasEscrow=false;
+        try
+        {
+            var items=order.donatedItems;
+            if(items==null)return false;
+            hasEscrow=items.Any(item=>item!=null);
+            return true;
+        }
         catch(Exception){return false;}
     }
 
