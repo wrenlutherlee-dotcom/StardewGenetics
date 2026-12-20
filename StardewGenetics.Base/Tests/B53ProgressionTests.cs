@@ -1115,9 +1115,10 @@ public sealed class B53ProgressionTests
         Assert.Contains("[Unlocked] Codex (level 0)",technology,StringComparison.Ordinal);
         Assert.Contains("[Open] Breeding workbench at level 0",technology,StringComparison.Ordinal);
         Assert.Contains("configured level 1",technology,StringComparison.Ordinal);
-        Assert.Contains("[Planned] Germplasm bank recipe target level 2",technology,StringComparison.Ordinal);
-        Assert.Contains("unrestricted public facility",technology,StringComparison.Ordinal);
-        Assert.Contains("[Planned] Variety research target level 3",technology,StringComparison.Ordinal);
+        Assert.Contains("[Unlocked] Germplasm bank (level 0)",technology,StringComparison.Ordinal);
+        Assert.Contains("[Unlocked] Variety registry (level 0)",technology,StringComparison.Ordinal);
+        Assert.DoesNotContain("Germplasm bank recipe",technology,StringComparison.Ordinal);
+        Assert.DoesNotContain("Variety research",technology,StringComparison.Ordinal);
         Assert.Contains("[Unlocked] Basic gene engineering (level 5)",technology,StringComparison.Ordinal);
         Assert.Contains("[Locked] Advanced gene engineering (requires level 8)",technology,StringComparison.Ordinal);
         Assert.Contains("[Native] Tier-1 profession available from level 5",technology,StringComparison.Ordinal);

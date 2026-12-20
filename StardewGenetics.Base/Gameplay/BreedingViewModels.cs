@@ -303,7 +303,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly Func<BreedingViewSource> sourceReader;
     private readonly IGeneticsQuery? query;
     private readonly GeneticsCatalog? catalog;
-    private readonly BreedingContentPack config;
+    private BreedingContentPack config;
+    private readonly Func<BreedingContentPack?>? liveConfigProvider;
     private readonly GeneticsBrowserText text;
     private readonly IBreedingOperations operations;
     private readonly Func<int,int>? batchCapacityResolver;
@@ -362,7 +363,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         Func<EvaluationRuleSet?>? evaluationRuleSetProvider=null,
         Func<string>? saveScopeProvider=null,
         Func<GeneticRecord,string?>? varietyNameResolver=null,
-        Func<int?>? skillLevelProvider=null)
+        Func<int?>? skillLevelProvider=null,
+        Func<BreedingContentPack?>? liveConfigProvider=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -376,6 +378,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.evaluationRuleSetProvider=evaluationRuleSetProvider;
         this.varietyNameResolver=varietyNameResolver;
         this.skillLevelProvider=skillLevelProvider;
+        this.liveConfigProvider=liveConfigProvider;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text,evaluationService,
                 evaluationRuleSetProvider,EvaluationAuthority.LocalAuthoritative,saveScopeProvider);
@@ -997,6 +1000,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
 
     public void Refresh()
     {
+        var live=liveConfigProvider?.Invoke();
+        if(live!=null&&live.Valid())config=live;
         var source=sourceReader()??BreedingViewSource.Unavailable();
         sourceCache=source;
         RefreshTechnologyLocks();

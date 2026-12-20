@@ -22,6 +22,11 @@ internal static class GameplayProfessionPolicies
     internal const string EngineeringEditSurchargeRuleId=BaseRulePrefix+"engineering.gene_editing.modification_surcharge";
     internal const string EngineeringExtractionUnlockId=BaseRulePrefix+"engineering.unlock.extraction";
     internal const string EngineeringEditUnlockId=BaseRulePrefix+"engineering.unlock.gene_editing";
+    internal const string NurseryUnlockId=BaseRulePrefix+"breeding.unlock.nursery";
+    internal const string HybridizationUnlockId=BaseRulePrefix+"breeding.unlock.artificial_hybridization";
+    internal const string BatchClaimUnlockId=BaseRulePrefix+"breeding.unlock.batch_claim";
+    internal const string UprootUnlockId=BaseRulePrefix+"breeding.unlock.uproot";
+    internal const string ExperimentalPlantingUnlockId=BaseRulePrefix+"breeding.unlock.experimental_planting";
     internal const string BreederNurseryFeePolicyId=PolicyPrefix+"breeder.nursery_fee";
     internal const string BreederHybridizationFeePolicyId=PolicyPrefix+"breeder.hybridization_fee";
     internal const string PropagationClonalOutputPolicyId=PolicyPrefix+"propagation_expert.clonal_output";
@@ -38,6 +43,11 @@ internal static class GameplayProfessionPolicies
     internal const string RuleEngineeringEditSurchargeNameKey="gameplay.rule.engineering.gene_editing.modification_surcharge";
     internal const string RuleEngineeringExtractionUnlockNameKey="gameplay.rule.engineering.unlock.extraction";
     internal const string RuleEngineeringEditUnlockNameKey="gameplay.rule.engineering.unlock.gene_editing";
+    internal const string RuleNurseryUnlockNameKey="gameplay.rule.breeding.unlock.nursery";
+    internal const string RuleHybridizationUnlockNameKey="gameplay.rule.breeding.unlock.artificial_hybridization";
+    internal const string RuleBatchClaimUnlockNameKey="gameplay.rule.breeding.unlock.batch_claim";
+    internal const string RuleUprootUnlockNameKey="gameplay.rule.breeding.unlock.uproot";
+    internal const string RuleExperimentalPlantingUnlockNameKey="gameplay.rule.breeding.unlock.experimental_planting";
     internal const string BreederNurseryFeeNameKey="gameplay.policy.breeder.nursery_fee.name";
     internal const string BreederNurseryFeeDescriptionKey="gameplay.policy.breeder.nursery_fee.description";
     internal const string BreederHybridizationFeeNameKey="gameplay.policy.breeder.hybridization_fee.name";
@@ -111,15 +121,38 @@ internal static class GameplayProfessionPolicies
 
     internal static bool Register(IGeneticsHostPolicyRegistry? registry,BreedingContentPack? breeding,
         GeneticsSkillConfig? skill,Func<HostGameplayPolicyContext,string,bool>? hasProfession,
-        Func<string,string>? localize=null,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider=null)
+        Func<string,string>? localize=null,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider=null,
+        Func<BreedingContentPack?>? liveConfigProvider=null,
+        Func<HostGameplayPolicyContext,int?>? gameplaySkillLevelProvider=null)
     {
         if(registry==null||hasProfession==null)return false;
         var config=breeding!=null&&breeding.Valid()?breeding:BaseBreedingConfig.Default();
         var skillConfig=skill!=null&&skill.Valid()?skill:GeneticsSkillConfig.Default();
         var effects=skillConfig.Effects;
         localize??=(key=>key);
+        BreedingContentPack EffectiveLiveConfig()
+        {
+            var live=liveConfigProvider?.Invoke();
+            return live!=null&&live.Valid()?live:config;
+        }
+        int? ReadGameplaySkillLevel(HostGameplayPolicyContext context)
+        {
+            if(gameplaySkillLevelProvider!=null)return gameplaySkillLevelProvider(context);
+            return skillLevelProvider?.Invoke(new HostEngineeringUnlockContext(context.PlayerId,context.SaveId,
+                HostEngineeringOperation.Extraction,null,null,null,null,null,context.GameDay,context.TimeOfDay,
+                context.Season));
+        }
+        bool RegisterGameplayUnlockRule(HostGameplayOperationKind operation,TechnologyKey key,string id,
+            string nameKey)
+        {
+            string name=localize(nameKey);
+            return registry.RegisterGameplayUnlock(
+                new HostGameplayUnlockDefinition(id,new HostGameplayPolicyScope(operation),name,1,name),
+                context=>EvaluateGameplayUnlock(context,operation,key,EffectiveLiveConfig().Progression,
+                    ReadGameplaySkillLevel))==HostGameplayPolicyRegistrationStatus.Registered;
+        }
 
-        // 先注册全部工程解锁规则；任一失败时不注册费用基础规则，Host 将因 BaseMissing 拒绝工程操作，
+        // 先注册全部工程与育种玩法解锁规则；任一失败时不注册费用基础规则，Host 将因 BaseMissing 拒绝工程操作，
         // 避免部分注册失败后缺失解锁规则而绕过 Base 解锁。Host 无 Base 的第三方“无规则默认开放”语义不变。
         bool extractionUnlock=registry.RegisterEngineeringUnlock(
             new HostEngineeringUnlockDefinition(EngineeringExtractionUnlockId,
@@ -127,7 +160,8 @@ internal static class GameplayProfessionPolicies
                 localize(RuleEngineeringExtractionUnlockNameKey),1,
                 localize(RuleEngineeringExtractionUnlockNameKey)),
             context=>EvaluateEngineeringUnlock(context,HostEngineeringOperation.Extraction,
-                RequiredEngineeringLevel(config,HostEngineeringOperation.Extraction),skillLevelProvider))
+                RequiredEngineeringLevel(EffectiveLiveConfig(),HostEngineeringOperation.Extraction),
+                skillLevelProvider))
             ==HostGameplayPolicyRegistrationStatus.Registered;
         if(!extractionUnlock)return false;
         bool editUnlock=registry.RegisterEngineeringUnlock(
@@ -136,9 +170,21 @@ internal static class GameplayProfessionPolicies
                 localize(RuleEngineeringEditUnlockNameKey),1,
                 localize(RuleEngineeringEditUnlockNameKey)),
             context=>EvaluateEngineeringUnlock(context,HostEngineeringOperation.GeneEditing,
-                RequiredEngineeringLevel(config,HostEngineeringOperation.GeneEditing),skillLevelProvider))
+                RequiredEngineeringLevel(EffectiveLiveConfig(),HostEngineeringOperation.GeneEditing),
+                skillLevelProvider))
             ==HostGameplayPolicyRegistrationStatus.Registered;
         if(!editUnlock)return false;
+        if(!RegisterGameplayUnlockRule(HostGameplayOperationKind.Nursery,TechnologyKey.BreedingWorkbench,
+                NurseryUnlockId,RuleNurseryUnlockNameKey))return false;
+        if(!RegisterGameplayUnlockRule(HostGameplayOperationKind.ArtificialHybridization,
+                TechnologyKey.ArtificialHybridization,HybridizationUnlockId,RuleHybridizationUnlockNameKey))return false;
+        if(!RegisterGameplayUnlockRule(HostGameplayOperationKind.BatchClaim,TechnologyKey.ArtificialHybridization,
+                BatchClaimUnlockId,RuleBatchClaimUnlockNameKey))return false;
+        if(!RegisterGameplayUnlockRule(HostGameplayOperationKind.UprootPlant,TechnologyKey.BreedingWorkbench,
+                UprootUnlockId,RuleUprootUnlockNameKey))return false;
+        if(!RegisterGameplayUnlockRule(HostGameplayOperationKind.ExperimentalPlanting,
+                TechnologyKey.BreedingWorkbench,ExperimentalPlantingUnlockId,
+                RuleExperimentalPlantingUnlockNameKey))return false;
 
         bool success=true;
         foreach(var rule in BuildBaseRules(config,localize))
@@ -240,6 +286,23 @@ internal static class GameplayProfessionPolicies
         try{level=skillLevelProvider(context);}
         catch(Exception){return false;}
         return level is int value&&value>=requiredLevel&&value<=GeneticsSkillConfig.MaximumLevel;
+    }
+
+    /// <summary>
+    /// Alpha.2 通用玩法解锁判定（fail-closed）：上下文/操作匹配、存档有效且技能提供器可用，
+    /// 通过统一 TechnologyUnlockResolver 判定配置等级；未知/异常/越界/等级不足均拒绝。
+    /// </summary>
+    internal static bool EvaluateGameplayUnlock(HostGameplayPolicyContext? context,
+        HostGameplayOperationKind operation,TechnologyKey key,ProgressionConfig? progression,
+        Func<HostGameplayPolicyContext,int?>? skillLevelProvider)
+    {
+        if(context==null||!Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
+            context.Operation!=operation||string.IsNullOrWhiteSpace(context.SaveId)||skillLevelProvider==null)
+            return false;
+        int? level;
+        try{level=skillLevelProvider(context);}
+        catch(Exception){return false;}
+        return TechnologyUnlockResolver.IsUnlocked(progression,level,key);
     }
 
     /// <summary>构造仅用于 Base 界面本地降级/测试的静态报价（无第三方策略时与宿主基础规则一致）。</summary>

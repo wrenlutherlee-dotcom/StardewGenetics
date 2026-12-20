@@ -384,7 +384,8 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     private readonly Func<EngineeringViewSource> sourceReader;
     private readonly IGeneticsQuery? query;
     private readonly GeneticsCatalog? catalog;
-    private readonly BreedingContentPack config;
+    private BreedingContentPack config;
+    private readonly Func<BreedingContentPack?>? liveConfigProvider;
     private readonly double geneEngineerCostMultiplier;
     private readonly GeneticsBrowserText text;
     private readonly IEngineeringOperations operations;
@@ -469,12 +470,14 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         GeneticsCatalog? catalog, BreedingContentPack config, GeneticsSkillConfig skillConfig,
         GeneticsBrowserText text, IEngineeringOperations operations, Action<string>? playSound = null,
         EvaluationService? evaluationService = null, Func<EvaluationRuleSet?>? evaluationRuleSetProvider = null,
-        Func<string>? saveScopeProvider = null, int evaluationDisplayDecimals = 1)
+        Func<string>? saveScopeProvider = null, int evaluationDisplayDecimals = 1,
+        Func<BreedingContentPack?>? liveConfigProvider = null)
     {
         this.sourceReader = sourceReader ?? throw new ArgumentNullException(nameof(sourceReader));
         this.query = query;
         this.catalog = catalog;
         this.config = config ?? BaseBreedingConfig.Default();
+        this.liveConfigProvider = liveConfigProvider;
         var effectiveSkill = skillConfig ?? GeneticsSkillConfig.Default();
         geneEngineerCostMultiplier = effectiveSkill.Effects?.GeneEngineeringCostMultiplier ?? 1d;
         this.text = text ?? throw new ArgumentNullException(nameof(text));
@@ -793,8 +796,16 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         EngineeringViewSource next;
         try { next = sourceReader() ?? EngineeringViewSource.Unavailable(); }
         catch (Exception) { next = EngineeringViewSource.Unavailable("host.engineering.internal"); }
+        bool configChanged = false;
+        var live = liveConfigProvider?.Invoke();
+        if (live != null && live.Valid())
+        {
+            configChanged = TechnologyUnlockResolver.PolicySnapshot(live.Progression) !=
+                TechnologyUnlockResolver.PolicySnapshot(config.Progression);
+            config = live;
+        }
         string nextFingerprint = ComputeSourceFingerprint(next);
-        bool changed = !string.Equals(nextFingerprint, sourceFingerprint, StringComparison.Ordinal);
+        bool changed = configChanged || !string.Equals(nextFingerprint, sourceFingerprint, StringComparison.Ordinal);
         if (changed)
         {
             bool hadPreview = preview != null || confirmPending;

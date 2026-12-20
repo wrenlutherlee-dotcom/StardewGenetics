@@ -1612,14 +1612,14 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   5. 保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；多人/分屏只读门禁与既有 NPC 赠礼/普通任务/非遗传物品行为不变。
 
 
-## Alpha.2 科研技术解锁一致性修复验证记录（2026-12-20，自动化验收候选；实机未验证；未提交）
+## Alpha.2 科研技术解锁一致性修复与最终收敛验证记录（2026-12-20，自动化验收候选；实机未验证；未提交）
 
-- **本轮实际执行**：源码与静态调用链核查（`TechnologyUnlockResolver`、`BreedingRuntime`/`BreedingViewModels`、`EngineeringRuntime`/`EngineeringWorkbenchViewModel`、`WorkbenchContent`、`ModEntry`、`CodexRuntime`/`ExperienceFeedback`、`ProgressionOverview`、`GeneticsBrowserText` 与 SML 视图）；JSON/本地化语法与键对称检查；Release 编译（`dotnet build StardewGenetics.sln -c Release --no-restore -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:SpaceCorePath="U:\Mods\SpaceCore"`，0 错误，Base 保留既有 2 组 SpaceCore MSB3277 警告、无新增 C# 警告）；`git diff --check` 通过。
+- **本轮实际执行**：源码与静态调用链核查（`TechnologyUnlockResolver`、`ProgressionOverview`、`BreedingRuntime`/`BreedingViewModels`、`EngineeringRuntime`/`EngineeringWorkbenchViewModel`、`WorkbenchContent`、`ModEntry`、`CodexRuntime`/`ExperienceFeedback`、`GameplayProfessionPolicies`、Host `IGeneticsHostGameplayPolicies`/`HostGameplayPolicies`/`HostBreedingService`/`SmapiPlantingTransaction`/`ModEntry` 与 SML 视图）；JSON/本地化语法与键对称检查；Release 编译（`dotnet build StardewGenetics.sln -c Release --no-restore -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:SpaceCorePath="U:\Mods\SpaceCore"`，0 错误，Base 保留既有 2 组 SpaceCore MSB3277 警告、无新增 C# 警告）；`git diff --check` 通过。
 - **明确未执行**：未新增测试工程/用例，未运行测试套件、游戏模拟或完整自动化套件，未进行真实游戏/StardewUI/SpaceCore 实机验收，未打包/部署/推送/发布/修改 master，未查询 Actions。
 - **实机验收重点**：
-  1. 新档 0 级：无遗传学等级时不可制作/打开基础育种工作台、不可执行取苗/移栽/育苗/人工杂交/预测；普通种植、自然授粉、普通收获、种子制造机原版克隆及物种/性状科研经验仍可推进至 1 级。
-  2. 1 级解锁：升级后制作菜单出现基础育种工作台配方，可放置/打开全部四页；育苗、人工自交/杂交、预测、批次领取、Shift+右键取苗、实验植株移栽均可用；HUD 技术解锁提示显示遗传学技能图标与中英文文本，重载存档不重复提示。
-  3. 旧存档：0 级旧档中已学工作台配方/已放置工作台/旧实验植株保留但不可制作/打开/操作；达到 1 级后配方自动补发、工作台恢复；5 级前空白承载物/基因工程工作台配方与旧工作台同理，5 级后自动恢复；全过程不删除工作台、不销毁物品/材料。
-  4. 基因工程：5 级前工作台不可打开；5–7 级仅提取页可进入，精准编辑页可见但置灰、无法点击/切换、悬停显示所需等级；8 级后解锁并可切换；等级变化后界面自动刷新；Host 仍拒绝未解锁预览/执行且不扣料/不发经验。
-  5. 界面与提示：已解锁页/页签即使材料不足仍可进入，仅执行按钮按材料条件拒绝；未解锁选项无点击事件且处理器拒绝；科研概览中基础/高级基因工程状态与实际等级一致；多项技术同时解锁时逐项提示不丢失。
-- **实机未验证声明**：以上仅源码/静态检查与编译结果，不代表真实游戏验收通过；SpaceCore 真实等级/经验、StardewUI 渲染/点击/悬停、旧存档读回与保存重载、Host 事务及 HUD 图标布局均需实机复验。
+  1. 新档 0 级：科研概览仅显示 Lv0 基础能力（含种质资源库、品种登记）及 Lv1/5/8/10 正式技术，不出现 Lv2/Lv3 待解锁或未实现“计划”条目；无遗传学等级时不可制作/打开基础育种工作台、不可执行取苗/移栽/育苗/人工杂交/预测；普通种植、自然授粉、普通收获、种子制造机原版克隆及物种/性状科研经验仍可推进至 1 级。
+  2. 1 级解锁：升级后制作菜单出现基础育种工作台配方，可放置/打开全部四页；育苗、人工自交/杂交、预测、批次领取、Shift+右键取苗、实验植株移栽均可用；直接调用 Host 育苗/杂交/领取/取苗/实验植株种植事务或预览在 0 级被 Host 权威拒绝且不扣料/不改遗传状态/不发经验；HUD 技术解锁提示显示遗传学技能图标与中英文文本，重载存档不重复提示。
+  3. 旧存档：0 级旧档中已学工作台配方/已放置工作台/旧实验植株保留但不可制作/打开/操作；达到 1 级后配方自动补发、工作台恢复；5 级前空白承载物/基因工程工作台配方与旧工作台同理，5 级后自动恢复；全过程不删除工作台、不销毁物品/材料；配方集合仅在状态/等级/配置变化或实际不一致时修改。
+  4. 基因工程：5 级前工作台不可打开；5–7 级仅提取页可进入，精准编辑页可见但置灰、无法点击/切换、悬停显示所需等级；8 级后解锁并可切换；等级变化/配置变化后界面自动刷新；Host 仍拒绝未解锁预览/执行且不扣料/不发经验。
+  5. 界面与提示：已解锁页/页签即使材料不足仍可进入，仅执行按钮按材料条件拒绝；未解锁选项无点击事件且处理器拒绝；科研概览中基础/高级基因工程状态与实际等级一致；多项技术同时解锁时逐项提示不丢失；独立 Host/无 Base 时普通种子/自然授粉/原版克隆/第三方通用 API 不被技术规则限制。
+- **实机未验证声明**：以上仅源码/静态检查与编译结果，不代表真实游戏验收通过；SpaceCore 真实等级/经验、StardewUI 渲染/点击/悬停、旧存档读回与保存重载、Host 事务/预览拒绝路径及 HUD 图标布局均需实机复验。

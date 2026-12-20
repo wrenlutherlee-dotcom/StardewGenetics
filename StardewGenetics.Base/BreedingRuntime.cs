@@ -50,6 +50,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private long nextRecipeUnlockCheckTick;
     private int? lastObservedSkillLevel;
     private bool hasObservedSkillLevel;
+    private TechnologyPolicySnapshot? lastPolicySnapshot;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
         BaseFinalContentProvider finalContent,Func<int,int>? batchCapacityResolver=null,
@@ -98,6 +99,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
         nextHostAttachTick=tickCounter+60;
         lastObservedSkillLevel=null;
         hasObservedSkillLevel=false;
+        lastPolicySnapshot=null;
         // 统一从共享最终内容入口读取配置；较早加载失败时在此重试，成功后使用同一缓存。
         _=finalContent.GetBreedingConfig();
         nextRecipeUnlockCheckTick=tickCounter+60;
@@ -138,6 +140,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
         hostSyncRevision=0;
         lastObservedSkillLevel=null;
         hasObservedSkillLevel=false;
+        lastPolicySnapshot=null;
     }
 
     internal void OnDayStarted()
@@ -441,7 +444,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
             evaluationRuleSetProvider:EvaluationRuleSetProvider,
             saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
             varietyNameResolver:VarietyNameResolver,
-            skillLevelProvider:CurrentSkillLevel);
+            skillLevelProvider:CurrentSkillLevel,
+            liveConfigProvider:()=>Config);
     }
 
     /// <summary>读取当前权威遗传学等级；SpaceCore 未注册或档案未就绪时返回 null，由技术权限按 fail-closed 拒绝。</summary>
@@ -466,19 +470,24 @@ internal sealed class BreedingRuntime : IBreedingOperations
         }
     }
 
+    /// <summary>工作台界面初始化/打开前按当前等级与技术配置同步配方（仅在状态变化或配方不一致时实际修改）。</summary>
+    internal void EnsureRecipeStateSynchronized()=>EnsureWorkbenchRecipeUnlocked();
+
     private void EnsureWorkbenchRecipeUnlocked()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return;
         try
         {
             int? level=CurrentSkillLevel();
-            if(!hasObservedSkillLevel||level!=lastObservedSkillLevel)
+            var progression=Config.Progression;
+            var policy=TechnologyUnlockResolver.PolicySnapshot(progression);
+            if(!hasObservedSkillLevel||level!=lastObservedSkillLevel||lastPolicySnapshot!=policy)
             {
                 hasObservedSkillLevel=true;
                 lastObservedSkillLevel=level;
+                lastPolicySnapshot=policy;
                 pendingUiRefresh=true;
             }
-            var progression=Config.Progression;
             bool settlementEnabled=progression!=null&&progression.RealExperienceSettlementEnabled;
             bool unlocked=TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,level);
             bool alreadyKnown=WorkbenchContent.IsRecipeKnown(Game1.player);
@@ -486,9 +495,9 @@ internal sealed class BreedingRuntime : IBreedingOperations
                 level??0,settlementEnabled);
             if(unlocked)
             {
-                if(shouldLearn&&!alreadyKnown)WorkbenchContent.EnsureRecipeKnown(Game1.player);
+                if(!alreadyKnown&&shouldLearn)WorkbenchContent.EnsureRecipeKnown(Game1.player);
             }
-            else
+            else if(alreadyKnown)
             {
                 WorkbenchContent.RemoveRecipeKnown(Game1.player,BaseOfficialContent.WorkbenchRecipeId);
             }

@@ -538,6 +538,40 @@ internal sealed class HostBreedingService
         }
     }
 
+    /// <summary>
+    /// Alpha.2 评估已注册的通用玩法解锁规则（如 Base 科研技术）：仅使用 Host 权威上下文；
+    /// 未注册规则时保持默认开放，规则拒绝/异常/上下文无效时安全拒绝。
+    /// </summary>
+    private bool EvaluateGameplayUnlock(HostGameplayOperationKind operation,string? variant,string? species,
+        string? materialId,string? itemId,int quantity,out HostBreedingOperationResult? failure)
+    {
+        failure=null;
+        if(gameplayPolicies==null)return true;
+        if(!TryParsePlayerId(playerContainer,out long playerId))
+        {
+            failure=Reject(HostGameplayPolicyErrors.InvalidContext);
+            return false;
+        }
+        var environment=CurrentEnvironment();
+        var context=new HostGameplayPolicyContext(playerId,saveId,operation,Math.Max(1,quantity),species,
+            materialId,itemId,null,environment.GameDay,environment.TimeOfDay,environment.Season,variant,1,1);
+        if(!gameplayPolicies.EvaluateGameplayUnlocks(context,out _,out string? error))
+        {
+            failure=Reject(error??"host.breeding.locked");
+            log?.Invoke($"Breeding operation blocked by gameplay unlock rules: {operation} ({error??"denied"}).");
+            return false;
+        }
+        return true;
+    }
+
+    private string? EvaluateGameplayUnlockCode(HostGameplayPolicyContext context)
+    {
+        if(gameplayPolicies==null)return null;
+        if(!gameplayPolicies.EvaluateGameplayUnlocks(context,out _,out string? error))
+            return error??"host.breeding.locked";
+        return null;
+    }
+
     private HostBreedingOperationResult SubmitNursery(HostBreedingRequest request)
     {
         if(!IsUnlockedSlot(player,request.SourceSlot)||
@@ -551,6 +585,12 @@ internal sealed class HostBreedingService
         if(!TryBuildSource(request.SourceSlot,player.Items[request.SourceSlot],current,parent:false,
             nursery:true,out var source,out error)||source==null)
             return Reject(error??"host.breeding.unsupported_item");
+        var sourceMaterial=current.Lifecycle.Find(source.MaterialId);
+        if(sourceMaterial==null)return Reject("host.breeding.source_changed");
+        string sourceSpecies=sourceMaterial.Record.Material.Identity.SpeciesId;
+        if(!EvaluateGameplayUnlock(HostGameplayOperationKind.Nursery,null,sourceSpecies,source.MaterialId,
+            source.Template.QualifiedItemId,request.Quantity,out var nurseryUnlockFailure))
+            return nurseryUnlockFailure!;
         int moneyBefore=player.Money;
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
@@ -630,6 +670,9 @@ internal sealed class HostBreedingService
                     request.Quantity,species,source.MaterialId,source.Template.QualifiedItemId,null,
                     environment.GameDay,environment.TimeOfDay,environment.Season,null,request.Quantity,
                     request.Quantity,seedling);
+                string? nurseryUnlockError=EvaluateGameplayUnlockCode(context);
+                if(nurseryUnlockError!=null)
+                    return new(HostGameplayQuoteStatus.Blocked,nurseryUnlockError,null,raw.Revision,stateRevision);
                 var evaluation=gameplayPolicies.Evaluate(context,0,allowLegacyFallback:false,remainders);
                 if(!evaluation.Success||evaluation.Quote==null)
                     return new(HostGameplayQuoteStatus.Blocked,
@@ -708,6 +751,10 @@ internal sealed class HostBreedingService
                     request.Quantity,species,first.MaterialId,first.Template.QualifiedItemId,null,
                     environment.GameDay,environment.TimeOfDay,environment.Season,
                     request.Cross?"cross":"self",parentCount,request.Quantity,null);
+                string? hybridizationUnlockError=EvaluateGameplayUnlockCode(context);
+                if(hybridizationUnlockError!=null)
+                    return new(HostGameplayQuoteStatus.Blocked,hybridizationUnlockError,null,raw.Revision,
+                        stateRevision);
             }
             return EvaluatePreview(context,remainders,raw.Revision,stateRevision,null);
         }
@@ -780,6 +827,10 @@ internal sealed class HostBreedingService
         string species=current.Lifecycle.Find(firstSource.MaterialId)?.Record.Material.Identity.SpeciesId??string.Empty;
         if(string.IsNullOrWhiteSpace(species)||!mappings.SupportsExperimentalPlant(species))
             return Reject("host.breeding.unsupported_item");
+        if(!EvaluateGameplayUnlock(HostGameplayOperationKind.ArtificialHybridization,self?"self":"cross",
+            species,firstSource.MaterialId,firstSource.Template.QualifiedItemId,request.Quantity,
+            out var startUnlockFailure))
+            return startUnlockFailure!;
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
@@ -866,6 +917,12 @@ internal sealed class HostBreedingService
         if(!LoadCurrent(out var raw,out var current,out var state,out int stateRevision,out var error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out var failure))return failure!;
+        var batch=state.Find(request.BatchId);
+        string? batchVariant=batch?.Kind==HostBreedingBatchKind.Self?"self":
+            batch?.Kind==HostBreedingBatchKind.Cross?"cross":null;
+        if(!EvaluateGameplayUnlock(HostGameplayOperationKind.BatchClaim,batchVariant,batch?.SpeciesId,
+            null,null,1,out var claimUnlockFailure))
+            return claimUnlockFailure!;
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
@@ -914,6 +971,9 @@ internal sealed class HostBreedingService
         if(resolved.Status!=PlantBindingStatus.Resolved||resolved.Binding?.Material==null||
             resolved.Binding.Material.Record.Material.Identity.SpeciesId!=species)
             return Reject("host.breeding.crop_unavailable");
+        if(!EvaluateGameplayUnlock(HostGameplayOperationKind.UprootPlant,request.Pot?"pot":"field",species,
+            resolved.Binding.Material.Record.MaterialId,seedId,1,out var uprootUnlockFailure))
+            return uprootUnlockFailure!;
         int actualGrowthDays=HostBreedingGrowthRules.GrowthDays(crop.phaseDays,crop.currentPhase.Value,
             crop.dayOfCurrentPhase.Value,crop.fullyGrown.Value);
         if(!HostBreedingGrowthRules.CanUproot(crop.currentPhase.Value,crop.phaseDays.Count,

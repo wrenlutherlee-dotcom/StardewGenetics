@@ -37,6 +37,16 @@ internal sealed record HostGameplayPolicyUnlockRegistration(
     int Version,
     Func<HostEngineeringUnlockContext,bool> Evaluate);
 
+/// <summary>Alpha.2 通用玩法解锁规则已冻结注册记录；使用通用玩法上下文，不接触实体或存档</summary>
+internal sealed record HostGameplayPolicyGameplayUnlockRegistration(
+    string Id,
+    string OwnerId,
+    HostGameplayPolicyScope Scope,
+    string Name,
+    string? Description,
+    int Version,
+    Func<HostGameplayPolicyContext,bool> Evaluate);
+
 /// <summary>已冻结的玩法策略注册记录；基础规则与调整策略共用注册规范。</summary>
 internal sealed record HostGameplayPolicyRegistration(
     bool IsBaseRule,
@@ -67,6 +77,7 @@ internal sealed class HostGameplayPolicyRegistry
     private readonly object sync=new();
     private readonly List<HostGameplayPolicyRegistration> entries=new();
     private readonly List<HostGameplayPolicyUnlockRegistration> unlocks=new();
+    private readonly List<HostGameplayPolicyGameplayUnlockRegistration> gameplayUnlocks=new();
     private readonly HashSet<string> ids=new(StringComparer.Ordinal);
     private HostGameplayPolicyEngine? engine;
     private bool frozen;
@@ -85,7 +96,8 @@ internal sealed class HostGameplayPolicyRegistry
             if(candidate==null||!ValidOwnerId(ownerId))return HostGameplayPolicyRegistrationStatus.Unauthorized;
             if(!ValidScopedId(ownerId,candidate.Id))return HostGameplayPolicyRegistrationStatus.ForeignNamespace;
             if(!ValidateRegistration(ownerId,candidate))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
-            if(entries.Count+unlocks.Count>=MaximumRegistrations)return HostGameplayPolicyRegistrationStatus.LimitReached;
+            if(entries.Count+unlocks.Count+gameplayUnlocks.Count>=MaximumRegistrations)
+                return HostGameplayPolicyRegistrationStatus.LimitReached;
             if(!ids.Add(candidate.Id))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
             entries.Add(candidate);
             return HostGameplayPolicyRegistrationStatus.Registered;
@@ -110,12 +122,44 @@ internal sealed class HostGameplayPolicyRegistry
                 !ValidCondition(candidate.Scope.SpeciesId)||
                 !ValidCondition(candidate.Scope.ItemId)||candidate.Version<1)
                 return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
-            if(entries.Count+unlocks.Count>=MaximumRegistrations)return HostGameplayPolicyRegistrationStatus.LimitReached;
+            if(entries.Count+unlocks.Count+gameplayUnlocks.Count>=MaximumRegistrations)
+                return HostGameplayPolicyRegistrationStatus.LimitReached;
             if(!ids.Add(candidate.Id))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
             unlocks.Add(candidate);
             return HostGameplayPolicyRegistrationStatus.Registered;
         }
     }
+
+    internal HostGameplayPolicyRegistrationStatus RegisterGameplayUnlock(string ownerId,
+        HostGameplayPolicyGameplayUnlockRegistration? candidate)
+    {
+        lock(sync)
+        {
+            if(frozen)return HostGameplayPolicyRegistrationStatus.Closed;
+            if(candidate==null||!ValidOwnerId(ownerId))return HostGameplayPolicyRegistrationStatus.Unauthorized;
+            if(!ValidScopedId(ownerId,candidate.Id))return HostGameplayPolicyRegistrationStatus.ForeignNamespace;
+            if(!string.Equals(candidate.OwnerId,ownerId,StringComparison.Ordinal)||
+                candidate.Scope==null||!SupportsGameplayUnlock(candidate.Scope.Operation)||
+                candidate.Evaluate==null||string.IsNullOrWhiteSpace(candidate.Name)||
+                candidate.Name.Length>MaximumNameLength||candidate.Name.Trim()!=candidate.Name||
+                (candidate.Description!=null&&candidate.Description.Length>MaximumDescriptionLength)||
+                !ValidCondition(candidate.Scope.SpeciesId)||!ValidCondition(candidate.Scope.ItemId)||
+                !ValidCondition(candidate.Scope.Variant)||candidate.Version<1)
+                return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            if(entries.Count+unlocks.Count+gameplayUnlocks.Count>=MaximumRegistrations)
+                return HostGameplayPolicyRegistrationStatus.LimitReached;
+            if(!ids.Add(candidate.Id))return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            gameplayUnlocks.Add(candidate);
+            return HostGameplayPolicyRegistrationStatus.Registered;
+        }
+    }
+
+    internal static bool SupportsGameplayUnlock(HostGameplayOperationKind operation)=>
+        Enum.IsDefined(typeof(HostGameplayOperationKind),operation)&&
+        operation is HostGameplayOperationKind.Nursery or HostGameplayOperationKind.ArtificialHybridization or
+            HostGameplayOperationKind.Extraction or HostGameplayOperationKind.GeneEditing or
+            HostGameplayOperationKind.BatchClaim or HostGameplayOperationKind.UprootPlant or
+            HostGameplayOperationKind.ExperimentalPlanting;
 
     /// <summary>冻结注册并构建不可变计算引擎；重复调用返回同一引擎，冻结后所有注册关闭。</summary>
     internal HostGameplayPolicyEngine? TryFreeze(Action<string>? log=null)
@@ -127,7 +171,8 @@ internal sealed class HostGameplayPolicyRegistry
             {
                 var sorted=entries.OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
                 var unlockSorted=unlocks.OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
-                engine=new HostGameplayPolicyEngine(sorted,log,unlockSorted);
+                var gameplayUnlockSorted=gameplayUnlocks.OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
+                engine=new HostGameplayPolicyEngine(sorted,log,unlockSorted,gameplayUnlockSorted);
             }
             return engine;
         }
@@ -151,7 +196,14 @@ internal sealed class HostGameplayPolicyRegistry
             var unlockSnapshot=unlocks.OrderBy(item=>item.Id,StringComparer.Ordinal)
                 .Select(item=>new HostEngineeringUnlockDefinition(item.Id,item.Scope,item.Name,
                     item.Version,item.Description)).ToArray();
-            return new HostGameplayPolicySnapshot(frozen,rules,policies){EngineeringUnlocks=unlockSnapshot};
+            var gameplayUnlockSnapshot=gameplayUnlocks.OrderBy(item=>item.Id,StringComparer.Ordinal)
+                .Select(item=>new HostGameplayUnlockDefinition(item.Id,item.Scope,item.Name,
+                    item.Version,item.Description)).ToArray();
+            return new HostGameplayPolicySnapshot(frozen,rules,policies)
+            {
+                EngineeringUnlocks=unlockSnapshot,
+                GameplayUnlocks=gameplayUnlockSnapshot
+            };
         }
     }
 
@@ -282,6 +334,17 @@ internal sealed class HostGameplayPolicyRegistry
             if(definition==null||string.IsNullOrWhiteSpace(definition.Id))
                 return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
             return owner.RegisterUnlock(ownerId,new HostGameplayPolicyUnlockRegistration(
+                definition.Id,ownerId,definition.Scope,definition.Name??string.Empty,
+                definition.Description,definition.Version,evaluate!));
+        }
+
+        public HostGameplayPolicyRegistrationStatus RegisterGameplayUnlock(
+            HostGameplayUnlockDefinition? definition,
+            Func<HostGameplayPolicyContext,bool>? evaluate)
+        {
+            if(definition==null||string.IsNullOrWhiteSpace(definition.Id))
+                return HostGameplayPolicyRegistrationStatus.InvalidOrDuplicate;
+            return owner.RegisterGameplayUnlock(ownerId,new HostGameplayPolicyGameplayUnlockRegistration(
                 definition.Id,ownerId,definition.Scope,definition.Name??string.Empty,
                 definition.Description,definition.Version,evaluate!));
         }
@@ -582,15 +645,19 @@ internal sealed class HostGameplayPolicyEngine
 
     private readonly HostGameplayPolicyRegistration[] entries;
     private readonly HostGameplayPolicyUnlockRegistration[] unlocks;
+    private readonly HostGameplayPolicyGameplayUnlockRegistration[] gameplayUnlocks;
     private readonly Action<string>? log;
     private static readonly BigInteger FixedScale=new(RemainderScale);
 
     internal HostGameplayPolicyEngine(HostGameplayPolicyRegistration[]? entries,Action<string>? log=null,
-        HostGameplayPolicyUnlockRegistration[]? unlocks=null)
+        HostGameplayPolicyUnlockRegistration[]? unlocks=null,
+        HostGameplayPolicyGameplayUnlockRegistration[]? gameplayUnlocks=null)
     {
         this.entries=(entries??Array.Empty<HostGameplayPolicyRegistration>())
             .Where(item=>item!=null).OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
         this.unlocks=(unlocks??Array.Empty<HostGameplayPolicyUnlockRegistration>())
+            .Where(item=>item!=null).OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
+        this.gameplayUnlocks=(gameplayUnlocks??Array.Empty<HostGameplayPolicyGameplayUnlockRegistration>())
             .Where(item=>item!=null).OrderBy(item=>item.Id,StringComparer.Ordinal).ToArray();
         this.log=log;
     }
@@ -602,6 +669,8 @@ internal sealed class HostGameplayPolicyEngine
             item.Scope,item.Name,item.Version,item.Description)).ToArray())
     {
         EngineeringUnlocks=unlocks.Select(item=>new HostEngineeringUnlockDefinition(item.Id,item.Scope,
+            item.Name,item.Version,item.Description)).ToArray(),
+        GameplayUnlocks=gameplayUnlocks.Select(item=>new HostGameplayUnlockDefinition(item.Id,item.Scope,
             item.Name,item.Version,item.Description)).ToArray()
     };
 
@@ -633,6 +702,44 @@ internal sealed class HostGameplayPolicyEngine
             {
                 error=HostGameplayPolicyErrors.UnlockInvalid;
                 Log($"{error}: unlock rule '{rule.Id}' threw {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
+            if(!allowed)list.Add(rule.Id);
+        }
+        return list.Count==0;
+    }
+
+    /// <summary>
+    /// Alpha.2 按当前权威只读上下文评估全部匹配通用玩法解锁规则；任一项拒绝/异常即锁定。
+    /// 未注册任何匹配规则时返回 true（独立 Host/第三方通用遗传能力不被 Base 技术强制限制）。
+    /// </summary>
+    internal bool EvaluateGameplayUnlocks(HostGameplayPolicyContext? context,
+        out IReadOnlyList<string> failed,out string? error)
+    {
+        var list=new List<string>();
+        failed=list;
+        error=null;
+        if(context==null||!Enum.IsDefined(typeof(HostGameplayOperationKind),context.Operation)||
+            string.IsNullOrWhiteSpace(context.SaveId))
+        {
+            error=HostGameplayPolicyErrors.InvalidContext;
+            return false;
+        }
+        foreach(var rule in gameplayUnlocks)
+        {
+            if(rule.Scope==null||rule.Scope.Operation!=context.Operation)continue;
+            if(rule.Scope.SpeciesId!=null&&!string.Equals(rule.Scope.SpeciesId,context.SpeciesId,StringComparison.Ordinal))
+                continue;
+            if(rule.Scope.ItemId!=null&&!string.Equals(rule.Scope.ItemId,context.ItemId,StringComparison.Ordinal))
+                continue;
+            if(rule.Scope.Variant!=null&&!string.Equals(rule.Scope.Variant,context.Variant,StringComparison.Ordinal))
+                continue;
+            bool allowed;
+            try{allowed=rule.Evaluate(context);}
+            catch(Exception ex)
+            {
+                error=HostGameplayPolicyErrors.UnlockInvalid;
+                Log($"{error}: gameplay unlock rule '{rule.Id}' threw {ex.GetType().Name}: {ex.Message}");
                 return false;
             }
             if(!allowed)list.Add(rule.Id);

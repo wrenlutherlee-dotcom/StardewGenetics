@@ -171,13 +171,18 @@ internal static class ProgressionOverviewBuilder
         int level=progress!=null&&progress.Valid()?progress.Level:0;
         bool hasProfile=progress!=null&&progress.Valid();
         var lines=new List<string>();
-        foreach(TechnologyKey key in Enum.GetValues<TechnologyKey>())
+        foreach(TechnologyKey key in TechnologyUnlockResolver.PlayerVisibleTechnologyKeys)
         {
             int configured=config.Technology.LevelFor(key);
             string name=text.Text("progression.overview.tech.key."+TechnologyKeyName(key));
             if(key is TechnologyKey.Codex or TechnologyKey.Observation or TechnologyKey.VanillaGenetics)
             {
                 lines.Add(text.Format("progression.overview.tech.line.unlocked",name,0));
+                if(key==TechnologyKey.VanillaGenetics)
+                {
+                    foreach(string capabilityKey in TechnologyUnlockResolver.BaselineCapabilityMessageKeys)
+                        lines.Add(text.Format("progression.overview.tech.line.unlocked",text.Text(capabilityKey),0));
+                }
                 continue;
             }
             if(key is TechnologyKey.BreedingWorkbench or TechnologyKey.ArtificialHybridization)
@@ -212,11 +217,7 @@ internal static class ProgressionOverviewBuilder
                 lines.Add(text.Format(unlocked
                     ?"progression.overview.tech.line.unlocked"
                     :"progression.overview.tech.line.locked",name,effective));
-                continue;
             }
-            lines.Add(text.Format("progression.overview.tech.line.planned",name,configured));
-            if(key==TechnologyKey.GeneBankRecipe)
-                lines.Add(text.Text("progression.overview.tech.gene-bank-note"));
         }
         return new ProgressionOverviewGroup(text.Text("progression.overview.technology.header"),lines.AsReadOnly());
     }

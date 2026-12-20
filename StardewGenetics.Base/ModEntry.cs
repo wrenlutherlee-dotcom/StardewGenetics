@@ -53,6 +53,10 @@ public sealed class ModEntry : Mod
     private bool runtimeReady;
     private long recipeUnlockTickCounter;
     private long nextGeneRecipeUnlockTick;
+    private bool geneRecipeSyncInitialized;
+    private int? lastGeneRecipeSkillLevel;
+    private TechnologyPolicySnapshot? lastGeneRecipePolicySnapshot;
+    private bool lastGeneRecipeUnlocked;
     private bool pendingGeneBankMenuSwitch;
 
     /// <summary>注册生命周期事件、玩家玩法命令与官方遗传内容资产提供回调，不在加载阶段修改受保护游戏状态。</summary>
@@ -470,6 +474,13 @@ public sealed class ModEntry : Mod
                             context.PlayerId!=Game1.player.UniqueMultiplayerID||!skillRegistrar.Registered)
                             return null;
                         return skillRegistrar.ReadProgress()?.Level;
+                    },
+                    ()=>finalContent?.GetBreedingConfig(),
+                    context=>{
+                        if(!Context.IsWorldReady||Game1.player==null||context==null||
+                            context.PlayerId!=Game1.player.UniqueMultiplayerID||!skillRegistrar.Registered)
+                            return null;
+                        return skillRegistrar.ReadProgress()?.Level;
                     }))
                     policyRegistrationFailed=true;
             });
@@ -733,6 +744,9 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
         saveLevelReady=false;
+        geneRecipeSyncInitialized=false;
+        lastGeneRecipeSkillLevel=null;
+        lastGeneRecipePolicySnapshot=null;
         if(initializationFailed||hostApi==null)
         {
             Monitor.Log("Base save-level features disabled: Host API unavailable or initialization failed.",LogLevel.Trace);
@@ -788,13 +802,36 @@ public sealed class ModEntry : Mod
         }
     }
 
-    // 技能等级经唯一 SpaceCore 适配边界读取；未注册/未就绪/异常一律视为未知并不学习配方。
-    private void EnsureGeneEngineeringRecipesUnlocked()
+    // 技能等级经唯一 SpaceCore 适配边界读取；未注册/未就绪/异常一律视为未知并视为未解锁。
+    // 轻量轮询仅在等级/技术配置变化或配方实际状态不一致时执行同步，避免每 tick 无意义改写配方集合。
+    private void EnsureGeneEngineeringRecipesUnlocked(bool force=false)
     {
         if(initializationFailed||!runtimeReady||!Context.IsWorldReady||Game1.player==null)return;
-        int? level=skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;
-        int required=EngineeringContent.RequiredRecipeUnlockLevel(finalContent?.GetBreedingConfig());
-        WorkbenchContent.EnsureGeneEngineeringRecipesUnlocked(Game1.player,level,required);
+        try
+        {
+            var config=finalContent?.GetBreedingConfig();
+            int? level=skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;
+            int required=EngineeringContent.RequiredRecipeUnlockLevel(config);
+            var policy=TechnologyUnlockResolver.PolicySnapshot(config?.Progression);
+            bool unlocked=EngineeringContent.IsRecipeUnlocked(level,required);
+            bool mismatch=unlocked
+                ?!WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
+                    !WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId)
+                :WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
+                    WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId);
+            bool stateChanged=!geneRecipeSyncInitialized||force||level!=lastGeneRecipeSkillLevel||
+                lastGeneRecipePolicySnapshot!=policy||lastGeneRecipeUnlocked!=unlocked;
+            if(!stateChanged&&!mismatch)return;
+            geneRecipeSyncInitialized=true;
+            lastGeneRecipeSkillLevel=level;
+            lastGeneRecipePolicySnapshot=policy;
+            lastGeneRecipeUnlocked=unlocked;
+            WorkbenchContent.EnsureGeneEngineeringRecipesUnlocked(Game1.player,level,required);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Base gene engineering recipe unlock check failed: {ex.GetType().Name}",LogLevel.Trace);
+        }
     }
 
     private void FailInitialization(string message)
@@ -960,6 +997,9 @@ public sealed class ModEntry : Mod
         varietyRuntime?.OnReturnedToTitle();
         evaluationService?.NotifySaveChanged(null);
         pendingGeneBankMenuSwitch=false;
+        geneRecipeSyncInitialized=false;
+        lastGeneRecipeSkillLevel=null;
+        lastGeneRecipePolicySnapshot=null;
         browserUi?.CloseActiveMenu();
         if(saveLevelReady)
             Monitor.Log("Base save-level foundation released on return to title.",LogLevel.Trace);
@@ -1175,6 +1215,7 @@ public sealed class ModEntry : Mod
                 Helper.Translation.Get("workbench.unlock.locked").ToString(),breedingCondition);
             return false;
         }
+        breedingRuntime.EnsureRecipeStateSynchronized();
         var viewModel=breedingRuntime.CreateViewModel();
         var opened=browserUi.OpenBreedingWorkbench(viewModel,Context.IsWorldReady);
         message=opened.Message;
@@ -1200,6 +1241,7 @@ public sealed class ModEntry : Mod
                 Helper.Translation.Get("gene_workbench.interaction.locked").ToString(),engineeringCondition);
             return false;
         }
+        EnsureGeneEngineeringRecipesUnlocked(force:true);
         var viewModel=engineeringRuntime.CreateViewModel();
         var opened=browserUi.OpenEngineeringWorkbench(viewModel,Context.IsWorldReady);
         message=opened.Message;

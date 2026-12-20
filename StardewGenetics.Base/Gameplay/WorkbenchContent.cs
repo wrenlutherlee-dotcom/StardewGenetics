@@ -508,6 +508,7 @@ internal sealed class WorkbenchContent
     internal static bool RemoveRecipeKnown(Farmer? player,string recipeId)
     {
         if(player==null||string.IsNullOrWhiteSpace(recipeId))return false;
+        if(!player.craftingRecipes.ContainsKey(recipeId))return false;
         return player.craftingRecipes.Remove(recipeId);
     }
 

@@ -222,14 +222,40 @@ internal sealed class ProgressionConfig
 /// <summary>技术解锁提示分组：同一实际功能使用同一解锁等级与本地化文本，多项同时解锁时逐项提示且不重复。</summary>
 internal sealed record TechnologyNoticeGroup(string Key,IReadOnlyList<TechnologyKey> Keys,TechnologyKey PrimaryKey,string MessageKey);
 
+/// <summary>技术配置快照：用于轻量轮询时仅在结算开关或相关技术等级变化后执行配方同步与界面刷新。</summary>
+internal readonly record struct TechnologyPolicySnapshot(
+    bool SettlementEnabled,
+    int WorkbenchConfiguredLevel,
+    int HybridizationConfiguredLevel,
+    int GeneEngineeringBasic,
+    int GeneEngineeringAdvanced);
+
 /// <summary>
 /// 技术解锁与实际生效等级的统一权限来源：技术提示、制作配方、工作台开放、界面选项与操作执行
 /// 均通过本解析器判定。经验结算关闭时基础工作台/人工杂交安全保持 0 级，避免默认关闭导致死锁；
 /// 技能等级未知或非法时一律按未解锁（fail-closed）处理。
+/// Alpha.2 玩家可见技术路线仅包含已落地技术；预留的种质库配方/品种研究键保留内部定义但退出玩家可见树、
+/// 解锁通知与实际权限判定。
 /// </summary>
 internal static class TechnologyUnlockResolver
 {
     internal const float LockedOptionOpacity=0.45f;
+
+    /// <summary>当前版本玩家可见的正式技术键顺序；GeneBankRecipe/VarietyResearch 等预留键不在其中。</summary>
+    internal static readonly IReadOnlyList<TechnologyKey> PlayerVisibleTechnologyKeys=new[]
+    {
+        TechnologyKey.Codex,TechnologyKey.Observation,TechnologyKey.VanillaGenetics,
+        TechnologyKey.BreedingWorkbench,TechnologyKey.ArtificialHybridization,
+        TechnologyKey.ProfessionTier1,TechnologyKey.GeneEngineeringBasic,
+        TechnologyKey.GeneEngineeringAdvanced,TechnologyKey.ProfessionTier2
+    };
+
+    /// <summary>Lv.0 起不限等级提供的基础玩法能力（非技术解锁项），随科研概览与技术解锁列表统一显示。</summary>
+    internal static readonly IReadOnlyList<string> BaselineCapabilityMessageKeys=new[]
+    {
+        "progression.overview.capability.gene_bank",
+        "progression.overview.capability.variety_registry"
+    };
 
     internal static readonly IReadOnlyList<TechnologyNoticeGroup> NoticeGroups=new[]
     {
@@ -244,8 +270,22 @@ internal static class TechnologyUnlockResolver
             TechnologyKey.GeneEngineeringAdvanced,"progression.notice.unlock-gene-engineering-advanced")
     };
 
+    internal static bool IsPlayerVisibleTechnology(TechnologyKey key)=>key switch
+    {
+        TechnologyKey.GeneBankRecipe or TechnologyKey.VarietyResearch=>false,
+        _=>true
+    };
+
     private static ProgressionConfig SafeConfig(ProgressionConfig? config)=>
         config!=null&&config.Valid()?config:ProgressionConfig.Default();
+
+    internal static TechnologyPolicySnapshot PolicySnapshot(ProgressionConfig? config)
+    {
+        var safe=SafeConfig(config);
+        return new TechnologyPolicySnapshot(safe.RealExperienceSettlementEnabled,
+            safe.Technology.BreedingWorkbench,safe.Technology.ArtificialHybridization,
+            safe.Technology.GeneEngineeringBasic,safe.Technology.GeneEngineeringAdvanced);
+    }
 
     internal static int ConfiguredWorkbenchLevel(TechnologyUnlockConfig? config)
     {

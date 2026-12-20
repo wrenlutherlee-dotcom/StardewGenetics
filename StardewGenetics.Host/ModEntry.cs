@@ -898,7 +898,8 @@ public sealed class ModEntry : Mod
                 startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret,
                 startup==null?null:startup.ResolveFounderSource);
-            planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret);
+            planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret,
+                startup?.GameplayPolicyEngine);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
                 receipt=>PublishCommitted(receipt));

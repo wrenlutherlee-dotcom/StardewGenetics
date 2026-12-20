@@ -12,7 +12,13 @@ public enum HostGameplayOperationKind
     /// <summary>B6.2 即时定向提取：来源材料与空白承载物消耗，独立基础费用</summary>
     Extraction,
     /// <summary>B6.2 即时精准编辑：按有效替换数计取附加费用，独立基础费用</summary>
-    GeneEditing
+    GeneEditing,
+    /// <summary>Alpha.2 领取已完成育种批次产物；仅当可信模组注册解锁规则时受控，独立 Host 默认开放</summary>
+    BatchClaim,
+    /// <summary>Alpha.2 田间取苗为实验植株；仅当可信模组注册解锁规则时受控，独立 Host 默认开放</summary>
+    UprootPlant,
+    /// <summary>Alpha.2 放置/移栽实验植株；仅作用于显式 seedling 角色物品，普通种子与独立 Host 不受影响</summary>
+    ExperimentalPlanting
 }
 
 /// <summary>Host 通用玩法策略类别；三类策略共享注册规范但具有明确类型约束。</summary>
@@ -150,6 +156,14 @@ public sealed record HostGameplayPreviewRequest(
     bool Cross = false,
     int? TransplantReductionDays = null);
 
+/// <summary>由可信模组注册的通用玩法解锁规则定义；仅以只读上下文求值，不直接修改实体或存档。</summary>
+public sealed record HostGameplayUnlockDefinition(
+    string Id,
+    HostGameplayPolicyScope Scope,
+    string Name,
+    int Version = 1,
+    string? Description = null);
+
 /// <summary>当前已注册基础规则与策略的只读摘要（冻结后不可变）。</summary>
 public sealed record HostGameplayPolicySnapshot(
     bool Frozen,
@@ -158,6 +172,8 @@ public sealed record HostGameplayPolicySnapshot(
 {
     /// <summary>B6.2 已注册工程解锁规则只读摘要；旧调用方未读取该增量属性时行为不变</summary>
     public IReadOnlyList<HostEngineeringUnlockDefinition> EngineeringUnlocks {get;init;}=Array.Empty<HostEngineeringUnlockDefinition>();
+    /// <summary>Alpha.2 已注册通用玩法解锁规则（如 Base 科研技术）只读摘要；无规则时为空，独立 Host 保持默认开放</summary>
+    public IReadOnlyList<HostGameplayUnlockDefinition> GameplayUnlocks {get;init;}=Array.Empty<HostGameplayUnlockDefinition>();
 }
 
 /// <summary>按注册者命名空间受限的基础规则与三类策略注册入口；不提供任意事务修改能力。</summary>
@@ -173,6 +189,12 @@ public interface IGeneticsHostPolicyRegistry
     /// <summary>B6.2 注册工程操作解锁规则（只读上下文返回是否允许）；冻结后返回 Closed</summary>
     HostGameplayPolicyRegistrationStatus RegisterEngineeringUnlock(HostEngineeringUnlockDefinition definition,
         Func<HostEngineeringUnlockContext, bool> evaluate);
+    /// <summary>
+    /// Alpha.2 注册通用玩法解锁规则（只读上下文返回是否允许）；冻结后返回 Closed。
+    /// 未注册规则的操作保持默认开放，独立 Host/第三方通用遗传能力不强制依赖 Base。
+    /// </summary>
+    HostGameplayPolicyRegistrationStatus RegisterGameplayUnlock(HostGameplayUnlockDefinition definition,
+        Func<HostGameplayPolicyContext, bool> evaluate) => HostGameplayPolicyRegistrationStatus.Closed;
 }
 
 /// <summary>自然授粉成功率设置注册结果；仅在规则冻结前的启动窗口开放。</summary>

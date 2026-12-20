@@ -43,6 +43,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
     private bool polledProfessionActive;
     private int polledMoney = -1;
     private bool polledCanWrite;
+    private TechnologyPolicySnapshot? polledPolicySnapshot;
 
     internal EngineeringRuntime(IModHelper helper, IMonitor monitor, BaseConfig localConfig,
         CodexRuntime codexRuntime, BaseFinalContentProvider finalContent,
@@ -83,6 +84,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         awaitingHostSave = false;
         pendingUiRefresh = false;
         hasPolledState = false;
+        polledPolicySnapshot = null;
         nextHostAttachTick = tickCounter + 60;
         nextStatePollTick = tickCounter + 60;
         query = hostApi?.GetQuery();
@@ -171,10 +173,11 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         bool canWrite = false;
         try { canWrite = hostApi?.GetStatus().CanWrite == true; }
         catch (Exception) { canWrite = false; }
+        var policy = TechnologyUnlockResolver.PolicySnapshot(Config.Progression);
         if (hasPolledState && (polledSkillLevel != level || polledProfessionActive != profession ||
-            polledMoney != money || polledCanWrite != canWrite))
+            polledMoney != money || polledCanWrite != canWrite || polledPolicySnapshot != policy))
         {
-            // 技能/职业/金币/写入门禁变化时触发视图模型刷新，使解锁、优惠与预览失效及时更新。
+            // 技能/职业/金币/写入门禁/技术配置变化时触发视图模型刷新，使解锁、优惠与预览失效及时更新。
             pendingUiRefresh = true;
         }
         hasPolledState = true;
@@ -182,6 +185,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         polledProfessionActive = profession;
         polledMoney = money;
         polledCanWrite = canWrite;
+        polledPolicySnapshot = policy;
     }
 
     internal void OnInventoryChanged(InventoryChangedEventArgs e)
@@ -238,7 +242,8 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         var text = Text;
         return new EngineeringWorkbenchViewModel(BuildViewSource, query, catalog, Config, skillConfig, text, this,
             PlaySound, EvaluationService, EvaluationRuleSetProvider,
-            ()=>Context.IsWorldReady ? Constants.SaveFolderName ?? "default" : "default");
+            ()=>Context.IsWorldReady ? Constants.SaveFolderName ?? "default" : "default",
+            liveConfigProvider: ()=>Config);
     }
 
     private void PlaySound(string cue)
