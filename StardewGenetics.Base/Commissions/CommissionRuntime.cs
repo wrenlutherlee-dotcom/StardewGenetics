@@ -855,9 +855,10 @@ internal sealed class CommissionRuntime
         return targets;
     }
 
-    /// <summary>NPC.tryToReceiveActiveObject 前置：处理指向该 NPC 的育种委托交付；无关物品返回 false 保持原版。</summary>
+    /// <summary>NPC.tryToReceiveActiveObject 前置：处理指向该 NPC 的育种委托交付；无关物品返回 false 保持原版，已接管交付异常时不再放行原版。</summary>
     internal bool HandleNpcItemOffer(NPC? npc,Farmer? who,bool probe,ref bool result)
     {
+        bool claimed=false;
         try
         {
             if(npc==null||who==null||!ReferenceEquals(who,Game1.player))return false;
@@ -868,11 +869,14 @@ internal sealed class CommissionRuntime
                 return false;
             var targets=CollectActiveTargets(npc);
             if(targets.Count==0)return false;
+
+            // 确认同物品 ID 的委托交付后即接管；资格校验或会话检查异常也不能绕回原版扣料。
+            claimed=targets.Any(target=>string.Equals(target.Metadata.ItemId,active.QualifiedItemId,
+                StringComparison.Ordinal));
             if(!CanOperate())
             {
                 // Host 事务门禁暂不可用时，至少阻止原版 ItemDeliveryQuest 对同物品 ID 材料直接扣料。
-                if(!targets.Any(target=>string.Equals(target.Metadata.ItemId,active.QualifiedItemId,
-                    StringComparison.Ordinal)))return false;
+                if(!claimed)return false;
                 result=true;
                 if(!probe)ShowFeedback("commission.feedback.delivery-unavailable",true);
                 return true;
@@ -884,12 +888,17 @@ internal sealed class CommissionRuntime
                 if(evaluation==CommissionItemEvaluation.Valid)
                 {
                     // 同一物品同时对多个委托合格时按特别订单优先顺序处理，仅交付并消耗一次。
+                    claimed=true;
                     result=true;
                     if(probe)return true;
-                    return ExecuteDelivery(npc,who,slotIndex,active,target,lookup!,ref result);
+                    ExecuteDelivery(npc,who,slotIndex,active,target,lookup!,ref result);
+                    return true;
                 }
-                if(evaluation==CommissionItemEvaluation.RelatedInvalid&&relatedInvalid==null)
-                    relatedInvalid=new(evaluation,target.Metadata,lookup,reason);
+                if(evaluation==CommissionItemEvaluation.RelatedInvalid)
+                {
+                    claimed=true;
+                    relatedInvalid??=new(evaluation,target.Metadata,lookup,reason);
+                }
             }
             if(relatedInvalid!=null)
             {
@@ -897,13 +906,22 @@ internal sealed class CommissionRuntime
                 if(!probe)ShowFeedback(relatedInvalid.ReasonKey??"commission.feedback.invalid",true);
                 return true;
             }
-            return false;
+            if(!claimed)return false;
+            result=true;
+            return true;
         }
         catch(Exception ex)
         {
-            monitor.Log($"Base breeding commission NPC delivery failed safely: {ex.GetType().Name}",LogLevel.Trace);
-            result=false;
-            return false;
+            // 已接管时可能已经扣除材料；禁止原版再次交付或赠礼。
+            // 这里只阻止重复处理，不伪造委托完成、补扣材料或重试交付。
+            result=claimed;
+            try
+            {
+                monitor.Log($"Base breeding commission NPC delivery failed: {ex.GetType().Name}; vanilla fallback {(claimed?"suppressed":"allowed")}.",
+                    claimed?LogLevel.Warn:LogLevel.Trace);
+            }
+            catch(Exception){}
+            return claimed;
         }
     }
 

@@ -9,6 +9,7 @@
 - Single-player only; multiplayer and split-screen writes/synchronization remain suspended.
 - Genetics experience settlement and daily practice summary are enabled. Technology route: Lv1 breeding, Lv5 basic engineering and first profession tier, Lv8 precision editing, Lv10 second profession tier.
 - Correct gameplay unlock registration and align nursery/hybridization preview and submission context. Engineering uses its own unlock registration.
+- Prevent already intercepted NPC breeding commission delivery from falling back to vanilla item delivery or gifting if processing fails.
 - Decouple local build paths and synchronize player and developer documentation. Actual compilation, packaging and real-game validation of the current changes remain pending.
 
 ### 简体中文
@@ -17,6 +18,7 @@
 - 单人运行；多人与分屏写入及同步继续暂停。
 - 单人科研经验与每日实践汇总开启；Lv1 育种、Lv5 基础工程与一阶职业、Lv8 精准编辑、Lv10 二阶职业。
 - 修正通用解锁注册范围，统一育苗和人工繁殖预览与提交上下文；工程独立注册。
+- 修复 NPC 育种委托已接管交付在异常后可能回退到原版扣料或赠礼的问题。
 - 解耦本地构建路径，更新玩家与开发者文档；本轮实际编译、打包与实机验收仍待执行。
 
 ## 1.0.0-alpha.1 — historical candidate
