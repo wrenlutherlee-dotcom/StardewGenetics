@@ -1,5 +1,7 @@
 # Host API
 
+> **Alpha.2 育苗操作语义更新**：`Nursery` 成功返回已安排育苗批次的 `BatchId`、`CreatedCount`/`OutputCount`，不直接交付背包（`TargetSlot=-1`）。`HostBreedingBatchView.Kind` 支持 `Nursery`，到 `ReadyDay` 通过 `ClaimBatch` 领取实验植株；其他 API 签名与版本不变。
+
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
 >
 > 通用 `RegisterGameplayUnlock` 只接受 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；Extraction、GeneEditing 必须使用工程专用 `RegisterEngineeringUnlock`。育苗与人工杂交预览和提交使用同一策略上下文构造方式（操作、变体、数量、基础消耗/产出、输出物品 ID 等），不把预览许可当成提交授权；提交仍独立校验。

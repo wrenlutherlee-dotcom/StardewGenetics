@@ -47,12 +47,16 @@ public sealed class AlphaR05R2BaseTests
         Assert.Contains("page.inventory.getItemAt(Game1.getMouseX(),Game1.getMouseY())",resolver,StringComparison.Ordinal);
         Assert.Contains("InventoryInspectTarget.Select",resolver,StringComparison.Ordinal);
         Assert.Contains("player.Items.Any(slot=>ReferenceEquals(slot,item))",resolver,StringComparison.Ordinal);
+        Assert.Contains("Game1.activeClickableMenu is ItemGrabMenu grab",resolver,StringComparison.Ordinal);
+        Assert.Contains("ResolveHoveredContainerItem(grab.ItemsToGrabMenu)",resolver,StringComparison.Ordinal);
+        Assert.Contains("ResolveHoveredContainerItem(grab.inventory)",resolver,StringComparison.Ordinal);
+        Assert.Contains("menu.actualInventory.Any(slot=>ReferenceEquals(slot,item))",resolver,StringComparison.Ordinal);
         Assert.DoesNotContain("CursorSlotItem",resolver,StringComparison.Ordinal);
         Assert.DoesNotContain("CurrentItem",resolver,StringComparison.Ordinal);
         int targetStart=runtime.IndexOf("internal object? ResolveInspectTarget()",StringComparison.Ordinal);
         int targetEnd=runtime.IndexOf("private static bool IsLiveInspectedItem",targetStart,StringComparison.Ordinal);
         string target=runtime[targetStart..targetEnd];
-        Assert.Contains("if(IsVanillaInventoryOpen())return ResolveOpenInventoryHoveredItem();",target,StringComparison.Ordinal);
+        Assert.Contains("if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();",target,StringComparison.Ordinal);
         Assert.Contains("if(Game1.activeClickableMenu!=null)return null;",target,StringComparison.Ordinal);
         Assert.Contains("HoeDirt",target,StringComparison.Ordinal);
         Assert.Contains("IndoorPot",target,StringComparison.Ordinal);
@@ -64,8 +68,12 @@ public sealed class AlphaR05R2BaseTests
         int menuGuard=entry.IndexOf("if(Game1.activeClickableMenu!=null)return;",pressed,StringComparison.Ordinal);
         Assert.True(inspect>pressed&&menuGuard>inspect,"F8 必须在菜单拦截前放行");
         Assert.Contains("if(!Game1.player.IsLocalPlayer)return;",entry[pressed..inspect],StringComparison.Ordinal);
-        Assert.Contains("var inventoryOpen=CodexRuntime.IsVanillaInventoryOpen();",entry,StringComparison.Ordinal);
+        Assert.Contains("var inventoryOpen=CodexRuntime.IsVanillaInspectMenuOpen();",entry,StringComparison.Ordinal);
         Assert.Contains("returnMenu:inventoryOpen?Game1.activeClickableMenu:null",entry,StringComparison.Ordinal);
+        Assert.Contains("ButtonReleased+=OnButtonReleased",entry,StringComparison.Ordinal);
+        Assert.Contains("pendingInspectShift.Value!=e.Button",entry,StringComparison.Ordinal);
+        Assert.Contains("Environment.TickCount64-pendingInspectShiftAt>350",entry,StringComparison.Ordinal);
+        Assert.Equal("LeftShift",BaseConfig.DefaultInspectKey);
         int openCalls=Regex.Matches(entry,@"browserUi\.OpenMaterialDetail\(").Count;
         Assert.Equal(1,openCalls);
 

@@ -12,7 +12,7 @@ Build a breeding project on your farm: compare crop lines, select suitable paren
 
 [list]
 [*]46 vanilla cultivated crop profiles with inherited genetics, mutation and natural pollination.
-[*]Genetic codex (F7), material inspection (F8), Gene Bank (F9), plant information on Shift hover and variety registration.
+[*]Genetic codex (F7), material inspection (tap Left Shift, including chest slots), Gene Bank (F9), plant information while holding Shift and variety registration.
 [*]Breeding workbench and experimental seedlings at Genetics Lv1; controlled clonal propagation through the Seed Maker.
 [*]Genetics research and practice progression, professions, use evaluation, tasting feedback, NPC preferences and breeding commissions.
 [*]Basic genetic engineering at Lv5, precision allele editing at Lv8.
@@ -36,7 +36,7 @@ Multiplayer and split-screen are not supported. Ordinary wild forage, seasonal w
 
 [list]
 [*]46 种常规作物的遗传、突变与自然授粉。
-[*]遗传图鉴（F7）、详情（F8）、种质资源库（F9）、Shift 田间植株遗传摘要及品种登记。
+[*]遗传图鉴（F7）、详情（短按左 Shift，支持箱子物品）、种质资源库（F9）、长按 Shift 田间植株遗传摘要及品种登记。
 [*]遗传学 Lv1 解锁育种工作台、实验植株相关操作；种子制造机可进行受控无性繁殖。
 [*]科研与实践经验、技能职业、用途评价、品鉴反馈、NPC 偏好及育种委托。
 [*]Lv5 基础工程、Lv8 精准等位基因编辑。

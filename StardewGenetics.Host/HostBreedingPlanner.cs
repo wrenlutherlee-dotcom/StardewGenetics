@@ -261,7 +261,9 @@ internal sealed class HostBreedingPlanner
         }
         var ordered=finished.OrderBy(batch=>batch.SubmittedDay).ThenBy(batch=>batch.BatchId,StringComparer.Ordinal)
             .ToArray();
-        int overflow=Math.Max(0,ordered.Length-HostBreeding.MaximumHistoryBatches);
+        int availableHistory=Math.Max(0,Math.Min(HostBreeding.MaximumHistoryBatches,
+            HostBreeding.MaximumBatches-kept.Count));
+        int overflow=Math.Max(0,ordered.Length-availableHistory);
         kept.AddRange(ordered.Skip(overflow));
         return state.With(kept);
     }
@@ -405,20 +407,6 @@ internal sealed class HostBreedingPlanner
         return true;
     }
 
-    private bool TryPrepareMergeTarget(HostBreedingEmptySlot candidate,HostGeneBankTemplate template,
-        CoreSaveState current,GeneticInventorySnapshot inventory,out MergeTargetWork? target)
-    {
-        target=null;
-        if(!template.Valid()||!TryPrepareMergeTargetCore(candidate,current,inventory,out target)||target==null)
-            return false;
-        if(!HostStackContract.TemplateStackCompatible(template,target.Slot.View!,true))
-        {
-            target=null;
-            return false;
-        }
-        return true;
-    }
-
     private bool TryAllocateMerge(MergeTargetWork target,GeneticRecord outputRecord,
         string transactionId,string purpose,string sequence,CoreSaveState current,HostBreedingState state,
         GeneticInventorySnapshot inventory,HashSet<string> reserved,out string mergedId,out string mixedFamilyId,
@@ -438,224 +426,7 @@ internal sealed class HostBreedingPlanner
         return true;
     }
 
-    private sealed class NurserySlotWork
-    {
-        internal NurserySlotWork(HostBreedingEmptySlot slot,bool existing,int capacity)
-        {
-            Slot=slot;Existing=existing;Capacity=capacity;
-        }
-        internal HostBreedingEmptySlot Slot {get;}
-        internal bool Existing {get;}
-        internal bool FreedSource {get;init;}
-        internal int Capacity {get;}
-        internal string? MaterialId {get;set;}
-        internal int Quantity {get;set;}
-        internal GeneticRecord? Record {get;set;}
-        internal bool Allocated {get;set;}
-    }
-
-    private sealed class NurseryAllocationPlan
-    {
-        internal List<NurserySlotWork> Works {get;}=new();
-        internal List<OutputAllocation> Allocations {get;}=new();
-    }
-
-    /// <summary>
-    /// 育苗产物容量规划：仅使用已解锁背包槽；每株产物先尝试合并已有兼容堆叠及本次已新建堆叠的剩余容量，
-    /// 仅在当前不存在可容纳的兼容堆叠时才占用新空槽（材料完全消耗释放的来源槽可作为额外空槽复用），
-    /// 不要求每株独占一格。预览与执行共用本方法，按相同顺序与规则分配。
-    /// </summary>
-    private bool TryAllocateNurseryUnits(HostBreedingSourceItem source,GeneticRecord sourceRecord,
-        HostGeneBankTemplate template,IReadOnlyList<HostBreedingEmptySlot> targets,
-        CoreSaveState current,HostBreedingState state,GeneticInventorySnapshot inventory,
-        string transactionId,string purpose,int consumption,int outputCount,
-        IReadOnlyList<string>? outputIds,bool preview,int stackLimit,out NurseryAllocationPlan? plan)
-    {
-        plan=null;
-        if(source==null||sourceRecord==null||template==null||!template.Valid()||targets==null||
-            current==null||state==null||inventory==null||source.Quantity<=0||consumption<0||
-            consumption>source.Quantity||outputCount<1||stackLimit<1||
-            (!preview&&(outputIds==null||outputIds.Count<outputCount)))return false;
-        var ordered=targets.Where(slot=>slot!=null).OrderBy(slot=>slot.SlotIndex).ToArray();
-        if(ordered.Select(slot=>slot.SlotIndex).Distinct().Count()!=ordered.Length||
-            ordered.Any(slot=>!PlayerAddressMatches(slot.Address,slot.SlotIndex)))return false;
-
-        var existingWorks=new List<NurserySlotWork>();
-        if(merge!=null)
-        {
-            foreach(var candidate in ordered)
-            {
-                if(!candidate.Merge||candidate.SlotIndex==source.SlotIndex)continue;
-                if(!TryPrepareMergeTarget(candidate,template,current,inventory,out var work)||work==null)
-                    continue;
-                if(work.Slot.View==null||work.Quantity>=work.Slot.View.MaximumStackSize)continue;
-                var probe=merge.Prepare(sourceRecord with {MaterialId=null},work.Record,
-                    MergePolicy.SameGenotype,"breeding-auto-merge-check");
-                if(!probe.Allowed||probe.Material==null)continue;
-                existingWorks.Add(new NurserySlotWork(candidate,true,work.Slot.View.MaximumStackSize)
-                {
-                    MaterialId=work.MaterialId,Quantity=work.Quantity,Record=work.Record
-                });
-            }
-        }
-
-        var freeWorks=new List<NurserySlotWork>();
-        foreach(var candidate in ordered)
-        {
-            if(candidate.Merge||candidate.SlotIndex==source.SlotIndex)continue;
-            if(inventory.Slots.Any(slot=>slot.Address==candidate.Address))return false;
-            freeWorks.Add(new NurserySlotWork(candidate,false,stackLimit));
-        }
-        NurserySlotWork? freedSource=null;
-        if(consumption>0&&consumption>=source.Quantity)
-        {
-            var sourceBaseline=inventory.Slots.SingleOrDefault(slot=>slot.Address==source.Address);
-            if(sourceBaseline==null||sourceBaseline.MaterialId!=source.MaterialId||
-                sourceBaseline.Quantity!=source.Quantity)return false;
-            freedSource=new NurserySlotWork(new HostBreedingEmptySlot(source.Address,source.SlotIndex),false,
-                stackLimit)
-            {
-                FreedSource=true
-            };
-            freeWorks.Add(freedSource);
-        }
-
-        var works=existingWorks.Concat(freeWorks).ToList();
-        var reserved=new HashSet<string>(StringComparer.Ordinal);
-        var usedOutputIds=new HashSet<string>(StringComparer.Ordinal);
-        var result=new List<OutputAllocation>(outputCount);
-        for(int i=0;i<outputCount;i++)
-        {
-            string outputId;
-            GeneticRecord outputRecord;
-            if(preview)
-            {
-                outputId=string.Empty;
-                outputRecord=sourceRecord with {MaterialId=null};
-            }
-            else
-            {
-                outputId=outputIds![i];
-                if(!usedOutputIds.Add(outputId)||reserved.Contains(outputId)||
-                    !IsFreshMaterialId(outputId,current,state,inventory))return false;
-                outputRecord=sourceRecord with {MaterialId=outputId};
-            }
-            OutputAllocation? allocation=null;
-            // 先合并已有兼容堆叠，再合并本次新建的输出堆叠；只有所有兼容堆叠均无法容纳时才占用新空槽。
-            foreach(var work in works)
-            {
-                if(work.Quantity<=0||work.Quantity>=work.Capacity)continue;
-                if(TryAllocateNurseryUnit(work,outputRecord,outputId,i,transactionId,purpose,current,state,
-                    inventory,reserved,preview,out var merged))
-                {
-                    allocation=merged;
-                    break;
-                }
-            }
-            if(allocation==null)
-            {
-                foreach(var work in freeWorks)
-                {
-                    if(work.Allocated)continue;
-                    if(!TryAllocateNurseryUnit(work,outputRecord,outputId,i,transactionId,purpose,current,
-                        state,inventory,reserved,preview,out var created))continue;
-                    allocation=created;
-                    break;
-                }
-            }
-            if(allocation==null)return false;
-            result.Add(allocation);
-        }
-        plan=new NurseryAllocationPlan();
-        plan.Works.AddRange(works);
-        plan.Allocations.AddRange(result);
-        return true;
-    }
-
-    private bool TryAllocateNurseryUnit(NurserySlotWork work,GeneticRecord outputRecord,string outputId,
-        int outputIndex,string transactionId,string purpose,CoreSaveState current,HostBreedingState state,
-        GeneticInventorySnapshot inventory,HashSet<string> reserved,bool preview,
-        out OutputAllocation? allocation)
-    {
-        allocation=null;
-        if(work==null||outputRecord==null||work.Quantity<0||work.Quantity>=work.Capacity)return false;
-        if(work.Quantity==0)
-        {
-            if(work.Existing)return false;
-            work.MaterialId=preview?null:outputId;
-            work.Record=outputRecord;
-            work.Quantity=1;
-            work.Allocated=true;
-            allocation=new OutputAllocation(outputIndex,work.Slot.Address,work.Slot.SlotIndex,false,
-                preview?string.Empty:outputId,null,null,null);
-            return true;
-        }
-        if(merge==null||work.Record==null)return false;
-        var mergeCheck=merge.Prepare(outputRecord,work.Record,MergePolicy.SameGenotype,
-            "breeding-auto-merge-check");
-        if(!mergeCheck.Allowed||mergeCheck.Material==null)return false;
-        if(preview)
-        {
-            string? previous=work.MaterialId;
-            work.Record=mergeCheck.Material;
-            work.Quantity++;
-            work.Allocated=true;
-            allocation=new OutputAllocation(outputIndex,work.Slot.Address,work.Slot.SlotIndex,true,
-                string.Empty,previous,previous,null);
-            return true;
-        }
-        string sequence=outputIndex.ToString(CultureInfo.InvariantCulture)+":"+
-            work.Slot.SlotIndex.ToString(CultureInfo.InvariantCulture);
-        string mergedId=DerivedMaterialId(transactionId,purpose+"-merged",sequence);
-        if(reserved.Contains(mergedId)||!IsFreshMaterialId(mergedId,current,state,inventory))return false;
-        string mixedFamilyId=DeriveMixedFamilyId(transactionId,purpose+"-merged",sequence);
-        if(string.IsNullOrWhiteSpace(mixedFamilyId))return false;
-        string previousTarget=work.MaterialId??string.Empty;
-        if(string.IsNullOrWhiteSpace(previousTarget))return false;
-        reserved.Add(mergedId);
-        work.MaterialId=mergedId;
-        work.Quantity++;
-        work.Record=mergeCheck.Material with {MaterialId=mergedId};
-        work.Allocated=true;
-        allocation=new OutputAllocation(outputIndex,work.Slot.Address,work.Slot.SlotIndex,true,outputId,
-            previousTarget,mergedId,mixedFamilyId);
-        return true;
-    }
-
-    /// <summary>无副作用预览育苗容量：与执行共用同一容量分配器，仅判断当前输入能否完成本次分配。</summary>
-    internal bool CanFitNurseryOutputs(HostBreedingSourceItem source,HostGeneBankTemplate template,
-        IReadOnlyList<HostBreedingEmptySlot> targets,CoreSaveState current,HostBreedingState state,
-        GeneticInventorySnapshot inventory,int consumption,int outputCount,out string? error)
-    {
-        error=null;
-        if(source==null||template==null||!template.Valid())
-        {
-            error="host.breeding.unsupported_item";
-            return false;
-        }
-        var material=current?.Lifecycle.Find(source.MaterialId);
-        if(material==null||material.Record.MaterialId!=source.MaterialId||material.State!="core.active"||
-            material.Quantity!=source.Quantity||material.Record.Material.Kind!=GeneticMaterialKind.Individual)
-        {
-            error="host.breeding.source_changed";
-            return false;
-        }
-        int stackLimit=outputStackLimitProvider(template);
-        if(stackLimit<1)
-        {
-            error="host.breeding.template_mapping";
-            return false;
-        }
-        if(!TryAllocateNurseryUnits(source,material.Record,template,targets,current!,state,inventory,
-            string.Empty,"preview",consumption,outputCount,null,true,stackLimit,out _))
-        {
-            error="host.breeding.no_space";
-            return false;
-        }
-        return true;
-    }
-
-    /// <summary>规划批量育苗：消耗合法成熟收获物、结算金币并创建保留基因型/家系/世代的实验植株。</summary>
+    /// <summary>规划定时育苗：提交时消耗收获物并结算金币，产物保存于批次，达到成熟日才能领取。</summary>
     internal HostBreedingPlanOutcome PlanNursery(HostBreedingRequest request,HostBreedingSourceItem source,
         IReadOnlyList<HostBreedingEmptySlot> emptySlots,GeneticInventorySnapshot inventory,
         HostBreedingIds ids,GeneticTime time,int moneyBefore,HostGameplayPolicyEnvironment? environment=null)
@@ -663,13 +434,17 @@ internal sealed class HostBreedingPlanner
         if(request==null||request.Action!=HostBreedingAction.Nursery||
             string.IsNullOrWhiteSpace(request.RequestId)||source==null||emptySlots==null||
             request.SecondSlot!=-1||request.Quantity<1||request.Quantity>HostBreeding.MaximumAttemptsPerBatch||
+            request.DurationDays<1||request.DurationDays>HostBreeding.MaximumDurationDays||
             request.FeePerItem<0||request.FeePerItem>HostBreeding.MaximumFee||
             source.Address==null||!PlayerAddressMatches(source.Address,source.SlotIndex)||
             source.SlotIndex!=request.SourceSlot||source.MaximumStack<=0||source.Quantity<=0||
             source.Quantity>source.MaximumStack||source.Template==null||!source.Template.Valid()||
-            ids==null||string.IsNullOrWhiteSpace(ids.TransactionId)||
+            ids==null||string.IsNullOrWhiteSpace(ids.TransactionId)||!HostBreeding.ValidIdentifier(ids.BatchId)||
             ids.OutputMaterialIds==null||!ValidTime(time)||moneyBefore<0||
             request.ExpectedGoldCost<0||request.ExpectedMaterialConsumption<0||request.ExpectedOutputQuantity<0)
+            return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
+        long currentDay=environment?.GameDay??time.Tick/10000L;
+        if(!HostBreeding.ValidDay(currentDay)||currentDay>HostBreeding.MaximumAgeDays)
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
         if(moneyBefore!=request.ExpectedMoney&&request.ExpectedMoney.HasValue)
             return HostBreedingPlanOutcome.Reject("host.breeding.money_changed");
@@ -678,6 +453,7 @@ internal sealed class HostBreedingPlanner
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.unavailable",HostOperationStatus.Unavailable);
         if(!CheckRevisions(request,raw,stateRevision,out failure))
             return failure??HostBreedingPlanOutcome.Reject("host.breeding.stale");
+        if(state.Find(ids.BatchId)!=null)return HostBreedingPlanOutcome.Reject("host.breeding.duplicate_batch");
         if(!string.Equals(request.ExpectedMaterialId,source.MaterialId,StringComparison.Ordinal)||
             request.ExpectedSourceQuantity!=source.Quantity)
             return HostBreedingPlanOutcome.Reject("host.breeding.source_changed");
@@ -779,108 +555,55 @@ internal sealed class HostBreedingPlanner
             if(!IsFreshMaterialId(id,current,state,inventory)||!outputIds.Add(id))
                 return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
         }
-        if(!TryAllocateNurseryUnits(source,material.Record,seedlingTemplate,emptySlots,current,state,
-            inventory,ids.TransactionId,"nursery",consumption,outputCount,ids.OutputMaterialIds,false,
-            stackLimit,out var allocationPlan)||allocationPlan==null)
-            return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
-        var changesBySlot=new Dictionary<int,InventorySlotChange>();
-        var templates=new Dictionary<InventoryAddress,HostGeneBankTemplate>();
+        var changes=new List<InventorySlotChange>();
         if(consumption>0)
-        {
-            if(consumption==source.Quantity)
-            {
-                var freed=allocationPlan.Works.FirstOrDefault(work=>work.FreedSource&&work.Allocated);
-                if(freed!=null)
-                {
-                    if(string.IsNullOrWhiteSpace(freed.MaterialId))
-                        return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-                    changesBySlot[source.SlotIndex]=new InventorySlotChange(source.Address,sourceSlot,
-                        new GeneticInventorySlot(source.Address,freed.MaterialId!,freed.Quantity));
-                    templates[source.Address]=seedlingTemplate;
-                }
-                else
-                {
-                    changesBySlot[source.SlotIndex]=new InventorySlotChange(source.Address,sourceSlot,null);
-                }
-            }
-            else
-            {
-                changesBySlot[source.SlotIndex]=new InventorySlotChange(source.Address,sourceSlot,
-                    new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-consumption));
-            }
-        }
-        foreach(var work in allocationPlan.Works)
-        {
-            if(!work.Allocated||work.FreedSource)continue;
-            if(string.IsNullOrWhiteSpace(work.MaterialId))
-                return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-            if(work.Existing)
-            {
-                var before=inventory.Slots.SingleOrDefault(slot=>slot.Address==work.Slot.Address);
-                if(before==null||before.MaterialId!=work.Slot.MaterialId||
-                    before.Quantity!=work.Slot.Quantity||changesBySlot.ContainsKey(work.Slot.SlotIndex))
-                    return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-                changesBySlot[work.Slot.SlotIndex]=new InventorySlotChange(work.Slot.Address,before,
-                    new GeneticInventorySlot(work.Slot.Address,work.MaterialId!,work.Quantity));
-            }
-            else
-            {
-                if(changesBySlot.ContainsKey(work.Slot.SlotIndex))
-                    return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-                changesBySlot[work.Slot.SlotIndex]=new InventorySlotChange(work.Slot.Address,null,
-                    new GeneticInventorySlot(work.Slot.Address,work.MaterialId!,work.Quantity));
-            }
-            templates[work.Slot.Address]=seedlingTemplate;
-        }
-        if(changesBySlot.Count==0)return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-        var changes=changesBySlot.OrderBy(pair=>pair.Key).Select(pair=>pair.Value).ToList();
-        var allocations=allocationPlan.Allocations;
+            changes.Add(new InventorySlotChange(source.Address,sourceSlot,consumption==source.Quantity?null:
+                new GeneticInventorySlot(source.Address,source.MaterialId,source.Quantity-consumption)));
+        var outputs=new List<HostBreedingOutputState>(outputCount);
+        var attempts=new List<HostBreedingAttemptState>(outputCount);
         var outputIdList=new List<string>(outputCount);
-        foreach(var allocation in allocations)outputIdList.Add(allocation.OutputId);
+        for(int i=0;i<outputCount;i++)
+        {
+            string outputId=ids.OutputMaterialIds[i];
+            var address=HostBreedingAddress.Create(outputId);
+            changes.Add(new InventorySlotChange(address,null,new GeneticInventorySlot(address,outputId,1)));
+            outputs.Add(new HostBreedingOutputState(i,i,outputId,seedlingTemplate));
+            attempts.Add(new HostBreedingAttemptState(i,"Formed",null,null,null,outputId));
+            outputIdList.Add(outputId);
+        }
+        var batch=new HostBreedingBatchState(ids.BatchId,HostBreedingBatchKind.Nursery,species,
+            HostBreeding.NurseryRuleId,HostBreedingPersistedStatus.InProgress,currentDay,
+            currentDay+request.DurationDays,outputCount,Array.Empty<HostBreedingParentState>(),
+            attempts.AsReadOnly(),outputs.AsReadOnly(),ParentsConsumed:true);
+        var nextState=PruneHistory(state.With(state.Batches.Append(batch)),ids.BatchId);
+        if(!HostBreedingStateCodec.TryValidate(nextState,out var batchError))
+            return HostBreedingPlanOutcome.Reject(batchError??"host.breeding.plan_invalid");
         var plan=new GeneticInventoryPlan(ids.TransactionId,HostBreeding.AdapterId,inventory.Revision,
             changes.AsReadOnly());
-        var payload=new HostBreedingEventPayload("nursery",rulesFingerprint,plan,time,"",species,"",0,
-            source.MaterialId,source.Quantity,outputCount,seedlingItem,request.FeePerItem,
-            moneyBefore,moneyAfter,reductionDays,null,null,null,null,null,null,
+        var payload=new HostBreedingEventPayload("nursery",rulesFingerprint,plan,time,ids.BatchId,species,
+            HostBreeding.NurseryRuleId,outputCount,source.MaterialId,source.Quantity,outputCount,seedlingItem,
+            request.FeePerItem,moneyBefore,moneyAfter,reductionDays,null,null,null,null,null,null,
             fee,baseGoldCost,consumption,baseConsumption,outputCount,baseOutput);
-        return PrepareJoint(ids.TransactionId,raw,current,state,null,stateRevision,remainders,remainderRevision,
+        return PrepareJoint(ids.TransactionId,raw,current,state,nextState,stateRevision,remainders,remainderRevision,
             nextRemainders,remainderChanged,inventory,plan,payload,
-            "core.breeding.nursery",source.MaterialId,state=>
+            "core.breeding.nursery",source.MaterialId,core=>
             {
-                if(consumption>0)
+                if(consumption>0&&!core.Lifecycle.ConsumeBatch(source.MaterialId,consumption,time,
+                    ids.TransactionId+":consume"))return false;
+                for(int i=0;i<outputCount;i++)
                 {
-                    string consumeEvent=ids.TransactionId+":consume";
-                    if(!state.Lifecycle.ConsumeBatch(source.MaterialId,consumption,time,consumeEvent))
-                        return false;
-                }
-                foreach(var allocation in allocations)
-                {
-                    int i=allocation.OutputIndex;
-                    string outputId=allocation.OutputId;
-                    if(state.Lifecycle.Find(outputId)!=null)return false;
+                    string outputId=outputIdList[i];
+                    if(core.Lifecycle.Find(outputId)!=null)return false;
                     try
                     {
-                        state.Lifecycle.Track(material.Record with {MaterialId=null},outputId,1,time,
+                        core.Lifecycle.Track(material.Record with {MaterialId=null},outputId,1,time,
                             ids.TransactionId+":out:"+i.ToString(CultureInfo.InvariantCulture),material.Level);
                     }
                     catch(ArgumentException){return false;}
                     catch(InvalidOperationException){return false;}
-                    if(allocation.Merge)
-                    {
-                        if(merge==null||string.IsNullOrWhiteSpace(allocation.PreviousTargetId)||
-                            string.IsNullOrWhiteSpace(allocation.MergedId)||
-                            state.Lifecycle.MergeBatches(outputId,allocation.PreviousTargetId,
-                                allocation.MergedId,1,merge,MergePolicy.SameGenotype,time,
-                                ids.TransactionId+":auto-merge:"+i.ToString(CultureInfo.InvariantCulture)+":source",
-                                ids.TransactionId+":auto-merge:"+i.ToString(CultureInfo.InvariantCulture)+":target",
-                                ids.TransactionId+":auto-merge:"+i.ToString(CultureInfo.InvariantCulture)+":output",
-                                allocation.MixedFamilyId)==null)
-                            return false;
-                    }
                 }
                 return true;
-            },templates,null,outputCount,0,outputCount,moneyBefore,moneyAfter,allocations[0].SlotIndex,
-            outputIdList.ToArray());
+            },null,ids.BatchId,outputCount,outputCount,0,moneyBefore,moneyAfter,-1,outputIdList.ToArray());
     }
 
     private sealed class ParentPlan
@@ -1052,6 +775,7 @@ internal sealed class HostBreedingPlanner
             request.FeePerItem<0||request.FeePerItem>HostBreeding.MaximumFee||moneyBefore<0||
             request.ExpectedGoldCost<0||request.ExpectedMaterialConsumption<0||request.ExpectedOutputQuantity<0||
             (request.Action!=HostBreedingAction.StartSelfBatch&&request.Action!=HostBreedingAction.StartCrossBatch)||
+            kind is not (HostBreedingBatchKind.Self or HostBreedingBatchKind.Cross)||
             (kind==HostBreedingBatchKind.Self)!=(request.Action==HostBreedingAction.StartSelfBatch))
             return HostBreedingPlanOutcome.Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
         if(moneyBefore!=request.ExpectedMoney&&request.ExpectedMoney.HasValue)
@@ -1380,7 +1104,7 @@ internal sealed class HostBreedingPlanner
         }
         else
         {
-            // 容量不足时仅部分领取子代种子；至少保留一个待领取产物以维持批次未终结状态。
+            // 容量不足时仅部分领取批次产物；至少保留一个待领取产物以维持批次未终结状态。
             claimedCount=Math.Min(remaining.Length-1,placements.Count);
             if(claimedCount<=0)return HostBreedingPlanOutcome.Reject("host.breeding.no_space");
             complete=false;
@@ -1396,7 +1120,7 @@ internal sealed class HostBreedingPlanner
             var virtualSlot=inventory.Slots.SingleOrDefault(slot=>slot.Address==virtualAddress);
             if(virtualSlot==null||virtualSlot.MaterialId!=output.MaterialId||virtualSlot.Quantity!=1)
                 return HostBreedingPlanOutcome.Reject("host.breeding.plan_invalid");
-            // 领取产物仅为子代种子；亲本永不写入玩家背包槽。
+            // 领取产物为子代种子或实验植株；亲本永不写入玩家背包槽。
             changes.Add(new InventorySlotChange(virtualAddress,virtualSlot,null));
             if(allocation.Merge)
             {

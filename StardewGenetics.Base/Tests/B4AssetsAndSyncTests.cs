@@ -176,7 +176,7 @@ public sealed class B4AssetsAndSyncTests
         }
         var config=new BaseConfig();
         Assert.Equal("F7",config.OpenCodexKey);
-        Assert.Equal("F8",config.InspectKey);
+        Assert.Equal("LeftShift",config.InspectKey);
         Assert.Equal("F9",config.OpenGeneBankKey);
         Assert.Equal("MouseRight",config.UprootKey);
         Assert.Equal("LeftShift",config.UprootModifier);

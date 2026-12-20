@@ -212,8 +212,8 @@ public sealed class B5R3ConvergenceTests
             SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,ExpectedMaterialId:"harvest-1",
             FeePerItem:20,DurationDays:1,TransplantReductionDays:1);
         var rejected=planner.PlanNursery(request,source,Array.Empty<HostBreedingEmptySlot>(),
-            inventory,env.Ids("r2-zero-reject",1),BreedingTestEnv.Time,1000);
-        Assert.Equal("host.breeding.no_space",rejected.ErrorCode);
+            inventory,env.Ids("r2-zero-reject",1),BreedingTestEnv.Time,0);
+        Assert.Equal("host.breeding.insufficient_money",rejected.ErrorCode);
         Assert.Equal(0,env.Store.Read().Revision);
         var stored=env.Current();
         Assert.True(HostGameplayRemainderCodec.TryReadExtension(stored,out var remainders,
@@ -348,13 +348,13 @@ public sealed class B5R3ConvergenceTests
             new GeneticInventorySlot(env.PlayerSlot(0),"harvest-1",1));
         var source2=env.SourceItem(0,"harvest-1",1,999,BreedingTestEnv.HarvestItemId,harvestEligible:true);
         var stale=planner.PlanNursery(new HostBreedingRequest("r2-preview-stale",
-                HostBreedingAction.Nursery,coreRevision,0,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,
+                HostBreedingAction.Nursery,coreRevision,1,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,
                 ExpectedMaterialId:"harvest-1",FeePerItem:20,DurationDays:1,TransplantReductionDays:1)
             {ExpectedGoldCost=999},source2,new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1)},
             inventory2,env.Ids("r2-preview-stale",1),BreedingTestEnv.Time,1000);
         Assert.Equal("host.breeding.preview_changed",stale.ErrorCode);
         var forged=planner.PlanNursery(new HostBreedingRequest("r2-preview-forged",
-                HostBreedingAction.Nursery,coreRevision,0,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,
+                HostBreedingAction.Nursery,coreRevision,1,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:1,
                 ExpectedMaterialId:"harvest-1",FeePerItem:1,DurationDays:1,TransplantReductionDays:1),
             source2,new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1)},inventory2,
             env.Ids("r2-preview-forged",1),BreedingTestEnv.Time,1000);
@@ -396,7 +396,7 @@ public sealed class B5R3ConvergenceTests
                 harvestEligible:true);
             string prefix="r2-seq-"+step.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var request=new HostBreedingRequest(prefix,HostBreedingAction.Nursery,
-                env.Store.Read().Revision,0,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:beforeQuantity,
+                env.Store.Read().Revision,step,SourceSlot:0,Quantity:1,ExpectedSourceQuantity:beforeQuantity,
                 ExpectedMaterialId:"harvest-1",FeePerItem:20,DurationDays:1,TransplantReductionDays:1);
             var outcome=planner.PlanNursery(request,source,
                 new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1)},inventory,env.Ids(prefix,1),

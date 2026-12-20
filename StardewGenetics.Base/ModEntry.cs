@@ -4,6 +4,7 @@ using StardewGenetics.Host;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
+using StardewValley.Menus;
 
 namespace StardewGenetics.Base;
 
@@ -58,6 +59,9 @@ public sealed class ModEntry : Mod
     private TechnologyPolicySnapshot? lastGeneRecipePolicySnapshot;
     private bool lastGeneRecipeUnlocked;
     private bool pendingGeneBankMenuSwitch;
+    private SButton? pendingInspectShift;
+    private long pendingInspectShiftAt;
+    private IClickableMenu? pendingInspectMenu;
 
     /// <summary>注册生命周期事件、玩家玩法命令与官方遗传内容资产提供回调，不在加载阶段修改受保护游戏状态。</summary>
     public override void Entry(IModHelper helper)
@@ -206,6 +210,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.UpdateTicked+=OnBaseUpdateTicked;
         helper.Events.Display.RenderedHud+=OnRenderedHud;
         helper.Events.Input.ButtonPressed+=OnButtonPressed;
+        helper.Events.Input.ButtonReleased+=OnButtonReleased;
         helper.Events.Player.InventoryChanged+=OnInventoryChanged;
         helper.Events.Multiplayer.ModMessageReceived+=OnModMessageReceived;
         helper.Events.Multiplayer.PeerConnected+=OnPeerConnected;
@@ -1075,12 +1080,23 @@ public sealed class ModEntry : Mod
 
     private void OnButtonPressed(object? sender,ButtonPressedEventArgs e)
     {
+        // Any additional button cancels a modifier tap; never suppress Shift or its vanilla combinations.
+        if(pendingInspectShift.HasValue&&pendingInspectShift.Value!=e.Button)
+        {
+            pendingInspectShift=null;
+            pendingInspectMenu=null;
+        }
         if(initializationFailed||!runtimeReady||hostApi==null||!Context.IsWorldReady)return;
         if(!Game1.player.IsLocalPlayer)return;
-        // 背包（原版 InventoryPage 或 GameMenu 背包页）打开时仅放行 F8 遗传详情；
-        // 世界行为与其他快捷键在菜单打开期间保持原样不触发。
         if(MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button))
         {
+            if(e.Button is SButton.LeftShift or SButton.RightShift)
+            {
+                pendingInspectShift=e.Button;
+                pendingInspectShiftAt=Environment.TickCount64;
+                pendingInspectMenu=Game1.activeClickableMenu;
+                return;
+            }
             if(TryOpenMaterialDetail(out var inspectMessage))
             {
                 Helper.Input.Suppress(e.Button);
@@ -1178,6 +1194,21 @@ public sealed class ModEntry : Mod
     }
 
     private void OnRenderedHud(object? sender,RenderedHudEventArgs e)=>worldCropTooltip?.Draw(e);
+
+    private void OnButtonReleased(object? sender,ButtonReleasedEventArgs e)
+    {
+        if(pendingInspectShift!=e.Button)return;
+        pendingInspectShift=null;
+        var menu=pendingInspectMenu;
+        pendingInspectMenu=null;
+        // A short, standalone Shift tap opens detail; holding Shift keeps the world hover summary.
+        if(Environment.TickCount64-pendingInspectShiftAt>350||
+            !ReferenceEquals(Game1.activeClickableMenu,menu)||
+            initializationFailed||!runtimeReady||hostApi==null||!Context.IsWorldReady||
+            !Game1.player.IsLocalPlayer||!MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button))return;
+        if(TryOpenMaterialDetail(out _))
+            Monitor.Log("Material detail opened.",LogLevel.Trace);
+    }
 
     private static bool MatchKey(string? configured,string fallback,SButton button)
     {
@@ -1289,8 +1320,8 @@ public sealed class ModEntry : Mod
         }
         var detail=codexRuntime.BuildMaterialDetail(target,out message);
         if(detail==null)return false;
-        // 背包打开时保留原背包菜单引用（不调用 exitThisMenu 销毁），关闭详情后恢复原背包界面。
-        var inventoryOpen=CodexRuntime.IsVanillaInventoryOpen();
+        // 背包或箱子打开时保留原菜单引用（不调用 exitThisMenu 销毁），关闭详情后恢复原界面。
+        var inventoryOpen=CodexRuntime.IsVanillaInspectMenuOpen();
         var opened=browserUi.OpenMaterialDetail(detail,Context.IsWorldReady,replaceExistingMenu:true,
             returnMenu:inventoryOpen?Game1.activeClickableMenu:null);
         message=opened.Message;

@@ -121,7 +121,7 @@ public sealed class B2LocalizationAndAssetsTests
     {
         var config=new BaseConfig();
         Assert.Equal("F7",config.OpenCodexKey);
-        Assert.Equal("F8",config.InspectKey);
+        Assert.Equal("LeftShift",config.InspectKey);
         Assert.True(config.ShowGeneticTooltips);
         Assert.True(config.ShowInspectHints);
         Assert.False(config.EnableDeveloperDiagnostics);

@@ -614,7 +614,7 @@ internal sealed class HostBreedingService
         if(!TryScan(beforeSlots,current,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var planner=CreatePlanner();
-        var outcome=planner.PlanNursery(request,source,BuildOutputTargets(current),baseline,ids,
+        var outcome=planner.PlanNursery(request,source,Array.Empty<HostBreedingEmptySlot>(),baseline,ids,
             NowTime(),moneyBefore,CurrentEnvironment());
         return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
     }
@@ -696,7 +696,6 @@ internal sealed class HostBreedingService
                 if(evaluation.MaterialConsumption is int needed&&needed>source.Quantity)
                     return new(HostGameplayQuoteStatus.Blocked,"host.breeding.insufficient_resources",null,
                         raw.Revision,stateRevision);
-                int consumption=evaluation.MaterialConsumption??request.Quantity;
                 int outputCount=evaluation.OutputQuantity??request.Quantity;
                 if(outputCount<1||outputCount>HostBreeding.MaximumAttemptsPerBatch)
                     return new(HostGameplayQuoteStatus.Blocked,HostGameplayPolicyErrors.Overflow,null,
@@ -714,13 +713,15 @@ internal sealed class HostBreedingService
                 if(!TryBuildSlots(current,state,null,out var previewSlots,out _,out error))
                     return new(HostGameplayQuoteStatus.Unavailable,error??"host.breeding.unavailable",null,
                         raw.Revision,stateRevision);
-                if(!TryScan(previewSlots,current,out var previewBaseline,out _))
+                if(!TryScan(previewSlots,current,out _,out _))
                     return new(HostGameplayQuoteStatus.Blocked,"host.breeding.inventory_unavailable",null,
                         raw.Revision,stateRevision);
-                var previewPlanner=CreatePlanner();
-                if(!previewPlanner.CanFitNurseryOutputs(source,seedlingTemplate,BuildOutputTargets(current),
-                    current,state,previewBaseline,consumption,outputCount,out var capacityError))
-                    return new(HostGameplayQuoteStatus.Blocked,capacityError??"host.breeding.no_space",null,
+                // Nursery outputs are stored in the breeding batch; backpack capacity is checked on claim.
+                if(state.Active.Count()>=HostBreeding.MaximumBatches)
+                    return new(HostGameplayQuoteStatus.Blocked,"host.breeding.too_many_batches",null,
+                        raw.Revision,stateRevision);
+                if(ResolveOutputStackLimit(seedlingTemplate)<1)
+                    return new(HostGameplayQuoteStatus.Blocked,"host.breeding.template_mapping",null,
                         raw.Revision,stateRevision);
                 return new HostGameplayQuoteResult(HostGameplayQuoteStatus.Available,null,evaluation.Quote,
                     raw.Revision,stateRevision);
@@ -931,7 +932,8 @@ internal sealed class HostBreedingService
         if(!CheckRevisions(request,raw,stateRevision,out var failure))return failure!;
         var batch=state.Find(request.BatchId);
         string? batchVariant=batch?.Kind==HostBreedingBatchKind.Self?"self":
-            batch?.Kind==HostBreedingBatchKind.Cross?"cross":null;
+            batch?.Kind==HostBreedingBatchKind.Cross?"cross":
+            batch?.Kind==HostBreedingBatchKind.Nursery?"nursery":null;
         if(!EvaluateGameplayUnlock(HostGameplayOperationKind.BatchClaim,batchVariant,batch?.SpeciesId,
             null,null,1,out var claimUnlockFailure))
             return claimUnlockFailure!;

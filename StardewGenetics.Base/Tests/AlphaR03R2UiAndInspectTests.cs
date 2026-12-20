@@ -156,7 +156,7 @@ public sealed class AlphaR03R2UiAndInspectTests
         Assert.True(resolveStart>0&&resolveEnd>resolveStart);
         string resolveBody=runtime[resolveStart..resolveEnd];
         foreach(var marker in new[]{"Hover.Recent(60)","IsLiveInspectedItem(recentItem)","HoeDirt",
-                    "IndoorPot","Game1.player.CurrentItem","IsVanillaInventoryOpen()",
+                    "IndoorPot","Game1.player.CurrentItem","IsVanillaInspectMenuOpen()",
                     "ResolveOpenInventoryHoveredItem()"})
             Assert.Contains(marker,resolveBody,StringComparison.Ordinal);
         Assert.Contains("InventoryInspectTarget.Select",runtime,StringComparison.Ordinal);

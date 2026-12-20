@@ -6,7 +6,7 @@ using StardewValley.Menus;
 namespace StardewGenetics.Base;
 
 /// <summary>
-/// Base 侧 Harmony UI 补丁：仅记录最近悬停物品引用供 F8 检视目标解析，不向物品描述追加 Shift 摘要、
+/// Base 侧 Harmony UI 补丁：仅记录最近悬停物品引用供遗传检视目标解析，不向物品描述追加 Shift 摘要、
 /// 不接管物品、库存、作物或遗传事务，与 Host 现有补丁职责分离。
 /// 世界已种植作物的 Shift 遗传摘要由 <see cref="WorldCropTooltipRuntime"/> 基于 SMAPI 输入与世界坐标处理。
 /// </summary>
@@ -38,7 +38,7 @@ internal static class SmapiTooltipHook
             }
             if(patched.Count==0)
             {
-                log?.Invoke("Base hover tracking hook installed with limited targets (0); F8 hovered-item tracking may be unavailable.");
+                log?.Invoke("Base hover tracking hook installed with limited targets (0); Genetic inspection hovered-item tracking may be unavailable.");
                 return false;
             }
             return true;

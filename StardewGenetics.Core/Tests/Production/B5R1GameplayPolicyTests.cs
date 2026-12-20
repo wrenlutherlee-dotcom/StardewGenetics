@@ -758,7 +758,7 @@ public sealed class B5R1GameplayPolicyTests
         var inventory2=env.Snapshot(env.Breeding(),new GeneticInventorySlot(env.PlayerSlot(0),"harvest-1",1));
         var source2=env.SourceItem(0,"harvest-1",1,999,BreedingTestEnv.HarvestItemId,harvestEligible:true);
         var request2=request with{RequestId="req-nursery-policy-2",ExpectedCoreRevision=1,
-            ExpectedBreedingRevision=0,ExpectedSourceQuantity=1,Quantity=1};
+            ExpectedBreedingRevision=1,ExpectedSourceQuantity=1,Quantity=1};
         var outcome2=planner.PlanNursery(request2,source2,
             new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1)},inventory2,env.Ids("nur-policy2",1),
             BreedingTestEnv.Time,70);

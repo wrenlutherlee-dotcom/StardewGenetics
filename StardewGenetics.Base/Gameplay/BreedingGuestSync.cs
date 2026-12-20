@@ -103,7 +103,7 @@ internal static class BreedingSharedSync
     internal static bool Valid(BreedingSharedBatch? batch)
     {
         if(batch==null||!ValidToken(batch.BatchId)||
-            batch.Kind is not ("Self" or "Cross")||
+            batch.Kind is not ("Self" or "Cross" or "Nursery")||
             batch.Status is not ("InProgress" or "Ready" or "Claimed" or "Failed")||
             batch.SubmittedDay<0||batch.ReadyDay<batch.SubmittedDay||
             batch.ReadyDay>long.MaxValue/10000L||batch.Attempts<1||batch.Attempts>100||
@@ -128,7 +128,7 @@ internal static class BreedingSharedSync
             var shared=new BreedingSharedBatch
             {
                 BatchId=batch.BatchId,
-                Kind=batch.Kind is "Self" or "Cross"?batch.Kind:"Self",
+                Kind=batch.Kind is "Self" or "Cross" or "Nursery"?batch.Kind:"Self",
                 Status=status,
                 SubmittedDay=Math.Max(0,batch.SubmittedDay),
                 ReadyDay=Math.Max(Math.Max(0,batch.SubmittedDay),batch.ReadyDay),

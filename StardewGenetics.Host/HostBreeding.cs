@@ -21,6 +21,7 @@ internal static class HostBreeding
     internal const string AdapterId="stardew.inventory";
     internal const string ContainerId="breeding";
     internal const string SeedlingRole="seedling";
+    internal const string NurseryRuleId="host.breeding.nursery";
     internal const int MaximumPayloadLength=4_000_000;
     internal const int MaximumBatches=64;
     internal const int MaximumHistoryBatches=8;
@@ -153,7 +154,7 @@ internal sealed class HostBreedingBindingIndex
             (species==null||item.SpeciesId==species));
 }
 
-internal enum HostBreedingBatchKind { Self, Cross }
+internal enum HostBreedingBatchKind { Self, Cross, Nursery }
 
 internal enum HostBreedingPersistedStatus { InProgress, Claimed, Failed }
 
@@ -396,7 +397,11 @@ internal static class HostBreedingStateCodec
                 batch.ReadyDay<batch.SubmittedDay||batch.ReadyDay-batch.SubmittedDay>HostBreeding.MaximumDurationDays||
                 !HostBreeding.ValidAttemptCount(batch.Attempts)||batch.Parents==null||
                 batch.AttemptsList==null||batch.Outputs==null||
-                batch.AttemptsList.Count!=batch.Attempts||batch.Parents.Count!=(batch.Kind==HostBreedingBatchKind.Self?1:2))
+                batch.AttemptsList.Count!=batch.Attempts||batch.Parents.Count!=(batch.Kind==HostBreedingBatchKind.Nursery?0:
+                    batch.Kind==HostBreedingBatchKind.Self?1:2)||
+                (batch.Kind==HostBreedingBatchKind.Nursery&&(!batch.ParentsConsumed||
+                    batch.RuleId!=HostBreeding.NurseryRuleId||batch.ReadyDay<=batch.SubmittedDay||
+                    batch.Outputs.Count!=batch.Attempts)))
             {
                 error="host.breeding.payload_invalid";
                 return false;
@@ -583,12 +588,14 @@ internal static class HostBreedingInvariant
         var material=core.Lifecycle.Find(materialId);
         if(material==null||material.Record.MaterialId!=materialId||material.State!="core.active"||
             material.Quantity!=1||material.Record.Material.Kind!=GeneticMaterialKind.Individual||
-            material.Record.Lineage==null)
+            (batch.Kind!=HostBreedingBatchKind.Nursery&&material.Record.Lineage==null))
         {
             error="host.breeding.output_invalid";
             return false;
         }
-        if(mappings.CanonicalSeedItemId(batch.SpeciesId)!=template.QualifiedItemId||
+        string? outputItem=batch.Kind==HostBreedingBatchKind.Nursery
+            ?mappings.SeedlingItemId(batch.SpeciesId):mappings.CanonicalSeedItemId(batch.SpeciesId);
+        if(outputItem!=template.QualifiedItemId||
             material.Record.Material.Identity.SpeciesId!=batch.SpeciesId)
         {
             error="host.breeding.template_mapping";
@@ -706,6 +713,37 @@ internal static class HostBreedingIntentValidation
             consumed=quantity;
             if(sourceQuantity<quantity)return false;
         }
+        // Old journals delivered directly to player slots; new nursery jobs stage one unit per virtual slot.
+        string? batchId=GetString(root,"BatchId");
+        if(!string.IsNullOrEmpty(batchId))
+        {
+            if(!HostBreeding.ValidIdentifier(batchId)||GetString(root,"RuleId")!=HostBreeding.NurseryRuleId||
+                GetInt(root,"Attempts")!=quantity||!HostBreeding.ValidAttemptCount(quantity)||
+                plan.Changes.Count!=quantity+(consumed>0?1:0))return false;
+            var outputs=new HashSet<string>(StringComparer.Ordinal);
+            int sourceChangesCount=0;
+            foreach(var change in plan.Changes)
+            {
+                if(change==null||change.OutputQuality!=null||change.OutputFlowerColor!=null)return false;
+                if(HostBreedingAddress.TryParse(change.Address,out string outputId))
+                {
+                    if(change.Before!=null||change.After==null||change.After.Address!=change.Address||
+                        change.After.MaterialId!=outputId||change.After.Quantity!=1||outputId==evt.SubjectId||
+                        !outputs.Add(outputId))return false;
+                    continue;
+                }
+                if(!PlayerAddress(change.Address)||consumed<=0||++sourceChangesCount!=1||
+                    change.Before==null||change.Before.Address!=change.Address||
+                    change.Before.MaterialId!=evt.SubjectId||change.Before.Quantity!=sourceQuantity)return false;
+                if(consumed==sourceQuantity)
+                {
+                    if(change.After!=null)return false;
+                }
+                else if(change.After==null||change.After.Address!=change.Address||
+                    change.After.MaterialId!=evt.SubjectId||change.After.Quantity!=sourceQuantity-consumed)return false;
+            }
+            return outputs.Count==quantity&&sourceChangesCount==(consumed>0?1:0);
+        }
         var playerChanges=plan.Changes.Where(change=>PlayerAddress(change?.Address)).ToArray();
         if(playerChanges.Length!=plan.Changes.Count)return false;
         var sourceChanges=playerChanges.Where(change=>change.Before!=null&&
@@ -816,7 +854,7 @@ internal static class HostBreedingIntentValidation
         if(evt.SubjectId!=GetString(root,"BatchId"))return false;
         var virtualSlots=plan.Changes.Where(change=>HostBreedingAddress.IsCanonical(change.Address)).ToArray();
         var player=plan.Changes.Where(change=>PlayerAddress(change.Address)).ToArray();
-        // 领取仅向玩家交付子代种子；旧版遗留亲本虚拟槽可在首次领取时直接消耗移除而不产生玩家交付。
+        // 领取仅向玩家交付批次产物（子代种子或实验植株）；旧版遗留亲本虚拟槽可直接消耗而不产生玩家交付。
         if(virtualSlots.Length==0||player.Length>virtualSlots.Length||
             virtualSlots.Length+player.Length!=plan.Changes.Count)return false;
         var materials=new HashSet<string>(StringComparer.Ordinal);

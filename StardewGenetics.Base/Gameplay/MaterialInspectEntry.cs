@@ -14,7 +14,7 @@ internal sealed record MaterialInspectDecision(bool Allowed,HostMaterialLookupSt
 }
 
 /// <summary>
-/// F8 遗传详情入口的统一判定：仅接受 Host 权威实体查询解析成功的已绑定遗传材料。
+/// 遗传详情入口的统一判定：仅接受 Host 权威实体查询解析成功的已绑定遗传材料。
 /// 不把育种、种质库或工程操作资格当作检视资格，不创建绑定，也不因科研难度可见性限制而拒绝合法检视。
 /// </summary>
 internal static class MaterialInspectEntry

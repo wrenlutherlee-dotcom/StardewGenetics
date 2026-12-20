@@ -225,7 +225,7 @@ public sealed class B4HostBreedingTests
     }
 
     [Fact]
-    public void NurseryConsumesHarvestAndCreatesSeedlingsPreservingLineage()
+    public void NurseryConsumesHarvestAndCreatesTimedSeedlingBatchPreservingLineage()
     {
         var env=new BreedingTestEnv(seed:(core,save)=>{
             var found=save.Lineage.Found(BreedingTestEnv.Record(core),"node-h","family-h");
@@ -263,14 +263,42 @@ public sealed class B4HostBreedingTests
         }
         var projected=outcome.Projected!;
         Assert.DoesNotContain(projected.Slots,slot=>slot.Address==env.PlayerSlot(0));
-        Assert.Contains(projected.Slots,slot=>slot.Address==env.PlayerSlot(1)&&slot.MaterialId==ids.OutputMaterialIds[0]);
-        Assert.Contains(projected.Slots,slot=>slot.Address==env.PlayerSlot(2)&&slot.MaterialId==ids.OutputMaterialIds[1]);
+        Assert.All(ids.OutputMaterialIds,id=>Assert.Contains(projected.Slots,
+            slot=>slot.Address==HostBreedingAddress.Create(id)&&slot.MaterialId==id));
+        Assert.DoesNotContain(projected.Slots,slot=>slot.Address.ContainerId==BreedingTestEnv.PlayerContainer);
+        var batch=env.Breeding().Find(ids.BatchId)!;
+        Assert.Equal(HostBreedingBatchKind.Nursery,batch.Kind);
+        Assert.Equal(batch.SubmittedDay+1,batch.ReadyDay);
+        Assert.Empty(batch.Parents);
+        Assert.All(batch.Outputs,output=>Assert.Equal(BreedingTestEnv.SeedlingItemId,output.Template.QualifiedItemId));
+        Assert.True(HostBreedingStateCodec.TryDecode(HostBreedingStateCodec.Encode(env.Breeding()),
+            out var loaded,out _));
+        var claimInventory=env.Snapshot(loaded!);
+        var claimSlots=new[]{new HostBreedingEmptySlot(env.PlayerSlot(1),1),
+            new HostBreedingEmptySlot(env.PlayerSlot(2),2)};
+        var claimRequest=new HostBreedingRequest("claim-nursery",HostBreedingAction.ClaimBatch,1,1,
+            Quantity:1,BatchId:ids.BatchId);
+        Assert.Equal("host.breeding.not_ready",env.Planner().PlanClaim(claimRequest,claimSlots,
+            claimInventory,env.Ids("nursery-early"),BreedingTestEnv.Time,batch.SubmittedDay).ErrorCode);
+        Assert.Equal("host.breeding.no_space",env.Planner().PlanClaim(claimRequest,
+            Array.Empty<HostBreedingEmptySlot>(),claimInventory,env.Ids("nursery-full"),
+            BreedingTestEnv.Time,batch.ReadyDay).ErrorCode);
+        var claim=env.Planner().PlanClaim(claimRequest,claimSlots,claimInventory,env.Ids("nursery-claim"),
+            BreedingTestEnv.Time,batch.ReadyDay);
+        Assert.Equal(HostBreedingPlanStatus.Prepared,claim.Status);
+        Assert.True(HostBreedingIntentValidation.IsBreedingInventoryOnly(new JointInventoryIntent(claim.Core!,claim.Inventory!)));
+        env.Commit(claim);
+        Assert.Equal(HostBreedingPersistedStatus.Claimed,env.Breeding().Find(ids.BatchId)!.Status);
+        Assert.Equal(2,claim.OutputCount);
+        Assert.All(ids.OutputMaterialIds,id=>Assert.Contains(claim.Projected!.Slots,
+            slot=>slot.Address.ContainerId==BreedingTestEnv.PlayerContainer&&slot.MaterialId==id));
+        Assert.DoesNotContain(claim.Projected!.Slots,slot=>HostBreedingAddress.IsCanonical(slot.Address));
         var nurseryEvent=env.Store.Find(outcome.Core!.Id)!.Events.Single();
         Assert.Equal("core.breeding.nursery",nurseryEvent.Type);
     }
 
     [Fact]
-    public void NurseryRejectsInsufficientMoneySpaceQuantityAndUnsuitableItemWithoutChanges()
+    public void NurseryRejectsInsufficientMoneyQuantityAndUnsuitableItemButDoesNotRequireEmptySlots()
     {
         var env=new BreedingTestEnv(seed:(core,save)=>{
             var found=save.Lineage.Found(BreedingTestEnv.Record(core),"node-h","family-h");
@@ -287,9 +315,14 @@ public sealed class B4HostBreedingTests
         Assert.Equal("host.breeding.insufficient_money",
             env.Planner().PlanNursery(request,source,empty,inventory,env.Ids("n1",2),
                 BreedingTestEnv.Time,10).ErrorCode);
-        Assert.Equal("host.breeding.no_space",
-            env.Planner().PlanNursery(request,source,new[]{empty[0]},inventory,env.Ids("n2",2),
-                BreedingTestEnv.Time,100).ErrorCode);
+        var noSpace=env.Planner().PlanNursery(request,source,Array.Empty<HostBreedingEmptySlot>(),
+            inventory,env.Ids("n2",2),BreedingTestEnv.Time,100);
+        Assert.Equal(HostBreedingPlanStatus.Prepared,noSpace.Status);
+        Assert.Equal(2,noSpace.AfterState!.Find(noSpace.BatchId)!.Outputs.Count);
+        Assert.All(noSpace.Inventory!.Changes.Where(change=>change.After!=null),
+            change=>Assert.True(HostBreedingAddress.IsCanonical(change.Address)));
+        Assert.Equal("host.breeding.invalid_request",env.Planner().PlanNursery(request with{DurationDays=0},
+            source,empty,inventory,env.Ids("n-zero-day",2),BreedingTestEnv.Time,100).ErrorCode);
         Assert.Equal("host.breeding.invalid_quantity",
             env.Planner().PlanNursery(request with{Quantity=3},source,empty,inventory,env.Ids("n3",2),
                 BreedingTestEnv.Time,100).ErrorCode);

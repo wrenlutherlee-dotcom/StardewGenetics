@@ -8,6 +8,8 @@
 - Current scope: 46 cultivated crop profiles; ordinary wild forage, seasonal wild and mixed seeds remain unmanaged. Existing genetic wild bindings are preserved.
 - Single-player only; multiplayer and split-screen writes/synchronization remain suspended.
 - Genetics experience settlement and daily practice summary are enabled. Technology route: Lv1 breeding, Lv5 basic engineering and first profession tier, Lv8 precision editing, Lv10 second profession tier.
+- Nursery now starts a timed batch using the same game-day duration as selfing and crossing; collect experimental plants when ready.
+- Default material inspection is now a short Left Shift tap, including both inventories in open chests; holding Shift still shows world crop summaries, and Shift-click shortcuts remain available.
 - Correct gameplay unlock registration and align nursery/hybridization preview and submission context. Engineering uses its own unlock registration.
 - Prevent already intercepted NPC breeding commission delivery from falling back to vanilla item delivery or gifting if processing fails.
 - Reject unverified material for recognized genetic special orders and defer rewards until escrow is confirmed empty.
@@ -19,6 +21,8 @@
 - 正式范围收敛至 46 种常规作物；普通野外采集、四季野种及混合种保持原版未管理行为，保留已有野生遗传绑定。
 - 单人运行；多人与分屏写入及同步继续暂停。
 - 单人科研经验与每日实践汇总开启；Lv1 育种、Lv5 基础工程与一阶职业、Lv8 精准编辑、Lv10 二阶职业。
+- 育苗与自交、杂交统一采用有耗时的育种批次；到期领取实验植株。
+- 默认遗传详情键改为短按左 Shift，支持箱子两侧库存；长按仍显示田间摘要，不影响 Shift 点击/取苗操作。
 - 修正通用解锁注册范围，统一育苗和人工繁殖预览与提交上下文；工程独立注册。
 - 修复 NPC 育种委托已接管交付在异常后可能回退到原版扣料或赠礼的问题。
 - 已识别的遗传特别订单在资格无法验证时拒绝材料，托管列表未确认清空时暂停奖励与清理。

@@ -441,7 +441,7 @@ internal sealed class CodexRuntime
             monitor.Log($"Base material detail inspection failed: {ex.GetType().Name}",LogLevel.Trace);
             lookup=new(HostMaterialLookupStatus.Unavailable);
         }
-        // F8 仅检视 Host 已解析的合法已绑定材料；不把育种/工程/种质库资格当作检视资格，也不因难度可见性限制拒绝合法检视。
+        // 详情入口仅检视 Host 已解析的合法已绑定材料；不把育种/工程/种质库资格当作检视资格，也不因难度可见性限制拒绝合法检视。
         var decision=MaterialInspectEntry.Evaluate(lookup);
         if(!decision.Allowed)
         {
@@ -570,6 +570,9 @@ internal sealed class CodexRuntime
             gameMenu.GetCurrentPage() is InventoryPage;
     }
 
+    internal static bool IsVanillaInspectMenuOpen()=>
+        IsVanillaInventoryOpen()||Game1.activeClickableMenu is ItemGrabMenu;
+
     private static InventoryPage? ActiveVanillaInventoryPage()
     {
         var menu=Game1.activeClickableMenu;
@@ -580,12 +583,18 @@ internal sealed class CodexRuntime
     }
 
     /// <summary>
-    /// 背包 F8 只读取当前鼠标悬停的原版背包槽物品：空槽、非存活引用返回 null，
+    /// 原版背包或箱子检视仅读取鼠标悬停槽中的当前存活物品；空槽返回 null，
     /// 不回退到手持/游标物品、世界作物或过期的悬停缓存，也不修改物品或绑定。
     /// </summary>
     internal Item? ResolveOpenInventoryHoveredItem()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
+        if(Game1.activeClickableMenu is ItemGrabMenu grab)
+        {
+            // Resolve only the two displayed inventories, never the held/cursor or previous hover item.
+            return ResolveHoveredContainerItem(grab.ItemsToGrabMenu)??
+                ResolveHoveredContainerItem(grab.inventory);
+        }
         var page=ActiveVanillaInventoryPage();
         if(page?.inventory==null)return null;
         var hovered=page.inventory.getItemAt(Game1.getMouseX(),Game1.getMouseY());
@@ -596,13 +605,21 @@ internal sealed class CodexRuntime
             hovered,item=>player.Items.Any(slot=>ReferenceEquals(slot,item)));
     }
 
+    private static Item? ResolveHoveredContainerItem(InventoryMenu? menu)
+    {
+        if(menu?.actualInventory==null)return null;
+        var hovered=menu.getItemAt(Game1.getMouseX(),Game1.getMouseY());
+        return InventoryInspectTarget.Select(true,hovered,
+            item=>menu.actualInventory.Any(slot=>ReferenceEquals(slot,item)));
+    }
+
     private static int PageTab()=>Game1.activeClickableMenu is GameMenu gameMenu?gameMenu.currentTab:-1;
 
     internal object? ResolveInspectTarget()
     {
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
         // 背包打开时仅解析当前背包悬停物品；空槽/普通物/工具绝不回退到手持物品或世界植株。
-        if(IsVanillaInventoryOpen())return ResolveOpenInventoryHoveredItem();
+        if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();
         if(Game1.activeClickableMenu!=null)return null;
         var recent=Hover.Recent(60);
         if(recent is Item recentItem)

@@ -13,14 +13,14 @@
 ### Start a breeding project
 
 1. Buy or obtain supported crop seeds and plant them normally. Genetic material can enter ordinary planting, pollination, maturation and harvest; compare inherited traits and preserve lines you like. Ordinary wild forage and seasonal/mixed seeds remain vanilla.
-2. Press F7 for the genetic codex. Hold Shift over a crop for its genetic summary; F8 inspects an eligible item or plant. Research difficulty governs the information shown.
+2. Press F7 for the genetic codex. Hold Shift over a crop for its genetic summary; tap and release Left Shift to inspect an eligible hovered item or plant, including items in an open chest. Closing details returns to the original menu. Research difficulty governs the information shown.
 3. F9 opens the Gene Bank. Manage, compare and retrieve eligible material; variety registration is in the codex. Neither requires constructing an old Gene Bank terminal. Material eligibility, knowledge and a writable save still apply.
 4. At Genetics Lv1, craft the breeding workbench (25 wood, 10 fiber), use eligible harvests to raise experimental seedlings, and select eligible plants for artificial self/cross breeding. Review fees, parents and predicted outcomes; claim completed batches from the workbench. Use Shift + right-click on an eligible growing plant to uproot it; experimental planting is also gated by Lv1. Actual eligibility and current resources are checked when submitting.
 5. Use the vanilla Seed Maker with eligible genetic material for controlled clonal propagation. This is not the same as producing a sexually bred offspring.
 6. Research observations, breeding practice and other eligible activities advance Genetics skill; daily practice summaries are enabled. At Lv5 unlock basic engineering, blank carriers and the engineering workbench, plus first-tier professions. Extract an allele into a carrier; extraction consumes its source. At Lv8 unlock precise allele editing. At Lv10 unlock second-tier professions. Follow the in-game valid material list, fees and restrictions.
 7. Register varieties, compare use evaluations, discover NPC preferences and fulfill available commissions. First eligible tasting can show feedback; there is no separate tasting hotkey.
 
-Default workbench fees are 20g per nursery unit and 10g per artificial breeding attempt, subject to policies; breeding batches default to one day, up to 10 attempts. Engineering defaults: extraction 30g, editing 50g plus 50g per effective modification, before policies. Consult the in-game quote; the quote is not a completed transaction.
+Default workbench fees are 20g per nursery unit and 10g per artificial breeding attempt, subject to policies; nursery, selfing and crossing batches default to one game day; claim the results after they are ready. Artificial breeding allows up to 10 attempts by default. Engineering defaults: extraction 30g, editing 50g plus 50g per effective modification, before policies. Consult the in-game quote; the quote is not a completed transaction.
 
 ### Genetics and limitations
 
@@ -37,14 +37,14 @@ Growth, regrowth, extra yield, market price and other supported features depend 
 ### 从种植到育种
 
 1. 正常获取并种植受支持的作物种子；原版种植、授粉、成熟与收获接入遗传流程，选择继承性状并保留喜欢的材料。普通采集物、四季野种与混合种保持原版未管理行为。
-2. F7 打开遗传图鉴；按住 Shift 在田间作物上显示遗传摘要，F8 检视合格的悬停物品或植株。科研难度控制可见信息，详见[设置](SETTINGS.md)。
+2. F7 打开遗传图鉴；按住 Shift 在田间作物上显示遗传摘要；短按并松开左 Shift 检视合格的悬停物品或植株（支持箱子和背包），关闭详情返回原菜单。科研难度控制可见信息，详见[设置](SETTINGS.md)。
 3. F9 打开种质资源库，用于存取、筛选和比较合格的遗传材料；图鉴提供品种登记。无需建造旧版种质资源库终端，但材料资格、知识要求和会话可写状态仍有效。
 4. 遗传学 Lv1 解锁基础育种工作台（25 木材、10 纤维）、育苗、人工自交/杂交和实验植株操作。用合格收获物育苗，选取亲本，查看费用与预测，完成后领取批次产物。对符合条件的成长中植株使用 Shift + 右键取苗；实验植株移栽同样受 Lv1 限制。提交时以实际资格及资源检查为准。
 5. 通过原版种子制造机对合格遗传材料受控无性繁殖；这不同于有性育种产生的后代。
 6. 科研发现、育种实践等合格活动提高遗传学技能，默认启用每日实践汇总。Lv5 解锁空白承载物、基因工程工作台、定向提取及一阶职业；提取会消耗来源材料。Lv8 解锁精准等位基因编辑；Lv10 解锁二阶职业。以游戏内的可用材料、费用及门禁为准。
 7. 登记品种、比较用途评价、探索 NPC 偏好并完成可用委托；首次合格品尝可出现反馈，不设独立品鉴快捷键。
 
-基础育苗费用为每单位 20 金、人工繁殖每次尝试 10 金；默认育种批次一天、最多 10 次尝试。工程基础提取 30 金，编辑基础 50 金并按每个有效替换加收 50 金，最终费用以策略及游戏内预览为准。预览并不等于已提交事务。
+基础育苗费用为每单位 20 金、人工繁殖每次尝试 10 金；育苗、自交与杂交默认均耗时一个游戏日，到期后领取；人工育种默认最多 10 次尝试。工程基础提取 30 金，编辑基础 50 金并按每个有效替换加收 50 金，最终费用以策略及游戏内预览为准。预览并不等于已提交事务。
 
 ### 功能边界
 

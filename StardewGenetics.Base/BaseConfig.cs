@@ -4,7 +4,7 @@ namespace StardewGenetics.Base;
 internal sealed class BaseConfig
 {
     internal const string DefaultOpenCodexKey="F7";
-    internal const string DefaultInspectKey="F8";
+    internal const string DefaultInspectKey="LeftShift";
     internal const string DefaultOpenGeneBankKey="F9";
     internal const string DefaultUprootKey="MouseRight";
     internal const string DefaultUprootModifier="LeftShift";
@@ -18,7 +18,7 @@ internal sealed class BaseConfig
     /// <summary>查看悬停物品或指针处植株遗传详情的主键名称。</summary>
     public string InspectKey {get;set;}=DefaultInspectKey;
 
-    /// <summary>打开官方种质资源库的主键名称；默认 F9，避免与图鉴 F7、检视 F8 冲突。</summary>
+    /// <summary>打开官方种质资源库的主键名称；默认 F9，避免与图鉴 F7、检视 Shift 冲突。</summary>
     public string OpenGeneBankKey {get;set;}=DefaultOpenGeneBankKey;
 
     /// <summary>田间取苗的按键名称；默认鼠标右键，与修饰键同时按下生效。</summary>

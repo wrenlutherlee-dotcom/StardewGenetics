@@ -671,7 +671,11 @@ internal static class ProgressionEventReader
                 string? declared=ReadString(document.RootElement,"SourceMaterialId","sourceMaterialId");
                 if(!string.IsNullOrWhiteSpace(declared))sourceMaterialId=declared;
             }
-            string container="player:"+owner;
+            string? batchId=ReadString(document.RootElement,"BatchId","batchId");
+            bool timed=!string.IsNullOrWhiteSpace(batchId);
+            if(timed&&ReadString(document.RootElement,"RuleId","ruleId")!="host.breeding.nursery")return 0;
+            string container=timed?"breeding":"player:"+owner;
+            var timedOutputs=new HashSet<string>(StringComparer.Ordinal);
             foreach(var change in changes.EnumerateArray())
             {
                 if(change.ValueKind!=JsonValueKind.Object)continue;
@@ -686,6 +690,15 @@ internal static class ProgressionEventReader
                 string? materialId=ReadString(after.Value,"MaterialId","materialId");
                 if(string.IsNullOrWhiteSpace(materialId))continue;
                 int afterQuantity=ReadPositiveQuantity(after.Value)??1;
+                if(timed)
+                {
+                    // The existing nursery event now records pending virtual outputs, not player slot additions.
+                    if(before!=null||ReadPositiveQuantity(after.Value)!=1||
+                        ReadString(address,"SlotId","slotId")!=materialId||materialId==sourceMaterialId||
+                        !timedOutputs.Add(materialId))return 0;
+                    count=checked(count+1);
+                    continue;
+                }
                 if(before==null)
                 {
                     // 空槽新增（含同槽多株堆叠）按 After 实际产物数量计数。

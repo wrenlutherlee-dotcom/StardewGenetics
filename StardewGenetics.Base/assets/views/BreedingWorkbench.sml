@@ -155,6 +155,7 @@
                             </lane>
                             <label color="#4a2c10" layout="100% content" text={NurseryFeeLabel} />
                             <label color="#6b3f19" scale="0.8" layout="100% content" text={NurseryCostPreview} />
+                            <label color="#6b3f19" scale="0.8" layout="100% content" text={BatchDurationPreview} />
                             <button layout="content content" margin="0, 2, 0, 0" padding="6, 2"
                                     text={PolicyDetailsToggleLabel} click=|^TogglePolicyDetails()| />
                             <label *if={ShowPolicyDetails} color="#7a4a21" scale="0.75" layout="100% content" text={PolicyDetails} />

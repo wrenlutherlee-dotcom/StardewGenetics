@@ -704,6 +704,24 @@ public sealed class B53ProgressionTests
         Assert.NotNull(nursery);
         Assert.Equal(2,nursery!.Practice!.Count);
         Assert.Equal(PracticeKind.Nursery,nursery.Practice.Kind);
+        var timedPayload=JsonSerializer.Serialize(new
+        {
+            BatchId="nursery-batch",RuleId="host.breeding.nursery",SourceMaterialId="harvest-1",
+            Plan=new {Changes=new[]{"seedling-1","seedling-2"}.Select(id=>new
+            {
+                Before=(object?)null,After=new
+                {
+                    Address=new {ContainerId="breeding",SlotId=id},
+                    MaterialId=id,Quantity=1
+                }
+            }).ToArray()}
+        });
+        var timedNursery=ProgressionEventReader.Read(CodexKnowledgeEvents.NurseryEventType,"harvest-1",
+            timedPayload,"tx-nursery-timed",0,Owner,2,2,KnowledgeEventResult.Empty,Find,
+            env.Catalog,env.Core.Query,null);
+        Assert.NotNull(timedNursery);
+        Assert.Equal(PracticeKind.Nursery,timedNursery!.Practice!.Kind);
+        Assert.Equal(2,timedNursery.Practice.Count);
         Assert.Null(ProgressionEventReader.Read(CodexKnowledgeEvents.NurseryEventType,"harvest-1",
             NurseryPayload(Owner,"harvest-1",("seedling-1","1")),"tx-nursery",0,OtherOwner,2,2,
             KnowledgeEventResult.Empty,Find,env.Catalog,env.Core.Query,null));

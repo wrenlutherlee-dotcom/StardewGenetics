@@ -251,7 +251,12 @@ internal sealed class BreedingBatchEntry : ObservableObject
     internal HostBreedingBatchView Batch {get;}
     internal GeneticsBrowserText Text {get;}
     public string BatchId=>Batch.BatchId;
-    public string KindLabel=>Batch.Kind=="Self"?Text.Text("workbench.batch.kind.self"):Text.Text("workbench.batch.kind.cross");
+    public string KindLabel=>Batch.Kind switch
+    {
+        "Nursery"=>Text.Text("workbench.batch.kind.nursery"),
+        "Self"=>Text.Text("workbench.batch.kind.self"),
+        _=>Text.Text("workbench.batch.kind.cross")
+    };
     public string StatusLabel {get;}
     public string ClaimLabel {get;}
     public bool CanClaim {get;}
@@ -1238,9 +1243,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             _=>text.Text("workbench.batch.status.failed")
         };
         string progress=batch.Status==HostBreedingBatchStatus.InProgress
-            ?text.Format("workbench.batch.progress",Math.Max(0,batch.ReadyDay-batch.SubmittedDay).ToString(
-                CultureInfo.InvariantCulture),Math.Max(0,batch.ReadyDay-batch.SubmittedDay).ToString(
-                CultureInfo.InvariantCulture))
+            ?text.Format("workbench.batch.progress",batch.SubmittedDay.ToString(CultureInfo.InvariantCulture),
+                batch.ReadyDay.ToString(CultureInfo.InvariantCulture))
             :batch.Status==HostBreedingBatchStatus.Ready
                 ?text.Text("workbench.batch.ready_progress"):string.Empty;
         string summary=batch.ClaimedOutputCount>0&&batch.RemainingOutputCount>0
@@ -1251,7 +1255,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             :text.Format("workbench.batch.summary",
                 batch.Attempts.ToString(CultureInfo.InvariantCulture),batch.OutputCount.ToString(CultureInfo.InvariantCulture));
         var breakdown=new List<string>();
-        foreach(var group in (batch.AttemptResults??Array.Empty<HostBreedingAttemptView>())
+        foreach(var group in (batch.Kind=="Nursery"?Array.Empty<HostBreedingAttemptView>():
+            batch.AttemptResults??Array.Empty<HostBreedingAttemptView>())
             .GroupBy(AttemptKey).OrderBy(group=>group.Key,StringComparer.Ordinal))
         {
             string label=text.SafeText("breeding.outcome."+group.Key,
@@ -1824,7 +1829,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         var result=operations.Submit(request);
         bool previewChanged=HandlePreviewChanged(result);
         ApplyOperationResult(result,"workbench.action.nursery.success",
-            r=>text.Format("workbench.action.nursery.success",nurseryQuantity.ToString(CultureInfo.InvariantCulture),
+            r=>text.Format("workbench.action.nursery.success",r.OutputCount.ToString(CultureInfo.InvariantCulture),
                 FormatMoney(r.MoneySpent)));
         if(previewChanged)lastError=text.Text("workbench.error.preview_changed");
         if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)

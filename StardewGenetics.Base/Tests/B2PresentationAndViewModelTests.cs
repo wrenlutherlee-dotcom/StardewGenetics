@@ -277,7 +277,7 @@ public sealed class B2PresentationAndViewModelTests
         Assert.DoesNotContain(viewModel.HelpLines,line=>string.IsNullOrWhiteSpace(line));
         Assert.Equal(4,viewModel.HelpLines.Count);
         Assert.Contains("F7",viewModel.KeyHelpText,StringComparison.Ordinal);
-        Assert.Contains("F8",viewModel.KeyHelpText,StringComparison.Ordinal);
+        Assert.Contains("LeftShift",viewModel.KeyHelpText,StringComparison.Ordinal);
 
         // Local preferences are migrated to GMCM/config.json; the codex view model no longer toggles them.
         Assert.Equal(0,configChanges);
