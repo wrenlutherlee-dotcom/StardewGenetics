@@ -687,7 +687,8 @@ public sealed class ModEntry : Mod
             if(entityInspection!=null&&commissionApi!=null)
                 commissionRuntime?.AttachHost(api,commissionApi,entityInspection);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
-                key=>Helper.Translation.Get(key).ToString(),skillConfig);
+                key=>Helper.Translation.Get(key).ToString(),skillConfig,
+                ()=>finalContent?.GetBreedingConfig().Progression);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
             {
                 Monitor.Log(skillRegistration.Message,LogLevel.Info);

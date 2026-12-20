@@ -32,7 +32,7 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
     /// 进程内仅尝试一次注册。重复调用返回 AlreadyAttempted（已注册时 Registered 仍为 true 可判别），绝不重复调用 SpaceCore 注册或重试不确定失败。
     /// </summary>
     internal GeneticsSkillRegistrationResult RegisterOnce(IModHelper helper,Func<string,string> localize,
-        GeneticsSkillConfig config)
+        GeneticsSkillConfig config,Func<ProgressionConfig?> getProgression)
     {
         ArgumentNullException.ThrowIfNull(helper);
         ArgumentNullException.ThrowIfNull(localize);
@@ -46,14 +46,14 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
                 "Genetics skill registration was already attempted and failed; automatic retry is disabled.",
                 lastResult.DependencyVersion,lastResult.ProfessionIds);
         }
-        var result=RegisterCore(helper,localize,config);
+        var result=RegisterCore(helper,localize,config,getProgression);
         gate.Complete(result.Outcome==GeneticsSkillRegistrationOutcome.Registered);
         lastResult=result;
         return result;
     }
 
     private GeneticsSkillRegistrationResult RegisterCore(IModHelper helper,Func<string,string> localize,
-        GeneticsSkillConfig config)
+        GeneticsSkillConfig config,Func<ProgressionConfig?> getProgression)
     {
         string? dependencyVersion=null;
         IReadOnlyDictionary<string,int>? professionIds=null;
@@ -99,7 +99,7 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
             sheet.GetData(pixels);
             var skillIcon=CreateTileTexture(pixels,sheet.Width,plan.IconSpriteKey,pendingTextures);
             var pageIcon=CreatePageIconTexture(pixels,sheet.Width,plan.IconSpriteKey,pendingTextures);
-            var skill=new GeneticsSpaceCoreSkill(plan.SkillId,localize,plan.NameKey,plan.DescriptionKey)
+            var skill=new GeneticsSpaceCoreSkill(plan.SkillId,localize,plan.NameKey,plan.DescriptionKey,getProgression)
             {
                 Icon=skillIcon,
                 SkillsPageIcon=pageIcon,
@@ -365,15 +365,43 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
         private readonly string nameKey;
         private readonly string descriptionKey;
 
-        internal GeneticsSpaceCoreSkill(string id,Func<string,string> localize,string nameKey,string descriptionKey)
+        private readonly Func<ProgressionConfig?> getProgression;
+
+        internal GeneticsSpaceCoreSkill(string id,Func<string,string> localize,string nameKey,string descriptionKey,
+            Func<ProgressionConfig?> getProgression)
             : base(id)
         {
+            this.getProgression=getProgression;
             this.localize=localize;
             this.nameKey=nameKey;
             this.descriptionKey=descriptionKey;
         }
 
         public override string GetName()=>Resolve(localize(nameKey),nameKey);
+
+        /// <summary>为原生升级页提供短文本。职业选择及其说明由 SpaceCore 按已注册的职业对绘制。</summary>
+        public override List<string> GetExtraLevelUpInfo(int level)
+        {
+            var lines=new List<string>();
+            var progression=getProgression();
+            foreach(var group in TechnologyUnlockResolver.NoticeGroups)
+            {
+                if(TechnologyUnlockResolver.GroupUnlockLevel(progression,group)==level)
+                    lines.Add(localize("skill.genetics.levelup."+group.Key));
+            }
+
+            if(lines.Count==0)
+            {
+                string key=level switch
+                {
+                    <5=>"next-profession",
+                    5 or 10=>"choose-profession",
+                    _=>"next-specialization"
+                };
+                lines.Add(localize("skill.genetics.levelup."+key));
+            }
+            return lines;
+        }
 
         public override string GetSkillPageHoverText(int level)=>
             level<=0?string.Empty:Resolve(localize(descriptionKey),descriptionKey);
