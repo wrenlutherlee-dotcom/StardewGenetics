@@ -6,7 +6,7 @@
 >
 > 通用 `RegisterGameplayUnlock` 只接受 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；Extraction、GeneEditing 必须使用工程专用 `RegisterEngineeringUnlock`。育苗与人工杂交预览和提交使用同一策略上下文构造方式（操作、变体、数量、基础消耗/产出、输出物品 ID 等），不把预览许可当成提交授权；提交仍独立校验。
 >
-> 本地构建路径由调用者提供：`./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"`，或设置同名环境变量。游戏与第三方 DLL 不随包分发。
+> Windows 双击 `package.bat` 自动解析安装路径（显式参数、有效环境变量、有效本地缓存、Steam 库/常见安装位置及选中游戏的 Mods 目录）；检测不明确或无有效路径时提示手动输入。游戏目录须存在游戏和 SMAPI 程序集，SpaceCore 目录须存在 SpaceCore.dll。交互运行将已验证路径记忆至 Git 忽略的 `.packaging.local.json`。仍支持 `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"`，直接调用默认不交互；`-Interactive` 启用交互及记忆，`-ValidatePathsOnly` 仅解析路径不构建。游戏与第三方 DLL、本地缓存不随包分发。
 
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 

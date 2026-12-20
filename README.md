@@ -14,13 +14,13 @@ Multiplayer and split-screen are not supported in this Alpha. Ordinary wild fora
 
 Requires Stardew Valley 1.6, SMAPI 4.0+, StardewUI Continued (0.6.4-unofficial-mushymato.1+) and SpaceCore (1.28.4+). GMCM and Content Patcher are optional. Install the two packaged Host/Base folders under the game's Mods directory; Core is included with Host. Do not mix with 0.8.x. Back up saves first.
 
-From the repository root, configure the game and SpaceCore installation directories, then build the development package on Windows:
+On Windows, double-click `package.bat` to resolve the game/SpaceCore directories and build the development package. Explicit parameters remain available:
 
 ```powershell
 .\scripts\package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"
 ```
 
-Alternatively run `package.bat "<GamePath>" "<SpaceCorePath>"`, or set the `GamePath` / `SpaceCorePath` environment variables. SpaceCorePath defaults to Mods/SpaceCore under GamePath. Output is under `out/`; third-party DLLs are not included.
+Resolution order: explicit parameters, valid `GamePath` / `SpaceCorePath` environment variables, valid local cache, then automatic detection (Steam library metadata, common install directories and the selected game's Mods folder). The game must contain Stardew Valley and SMAPI assemblies, and the SpaceCore directory must contain `SpaceCore.dll`. If automatic detection is unavailable or ambiguous, the batch launcher prompts for paths. Interactive runs remember validated paths in the ignored `.packaging.local.json` file; remove it or pass new explicit paths to change them. Direct non-interactive script runs never prompt; use `-Interactive` to enable prompts and caching, and `-ValidatePathsOnly` to resolve paths without building. Output is under `out/`; third-party DLLs and the local cache are not included.
 
 ## Documentation
 

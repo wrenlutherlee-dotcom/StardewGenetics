@@ -28,7 +28,7 @@
 3. 仅修改授权范围内的项目文件；未经明确授权不得创建本地副本、克隆、额外工作区或分支，不得暂存、commit、push、reset、restore、clean、创建/合并 PR、修改 master、发布或修改 CI 工作流。
 4. 同一阶段集中修改代码、必要测试和既有文档，一次性验收与提交。新增逻辑按风险维护必要 xUnit 测试，不删除、弱化、跳过测试或隐藏警告；Alpha 维护按用户确认的验证范围优先编译及语法/静态校验，不默认追加实际游戏场景模拟。必要的高风险验证若延期，应明确列出。实机验收由用户完成，历史测试不充当当前测试。
 5. 仅按当轮用户授权查询或触发 Actions。独立核心测试不证明游戏集成；实际编译、自动化、打包、实机结果分别记录，不虚报。Git 操作与发布均由用户授权；未经确认不修改或合并 master，不发布。
-6. 本地路径不得与某台机器固定绑定。使用相对仓库路径、MSBuild 属性、脚本参数或环境变量；示例以 `<RepositoryRoot>`、`<GamePath>`、`<SpaceCorePath>` 表示。打包从仓库根目录运行 `package.bat "<GamePath>" "<SpaceCorePath>"`，或 `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"`；也可设置同名环境变量。未指定 SpaceCorePath 时按 GamePath 下 Mods/SpaceCore 推导，可覆盖。第三方 DLL 不随包分发。
+6. 本地路径不得与某台机器固定绑定。使用相对仓库路径、MSBuild 属性、脚本参数或环境变量；示例以 `<RepositoryRoot>`、`<GamePath>`、`<SpaceCorePath>` 表示。打包从仓库根目录运行 `package.bat "<GamePath>" "<SpaceCorePath>"`，或 `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"`；也可设置同名环境变量。双击 `package.bat` 自动校验参数、环境变量、已保存路径与常见安装位置（含 Steam 库），SpaceCore 优先查找已选游戏的 Mods/SpaceCore 或唯一匹配项，必要时手动输入。交互运行将已校验路径保存在 Git 忽略的 `.packaging.local.json` 中；直接脚本运行默认不交互，`-Interactive` 可启用提示及记忆，`-ValidatePathsOnly` 只检查路径。第三方 DLL、本地路径配置不随包分发。
 7. 报告实际改动、理由、文档、验证证据、Git 状态、未验证项与风险；不把候选状态描述为实机验收或发布完成。
 
 ## AI 协同

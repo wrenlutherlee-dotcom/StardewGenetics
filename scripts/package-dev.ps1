@@ -7,7 +7,9 @@
 
 param(
     [string]$GamePath = $env:GamePath,
-    [string]$SpaceCorePath = $env:SpaceCorePath
+    [string]$SpaceCorePath = $env:SpaceCorePath,
+    [switch]$Interactive,
+    [switch]$ValidatePathsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,26 +21,231 @@ $packageName = 'StardewGenetics.Dev'
 $stageRoot = Join-Path $outRoot $packageName
 $configuration = 'Release'
 
-# Machine-specific directories are supplied by the caller; never hard-code them.
-if ([string]::IsNullOrWhiteSpace($GamePath))
-{
-    throw "GamePath is required. Use -GamePath <installation-directory> or set the GamePath environment variable."
-}
-if (-not (Test-Path -LiteralPath $GamePath -PathType Container))
-{
-    throw "GamePath is not a directory: $GamePath"
-}
-$GamePath = (Resolve-Path -LiteralPath $GamePath).Path
-if ([string]::IsNullOrWhiteSpace($SpaceCorePath))
-{
-    $SpaceCorePath = Join-Path $GamePath 'Mods\SpaceCore'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $SpaceCorePath 'SpaceCore.dll') -PathType Leaf))
-{
-    throw "SpaceCore.dll was not found in '$SpaceCorePath'. Set -SpaceCorePath or the SpaceCorePath environment variable."
-}
-$SpaceCorePath = (Resolve-Path -LiteralPath $SpaceCorePath).Path
+# Validate actual installations, not just directory existence.
+$localPathFile = Join-Path $repoRoot '.packaging.local.json'
+$gamePathExplicit = $PSBoundParameters.ContainsKey('GamePath')
+$spaceCorePathExplicit = $PSBoundParameters.ContainsKey('SpaceCorePath')
 
+function Resolve-LocalDirectory([string]$Path)
+{
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    try
+    {
+        $candidate = [Environment]::ExpandEnvironmentVariables($Path.Trim().Trim('"'))
+        $item = Get-Item -LiteralPath $candidate -ErrorAction Stop
+        if ($item.PSProvider.Name -eq 'FileSystem' -and $item.PSIsContainer)
+        {
+            return $item.FullName
+        }
+    }
+    catch { }
+    return $null
+}
+
+function Resolve-GameDirectory([string]$Path)
+{
+    $directory = Resolve-LocalDirectory $Path
+    if ($directory -and
+        ((Test-Path -LiteralPath (Join-Path $directory 'Stardew Valley.dll') -PathType Leaf -ErrorAction SilentlyContinue) -or
+         (Test-Path -LiteralPath (Join-Path $directory 'StardewValley.dll') -PathType Leaf -ErrorAction SilentlyContinue)) -and
+        (Test-Path -LiteralPath (Join-Path $directory 'StardewModdingAPI.dll') -PathType Leaf -ErrorAction SilentlyContinue))
+    {
+        return $directory
+    }
+    return $null
+}
+
+function Resolve-SpaceCoreDirectory([string]$Path)
+{
+    $directory = Resolve-LocalDirectory $Path
+    if ($directory -and
+        (Test-Path -LiteralPath (Join-Path $directory 'SpaceCore.dll') -PathType Leaf -ErrorAction SilentlyContinue))
+    {
+        return $directory
+    }
+    return $null
+}
+
+function Get-SavedPath($Saved, [string]$Name)
+{
+    if ($null -ne $Saved)
+    {
+        $property = $Saved.PSObject.Properties[$Name]
+        if ($null -ne $property -and $property.Value -is [string]) { return $property.Value }
+    }
+    return $null
+}
+
+function Find-GameDirectories
+{
+    # Only use standard install hints and Steam library metadata; never scan entire drives.
+    $steamRoots = @()
+    foreach ($key in @('HKCU:\Software\Valve\Steam',
+        'HKLM:\SOFTWARE\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam'))
+    {
+        $registry = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if ($null -eq $registry) { continue }
+        foreach ($name in @('SteamPath', 'InstallPath'))
+        {
+            $value = Get-SavedPath $registry $name
+            if ($value) { $steamRoots += $value }
+        }
+    }
+    foreach ($programRoot in @($env:ProgramFiles, ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))))
+    {
+        if ([string]::IsNullOrWhiteSpace($programRoot)) { continue }
+        $root = Resolve-LocalDirectory $programRoot
+        if (-not $root) { continue }
+        $steamRoots += (Join-Path $root 'Steam')
+        foreach ($suffix in @('GOG Galaxy\Games\Stardew Valley', 'GOG Games\Stardew Valley'))
+        {
+            $game = Resolve-GameDirectory (Join-Path $root $suffix)
+            if ($game) { $game }
+        }
+    }
+    foreach ($steamRoot in @($steamRoots | Sort-Object -Unique))
+    {
+        $root = Resolve-LocalDirectory $steamRoot
+        if (-not $root) { continue }
+        $libraries = @($root)
+        $libraryFile = Join-Path $root 'steamapps\libraryfolders.vdf'
+        if (Test-Path -LiteralPath $libraryFile -PathType Leaf -ErrorAction SilentlyContinue)
+        {
+            try
+            {
+                $vdf = Get-Content -Raw -LiteralPath $libraryFile
+                # Current VDF entries use "path"; older entries used a numeric key.
+                foreach ($match in [regex]::Matches($vdf, '(?im)^\s*"(?:path|\d+)"\s*"([^"]+)"'))
+                {
+                    $value = $match.Groups[1].Value.Replace('\\', '\')
+                    if ([IO.Path]::IsPathRooted($value)) { $libraries += $value }
+                }
+            }
+            catch { Write-Warning "Unable to read Steam library metadata: $libraryFile" }
+        }
+        foreach ($library in @($libraries | Sort-Object -Unique))
+        {
+            $libraryRoot = Resolve-LocalDirectory $library
+            if (-not $libraryRoot) { continue }
+            $game = Resolve-GameDirectory (Join-Path $libraryRoot 'steamapps\common\Stardew Valley')
+            if ($game) { $game }
+        }
+    }
+}
+
+function Read-InstallDirectory([string]$Prompt, [scriptblock]$Resolve, [string]$InvalidMessage)
+{
+    while ($true)
+    {
+        $entered = Read-Host $Prompt
+        if ([string]::IsNullOrWhiteSpace($entered)) { throw 'Path selection cancelled.' }
+        $resolved = & $Resolve $entered
+        if ($resolved) { return $resolved }
+        Write-Warning $InvalidMessage
+    }
+}
+
+$saved = $null
+if (Test-Path -LiteralPath $localPathFile -PathType Leaf -ErrorAction SilentlyContinue)
+{
+    try { $saved = Get-Content -Raw -LiteralPath $localPathFile | ConvertFrom-Json }
+    catch { Write-Warning "Ignoring unreadable local path configuration: $localPathFile" }
+}
+
+$resolvedGame = Resolve-GameDirectory $GamePath
+if (-not $resolvedGame -and -not [string]::IsNullOrWhiteSpace($GamePath))
+{
+    $message = "GamePath is not a Stardew Valley installation with SMAPI: '$GamePath'."
+    if ($gamePathExplicit -and -not $Interactive) { throw $message }
+    Write-Warning $message
+}
+if (-not $resolvedGame -and -not $gamePathExplicit)
+{
+    $resolvedGame = Resolve-GameDirectory (Get-SavedPath $saved 'GamePath')
+    if (-not $resolvedGame)
+    {
+        $games = @()
+        try { $games = @(Find-GameDirectories | Sort-Object -Unique) }
+        catch { Write-Warning 'Automatic game installation detection failed; specify the installation directory manually.' }
+        if ($games.Count -eq 1) { $resolvedGame = $games[0] }
+        elseif ($games.Count -gt 1)
+        {
+            Write-Host 'Multiple Stardew Valley installations detected; select the one to build against:'
+            $games | ForEach-Object { Write-Host "  $_" }
+        }
+    }
+}
+if (-not $resolvedGame)
+{
+    if (-not $Interactive)
+    {
+        throw 'GamePath could not be resolved. Supply -GamePath <game installation with SMAPI> or run package.bat interactively.'
+    }
+    $resolvedGame = Read-InstallDirectory 'Enter Stardew Valley installation directory (blank to cancel)' { param($Path) Resolve-GameDirectory $Path } 'Invalid game directory: Stardew Valley and StardewModdingAPI.dll must be installed there. Do not enter the project out directory.'
+}
+$GamePath = $resolvedGame
+
+$resolvedSpaceCore = Resolve-SpaceCoreDirectory $SpaceCorePath
+if (-not $resolvedSpaceCore -and -not [string]::IsNullOrWhiteSpace($SpaceCorePath))
+{
+    $message = "SpaceCore.dll was not found in '$SpaceCorePath'."
+    if ($spaceCorePathExplicit -and -not $Interactive) { throw $message }
+    Write-Warning $message
+}
+if (-not $resolvedSpaceCore -and -not $spaceCorePathExplicit)
+{
+    # Reuse a cached SpaceCore location only when the cached game matches the selected game.
+    $savedGame = Resolve-GameDirectory (Get-SavedPath $saved 'GamePath')
+    if ($savedGame -and $savedGame -eq $GamePath)
+    {
+        $resolvedSpaceCore = Resolve-SpaceCoreDirectory (Get-SavedPath $saved 'SpaceCorePath')
+    }
+    if (-not $resolvedSpaceCore)
+    {
+        $modsRoot = Join-Path $GamePath 'Mods'
+        $resolvedSpaceCore = Resolve-SpaceCoreDirectory (Join-Path $modsRoot 'SpaceCore')
+        if (-not $resolvedSpaceCore -and (Test-Path -LiteralPath $modsRoot -PathType Container -ErrorAction SilentlyContinue))
+        {
+            $locations = @(Get-ChildItem -LiteralPath $modsRoot -Recurse -File -Filter 'SpaceCore.dll' -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.DirectoryName } | Sort-Object -Unique)
+            if ($locations.Count -eq 1) { $resolvedSpaceCore = Resolve-SpaceCoreDirectory $locations[0] }
+            elseif ($locations.Count -gt 1)
+            {
+                Write-Host 'Multiple SpaceCore copies detected in Mods; select the intended directory:'
+                $locations | ForEach-Object { Write-Host "  $_" }
+            }
+        }
+    }
+}
+if (-not $resolvedSpaceCore)
+{
+    if (-not $Interactive)
+    {
+        throw 'SpaceCore.dll could not be resolved. Supply -SpaceCorePath <directory containing SpaceCore.dll> or run package.bat interactively.'
+    }
+    $resolvedSpaceCore = Read-InstallDirectory 'Enter directory containing SpaceCore.dll (blank to cancel)' { param($Path) Resolve-SpaceCoreDirectory $Path } 'Invalid SpaceCore directory: SpaceCore.dll is missing.'
+}
+$SpaceCorePath = $resolvedSpaceCore
+
+Write-Host "Game directory:      $GamePath"
+Write-Host "SpaceCore directory: $SpaceCorePath"
+
+# Only interactive runs remember validated paths. The JSON is ignored by Git and is not packaged.
+if ($Interactive)
+{
+    try
+    {
+        [ordered]@{ GamePath = $GamePath; SpaceCorePath = $SpaceCorePath } |
+            ConvertTo-Json | Set-Content -LiteralPath $localPathFile -Encoding UTF8
+    }
+    catch { Write-Warning "Unable to remember local paths: $localPathFile" }
+}
+
+if ($ValidatePathsOnly)
+{
+    Write-Host 'Build paths validated; no build or packaging performed.'
+    return
+}
 
 $hostSource = Join-Path $repoRoot "StardewGenetics.Host\bin\$configuration\net6.0"
 $baseSource = Join-Path $repoRoot "StardewGenetics.Base\bin\$configuration\net6.0"

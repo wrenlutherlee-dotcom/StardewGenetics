@@ -1,22 +1,16 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 cd /d "%~dp0"
 
-rem Optional arguments override existing environment configuration:
+rem Optional arguments override saved paths and environment configuration:
 rem package.bat "<GamePath>" "<SpaceCorePath>"
-if not "%~1"=="" set "GamePath=%~1"
-if not "%~2"=="" set "SpaceCorePath=%~2"
-if not defined GamePath (
-    set /p "GamePath=Enter Stardew Valley installation directory: "
+if not "%~2"=="" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package-dev.ps1" -Interactive -GamePath "%~1" -SpaceCorePath "%~2"
+) else if not "%~1"=="" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package-dev.ps1" -Interactive -GamePath "%~1"
+) else (
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package-dev.ps1" -Interactive
 )
-if not defined GamePath (
-    echo GamePath is required.
-    pause
-    exit /b 1
-)
-if not defined SpaceCorePath set "SpaceCorePath=%GamePath%\Mods\SpaceCore"
-
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package-dev.ps1"
 set "PACKAGE_EXIT_CODE=%ERRORLEVEL%"
 if not "%PACKAGE_EXIT_CODE%"=="0" (
     echo Package failed.

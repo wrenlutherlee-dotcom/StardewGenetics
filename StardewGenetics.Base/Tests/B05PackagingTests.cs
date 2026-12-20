@@ -90,8 +90,20 @@ public sealed class B05PackagingTests
         Assert.Contains("-p:SpaceCorePath=$SpaceCorePath",script,StringComparison.Ordinal);
         Assert.DoesNotMatch(@"(?i)\b[a-z]:[\\/]",script);
         var batch=ReadFile("package.bat");
-        Assert.Contains("GamePath=%~1",batch,StringComparison.Ordinal);
-        Assert.Contains("SpaceCorePath=%~2",batch,StringComparison.Ordinal);
+        Assert.Contains("-GamePath \"%~1\"",batch,StringComparison.Ordinal);
+        Assert.Contains("-SpaceCorePath \"%~2\"",batch,StringComparison.Ordinal);
+        Assert.Contains("-Interactive",batch,StringComparison.Ordinal);
+        Assert.Contains("Resolve-GameDirectory",script,StringComparison.Ordinal);
+        Assert.Contains("Stardew Valley.dll",script,StringComparison.Ordinal);
+        Assert.Contains("StardewModdingAPI.dll",script,StringComparison.Ordinal);
+        Assert.Contains("libraryfolders.vdf",script,StringComparison.Ordinal);
+        Assert.Contains("Resolve-SpaceCoreDirectory",script,StringComparison.Ordinal);
+        Assert.Contains("SpaceCore.dll",script,StringComparison.Ordinal);
+        Assert.Contains(".packaging.local.json",script,StringComparison.Ordinal);
+        Assert.Contains("/.packaging.local.json",ReadFile(".gitignore"),StringComparison.Ordinal);
+        Assert.Contains("if ($ValidatePathsOnly)",script,StringComparison.Ordinal);
+        Assert.True(script.IndexOf("if ($ValidatePathsOnly)",StringComparison.Ordinal)<
+            script.IndexOf("& dotnet build",StringComparison.Ordinal));
         Assert.DoesNotMatch(@"(?i)\b[a-z]:[\\/]",batch);
         Assert.DoesNotContain("StardewGenetics/StardewGenetics.csproj",script,StringComparison.Ordinal);
         Assert.DoesNotContain("StardewGenetics.Tests",script,StringComparison.Ordinal);

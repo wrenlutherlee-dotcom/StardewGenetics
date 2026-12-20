@@ -4,7 +4,7 @@
 >
 > `RegisterGameplayUnlock` accepts only Nursery, ArtificialHybridization, BatchClaim, UprootPlant and ExperimentalPlanting; use `RegisterEngineeringUnlock` for Extraction and GeneEditing. Nursery/hybridization preview and submission construct the same policy context; submission still independently validates permissions.
 >
-> Supply local build paths using `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"` or environment variables of the same names. Game and third-party DLLs are not distributed.
+> Double-click `package.bat` on Windows to resolve installation paths automatically (explicit parameters, valid environment settings, local cache, then Steam/common install hints and the selected game's Mods folder). Invalid or ambiguous paths prompt for manual selection. The game and SMAPI assemblies and `SpaceCore.dll` must exist in the respective directories. Interactive runs remember validated paths in the ignored `.packaging.local.json` file. Direct calls via `./scripts/package-dev.ps1 -GamePath "<GamePath>" -SpaceCorePath "<SpaceCorePath>"` remain non-interactive by default; use `-Interactive` for prompts/cache or `-ValidatePathsOnly` for path checking without a build. Game and third-party DLLs and the local cache are not distributed.
 
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 

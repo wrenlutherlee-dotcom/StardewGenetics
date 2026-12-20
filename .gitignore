@@ -24,3 +24,6 @@
 out/
 bin/
 obj/
+
+# Local packaging paths (never commit machine-specific values)
+/.packaging.local.json
