@@ -549,7 +549,7 @@ internal static class ProgressionEventReader
             }
             case CodexKnowledgeEvents.NurseryEventType:
             {
-                int count=CountNurseryOutputs(payload,owner);
+                int count=CountNurseryOutputs(payload,owner,subjectId);
                 if(count is >=1 and <=ProgressionEngine.MaximumPracticeOutcomesPerEvent)
                     practice=new PracticeGrant(PracticeKind.Nursery,count,eventKey);
                 break;
@@ -658,13 +658,19 @@ internal static class ProgressionEventReader
         return 0;
     }
 
-    private static int CountNurseryOutputs(string payload,string owner)
+    private static int CountNurseryOutputs(string payload,string owner,string? subjectId)
     {
         int count=0;
         try
         {
             using var document=JsonDocument.Parse(payload);
             if(!TryGetPlan(document.RootElement,out var plan)||!TryGetChanges(plan,out var changes))return 0;
+            string? sourceMaterialId=subjectId;
+            if(document.RootElement.ValueKind==JsonValueKind.Object)
+            {
+                string? declared=ReadString(document.RootElement,"SourceMaterialId","sourceMaterialId");
+                if(!string.IsNullOrWhiteSpace(declared))sourceMaterialId=declared;
+            }
             string container="player:"+owner;
             foreach(var change in changes.EnumerateArray())
             {
@@ -682,6 +688,16 @@ internal static class ProgressionEventReader
                 int afterQuantity=ReadPositiveQuantity(after.Value)??1;
                 if(before==null)
                 {
+                    // 空槽新增（含同槽多株堆叠）按 After 实际产物数量计数。
+                    count=checked(count+afterQuantity);
+                    continue;
+                }
+                string? beforeMaterialId=ReadString(before.Value,"MaterialId","materialId");
+                if(!string.Equals(beforeMaterialId,materialId,StringComparison.Ordinal)&&
+                    !string.IsNullOrWhiteSpace(sourceMaterialId)&&
+                    string.Equals(beforeMaterialId,sourceMaterialId,StringComparison.Ordinal))
+                {
+                    // 来源材料被完全消耗后同槽替换为不同材料产物：按 After 幼苗实际数量统计，不能计算数量差。
                     count=checked(count+afterQuantity);
                     continue;
                 }

@@ -205,12 +205,11 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
                         list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,null,
                             StateChange:new(change.After.Quantity,raw,raw,stable)));
                     }
-                    else
+                    else if(change.After.Quantity>change.Before.Quantity&&
+                        templates.TryGetValue(change.Address,out var template)&&template!=null&&
+                        template.Valid()&&HostStackContract.TemplateStackCompatible(template,
+                            SmapiItemFingerprint.View(old),true))
                     {
-                        if(change.After.Quantity<=change.Before.Quantity||
-                            !templates.TryGetValue(change.Address,out var template)||template==null||
-                            !template.Valid()||!HostStackContract.TemplateStackCompatible(template,
-                                SmapiItemFingerprint.View(old),true))return null;
                         var beforeMaterial=context.Current(change.Before.MaterialId);
                         var afterMaterial=context.Candidate(change.After.MaterialId);
                         string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(
@@ -228,6 +227,25 @@ internal sealed class HostBreedingRuntimeAdapter : IRecoverableGeneticInventoryA
                         string nextBinding=MaterialBindingCodec.Encode(new(1,saveId,change.After.MaterialId));
                         list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,null,
                             StateChange:new(change.After.Quantity,raw,nextBinding,stable)));
+                    }
+                    else
+                    {
+                        // 材料完全消耗后释放的来源槽可在同一事务中写入新幼苗：校验来源材料已终结后整体替换物品实例。
+                        if(change.After.Quantity<=0||
+                            !templates.TryGetValue(change.Address,out var replacementTemplate)||
+                            replacementTemplate==null||!replacementTemplate.Valid())return null;
+                        var beforeMaterial=context.Current(change.Before.MaterialId);
+                        var consumedMaterial=context.Candidate(change.Before.MaterialId);
+                        if(beforeMaterial==null||beforeMaterial.State!="core.active"||
+                            beforeMaterial.Quantity!=change.Before.Quantity||
+                            beforeMaterial.Record.MaterialId!=change.Before.MaterialId||
+                            beforeMaterial.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                            consumedMaterial==null||consumedMaterial.State!="core.consumed")return null;
+                        var replacement=HostBreedingItemFactory.CreateFromTemplate(replacementTemplate,saveId,
+                            change.After,bindings,mappings,context.Candidate);
+                        if(replacement==null||replacement.Stack!=change.After.Quantity)return null;
+                        list.Add(new PlayerSlotWrite(change.Address,old,fingerprint,change.Before.Quantity,
+                            replacement));
                     }
                 }
                 else return null;

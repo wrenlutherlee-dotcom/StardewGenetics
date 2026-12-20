@@ -89,6 +89,7 @@ public sealed class ModEntry : Mod
     private IReadOnlySet<string>? marketValueEffectIds;
     private IReadOnlySet<string>? yieldBonusEffectIds;
     private IReadOnlySet<string>? regrowthSpeedEffectIds;
+    private HostNaturalPollinationSettings naturalPollinationSettings=HostNaturalPollinationSettings.Default;
 
     /// <summary>注册生命周期事件。</summary>
     public override void Entry(IModHelper helper)
@@ -273,6 +274,7 @@ public sealed class ModEntry : Mod
                     marketValueEffectIds=startup.MarketValueEffectIds;
                     yieldBonusEffectIds=startup.YieldBonusEffectIds;
                     regrowthSpeedEffectIds=startup.RegrowthSpeedEffectIds;
+                    naturalPollinationSettings=startup.NaturalPollinationSettings;
                     if(marketValueEffectIds.Count>0)
                         SmapiMarketPricingHook.Install(harmony,AdjustGeneticSalePrice);
                 }
@@ -2390,6 +2392,23 @@ public sealed class ModEntry : Mod
             var rules=NaturalPollinationRuleSelector.PollinationRules(core.ReproductionRules,
                 plant.Record.Material.Identity.SpeciesId);
             if(rules.Count==0)return true;
+            // 每个合法成熟周期最多一次自然授粉成功率判定：先按保存/周期确定性抽取并持久化失败结果，
+            // 成功后才选择规则并提交传粉/受精；失败不产生子代且不阻断正常收获。
+            double successRate=HostNaturalPollinationRules.SuccessRate(naturalPollinationSettings);
+            double roll=NaturalPollinationSuccessRandom(state,target,naturalPollinationSettings).NextDouble();
+            if(!HostNaturalPollinationRules.Succeeds(roll,successRate))
+            {
+                var failure=new PollinationPreparation(store,restore);
+                var failed=failure.PrepareFailure(target.MaterialId,target.Cycle,rules[0].Id,
+                    store.Read().Revision,out var preparedFailure);
+                if(failed.Status==TransactionStatus.Prepared&&preparedFailure!=null)
+                    failed=failure.Commit(preparedFailure);
+                if(failed.Status!=TransactionStatus.Committed&&failed.Status!=TransactionStatus.Reused)
+                    return false;
+                if(failed.Status==TransactionStatus.Committed)PublishCommitted(failed);
+                return PollinationOffspringReceipt.IsTerminalWithoutTransfer(store,target.MaterialId,
+                    target.Cycle);
+            }
             var selected=NaturalPollinationRuleSelector.Select(core.ReproductionRules,core.Validation,
                 record=>core.Development.Evaluate(record).Viable,
                 record=>core.Development.Evaluate(record).Fertile,
@@ -2434,6 +2453,22 @@ public sealed class ModEntry : Mod
             state.SaveId,target.MaterialId,cycle,ruleSignature,candidateSignature);
         return new CalculationRandom(hostSecret).Create(state.SaveId,"natural-pollination-rule",
             target.MaterialId+":"+cycle,fingerprint);
+    }
+
+    /// <summary>派生自然授粉成功率判定的每周期确定性随机源；仅依赖存档、植株、周期与冻结设置。</summary>
+    private Random NaturalPollinationSuccessRandom(CoreSaveState state,SmapiDailyPollination.Target target,
+        HostNaturalPollinationSettings settings)
+    {
+        if(hostSecret==null||hostSecret.Length<32)
+            throw new InvalidOperationException("Host secret is unavailable for natural pollination.");
+        var culture=System.Globalization.CultureInfo.InvariantCulture;
+        string cycle=target.Cycle.ToString(culture);
+        string baseRate=settings.BaseSuccessRate.ToString("R",culture);
+        string maxRate=settings.MaxSuccessRate.ToString("R",culture);
+        string fingerprint=HostStableIdentity.Fingerprint("natural-pollination.success.v1",
+            state.SaveId,target.MaterialId,cycle,baseRate,maxRate);
+        return new CalculationRandom(hostSecret).Create(state.SaveId,
+            HostNaturalPollinationRules.SuccessRandomDomain,target.MaterialId+":"+cycle,fingerprint);
     }
 
     /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>

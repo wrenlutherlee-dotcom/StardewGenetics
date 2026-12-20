@@ -49,6 +49,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly HostFounderSourceRegistry founderSources=new();
     private readonly HostMarketPricingRegistry marketPricing=new();
     private readonly HostHarvestTraitRegistry harvestTraits=new();
+    private readonly HostNaturalPollinationSettingsRegistry naturalPollination=new();
     private readonly Action<string>? policyLog;
     private HostGameplayPolicyEngine? gameplayEngine;
     private readonly SortedDictionary<string,Action<IGeneticsRegistry>> callbacks=new(StringComparer.Ordinal);
@@ -232,6 +233,18 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     internal IReadOnlySet<string> YieldBonusEffectIds=>harvestTraits.YieldEffectIds;
     /// <summary>冻结后的再生速度效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
     internal IReadOnlySet<string> RegrowthSpeedEffectIds=>harvestTraits.RegrowthEffectIds;
+    /// <summary>Alpha R2 注册自然授粉基础成功率与最终上限；仅启动冻结前有效，不覆盖既有设置。</summary>
+    public HostNaturalPollinationSettingsRegistrationStatus RegisterNaturalPollinationSettings(string ownerId,
+        HostNaturalPollinationSettings? settings)=>
+        naturalPollination.Register(ownerId,settings,installed);
+    /// <summary>Alpha R2 读取已注册的自然授粉设置副本；未注册或未授权返回 null。</summary>
+    public HostNaturalPollinationSettings? GetNaturalPollinationSettings(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return naturalPollination.Get(ownerId);
+    }
+    /// <summary>当前生效的自然授粉设置副本；无注册时回退内置默认 15% / 50%。</summary>
+    internal HostNaturalPollinationSettings NaturalPollinationSettings=>naturalPollination.Effective;
     /// <summary>按已安装所有者权限读取当前存档权威种质库快照；客机、未初始化或无存档时安全拒绝。</summary>
     public HostGeneBankSnapshot GetGeneBank(string ownerId)
     {
@@ -702,6 +715,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             var frozenEngine=policies.TryFreeze(policyLog);
             marketPricing.Freeze();
             harvestTraits.Freeze();
+            naturalPollination.Freeze();
             candidate.FreezeRules();
             if(!candidate.RulesFrozen||string.IsNullOrWhiteSpace(candidate.EffectiveRuleFingerprint))
                 throw new InvalidOperationException("Rules must be frozen with an effective fingerprint before publishing startup completion.");
@@ -715,6 +729,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             policies.Close();
             marketPricing.Close();
             harvestTraits.Close();
+            naturalPollination.Close();
             gameplayEngine=null;
             query=null;
             registrationCompleted=null;
@@ -725,7 +740,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();naturalPollination.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

@@ -34,6 +34,10 @@ internal sealed class BreedingContentPack
     public int GeneEditingModificationSurcharge {get;set;}=50;
     /// <summary>B8.4 通用空白承载物建议售价（玩家出售价格；默认不加入商店购买库存）</summary>
     public int BlankCarrierPrice {get;set;}=150;
+    /// <summary>自然授粉基础成功率（0..1，默认 15%）；由 Base 注册为 Host 权威自然授粉设置。</summary>
+    public double NaturalPollinationBaseSuccessRate {get;set;}=0.15;
+    /// <summary>自然授粉最终成功率上限（0..1，默认 50%）；最终成功率按此上限封顶。</summary>
+    public double NaturalPollinationMaxSuccessRate {get;set;}=0.50;
     public List<BreedingRecipeIngredient> WorkbenchRecipe {get;set;}=new()
     {
         new() {ItemId="388",Count=25},
@@ -74,6 +78,8 @@ internal sealed class BreedingContentPack
         GeneEditingFee=GeneEditingFee,
         GeneEditingModificationSurcharge=GeneEditingModificationSurcharge,
         BlankCarrierPrice=BlankCarrierPrice,
+        NaturalPollinationBaseSuccessRate=NaturalPollinationBaseSuccessRate,
+        NaturalPollinationMaxSuccessRate=NaturalPollinationMaxSuccessRate,
         WorkbenchRecipe=WorkbenchRecipe?.Where(item=>item!=null)
             .Select(item=>new BreedingRecipeIngredient{ItemId=item.ItemId,Count=item.Count}).ToList()
             ??new List<BreedingRecipeIngredient>(),
@@ -94,6 +100,10 @@ internal sealed class BreedingContentPack
             ExtractionFee<0||ExtractionFee>1_000_000||GeneEditingFee<0||GeneEditingFee>1_000_000||
             GeneEditingModificationSurcharge<1||GeneEditingModificationSurcharge>1000||
             BlankCarrierPrice<0||BlankCarrierPrice>1_000_000||
+            !double.IsFinite(NaturalPollinationBaseSuccessRate)||
+            NaturalPollinationBaseSuccessRate<0||NaturalPollinationBaseSuccessRate>1||
+            !double.IsFinite(NaturalPollinationMaxSuccessRate)||
+            NaturalPollinationMaxSuccessRate<0||NaturalPollinationMaxSuccessRate>1||
             MaxBatchAttempts<1||MaxBatchAttempts>100||
             BreedingDurationDays<1||BreedingDurationDays>30||TransplantGrowthReductionDays<0||
             TransplantGrowthReductionDays>7||PredictionDefaultSamples<1||

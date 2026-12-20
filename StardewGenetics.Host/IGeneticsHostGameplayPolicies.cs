@@ -147,7 +147,8 @@ public sealed record HostGameplayPreviewRequest(
     int SourceSlot,
     int SecondSlot = -1,
     int Quantity = 1,
-    bool Cross = false);
+    bool Cross = false,
+    int? TransplantReductionDays = null);
 
 /// <summary>当前已注册基础规则与策略的只读摘要（冻结后不可变）。</summary>
 public sealed record HostGameplayPolicySnapshot(
@@ -174,6 +175,28 @@ public interface IGeneticsHostPolicyRegistry
         Func<HostEngineeringUnlockContext, bool> evaluate);
 }
 
+/// <summary>自然授粉成功率设置注册结果；仅在规则冻结前的启动窗口开放。</summary>
+public enum HostNaturalPollinationSettingsRegistrationStatus
+{
+    Registered,
+    Closed,
+    Unauthorized,
+    InvalidOrDuplicate
+}
+
+/// <summary>
+/// 自然授粉基础成功率与最终成功率上限设置：取值 0..1，最终成功率按上限封顶。
+/// 由已安装的可信玩法所有者在启动窗口注册；Host 未收到注册时使用内置默认 15% / 50%。
+/// </summary>
+public sealed record HostNaturalPollinationSettings(
+    double BaseSuccessRate,
+    double MaxSuccessRate,
+    int Version = 1)
+{
+    /// <summary>官方默认基础成功率 15% 与最终上限 50%。</summary>
+    public static HostNaturalPollinationSettings Default {get;}=new(0.15,0.50);
+}
+
 /// <summary>
 /// Host 通用玩法权威策略公共契约：只读策略摘要、无副作用预览与初始化窗口注册；
 /// 不暴露交易执行器、可写存储或任意事务修改入口，Host 不依赖 Base/SpaceCore 或具体职业 ID。
@@ -186,4 +209,75 @@ public interface IGeneticsHostGameplayPolicies
     bool RegisterGameplayPolicies(string ownerId, Action<IGeneticsHostPolicyRegistry> register);
     /// <summary>按当前权威上下文与已提交余数状态无副作用预览玩法费用/消耗/产出；执行时重新读取可信上下文。</summary>
     HostGameplayQuoteResult PreviewGameplayOperation(string ownerId, HostGameplayPreviewRequest? request);
+    /// <summary>注册自然授粉基础成功率与最终上限；仅启动冻结前有效，不覆盖既有设置，非法值明确拒绝。</summary>
+    HostNaturalPollinationSettingsRegistrationStatus RegisterNaturalPollinationSettings(string ownerId,
+        HostNaturalPollinationSettings? settings);
+    /// <summary>读取本所有者注册的自然授粉设置只读副本；未注册或未授权返回 null。</summary>
+    HostNaturalPollinationSettings? GetNaturalPollinationSettings(string ownerId);
+}
+
+/// <summary>Host 内部自然授粉设置注册表；启动窗口内单次权威注册、冻结后只读、失败中止时清空。</summary>
+internal sealed class HostNaturalPollinationSettingsRegistry
+{
+    private readonly object sync=new();
+    private string? ownerId;
+    private HostNaturalPollinationSettings? settings;
+    private bool closed;
+
+    internal HostNaturalPollinationSettingsRegistrationStatus Register(string? candidateOwner,
+        HostNaturalPollinationSettings? candidate,Func<string,bool>? installed)
+    {
+        lock(sync)
+        {
+            if(closed)return HostNaturalPollinationSettingsRegistrationStatus.Closed;
+            if(string.IsNullOrWhiteSpace(candidateOwner)||installed==null||!installed(candidateOwner)||
+                !HostGameplayPolicyRegistry.ValidOwnerId(candidateOwner))
+                return HostNaturalPollinationSettingsRegistrationStatus.Unauthorized;
+            if(!Valid(candidate)||settings!=null)
+                return HostNaturalPollinationSettingsRegistrationStatus.InvalidOrDuplicate;
+            ownerId=candidateOwner;
+            settings=Copy(candidate!);
+            return HostNaturalPollinationSettingsRegistrationStatus.Registered;
+        }
+    }
+
+    internal HostNaturalPollinationSettings? Get(string? candidateOwner)
+    {
+        lock(sync)
+        {
+            if(settings==null||string.IsNullOrWhiteSpace(candidateOwner)||candidateOwner!=ownerId)return null;
+            return Copy(settings);
+        }
+    }
+
+    internal HostNaturalPollinationSettings Effective
+    {
+        get
+        {
+            lock(sync)return settings==null?Copy(HostNaturalPollinationSettings.Default):Copy(settings);
+        }
+    }
+
+    internal void Freeze()
+    {
+        lock(sync)closed=true;
+    }
+
+    internal void Close()
+    {
+        lock(sync)
+        {
+            closed=true;
+            ownerId=null;
+            settings=null;
+        }
+    }
+
+    private static bool Valid(HostNaturalPollinationSettings? value)=>
+        value!=null&&value.Version>=1&&double.IsFinite(value.BaseSuccessRate)&&
+        double.IsFinite(value.MaxSuccessRate)&&value.BaseSuccessRate>=0&&value.BaseSuccessRate<=1&&
+        value.MaxSuccessRate>=0&&value.MaxSuccessRate<=1;
+
+    private static HostNaturalPollinationSettings Copy(HostNaturalPollinationSettings value)=>
+        new(value.BaseSuccessRate,value.MaxSuccessRate,value.Version);
 }

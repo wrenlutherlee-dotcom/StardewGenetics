@@ -50,4 +50,33 @@ public sealed class PollinationPreparation
 
     /// <summary>原子提交花粉快照及周期凭证。</summary>
     public TransactionResult Commit(PreparedTransaction prepared)=>transactions.Commit(prepared);
+
+    /// <summary>
+    /// 记录本成熟周期自然授粉概率判定失败：仅写入终止周期凭证，不生成花粉、不消耗供体，
+    /// 同一周期后续每日更新、读档或重复事件只读复用该终止结果而不再判定。
+    /// </summary>
+    public TransactionResult PrepareFailure(string materialId,long cycle,string ruleId,long revision,
+        out PreparedTransaction? prepared)
+    {
+        prepared=null;
+        if(string.IsNullOrWhiteSpace(materialId)||cycle<0||string.IsNullOrWhiteSpace(ruleId)||revision<0)
+            return new(TransactionStatus.Rejected);
+        var id=PollinationCycleIdentity.Create(materialId,cycle);
+        var events=new List<GeneticEventDraft>();
+        return transactions.Prepare(id,id,revision,state=>{
+            var plant=state.Lifecycle.Find(materialId);
+            if(plant==null||plant.Quantity!=1||plant.State!="core.active"||
+                plant.BiologicalStatus==StardewGenetics.Core.History.BiologicalStatus.Dead||
+                plant.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual||
+                state.Pollination==null)return false;
+            var snapshot=state.Pollination.Export();
+            if(snapshot.Pending.Any(x=>x.Id==id)||snapshot.Consumed.Contains(id,StringComparer.Ordinal))
+                return false;
+            events.Add(new("core.pollination",materialId,JsonSerializer.Serialize(new
+            {
+                cycle,ruleId,status=PollinationStatus.Failed,transferId=(string?)null,donor=(string?)null
+            })));
+            return true;
+        },out prepared,events);
+    }
 }

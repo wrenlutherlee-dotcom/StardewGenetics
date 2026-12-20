@@ -423,6 +423,15 @@ public sealed class ModEntry : Mod
                 policyRegistrationFailed=true;
                 Monitor.Log($"Base harvest trait policy registration returned yield={yieldStatus}, regrowth={regrowthStatus}; Base will not become ready.",LogLevel.Error);
             }
+            var naturalPollinationStatus=gameplayPoliciesApi.RegisterNaturalPollinationSettings(
+                BaseOfficialContent.OwnerId,
+                new HostNaturalPollinationSettings(breedingConfig.NaturalPollinationBaseSuccessRate,
+                    breedingConfig.NaturalPollinationMaxSuccessRate,1));
+            if(naturalPollinationStatus!=HostNaturalPollinationSettingsRegistrationStatus.Registered)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log($"Base natural pollination settings registration returned {naturalPollinationStatus}; Base will not become ready.",LogLevel.Error);
+            }
         }
         catch(Exception ex)
         {
@@ -473,7 +482,7 @@ public sealed class ModEntry : Mod
             }
             if(policyRegistrationFailed)
             {
-                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies, market value policy or harvest trait policies.");
+                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies, natural pollination settings, market value policy or harvest trait policies.");
                 return;
             }
             var marketPolicies=marketPricingApi?.GetMarketValuePolicies(BaseOfficialContent.OwnerId);
@@ -494,6 +503,13 @@ public sealed class ModEntry : Mod
                     policy.Kind==HostHarvestTraitKind.RegrowthSpeed))
             {
                 FailInitialization("Base initialization failed: Host harvest trait policies are unavailable or incompatible.");
+                return;
+            }
+            var naturalPollinationSettings=gameplayPoliciesApi?.GetNaturalPollinationSettings(
+                BaseOfficialContent.OwnerId);
+            if(naturalPollinationSettings==null||naturalPollinationSettings.Version!=1)
+            {
+                FailInitialization("Base initialization failed: Host natural pollination settings are unavailable or incompatible.");
                 return;
             }
             var catalog=api.GetQuery()?.GetCatalog();

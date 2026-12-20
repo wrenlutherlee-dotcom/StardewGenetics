@@ -4,6 +4,39 @@ using StardewGenetics.Core.Reproduction;
 
 namespace StardewGenetics.Host;
 
+/// <summary>
+/// 自然授粉成功率纯逻辑：基础成功率乘以既有合法修正并封顶；当前生产内容未注册自然授粉成功率性状/职业修正，
+/// 因此修正乘积保持 1.0，不擅自新增天气/季节/蜂房/幸运等修正因素。
+/// </summary>
+internal static class HostNaturalPollinationRules
+{
+    internal const string SuccessRandomDomain="natural-pollination-success";
+
+    internal static double SuccessRate(HostNaturalPollinationSettings? settings,double existingModifierProduct=1.0)
+    {
+        double defaultBase=HostNaturalPollinationSettings.Default.BaseSuccessRate;
+        double defaultMax=HostNaturalPollinationSettings.Default.MaxSuccessRate;
+        double baseRate=settings?.BaseSuccessRate??defaultBase;
+        double maxRate=settings?.MaxSuccessRate??defaultMax;
+        if(!double.IsFinite(baseRate))baseRate=defaultBase;
+        if(!double.IsFinite(maxRate))maxRate=defaultMax;
+        baseRate=Math.Clamp(baseRate,0.0,1.0);
+        maxRate=Math.Clamp(maxRate,0.0,1.0);
+        if(!double.IsFinite(existingModifierProduct)||existingModifierProduct<0)existingModifierProduct=0;
+        double modified=baseRate*existingModifierProduct;
+        if(!double.IsFinite(modified))modified=0;
+        return Math.Clamp(modified,0.0,maxRate);
+    }
+
+    internal static bool Succeeds(double roll,double successRate)
+    {
+        if(!double.IsFinite(roll)||roll<0||roll>=1)return false;
+        if(!double.IsFinite(successRate)||successRate<=0)return false;
+        if(successRate>=1)return true;
+        return roll<successRate;
+    }
+}
+
 /// <summary>自然授粉规则选择结果；仅选择已注册授粉规则，不执行遗传或事务写入。</summary>
 internal sealed record NaturalPollinationRuleSelection(string RuleId,ReproductionMode Mode,double EligibleWeight);
 

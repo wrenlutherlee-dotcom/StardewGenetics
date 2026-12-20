@@ -29,6 +29,7 @@ internal static class HostBreeding
     internal const int MaximumFee=1_000_000;
     internal const int MaximumDurationDays=30;
     internal const int MaximumTransplantReductionDays=7;
+    internal const int DefaultOutputStackLimit=999;
     internal const string TransplantDaysKey="StardewGenetics.Host/transplant-days";
     internal const string TransplantUsedKey="StardewGenetics.Host/transplant-used";
 
@@ -711,8 +712,7 @@ internal static class HostBreedingIntentValidation
             change.Before.MaterialId==evt.SubjectId).ToArray();
         if(consumed==0)
         {
-            if(sourceChanges.Length!=0||playerChanges.Any(change=>change.Before!=null&&
-                change.Before.MaterialId==evt.SubjectId))return false;
+            if(sourceChanges.Length!=0)return false;
         }
         else
         {
@@ -722,23 +722,47 @@ internal static class HostBreedingIntentValidation
                 source.Before.MaterialId!=evt.SubjectId||
                 source.Before.Quantity!=sourceQuantity)return false;
             if(consumed>sourceQuantity)return false;
-            if(source.After!=null&&(source.After.Address!=source.Address||
-                source.After.MaterialId!=source.Before.MaterialId||
-                source.After.Quantity!=sourceQuantity-consumed))return false;
-            if(source.After==null&&sourceQuantity!=consumed)return false;
+            if(source.After!=null)
+            {
+                if(consumed<sourceQuantity)
+                {
+                    if(source.After.Address!=source.Address||
+                        source.After.MaterialId!=source.Before.MaterialId||
+                        source.After.Quantity!=sourceQuantity-consumed)return false;
+                }
+                else
+                {
+                    // 完全消耗释放的来源槽可在同一事务内改写为育苗产物，产物合法性由下方统一校验。
+                    if(source.After.Address!=source.Address||!Text(source.After.MaterialId)||
+                        source.After.MaterialId==evt.SubjectId||
+                        source.OutputQuality!=null||source.OutputFlowerColor!=null)return false;
+                }
+            }
+            else if(sourceQuantity!=consumed)return false;
         }
         var ids=new HashSet<string>(StringComparer.Ordinal);
         int outputUnits=0;
         foreach(var change in playerChanges)
         {
-            if(consumed>0&&change.Before!=null&&change.Before.MaterialId==evt.SubjectId)continue;
+            if(consumed>0&&change.Before!=null&&change.Before.MaterialId==evt.SubjectId)
+            {
+                if(change.After!=null&&change.After.MaterialId!=evt.SubjectId)
+                {
+                    if(consumed!=sourceQuantity||sourceChanges[0].After==null||
+                        change.After.Address!=change.Address||change.After.Quantity<=0||
+                        change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                        !ids.Add(change.After.MaterialId))return false;
+                    outputUnits+=change.After.Quantity;
+                }
+                continue;
+            }
             if(change==null||change.After==null||change.OutputQuality!=null||change.OutputFlowerColor!=null||
                 change.After.Address!=change.Address||!Text(change.After.MaterialId)||
                 change.After.MaterialId==evt.SubjectId)return false;
             if(change.Before==null)
             {
-                if(change.After.Quantity!=1||!ids.Add(change.After.MaterialId))return false;
-                outputUnits++;
+                if(change.After.Quantity<1||!ids.Add(change.After.MaterialId))return false;
+                outputUnits+=change.After.Quantity;
                 continue;
             }
             if(change.Before.Address!=change.Address||!Text(change.Before.MaterialId)||

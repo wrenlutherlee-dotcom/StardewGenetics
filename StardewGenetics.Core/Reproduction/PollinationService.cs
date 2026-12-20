@@ -8,7 +8,7 @@ namespace StardewGenetics.Core.Reproduction;
 public sealed record PollenCandidate(ReproductionParent Donor,double Weight);
 public sealed record PollenTransfer(string Id,string RuleId,string RecipientId,string RecipientSpecies,
     string DonorId,GeneticRecord Pollen,long CreatedAt,long ExpiresAt,int DonorPloidy=0);
-public enum PollinationStatus { Transferred, Rejected, NoDonor, NoGamete, KernelUnavailable, Expired, Consumed, UnknownTransfer }
+public enum PollinationStatus { Transferred, Rejected, NoDonor, NoGamete, KernelUnavailable, Expired, Consumed, UnknownTransfer, Failed }
 public sealed record PollinationResult(PollinationStatus Status,PollenTransfer? Transfer = null);
 
 /// <summary>独立的花粉传递原型。时间单位由宿主统一提供，记录仅在当前服务实例有效。</summary>

@@ -422,7 +422,8 @@ internal static class CodexKnowledgeEvents
             bool hasBefore=change.TryGetProperty("Before",out var before)&&before.ValueKind==JsonValueKind.Object;
             if(!change.TryGetProperty("After",out var after)||after.ValueKind!=JsonValueKind.Object)
                 continue;
-            if(hasBefore&&ReadQuantity(after)<=ReadQuantity(before))
+            if(hasBefore&&string.Equals(ReadMaterialId(before),ReadMaterialId(after),StringComparison.Ordinal)&&
+                ReadQuantity(after)<=ReadQuantity(before))
                 continue;
             string? id=ReadMaterialId(after);
             if(!string.IsNullOrWhiteSpace(id)&&!result.Contains(id,StringComparer.Ordinal))result.Add(id!);

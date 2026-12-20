@@ -80,6 +80,32 @@ internal sealed class HostBreedingService
     private InventoryAddress PlayerAddress(int slot)=>
         new(HostBreeding.AdapterId,playerContainer,slot.ToString(CultureInfo.InvariantCulture));
 
+    private static int UnlockedSlotCount(Farmer player)
+    {
+        if(player?.Items==null)return 0;
+        int maxItems=player.maxItems?.Value??player.Items.Count;
+        return Math.Clamp(Math.Min(player.Items.Count,maxItems),0,player.Items.Count);
+    }
+
+    private static bool IsUnlockedSlot(Farmer player,int slot)=>
+        slot>=0&&slot<UnlockedSlotCount(player);
+
+    private static int ResolveOutputStackLimit(HostGeneBankTemplate template)
+    {
+        try
+        {
+            if(template==null||!template.Valid())return 0;
+            var item=ItemRegistry.Create(template.QualifiedItemId,1,template.Quality);
+            if(item==null||item.QualifiedItemId!=template.QualifiedItemId)return 0;
+            int maximum=item.maximumStackSize();
+            return maximum>0?maximum:0;
+        }
+        catch(Exception)
+        {
+            return 0;
+        }
+    }
+
     private static bool TryRestore(CoreSaveSnapshot snapshot,Func<CoreSaveSnapshot,CoreSaveState?> restore,
         out CoreSaveState? state)=>
         (state=restore(snapshot))!=null;
@@ -156,7 +182,8 @@ internal sealed class HostBreedingService
     private IReadOnlyList<HostBreedingEmptySlot> BuildOutputTargets(CoreSaveState current)
     {
         var result=new List<HostBreedingEmptySlot>();
-        for(int slot=0;slot<player.Items.Count;slot++)
+        int slotCount=UnlockedSlotCount(player);
+        for(int slot=0;slot<slotCount;slot++)
         {
             var address=PlayerAddress(slot);
             var item=player.Items[slot];
@@ -513,7 +540,7 @@ internal sealed class HostBreedingService
 
     private HostBreedingOperationResult SubmitNursery(HostBreedingRequest request)
     {
-        if(request.SourceSlot<0||request.SourceSlot>=player.Items.Count||
+        if(!IsUnlockedSlot(player,request.SourceSlot)||
             request.SecondSlot!=-1||request.Quantity<1||
             request.Quantity>HostBreeding.MaximumAttemptsPerBatch||
             string.IsNullOrWhiteSpace(request.ExpectedMaterialId)||request.ExpectedSourceQuantity<=0)
@@ -538,7 +565,7 @@ internal sealed class HostBreedingService
 
     private HostBreedingPlanner CreatePlanner()=>
         new(session.Store,Restore,core.Bindings,mappings,core.EffectiveRuleFingerprint!,saveId,playerContainer,
-            gameplayPolicies,core.Merge);
+            gameplayPolicies,core.Merge,ResolveOutputStackLimit);
 
     private HostGameplayPolicyEnvironment CurrentEnvironment()=>
         new(Game1.stats.DaysPlayed,Game1.timeOfDay,Game1.currentSeason);
@@ -554,8 +581,10 @@ internal sealed class HostBreedingService
         if(!session.SessionUsable)
             return new(HostGameplayQuoteStatus.Unavailable,"host.save.unavailable");
         if(request==null||request.Quantity<1||request.Quantity>HostBreeding.MaximumAttemptsPerBatch||
-            request.SourceSlot<0||request.SourceSlot>=player.Items.Count||
-            !Enum.IsDefined(typeof(HostGameplayOperationKind),request.Operation))
+            !IsUnlockedSlot(player,request.SourceSlot)||
+            !Enum.IsDefined(typeof(HostGameplayOperationKind),request.Operation)||
+            request.TransplantReductionDays is int transplantDays&&
+            (transplantDays<0||transplantDays>HostBreeding.MaximumTransplantReductionDays))
             return new(HostGameplayQuoteStatus.InvalidRequest,"host.request.invalid");
         if(gameplayPolicies==null)
             return new(HostGameplayQuoteStatus.Unavailable,"host.gameplay_policy.unsupported");
@@ -601,7 +630,42 @@ internal sealed class HostBreedingService
                     request.Quantity,species,source.MaterialId,source.Template.QualifiedItemId,null,
                     environment.GameDay,environment.TimeOfDay,environment.Season,null,request.Quantity,
                     request.Quantity,seedling);
-                return EvaluatePreview(context,remainders,raw.Revision,stateRevision,source.Quantity);
+                var evaluation=gameplayPolicies.Evaluate(context,0,allowLegacyFallback:false,remainders);
+                if(!evaluation.Success||evaluation.Quote==null)
+                    return new(HostGameplayQuoteStatus.Blocked,
+                        evaluation.ErrorCode??HostGameplayPolicyErrors.InvalidContext,null,raw.Revision,
+                        stateRevision);
+                if(evaluation.MaterialConsumption is int needed&&needed>source.Quantity)
+                    return new(HostGameplayQuoteStatus.Blocked,"host.breeding.insufficient_resources",null,
+                        raw.Revision,stateRevision);
+                int consumption=evaluation.MaterialConsumption??request.Quantity;
+                int outputCount=evaluation.OutputQuantity??request.Quantity;
+                if(outputCount<1||outputCount>HostBreeding.MaximumAttemptsPerBatch)
+                    return new(HostGameplayQuoteStatus.Blocked,HostGameplayPolicyErrors.Overflow,null,
+                        raw.Revision,stateRevision);
+                int reductionDays=Math.Clamp(request.TransplantReductionDays??0,0,
+                    HostBreeding.MaximumTransplantReductionDays);
+                var seedlingTemplate=new HostGeneBankTemplate(seedling,0,null,new[]
+                {
+                    new KeyValuePair<string,string>(HostBreeding.TransplantDaysKey,
+                        reductionDays.ToString(CultureInfo.InvariantCulture))
+                });
+                if(!seedlingTemplate.Valid()||mappings.UniqueSpeciesForItem(seedling)!=species)
+                    return new(HostGameplayQuoteStatus.Blocked,"host.breeding.template_mapping",null,
+                        raw.Revision,stateRevision);
+                if(!TryBuildSlots(current,state,null,out var previewSlots,out _,out error))
+                    return new(HostGameplayQuoteStatus.Unavailable,error??"host.breeding.unavailable",null,
+                        raw.Revision,stateRevision);
+                if(!TryScan(previewSlots,current,out var previewBaseline,out _))
+                    return new(HostGameplayQuoteStatus.Blocked,"host.breeding.inventory_unavailable",null,
+                        raw.Revision,stateRevision);
+                var previewPlanner=CreatePlanner();
+                if(!previewPlanner.CanFitNurseryOutputs(source,seedlingTemplate,BuildOutputTargets(current),
+                    current,state,previewBaseline,consumption,outputCount,out var capacityError))
+                    return new(HostGameplayQuoteStatus.Blocked,capacityError??"host.breeding.no_space",null,
+                        raw.Revision,stateRevision);
+                return new HostGameplayQuoteResult(HostGameplayQuoteStatus.Available,null,evaluation.Quote,
+                    raw.Revision,stateRevision);
             }
             else
             {
@@ -626,7 +690,7 @@ internal sealed class HostBreedingService
                     }
                     else
                     {
-                        if(request.SecondSlot<0||request.SecondSlot>=player.Items.Count)
+                        if(!IsUnlockedSlot(player,request.SecondSlot))
                             return new(HostGameplayQuoteStatus.InvalidRequest,"host.breeding.invalid_request",
                                 null,raw.Revision,stateRevision);
                         if(!TryBuildSource(request.SecondSlot,player.Items[request.SecondSlot],current,parent:true,
@@ -691,6 +755,15 @@ internal sealed class HostBreedingService
         if(!CheckRevisions(request,raw,stateRevision,out var failure))return failure!;
         bool sameSlot=!self&&request.SecondSlot==request.SourceSlot;
         var sources=new List<HostBreedingSourceItem>();
+        if(self)
+        {
+            if(request.SourceSlot<0||!IsUnlockedSlot(player,request.SourceSlot))
+                return Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
+        }
+        else if(request.SecondSlot<0||!IsUnlockedSlot(player,request.SecondSlot))
+        {
+            return Reject("host.breeding.invalid_request",HostOperationStatus.InvalidRequest);
+        }
         if(!TryBuildSource(request.SourceSlot,player.Items[request.SourceSlot],current,parent:true,
             nursery:false,out var firstSource,out error)||firstSource==null)
             return Reject(error??"host.breeding.source_changed");

@@ -27,7 +27,8 @@ public static class PollinationOffspringReceipt
                 savedCycle.TryGetInt64(out var value)&&value==cycle&&
                 root.TryGetProperty("status",out var status)&&status.ValueKind==JsonValueKind.Number&&
                 status.TryGetInt32(out var code)&&
-                (code==(int)PollinationStatus.NoDonor||code==(int)PollinationStatus.NoGamete)&&
+                (code==(int)PollinationStatus.NoDonor||code==(int)PollinationStatus.NoGamete||
+                    code==(int)PollinationStatus.Failed)&&
                 root.TryGetProperty("transferId",out var transfer)&&transfer.ValueKind==JsonValueKind.Null;
         }
         catch(JsonException){return false;}

@@ -585,7 +585,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         if(!source.CanWrite||source.Status!=HostBreedingReadStatus.Available)
             return new(HostGameplayQuoteStatus.Available,null,GameplayProfessionPolicies.BuildNeutralQuote(
                 operation,quantity,config.NurseryFee,config.HybridizationFee));
-        var request=new HostGameplayPreviewRequest(operation,sourceSlot,secondSlot,quantity,cross);
+        var request=new HostGameplayPreviewRequest(operation,sourceSlot,secondSlot,quantity,cross,
+            config.TransplantGrowthReductionDays);
         HostGameplayQuoteResult? result=null;
         if(policyQuoteProvider!=null)
         {
