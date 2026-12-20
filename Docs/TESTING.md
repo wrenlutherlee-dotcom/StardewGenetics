@@ -1585,3 +1585,16 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
 - **R2-C 种子价格截断**：`HostMarketPricing.FinalizePrice` 移除 R5-R1 的强制 `+1` 正溢价保底，恢复为 `TryApplyMultiplier` 的原版向零整数截断结果；`TryApplyMultiplier` 既有最低 1 与安全回退保持不变；种子繁育倍率 0.85–1.30、物种感知适用准则、缺失中性基准、种子权重、咖啡豆双角色、NPC 偏好与其余经济规则均未调整。
 - **文档同步与旧记录修正**：本文件 R5-R1 段中关于经验开关保持 false、`FinalizePrice` 至少 +1、以及旧/新同物种亲本只能等待后续兼容策略的陈述已由本节修正/取代；R5-R1 其余感官内容、NPC 偏好、送礼与种子价值有效化结论保持。
 - **验证边界与剩余风险**：仅执行 JSON 合法性/结构静态检查、源码与静态调用链自审、Release 构建（`dotnet build StardewGenetics.sln -c Release --no-restore -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:SpaceCorePath="U:\Mods\SpaceCore"`：0 错误，Base 保留既有 2 个 SpaceCore MSB3277 警告组，无新增 C# 警告）；未新增测试用例，未运行测试、游戏模拟或完整测试套件，未打包/部署/推送/修改 master，未查询 Actions；不将静态检查或构建通过表述为真实游戏验收。剩余风险/待实机验收：单人 SpaceCore 经验实际发放与每日汇总、旧档读回与旧/新同物种自然授粉/人工杂交/克隆/预测、旧待处理花粉受精、旧材料工程/品种/堆叠边界、低价种子与高价种子商店/出货/回购价格、第三方内容与多人只读门禁均需真实游戏验证；旧材料缺失位点若非隐性纯合默认模板或结构不合法时仍不会补齐，旧/新材料不会自动堆叠或迁移。
+
+
+## Alpha R6 育种委托验证记录与实机验收清单（2026-12-20，自动化验收候选；实机未验证）
+
+- **本轮实际执行（仅静态/构建）**：源码与反编译 1.6.15 调用链核查（`Utility.getQuestOfTheDay`/`Game1.RefreshQuestOfTheDay`、`Billboard`、`ItemDeliveryQuest`、`Quest.questComplete`、`QuestLog`、`Farmer.dayUpdate`、`SpecialOrder.UpdateAvailableSpecialOrders`/`GetSpecialOrder`/`Update`/`OnFail`、`DonateObjective`、`QuestContainerMenu`、`Lost & Found`/`ShopMenu("ReturnedDonations")`）；`assets/breeding_commissions.json`、`i18n/default.json`、`i18n/zh.json` 解析与对称性检查（17 模板=8 普通+9 特别订单，26 个 `commission.*` 键中英对称，占位符键齐全，无内部效果 ID 泄露于 `commission.*` 文案）；默认模板对现有冻结内容的静态可达性核对（17/17 条件组合可达，2 条 `growth_speed` 模板依赖 Host 已注册 `StardewGenetics.Host.effect.growth_speed`）；相关工程 Release 编译（`dotnet build StardewGenetics.sln -c Release --no-restore -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:SpaceCorePath="U:\Mods\SpaceCore" -p:GamePath="C:\storygames\8007\steamapps\common\Stardew Valley"`，0 错误，Base 保留既有 2 组 SpaceCore MSB3277 警告，无新增 C# 警告）；`git diff --check` 通过。
+- **明确未执行**：未新增测试工程/用例，未运行完整测试套件、定向测试运行器或游戏模拟，未进行真实游戏/StardewUI/Content Patcher 实机验收，未打包/部署、未 push、未改 master、未查询 Actions、未发布。静态检查、静态可达性与 Release 编译不等于实机验收。
+- **实机验收重点（待玩家复验）**：
+  1. 普通公告栏：多个季节/日期检查每日任务生成分布与 15% 附近替换频率（可临时配置 0/100 验证开关与模板选择），未选中时原版任务类型/空日/节日保持不变；接受后 2 天期限、任务日志标题/描述/目标中英文与换行、奖励金额显示、取消/过期不扣料不发 XP、完成后金币领取与好感/XP 仅一次。
+  2. 普通交付：同 ItemId 普通物品/不同基因型材料/管理材料/无关物品/同堆叠跨多数量（少于需求、刚好、多于需求）交互；不合格不扣料不加进度并显示通用提示；背包满/事务不可用不推进；部分交付后保存退出重进进度一致；完成后 `questComplete` 奖励盒与 SpaceCore XP/HUD 一次结算。
+  3. 特别订单板：1/8/15/22 日候选刷新保持 2 槽位，20% 附近出现频率（可配置 0/100 验证），未选中时原版候选序列与原版一致，委托不进入原版直接随机池；接受/读档数量与标题/描述/目标语言不重抽；分批交付多性状条件、同 ItemId 不同基因型、部分堆叠拆分（需要空槽）与托管物品显示；完成后空槽消耗、金币/好感原版奖励与 XP 一次结算；空槽不足时订单保持 Complete、可腾空后自动继续。
+  4. 特别订单失败/到期：部分托管后过期或失败，Lost & Found 零价取回物品保留原物种/基因型/堆叠/绑定，取出后可继续种植/交付/拆分/合并/收获，不产生复制或 Core 不一致；失败不发 XP。
+  5. 持久化/恢复：进行中普通任务与特别订单、完成待结算（背包满）、失败归还待领取各阶段保存退出重进；重复读档/日初/更新不重复结算；损坏/旧存档/移除内容包模板时不崩溃并诊断。
+  6. 内容/兼容：Content Patcher 编辑 `StardewGenetics.Base/CommissionContent` 后派生 `Data/SpecialOrders`/`Strings/SpecialOrderStrings` 刷新；非法/未知/不可达模板跳过并日志诊断；`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`、`RealRemoteWritesEnabled=false`；多人/分屏只读门禁与既有 NPC 赠礼/普通任务/非遗传物品行为不变；未安装/失败 Host 时委托功能 fail-closed。

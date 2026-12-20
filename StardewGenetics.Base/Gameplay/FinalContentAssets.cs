@@ -324,9 +324,13 @@ internal sealed class WorkbenchFinalContentState
 {
     internal const string CropsAssetName="Data/Crops";
     internal const string CraftingRecipesAssetName="Data/CraftingRecipes";
+    internal const string SpecialOrdersAssetName="Data/SpecialOrders";
+    internal const string SpecialOrderStringsAssetName="Strings/SpecialOrderStrings";
     private readonly BaseFinalContentProvider provider;
     private bool cropsPending;
     private bool recipesPending;
+    private bool specialOrdersPending;
+    private bool specialOrderStringsPending;
 
     internal WorkbenchFinalContentState(BaseFinalContentProvider provider)
     {
@@ -334,13 +338,13 @@ internal sealed class WorkbenchFinalContentState
     }
 
     internal BaseFinalContentProvider Provider=>provider;
-    internal bool HasPendingDerivedInvalidation=>cropsPending||recipesPending;
+    internal bool HasPendingDerivedInvalidation=>cropsPending||recipesPending||specialOrdersPending||specialOrderStringsPending;
 
     /// <summary>处理 SMAPI 最终资产失效通知：只匹配对应最终资产名，并合并待刷新派生资产。</summary>
     internal void OnAssetsInvalidated(IEnumerable<string>? assetNames)
     {
         if(assetNames==null)return;
-        bool genetics=false,breeding=false;
+        bool genetics=false,breeding=false,commissions=false;
         foreach(var raw in assetNames)
         {
             string name=Normalize(raw);
@@ -348,6 +352,8 @@ internal sealed class WorkbenchFinalContentState
             if(name.Equals(GeneticsContentAsset.Name,StringComparison.OrdinalIgnoreCase))genetics=true;
             else if(name.Equals(BaseOfficialContent.BreedingContentAssetName,StringComparison.OrdinalIgnoreCase))
                 breeding=true;
+            else if(name.Equals(BaseOfficialContent.CommissionContentAssetName,StringComparison.OrdinalIgnoreCase))
+                commissions=true;
         }
         if(genetics)
         {
@@ -359,16 +365,25 @@ internal sealed class WorkbenchFinalContentState
             provider.InvalidateBreeding();
             recipesPending=true;
         }
+        if(commissions)
+        {
+            specialOrdersPending=true;
+            specialOrderStringsPending=true;
+        }
     }
 
     /// <summary>取出并清空待失效的派生游戏资产名称列表。</summary>
     internal IReadOnlyList<string> TakePendingDerivedAssets()
     {
-        var result=new List<string>(2);
+        var result=new List<string>(4);
         if(cropsPending)result.Add(CropsAssetName);
         if(recipesPending)result.Add(CraftingRecipesAssetName);
+        if(specialOrdersPending)result.Add(SpecialOrdersAssetName);
+        if(specialOrderStringsPending)result.Add(SpecialOrderStringsAssetName);
         cropsPending=false;
         recipesPending=false;
+        specialOrdersPending=false;
+        specialOrderStringsPending=false;
         return result.AsReadOnly();
     }
 

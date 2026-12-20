@@ -960,3 +960,15 @@ Base 实现现状与差异（2026-12-17 B0.3 源码核查；B1 已替换为正�
 - **R2-C 种子价格截断**：`HostMarketPricing.FinalizePrice` 移除 R5-R1 的强制 `+1` 正溢价保底，恢复为 `TryApplyMultiplier` 的原版向零整数截断结果；`TryApplyMultiplier` 既有最低 1 与安全回退保持不变；种子繁育倍率 0.85–1.30、物种感知适用准则、缺失中性基准、种子权重、咖啡豆双角色、NPC 偏好与其余经济规则均未调整。
 - **文档同步与旧记录修正**：本文件 R5-R1 段中关于经验开关保持 false、`FinalizePrice` 至少 +1、以及旧/新同物种亲本只能等待后续兼容策略的陈述已由本节修正/取代；R5-R1 其余感官内容、NPC 偏好、送礼与种子价值有效化结论保持。
 - **验证边界与剩余风险**：仅执行 JSON 合法性/结构静态检查、源码与静态调用链自审、Release 构建（`dotnet build StardewGenetics.sln -c Release --no-restore -p:IncludeLegacyReference=false -p:EnableModDeploy=false -p:EnableModZip=false -p:SpaceCorePath="U:\Mods\SpaceCore"`：0 错误，Base 保留既有 2 个 SpaceCore MSB3277 警告组，无新增 C# 警告）；未新增测试用例，未运行测试、游戏模拟或完整测试套件，未打包/部署/推送/修改 master，未查询 Actions；不将静态检查或构建通过表述为真实游戏验收。剩余风险/待实机验收：单人 SpaceCore 经验实际发放与每日汇总、旧档读回与旧/新同物种自然授粉/人工杂交/克隆/预测、旧待处理花粉受精、旧材料工程/品种/堆叠边界、低价种子与高价种子商店/出货/回购价格、第三方内容与多人只读门禁均需真实游戏验证；旧材料缺失位点若非隐性纯合默认模板或结构不合法时仍不会补齐，旧/新材料不会自动堆叠或迁移。
+
+
+## Alpha R6 原版公告栏与特别订单板育种委托（2026-12-20，自动化验收候选；实机未验证；未提交）
+
+- **目标与复用边界**：在 Alpha R5/R5-R2 基础上实现原版普通公告栏和特别订单板中的育种委托，分支 `feature/core-extraction-opencode`，基线 HEAD `97848622862b8ce03f27f01639c1fd77b7c0a57b`；不建独立任务引擎、公告栏、订单仓库、UI、快捷键或任务图鉴，复用原版任务/特别订单生命周期、存档与 Lost & Found 失败返还；不新增多人同步、远端库存或客机权威结算；保持 `RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`、`RealRemoteWritesEnabled=false`。
+- **内容契约**：`assets/breeding_commissions.json` / `StardewGenetics.Base/CommissionContent` 支持稳定模板 ID、类型（Normal/SpecialOrder）、稳定 NPC ID、目标物种与合法物品映射、seed/harvest 角色、数量范围、1–4 个现有已注册数值遗传效果条件及闭区间、季节、MinDaysPlayed/RequiredMail 资格、金币/遗传学经验/好感奖励、期限、权重与中英文标题/描述/目标文本；正式默认 17 条模板（8 普通+9 特别订单），普通经验 60–90、特别 230–350，经验校验复用 `CommissionMinimum..CommissionMaximum`（默认 50–500）。非法、未知、重复或遗传不可达配置跳过并诊断；不把 NPC 偏好分数作为完成条件；不新增虚构风味倍率。
+- **普通公告栏**：默认生成概率 15% 可配置；仅替换原版本来会出现的非空日常任务，不增加槽位、不保证每日出现；通常 2–6 个种子/收获物、默认单性状条件；可使用接受任务前已有材料；保留原版接受、2 天期限、取消、过期、完成与奖励盒领金币流程。
+- **特别订单板**：默认候选生成概率 20% 可配置；不增加总候选槽位（仍为原版 2 个），不保证每周出现；支持多性状、较大数量与分批交付；保留原版到期/失败语义与 `donatedItems` 归还 Lost & Found 的完整遗传身份；排除原版直接抽取（`RequiredTags="sg_commission_direct_only"`）。
+- **交付权威与一致**：Base 只读评估，Host `IGeneticsHostCommissions` 与 `HostCommissionService` 负责精确消耗/拆分/托管事务；不按 ItemId/品质/名称代替身份；不符合材料不消耗、不加进度；先成功消耗/托管再推进；处理同 ItemId 不同基因型、同堆叠部分数量与背包空槽不足；失败不加进度；防重复消耗/计数/结算；`"commission"` 消费原因纳入 Host 联合事务与恢复日志玩家槽位校验，未绕过 Host 直接删料；普通任务与非遗传物品保持原版行为。
+- **奖励**：遗传学经验仅完成时以既有 `ResearchKind.Commission` 与 SpaceCore 经验入口结算，稳定事实键 + 既有 `ResearchAwardRecord` 去重/至多一次调用，防接受即发、部分交付重复发、重复领取、存读档重复结算、取消/失败发奖；金币/好感优先原版字段与奖励类，不新增经验体系。
+- **持久化与本地化**：普通任务在 `Quest.modData` 保存实例快照与剩余进度；特别订单数据资产携带静态模板快照，实例元数据保存在原版 `preSelectedItems["StardewGenetics.Base/commission"]`，托管物品保存在原版 `donatedItems` 并对应 Core 活跃材料；读档/日初/会话恢复对账；`i18n/default.json` 与 `zh.json` 对称新增 26 个 `commission.*` 键，中英文文本与动态占位符显示不泄露内部效果 ID/隐藏数值；默认文档只更新既有文件。
+- **验证与状态**：本轮仅执行源码/静态调用链核查、JSON/内容/本地化语法与键对称检查、默认模板静态可达性核对、相关工程 Release 编译与 `git diff --check`；未新增测试工程或用例，未运行测试套件或游戏模拟，未 push、未改 master、未查询 Actions、未发布。Release 编译通过（Base 保留既有 2 组 SpaceCore MSB3277 警告，无新增 C# 警告）仅代表自动化验收候选，不等于实机验收；真实游戏公告栏/订单板、交付事务、托管/失败归还、存读档与 XP 实发均待实机复验。

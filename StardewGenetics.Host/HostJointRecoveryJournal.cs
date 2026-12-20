@@ -1340,13 +1340,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 return IsCanonicalPlayerSlot(change.Address,true)&&reason=="player-trash"&&change.After==null&&
                     data.GetProperty("adapterId").GetString()=="stardew"&&
                     !string.IsNullOrWhiteSpace(data.GetProperty("objectId").GetString());
-            if(reason is not ("sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing"))return false;
+            if(reason is not ("sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing" or "commission"))return false;
             if(reason=="shipping"&&!HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _,true)&&
                 !(HostInventoryAddressEvidence.TryStockSlot(change.Address,out var kind,out _,out _)&&kind=="shipping"))
                 return false;
             if(reason=="buyback-expired"&&!(HostInventoryAddressEvidence.TryStockSlot(change.Address,
                 out var stockKind,out _,out _)&&stockKind=="shop-buyback"))return false;
-            if(reason is ("sale" or "food" or "gift" or "processing")&&
+            if(reason is ("sale" or "food" or "gift" or "processing" or "commission")&&
                 !IsCanonicalPlayerSlot(change.Address,true))return false;
             int quantity=data.GetProperty("quantity").GetInt32();
             if(reason is ("shipping" or "buyback-expired")&&quantity!=before.Quantity)return false;

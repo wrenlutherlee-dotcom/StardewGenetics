@@ -274,3 +274,14 @@ Host 负责游戏成熟时机、空间候选、蜂房及环境采集、自然授
 - `IGeneticsHostSeedPricing.cs`：Host 种子繁育价值策略契约与 `HostSeedValueRegistry`（启动窗口唯一策略、冻结/中止清理、快照与纯计算回调）。
 - `HostMarketPricing.cs`：`HostMarketPriceCache` 扩展为按材料保存原效果倍率与种子策略倍率，`HostMarketPricing.EvaluateSeedResolver` 安全调用策略；既有 `ResolveMultiplier`/`FinalizePrice`/`TryApplyMultiplier`/`CalculateShopUnitPrice` 语义与截断契约保持。
 - `StartupApi.cs`：实现 `IGeneticsHostSeedPricing`、追加 `SeedPricing` 能力与冻结/关闭生命周期；`ModEntry.cs` 安装/调用同一 `AdjustGeneticSalePrice` 并传入冻结的种子策略回调与修订读取器。无新增 Harmony 补丁目标、无金币/库存/存档写入。
+
+
+## Alpha R6 育种委托 Host 模块（2026-12-20）
+
+- `IGeneticsHostApi.cs`：追加 `HostApiCapabilities.Commissions=1<<20`、委托请求/结果记录与 `IGeneticsHostCommissions`。
+- `HostCommissionService.cs`（新增）：宿主权威委托交付服务。`ConsumeCommissionMaterial` 校验绑定材料并调用 `HostJointTransactionExecutor.ExecuteConsumptionAt(..., "commission")`；`DepositCommissionToSpecialOrder` 整堆移动或先 `ExecuteTransfer(..., SameGenotype)` 拆分到空玩家槽再移入进行中原版订单 `donatedItems`（`HostExactSlotTransfer`/`HostExactEmptySlotWrite.ReserveList` 精确引用校验）；`ConsumeCompletedSpecialOrderEscrow` 在订单 `Complete` 状态逐项移至空玩家槽并经同一消费事务消耗；空槽不足返回 `inventory_full` 且保留未处理物品；恢复/异常阻断会话。服务绑定当前主玩家、主线程单人与事务会话。
+- `StartupApi.cs`：实现 `IGeneticsHostCommissions`，`CommissionAccessStatus` 校验授权/初始化/角色/存档会话/写入门禁；构造注入 `ModEntry` 回调；不暴露额外内部状态。
+- `ModEntry.cs`：存档加载时创建 `HostCommissionService`（依赖 Core、HostSaveSession、事务执行器、主机密钥、`Game1.player`），关闭存档时清空。
+- `HostJointTransactionExecutor.cs`/`HostJointRecoveryJournal.cs`：消费原因白名单加入 `"commission"`，恢复校验将其归入需规范玩家槽位的原因并复用既有计划/事件/指纹校验，不改变其他原因语义。
+- `SmapiConsumptionHook.cs`：`PurchasePrefix` 对 `ShopId=="ReturnedDonations"`、`ItemToSyncStack==null`、受管物品且仍在 `team.returnedDonations` 的零价取出放行原版流程，保留 `getOne()` 的完整 `modData` 与 Core 绑定；顺手补齐既有非受管分支 `Game1.player` 空值防护。
+- 未改动 Core；未新增测试；真实游戏 Hook/事务/归还取回/恢复行为待实机验证。

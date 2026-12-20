@@ -1,0 +1,504 @@
+{
+  "FormatVersion": 1,
+  "OwnerId": "StardewGenetics.Base",
+  "Version": "1.0.0",
+  "Settings": {
+    "NormalQuestChancePercent": 15,
+    "SpecialOrderChancePercent": 20
+  },
+  "Templates": [
+    {
+      "Id": "StardewGenetics.Base.commission.normal.gus_sweet_parsnip",
+      "Type": "Normal",
+      "NpcId": "Gus",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip",
+      "Role": "harvest",
+      "QuantityMin": 2,
+      "QuantityMax": 4,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.sweetness", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 300,
+      "ExperienceReward": 60,
+      "FriendshipReward": 40,
+      "Title": { "En": "{npc}: Sweet Parsnips", "Zh": "{npc}：香甜防风草" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.pierre_yield_potato_seed",
+      "Type": "Normal",
+      "NpcId": "Pierre",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato",
+      "Role": "seed",
+      "QuantityMin": 3,
+      "QuantityMax": 5,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.yield_bonus", "Min": 0.05, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 350,
+      "ExperienceReward": 70,
+      "FriendshipReward": 35,
+      "Title": { "En": "{npc}: High-Yield Potato Seeds", "Zh": "{npc}：高产土豆种子" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.harvey_nutrition_carrot",
+      "Type": "Normal",
+      "NpcId": "Harvey",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot",
+      "Role": "harvest",
+      "QuantityMin": 2,
+      "QuantityMax": 4,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier", "Min": 1.1, "Max": 1.5 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 350,
+      "ExperienceReward": 75,
+      "FriendshipReward": 45,
+      "Title": { "En": "{npc}: Nutritious Carrots", "Zh": "{npc}：营养胡萝卜" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.emily_aroma_tulip",
+      "Type": "Normal",
+      "NpcId": "Emily",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip",
+      "Role": "harvest",
+      "QuantityMin": 3,
+      "QuantityMax": 5,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 300,
+      "ExperienceReward": 65,
+      "FriendshipReward": 40,
+      "Title": { "En": "{npc}: Fragrant Tulips", "Zh": "{npc}：芬芳郁金香" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.demetrius_growth_tomato",
+      "Type": "Normal",
+      "NpcId": "Demetrius",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato",
+      "Role": "harvest",
+      "QuantityMin": 3,
+      "QuantityMax": 5,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Host.effect.growth_speed", "Min": 1.05, "Max": 2 }
+      ],
+      "Seasons": [ "summer" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 400,
+      "ExperienceReward": 80,
+      "FriendshipReward": 40,
+      "Title": { "En": "{npc}: Fast-Growing Tomatoes", "Zh": "{npc}：速生番茄" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.marnie_yield_blueberry",
+      "Type": "Normal",
+      "NpcId": "Marnie",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry",
+      "Role": "harvest",
+      "QuantityMin": 3,
+      "QuantityMax": 5,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.yield_bonus", "Min": 0.05, "Max": 1 }
+      ],
+      "Seasons": [ "summer" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 350,
+      "ExperienceReward": 70,
+      "FriendshipReward": 40,
+      "Title": { "En": "{npc}: Bountiful Blueberries", "Zh": "{npc}：丰产蓝莓" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.pierre_market_pumpkin",
+      "Type": "Normal",
+      "NpcId": "Pierre",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin",
+      "Role": "harvest",
+      "QuantityMin": 2,
+      "QuantityMax": 4,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.market_value_multiplier", "Min": 1.05, "Max": 1.5 }
+      ],
+      "Seasons": [ "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 500,
+      "ExperienceReward": 90,
+      "FriendshipReward": 35,
+      "Title": { "En": "{npc}: Prime Pumpkins", "Zh": "{npc}：优质南瓜" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.normal.caroline_aroma_wheat_seed",
+      "Type": "Normal",
+      "NpcId": "Caroline",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat",
+      "Role": "seed",
+      "QuantityMin": 3,
+      "QuantityMax": 6,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "spring", "summer", "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Weight": 1,
+      "GoldReward": 300,
+      "ExperienceReward": 70,
+      "FriendshipReward": 40,
+      "Title": { "En": "{npc}: Aromatic Wheat Seeds", "Zh": "{npc}：芳香小麦种子" },
+      "Description": {
+        "En": "{npc} needs {quantity} {item} with the required genetic qualities: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 需要 {quantity} 个符合遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.gus_strawberry_sweet_acidity",
+      "Type": "SpecialOrder",
+      "NpcId": "Gus",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry",
+      "Role": "harvest",
+      "QuantityMin": 8,
+      "QuantityMax": 12,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.sweetness", "Min": 0.7, "Max": 1 },
+        { "EffectId": "StardewGenetics.Base.effect.acidity", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1500,
+      "ExperienceReward": 300,
+      "FriendshipReward": 150,
+      "Title": { "En": "{npc}: Sweet-and-Tart Strawberries", "Zh": "{npc}：酸甜草莓订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.elliott_tomato_aroma_acidity",
+      "Type": "SpecialOrder",
+      "NpcId": "Elliott",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato",
+      "Role": "harvest",
+      "QuantityMin": 10,
+      "QuantityMax": 15,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 },
+        { "EffectId": "StardewGenetics.Base.effect.acidity", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "summer" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1400,
+      "ExperienceReward": 260,
+      "FriendshipReward": 120,
+      "Title": { "En": "{npc}: Fragrant Tangy Tomatoes", "Zh": "{npc}：浓香酸爽番茄订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.evelyn_fairy_rose_healing_aroma",
+      "Type": "SpecialOrder",
+      "NpcId": "Evelyn",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose",
+      "Role": "harvest",
+      "QuantityMin": 6,
+      "QuantityMax": 10,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.healing_multiplier", "Min": 1.1, "Max": 1.5 },
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1200,
+      "ExperienceReward": 230,
+      "FriendshipReward": 120,
+      "Title": { "En": "{npc}: Soothing Fragrant Fairy Roses", "Zh": "{npc}：疗愈芬芳玫瑰订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.demetrius_wheat_seed_growth_yield",
+      "Type": "SpecialOrder",
+      "NpcId": "Demetrius",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat",
+      "Role": "seed",
+      "QuantityMin": 15,
+      "QuantityMax": 24,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Host.effect.growth_speed", "Min": 1.05, "Max": 2 },
+        { "EffectId": "StardewGenetics.Base.effect.yield_bonus", "Min": 0.05, "Max": 1 }
+      ],
+      "Seasons": [ "spring", "summer", "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1600,
+      "ExperienceReward": 280,
+      "FriendshipReward": 140,
+      "Title": { "En": "{npc}: Vigorous Wheat Seeds", "Zh": "{npc}：茁壮小麦种子订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.pierre_cauliflower_aroma_market",
+      "Type": "SpecialOrder",
+      "NpcId": "Pierre",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower",
+      "Role": "harvest",
+      "QuantityMin": 6,
+      "QuantityMax": 10,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 },
+        { "EffectId": "StardewGenetics.Base.effect.market_value_multiplier", "Min": 1.05, "Max": 1.5 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1800,
+      "ExperienceReward": 320,
+      "FriendshipReward": 150,
+      "Title": { "En": "{npc}: Premium Aromatic Cauliflower", "Zh": "{npc}：优质芳香花椰菜订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.robin_potato_seed_yield",
+      "Type": "SpecialOrder",
+      "NpcId": "Robin",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato",
+      "Role": "seed",
+      "QuantityMin": 12,
+      "QuantityMax": 20,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.yield_bonus", "Min": 0.05, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1300,
+      "ExperienceReward": 240,
+      "FriendshipReward": 130,
+      "Title": { "En": "{npc}: Bountiful Potato Seed Order", "Zh": "{npc}：丰产土豆种子订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.lewis_pumpkin_market_processing",
+      "Type": "SpecialOrder",
+      "NpcId": "Lewis",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin",
+      "Role": "harvest",
+      "QuantityMin": 8,
+      "QuantityMax": 12,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.market_value_multiplier", "Min": 1.05, "Max": 1.5 },
+        { "EffectId": "StardewGenetics.Base.effect.processing_bonus", "Min": 0.1, "Max": 0.5 }
+      ],
+      "Seasons": [ "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 2000,
+      "ExperienceReward": 350,
+      "FriendshipReward": 160,
+      "Title": { "En": "{npc}: Fair-Quality Processing Pumpkins", "Zh": "{npc}：展会级加工南瓜订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.marnie_kale_nutrition_yield",
+      "Type": "SpecialOrder",
+      "NpcId": "Marnie",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale",
+      "Role": "harvest",
+      "QuantityMin": 10,
+      "QuantityMax": 16,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.nutrition_multiplier", "Min": 1.1, "Max": 1.5 },
+        { "EffectId": "StardewGenetics.Base.effect.yield_bonus", "Min": 0.05, "Max": 1 }
+      ],
+      "Seasons": [ "spring" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1400,
+      "ExperienceReward": 260,
+      "FriendshipReward": 130,
+      "Title": { "En": "{npc}: Hearty Kale Order", "Zh": "{npc}：营养羽衣甘蓝订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.commission.special.caroline_grape_aroma_sweetness",
+      "Type": "SpecialOrder",
+      "NpcId": "Caroline",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape",
+      "Role": "harvest",
+      "QuantityMin": 12,
+      "QuantityMax": 18,
+      "Conditions": [
+        { "EffectId": "StardewGenetics.Base.effect.aroma", "Min": 0.5, "Max": 1 },
+        { "EffectId": "StardewGenetics.Base.effect.sweetness", "Min": 0.5, "Max": 1 }
+      ],
+      "Seasons": [ "fall" ],
+      "MinDaysPlayed": 0,
+      "RequiredMail": [],
+      "Duration": "Week",
+      "Weight": 1,
+      "GoldReward": 1800,
+      "ExperienceReward": 340,
+      "FriendshipReward": 150,
+      "Title": { "En": "{npc}: Aromatic Sweet Grapes", "Zh": "{npc}：芳香甘甜葡萄订单" },
+      "Description": {
+        "En": "{npc} placed a breeding commission for {quantity} {item} meeting these genetic requirements: {conditions}. {deadline} {rewards}",
+        "Zh": "{npc} 发布了一项育种委托，需要 {quantity} 个符合以下遗传要求的{item}：{conditions}。{deadline} {rewards}"
+      },
+      "Objective": {
+        "En": "Deliver {remaining}/{total} qualifying {item} to {npc}",
+        "Zh": "向{npc}分批交付符合要求的{item}（{remaining}/{total}）"
+      }
+    }
+  ]
+}

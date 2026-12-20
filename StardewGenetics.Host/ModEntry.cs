@@ -43,6 +43,7 @@ public sealed class ModEntry : Mod
     private HostGeneBankService? geneBank;
     private HostBreedingService? breeding;
     private HostEngineeringService? engineering;
+    private HostCommissionService? commission;
     private HostBreedingBindingIndex? breedingMappings;
     private byte[]? hostSecret;
     private bool founderBootstrapBlocked;
@@ -129,7 +130,13 @@ public sealed class ModEntry : Mod
             playerCarrierQuery:filter=>engineering?.QueryPlayerCarriers(filter)??new HostEngineeringCarrierQueryResult(
                 HostEngineeringCarrierQueryStatus.Unavailable,"host.engineering.carrier_unavailable"),
             materialEligibility:QueryMaterialEligibility,
-            geneBankMaterialEligibility:QueryGeneBankMaterialEligibility);
+            geneBankMaterialEligibility:QueryGeneBankMaterialEligibility,
+            commissionConsume:(_,request)=>commission?.ConsumeCommissionMaterial(request)??
+                new HostCommissionConsumeResult(HostOperationStatus.Unavailable,"host.commission.unavailable"),
+            commissionDeposit:(_,request)=>commission?.DepositCommissionToSpecialOrder(request)??
+                new HostCommissionDepositResult(HostOperationStatus.Unavailable,"host.commission.unavailable"),
+            commissionEscrow:(_,request)=>commission?.ConsumeCompletedSpecialOrderEscrow(request)??
+                new HostCommissionEscrowResult(HostOperationStatus.Unavailable,"host.commission.unavailable"));
         network=new SmapiNetworkAdapter(helper,Monitor,ModManifest.UniqueID,
             ()=>!blocked&&!founderBootstrapPending&&!founderBootstrapBlocked&&save!=null,
             ()=>save?.CanBeginTransaction==true,
@@ -882,6 +889,7 @@ public sealed class ModEntry : Mod
             var transactionExecutor=new HostJointTransactionExecutor(core,save,journal,
                 receipt=>PublishCommitted(receipt));
             groundTransactions=transactionExecutor;
+            commission=new HostCommissionService(core,save,transactionExecutor,hostSecret,Game1.player);
             geneBank=new HostGeneBankService(core,save,journal,transactionExecutor,hostSecret,Game1.player);
             breeding=new HostBreedingService(core,save,journal,transactionExecutor,hostSecret,Game1.player,
                 startup?.GameplayPolicyEngine,message=>Monitor.Log(message,LogLevel.Warn));
@@ -2825,6 +2833,7 @@ public sealed class ModEntry : Mod
         SmapiMailAttachmentHook.ResetState();
         resourceSession?.Close();
         resourceSession=null;
+        commission=null;
         save?.SetExternalGate(null);
         save?.Dispose();
         save=null;

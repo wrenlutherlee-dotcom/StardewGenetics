@@ -117,7 +117,65 @@ public enum HostApiCapabilities
     /// <summary>Alpha R03-R1 统一材料资格只读查询（角色、来源证明与用途资格）</summary>
     MaterialEligibility=1<<18,
     /// <summary>Alpha R5 种子繁育价值策略注册与只读快照</summary>
-    SeedPricing=1<<19
+    SeedPricing=1<<19,
+    /// <summary>Alpha R6 育种委托遗传材料交付与托管消耗</summary>
+    Commissions=1<<20
+}
+
+/// <summary>Alpha R6 育种委托普通交付（从主玩家背包精确消耗遗传材料）请求；仅包含槽位与预期身份，不提交物品模板或基因型</summary>
+public sealed record HostCommissionConsumeRequest(
+    string RequestId,
+    int SourceSlot,
+    int Quantity,
+    string ExpectedMaterialId,
+    int ExpectedSourceStack);
+
+/// <summary>Alpha R6 育种委托普通交付结果；仅 Completed 表示 Core 与物理槽位均已精确消耗</summary>
+public sealed record HostCommissionConsumeResult(
+    HostOperationStatus Status,
+    string? ErrorCode=null,
+    int ConsumedQuantity=0,
+    string? MaterialId=null,
+    int RemainingQuantity=0);
+
+/// <summary>Alpha R6 育种委托特别订单托管交付请求；将指定数量拆分为独立遗传材料并转入原版订单 donatedItems 托管</summary>
+public sealed record HostCommissionDepositRequest(
+    string RequestId,
+    int SourceSlot,
+    int Quantity,
+    string ExpectedMaterialId,
+    int ExpectedSourceStack,
+    string OrderKey,
+    int GenerationSeed);
+
+/// <summary>Alpha R6 育种委托特别订单托管交付结果；仅 Completed 表示材料已保留完整身份进入原版订单托管</summary>
+public sealed record HostCommissionDepositResult(
+    HostOperationStatus Status,
+    string? ErrorCode=null,
+    int DepositedQuantity=0,
+    string? DepositedMaterialId=null,
+    int RemainingSourceQuantity=0,
+    int DonatedSlot=-1);
+
+/// <summary>Alpha R6 已完成特别订单托管消耗请求；按订单键与生成种子定位原版订单实例</summary>
+public sealed record HostCommissionEscrowRequest(string OrderKey,int GenerationSeed);
+
+/// <summary>Alpha R6 已完成特别订单托管消耗结果；所有托管材料被精确消耗后才返回 Completed</summary>
+public sealed record HostCommissionEscrowResult(
+    HostOperationStatus Status,
+    string? ErrorCode=null,
+    int ConsumedStacks=0,
+    int ConsumedQuantity=0);
+
+/// <summary>Alpha R6 育种委托受限交付入口；仅主机单人当前主玩家可用，所有材料身份、拆分与消耗均由 Host 权威事务处理</summary>
+public interface IGeneticsHostCommissions
+{
+    /// <summary>从主玩家当前背包槽位精确消耗指定数量的合格遗传材料（普通委托）</summary>
+    HostCommissionConsumeResult ConsumeCommissionMaterial(string ownerId,HostCommissionConsumeRequest? request);
+    /// <summary>将主玩家当前背包槽位中的遗传材料交付至进行中的原版特别订单托管，保留完整遗传身份</summary>
+    HostCommissionDepositResult DepositCommissionToSpecialOrder(string ownerId,HostCommissionDepositRequest? request);
+    /// <summary>在特别订单完成后精确消耗其托管中的全部遗传材料，并移除对应托管物品</summary>
+    HostCommissionEscrowResult ConsumeCompletedSpecialOrderEscrow(string ownerId,HostCommissionEscrowRequest? request);
 }
 
 /// <summary>当前进程的多人角色；未进入存档世界时为 Unknown。</summary>

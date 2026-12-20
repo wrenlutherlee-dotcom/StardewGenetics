@@ -888,6 +888,72 @@ internal sealed class CodexRuntime
         if(changed)MarkSharedDirty();
     }
 
+    /// <summary>
+    /// Alpha R6 育种委托经验结算：复用既有 Commission 科研事实、固定基础值范围校验、
+    /// 不可重复领取登记与 SpaceCore 至多一次调用契约；稳定事实键确保保存恢复/重复触发不重复发放。
+    /// </summary>
+    internal bool SettleCommissionReward(string factKey,int baseExperience)
+    {
+        if(!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable()||
+            session.State==null||catalog==null||query==null||hostApi==null||!Context.IsWorldReady)
+            return false;
+        if(!ContributionIdentity.ValidToken(factKey)||factKey.Length>512||baseExperience<=0)return false;
+        try
+        {
+            var progressionConfig=ProgressionConfigProvider?.Invoke();
+            if(progressionConfig==null||!progressionConfig.Valid())
+            {
+                progressionConfig=ProgressionConfig.Default();
+                LogProgressionIssue("Base progression configuration is missing or invalid; safe default progression settings are used for commission rewards.");
+            }
+            bool settlementEnabled=progressionConfig.RealExperienceSettlementEnabled;
+            var gateway=SkillGateway;
+            bool gatewayAvailable=gateway!=null&&SafeGatewayAvailable(gateway);
+            int currentDay=(int)Math.Min(int.MaxValue,(long)Game1.stats.DaysPlayed);
+            string? currentPlayerId=CurrentPlayerId;
+            if(currentPlayerId==null)return false;
+            bool hasResearcher=false;
+            if(gatewayAvailable&&gateway!=null)
+            {
+                try{hasResearcher=gateway.HasProfession("researcher");}
+                catch(Exception){hasResearcher=false;}
+            }
+            var input=new ProgressionEventInput(currentPlayerId,currentDay,currentDay,
+                new[]{new ResearchFact(ResearchKind.Commission,factKey,baseExperience)},null);
+            var plan=ProgressionEngine.Plan(session.State,progressionConfig,SkillConfig.Effects,
+                settlementEnabled,gatewayAvailable,input,hasResearcher);
+            if(plan.Status==ProgressionPlanStatus.NoChange)return true;
+            if(plan.Status!=ProgressionPlanStatus.Prepared||plan.CandidateState==null)
+            {
+                LogProgressionIssue($"Base commission progression was not prepared ({plan.Status}:{plan.Error}); no experience was granted.");
+                return false;
+            }
+            var execution=ProgressionSettlementCoordinator.Execute(session,plan,gateway,
+                ()=>TryPersistProgressionStaging("commission "+factKey));
+            if(!execution.Registered)
+            {
+                LogProgressionIssue($"Base commission progression registration was not applied ({execution.Registration}); experience settlement was skipped.");
+                return false;
+            }
+            bool callSucceeded=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
+            if(execution.Called&&!callSucceeded)
+                LogProgressionIssue($"Base commission experience settlement was not confirmed ({execution.CallResult}); registered state is retained and no automatic retry or compensation will be attempted.");
+            else if(!execution.Called)
+                LogProgressionIssue($"Base commission experience settlement was not called ({execution.Error}); registered state is retained without automatic retry.");
+            if(execution.Called&&callSucceeded&&!execution.MarkedGranted)
+                LogProgressionIssue("Base commission settlement result could not be marked as granted; reward remains consumed at-most-once.");
+            DeliverProgressionFeedback(plan,execution,settlementEnabled);
+            pendingUiRefresh=true;
+            MarkSharedDirty();
+            return true;
+        }
+        catch(Exception ex)
+        {
+            LogProgressionIssue($"Base commission progression settlement failed safely: {ex.GetType().Name}.");
+            return false;
+        }
+    }
+
     private void LogProgressionIssue(string message)
     {
         if(string.Equals(lastProgressionWarning,message,StringComparison.Ordinal))return;

@@ -21,6 +21,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostMarketPricing? marketPricingApi;
     private IGeneticsHostSeedPricing? seedPricingApi;
     private IGeneticsHostHarvestTraits? harvestTraitsApi;
+    private IGeneticsHostCommissions? commissionApi;
     private bool policyRegistrationFailed;
     private bool founderSourceRegistered;
     private GeneticsBrowserUi? browserUi;
@@ -30,6 +31,8 @@ public sealed class ModEntry : Mod
     private SeedPricingContentProvider? seedPricing;
     private GeneticsCatalog? seedPricingCatalog;
     private FounderSourceContentProvider? founderSources;
+    private CommissionContentProvider? commissionContent;
+    private CommissionRuntime? commissionRuntime;
     private EvaluationService? evaluationService;
     private WorkbenchContent? workbenchContent;
     private CodexRuntime? codexRuntime;
@@ -89,9 +92,17 @@ public sealed class ModEntry : Mod
             ()=>hostApi?.GetQuery()?.GetCatalog(),
             message=>Monitor.Log(message,LogLevel.Warn));
         evaluationService=new EvaluationService(evaluationContent);
+        commissionContent=new CommissionContentProvider(
+            ()=>helper.GameContent.Load<Dictionary<string,CommissionContentPack>>(
+                BaseOfficialContent.CommissionContentAssetName),
+            ()=>hostApi?.GetQuery()?.GetCatalog(),
+            ()=>finalContent.GetBreedingConfig().Progression,
+            npcId=>NPC.TryGetData(npcId,out _),
+            message=>Monitor.Log(message,LogLevel.Warn));
         var finalContentState=new WorkbenchFinalContentState(finalContent);
-        workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath);
+        workbenchContent=new WorkbenchContent(helper,Monitor,finalContentState,Helper.DirectoryPath,commissionContent);
         codexRuntime=new CodexRuntime(helper,Monitor,config);
+        commissionRuntime=new CommissionRuntime(helper,Monitor,codexRuntime,commissionContent,finalContent);
         npcPreferenceRuntime=new NpcPreferenceRuntime(helper,Monitor,
             ()=>helper.GameContent.Load<Dictionary<string,NpcPreferenceContentPack>>(
                 BaseOfficialContent.NpcPreferenceContentAssetName));
@@ -172,6 +183,8 @@ public sealed class ModEntry : Mod
             message=>Monitor.Log(message,LogLevel.Warn)));
         SmapiGiftPreferenceHook.Install(BaseOfficialContent.OwnerId,npcPreferenceRuntime,
             message=>Monitor.Log(message,LogLevel.Warn));
+        SmapiCommissionHook.Install(BaseOfficialContent.OwnerId,commissionRuntime,
+            message=>Monitor.Log(message,LogLevel.Warn));
         LocalizedGameText.RegisterOnce(helper,Monitor);
         helper.Events.Content.AssetRequested+=OnAssetRequested;
         helper.Events.Content.AssetRequested+=workbenchContent.OnAssetRequested;
@@ -180,6 +193,7 @@ public sealed class ModEntry : Mod
         helper.Events.Content.AssetsInvalidated+=OnSeedPricingAssetsInvalidated;
         helper.Events.Content.AssetsInvalidated+=OnNpcPreferenceAssetsInvalidated;
         helper.Events.Content.AssetsInvalidated+=OnFounderSourceAssetsInvalidated;
+        helper.Events.Content.AssetsInvalidated+=OnCommissionAssetsInvalidated;
         helper.Events.GameLoop.GameLaunched+=OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded+=OnSaveLoaded;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
@@ -290,6 +304,21 @@ public sealed class ModEntry : Mod
         }
     }
 
+    private void OnCommissionAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
+    {
+        if(e.NamesWithoutLocale==null)return;
+        foreach(var name in e.NamesWithoutLocale)
+        {
+            string normalized=(name.Name??string.Empty).Trim().Replace('\\','/');
+            if(!normalized.Equals(BaseOfficialContent.CommissionContentAssetName,
+                StringComparison.OrdinalIgnoreCase))continue;
+            commissionContent?.Invalidate();
+            commissionRuntime?.OnContentInvalidated();
+            Monitor.Log("Base commission content asset invalidated; runtime templates and derived special order assets will refresh.",LogLevel.Trace);
+            return;
+        }
+    }
+
     private void OnGameLaunched(object? sender,GameLaunchedEventArgs e)
     {
         GmcmConfigIntegration.TryRegister(Helper,ModManifest,config,Monitor,codexRuntime);
@@ -370,6 +399,12 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host harvest traits API is unavailable.");
                 return;
             }
+            var commissions=Helper.ModRegistry.GetApi<IGeneticsHostCommissions>(BaseHostApiContract.HostModId);
+            if(commissions==null)
+            {
+                FailInitialization("Base initialization failed: Host breeding commission API is unavailable.");
+                return;
+            }
             entityInspection=inspectionApi;
             materialEligibilityApi=materialEligibility;
             geneBankApi=bankApi;
@@ -380,6 +415,7 @@ public sealed class ModEntry : Mod
             marketPricingApi=marketPricing;
             seedPricingApi=seedPricingHost;
             harvestTraitsApi=harvestTraits;
+            commissionApi=commissions;
             var status=check.Status!;
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
@@ -637,6 +673,8 @@ public sealed class ModEntry : Mod
             engineeringRuntime?.AttachMaterialEligibility(materialEligibilityApi);
             if(entityInspection!=null&&geneBankApi!=null)
                 varietyRuntime?.AttachHost(api,entityInspection,geneBankApi);
+            if(entityInspection!=null&&commissionApi!=null)
+                commissionRuntime?.AttachHost(api,commissionApi,entityInspection);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
                 key=>Helper.Translation.Get(key).ToString(),skillConfig);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
@@ -686,6 +724,7 @@ public sealed class ModEntry : Mod
         breedingRuntime?.OnHostSaveSessionChanged(state);
         engineeringRuntime?.OnHostSaveSessionChanged(state);
         varietyRuntime?.OnHostSaveSessionChanged(state);
+        commissionRuntime?.OnHostSaveSessionChanged(state);
         Monitor.Log(
             $"Host save session changed: {state}; Base save-level foundation {(saveLevelReady?"ready":"not ready")}.",
             saveLevelReady?LogLevel.Info:LogLevel.Trace);
@@ -700,6 +739,7 @@ public sealed class ModEntry : Mod
             return;
         }
         codexRuntime?.OnSaveLoaded();
+        commissionRuntime?.OnSaveLoaded();
         worldCropTooltip?.OnSaveLoaded();
         tastingRuntime?.OnSaveLoaded();
         geneBankRuntime?.OnSaveLoaded();
@@ -776,6 +816,8 @@ public sealed class ModEntry : Mod
         marketPricingApi=null;
         seedPricingApi=null;
         harvestTraitsApi=null;
+        commissionApi=null;
+        commissionRuntime?.DetachHost();
         policyRegistrationFailed=false;
         founderSourceRegistered=false;
         pendingGeneBankMenuSwitch=false;
@@ -894,6 +936,7 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         codexRuntime?.OnReturnedToTitle();
+        commissionRuntime?.OnReturnedToTitle();
         worldCropTooltip?.OnReturnedToTitle();
         tastingRuntime?.OnReturnedToTitle();
         geneBankRuntime?.OnReturnedToTitle();
@@ -911,6 +954,7 @@ public sealed class ModEntry : Mod
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
         codexRuntime?.OnDayStarted();
+        commissionRuntime?.OnDayStarted();
         tastingRuntime?.OnDayStarted();
         geneBankRuntime?.OnDayStarted();
         breedingRuntime?.OnDayStarted();
@@ -933,6 +977,7 @@ public sealed class ModEntry : Mod
     {
         workbenchContent?.OnUpdateTicked();
         codexRuntime?.OnUpdateTicked();
+        commissionRuntime?.OnUpdateTicked();
         worldCropTooltip?.OnUpdateTicked();
         tastingRuntime?.OnUpdateTicked();
         geneBankRuntime?.OnUpdateTicked();

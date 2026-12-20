@@ -10,7 +10,7 @@ namespace StardewGenetics.Host;
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostMaterialEligibility,
     IGeneticsHostGeneBank, IGeneticsHostBreeding,
     IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing,
-    IGeneticsHostHarvestTraits, IGeneticsHostSeedPricing
+    IGeneticsHostHarvestTraits, IGeneticsHostSeedPricing, IGeneticsHostCommissions
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -20,7 +20,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
         HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits|
-        HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing;
+        HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing|HostApiCapabilities.Commissions;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -43,6 +43,9 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly Func<string,HostEngineeringRequest?,HostEngineeringPreviewResult>? engineeringPreview;
     private readonly Func<string,HostEngineeringRequest?,HostEngineeringOperationResult>? engineeringOperation;
     private readonly Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery;
+    private readonly Func<string,HostCommissionConsumeRequest?,HostCommissionConsumeResult>? commissionConsume;
+    private readonly Func<string,HostCommissionDepositRequest?,HostCommissionDepositResult>? commissionDeposit;
+    private readonly Func<string,HostCommissionEscrowRequest?,HostCommissionEscrowResult>? commissionEscrow;
     private readonly Dictionary<string,(string Key,HostEngineeringOperationResult Result)> engineeringResults=new(StringComparer.Ordinal);
     private readonly HostGameplayPolicyRegistry policies=new();
     private readonly HostGameplayPolicyAccess policyAccess;
@@ -88,9 +91,15 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         Func<string,HostGeneBankCarrierFilter?,HostGeneBankCarrierQueryResult>? geneBankCarrierQuery=null,
         Func<HostEngineeringCarrierFilter?,HostEngineeringCarrierQueryResult>? playerCarrierQuery=null,
         Func<string,object?,HostMaterialUse,HostMaterialEligibility>? materialEligibility=null,
-        Func<string,string,HostMaterialUse,HostMaterialEligibility>? geneBankMaterialEligibility=null)
+        Func<string,string,HostMaterialUse,HostMaterialEligibility>? geneBankMaterialEligibility=null,
+        Func<string,HostCommissionConsumeRequest?,HostCommissionConsumeResult>? commissionConsume=null,
+        Func<string,HostCommissionDepositRequest?,HostCommissionDepositResult>? commissionDeposit=null,
+        Func<string,HostCommissionEscrowRequest?,HostCommissionEscrowResult>? commissionEscrow=null)
     {
         this.installed=installed;
+        this.commissionConsume=commissionConsume;
+        this.commissionDeposit=commissionDeposit;
+        this.commissionEscrow=commissionEscrow;
         this.gameplayPreview=gameplayPreview;
         this.engineeringPreview=engineeringPreview;
         this.engineeringOperation=engineeringOperation;
@@ -443,6 +452,81 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             breedingResults[request.RequestId]=(key,result);
         }
         return result;
+    }
+    private HostOperationStatus? CommissionAccessStatus(string? ownerId,out string? error)
+    {
+        error=null;
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))
+        {
+            error="host.owner.unauthorized";
+            return HostOperationStatus.Unauthorized;
+        }
+        if(!IsInitialized)
+        {
+            error="host.api.uninitialized";
+            return HostOperationStatus.Uninitialized;
+        }
+        var currentRole=role?.Invoke()??HostMultiplayerRole.Unknown;
+        if(currentRole==HostMultiplayerRole.Guest)
+        {
+            error="host.main_player_required";
+            return HostOperationStatus.Unauthorized;
+        }
+        if(currentRole!=HostMultiplayerRole.SinglePlayer)
+        {
+            error="host.world.unavailable";
+            return HostOperationStatus.Unavailable;
+        }
+        if(saveSessionAvailable?.Invoke()!=true)
+        {
+            error="host.save.unavailable";
+            return HostOperationStatus.Unavailable;
+        }
+        if(canWrite?.Invoke()!=true)
+        {
+            error="host.write.unavailable";
+            return HostOperationStatus.Unavailable;
+        }
+        return null;
+    }
+
+    /// <summary>Alpha R6 普通育种委托精确消耗；仅已验证的单人主机主玩家可用，失败不产生进度或副作用</summary>
+    public HostCommissionConsumeResult ConsumeCommissionMaterial(string ownerId,HostCommissionConsumeRequest? request)
+    {
+        if(CommissionAccessStatus(ownerId,out var accessError) is { } access)
+            return new(access,accessError);
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(commissionConsume==null)
+            return new(HostOperationStatus.Unsupported,"host.operation.unsupported");
+        try{return commissionConsume(ownerId,request)??new(HostOperationStatus.Rejected,"host.commission.empty_result");}
+        catch(Exception){return new(HostOperationStatus.Rejected,"host.commission.failed");}
+    }
+
+    /// <summary>Alpha R6 特别订单托管交付；仅已验证的单人主机主玩家可用，材料完整身份进入原版 donatedItems</summary>
+    public HostCommissionDepositResult DepositCommissionToSpecialOrder(string ownerId,HostCommissionDepositRequest? request)
+    {
+        if(CommissionAccessStatus(ownerId,out var accessError) is { } access)
+            return new(access,accessError);
+        if(request==null||string.IsNullOrWhiteSpace(request.RequestId))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(commissionDeposit==null)
+            return new(HostOperationStatus.Unsupported,"host.operation.unsupported");
+        try{return commissionDeposit(ownerId,request)??new(HostOperationStatus.Rejected,"host.commission.empty_result");}
+        catch(Exception){return new(HostOperationStatus.Rejected,"host.commission.failed");}
+    }
+
+    /// <summary>Alpha R6 已完成特别订单托管消耗；仅已验证的单人主机主玩家可用，全部消耗成功后返回 Completed</summary>
+    public HostCommissionEscrowResult ConsumeCompletedSpecialOrderEscrow(string ownerId,HostCommissionEscrowRequest? request)
+    {
+        if(CommissionAccessStatus(ownerId,out var accessError) is { } access)
+            return new(access,accessError);
+        if(request==null||string.IsNullOrWhiteSpace(request.OrderKey))
+            return new(HostOperationStatus.InvalidRequest,"host.request.invalid");
+        if(commissionEscrow==null)
+            return new(HostOperationStatus.Unsupported,"host.operation.unsupported");
+        try{return commissionEscrow(ownerId,request)??new(HostOperationStatus.Rejected,"host.commission.empty_result");}
+        catch(Exception){return new(HostOperationStatus.Rejected,"host.commission.failed");}
     }
     public IGeneticsQuery? GetQuery()=>query;
     public IGeneticsResources? GetResources(string ownerId)

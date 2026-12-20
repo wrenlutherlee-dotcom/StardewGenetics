@@ -370,6 +370,13 @@ internal static class SmapiConsumptionHook
     {
         var shop=__instance;
         if(!shop.itemPriceAndStock.TryGetValue(item,out var info))return !SmapiBatchHook.IsManaged(item as Item);
+        // Alpha R6：失败特别订单退回原版 Lost & Found 的遗传材料仍保留完整 modData 绑定；
+        // 原版取出流程使用 getOne() 复制物品并同步移除原归还记录，不改变 Core 活跃材料数量，允许按原版零价取出。
+        if(string.Equals(shop.ShopId,"ReturnedDonations",StringComparison.Ordinal)&&
+            info.ItemToSyncStack==null&&item is Item returned&&SmapiBatchHook.IsManaged(returned)&&
+            Game1.player!=null&&Host(Game1.player)&&Game1.player.team?.returnedDonations!=null&&
+            Game1.player.team.returnedDonations.Any(entry=>ReferenceEquals(entry,returned)))
+            return true;
         var actual=info.ItemToSyncStack as Item;
         if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))
         {
@@ -381,6 +388,7 @@ internal static class SmapiConsumptionHook
         }
         __result=false;
         var player=Game1.player;
+        if(player==null)return false;
         int rowIndex=shop.forSale.IndexOf(item);
         if(!Host(player)||!ReferenceEquals(Game1.activeClickableMenu,shop)||rowIndex<0||
             (shop.canPurchaseCheck!=null&&!shop.canPurchaseCheck(rowIndex))||

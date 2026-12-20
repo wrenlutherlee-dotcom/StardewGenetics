@@ -19,6 +19,7 @@
     <None Update="assets/seed_pricing.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/npc_preferences.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/founder_sources.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/breeding_commissions.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/BreedingWorkbench.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/views/EngineeringWorkbench.sml" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/sprites/workbench.png" CopyToOutputDirectory="PreserveNewest" />

@@ -425,7 +425,7 @@ internal sealed class HostJointTransactionExecutor
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !SmapiItemContainer.IsValidPlayerIndex(player,index)||
-            reason is not ("trash" or "sale" or "food" or "gift" or "processing"))return JointCommitStatus.Rejected;
+            reason is not ("trash" or "sale" or "food" or "gift" or "processing" or "commission"))return JointCommitStatus.Rejected;
         return ExecuteConsumptionAt(player,SmapiPhysicalItemSlot.Player(player,index),expected,quantity,reason,secret);
     }
 
@@ -437,7 +437,7 @@ internal sealed class HostJointTransactionExecutor
             !core.RulesFrozen||moving||gate.IsExecuting||secret==null||secret.Length<32||!physical.Available()||
             !ReferenceEquals(physical.Read(),expected)||
             !SmapiGeneticItemFactory.SupportsBatchItem(expected)||quantity<=0||quantity>expected.Stack||
-            reason is not ("trash" or "sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing")||
+            reason is not ("trash" or "sale" or "food" or "gift" or "shipping" or "buyback-expired" or "processing" or "commission")||
             reason is ("shipping" or "buyback-expired")&&quantity!=expected.Stack||
             (reason=="shipping")!=(settlementPayload!=null))return JointCommitStatus.Rejected;
         var current=session.Store.Read();

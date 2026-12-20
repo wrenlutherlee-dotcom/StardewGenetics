@@ -8,6 +8,7 @@ using StardewValley;
 using StardewValley.GameData.BigCraftables;
 using StardewValley.GameData.Crops;
 using StardewValley.GameData.Objects;
+using StardewValley.GameData.SpecialOrders;
 using StardewValley.Objects;
 using SObject=StardewValley.Object;
 
@@ -22,15 +23,17 @@ internal sealed class WorkbenchContent
     private readonly IModHelper helper;
     private readonly IMonitor monitor;
     private readonly WorkbenchFinalContentState finalContent;
+    private readonly CommissionContentProvider? commissionContent;
     private readonly string modDirectory;
 
     internal WorkbenchContent(IModHelper helper,IMonitor monitor,WorkbenchFinalContentState finalContent,
-        string modDirectory)
+        string modDirectory,CommissionContentProvider? commissionContent=null)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
         this.finalContent=finalContent??throw new ArgumentNullException(nameof(finalContent));
         this.modDirectory=modDirectory??throw new ArgumentNullException(nameof(modDirectory));
+        this.commissionContent=commissionContent;
     }
 
     /// <summary>接收最终资产失效通知并排队刷新派生游戏资产。</summary>
@@ -89,6 +92,21 @@ internal sealed class WorkbenchContent
         if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.FounderSourceContentAssetName))
         {
             e.LoadFrom(()=>BaseFounderSourceContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.CommissionContentAssetName))
+        {
+            e.LoadFrom(()=>BaseCommissionContent.LoadAsset(modDirectory),AssetLoadPriority.Medium);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo("Data/SpecialOrders"))
+        {
+            e.Edit(EditSpecialOrders,AssetEditPriority.Default);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo("Strings/SpecialOrderStrings"))
+        {
+            e.Edit(EditSpecialOrderStrings,AssetEditPriority.Default);
             return;
         }
         if(e.NameWithoutLocale.IsEquivalentTo(BaseOfficialContent.WorkbenchTextureAsset))
@@ -193,6 +211,123 @@ internal sealed class WorkbenchContent
             Edibility=-300,
             CanBeGivenAsGift=false
         };
+    }
+
+    private void EditSpecialOrders(IAssetData asset)
+    {
+        if(commissionContent==null)return;
+        IEnumerable<CommissionTemplate> templates;
+        try{templates=commissionContent.GetRawTemplates();}
+        catch(Exception ex)
+        {
+            monitor.Log($"Base commission special order data could not be prepared: {ex.GetType().Name}",LogLevel.Warn);
+            return;
+        }
+        var data=asset.AsDictionary<string,SpecialOrderData>().Data;
+        foreach(var template in templates.Where(template=>template.Type==CommissionType.SpecialOrder))
+        {
+            string key=template.SpecialOrderKey;
+            if(string.IsNullOrWhiteSpace(key))continue;
+            string box=BaseCommissionContent.SpecialOrderBoxFor(template.Id);
+            string requiredCount;
+            List<RandomizedElement>? randomized=null;
+            if(template.QuantityMax>template.QuantityMin)
+            {
+                requiredCount="{sg_quantity}";
+                randomized=new List<RandomizedElement>
+                {
+                    new()
+                    {
+                        Name="sg_quantity",
+                        Values=Enumerable.Range(template.QuantityMin,
+                                template.QuantityMax-template.QuantityMin+1)
+                            .Select(quantity=>new RandomizedElementItem
+                            {
+                                RequiredTags="",
+                                Value=quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            }).ToList()
+                    }
+                };
+            }
+            else
+                requiredCount=template.QuantityMin.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var rewards=new List<SpecialOrderRewardData>
+            {
+                new()
+                {
+                    Type="Money",
+                    Data=new Dictionary<string,string>
+                    {
+                        ["Amount"]=template.GoldReward.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    }
+                }
+            };
+            if(template.FriendshipReward>0)
+                rewards.Add(new SpecialOrderRewardData
+                {
+                    Type="Friendship",
+                    Data=new Dictionary<string,string>
+                    {
+                        ["Amount"]=template.FriendshipReward.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    }
+                });
+            string prefix=template.StringKeyPrefix;
+            data[key]=new SpecialOrderData
+            {
+                Name="["+prefix+".name]",
+                Requester=template.NpcId,
+                Duration=string.Equals(template.Duration,"TwoWeeks",StringComparison.OrdinalIgnoreCase)
+                    ?QuestDuration.TwoWeeks:QuestDuration.Week,
+                Repeatable=true,
+                RequiredTags=BaseCommissionContent.SpecialOrderDescriptionTags,
+                Condition="",
+                OrderType="",
+                SpecialRule="",
+                Text="["+prefix+".text]",
+                ItemToRemoveOnEnd=null,
+                MailToRemoveOnEnd=null,
+                RandomizedElements=randomized,
+                Objectives=new List<SpecialOrderObjectiveData>
+                {
+                    new()
+                    {
+                        Type="Donate",
+                        Text=template.Objective.Select(false),
+                        RequiredCount=requiredCount,
+                        Data=new Dictionary<string,string>
+                        {
+                            ["DropBox"]=box
+                        }
+                    }
+                },
+                Rewards=rewards,
+                CustomFields=new Dictionary<string,string>
+                {
+                    [BaseCommissionContent.SpecialOrderMetadataField]=CommissionMetadataCodec.EncodeAssetSnapshot(template)
+                }
+            };
+        }
+    }
+
+    private void EditSpecialOrderStrings(IAssetData asset)
+    {
+        if(commissionContent==null)return;
+        IEnumerable<CommissionTemplate> templates;
+        try{templates=commissionContent.GetRawTemplates();}
+        catch(Exception){return;}
+        bool chinese=LocalizedContentManager.CurrentLanguageCode==LocalizedContentManager.LanguageCode.zh;
+        var data=asset.AsDictionary<string,string>().Data;
+        foreach(var template in templates.Where(template=>template.Type==CommissionType.SpecialOrder))
+        {
+            string prefix=template.StringKeyPrefix;
+            string npcName;
+            try{npcName=NPC.GetDisplayName(template.NpcId);}
+            catch(Exception){npcName=template.NpcId;}
+            string title=template.Title.Select(chinese).Replace("{npc}",npcName,StringComparison.OrdinalIgnoreCase);
+            string text=template.Description.Select(chinese).Replace("{npc}",npcName,StringComparison.OrdinalIgnoreCase);
+            data[prefix+".name"]=title;
+            data[prefix+".text"]=text;
+        }
     }
 
     private void EditBigCraftables(IAssetData asset)

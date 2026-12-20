@@ -74,6 +74,9 @@ internal static class BaseOfficialContent
     /// <summary>X03 声明式首次始祖来源映射独立内容资产；B8.4 起包含官方真实渠道映射。</summary>
     internal const string FounderSourceContentAssetName="StardewGenetics.Base/FounderSourceContent";
     internal const string FounderSourceContentRelativePath="assets/founder_sources.json";
+    /// <summary>Alpha R6 育种委托最终内容资产：模板、生成概率与中英文文本，支持 Content Patcher 扩展与覆盖。</summary>
+    internal const string CommissionContentAssetName="StardewGenetics.Base/CommissionContent";
+    internal const string CommissionContentRelativePath="assets/breeding_commissions.json";
 
     internal static readonly string[] SpeciesSlugs=
     {
