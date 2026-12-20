@@ -251,7 +251,7 @@ public sealed class AlphaR03R1MaterialEligibilityTests
             true,false,null,Array.Empty<HostBreedingBatchView>(),items,
             new CodexSaveState{Difficulty=ResearchDifficulty.Normal},ResearchDifficulty.Normal,1,1);
         var vm=new BreedingWorkbenchViewModel(()=>source,env.Core.Query,env.Catalog,
-            BaseBreedingConfig.Default(),text,operations);
+            BaseBreedingConfig.Default(),text,operations,skillLevelProvider:()=>10);
         Assert.Equal(2,vm.Entries.Count);
         var proofEntry=vm.Entries.Single(entry=>entry.Item.SlotIndex==0);
         var noProofEntry=vm.Entries.Single(entry=>entry.Item.SlotIndex==1);

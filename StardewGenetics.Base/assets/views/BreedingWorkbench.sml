@@ -18,19 +18,38 @@
                             <image sprite={@Mods/StardewGenetics.Base/Sprites/breeding:flask} layout="28px 28px" margin="0, 0, 6, 0" />
                             <label font="dialogue" color="#4a2c10" layout="stretch content" text={PageHeader} />
                         </lane>
-                        <button *repeat={Pages}
-                                layout="100% content"
-                                margin="0, 0, 0, 3"
-                                padding="8, 4"
-                                text={DisplayName}
-                                opacity={Opacity}
-                                click=|^SelectPage(this)| />
+                        <lane *repeat={Pages} orientation="vertical" layout="100% content">
+                            <button *if={Unlocked}
+                                    layout="100% content"
+                                    margin="0, 0, 0, 3"
+                                    padding="8, 4"
+                                    text={DisplayName}
+                                    opacity={Opacity}
+                                    tooltip={Tooltip}
+                                    click=|^SelectPage(this)| />
+                            <frame *if={Locked}
+                                   layout="100% content"
+                                   margin="0, 0, 0, 3"
+                                   padding="8, 4"
+                                   opacity={Opacity}
+                                   tooltip={Tooltip}
+                                   background={@Mods/StardewUI/Sprites/ControlBorder}>
+                                <label color="#5a3a1a" layout="stretch content" text={DisplayName} />
+                            </frame>
+                        </lane>
                         <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 4, 0, 2">
                             <button layout="content content" padding="6, 2" text={PreviousPageLabel} click=|^PreviousPage()| />
                             <button layout="content content" margin="4, 0, 0, 0" padding="6, 2" text={NextPageLabel} click=|^NextPage()| />
                         </lane>
                         <label color="#5a3a1a" scale="0.8" layout="100% content" margin="0, 0, 0, 4" text={PageInfo} />
                         <label color="#5a3a1a" scale="0.78" layout="100% content" text={PageDescription} />
+                        <frame *if={ShowLockedNotice}
+                               layout="100% content"
+                               margin="0, 0, 0, 4"
+                               padding="6"
+                               background={@Mods/StardewUI/Sprites/ControlBorder}>
+                            <label color="#8a3b1a" scale="0.78" layout="100% content" text={LockedNoticeText} />
+                        </frame>
                         <button layout="100% content"
                                 margin="0, 6, 0, 4"
                                 padding="8, 4"

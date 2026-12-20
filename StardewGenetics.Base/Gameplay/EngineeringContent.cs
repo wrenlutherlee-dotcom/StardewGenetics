@@ -59,11 +59,16 @@ internal static class EngineeringContent
     }
 
     /// <summary>工作台与空白承载物配方解锁等级；无效配置回退安全默认 Lv.5。</summary>
-    internal static int RequiredRecipeUnlockLevel(BreedingContentPack? config)=>Effective(config).Progression.Technology.GeneEngineeringBasic;
+    internal static int RequiredRecipeUnlockLevel(BreedingContentPack? config)=>
+        TechnologyUnlockResolver.ConfiguredLevel(Effective(config).Progression,TechnologyKey.GeneEngineeringBasic);
 
     /// <summary>按 SpaceCore 权威技能等级判断配方是否应学习；技能状态未知（null/非法）一律未解锁。</summary>
     internal static bool IsRecipeUnlocked(int? skillLevel,int requiredLevel)=>
         skillLevel is int level&&level>=Math.Max(0,requiredLevel)&&level<=GeneticsSkillConfig.MaximumLevel;
+
+    /// <summary>工作台与空白承载物配方统一权限判定（与工程操作解锁共用同一技术键与等级）。</summary>
+    internal static bool IsRecipeUnlocked(BreedingContentPack? config,int? skillLevel)=>
+        TechnologyUnlockResolver.IsUnlocked(Effective(config).Progression,skillLevel,TechnologyKey.GeneEngineeringBasic);
 
     /// <summary>
     /// 从统一遗传信息权限派生 Host 工程信息可见性档位，不在 UI 或工程层重复硬编码科研难度：

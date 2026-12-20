@@ -152,7 +152,7 @@ public sealed class B75IntegrationTests
         var service=new EvaluationService(()=>currentRules??throw new InvalidOperationException("rules unavailable"));
         var vm=new BreedingWorkbenchViewModel(()=>source,env.Core.Query,env.Catalog,env.Config,
             B2TestSupport.EnglishText(),new B4FakeBreedingOperations(),evaluationService:service,
-            evaluationRuleSetProvider:()=>currentRules,saveScopeProvider:()=>"b75-b4");
+            evaluationRuleSetProvider:()=>currentRules,saveScopeProvider:()=>"b75-b4",skillLevelProvider:()=>10);
         vm.SelectPage(vm.Pages[3]);
         vm.SelectFirst(vm.Entries.Single());
         vm.RunPrediction();

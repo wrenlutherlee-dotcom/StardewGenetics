@@ -26,7 +26,7 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private readonly CodexRuntime codexRuntime;
     private readonly BaseFinalContentProvider finalContent;
     private readonly Func<int,int>? batchCapacityResolver;
-    private readonly Func<int>? skillLevelProvider;
+    private readonly Func<int?>? skillLevelProvider;
     private readonly BreedingGuestSession guestSession=new();
     private IGeneticsHostApi? hostApi;
     private IGeneticsHostBreeding? breedingApi;
@@ -48,10 +48,12 @@ internal sealed class BreedingRuntime : IBreedingOperations
     private long hostSyncRevision;
     private long nextHostAttachTick;
     private long nextRecipeUnlockCheckTick;
+    private int? lastObservedSkillLevel;
+    private bool hasObservedSkillLevel;
 
     internal BreedingRuntime(IModHelper helper,IMonitor monitor,BaseConfig localConfig,CodexRuntime codexRuntime,
         BaseFinalContentProvider finalContent,Func<int,int>? batchCapacityResolver=null,
-        Func<int>? skillLevelProvider=null)
+        Func<int?>? skillLevelProvider=null)
     {
         this.helper=helper??throw new ArgumentNullException(nameof(helper));
         this.monitor=monitor??throw new ArgumentNullException(nameof(monitor));
@@ -94,6 +96,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         hostSyncRevision=0;
         nextGuestRequestTick=tickCounter+60;
         nextHostAttachTick=tickCounter+60;
+        lastObservedSkillLevel=null;
+        hasObservedSkillLevel=false;
         // 统一从共享最终内容入口读取配置；较早加载失败时在此重试，成功后使用同一缓存。
         _=finalContent.GetBreedingConfig();
         nextRecipeUnlockCheckTick=tickCounter+60;
@@ -132,6 +136,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         guestSaveId=null;
         hostSyncSessionId=null;
         hostSyncRevision=0;
+        lastObservedSkillLevel=null;
+        hasObservedSkillLevel=false;
     }
 
     internal void OnDayStarted()
@@ -434,7 +440,15 @@ internal sealed class BreedingRuntime : IBreedingOperations
             evaluationService:EvaluationService,
             evaluationRuleSetProvider:EvaluationRuleSetProvider,
             saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
-            varietyNameResolver:VarietyNameResolver);
+            varietyNameResolver:VarietyNameResolver,
+            skillLevelProvider:CurrentSkillLevel);
+    }
+
+    /// <summary>读取当前权威遗传学等级；SpaceCore 未注册或档案未就绪时返回 null，由技术权限按 fail-closed 拒绝。</summary>
+    private int? CurrentSkillLevel()
+    {
+        try{return skillLevelProvider?.Invoke();}
+        catch(Exception){return null;}
     }
 
     /// <summary>通过 Host 权威策略 API 无副作用预览当前槽位/数量；失败返回 null 由界面降级显示。</summary>
@@ -457,17 +471,48 @@ internal sealed class BreedingRuntime : IBreedingOperations
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return;
         try
         {
+            int? level=CurrentSkillLevel();
+            if(!hasObservedSkillLevel||level!=lastObservedSkillLevel)
+            {
+                hasObservedSkillLevel=true;
+                lastObservedSkillLevel=level;
+                pendingUiRefresh=true;
+            }
             var progression=Config.Progression;
-            int level=skillLevelProvider?.Invoke()??0;
             bool settlementEnabled=progression!=null&&progression.RealExperienceSettlementEnabled;
+            bool unlocked=TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,level);
             bool alreadyKnown=WorkbenchContent.IsRecipeKnown(Game1.player);
-            if(TechnologyUnlockResolver.ShouldLearnWorkbenchRecipe(alreadyKnown,progression,level,settlementEnabled))
-                WorkbenchContent.EnsureRecipeKnown(Game1.player);
+            bool shouldLearn=TechnologyUnlockResolver.ShouldLearnWorkbenchRecipe(alreadyKnown,progression,
+                level??0,settlementEnabled);
+            if(unlocked)
+            {
+                if(shouldLearn&&!alreadyKnown)WorkbenchContent.EnsureRecipeKnown(Game1.player);
+            }
+            else
+            {
+                WorkbenchContent.RemoveRecipeKnown(Game1.player,BaseOfficialContent.WorkbenchRecipeId);
+            }
         }
         catch(Exception ex)
         {
             monitor.Log($"Base workbench recipe unlock check failed: {ex.GetType().Name}",LogLevel.Trace);
         }
+    }
+
+    /// <summary>育种操作对应的统一技术键：基础植株育种/取苗归基础育种工作台，人工自交/杂交/领取归人工杂交。</summary>
+    internal static TechnologyKey RequiredTechnology(HostBreedingAction action)=>action switch
+    {
+        HostBreedingAction.Nursery or HostBreedingAction.UprootPlant=>TechnologyKey.BreedingWorkbench,
+        _=>TechnologyKey.ArtificialHybridization
+    };
+
+    internal bool IsTechnologyUnlocked(HostBreedingAction action,out string condition)
+    {
+        int? level=CurrentSkillLevel();
+        var progression=Config.Progression;
+        var key=RequiredTechnology(action);
+        condition=TechnologyUnlockResolver.DescribeRequirement(Text,progression,level,key);
+        return TechnologyUnlockResolver.IsUnlocked(progression,level,key);
     }
 
     public HostBreedingOperationResult Submit(HostBreedingRequest request)
@@ -485,6 +530,9 @@ internal sealed class BreedingRuntime : IBreedingOperations
             return new(HostOperationStatus.Unauthorized,"host.main_player_required");
         if(!status.CanWrite)
             return new(HostOperationStatus.Unavailable,"host.write.unavailable");
+        if(request==null||!Enum.IsDefined(typeof(HostBreedingAction),request.Action)||
+            !IsTechnologyUnlocked(request.Action,out _))
+            return new(HostOperationStatus.Rejected,"host.breeding.technology_locked");
         try
         {
             var result=breedingApi.SubmitBreedingOperation(BaseOfficialContent.OwnerId,request);
@@ -553,6 +601,12 @@ internal sealed class BreedingRuntime : IBreedingOperations
         if(hostApi==null||breedingApi==null||inspection==null)
         {
             message=helper.Translation.Get("workbench.error.unavailable");
+            return true;
+        }
+        if(!IsTechnologyUnlocked(HostBreedingAction.UprootPlant,out var technologyCondition))
+        {
+            message=string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                helper.Translation.Get("workbench.error.uproot_locked").ToString(),technologyCondition);
             return true;
         }
         var status=hostApi.GetStatus();

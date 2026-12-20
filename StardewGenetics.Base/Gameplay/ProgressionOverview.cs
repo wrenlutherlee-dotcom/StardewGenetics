@@ -205,6 +205,15 @@ internal static class ProgressionOverviewBuilder
                     :"progression.overview.tech.line.native-locked",name,nativeLevel,configured));
                 continue;
             }
+            if(key is TechnologyKey.GeneEngineeringBasic or TechnologyKey.GeneEngineeringAdvanced)
+            {
+                int effective=TechnologyUnlockResolver.EffectiveUnlockLevel(config,key);
+                bool unlocked=hasProfile&&level>=effective;
+                lines.Add(text.Format(unlocked
+                    ?"progression.overview.tech.line.unlocked"
+                    :"progression.overview.tech.line.locked",name,effective));
+                continue;
+            }
             lines.Add(text.Format("progression.overview.tech.line.planned",name,configured));
             if(key==TechnologyKey.GeneBankRecipe)
                 lines.Add(text.Text("progression.overview.tech.gene-bank-note"));

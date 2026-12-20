@@ -12,13 +12,25 @@
                horizontal-alignment="middle" />
         <lane orientation="vertical" layout="stretch stretch" margin="0, 8, 0, 0">
             <lane orientation="horizontal" vertical-content-alignment="middle" layout="100% content" margin="0, 0, 0, 4">
-                <button *repeat={Tabs}
-                        layout="content content"
-                        margin="0, 0, 6, 0"
-                        padding="10, 4"
-                        text={DisplayName}
-                        opacity={Opacity}
-                        click=|^SelectTab(this)| />
+                <lane *repeat={Tabs} orientation="horizontal" layout="content content">
+                    <button *if={Unlocked}
+                            layout="content content"
+                            margin="0, 0, 6, 0"
+                            padding="10, 4"
+                            text={DisplayName}
+                            opacity={Opacity}
+                            tooltip={Tooltip}
+                            click=|^SelectTab(this)| />
+                    <frame *if={Locked}
+                           layout="content content"
+                           margin="0, 0, 6, 0"
+                           padding="10, 4"
+                           opacity={Opacity}
+                           tooltip={Tooltip}
+                           background={@Mods/StardewUI/Sprites/ControlBorder}>
+                        <label color="#5a3a1a" text={DisplayName} />
+                    </frame>
+                </lane>
                 <label color="#6b3f19"
                        scale="0.8"
                        text={ActiveTabLockLabel} />

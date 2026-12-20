@@ -219,9 +219,34 @@ internal sealed class ProgressionConfig
     }
 }
 
-/// <summary>技术解锁与实际生效等级的纯解析：经验结算关闭时基础工作台/人工杂交安全保持 0 级，避免默认关闭导致死锁。</summary>
+/// <summary>技术解锁提示分组：同一实际功能使用同一解锁等级与本地化文本，多项同时解锁时逐项提示且不重复。</summary>
+internal sealed record TechnologyNoticeGroup(string Key,IReadOnlyList<TechnologyKey> Keys,TechnologyKey PrimaryKey,string MessageKey);
+
+/// <summary>
+/// 技术解锁与实际生效等级的统一权限来源：技术提示、制作配方、工作台开放、界面选项与操作执行
+/// 均通过本解析器判定。经验结算关闭时基础工作台/人工杂交安全保持 0 级，避免默认关闭导致死锁；
+/// 技能等级未知或非法时一律按未解锁（fail-closed）处理。
+/// </summary>
 internal static class TechnologyUnlockResolver
 {
+    internal const float LockedOptionOpacity=0.45f;
+
+    internal static readonly IReadOnlyList<TechnologyNoticeGroup> NoticeGroups=new[]
+    {
+        new TechnologyNoticeGroup("breeding",
+            new[]{TechnologyKey.BreedingWorkbench,TechnologyKey.ArtificialHybridization},
+            TechnologyKey.BreedingWorkbench,"progression.notice.unlock-workbench"),
+        new TechnologyNoticeGroup("gene-engineering-basic",
+            new[]{TechnologyKey.GeneEngineeringBasic},
+            TechnologyKey.GeneEngineeringBasic,"progression.notice.unlock-gene-engineering-basic"),
+        new TechnologyNoticeGroup("gene-engineering-advanced",
+            new[]{TechnologyKey.GeneEngineeringAdvanced},
+            TechnologyKey.GeneEngineeringAdvanced,"progression.notice.unlock-gene-engineering-advanced")
+    };
+
+    private static ProgressionConfig SafeConfig(ProgressionConfig? config)=>
+        config!=null&&config.Valid()?config:ProgressionConfig.Default();
+
     internal static int ConfiguredWorkbenchLevel(TechnologyUnlockConfig? config)
     {
         if(config==null||!config.Valid())config=ProgressionConfig.Default().Technology;
@@ -234,8 +259,66 @@ internal static class TechnologyUnlockResolver
 
     internal static int EffectiveWorkbenchUnlockLevel(ProgressionConfig? config,bool settlementEnabled)
     {
-        var safe=config!=null&&config.Valid()?config:ProgressionConfig.Default();
+        var safe=SafeConfig(config);
         return settlementEnabled?ConfiguredWorkbenchLevel(safe.Technology):0;
+    }
+
+    /// <summary>按技术键读取配置等级（不应用经验关闭安全覆盖）。</summary>
+    internal static int ConfiguredLevel(ProgressionConfig? config,TechnologyKey key)=>
+        SafeConfig(config).Technology.LevelFor(key);
+
+    /// <summary>按技术键读取统一生效等级；基础工作台/人工杂交共用经验关闭安全覆盖。</summary>
+    internal static int EffectiveUnlockLevel(ProgressionConfig? config,TechnologyKey key)=>
+        EffectiveUnlockLevel(config,config?.RealExperienceSettlementEnabled==true,key);
+
+    internal static int EffectiveUnlockLevel(ProgressionConfig? config,bool settlementEnabled,TechnologyKey key)
+    {
+        var safe=SafeConfig(config);
+        return key is TechnologyKey.BreedingWorkbench or TechnologyKey.ArtificialHybridization
+            ? EffectiveWorkbenchUnlockLevel(safe,settlementEnabled)
+            : safe.Technology.LevelFor(key);
+    }
+
+    /// <summary>统一权限判定：未知/越界技能等级一律拒绝，不与配置 0 级混淆。</summary>
+    internal static bool IsUnlocked(ProgressionConfig? config,int? skillLevel,TechnologyKey key)=>
+        IsUnlocked(config,config?.RealExperienceSettlementEnabled==true,skillLevel,key);
+
+    internal static bool IsUnlocked(ProgressionConfig? config,bool settlementEnabled,int? skillLevel,TechnologyKey key)
+    {
+        if(skillLevel is not int level||level<0||level>GeneticsSkillConfig.MaximumLevel)return false;
+        return level>=EffectiveUnlockLevel(config,settlementEnabled,key);
+    }
+
+    internal static bool IsWorkbenchUnlocked(ProgressionConfig? config,int? skillLevel)=>
+        IsUnlocked(config,skillLevel,TechnologyKey.BreedingWorkbench);
+
+    internal static bool IsHybridizationUnlocked(ProgressionConfig? config,int? skillLevel)=>
+        IsUnlocked(config,skillLevel,TechnologyKey.ArtificialHybridization);
+
+    internal static bool IsGeneEngineeringBasicUnlocked(ProgressionConfig? config,int? skillLevel)=>
+        IsUnlocked(config,skillLevel,TechnologyKey.GeneEngineeringBasic);
+
+    internal static bool IsGeneEngineeringAdvancedUnlocked(ProgressionConfig? config,int? skillLevel)=>
+        IsUnlocked(config,skillLevel,TechnologyKey.GeneEngineeringAdvanced);
+
+    internal static int GroupUnlockLevel(ProgressionConfig? config,TechnologyNoticeGroup group)=>
+        EffectiveUnlockLevel(config,group.PrimaryKey);
+
+    internal static bool IsGroupUnlocked(ProgressionConfig? config,int? skillLevel,TechnologyNoticeGroup group)=>
+        IsUnlocked(config,skillLevel,group.PrimaryKey);
+
+    /// <summary>格式化界面与快捷键提示共用的解锁条件文本（所需技术等级与当前等级）。</summary>
+    internal static string DescribeRequirement(GeneticsBrowserText text,ProgressionConfig? config,int? skillLevel,
+        TechnologyKey key)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var safe=SafeConfig(config);
+        int required=EffectiveUnlockLevel(safe,key);
+        string current=skillLevel is int level&&level>=0&&level<=GeneticsSkillConfig.MaximumLevel
+            ?string.Concat("Lv.",level.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            :text.Text("technology.unlock.unknown");
+        return text.Format("technology.unlock.condition",text.Text("skill.genetics.name"),
+            required.ToString(System.Globalization.CultureInfo.InvariantCulture),current);
     }
 
     internal static bool IsConfiguredUnlocked(TechnologyUnlockConfig? config,TechnologyKey key,int level)

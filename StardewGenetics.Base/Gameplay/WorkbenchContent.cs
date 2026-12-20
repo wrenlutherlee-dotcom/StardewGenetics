@@ -483,9 +483,12 @@ internal sealed class WorkbenchContent
         return true;
     }
 
-    /// <summary>判断本地玩家是否已经知道育种工作台配方；只增不减，旧存档已学配方不会被撤销。</summary>
-    internal static bool IsRecipeKnown(Farmer? player)=>player!=null&&
-        player.craftingRecipes.ContainsKey(BaseOfficialContent.WorkbenchRecipeId);
+    /// <summary>判断本地玩家当前是否拥有指定配方知识。</summary>
+    internal static bool IsRecipeKnown(Farmer? player,string recipeId)=>player!=null&&
+        !string.IsNullOrWhiteSpace(recipeId)&&player.craftingRecipes.ContainsKey(recipeId);
+
+    /// <summary>判断本地玩家是否已经知道育种工作台配方。</summary>
+    internal static bool IsRecipeKnown(Farmer? player)=>IsRecipeKnown(player,BaseOfficialContent.WorkbenchRecipeId);
 
     /// <summary>在调用方确认技术解锁后补齐工作台配方知识；已有记录保持不变。</summary>
     internal static void EnsureRecipeKnown(Farmer? player)=>EnsureRecipeKnown(player,
@@ -498,12 +501,47 @@ internal sealed class WorkbenchContent
         if(!player.craftingRecipes.ContainsKey(recipeId))player.craftingRecipes[recipeId]=0;
     }
 
-    /// <summary>B6.3 技能解锁后补齐基因工程工作台与空白承载物配方；技能未知或未达标不学习。</summary>
+    /// <summary>
+    /// 技术未达标时仅从当前玩家的配方知识中暂时移除指定配方，阻止原版制作入口使用；
+    /// 不删除设备、物品或遗传材料，不迁移存档；达到等级后由解锁路径自动补回。
+    /// </summary>
+    internal static bool RemoveRecipeKnown(Farmer? player,string recipeId)
+    {
+        if(player==null||string.IsNullOrWhiteSpace(recipeId))return false;
+        return player.craftingRecipes.Remove(recipeId);
+    }
+
+    /// <summary>
+    /// 统一同步育种工作台配方知识：达到基础育种技术等级时补齐，未达到时暂时移除制作入口。
+    /// 返回是否处于已解锁状态。
+    /// </summary>
+    internal static bool SyncBreedingWorkbenchRecipe(Farmer? player,ProgressionConfig? progression,int? skillLevel)
+    {
+        if(player==null)return false;
+        bool unlocked=TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,skillLevel);
+        if(unlocked)EnsureRecipeKnown(player,BaseOfficialContent.WorkbenchRecipeId);
+        else RemoveRecipeKnown(player,BaseOfficialContent.WorkbenchRecipeId);
+        return unlocked;
+    }
+
+    /// <summary>
+    /// 统一同步基因工程工作台与空白承载物配方：达到基础基因工程等级时补齐，
+    /// 技能未知/未达标时暂时移除制作入口（不删除工作台、物品或材料）。
+    /// </summary>
     internal static bool EnsureGeneEngineeringRecipesUnlocked(Farmer? player,int? skillLevel,int requiredLevel)
     {
-        if(player==null||!EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel))return false;
-        EnsureRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
-        EnsureRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
-        return true;
+        if(player==null)return false;
+        bool unlocked=EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel);
+        if(unlocked)
+        {
+            EnsureRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
+            EnsureRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
+        }
+        else
+        {
+            RemoveRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
+            RemoveRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
+        }
+        return unlocked;
     }
 }

@@ -66,6 +66,9 @@ internal interface IBreedingOperations
 internal sealed class BreedingPageOption : ObservableObject
 {
     private bool selected;
+    private bool locked;
+    private string lockCondition=string.Empty;
+    private string lockSuffix=string.Empty;
     internal BreedingPageOption(BreedingWorkbenchPage page,string name)
     {
         Page=page;Name=name;
@@ -84,8 +87,46 @@ internal sealed class BreedingPageOption : ObservableObject
             OnPropertyChanged(nameof(Opacity));
         }
     }
-    public float Opacity=>selected?1f:0.62f;
-    public string DisplayName=>(selected?"* ":"  ")+Name;
+    public bool Locked
+    {
+        get=>locked;
+        internal set
+        {
+            if(locked==value)return;
+            locked=value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Unlocked));
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(Opacity));
+            OnPropertyChanged(nameof(Tooltip));
+        }
+    }
+    public bool Unlocked=>!locked;
+    public string LockCondition
+    {
+        get=>lockCondition;
+        internal set
+        {
+            if(string.Equals(lockCondition,value??string.Empty,StringComparison.Ordinal))return;
+            lockCondition=value??string.Empty;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Tooltip));
+        }
+    }
+    internal string LockSuffix
+    {
+        get=>lockSuffix;
+        set
+        {
+            if(string.Equals(lockSuffix,value??string.Empty,StringComparison.Ordinal))return;
+            lockSuffix=value??string.Empty;
+            OnPropertyChanged(nameof(DisplayName));
+        }
+    }
+    public string Tooltip=>locked?LockCondition:string.Empty;
+    public float Opacity=>locked?TechnologyUnlockResolver.LockedOptionOpacity:selected?1f:0.62f;
+    public string DisplayName=>(selected?"* ":"  ")+Name+
+        (locked&&!string.IsNullOrWhiteSpace(lockSuffix)?" ["+lockSuffix+"]":string.Empty);
 }
 
 internal sealed class BreedingPredictionModeOption : ObservableObject
@@ -270,6 +311,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private readonly bool deferMonteCarlo;
     private readonly Func<EvaluationRuleSet?>? evaluationRuleSetProvider;
     private readonly Func<GeneticRecord,string?>? varietyNameResolver;
+    private readonly Func<int?>? skillLevelProvider;
     private readonly BreedingPredictionEngine? predictionEngine;
     private string? lastEvaluationRuleFingerprint;
     private readonly BreedingPredictionCache cache=new(32);
@@ -280,6 +322,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private IReadOnlyList<BreedingInventoryEntry> inventory=Array.Empty<BreedingInventoryEntry>();
     private IReadOnlyList<BreedingBatchEntry> batches=Array.Empty<BreedingBatchEntry>();
     private BreedingWorkbenchPage page=BreedingWorkbenchPage.Nursery;
+    private bool hasActivePage;
     private bool predictionSelf=true;
     private int? nurserySourceSlot;
     private string? nurserySourceMaterialId;
@@ -318,7 +361,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         EvaluationService? evaluationService=null,
         Func<EvaluationRuleSet?>? evaluationRuleSetProvider=null,
         Func<string>? saveScopeProvider=null,
-        Func<GeneticRecord,string?>? varietyNameResolver=null)
+        Func<GeneticRecord,string?>? varietyNameResolver=null,
+        Func<int?>? skillLevelProvider=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
         this.query=query;
@@ -331,6 +375,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         this.policyQuoteProvider=policyQuoteProvider;
         this.evaluationRuleSetProvider=evaluationRuleSetProvider;
         this.varietyNameResolver=varietyNameResolver;
+        this.skillLevelProvider=skillLevelProvider;
         if(query!=null&&catalog!=null)
             predictionEngine=new BreedingPredictionEngine(query,catalog,config,text,evaluationService,
                 evaluationRuleSetProvider,EvaluationAuthority.LocalAuthoritative,saveScopeProvider);
@@ -347,7 +392,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             new(false,text.Text("workbench.mode.cross"))
         };
         targetTraits=BuildTargetTraits();
-        SelectPage(pages[0]);
+        RefreshTechnologyLocks();
         targetTraits.ForEach(option=>NotifyTarget(option));
         Refresh();
     }
@@ -406,11 +451,18 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         _=>text.Text("workbench.action.predict-default")
     };
     public string SecondaryOperationLabel=>text.Text("workbench.action.predict-high");
-    public bool ShowNurseryControls=>page==BreedingWorkbenchPage.Nursery;
-    public bool ShowBatchControls=>page is BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross;
-    public bool ShowPredictionControls=>page==BreedingWorkbenchPage.Prediction;
-    public bool ShowHighPrecisionAction=>page==BreedingWorkbenchPage.Prediction;
-    public bool ShowTargetSelection=>page==BreedingWorkbenchPage.Prediction&&PredictionAllowedByDifficulty;
+    public bool HasActivePage=>hasActivePage;
+    public bool IsActivePageLocked=>!hasActivePage||!IsPageUnlocked(page);
+    public bool ShowLockedNotice=>IsActivePageLocked;
+    public string ActivePageLockCondition=>DescribePageRequirement(page);
+    public string LockedNoticeText=>IsActivePageLocked
+        ?text.Format("workbench.locked.notice",ActivePageLockCondition)
+        :string.Empty;
+    public bool ShowNurseryControls=>hasActivePage&&page==BreedingWorkbenchPage.Nursery&&IsPageUnlocked(page);
+    public bool ShowBatchControls=>hasActivePage&&(page==BreedingWorkbenchPage.Self||page==BreedingWorkbenchPage.Cross)&&IsPageUnlocked(page);
+    public bool ShowPredictionControls=>hasActivePage&&page==BreedingWorkbenchPage.Prediction&&IsPageUnlocked(page);
+    public bool ShowHighPrecisionAction=>ShowPredictionControls;
+    public bool ShowTargetSelection=>ShowPredictionControls&&PredictionAllowedByDifficulty;
     public string GeneBankEntryLabel=>text.Text("workbench.action.open-bank");
     public string PreviousPageLabel=>text.Text("workbench.page.previous");
     public string NextPageLabel=>text.Text("workbench.page.next");
@@ -722,7 +774,8 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public bool HasBatches=>batches.Count>0;
     public bool IsBatchesEmpty=>batches.Count==0;
     public string ClaimAllLabel=>text.Text("workbench.batch.claim-all");
-    public bool CanClaimAll=>Source().CanWrite&&!claimingAll&&batches.Any(entry=>entry.CanAutoClaim);
+    public bool CanClaimAll=>Source().CanWrite&&!claimingAll&&IsClaimTechnologyUnlocked()&&
+        batches.Any(entry=>entry.CanAutoClaim);
     public float ClaimAllOpacity=>CanClaimAll?1f:0.45f;
     public string FirstParentActionLabel=>page switch
     {
@@ -747,6 +800,107 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         BreedingWorkbenchPage.Cross=>"cross",
         _=>"prediction"
     };
+
+    private int? CurrentSkillLevel()
+    {
+        try
+        {
+            int? level=skillLevelProvider?.Invoke();
+            return level is int value&&value>=0&&value<=GeneticsSkillConfig.MaximumLevel?value:null;
+        }
+        catch(Exception){return null;}
+    }
+
+    private static TechnologyKey PageTechnologyKey(BreedingWorkbenchPage target)=>target switch
+    {
+        BreedingWorkbenchPage.Nursery=>TechnologyKey.BreedingWorkbench,
+        _=>TechnologyKey.ArtificialHybridization
+    };
+
+    private bool IsPageUnlocked(BreedingWorkbenchPage target)=>TechnologyUnlockResolver.IsUnlocked(
+        config.Progression,CurrentSkillLevel(),PageTechnologyKey(target));
+
+    private string DescribePageRequirement(BreedingWorkbenchPage target)=>TechnologyUnlockResolver.DescribeRequirement(
+        text,config.Progression,CurrentSkillLevel(),PageTechnologyKey(target));
+
+    private bool IsClaimTechnologyUnlocked()=>TechnologyUnlockResolver.IsUnlocked(config.Progression,
+        CurrentSkillLevel(),TechnologyKey.ArtificialHybridization);
+
+    private bool RefreshTechnologyLocks()
+    {
+        bool changed=false;
+        int? level=CurrentSkillLevel();
+        foreach(var option in pages)
+        {
+            var key=PageTechnologyKey(option.Page);
+            bool unlocked=TechnologyUnlockResolver.IsUnlocked(config.Progression,level,key);
+            if(option.Locked!=!unlocked)
+            {
+                option.Locked=!unlocked;
+                changed=true;
+            }
+            option.LockCondition=unlocked?string.Empty:
+                TechnologyUnlockResolver.DescribeRequirement(text,config.Progression,level,key);
+            option.LockSuffix=unlocked?string.Empty:text.Format("technology.lock.suffix",
+                TechnologyUnlockResolver.EffectiveUnlockLevel(config.Progression,key)
+                    .ToString(CultureInfo.InvariantCulture));
+            option.Selected=hasActivePage&&option.Page==page;
+        }
+        bool wasActive=hasActivePage;
+        if(hasActivePage&&IsPageUnlocked(page))
+        {
+            // 当前页面仍合法，保持选择。
+        }
+        else
+        {
+            var first=pages.FirstOrDefault(option=>IsPageUnlocked(option.Page));
+            if(first==null)
+            {
+                if(wasActive)
+                {
+                    ClearPredictionResult();
+                    ClearAllTechnologySelections();
+                }
+                hasActivePage=false;
+            }
+            else
+            {
+                bool pageChanged=!hasActivePage||first.Page!=page;
+                page=first.Page;
+                hasActivePage=true;
+                if(pageChanged)
+                {
+                    ClearPredictionResult();
+                    ClearAllTechnologySelections();
+                    foreach(var mode in predictionModes)mode.Selected=mode.Self;
+                    predictionSelf=true;
+                }
+            }
+        }
+        foreach(var option in pages)option.Selected=hasActivePage&&option.Page==page;
+        return changed||wasActive!=hasActivePage;
+    }
+
+    private void ClearAllTechnologySelections()
+    {
+        nurserySourceSlot=null;
+        nurserySourceMaterialId=null;
+        nurseryQuantity=1;
+        parent1Slot=null;
+        parent1MaterialId=null;
+        parent1Quantity=0;
+        parent2Slot=null;
+        parent2MaterialId=null;
+        parent2Quantity=0;
+        batchQuantity=1;
+    }
+
+    private void SetTechnologyLockedError(BreedingWorkbenchPage target)
+    {
+        string condition=DescribePageRequirement(target);
+        SetError("workbench.error.technology_locked",
+            text.Format("workbench.error.technology_locked_detail",condition));
+    }
 
     private string FormatMoney(int amount)=>text.Format("workbench.money",amount.ToString(CultureInfo.InvariantCulture));
 
@@ -845,6 +999,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         var source=sourceReader()??BreedingViewSource.Unavailable();
         sourceCache=source;
+        RefreshTechnologyLocks();
         string? currentEvaluationFingerprint=SafeEvaluationRuleFingerprint();
         if(!string.Equals(lastEvaluationRuleFingerprint,currentEvaluationFingerprint,StringComparison.Ordinal))
         {
@@ -1098,7 +1253,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 text.SafeText("breeding.outcome.unknown","Unknown outcome"));
             breakdown.Add(string.Concat(label," x",group.Count().ToString(CultureInfo.InvariantCulture)));
         }
-        bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite&&!claimingAll;
+        bool canClaim=batch.Status==HostBreedingBatchStatus.Ready&&Source().CanWrite&&!claimingAll&&IsClaimTechnologyUnlocked();
         string claim=canClaim?text.Text("workbench.batch.claim"):text.Text("workbench.batch.claim_unavailable");
         return new BreedingBatchEntry(batch,status,claim,canClaim,progress,summary,
             string.Join(text.Text("tooltip.separator"),breakdown),text);
@@ -1118,7 +1273,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         foreach(var name in new[]
         {
-            nameof(Pages),nameof(InventoryHeader),nameof(Entries),nameof(HasEntries),nameof(IsInventoryEmpty),
+            nameof(Pages),nameof(HasActivePage),nameof(IsActivePageLocked),nameof(ShowLockedNotice),
+            nameof(ActivePageLockCondition),nameof(LockedNoticeText),
+            nameof(InventoryHeader),nameof(Entries),nameof(HasEntries),nameof(IsInventoryEmpty),
             nameof(Batches),nameof(HasBatches),nameof(IsBatchesEmpty),nameof(ClaimAllLabel),
             nameof(CanClaimAll),nameof(ClaimAllOpacity),nameof(StatusLabel),nameof(LastActionLabel),
             nameof(HasStatusLabel),nameof(HasLastActionLabel),
@@ -1164,7 +1321,14 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public void SelectPage(BreedingPageOption option)
     {
         if(option==null)return;
+        if(option.Locked||!IsPageUnlocked(option.Page))
+        {
+            SetTechnologyLockedError(option.Page);
+            return;
+        }
+        if(hasActivePage&&page==option.Page)return;
         page=option.Page;
+        hasActivePage=true;
         lastError=null;lastActionMessage=string.Empty;lastActionFailed=false;statusMessage=string.Empty;
         foreach(var item in pages)item.Selected=item.Page==page;
         ClearPredictionResult();
@@ -1177,14 +1341,33 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
 
     public void PreviousPage()
     {
-        int index=Math.Max(0,(int)page-1);
-        SelectPage(pages[index]);
+        int current=hasActivePage?(int)page:-1;
+        for(int index=current-1;index>=0;index--)
+        {
+            if(!IsPageUnlocked(pages[index].Page))continue;
+            SelectPage(pages[index]);
+            return;
+        }
     }
 
     public void NextPage()
     {
-        int index=Math.Min(pages.Count-1,(int)page+1);
-        SelectPage(pages[index]);
+        int current=hasActivePage?(int)page:-1;
+        for(int index=current+1;index<pages.Count;index++)
+        {
+            if(!IsPageUnlocked(pages[index].Page))continue;
+            SelectPage(pages[index]);
+            return;
+        }
+        if(!hasActivePage)
+        {
+            for(int index=0;index<pages.Count;index++)
+            {
+                if(!IsPageUnlocked(pages[index].Page))continue;
+                SelectPage(pages[index]);
+                return;
+            }
+        }
     }
 
     public void SelectPredictionMode(BreedingPredictionModeOption option)
@@ -1320,6 +1503,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public void SelectFirst(BreedingInventoryEntry? entry)
     {
         if(entry==null)return;
+        if(!hasActivePage||!IsPageUnlocked(page))
+        {
+            SetTechnologyLockedError(page);
+            return;
+        }
         if(!Source().CanWrite&&!Source().IsGuestReadOnly)
         {
             SetError("workbench.error.readonly");
@@ -1378,6 +1566,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public void SelectSecond(BreedingInventoryEntry? entry)
     {
         if(entry==null)return;
+        if(!hasActivePage||!IsPageUnlocked(page))
+        {
+            SetTechnologyLockedError(page);
+            return;
+        }
         if(page is not (BreedingWorkbenchPage.Cross or BreedingWorkbenchPage.Prediction))
         {
             SetError("workbench.error.second_parent");
@@ -1585,6 +1778,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     {
         lastActionFailed=false;
         if(!CheckWritable())return;
+        if(!IsPageUnlocked(BreedingWorkbenchPage.Nursery)||!hasActivePage)
+        {
+            SetTechnologyLockedError(BreedingWorkbenchPage.Nursery);
+            return;
+        }
         if(page!=BreedingWorkbenchPage.Nursery)
         {
             SetError("workbench.error.operation-page");
@@ -1643,6 +1841,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         if(page is not (BreedingWorkbenchPage.Self or BreedingWorkbenchPage.Cross))
         {
             SetError("workbench.error.operation-page");
+            return;
+        }
+        if(!IsPageUnlocked(page)||!hasActivePage)
+        {
+            SetTechnologyLockedError(page);
             return;
         }
         bool self=page==BreedingWorkbenchPage.Self;
@@ -1722,6 +1925,14 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         lastActionFailed=false;
         if(claimingAll)return;
         if(!CheckWritable())return;
+        if(!IsClaimTechnologyUnlocked())
+        {
+            string condition=TechnologyUnlockResolver.DescribeRequirement(text,config.Progression,
+                CurrentSkillLevel(),TechnologyKey.ArtificialHybridization);
+            SetError("workbench.error.technology_locked",
+                text.Format("workbench.error.technology_locked_detail",condition));
+            return;
+        }
         if(entry==null||!entry.CanClaim){SetError("workbench.error.claim-unavailable");return;}
         var source=Source();
         var request=new HostBreedingRequest(
@@ -1747,6 +1958,14 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         if(claimingAll)return;
         lastActionFailed=false;
         if(!CheckWritable())return;
+        if(!IsClaimTechnologyUnlocked())
+        {
+            string condition=TechnologyUnlockResolver.DescribeRequirement(text,config.Progression,
+                CurrentSkillLevel(),TechnologyKey.ArtificialHybridization);
+            SetError("workbench.error.technology_locked",
+                text.Format("workbench.error.technology_locked_detail",condition));
+            return;
+        }
         Refresh();
         var candidates=batches.Where(entry=>entry.Batch.Status==HostBreedingBatchStatus.Ready&&
                 entry.Batch.RemainingOutputCount>0&&Source().CanWrite)
@@ -1931,9 +2150,14 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     private void RunPredictionInternal(bool highPrecision)
     {
         lastActionFailed=false;
-        if(page!=BreedingWorkbenchPage.Prediction)
+        if(page!=BreedingWorkbenchPage.Prediction||!hasActivePage)
         {
             SetError("workbench.error.operation-page");
+            return;
+        }
+        if(!IsPageUnlocked(BreedingWorkbenchPage.Prediction))
+        {
+            SetTechnologyLockedError(BreedingWorkbenchPage.Prediction);
             return;
         }
         if(predictionEngine==null||query==null||catalog==null)

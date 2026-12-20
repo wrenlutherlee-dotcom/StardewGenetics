@@ -197,7 +197,8 @@ internal sealed class B4ViewModelHarness
 
     internal BreedingWorkbenchViewModel Vm=>viewModel??=
         new BreedingWorkbenchViewModel(()=>Source,Env?.Core.Query,Env?.Catalog,Config,Text,Operations,
-            batchCapacityResolver:BatchCapacityResolver,policyQuoteProvider:policyQuoteProvider);
+            batchCapacityResolver:BatchCapacityResolver,policyQuoteProvider:policyQuoteProvider,
+            skillLevelProvider:()=>10);
 
     internal static BreedingInventoryItem Item(int slot,string name,int quantity,bool nursery,bool parent,
         string? materialId,TrackedMaterial? material=null,string speciesId=B4PredictionEnv.SpeciesId,

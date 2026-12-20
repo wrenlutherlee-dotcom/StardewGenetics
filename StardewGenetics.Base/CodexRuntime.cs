@@ -59,6 +59,7 @@ internal sealed class CodexRuntime
     private int pendingExperienceFeedback;
     private long experienceFeedbackDueTick=long.MaxValue;
     private int? lastObservedSkillLevel;
+    private readonly HashSet<string> announcedTechnologyNotices=new(StringComparer.Ordinal);
     private string? lastProgressionWarning;
     private long nextSkillObservationTick;
     private long nextProgressionBackfillTick=long.MaxValue;
@@ -137,6 +138,7 @@ internal sealed class CodexRuntime
         pendingExperienceFeedback=0;
         experienceFeedbackDueTick=long.MaxValue;
         lastObservedSkillLevel=null;
+        announcedTechnologyNotices.Clear();
         lastProgressionWarning=null;
         nextSkillObservationTick=tickCounter+60;
         nextProgressionBackfillTick=tickCounter;
@@ -201,6 +203,7 @@ internal sealed class CodexRuntime
         pendingExperienceFeedback=0;
         experienceFeedbackDueTick=long.MaxValue;
         lastObservedSkillLevel=null;
+        announcedTechnologyNotices.Clear();
         lastProgressionWarning=null;
         nextProgressionBackfillTick=long.MaxValue;
     }
@@ -1223,6 +1226,7 @@ internal sealed class CodexRuntime
         if(lastObservedSkillLevel==null)
         {
             lastObservedSkillLevel=progress.Level;
+            MarkUnlockedTechnologiesAnnounced(progress.Level);
             return;
         }
         if(progress.Level==lastObservedSkillLevel.Value)return;
@@ -1230,13 +1234,59 @@ internal sealed class CodexRuntime
         lastObservedSkillLevel=progress.Level;
         pendingUiRefresh=true;
         if(progress.Level>previous&&session.Role==CodexSessionRole.Host&&session.CanWriteSharedState)
+            ShowNewTechnologyNotices(previous,progress.Level);
+    }
+
+    private ProgressionConfig? SafeProgressionConfig()
+    {
+        try
         {
-            var progressionConfig=ProgressionConfigProvider?.Invoke();
-            if(progressionConfig==null||!progressionConfig.Valid())return;
-            int unlock=TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(progressionConfig,
-                progressionConfig.RealExperienceSettlementEnabled);
-            if(unlock>0&&previous<unlock&&progress.Level>=unlock)
-                ShowHud(Text.Text("progression.notice.unlock-workbench"));
+            var config=ProgressionConfigProvider?.Invoke();
+            return config!=null&&config.Valid()?config:null;
+        }
+        catch(Exception){return null;}
+    }
+
+    private void MarkUnlockedTechnologiesAnnounced(int level)
+    {
+        var config=SafeProgressionConfig();
+        if(config==null)return;
+        foreach(var group in TechnologyUnlockResolver.NoticeGroups)
+            if(TechnologyUnlockResolver.IsGroupUnlocked(config,level,group))
+                announcedTechnologyNotices.Add(group.Key);
+    }
+
+    private void ShowNewTechnologyNotices(int previous,int current)
+    {
+        var config=SafeProgressionConfig();
+        if(config==null)return;
+        foreach(var group in TechnologyUnlockResolver.NoticeGroups)
+        {
+            int required=TechnologyUnlockResolver.GroupUnlockLevel(config,group);
+            if(previous>=required)
+            {
+                announcedTechnologyNotices.Add(group.Key);
+                continue;
+            }
+            if(current>=required&&announcedTechnologyNotices.Add(group.Key))
+                ShowTechnologyHud(Text.Text(group.MessageKey));
+        }
+    }
+
+    /// <summary>技术首次解锁提示复用遗传学技能图标；图标未加载时由 GeneticsExperienceHud 回退纯文本。</summary>
+    private void ShowTechnologyHud(string message)
+    {
+        if(string.IsNullOrWhiteSpace(message))return;
+        try
+        {
+            Texture2D? icon=null;
+            try{icon=SkillIconTextureProvider?.Invoke();}
+            catch(Exception){icon=null;}
+            GeneticsExperienceHud.ShowGain(message,icon);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base technology unlock HUD failed: {ex.GetType().Name}",LogLevel.Trace);
         }
     }
 

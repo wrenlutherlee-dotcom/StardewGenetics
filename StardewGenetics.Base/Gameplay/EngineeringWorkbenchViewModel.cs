@@ -120,9 +120,12 @@ internal sealed class EngineeringTabOption : ObservableObject
             if (locked == value) return;
             locked = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(Unlocked));
             OnPropertyChanged(nameof(Opacity));
+            OnPropertyChanged(nameof(Tooltip));
         }
     }
+    public bool Unlocked => !locked;
     public string LockCondition
     {
         get => lockCondition;
@@ -131,9 +134,11 @@ internal sealed class EngineeringTabOption : ObservableObject
             lockCondition = value ?? string.Empty;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasLockCondition));
+            OnPropertyChanged(nameof(Tooltip));
         }
     }
     public bool HasLockCondition => !string.IsNullOrWhiteSpace(LockCondition);
+    public string Tooltip => locked ? LockCondition : string.Empty;
     public string DisplayName
     {
         get => displayName;
@@ -144,7 +149,7 @@ internal sealed class EngineeringTabOption : ObservableObject
             OnPropertyChanged();
         }
     }
-    public float Opacity => locked ? 0.62f : selected ? 1f : 0.86f;
+    public float Opacity => locked ? TechnologyUnlockResolver.LockedOptionOpacity : selected ? 1f : 0.86f;
 }
 
 /// <summary>统一材料选择角色按钮。</summary>
@@ -391,6 +396,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     private bool closed;
     private bool executing;
     private EngineeringWorkbenchTab tab = EngineeringWorkbenchTab.Extraction;
+    private bool hasActiveTab;
     private EngineeringStructureViewMode structureMode = EngineeringStructureViewMode.Loci;
     private EngineeringPickerRole pickerRole = EngineeringPickerRole.ExtractionDonor;
     private EngineeringSourceFilter sourceFilter = EngineeringSourceFilter.All;
@@ -491,9 +497,10 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     public string Subtitle => text.Text("engineering.subtitle");
     public IReadOnlyList<EngineeringTabOption> Tabs => tabs;
     public string ActiveTabName => text.Text(tab == EngineeringWorkbenchTab.Extraction ? "engineering.tab.extraction" : "engineering.tab.editing");
-    public bool ShowExtractionPlan => tab == EngineeringWorkbenchTab.Extraction;
-    public bool ShowEditingPlan => tab == EngineeringWorkbenchTab.Editing;
-    public bool IsActiveTabLocked => !IsTabUnlocked(tab);
+    public bool HasActiveTab => hasActiveTab;
+    public bool ShowExtractionPlan => hasActiveTab && tab == EngineeringWorkbenchTab.Extraction;
+    public bool ShowEditingPlan => hasActiveTab && tab == EngineeringWorkbenchTab.Editing;
+    public bool IsActiveTabLocked => !hasActiveTab || !IsTabUnlocked(tab);
     public string ActiveTabLockCondition => LockCondition(tab);
     public bool ShowLockedNotice => IsActiveTabLocked;
     public string LockedNoticeText => IsActiveTabLocked
@@ -796,6 +803,7 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             confirmPending = false;
             source = next;
             sourceFingerprint = nextFingerprint;
+            EnsureActiveTabUnlocked();
             ReconcileSelections(hadPreview);
             if (source.Access is EngineeringWorkbenchAccess.GuestReadOnly or EngineeringWorkbenchAccess.Unavailable)
             {
@@ -819,6 +827,56 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
         }
         RebuildView();
         if (notify) NotifyAll();
+    }
+
+    private bool EnsureActiveTabUnlocked()
+    {
+        if (hasActiveTab && IsTabUnlocked(tab)) return false;
+        var first = tabs.FirstOrDefault(item => IsTabUnlocked(item.Tab));
+        if (first == null)
+        {
+            bool wasActive = hasActiveTab;
+            hasActiveTab = false;
+            if (wasActive)
+            {
+                ClearHighlights();
+                ClearConfirmationOnly();
+                preview = null;
+                previewAvailable = false;
+                previewStaleNotice = false;
+                selectedDonorKey = null;
+                selectedBlankKey = null;
+                selectedTargetKey = null;
+                extractionTarget = null;
+                modifications.Clear();
+                selectedModificationKey = null;
+                activeEditAddress = null;
+            }
+            return wasActive;
+        }
+        bool switched = !hasActiveTab || tab != first.Tab;
+        tab = first.Tab;
+        hasActiveTab = true;
+        if (!switched) return false;
+        pickerRole = tab == EngineeringWorkbenchTab.Extraction
+            ? EngineeringPickerRole.ExtractionDonor
+            : EngineeringPickerRole.EditTarget;
+        structureMode = EngineeringStructureViewMode.Loci;
+        structureSearch = string.Empty;
+        locusFilter = EngineeringLocusFilterMode.All;
+        ClearHighlights();
+        ClearConfirmationOnly();
+        preview = null;
+        previewAvailable = false;
+        previewStaleNotice = false;
+        selectedDonorKey = null;
+        selectedBlankKey = null;
+        selectedTargetKey = null;
+        extractionTarget = null;
+        modifications.Clear();
+        selectedModificationKey = null;
+        activeEditAddress = null;
+        return true;
     }
 
     private void ReconcileSelections(bool hadPreview)
@@ -937,8 +995,10 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     public void SelectTab(EngineeringTabOption? option)
     {
         if (closed || option == null) return;
-        if (tab == option.Tab) return;
+        if (!IsTabUnlocked(option.Tab) || option.Locked) return;
+        if (hasActiveTab && tab == option.Tab) return;
         tab = option.Tab;
+        hasActiveTab = true;
         pickerRole = tab == EngineeringWorkbenchTab.Extraction
             ? EngineeringPickerRole.ExtractionDonor
             : EngineeringPickerRole.EditTarget;
@@ -2042,11 +2102,11 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     {
         foreach (var item in tabs)
         {
-            item.Selected = item.Tab == tab;
+            item.Selected = hasActiveTab && item.Tab == tab;
             item.Locked = !IsTabUnlocked(item.Tab);
             item.LockCondition = item.Locked ? LockCondition(item.Tab) : string.Empty;
             item.DisplayName = (item.Selected ? "* " : "  ") + item.Name +
-                (item.Locked ? " [" + text.Format("engineering.tab.locked-suffix",
+                (item.Locked ? " [" + text.Format("technology.lock.suffix",
                     RequirementFor(item.Tab).ToString(CultureInfo.InvariantCulture)) + "]" : string.Empty);
         }
         evaluatedDrafts = EvaluateDrafts();
@@ -2698,20 +2758,19 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
             ? HostEngineeringOperation.Extraction
             : HostEngineeringOperation.GeneEditing);
 
-    private bool IsTabUnlocked(EngineeringWorkbenchTab targetTab) =>
-        source.SkillAvailable && source.SkillLevel is int level &&
-        EngineeringContent.IsRecipeUnlocked(level, RequirementFor(targetTab));
+    private static TechnologyKey RequirementKeyFor(EngineeringWorkbenchTab targetTab) =>
+        targetTab == EngineeringWorkbenchTab.Extraction
+            ? TechnologyKey.GeneEngineeringBasic
+            : TechnologyKey.GeneEngineeringAdvanced;
 
-    private string LockCondition(EngineeringWorkbenchTab targetTab)
-    {
-        int required = RequirementFor(targetTab);
-        string current = source.SkillAvailable && source.SkillLevel.HasValue && source.SkillLevel.Value >= 0 &&
-            source.SkillLevel.Value <= GeneticsSkillConfig.MaximumLevel
-            ? string.Format(CultureInfo.InvariantCulture, "Lv.{0}", source.SkillLevel.Value)
-            : text.Text("engineering.unlock.unknown");
-        return text.Format("engineering.unlock.condition", text.Text("skill.genetics.name"),
-            required.ToString(CultureInfo.InvariantCulture), current);
-    }
+    private int? EffectiveSkillLevel => source.SkillAvailable ? source.SkillLevel : null;
+
+    private bool IsTabUnlocked(EngineeringWorkbenchTab targetTab) =>
+        TechnologyUnlockResolver.IsUnlocked(config.Progression, EffectiveSkillLevel, RequirementKeyFor(targetTab));
+
+    private string LockCondition(EngineeringWorkbenchTab targetTab) =>
+        TechnologyUnlockResolver.DescribeRequirement(text, config.Progression, EffectiveSkillLevel,
+            RequirementKeyFor(targetTab));
 
     private string ReadOnlyReasonText()
     {
@@ -2966,8 +3025,9 @@ internal sealed class EngineeringWorkbenchViewModel : ObservableObject
     {
         foreach (var name in new[]
         {
-            nameof(Title), nameof(Subtitle), nameof(Tabs), nameof(ActiveTabName), nameof(ShowExtractionPlan),
-            nameof(ShowEditingPlan), nameof(IsActiveTabLocked), nameof(ActiveTabLockCondition), nameof(ShowLockedNotice),
+            nameof(Title), nameof(Subtitle), nameof(Tabs), nameof(ActiveTabName), nameof(HasActiveTab),
+            nameof(ShowExtractionPlan), nameof(ShowEditingPlan), nameof(IsActiveTabLocked),
+            nameof(ActiveTabLockCondition), nameof(ShowLockedNotice),
             nameof(LockedNoticeText), nameof(ActiveTabLockLabel),
             nameof(PickerHeader), nameof(PickerRoles), nameof(SourceFilters), nameof(PickerSearchText),
             nameof(PickerSearchPlaceholder), nameof(ShowUnavailableLabel), nameof(PickerEntries), nameof(IsPickerEmpty),

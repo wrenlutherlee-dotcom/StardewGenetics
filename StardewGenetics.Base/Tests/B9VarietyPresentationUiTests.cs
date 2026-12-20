@@ -283,7 +283,7 @@ public sealed class B9VarietyPresentationUiTests
         VarietyGenotypeLookup lookup=(species,key)=>registry.FindByGenotype(species,key);
         var vm=new BreedingWorkbenchViewModel(()=>source,env.Core.Query,env.Catalog,env.Config,env.Text,operations,
             varietyNameResolver:candidate=>VarietyPresentation.ResolvePredictionName(candidate,env.Catalog,
-                env.Core.Query,source.Difficulty,lookup));
+                env.Core.Query,source.Difficulty,lookup),skillLevelProvider:()=>10);
         vm.SelectPage(vm.Pages[3]);
         vm.SelectFirst(vm.Entries.Single(entry=>entry.Item.SlotIndex==1));
         vm.RunPrediction();

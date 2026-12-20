@@ -878,8 +878,23 @@ public sealed class ModEntry : Mod
         GeneticsProfessionEffects.ResolveBatchCapacity(baseMaximum,skillConfig.Effects,
             skillRegistrar.Registered&&skillRegistrar.HasActiveProfession("selection_expert"));
 
-    private int CurrentGeneticsSkillLevel()=>
-        skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level??0:0;
+    private int? CurrentGeneticsSkillLevel()
+    {
+        try{return skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;}
+        catch(Exception){return null;}
+    }
+
+    /// <summary>读取统一技术权限：技能未注册/档案未就绪/等级非法时 fail-closed 拒绝。</summary>
+    private bool IsTechnologyUnlocked(TechnologyKey key,out string condition)
+    {
+        int? level=CurrentGeneticsSkillLevel();
+        ProgressionConfig? progression=null;
+        try{progression=finalContent?.GetBreedingConfig().Progression;}
+        catch(Exception){progression=null;}
+        var text=new GeneticsBrowserText(k=>Helper.Translation.Get(k));
+        condition=TechnologyUnlockResolver.DescribeRequirement(text,progression,level,key);
+        return TechnologyUnlockResolver.IsUnlocked(progression,level,key);
+    }
 
     private IReadOnlyList<string>? ResolveBatchOutputs(string batchId)
     {
@@ -1054,14 +1069,15 @@ public sealed class ModEntry : Mod
         }
         if(e.Button.IsActionButton()&&WorkbenchContent.TryGetTargetWorkbench(e,out _))
         {
+            Helper.Input.Suppress(e.Button);
             if(TryOpenBreedingWorkbench(out var workbenchMessage))
             {
-                Helper.Input.Suppress(e.Button);
                 Monitor.Log("Breeding workbench opened.",LogLevel.Trace);
             }
             else if(!string.IsNullOrWhiteSpace(workbenchMessage))
             {
                 Monitor.Log($"Breeding workbench unavailable: {workbenchMessage}",LogLevel.Trace);
+                Game1.addHUDMessage(new HUDMessage(workbenchMessage,3500f,fadeIn:true){noIcon=true});
             }
             return;
         }
@@ -1074,11 +1090,24 @@ public sealed class ModEntry : Mod
             }
             else
             {
-                var notice=Helper.Translation.Get(EngineeringContent.GeneWorkbenchPendingNoticeKey).ToString();
-                if(!string.IsNullOrWhiteSpace(notice))Game1.addHUDMessage(new HUDMessage(notice));
+                string notice=Helper.Translation.Get(EngineeringContent.GeneWorkbenchPendingNoticeKey).ToString();
+                if(!string.IsNullOrWhiteSpace(geneMessage)&&!geneMessage.StartsWith("(no translation:",StringComparison.Ordinal))
+                    notice=geneMessage;
+                if(!string.IsNullOrWhiteSpace(notice))
+                    Game1.addHUDMessage(new HUDMessage(notice,3500f,fadeIn:true){noIcon=true});
                 if(!string.IsNullOrWhiteSpace(geneMessage))
                     Monitor.Log($"Gene engineering workbench unavailable: {geneMessage}",LogLevel.Trace);
             }
+            return;
+        }
+        if(e.Button.IsActionButton()&&Game1.player.CurrentItem is Item heldSeedling&&
+            heldSeedling.ItemId.StartsWith(BaseOfficialContent.SeedlingItemPrefix,StringComparison.Ordinal)&&
+            !IsTechnologyUnlocked(TechnologyKey.BreedingWorkbench,out var plantingCondition))
+        {
+            Helper.Input.Suppress(e.Button);
+            string locked=string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                Helper.Translation.Get("workbench.error.plant_locked").ToString(),plantingCondition);
+            Game1.addHUDMessage(new HUDMessage(locked,3500f,fadeIn:true){noIcon=true});
             return;
         }
         if(MatchKey(config.OpenCodexKey,BaseConfig.DefaultOpenCodexKey,e.Button))
@@ -1140,6 +1169,12 @@ public sealed class ModEntry : Mod
             message="Open the breeding workbench after a save has been loaded.";
             return false;
         }
+        if(!IsTechnologyUnlocked(TechnologyKey.BreedingWorkbench,out var breedingCondition))
+        {
+            message=string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                Helper.Translation.Get("workbench.unlock.locked").ToString(),breedingCondition);
+            return false;
+        }
         var viewModel=breedingRuntime.CreateViewModel();
         var opened=browserUi.OpenBreedingWorkbench(viewModel,Context.IsWorldReady);
         message=opened.Message;
@@ -1157,6 +1192,12 @@ public sealed class ModEntry : Mod
         if(!Context.IsWorldReady)
         {
             message="Open the gene engineering workbench after a save has been loaded.";
+            return false;
+        }
+        if(!IsTechnologyUnlocked(TechnologyKey.GeneEngineeringBasic,out var engineeringCondition))
+        {
+            message=string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                Helper.Translation.Get("gene_workbench.interaction.locked").ToString(),engineeringCondition);
             return false;
         }
         var viewModel=engineeringRuntime.CreateViewModel();

@@ -224,7 +224,7 @@ public sealed class B74PredictionAndEngineeringTests
         var operations=new B4FakeBreedingOperations();
         var vm=new BreedingWorkbenchViewModel(()=>source,env.Core.Query,env.Catalog,env.Config,
             B2TestSupport.EnglishText(),operations,evaluationService:service,
-            evaluationRuleSetProvider:()=>rules,saveScopeProvider:()=>"b74-save");
+            evaluationRuleSetProvider:()=>rules,saveScopeProvider:()=>"b74-save",skillLevelProvider:()=>10);
         vm.SelectPage(vm.Pages[3]);
         vm.SelectFirst(vm.Entries.Single());
         vm.RunPrediction();

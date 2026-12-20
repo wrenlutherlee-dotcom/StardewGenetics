@@ -103,9 +103,10 @@ internal static class GameplayProfessionPolicies
     internal static int RequiredEngineeringLevel(BreedingContentPack? breeding,HostEngineeringOperation operation)
     {
         var config=breeding!=null&&breeding.Valid()?breeding:BaseBreedingConfig.Default();
-        return operation==HostEngineeringOperation.Extraction
-            ?config.Progression.Technology.GeneEngineeringBasic
-            :config.Progression.Technology.GeneEngineeringAdvanced;
+        return TechnologyUnlockResolver.ConfiguredLevel(config.Progression,
+            operation==HostEngineeringOperation.Extraction
+                ?TechnologyKey.GeneEngineeringBasic
+                :TechnologyKey.GeneEngineeringAdvanced);
     }
 
     internal static bool Register(IGeneticsHostPolicyRegistry? registry,BreedingContentPack? breeding,
