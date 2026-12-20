@@ -903,8 +903,8 @@ public sealed class B84OfficialContentTests
         Assert.Equal(50,breeding.GeneEditingFee);
         Assert.Equal(50,breeding.GeneEditingModificationSurcharge);
         Assert.Equal(150,breeding.BlankCarrierPrice);
-        Assert.False(breeding.Progression.RealExperienceSettlementEnabled);
-        Assert.False(breeding.Progression.DailyPracticeSummaryEnabled);
+        Assert.True(breeding.Progression.RealExperienceSettlementEnabled);
+        Assert.True(breeding.Progression.DailyPracticeSummaryEnabled);
         Assert.Equal(5,breeding.Progression.Technology.GeneEngineeringBasic);
         Assert.Equal(8,breeding.Progression.Technology.GeneEngineeringAdvanced);
         Assert.Equal(new[]{("338",1),("334",1),("771",5)},

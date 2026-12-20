@@ -201,8 +201,8 @@ public sealed class B53ProgressionTests
             "assets","breeding.json")));
         var config=asset.Progression;
         Assert.True(config.Valid());
-        Assert.False(config.RealExperienceSettlementEnabled);
-        Assert.False(config.DailyPracticeSummaryEnabled);
+        Assert.True(config.RealExperienceSettlementEnabled);
+        Assert.True(config.DailyPracticeSummaryEnabled);
         Assert.Equal(25,config.Research.Species);
         Assert.Equal(20,config.Research.Allele);
         Assert.Equal(40,config.Research.Trait);
@@ -293,6 +293,7 @@ public sealed class B53ProgressionTests
         var (session,_)=Host();
         var gateway=new B53FakeSkillGateway();
         var closed=ProgressionConfig.Default();
+        closed.RealExperienceSettlementEnabled=false;
         string species=ContributionIdentity.SpeciesReference("sp.parsnip","schema",1);
         string trait=ContributionIdentity.TraitReference("sp.parsnip","schema",1,"effect.yield");
         var closedPlan=Run(session,gateway,closed,FactsInput(Owner,4,new ResearchFact(ResearchKind.Species,species),
@@ -1058,6 +1059,7 @@ public sealed class B53ProgressionTests
     public void ResearchOverviewShowsActualStatusesWithoutLeakingPrivateOrHiddenIdentifiers()
     {
         var config=ProgressionConfig.Default();
+        config.RealExperienceSettlementEnabled=false;
         var skill=GeneticsSkillConfig.Default();
         var text=B2TestSupport.EnglishText();
         var (session,_)=Host(new CodexSaveState {Difficulty=ResearchDifficulty.Hard});

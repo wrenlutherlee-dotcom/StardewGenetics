@@ -135,12 +135,7 @@ internal static class HostMarketPricing
     internal static int FinalizePrice(int vanillaPrice,double? multiplier)
     {
         if(multiplier is not double value)return vanillaPrice;
-        if(!TryApplyMultiplier(vanillaPrice,value,out int adjusted))return vanillaPrice;
-        // 正溢价在低价种子/产物上不能因整数截断被完全抹去：已有正溢价至少体现为 +1；
-        // 其余情况保持原版向零截断契约，商店显示/支付/回购/出货仍共用本终价。
-        if(adjusted==vanillaPrice&&value>1.0&&vanillaPrice>0&&vanillaPrice<int.MaxValue)
-            return vanillaPrice+1;
-        return adjusted;
+        return TryApplyMultiplier(vanillaPrice,value,out int adjusted)?adjusted:vanillaPrice;
     }
 }
 

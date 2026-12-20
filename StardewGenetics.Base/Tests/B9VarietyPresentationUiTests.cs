@@ -783,13 +783,13 @@ public sealed class B9VarietyPresentationUiTests
         Assert.Contains("byIdentity.TryGetValue",registry,StringComparison.Ordinal);
 
         var progression=ProgressionConfig.Default();
-        Assert.False(progression.RealExperienceSettlementEnabled);
-        Assert.False(progression.DailyPracticeSummaryEnabled);
+        Assert.True(progression.RealExperienceSettlementEnabled);
+        Assert.True(progression.DailyPracticeSummaryEnabled);
         string network=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host","SmapiNetworkAdapter.cs"));
         Assert.Contains("internal static readonly bool RealRemoteWritesEnabled=false;",network,StringComparison.Ordinal);
         string breedingAsset=File.ReadAllText(Path.Combine(baseDir,"assets","breeding.json"));
-        Assert.Contains("\"RealExperienceSettlementEnabled\": false",breedingAsset,StringComparison.Ordinal);
-        Assert.Contains("\"DailyPracticeSummaryEnabled\": false",breedingAsset,StringComparison.Ordinal);
+        Assert.Contains("\"RealExperienceSettlementEnabled\": true",breedingAsset,StringComparison.Ordinal);
+        Assert.Contains("\"DailyPracticeSummaryEnabled\": true",breedingAsset,StringComparison.Ordinal);
 
         string project=File.ReadAllText(Path.Combine(baseDir,"Tests","StardewGenetics.Base.Tests.csproj"));
         foreach(var linked in new[]

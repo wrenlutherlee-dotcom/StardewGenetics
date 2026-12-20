@@ -19,6 +19,7 @@ public sealed class ReproductionPipeline
     private readonly Func<string,IGeneticKernel?> kernel;
     private readonly Random random;
     private readonly OffspringDevelopment offspring;
+    private readonly MaterialCompatibilityCompletion compatibility;
 
     public ReproductionPipeline(DefinitionRegistry definitions, ReproductionRegistry rules,
         DevelopmentRules development, GametePermissions permissions,
@@ -31,6 +32,7 @@ public sealed class ReproductionPipeline
         this.offspring=offspring??new OffspringDevelopment(development);
         eligibility = new(rules,new MaterialValidation(definitions),r => development.Evaluate(r).Viable);
         fusion = new(definitions,permissions);
+        compatibility = new(definitions);
     }
 
     public ReproductionOutcome Execute(string ruleId, ReproductionParent first,
@@ -55,16 +57,24 @@ public sealed class ReproductionPipeline
         var a = kernel(first.Record.Material.Identity.SpeciesId);
         var b = second == null ? null : kernel(second.Record.Material.Identity.SpeciesId);
         if (a == null || !clonal && b == null) return new(ReproductionStatus.KernelUnavailable);
+        if (!compatibility.TryComplete(first.Record, out var completedFirst))
+            return new(ReproductionStatus.Rejected,Errors:new[]{ReproductionError.InvalidParent});
+        GeneticRecord? completedSecond = null;
+        if (!clonal && rule.Mode != ReproductionMode.SelfFertilization)
+        {
+            if (second == null || !compatibility.TryComplete(second.Record, out completedSecond))
+                return new(ReproductionStatus.Rejected,Errors:new[]{ReproductionError.InvalidParent});
+        }
         GeneticRecord child;
         if (clonal)
         {
-            child = a.CloneGeneticContent(first.Record);
+            child = a.CloneGeneticContent(completedFirst);
         }
         else
         {
             // 自交使用同一亲本快照，避免同 ID 的两份不同基因组被当作自交。
-            var donor = rule.Mode == ReproductionMode.SelfFertilization ? first.Record : second!.Record;
-            var ga = a.Extract(first.Record);
+            var donor = rule.Mode == ReproductionMode.SelfFertilization ? completedFirst : completedSecond!;
+            var ga = a.Extract(completedFirst);
             var gb = b!.Extract(donor);
             if (ga.Material.Genes.Count == 0 || gb.Material.Genes.Count == 0)
                 return new(ReproductionStatus.NoGamete);

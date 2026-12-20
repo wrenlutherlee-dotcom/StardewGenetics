@@ -234,11 +234,11 @@ public sealed class B5R1GameplayPoliciesTests
     }
 
     [Fact]
-    public void SilentSettlementRemainsDisabledAndUnimplementedProfessionsStayDeferred()
+    public void SinglePlayerSettlementEnabledAndUnimplementedProfessionsStayDeferred()
     {
         var progression=ProgressionConfig.Default();
-        Assert.False(progression.RealExperienceSettlementEnabled);
-        Assert.False(progression.DailyPracticeSummaryEnabled);
+        Assert.True(progression.RealExperienceSettlementEnabled);
+        Assert.True(progression.DailyPracticeSummaryEnabled);
         var effects=GeneticsSkillConfig.Default().Effects;
         Assert.Equal(0.75,effects.TraditionalBreedingCostMultiplier);
         Assert.Equal(1.25,effects.PropagationEfficiencyMultiplier);

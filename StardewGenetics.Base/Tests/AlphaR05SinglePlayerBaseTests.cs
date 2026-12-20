@@ -542,11 +542,11 @@ public sealed class AlphaR05SinglePlayerBaseTests
 
         // 科研经验核查记录：配置/真实结算/每日汇总/远端写入门禁保持关闭，不修改经验平衡。
         var progression=ProgressionConfig.Default();
-        Assert.False(progression.RealExperienceSettlementEnabled);
-        Assert.False(progression.DailyPracticeSummaryEnabled);
+        Assert.True(progression.RealExperienceSettlementEnabled);
+        Assert.True(progression.DailyPracticeSummaryEnabled);
         string breedingAsset=ReadRepo("StardewGenetics.Base","assets","breeding.json");
-        Assert.Contains("\"RealExperienceSettlementEnabled\": false",breedingAsset,StringComparison.Ordinal);
-        Assert.Contains("\"DailyPracticeSummaryEnabled\": false",breedingAsset,StringComparison.Ordinal);
+        Assert.Contains("\"RealExperienceSettlementEnabled\": true",breedingAsset,StringComparison.Ordinal);
+        Assert.Contains("\"DailyPracticeSummaryEnabled\": true",breedingAsset,StringComparison.Ordinal);
         string network=ReadRepo("StardewGenetics.Host","SmapiNetworkAdapter.cs");
         Assert.Contains("internal static readonly bool RealRemoteWritesEnabled=false;",network,
             StringComparison.Ordinal);

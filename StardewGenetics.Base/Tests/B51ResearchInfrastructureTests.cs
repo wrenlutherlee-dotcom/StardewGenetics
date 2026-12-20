@@ -526,8 +526,8 @@ public sealed class B51ResearchInfrastructureTests
         Assert.Equal(1,skillCallSites);
         var breeding=BaseBreedingConfig.ParseSingle(File.ReadAllText(Path.Combine(root,"StardewGenetics.Base",
             "assets","breeding.json")));
-        Assert.False(breeding.Progression.RealExperienceSettlementEnabled);
-        Assert.False(breeding.Progression.DailyPracticeSummaryEnabled);
+        Assert.True(breeding.Progression.RealExperienceSettlementEnabled);
+        Assert.True(breeding.Progression.DailyPracticeSummaryEnabled);
 
         string script=File.ReadAllText(Path.Combine(root,"scripts","package-dev.ps1"));
         foreach(var forbiddenDll in new[]

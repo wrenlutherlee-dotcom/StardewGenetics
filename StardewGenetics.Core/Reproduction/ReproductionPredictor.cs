@@ -15,7 +15,12 @@ internal sealed class ReproductionPredictor
 {
     internal const int MaxCombinationsLimit=100_000;
     private readonly GeneticsCore core;
-    internal ReproductionPredictor(GeneticsCore core)=>this.core=core;
+    private readonly MaterialCompatibilityCompletion compatibility;
+    internal ReproductionPredictor(GeneticsCore core)
+    {
+        this.core=core;
+        compatibility=new(core.Definitions);
+    }
 
     private sealed class ThrowRandom:Random
     {
@@ -94,6 +99,8 @@ internal sealed class ReproductionPredictor
             return Unsupported("core.prediction.custom_kernel",cap);
         if(!core.Definitions.TryGetSchema(parent.Record.Material.Identity.Schema,out var schema)||schema==null)
             return Unsupported("core.prediction.unknown_schema",cap);
+        if(!compatibility.TryComplete(parent.Record,out var completedParent))
+            return Unsupported("core.prediction.invalid_parent",cap);
         var limitation=DeterministicOffspringLimitation(rule.Id,species,schema);
         if(limitation!=null)return Unsupported(limitation,cap);
         IGeneticKernel? kernel;
@@ -101,14 +108,14 @@ internal sealed class ReproductionPredictor
         catch(Exception){return Unsupported("core.prediction.kernel_unavailable",cap);}
         if(kernel==null)return Unsupported("core.prediction.kernel_unavailable",cap);
         GeneticRecord child;
-        try{child=kernel.CloneGeneticContent(parent.Record);}
+        try{child=kernel.CloneGeneticContent(completedParent);}
         catch(ArgumentException){return Unsupported("core.prediction.invalid_parent",cap);}
         ReproductionOutcome outcome;
         try
         {
             outcome=core.CreateDeterministicOffspringDevelopment().Complete(child,rule.Id,
                 new[]{parent.IndividualId},new ThrowRandom(),rule.ParentPloidy,
-                parent.Record.Material.Ploidy,parent.Record.Material.Ploidy);
+                completedParent.Material.Ploidy,completedParent.Material.Ploidy);
         }
         catch(InvalidOperationException){return Unsupported("core.prediction.unexpected_randomness",cap);}
         var entry=new ReproductionPredictionOutcome(1,outcome.Status,outcome.Offspring,outcome.Assessment,outcome.Fusion);
@@ -124,15 +131,22 @@ internal sealed class ReproductionPredictor
             return Unsupported("core.prediction.unknown_schema",cap);
         if(donor.Record.Material.Identity.Schema!=schema.Identity)
             return Unsupported("core.prediction.incompatible_schema",cap);
-        var firstSpecies=first.Record.Material.Identity.SpeciesId;
-        var limitation=GameteEnumerationLimitation(first,firstSpecies,schema);
+        if(!compatibility.TryComplete(first.Record,out var completedFirst) ||
+            !compatibility.TryComplete(donor.Record,out var completedDonor))
+            return Unsupported("core.prediction.invalid_parent",cap);
+        bool self=rule.Mode==ReproductionMode.SelfFertilization;
+        if(self) completedDonor=completedFirst;
+        var normalizedFirst=new ReproductionParent(first.IndividualId,completedFirst);
+        var normalizedDonor=new ReproductionParent(donor.IndividualId,completedDonor);
+        var firstSpecies=completedFirst.Material.Identity.SpeciesId;
+        var limitation=GameteEnumerationLimitation(normalizedFirst,firstSpecies,schema);
         if(limitation!=null)return Unsupported(limitation,cap);
-        var donorSpecies=donor.Record.Material.Identity.SpeciesId;
-        limitation=GameteEnumerationLimitation(donor,donorSpecies,schema);
+        var donorSpecies=completedDonor.Material.Identity.SpeciesId;
+        limitation=GameteEnumerationLimitation(normalizedDonor,donorSpecies,schema);
         if(limitation!=null)return Unsupported(limitation,cap);
 
-        if(!CountGametes(first.Record,schema,core.SegregationOptionsFor(firstSpecies),out long firstCount) ||
-            !CountGametes(donor.Record,schema,core.SegregationOptionsFor(donorSpecies),out long donorCount))
+        if(!CountGametes(completedFirst,schema,core.SegregationOptionsFor(firstSpecies),out long firstCount) ||
+            !CountGametes(completedDonor,schema,core.SegregationOptionsFor(donorSpecies),out long donorCount))
             return new(ReproductionPredictionCapability.LimitExceeded,"core.prediction.combination_limit",
                 Array.Empty<ReproductionPredictionOutcome>(),long.MaxValue,cap);
         long total=MultiplySaturated(firstCount,donorCount);
@@ -141,13 +155,13 @@ internal sealed class ReproductionPredictor
                 Array.Empty<ReproductionPredictionOutcome>(),total,cap);
 
         var gametesA=new List<GeneticRecord>();
-        if(!EnumerateGametes(first.Record,schema,core.SegregationOptionsFor(firstSpecies),
+        if(!EnumerateGametes(completedFirst,schema,core.SegregationOptionsFor(firstSpecies),
                 gametesA,cap))return new(ReproductionPredictionCapability.LimitExceeded,
                 "core.prediction.combination_limit",Array.Empty<ReproductionPredictionOutcome>(),total,cap);
-        var gametesB=rule.Mode==ReproductionMode.SelfFertilization&&ReferenceEquals(donor,first)
+        var gametesB=self&&ReferenceEquals(donor,first)
             ?gametesA:new List<GeneticRecord>();
         if(!ReferenceEquals(gametesB,gametesA)&&
-            !EnumerateGametes(donor.Record,schema,core.SegregationOptionsFor(donorSpecies),gametesB,cap))
+            !EnumerateGametes(completedDonor,schema,core.SegregationOptionsFor(donorSpecies),gametesB,cap))
             return new(ReproductionPredictionCapability.LimitExceeded,"core.prediction.combination_limit",
                 Array.Empty<ReproductionPredictionOutcome>(),total,cap);
 
@@ -182,14 +196,14 @@ internal sealed class ReproductionPredictor
                             return Unsupported(targetLimitation,cap,total);
                         var parents=second==null?new[]{first.IndividualId}:
                             new[]{first.IndividualId,second.IndividualId};
-                        int secondPloidy=rule.Mode==ReproductionMode.SelfFertilization
-                            ?first.Record.Material.Ploidy
-                            :second?.Record.Material.Ploidy??first.Record.Material.Ploidy;
+                        int secondPloidy=self
+                            ?completedFirst.Material.Ploidy
+                            :completedDonor.Material.Ploidy;
                         try
                         {
                             outcome=core.CreateDeterministicOffspringDevelopment().Complete(
                                 fusion.Offspring,rule.Id,parents,new ThrowRandom(),rule.ParentPloidy,
-                                first.Record.Material.Ploidy,secondPloidy);
+                                completedFirst.Material.Ploidy,secondPloidy);
                         }
                         catch(InvalidOperationException){return Unsupported("core.prediction.unexpected_randomness",cap,total);}
                     }

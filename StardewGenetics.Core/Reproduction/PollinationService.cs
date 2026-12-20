@@ -26,6 +26,7 @@ public sealed partial class PollinationService
     private readonly Func<Random,string,IGeneticKernel?>? requestKernel;
     private readonly Func<string>? rulesRevision;
     private readonly OffspringDevelopment offspring;
+    private readonly MaterialCompatibilityCompletion compatibility;
     private readonly Dictionary<string,PollenTransfer> pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> consumed = new(StringComparer.Ordinal);
 
@@ -41,6 +42,7 @@ public sealed partial class PollinationService
         this.offspring=offspring??new OffspringDevelopment(development);
         eligibility=new(rules,new MaterialValidation(definitions),r=>development.Evaluate(r).Viable);
         fusion=new(definitions,permissions);
+        compatibility=new(definitions);
     }
 
     public PollinationResult Transfer(string id,string ruleId,ReproductionParent recipient,
@@ -77,7 +79,9 @@ public sealed partial class PollinationService
         var donor=rule.Mode==ReproductionMode.SelfFertilization?recipient:chosen.Donor;
         var k=requestRandom==null?kernel(donor.Record.Material.Identity.SpeciesId):requestKernel!(draw,donor.Record.Material.Identity.SpeciesId);
         if(k==null) return new(PollinationStatus.KernelUnavailable);
-        var pollen=k.Extract(donor.Record);
+        if(!compatibility.TryComplete(donor.Record,out var donorRecord))
+            return new(PollinationStatus.Rejected);
+        var pollen=k.Extract(donorRecord);
         if(pollen.Material.Genes.Count==0) return new(PollinationStatus.NoGamete);
         var transfer=new PollenTransfer(id,ruleId,recipient.IndividualId,recipient.Record.Material.Identity.SpeciesId,
             donor.IndividualId,Engineering.OperationRegistry.Snapshot(pollen),now,expiresAt,donor.Record.Material.Ploidy);
@@ -109,10 +113,13 @@ public sealed partial class PollinationService
         var activeRule=rule!;
         var k=requestRandom==null?kernel(t.RecipientSpecies):requestKernel!(draw,t.RecipientSpecies);
         if(k==null) return new(ReproductionStatus.KernelUnavailable);
-        var egg=k.Extract(recipient.Record);
+        if(!compatibility.TryComplete(recipient.Record,out var recipientRecord) ||
+            !compatibility.TryComplete(t.Pollen,out var pollen))
+            return new(ReproductionStatus.Rejected);
+        var egg=k.Extract(recipientRecord);
         pending.Remove(id); consumed.Add(id);
         if(egg.Material.Genes.Count==0) return new(ReproductionStatus.NoGamete);
-        var result=fusion.Combine(egg,t.Pollen,resolveOffspring,
+        var result=fusion.Combine(egg,pollen,resolveOffspring,
             (a,b)=>a==activeRule.SpeciesId && activeRule.CompatibleSpecies.Contains(b,StringComparer.Ordinal),activeRule.Fusion);
         if(result.Status!=FusionStatus.Formed) return new(ReproductionStatus.FusionFailed,Fusion:result.Status);
         return offspring.Complete(result.Offspring!,t.RuleId,new[]{t.RecipientId,t.DonorId},draw,activeRule.ParentPloidy,

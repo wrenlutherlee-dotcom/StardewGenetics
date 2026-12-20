@@ -1000,8 +1000,8 @@ public sealed class B73ProcessingContentAndEvaluationTests
         Assert.Equal("0.3.0-alpha",GeneticsApiVersion.Current);
         var breeding=BaseBreedingConfig.ParseSingle(File.ReadAllText(
             Path.Combine(baseDir,"assets","breeding.json")));
-        Assert.False(breeding.Progression.RealExperienceSettlementEnabled);
-        Assert.False(breeding.Progression.DailyPracticeSummaryEnabled);
+        Assert.True(breeding.Progression.RealExperienceSettlementEnabled);
+        Assert.True(breeding.Progression.DailyPracticeSummaryEnabled);
         string network=File.ReadAllText(Path.Combine(repo,"StardewGenetics.Host","SmapiNetworkAdapter.cs"));
         Assert.Contains("RealRemoteWritesEnabled=false",network,StringComparison.Ordinal);
         string? packageVersion=null;

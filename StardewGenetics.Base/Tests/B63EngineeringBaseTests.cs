@@ -118,8 +118,8 @@ public sealed class B63EngineeringBaseTests
         Assert.Equal(999,EngineeringContent.BlankCarrierMaximumStack);
         Assert.Equal(5,config.Progression.Technology.GeneEngineeringBasic);
         Assert.Equal(8,config.Progression.Technology.GeneEngineeringAdvanced);
-        Assert.False(config.Progression.RealExperienceSettlementEnabled);
-        Assert.False(config.Progression.DailyPracticeSummaryEnabled);
+        Assert.True(config.Progression.RealExperienceSettlementEnabled);
+        Assert.True(config.Progression.DailyPracticeSummaryEnabled);
         Assert.Equal(new[]{("338",1),("334",1),("771",5)},
             config.BlankCarrierRecipe.Select(item=>(item.ItemId,item.Count)).ToArray());
         Assert.Equal(new[]{("709",20),("335",10),("336",5),("338",10),("787",1)},
