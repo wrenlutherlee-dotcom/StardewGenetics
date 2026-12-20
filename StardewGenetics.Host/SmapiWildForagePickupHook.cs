@@ -21,6 +21,12 @@ internal static class SmapiWildForagePickupHook
 {
     private static Func<GameLocation,int,int,Farmer,bool?>? callback;
 
+    /// <summary>
+    /// Alpha.2 当前版本范围冻结：普通野外采集及地图自然刷新来源暂不开放遗传初始化。
+    /// 保留分类、规划、证据与恢复观察代码用于旧存档和历史恢复日志兼容，仅关闭运行时接管入口。
+    /// </summary>
+    internal static bool WildForageGeneticsTakeoverEnabled=>false;
+
     internal static void Install(Harmony harmony,Func<GameLocation,int,int,Farmer,bool?> handle)
     {
         ArgumentNullException.ThrowIfNull(harmony);
@@ -51,6 +57,7 @@ internal static class SmapiWildForagePickupHook
         Func<HostFounderSourceRequest,HostFounderSourceResolution>? resolveSource,bool blocked,
         Action<string>? log)
     {
+        if(!WildForageGeneticsTakeoverEnabled)return null;
         if(location==null||who==null||core?.Bindings==null||tileX<0||tileY<0)return null;
         var tile=new Vector2(tileX,tileY);
         if(!location.objects.TryGetValue(tile,out var spawned)||spawned==null)return null;

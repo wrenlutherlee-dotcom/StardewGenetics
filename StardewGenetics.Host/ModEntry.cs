@@ -268,7 +268,8 @@ public sealed class ModEntry : Mod
                     SmapiMaturityHook.Install(harmony,ApplyMaturity);
                     SmapiGroundPickupHook.Install(harmony,InterceptManagedGroundPickup,
                         InterceptManagedGroundRetirement,CanAcceptManagedGroundItem);
-                    SmapiWildForagePickupHook.Install(harmony,InterceptWildForagePickup);
+                    // Alpha.2 当前版本范围：普通野外采集及地图自然刷新来源不开放遗传初始化，
+                    // 不安装自然采集接管钩子；既有野生植物模板、旧材料与恢复证明代码保留用于兼容。
                     SmapiSpecialOrderRewardHook.Install(harmony,InterceptSpecialOrderReward);
                     SmapiMailAttachmentHook.Install(harmony,InterceptMailAttachment);
                     SmapiBatchHook.Install(harmony,InterceptManagedBatch,CanMoveManagedCursor,BlockUncertainCursorMove,
