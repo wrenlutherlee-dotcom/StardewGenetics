@@ -37,7 +37,7 @@ internal enum TastingPendingPhase
 /// <summary>
 /// B7.2 品鉴食用快照生命周期与成功证据验证（纯逻辑）：
 /// 快照绑定玩家/存档/载荷指纹并设有界 TTL；取消、失败、过期、存档切换或新食用事件都会清理旧快照，
-/// 只有原版接受食用且实际精确消耗 1 份（或移除最后 1 份）后才允许进入等待 doneEating 结算完成。
+/// 只有原版接受食用且实际精确消耗 1 份（或移除最后 1 份）后才允许取出快照完成品鉴。
 /// </summary>
 internal sealed class TastingPendingTracker
 {
@@ -91,7 +91,7 @@ internal sealed class TastingPendingTracker
         return true;
     }
 
-    /// <summary>完成原版 doneEating 结算后取出匹配快照；任何不匹配/过期/重复完成返回 null 并清理。</summary>
+    /// <summary>确认原版食用成功后取出匹配快照；任何不匹配/过期/重复读取返回 null 并清理。</summary>
     internal TastingPreEatSnapshot? Complete(string? playerId,string? saveId,string? payloadFingerprint,long tick)
     {
         if(pending==null||pending.Phase!=TastingPendingPhase.AwaitingCompletion)return null;

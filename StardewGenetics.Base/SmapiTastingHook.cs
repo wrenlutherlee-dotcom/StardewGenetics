@@ -6,7 +6,8 @@ namespace StardewGenetics.Base;
 
 /// <summary>
 /// Base 的品鉴观测 Harmony 补丁：
-/// 仅在 Host 现有 eatHeldObject 消耗/原版食用补丁之前捕获只读快照，并在原版方法返回及 doneEating 完成时读取结果；
+/// 仅在 Host 现有 eatHeldObject 消耗/原版食用补丁之前捕获只读快照，并在原版食用调用返回后确认消耗并完成品鉴展示；
+/// doneEating 钩子仅记录完成事件诊断，不阻断或重复品鉴；
 /// 不修改物品、库存、生命、体力或 Buff，不重复结算原版效果，不与 Host 消耗事务竞争写入。
 /// </summary>
 internal static class SmapiTastingHook

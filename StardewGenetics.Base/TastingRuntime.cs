@@ -12,7 +12,7 @@ namespace StardewGenetics.Base;
 /// <summary>
 /// B7.2 品鉴运行时：
 /// 复用 Host 只读身份/表型查询与现有原版食用消耗事务，食用前捕获不可变快照，
-/// 仅在原版食用被接受、Host 精确扣料且 doneEating 结算完成后记录首次堆叠等价品鉴；
+/// 在 Host 精确扣料且原版食用成功启动后立即计算并显示品鉴，再独立尝试首次堆叠等价知识登记；
 /// 反馈为非阻塞 HUD；客机/只读/损坏状态不写入权威记录；不修改原版生命/体力/Buff。
 /// </summary>
 internal sealed class TastingRuntime
@@ -36,6 +36,9 @@ internal sealed class TastingRuntime
     private long tickCounter;
     private string? activeSaveId;
     private string? activePlayerId;
+    private string? lastEatItemName;
+    private string? lastEatItemId;
+    private bool lastEatFinalized;
     private readonly HashSet<string> loggedDiagnostics=new(StringComparer.Ordinal);
 
     internal TastingRuntime(IModHelper helper,IMonitor monitor,BaseConfig config,
@@ -72,6 +75,9 @@ internal sealed class TastingRuntime
         activePlayerId=Game1.player?.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         awaitingHostSave=false;
         saveLoaded=true;
+        lastEatItemName=null;
+        lastEatItemId=null;
+        lastEatFinalized=false;
         loggedDiagnostics.Clear();
         if(hostApi==null||inspection==null||query==null||catalog==null)
             return;
@@ -102,6 +108,9 @@ internal sealed class TastingRuntime
         awaitingHostSave=false;
         activeSaveId=null;
         activePlayerId=null;
+        lastEatItemName=null;
+        lastEatItemId=null;
+        lastEatFinalized=false;
         loggedDiagnostics.Clear();
         tickCounter=0;
     }
@@ -110,6 +119,9 @@ internal sealed class TastingRuntime
     {
         pending.Cancel();
         controller.Close();
+        lastEatItemName=null;
+        lastEatItemId=null;
+        lastEatFinalized=false;
         loggedDiagnostics.Clear();
         hostApi=null;
         inspection=null;
@@ -143,23 +155,11 @@ internal sealed class TastingRuntime
             tickCounter++;
             controller.OnUpdateTicked();
             if(pending.Phase==TastingPendingPhase.None)return;
-            string? playerId=CurrentPlayerId();
-            string? saveId=activeSaveId??Constants.SaveFolderName;
-            bool isEating=Game1.player?.isEating==true;
-            string? payloadFingerprint=null;
-            var phaseBefore=pending.Phase;
-            if(phaseBefore==TastingPendingPhase.AwaitingCompletion&&Game1.player?.itemToEat is Item payload)
-                payloadFingerprint=TryItemFingerprint(payload);
-            pending.OnTick(playerId,saveId,isEating,payloadFingerprint,tickCounter);
-            if(phaseBefore!=TastingPendingPhase.None&&pending.Phase==TastingPendingPhase.None)
-            {
-                if(phaseBefore==TastingPendingPhase.AwaitingConsumption)
-                    LogOnce("tasting.consumption_not_confirmed",
-                        "Base tasting skipped: eating consumption was not confirmed before the pending snapshot expired.",LogLevel.Trace);
-                else
-                    LogOnce("tasting.completion_event_missing",
-                        "Base tasting skipped: vanilla doneEating completion was not observed before the pending snapshot expired.",LogLevel.Trace);
-            }
+            // 正常食用在同一调用栈内完成快照确认与品鉴；跨 tick 仍残留说明调用异常中断，
+            // 仅清理残留并记录原因，不把动画期间可变的 isEating/itemToEat 作为正常路径阻断条件。
+            var stalePhase=pending.Phase;
+            pending.Cancel();
+            Diagnostic($"Base tasting debug: stale snapshot cleared phase={stalePhase} reason=not_finalized_within_eat_call.");
         }
         catch(Exception ex)
         {
@@ -227,25 +227,37 @@ internal sealed class TastingRuntime
     /// <summary>在 Host 消耗事务之前捕获可信材料身份、客观表型、堆叠等价指纹与物品快照。</summary>
     internal TastingEatCallState? CaptureBeforeEating(Farmer? player)
     {
+        var active=player?.ActiveObject;
+        string activeName=active!=null?SafeDisplayName(active):"<none>";
+        string activeId=active?.QualifiedItemId??"<none>";
+        bool materialBound=active?.modData.ContainsKey(TastingContract.MaterialBindingKey)==true;
+        bool carrierBound=active?.modData.ContainsKey(TastingContract.CarrierBindingKey)==true;
+        string bindingKind=materialBound?"material":carrierBound?"carrier":"none";
+        lastEatItemName=activeName;
+        lastEatItemId=activeId;
+        lastEatFinalized=false;
+        Diagnostic($"Base tasting debug: eatHeldObject item='{activeName}' ({activeId}) geneticBinding={bindingKind}.");
         if(!CanObserveEating(player))
         {
-            LogOnce("tasting.capture_session_unavailable",
-                "Base tasting skipped: the eating session is not an eligible writable single-player host context.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=session_unavailable item='{activeName}' ({activeId}).");
             return null;
         }
-        if(player?.ActiveObject is not Object item)
+        if(active is not Object item)
         {
-            LogOnce("tasting.capture_no_active_object",
-                "Base tasting skipped: no active object was available before eating.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=no_active_object item='{activeName}' ({activeId}).");
+            return null;
+        }
+        if(!materialBound&&!carrierBound)
+        {
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=no_genetic_binding item='{activeName}' ({activeId}); tasting skipped.");
             return null;
         }
         pending.Cancel();
-        int index=player.CurrentToolIndex;
+        int index=player!.CurrentToolIndex;
         if(index<0||index>=player.Items.Count||!ReferenceEquals(player.Items[index],item)||
             item.Stack<=0)
         {
-            LogOnce("tasting.capture_slot_mismatch",
-                "Base tasting skipped: the active item did not match its inventory slot.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=slot_mismatch item='{activeName}' ({activeId}) index={index} stack={item.Stack}.");
             return null;
         }
         try
@@ -254,30 +266,26 @@ internal sealed class TastingRuntime
             if(lookup==null||lookup.Status!=HostMaterialLookupStatus.Available||!lookup.Resolved||
                 lookup.Material?.Record?.Material==null||lookup.Material.State!="core.active")
             {
-                LogOnce("tasting.capture_unbound_"+(int)(lookup?.Status??HostMaterialLookupStatus.Unavailable),
-                    $"Base tasting skipped: this item is not an active genetically bound material (status={lookup?.Status}).",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=material_lookup_failed status={lookup?.Status.ToString()??"null"} item='{activeName}' ({activeId}).");
                 return null;
             }
             if(!string.Equals(lookup.Material.Record.MaterialId,lookup.MaterialId,StringComparison.Ordinal))
             {
-                LogOnce("tasting.capture_identity_mismatch",
-                    "Base tasting skipped: the item binding did not match the resolved material identity.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=identity_mismatch item='{activeName}' ({activeId}).");
                 return null;
             }
             string? playerId=CurrentPlayerId();
             string? saveId=activeSaveId??Constants.SaveFolderName;
             if(playerId==null||string.IsNullOrWhiteSpace(saveId)||!TastingSaveStateCodec.ValidPlayerId(playerId))
             {
-                LogOnce("tasting.capture_owner_invalid",
-                    "Base tasting skipped: the player or save identity was unavailable for a tasting record.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=owner_invalid item='{activeName}' ({activeId}).");
                 return null;
             }
             var view=BuildItemView(item);
             string? stableFingerprint=TastingStackFingerprint.TryComputeItemFingerprint(view);
             if(stableFingerprint==null)
             {
-                LogOnce("tasting.capture_item_view_invalid",
-                    "Base tasting skipped: the item view could not be fingerprinted.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=item_view_invalid item='{activeName}' ({activeId}).");
                 return null;
             }
             var record=lookup.Material.Record;
@@ -286,8 +294,7 @@ internal sealed class TastingRuntime
                 candidate.Identity.Version==record.Material.Identity.Schema.Version);
             if(schema==null)
             {
-                LogOnce("tasting.capture_schema_missing",
-                    "Base tasting skipped: the genetic schema was not present in the frozen catalog.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=schema_missing item='{activeName}' ({activeId}).");
                 return null;
             }
             try
@@ -295,36 +302,31 @@ internal sealed class TastingRuntime
                 var validation=query!.Validate(record);
                 if(validation==null||validation.Count!=0)
                 {
-                    LogOnce("tasting.capture_record_invalid",
-                        "Base tasting skipped: the genetic record failed authoritative validation.",LogLevel.Trace);
+                    Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=record_invalid item='{activeName}' ({activeId}) errors={validation?.Count??-1}.");
                     return null;
                 }
             }
-            catch(Exception)
+            catch(Exception ex)
             {
-                LogOnce("tasting.capture_record_invalid",
-                    "Base tasting skipped: the genetic record failed authoritative validation.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=record_invalid exception={ex.GetType().Name} item='{activeName}' ({activeId}).");
                 return null;
             }
             if(!TastingStackFingerprint.TryCreate(new TastingStackInput(view,record,schema,true),
-                    out var stackIdentity,out _)||stackIdentity==null)
+                    out var stackIdentity,out var stackError)||stackIdentity==null)
             {
-                LogOnce("tasting.capture_stack_identity_invalid",
-                    "Base tasting skipped: the stack-equivalence identity could not be created.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=stack_identity_invalid detail={stackError??"unknown"} item='{activeName}' ({activeId}).");
                 return null;
             }
             if(!SmapiTastingRuntimeProbe.ProbeStaticStackContract(item,view,stableFingerprint,out var probeReason))
             {
                 // 静态堆叠探针仅作为 Harmony 兼容性诊断；品鉴资格以权威材料身份、表型记录、
                 // 实际消耗事务与堆叠等价指纹为准，不再因第三方堆叠补丁而阻断合法品鉴。
-                LogOnce("tasting.stack_probe_advisory:"+(probeReason??"unknown"),
-                    $"Base tasting stack probe reported '{probeReason??"unknown"}'; continuing with authoritative material/phenotype/consumption evidence.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: stack probe advisory='{probeReason??"unknown"}'; continuing with authoritative material/phenotype/consumption evidence.");
             }
             var phenotype=EvaluationPhenotypeAdapter.FromHostLookup(lookup,query,catalog);
             if(phenotype.Status!=EvaluationInputStatus.Trusted)
             {
-                LogOnce("tasting.capture_phenotype_untrusted",
-                    "Base tasting skipped: the authoritative phenotype was unavailable or untrusted.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=phenotype_untrusted item='{activeName}' ({activeId}).");
                 return null;
             }
             int day=CurrentGameDay();
@@ -334,18 +336,23 @@ internal sealed class TastingRuntime
                 view.RuntimeType,item.Stack,stableFingerprint,
                 lookup.MaterialId!,lookup.SpeciesId??record.Material.Identity.SpeciesId,
                 CategoryForItem(item),stackIdentity,phenotype);
-            if(!pending.BeginAttempt(snapshot,tickCounter))return null;
+            if(!pending.BeginAttempt(snapshot,tickCounter))
+            {
+                Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=pending_snapshot_invalid item='{activeName}' ({activeId}).");
+                return null;
+            }
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=True item='{activeName}' ({activeId}) materialId={lookup.MaterialId} speciesId={snapshot.SpeciesId} stack={item.Stack} phenotypeStatus={phenotype.Status} phenotypeEffects={phenotype.Effects.Count}.");
             return new TastingEatCallState(snapshot,item,index,item.Stack,stableFingerprint);
         }
         catch(Exception ex)
         {
-            MonitorLog($"Base tasting snapshot capture failed safely: {ex.GetType().Name}.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=exception:{ex.GetType().Name} item='{activeName}' ({activeId}).");
             pending.Cancel();
             return null;
         }
     }
 
-    /// <summary>在原版 eatHeldObject 返回后验证可信消耗成功证据；不执行任何物品/生命/体力/Buff 写入。</summary>
+    /// <summary>在原版 eatHeldObject 返回后验证可信消耗成功证据；确认成功后立即完成品鉴展示，不依赖动画结束事件。</summary>
     internal void OnEatingCallReturned(Farmer? player,TastingEatCallState? state)
     {
         if(state==null)return;
@@ -354,8 +361,7 @@ internal sealed class TastingRuntime
             if(player==null||!TastingEatingAuthority.IsObservedFarmer(Context.IsWorldReady,Context.IsMainPlayer,
                     player.IsLocalPlayer,ReferenceEquals(player,Game1.player)))
             {
-                LogOnce("tasting.consumption_authority_lost",
-                    "Base tasting skipped: the local host eating authority changed before consumption evidence was confirmed.",LogLevel.Trace);
+                Diagnostic("Base tasting debug: consumption confirmation failed reason=authority_lost.");
                 pending.Cancel();
                 state.Completed=true;
                 return;
@@ -404,12 +410,23 @@ internal sealed class TastingRuntime
                 playerId??string.Empty,saveId??string.Empty,vanillaAccepted,payloadIdentity,
                 payloadUnbound,slotStackAfter,remainingVerified);
             bool confirmed=pending.ConfirmConsumption(evidence,payloadFingerprint,tickCounter,state.Snapshot);
+            Diagnostic($"Base tasting debug: consumption confirmation confirmed={confirmed} accepted={vanillaAccepted} payloadIdentity={payloadIdentity} payloadUnbound={payloadUnbound} slotAfter={slotStackAfter} remainingVerified={remainingVerified?.ToString()??"n/a"} expectedSlotAfter={Math.Max(0,state.OriginalStack-1)} payloadFingerprintMatches={string.Equals(payloadFingerprint,state.StableItemFingerprint,StringComparison.Ordinal)}.");
             if(!confirmed)
             {
-                LogOnce("tasting.evidence_rejected",
-                    $"Base tasting skipped: consumption evidence was not confirmed (accepted={vanillaAccepted}, payloadIdentity={payloadIdentity}, payloadUnbound={payloadUnbound}, slotAfter={slotStackAfter}, remainingVerified={remainingVerified}).",
-                    LogLevel.Trace);
+                Diagnostic("Base tasting debug: tasting failed reason=consumption_evidence_rejected.");
                 pending.Cancel();
+            }
+            else
+            {
+                var snapshot=pending.Complete(playerId,saveId,payloadFingerprint,tickCounter);
+                if(snapshot==null)
+                {
+                    Diagnostic("Base tasting debug: tasting failed reason=confirmed_snapshot_missing.");
+                }
+                else
+                {
+                    FinalizeTasting(snapshot);
+                }
             }
             state.Completed=true;
         }
@@ -417,7 +434,7 @@ internal sealed class TastingRuntime
         {
             pending.Cancel();
             state.Completed=true;
-            MonitorLog($"Base tasting consumption evidence check failed safely: {ex.GetType().Name}.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: consumption confirmation failed reason=exception:{ex.GetType().Name}.");
         }
     }
 
@@ -425,13 +442,12 @@ internal sealed class TastingRuntime
     {
         if(state!=null&&state.Completed)return;
         if(pending.Phase!=TastingPendingPhase.None)
-            LogOnce("tasting.eat_call_aborted",
-                "Base tasting skipped: the vanilla eating call was aborted before consumption evidence was confirmed.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: tasting skipped reason=eat_call_aborted phase={pending.Phase}.");
         pending.Cancel();
         if(state!=null)state.Completed=true;
     }
 
-    /// <summary>原版 doneEating 完成后尝试记录首次品鉴并按配置显示非阻塞反馈。</summary>
+    /// <summary>原版 doneEating 完成事件的非阻断诊断观测；品鉴结果已在确认实际消耗后独立完成。</summary>
     internal void OnEatingCompleted(Farmer? player)
     {
         try
@@ -439,65 +455,91 @@ internal sealed class TastingRuntime
             if(player==null||!TastingEatingAuthority.IsObservedFarmer(Context.IsWorldReady,Context.IsMainPlayer,
                     player.IsLocalPlayer,ReferenceEquals(player,Game1.player)))
                 return;
-            string? playerId=CurrentPlayerId();
-            string? saveId=activeSaveId??Constants.SaveFolderName;
-            string? payloadFingerprint=player.itemToEat is Item payload?TryItemFingerprint(payload):null;
-            var snapshot=pending.Complete(playerId,saveId,payloadFingerprint,tickCounter);
-            if(snapshot==null)return;
-            if(controller.Role!=TastingSessionRole.Host||!controller.IsWritable||!HostStatusReady())
-            {
-                LogOnce("tasting.persistence_unavailable","Base tasting record skipped because the save state is read-only or unavailable; normal eating was unaffected.",LogLevel.Trace);
-                return;
-            }
+            if(lastEatItemName==null)return;
+            Diagnostic($"Base tasting debug: doneEating completion event observed item='{lastEatItemName}' ({lastEatItemId??"<none>"}) tastingFinalized={lastEatFinalized}.");
+            lastEatItemName=null;
+            lastEatItemId=null;
+            lastEatFinalized=false;
+        }
+        catch(Exception ex)
+        {
+            MonitorLog($"Base tasting completion observation failed safely: {ex.GetType().Name}.",LogLevel.Trace);
+        }
+    }
+
+    /// <summary>基于食用前可信快照计算感官评价并显示非阻塞反馈；持久化知识登记独立尝试且不阻断展示。</summary>
+    private void FinalizeTasting(TastingPreEatSnapshot snapshot)
+    {
+        string itemLabel=$"'{snapshot.ItemDisplayName}' ({snapshot.ItemQualifiedItemId})";
+        try
+        {
             EvaluationRuleSet? ruleSet;
             try{ruleSet=ruleSetProvider();}
-            catch(Exception){ruleSet=null;}
+            catch(Exception ex)
+            {
+                Diagnostic($"Base tasting debug: sensory projection failed reason=ruleset_exception:{ex.GetType().Name} item={itemLabel}.");
+                return;
+            }
             var subject=EvaluationSubject.RawMaterial(snapshot.SpeciesId,snapshot.ItemQualifiedItemId,snapshot.Category);
             var context=new EvaluationContext(BaseEvaluationContent.FreshEatingUseId,
-                EvaluationAuthority.HostAuthoritative,2,saveId??"default",false);
+                EvaluationAuthority.HostAuthoritative,2,snapshot.SaveId??"default",false);
             var projection=TastingSensoryProjector.Project(ruleSet,snapshot.Phenotype,subject,context,
                 effectRanges,evaluationService);
             if(!projection.Success||projection.Knowledge==null)
             {
-                LogOnce("tasting.projection_untrusted",
-                    "Base tasting projection was unavailable or untrusted; no tasting record or feedback was produced.",LogLevel.Trace);
+                Diagnostic($"Base tasting debug: sensory projection success=False reason={projection.Error??"unknown"} phenotypeEffects={snapshot.Phenotype.Effects.Count} item={itemLabel}; tasting skipped.");
                 return;
             }
-            var result=controller.TryRecord(snapshot.PlayerId,snapshot.Day,
-                config.MaxTastingRecordsPerPlayer,snapshot.StackIdentity,projection.Knowledge);
-            bool firstTime=result.Status==TastingOutcomeStatus.RecordedFirstTime;
-            switch(result.Status)
+            var knowledge=projection.Knowledge;
+            string sensory=knowledge.Observations.Count==0
+                ?"none"
+                :string.Join(",",knowledge.Observations.Select(observation=>observation.EffectId+"="+observation.Band));
+            string configuredSensory=ruleSet?.TastingSensoryEffectIds.Count.ToString(CultureInfo.InvariantCulture)??"0";
+            Diagnostic($"Base tasting debug: sensory projection success=True phenotypeStatus={snapshot.Phenotype.Status} phenotypeEffects={snapshot.Phenotype.Effects.Count} configuredSensoryTraits={configuredSensory} observations=[{sensory}] conclusion={knowledge.Conclusion} item={itemLabel}.");
+
+            TastingMutationResult? result=null;
+            string registrationDetail="not_attempted";
+            if(controller.Role!=TastingSessionRole.Host||!controller.IsWritable)
             {
-                case TastingOutcomeStatus.RecordedFirstTime:
-                    LogOnce("tasting.first_recorded:"+snapshot.StackIdentity.Fingerprint,
-                        $"Base tasting first-time record stored ({snapshot.ItemQualifiedItemId}, observations="+
-                        $"{(result.Observations??projection.Knowledge.Observations).Count}).",LogLevel.Trace);
-                    break;
-                case TastingOutcomeStatus.Duplicate:
-                    LogOnce("tasting.duplicate:"+snapshot.StackIdentity.Fingerprint,
-                        "Base tasting skipped new knowledge registration: this stack-equivalence class was already tasted by the player.",LogLevel.Trace);
-                    break;
-                case TastingOutcomeStatus.CapacityExceeded:
-                    LogOnce("tasting.capacity","Base tasting capacity limit reached; no new record was stored and normal eating was unaffected.",LogLevel.Trace);
-                    break;
-                case TastingOutcomeStatus.PersistenceUnavailable:
-                    LogOnce("tasting.persistence_unavailable","Base tasting persistence is unavailable for this save; no new record was stored and normal eating was unaffected.",LogLevel.Trace);
-                    break;
-                default:
-                    LogOnce("tasting.input_untrusted","Base tasting input was not trusted; no new record was stored and normal eating was unaffected.",LogLevel.Trace);
-                    break;
+                registrationDetail="save_state_read_only_or_unavailable";
             }
-            if(config.ShowTastingFeedback)
-                ShowFeedback(snapshot.ItemDisplayName,projection.Knowledge.Observations,
-                    projection.Knowledge.Conclusion,firstTime);
+            else if(!HostStatusReady())
+            {
+                registrationDetail="host_status_unavailable";
+            }
             else
-                LogOnce("tasting.hud_disabled",
-                    "Base tasting feedback HUD is disabled by ShowTastingFeedback=false; knowledge registration behavior is unchanged.",LogLevel.Trace);
+            {
+                try
+                {
+                    result=controller.TryRecord(snapshot.PlayerId,snapshot.Day,
+                        config.MaxTastingRecordsPerPlayer,snapshot.StackIdentity,knowledge);
+                    registrationDetail=result.Error??result.Status.ToString();
+                }
+                catch(Exception ex)
+                {
+                    registrationDetail="exception:"+ex.GetType().Name;
+                }
+            }
+            bool firstTime=result?.Status==TastingOutcomeStatus.RecordedFirstTime;
+            string registrationStatus=result?.Status.ToString()??(registrationDetail.StartsWith("exception:",StringComparison.Ordinal)?"Failed":"NotAttempted");
+            Diagnostic($"Base tasting debug: knowledge registration status={registrationStatus} firstTime={firstTime} detail={registrationDetail} knowledgeId={knowledge.KnowledgeId} item={itemLabel}.");
+
+            if(config.ShowTastingFeedback)
+            {
+                bool hudQueued=ShowFeedback(snapshot.ItemDisplayName,knowledge.Observations,
+                    knowledge.Conclusion,firstTime);
+                lastEatFinalized=true;
+                Diagnostic($"Base tasting debug: tasting success=True feedbackShown={hudQueued} hudQueued={hudQueued} firstTime={firstTime} item={itemLabel}.");
+            }
+            else
+            {
+                lastEatFinalized=true;
+                Diagnostic($"Base tasting debug: tasting success=True feedbackShown=False hudQueued=False reason=show_tasting_feedback_disabled item={itemLabel}.");
+            }
         }
         catch(Exception ex)
         {
-            pending.Cancel();
-            MonitorLog($"Base tasting record failed safely after eating: {ex.GetType().Name}.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: tasting success=False reason=exception:{ex.GetType().Name} item={itemLabel}.");
         }
     }
 
@@ -517,7 +559,7 @@ internal sealed class TastingRuntime
         }
     }
 
-    private void ShowFeedback(string itemName,IReadOnlyList<SensoryObservation> observations,
+    private bool ShowFeedback(string itemName,IReadOnlyList<SensoryObservation> observations,
         TastingConclusion conclusion,bool firstTime)
     {
         try
@@ -529,20 +571,28 @@ internal sealed class TastingRuntime
                 return string.IsNullOrWhiteSpace(value)||string.Equals(value,key,StringComparison.Ordinal)
                     ?null:value;
             },firstTime);
-            if(string.IsNullOrWhiteSpace(message))return;
-            Game1.addHUDMessage(new HUDMessage(message,6000f,fadeIn:true));
+            if(string.IsNullOrWhiteSpace(message))
+            {
+                Diagnostic("Base tasting debug: feedback HUD not queued reason=empty_message.");
+                return false;
+            }
+            var hud=new HUDMessage(message,6000f,fadeIn:true);
+            Game1.addHUDMessage(hud);
+            bool queued=Game1.hudMessages!=null&&Game1.hudMessages.Any(existing=>
+                ReferenceEquals(existing,hud)||
+                string.Equals(existing?.message,message,StringComparison.Ordinal));
+            if(!queued)
+                Diagnostic($"Base tasting debug: feedback HUD not found in Game1.hudMessages after addHUDMessage (queueCount={Game1.hudMessages?.Count??-1}).");
+            return queued;
         }
         catch(Exception ex)
         {
-            MonitorLog($"Base tasting feedback failed safely: {ex.GetType().Name}.",LogLevel.Trace);
+            Diagnostic($"Base tasting debug: feedback HUD failed reason=exception:{ex.GetType().Name}.");
+            return false;
         }
     }
 
-    private void LogOnce(string key,string message,LogLevel level)
-    {
-        if(!loggedDiagnostics.Add(key))return;
-        MonitorLog(message,level);
-    }
+    private void Diagnostic(string message)=>MonitorLog(message,LogLevel.Debug);
 
     private void MonitorLog(string message,LogLevel level)
     {
