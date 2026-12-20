@@ -11,6 +11,7 @@ internal static class GmcmConfigBindings
     internal const string FieldShowGeneticTooltips="ShowGeneticTooltips";
     internal const string FieldShowInspectHints="ShowInspectHints";
     internal const string FieldShowTastingFeedback="ShowTastingFeedback";
+    internal const string FieldShowExperienceFeedback="ShowExperienceFeedback";
     internal const string FieldResearchDifficulty="ResearchDifficulty";
 
     internal static readonly string[] DifficultyValues=
@@ -24,7 +25,7 @@ internal static class GmcmConfigBindings
     internal static readonly string[] LocalPreferenceFieldIds=
     {
         FieldOpenCodexKey,FieldInspectKey,FieldOpenGeneBankKey,FieldUprootKey,FieldUprootModifier,
-        FieldShowGeneticTooltips,FieldShowInspectHints,FieldShowTastingFeedback
+        FieldShowGeneticTooltips,FieldShowInspectHints,FieldShowTastingFeedback,FieldShowExperienceFeedback
     };
 
     /// <summary>将科研难度格式化为 GMCM 下拉选项使用的稳定枚举名称。</summary>

@@ -115,6 +115,10 @@ internal static class GmcmConfigIntegration
                 ()=>config.ShowTastingFeedback,value=>config.ShowTastingFeedback=value,
                 text("gmcm.show-tasting-feedback.name"),text("gmcm.show-tasting-feedback.tooltip"),
                 GmcmConfigBindings.FieldShowTastingFeedback);
+            api.AddBoolOption(manifest,
+                ()=>config.ShowExperienceFeedback,value=>config.ShowExperienceFeedback=value,
+                text("gmcm.show-experience-feedback.name"),text("gmcm.show-experience-feedback.tooltip"),
+                GmcmConfigBindings.FieldShowExperienceFeedback);
             if(codexRuntime!=null)
             {
                 api.AddSectionTitle(manifest,text(SectionDifficulty),
@@ -213,6 +217,9 @@ internal static class GmcmConfigIntegration
                     break;
                 case GmcmConfigBindings.FieldShowTastingFeedback:
                     if(rawValue is bool tasting){config.ShowTastingFeedback=tasting;changed=true;}
+                    break;
+                case GmcmConfigBindings.FieldShowExperienceFeedback:
+                    if(rawValue is bool experience){config.ShowExperienceFeedback=experience;changed=true;}
                     break;
                 default:
                     break;

@@ -24,6 +24,8 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
         "Genetics skill registration has not been attempted.");
 
     internal bool Registered=>gate.State==GeneticsSkillRegistrationState.Registered&&registeredSkill!=null;
+    /// <summary>已注册遗传学技能的现有 16×16 图标纹理；未注册时为 null，供经验提示复用。</summary>
+    internal Texture2D? SkillIconTexture=>Registered?registeredSkill?.Icon:null;
     internal GeneticsSkillRegistrationResult LastResult=>lastResult;
 
     /// <summary>

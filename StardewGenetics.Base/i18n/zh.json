@@ -1422,6 +1422,8 @@
   "gmcm.show-inspect-hints.tooltip": "在遗传悬停提示中显示检视按键提示（默认开启）。修改后立即生效；仅影响本地显示，不改变存档知识。",
   "gmcm.show-tasting-feedback.name": "显示首次品鉴反馈",
   "gmcm.show-tasting-feedback.tooltip": "首次品鉴后显示非阻塞提示（默认开启）。关闭后仍会正常记录品鉴状态。修改后立即生效；仅影响本地显示。",
+  "gmcm.show-experience-feedback.name": "显示遗传学经验增长提示",
+  "gmcm.show-experience-feedback.tooltip": "显示轻量的遗传学经验即时增长提示（默认开启）。关闭后不影响实际经验发放、科研发现提示、每日实践经验汇总或技能升级。修改后立即生效；仅影响本地显示。",
   "workbench.error.extension_version": "育种存档数据版本不受支持。",
   "workbench.error.inventory_unavailable": "无法安全读取背包库存。",
   "workbench.error.material_invalid": "该遗传材料已不满足此操作的有效性要求。",
@@ -1450,6 +1452,7 @@
   "progression.notice.research-xp-breakthrough": "重大突破！科研经验 +{0}（科研贡献 {1} 项）。",
   "progression.notice.practice-xp": "实践经验 +{0}。",
   "progression.notice.backfill-xp": "已补发历史科研经验：+{0}（{1} 项科研成果）。",
+  "progression.notice.experience-gain": "遗传学 +{0} XP",
   "progression.notice.settlement-pending": "经验结算结果不确定；为避免重复发放，不会自动重试。",
   "progression.notice.settlement-deferred": "未能先保存结算状态，本次未尝试发放经验。",
   "tasting.feedback.repeat-title": "品鉴风味：{0}"

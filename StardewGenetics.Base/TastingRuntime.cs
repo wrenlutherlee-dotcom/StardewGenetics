@@ -341,8 +341,9 @@ internal sealed class TastingRuntime
                 Diagnostic($"Base tasting debug: pre-eat snapshot captured=False reason=pending_snapshot_invalid item='{activeName}' ({activeId}).");
                 return null;
             }
-            Diagnostic($"Base tasting debug: pre-eat snapshot captured=True item='{activeName}' ({activeId}) materialId={lookup.MaterialId} speciesId={snapshot.SpeciesId} stack={item.Stack} phenotypeStatus={phenotype.Status} phenotypeEffects={phenotype.Effects.Count}.");
-            return new TastingEatCallState(snapshot,item,index,item.Stack,stableFingerprint);
+            var displayItem=CreateSafeDisplayItem(item);
+            Diagnostic($"Base tasting debug: pre-eat snapshot captured=True item='{activeName}' ({activeId}) materialId={lookup.MaterialId} speciesId={snapshot.SpeciesId} stack={item.Stack} phenotypeStatus={phenotype.Status} phenotypeEffects={phenotype.Effects.Count} displayIconResolved={displayItem!=null}.");
+            return new TastingEatCallState(snapshot,item,index,item.Stack,stableFingerprint,displayItem);
         }
         catch(Exception ex)
         {
@@ -425,7 +426,7 @@ internal sealed class TastingRuntime
                 }
                 else
                 {
-                    FinalizeTasting(snapshot);
+                    FinalizeTasting(snapshot,state.DisplayItem);
                 }
             }
             state.Completed=true;
@@ -468,7 +469,7 @@ internal sealed class TastingRuntime
     }
 
     /// <summary>基于食用前可信快照计算感官评价并显示非阻塞反馈；持久化知识登记独立尝试且不阻断展示。</summary>
-    private void FinalizeTasting(TastingPreEatSnapshot snapshot)
+    private void FinalizeTasting(TastingPreEatSnapshot snapshot,Item? displayItem)
     {
         string itemLabel=$"'{snapshot.ItemDisplayName}' ({snapshot.ItemQualifiedItemId})";
         try
@@ -527,9 +528,9 @@ internal sealed class TastingRuntime
             if(config.ShowTastingFeedback)
             {
                 bool hudQueued=ShowFeedback(snapshot.ItemDisplayName,knowledge.Observations,
-                    knowledge.Conclusion,firstTime);
+                    knowledge.Conclusion,firstTime,displayItem);
                 lastEatFinalized=true;
-                Diagnostic($"Base tasting debug: tasting success=True feedbackShown={hudQueued} hudQueued={hudQueued} firstTime={firstTime} item={itemLabel}.");
+                Diagnostic($"Base tasting debug: tasting success=True feedbackShown={hudQueued} hudQueued={hudQueued} iconResolved={displayItem!=null} firstTime={firstTime} item={itemLabel}.");
             }
             else
             {
@@ -560,7 +561,7 @@ internal sealed class TastingRuntime
     }
 
     private bool ShowFeedback(string itemName,IReadOnlyList<SensoryObservation> observations,
-        TastingConclusion conclusion,bool firstTime)
+        TastingConclusion conclusion,bool firstTime,Item? displayItem)
     {
         try
         {
@@ -577,6 +578,8 @@ internal sealed class TastingRuntime
                 return false;
             }
             var hud=new HUDMessage(message,6000f,fadeIn:true);
+            if(displayItem!=null)hud.messageSubject=displayItem;
+            else hud.noIcon=true;
             Game1.addHUDMessage(hud);
             bool queued=Game1.hudMessages!=null&&Game1.hudMessages.Any(existing=>
                 ReferenceEquals(existing,hud)||
@@ -622,6 +625,27 @@ internal sealed class TastingRuntime
 
     private static string? CategoryForItem(Item item)=>TrustedItemCategoryResolver.FromItem(item);
 
+    /// <summary>创建仅用于 HUD 物品图标的独立展示副本；移除遗传绑定与模组元数据，不入库也不参与任何事务。</summary>
+    private static Item? CreateSafeDisplayItem(Item source)
+    {
+        try
+        {
+            var copy=source.getOne();
+            if(copy==null||ReferenceEquals(copy,source)||copy.Stack<=0)return null;
+            copy.Stack=1;
+            var keys=copy.modData.Keys
+                .Where(key=>key==TastingContract.MaterialBindingKey||key==TastingContract.CarrierBindingKey||
+                    key.StartsWith("StardewGenetics.",StringComparison.Ordinal))
+                .ToArray();
+            foreach(string key in keys)copy.modData.Remove(key);
+            return copy.QualifiedItemId==source.QualifiedItemId?copy:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
+    }
+
     private static TastingStackItemView BuildItemView(Item item)=>SmapiTastingRuntimeProbe.BuildItemView(item);
 
     private static string? TryItemFingerprint(Item item)
@@ -635,13 +659,14 @@ internal sealed class TastingRuntime
 internal sealed class TastingEatCallState
 {
     internal TastingEatCallState(TastingPreEatSnapshot snapshot,Item originalItem,int inventoryIndex,
-        int originalStack,string stableItemFingerprint)
+        int originalStack,string stableItemFingerprint,Item? displayItem=null)
     {
         Snapshot=snapshot;
         OriginalItem=originalItem;
         InventoryIndex=inventoryIndex;
         OriginalStack=originalStack;
         StableItemFingerprint=stableItemFingerprint;
+        DisplayItem=displayItem;
     }
 
     internal TastingPreEatSnapshot Snapshot {get;}
@@ -649,5 +674,6 @@ internal sealed class TastingEatCallState
     internal int InventoryIndex {get;}
     internal int OriginalStack {get;}
     internal string StableItemFingerprint {get;}
+    internal Item? DisplayItem {get;}
     internal bool Completed {get;set;}
 }

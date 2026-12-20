@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Xna.Framework.Graphics;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Events;
@@ -25,6 +26,7 @@ internal sealed class CodexRuntime
     private const int MaximumPendingItems=64;
     private const int MaximumPendingKnowledgeEvents=128;
     private const int MaximumPendingKnowledgePayloadChars=2_000_000;
+    private const int ExperienceFeedbackAggregationTicks=60;
 
     private sealed record KnowledgeEvent(string Type,string SubjectId,string Payload,string TransactionId,int Index,
         string? CandidateOwnerId,int EventDay);
@@ -54,6 +56,8 @@ internal sealed class CodexRuntime
     private long nextGuestSyncRequestTick;
     private int pendingDelayTicks;
     private int dayPracticeExperience;
+    private int pendingExperienceFeedback;
+    private long experienceFeedbackDueTick=long.MaxValue;
     private int? lastObservedSkillLevel;
     private string? lastProgressionWarning;
     private long nextSkillObservationTick;
@@ -82,6 +86,7 @@ internal sealed class CodexRuntime
     internal ISkillExperienceGateway? SkillGateway {get;set;}
     internal Func<ProgressionOverview>? OverviewProvider {get;set;}
     internal Func<SkillProgressSnapshot?>? SkillProgressProvider {get;set;}
+    internal Func<Texture2D?>? SkillIconTextureProvider {get;set;}
     internal Func<string,IReadOnlyList<string>?>? BatchOutputsResolver {get;set;}
     internal VarietyGenotypeLookup? VarietyLookup {get;set;}
     internal Func<object?,string,VarietyMutationResult>? RegisterVarietyFromEntity {get;set;}
@@ -128,6 +133,8 @@ internal sealed class CodexRuntime
         DetachKnowledgeEvents();
         knowledgeEventOverflowLogged=false;
         dayPracticeExperience=0;
+        pendingExperienceFeedback=0;
+        experienceFeedbackDueTick=long.MaxValue;
         lastObservedSkillLevel=null;
         lastProgressionWarning=null;
         nextSkillObservationTick=tickCounter+60;
@@ -190,6 +197,8 @@ internal sealed class CodexRuntime
         Hover.Clear();
         ClearCaches();
         dayPracticeExperience=0;
+        pendingExperienceFeedback=0;
+        experienceFeedbackDueTick=long.MaxValue;
         lastObservedSkillLevel=null;
         lastProgressionWarning=null;
         nextProgressionBackfillTick=long.MaxValue;
@@ -259,6 +268,18 @@ internal sealed class CodexRuntime
         {
             RequestHostSnapshot();
             nextGuestSyncRequestTick=tickCounter+600;
+        }
+        if(pendingExperienceFeedback>0)
+        {
+            if(!config.ShowExperienceFeedback)
+            {
+                pendingExperienceFeedback=0;
+                experienceFeedbackDueTick=long.MaxValue;
+            }
+            else if(tickCounter>=experienceFeedbackDueTick)
+            {
+                FlushExperienceFeedback();
+            }
         }
         if(pendingUiRefresh)
         {
@@ -862,8 +883,7 @@ internal sealed class CodexRuntime
             if(plan.IsBackfill)
             {
                 if(success)
-                    ShowHud(Text.Format("progression.notice.backfill-xp",plan.TotalExperience,
-                        plan.BackfilledAwardCount));
+                    QueueExperienceFeedback(plan.TotalExperience);
                 else if(execution.Registered)
                     ShowHud(Text.Text(execution.Called
                         ?"progression.notice.settlement-pending"
@@ -880,7 +900,6 @@ internal sealed class CodexRuntime
                 return;
             }
             bool research=plan.ResearchExperience>0&&plan.NewAwards.Count>0;
-            bool practice=plan.PracticeExperience>0;
             if(plan.ShouldCallSkill&&!success&&execution.Registered)
             {
                 ShowHud(Text.Text(execution.Called
@@ -901,12 +920,46 @@ internal sealed class CodexRuntime
                 ShowHud(Text.Format(major
                     ?"progression.notice.breakthrough":"progression.notice.research",plan.NewAwards.Count));
             }
-            if(practice&&success)
-                ShowHud(Text.Format("progression.notice.practice-xp",plan.PracticeExperience));
+            if(success)
+            {
+                // 科研发现提示已展示实际科研经验时，仅对尚未展示的实践经验（或兜底剩余经验）排队独立增长提示。
+                int alreadyNotified=research?plan.ResearchExperience:0;
+                int independent=Math.Max(0,plan.TotalExperience-alreadyNotified);
+                if(independent>0)QueueExperienceFeedback(independent);
+            }
         }
         catch(Exception ex)
         {
             monitor.Log($"Base progression feedback failed: {ex.GetType().Name}.",LogLevel.Trace);
+        }
+    }
+
+    /// <summary>将实际成功发放的经验加入约 1 秒内存聚合窗口；不写存档、不修改经验结算。</summary>
+    private void QueueExperienceFeedback(int actualExperience)
+    {
+        if(actualExperience<=0||!config.ShowExperienceFeedback)return;
+        if(pendingExperienceFeedback<=0)
+            experienceFeedbackDueTick=tickCounter+ExperienceFeedbackAggregationTicks;
+        pendingExperienceFeedback=(int)Math.Min(int.MaxValue,
+            (long)pendingExperienceFeedback+actualExperience);
+    }
+
+    /// <summary>输出一条聚合后的技能图标经验增长 HUD；关闭配置时静默丢弃且不影响经验本身。</summary>
+    private void FlushExperienceFeedback()
+    {
+        int amount=pendingExperienceFeedback;
+        pendingExperienceFeedback=0;
+        experienceFeedbackDueTick=long.MaxValue;
+        if(amount<=0||!config.ShowExperienceFeedback)return;
+        try
+        {
+            Texture2D? icon=null;
+            try{icon=SkillIconTextureProvider?.Invoke();}catch(Exception){icon=null;}
+            GeneticsExperienceHud.ShowGain(Text.Format("progression.notice.experience-gain",amount),icon);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base experience feedback failed: {ex.GetType().Name}.",LogLevel.Trace);
         }
     }
 

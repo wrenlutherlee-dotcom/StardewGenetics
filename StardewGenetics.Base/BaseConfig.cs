@@ -39,6 +39,9 @@ internal sealed class BaseConfig
     /// <summary>是否显示首次品鉴非阻塞反馈；关闭后仍正常记录个人与共享品鉴状态。</summary>
     public bool ShowTastingFeedback {get;set;}=true;
 
+    /// <summary>是否显示遗传学经验即时增长提示；关闭后不影响实际经验发放、科研发现、每日实践汇总及技能升级。</summary>
+    public bool ShowExperienceFeedback {get;set;}=true;
+
     /// <summary>每位玩家最多保存的首次品鉴记录数；默认 16384，规范化时夹取到安全硬上限。</summary>
     public int MaxTastingRecordsPerPlayer {get;set;}=TastingContract.DefaultMaxRecordsPerPlayer;
 
@@ -74,5 +77,6 @@ internal sealed class BaseConfig
         ShowGeneticTooltips=true;
         ShowInspectHints=true;
         ShowTastingFeedback=true;
+        ShowExperienceFeedback=true;
     }
 }

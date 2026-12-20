@@ -88,6 +88,7 @@ public sealed class ModEntry : Mod
         codexRuntime.ProgressionConfigProvider=()=>finalContent.GetBreedingConfig().Progression;
         codexRuntime.SkillGateway=skillRegistrar;
         codexRuntime.SkillProgressProvider=()=>skillRegistrar.Registered?skillRegistrar.ReadProgress():null;
+        codexRuntime.SkillIconTextureProvider=()=>skillRegistrar.SkillIconTexture;
         codexRuntime.OverviewProvider=()=>ProgressionOverviewBuilder.Build(codexRuntime.Session,
             finalContent.GetBreedingConfig().Progression,skillConfig,
             new GeneticsBrowserText(key=>Helper.Translation.Get(key)),codexRuntime.CurrentPlayerId,
