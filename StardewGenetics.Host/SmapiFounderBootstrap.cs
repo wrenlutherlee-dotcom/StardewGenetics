@@ -45,6 +45,146 @@ internal sealed class SmapiFounderBootstrap
         random=new CalculationRandom(this.secret);
     }
 
+    /// <summary>
+    /// 读档后，在无未决恢复意图的会话中补登记唯一可认证的孤儿普通种子。
+    /// 物品已带正确身份，因此联合事务只确认原实体并提交缺失的 Core 记录；
+    /// 不删除或改写物品、不重新分配身份、不恢复无法证明的遗传材料。
+    /// </summary>
+    internal FounderBootstrapReport RecoverMissingPlainFounder(Farmer player)
+    {
+        FounderBootstrapReport None()=>new(0,null,Array.Empty<InventoryScanIssue>());
+        FounderBootstrapReport Reject(InventoryAddress address,string code)=>
+            new(0,JointCommitStatus.Rejected,new[]{new InventoryScanIssue(address,code)});
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen)return None();
+        // 只有简单普通种子物品才进入此路径；无绑定候选时不恢复 Core。
+        var seeds=player.Items.Select((item,index)=>(Item:item,Index:index))
+            .Where(x=>x.Item is StardewValley.Object seed&&
+                seed.GetType()==typeof(StardewValley.Object)&&!seed.bigCraftable.Value&&
+                seed.Category==-74&&seed.modData.ContainsKey(SmapiMaterialBinding.Key))
+            .ToArray();
+        if(seeds.Length==0)return None();
+        var snapshot=session.Store.Read();
+        var saveId=snapshot.SaveId;
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>
+            core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+        var current=Restore(snapshot);
+        if(current==null)return new(0,JointCommitStatus.RecoveryRequired,Array.Empty<InventoryScanIssue>());
+        var missing=seeds.Where(x=>SmapiMaterialBinding.Resolve(x.Item!,saveId,
+            current.Lifecycle.Find).Status==MaterialBindingStatus.Missing).ToArray();
+        if(missing.Length==0)return None();
+        var entry=missing[0];
+        var item=entry.Item!;
+        var address=SmapiPhysicalItemSlot.Player(player,entry.Index).Address;
+        if(missing.Length!=1)return Reject(address,"missing-founder-multiple");
+        var original=SmapiItemContainer.ObserveItem(address,item,core.Bindings);
+        var view=SmapiItemFingerprint.View(item);
+        if(view.ModData.Count!=1||original.Binding==null||
+            !MaterialBindingCodec.TryDecode(original.Binding,out var binding)||binding==null||
+            original.Binding!=MaterialBindingCodec.Encode(binding)||
+            original.InheritanceCarrierBinding!=null||original.CarrierDefinitionId!=null||
+            original.Quantity<=0||original.SpeciesId==null||
+            !HostFounderCandidateSelection.IsEligibleSeed(true,
+                core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Item),
+                core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Seed),
+                original.SpeciesId)||
+            core.Bindings.Find("stardew",item.QualifiedItemId,HostBreeding.SeedlingRole)!=null||
+            !core.Definitions.TryGetSpecies(original.SpeciesId,out var species)||species==null)
+            return Reject(address,"missing-founder-not-plain-seed");
+        var unbound=original with {Binding=null,PhysicalFingerprint=SmapiItemFingerprint.Compute(item,true)};
+        var initialization=HostFounderBootstrapPlanner.PlanMissingPlainFounder(secret,saveId,
+            core.EffectiveRuleFingerprint!,address,original.SpeciesId,unbound.PhysicalFingerprint!,
+            original.Quantity,binding,species,current.Lifecycle.Find,current.Lifecycle.FindCarrier,
+            session.Store.Find);
+        if(initialization.Status!=HostFounderPlanStatus.Prepared)
+            return Reject(address,initialization.ErrorCode!);
+        var materialId=initialization.MaterialId!;
+        var transactionId=initialization.TransactionId!;
+
+        // 不修改真实 modData。仅在原始扫描恰好报告该槽 Missing 时，将其逻辑
+        // 观察为尚未发生 Core 登记的原种子；其他槽/实体继续完整验证。
+        InventoryScanResult? ReadBefore(Func<string,TrackedMaterial?> find,
+            Func<string,TrackedCarrier?>? findCarrier,out IReadOnlyList<ObservedInventorySlot> normalized)
+        {
+            normalized=Array.Empty<ObservedInventorySlot>();
+            if(entry.Index>=player.Items.Count||!ReferenceEquals(player.Items[entry.Index],item)||
+                SmapiItemContainer.ObserveItem(address,item,core.Bindings)!=original)return null;
+            var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,find,
+                out var observations,null,findCarrier,core.InheritanceDefinitions);
+            var verified=HostFounderBootstrapPlanner.NormalizeMissingPlainFounder(scan,observations,
+                original,unbound,materialId);
+            if(verified==null)return null;
+            normalized=verified;
+            return InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,normalized,
+                find,null,findCarrier,core.InheritanceDefinitions);
+        }
+
+        var before=ReadBefore(current.Lifecycle.Find,current.Lifecycle.FindCarrier,out var observations);
+        if(before?.Snapshot==null)return Reject(address,"missing-founder-inventory-proof-rejected");
+        var baseline=before.Snapshot;
+        var plan=FounderInventoryPlan.Register(transactionId,baseline,unbound,materialId);
+        if(plan==null)return Reject(address,"missing-founder-plan-rejected");
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
+        if(guard==null||!GeneticInventoryValidation.TryProject(baseline,plan,out var projected)||
+            projected==null)return Reject(address,"missing-founder-guard-rejected");
+
+        // 没有原始候选/群体证据时，只能按现行默认始祖规则确定性补登记；
+        // 这不是原基因型的精确恢复。原物品身份、数量不变。
+        var time=new GeneticTime("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var founderRandom=random.Create(saveId,"founder",materialId,initialization.Fingerprint!);
+        var result=new CoreTransactions(session.Store,Restore).Prepare(
+            transactionId,initialization.Fingerprint!,snapshot.Revision,state=>
+            {
+                try
+                {
+                    var founder=core.InitialMaterials.CreateTrackedFounder(state,original.SpeciesId!,
+                        materialId,original.Quantity,time,
+                        HostStableIdentity.Derive(secret,"founder-event",materialId),
+                        HostStableIdentity.Derive(secret,"founder-node",materialId),
+                        HostStableIdentity.Derive(secret,"founder-family",materialId),
+                        founderRandom,null,HistoryLevel.Basic,null);
+                    return founder.Material.Kind==GeneticMaterialKind.Individual&&
+                        founder.Material.Identity.SpeciesId==original.SpeciesId;
+                }
+                catch(ArgumentException){return false;}
+                catch(InvalidOperationException){return false;}
+            },out var prepared,new[]{
+                new GeneticEventDraft("core.material.founder.registered",materialId,
+                    JsonSerializer.Serialize(new {SpeciesId=original.SpeciesId,Address=address,
+                        Quantity=original.Quantity,PhysicalFingerprint=unbound.PhysicalFingerprint}))
+            });
+        if(result.Status!=TransactionStatus.Prepared||prepared==null)
+            return Reject(address,"missing-founder-core-prepare-rejected");
+
+        var status=transactions.Execute(player,prepared,baseline,plan,guard,_=>null,_=>true,
+            context=>
+            {
+                bool applied=false;
+                GeneticInventorySnapshot? Before()=>ReadBefore(context.Current,context.CurrentCarrier,
+                    out _)?.Snapshot;
+                GeneticInventorySnapshot? After()
+                {
+                    if(entry.Index>=player.Items.Count||!ReferenceEquals(player.Items[entry.Index],item)||
+                        SmapiItemContainer.ObserveItem(address,item,core.Bindings)!=original)return null;
+                    return SmapiJointInventoryScanner.Scan(player,saveId,projected.Revision,core.Bindings,
+                        context.Candidate,out _,null,context.CandidateCarrier,core.InheritanceDefinitions).Snapshot;
+                }
+                bool Matches(GeneticInventorySnapshot? value,GeneticInventorySnapshot expected)=>
+                    value!=null&&value.Revision==expected.Revision&&value.AdapterId==expected.AdapterId&&
+                    value.Slots.ToHashSet().SetEquals(expected.Slots);
+                return new HostJointInventoryAdapter(baseline,plan,context.Checkpoint,context.Journal,
+                    ()=>(applied?After():Before())??throw new InvalidOperationException("Missing founder evidence changed."),
+                    _=>
+                    {
+                        if(!Matches(Before(),baseline)||!Matches(After(),projected))
+                            return PlayerSlotWriteStatus.Rejected;
+                        applied=true;
+                        return PlayerSlotWriteStatus.Applied;
+                    },_=>Matches(Before(),baseline));
+            });
+        return new(status==JointCommitStatus.Committed?1:0,status,Array.Empty<InventoryScanIssue>());
+    }
+
     /// <summary>为机器输入中已映射但未绑定的收获物建立始祖身份；成功后返回真实绑定。</summary>
     internal bool TryRegisterMappedHarvestInput(Farmer player,int index,Item expected)
     {

@@ -1432,7 +1432,6 @@ public sealed class ModEntry : Mod
     {
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         if(!founderBootstrapPending)return;
-        founderBootstrapPending=false;
         TryRegisterFounders(Game1.player);
     }
 
@@ -2262,6 +2261,29 @@ public sealed class ModEntry : Mod
         deferredFounderRegistration=false;
         try
         {
+            if(founderBootstrapPending)
+            {
+                founderBootstrapPending=false;
+                // 优先处理旧存档中已带始祖身份但 Core 记录缺失的普通种子。
+                // 已存在日志意图时继续由原恢复流程负责，绝不覆盖历史。
+                if(recoveryJournal?.IntentCount==0)
+                {
+                    var recovered=founderBootstrap.RecoverMissingPlainFounder(player);
+                    if(recovered.LastStatus==JointCommitStatus.RecoveryRequired)
+                    {
+                        founderBootstrapBlocked=true;
+                        save.BlockTransactions();
+                        Monitor.Log("Missing founder repair requires transaction recovery.",LogLevel.Error);
+                        return;
+                    }
+                    if(recovered.Registered>0)
+                        Monitor.Log("Re-registered an authenticated missing plain seed founder under current default rules; original item binding and quantity retained. Original genotype cannot be independently verified.",LogLevel.Info);
+                    else if(recovered.LastStatus==JointCommitStatus.Rejected)
+                        Monitor.Log("Missing founder repair rejected; original item preserved: "+
+                            string.Join(", ",recovered.Issues.Select(issue=>issue.Code+"@"+
+                                issue.Address.ContainerId+":"+issue.Address.SlotId)),LogLevel.Warn);
+                }
+            }
             var report=founderBootstrap.RegisterMappedPlayerItems(player);
             if(report.LastStatus==JointCommitStatus.RecoveryRequired)
             {

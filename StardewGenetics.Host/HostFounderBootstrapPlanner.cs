@@ -82,6 +82,47 @@ internal static class HostFounderBootstrapPlanner
         }
     }
 
+    /// <summary>
+    /// 仅认证原始普通种子始祖身份的缺失记录；同存档、精确槽位、物种、
+    /// 未绑定指纹和数量均须匹配安装级秘密派生的首个未占用身份。
+    /// 不补登已有材料、载体或历史回执，不把其他绑定类型当作始祖。
+    /// </summary>
+    internal static HostFounderInitializationPlan PlanMissingPlainFounder(
+        byte[] secret,string saveId,string rulesFingerprint,InventoryAddress address,
+        string speciesId,string physicalFingerprint,int quantity,MaterialBinding binding,
+        SpeciesDefinition species,Func<string,TrackedMaterial?> findMaterial,
+        Func<string,TrackedCarrier?> findCarrier,Func<string,TransactionReceipt?> findReceipt)
+    {
+        if(binding==null||binding.Version!=1||binding.SaveId!=saveId||quantity<=0||
+            string.IsNullOrWhiteSpace(binding.MaterialId)||
+            !binding.MaterialId.StartsWith("host.founder-material.",StringComparison.Ordinal)||
+            findMaterial(binding.MaterialId)!=null||findCarrier(binding.MaterialId)!=null||
+            findReceipt(DeriveTransactionId(secret,binding.MaterialId))!=null)
+            return HostFounderInitializationPlan.Rejected("missing-founder-not-authenticated");
+        var plan=Plan(secret,saveId,rulesFingerprint,address,speciesId,physicalFingerprint,
+            quantity,null,null,species,null,findMaterial,findCarrier,findReceipt);
+        return plan.Status==HostFounderPlanStatus.Prepared&&plan.MaterialId==binding.MaterialId
+            ?plan:HostFounderInitializationPlan.Rejected("missing-founder-not-authenticated");
+    }
+
+    /// <summary>仅将唯一 Missing 原始观察逻辑投影为未登记槽，其他实体异常不放行。</summary>
+    internal static IReadOnlyList<ObservedInventorySlot>? NormalizeMissingPlainFounder(
+        InventoryScanResult scan,IReadOnlyList<ObservedInventorySlot> observations,
+        ObservedInventorySlot original,ObservedInventorySlot unbound,string materialId)
+    {
+        if(scan.Snapshot!=null||scan.Issues.Count!=1||
+            scan.Issues[0]!=new InventoryScanIssue(original.Address,MaterialBindingStatus.Missing.ToString())||
+            original.Binding==null||!MaterialBindingCodec.TryDecode(original.Binding,out var binding)||
+            binding?.MaterialId!=materialId||unbound.Binding!=null||
+            unbound!=(original with {Binding=null,PhysicalFingerprint=unbound.PhysicalFingerprint})||
+            string.IsNullOrWhiteSpace(unbound.PhysicalFingerprint)||
+            observations.Count(slot=>slot.Address==original.Address)!=1||
+            observations.Count(slot=>slot==original)!=1||
+            observations.Count(slot=>MaterialBindingCodec.TryDecode(slot.Binding,out var decoded)&&
+                decoded?.MaterialId==materialId)!=1)return null;
+        return observations.Select(slot=>slot.Address==original.Address?unbound:slot).ToArray();
+    }
+
     /// <summary>派生首次始祖材料身份；代次 0 保持 X02/X03 历史公式兼容。</summary>
     internal static string DeriveMaterialId(byte[] secret,string saveId,InventoryAddress address,
         string speciesId,string physicalFingerprint,int quantity,int generation)

@@ -13,6 +13,7 @@
 - Correct gameplay unlock registration and align nursery/hybridization preview and submission context. Engineering uses its own unlock registration.
 - Defer ordinary seed founder registration until the fishing treasure menu closes, and retain pending registration across temporary transaction gates. Registered items still use the existing inventory and gene bank safety rules.
 - Integrate DeLiXx QuickSave save/load events with Host checkpoint staging. Legacy quicksaves can recover the original founder genetics when the exact committed journal and loaded inventory prove the same material; incompatible or missing evidence remains protected. Real-game verification pending.
+- Repair a journal-free, authenticated missing plain seed founder on load using its original binding and stack quantity; reinitialize with current deterministic default founder rules when the previous genetic record is absent. Unproven identities remain protected. Real-game verification pending.
 - Prevent already intercepted NPC breeding commission delivery from falling back to vanilla item delivery or gifting if processing fails.
 - Reject unverified material for recognized genetic special orders and defer rewards until escrow is confirmed empty.
 - Improve Windows packaging path detection, validate the game/SMAPI and SpaceCore assemblies, and remember verified paths in a Git-ignored local configuration.
@@ -28,6 +29,7 @@
 - 修正通用解锁注册范围，统一育苗和人工繁殖预览与提交上下文；工程独立注册。
 - 钓鱼宝箱关闭后再登记普通种子的始祖身份，事务门禁临时关闭时保留待登记请求；已登记材料仍遵循既有原版箱子和种质库事务校验。
 - 接入 DeLiXx QuickSave 存读档事件与 Host 检查点暂存；旧快速存档在已提交日志与实际库存精确证明同一始祖材料时恢复原始遗传记录，证据缺失或冲突时保留保护。待实机复验。
+- 读档时补登记无恢复日志且能通过安装级身份认证的唯一普通种子孤儿材料，保留原材料 ID、物品及数量；原遗传记录缺失时按现行默认始祖规则确定性初始化，不宣称精确恢复原基因型。证据不足继续保护，待实机复验。
 - 修复 NPC 育种委托已接管交付在异常后可能回退到原版扣料或赠礼的问题。
 - 已识别的遗传特别订单在资格无法验证时拒绝材料，托管列表未确认清空时暂停奖励与清理。
 - 优化 Windows 打包路径识别与游戏/SMAPI、SpaceCore 程序集校验，交互式记忆经验证的路径（Git 忽略）。

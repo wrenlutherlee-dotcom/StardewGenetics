@@ -889,6 +889,91 @@ public sealed class B80FounderIdentityRegressionTests
         }
     }
 
+    [Fact]
+    public void MissingPlainFounderCanBeAuthenticatedAndRegisteredWithoutChangingExistingBinding()
+    {
+        var fixture=new Fixture();
+        var slot=Slot(7);
+        const int quantity=9;
+        string id=fixture.LegacyMaterialId(slot,quantity:quantity);
+        string raw=MaterialBindingCodec.Encode(new(1,fixture.SaveId,id));
+        var original=Bound(fixture,slot,raw,quantity,fingerprint:"bound-physical-seed");
+        var unbound=Unbound(fixture,slot,quantity:quantity);
+        var state=fixture.Restore(fixture.Store.Read())!;
+        Assert.True(fixture.Core.Definitions.TryGetSpecies(fixture.SpeciesId,out var species));
+        Assert.True(MaterialBindingCodec.TryDecode(raw,out var binding));
+        HostFounderInitializationPlan Prove(InventoryAddress address,int count,MaterialBinding value,
+            string fingerprint)=>HostFounderBootstrapPlanner.PlanMissingPlainFounder(fixture.Secret,
+                fixture.SaveId,fixture.RulesFingerprint,address,fixture.SpeciesId,fingerprint,count,
+                value,species!,state.Lifecycle.Find,state.Lifecycle.FindCarrier,fixture.Store.Find);
+        var proof=Prove(slot,quantity,binding!,fixture.PhysicalFingerprint);
+        Assert.Equal(HostFounderPlanStatus.Prepared,proof.Status);
+        Assert.Equal(id,proof.MaterialId);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(slot,quantity-1,binding!,fixture.PhysicalFingerprint).Status);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(Slot(8),quantity,binding!,fixture.PhysicalFingerprint).Status);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(slot,quantity,binding! with {SaveId="foreign"},fixture.PhysicalFingerprint).Status);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(slot,quantity,binding!,"different-physical-fingerprint").Status);
+        var scan=InventoryScan.Scan(AdapterId,0,fixture.SaveId,new[]{original},
+            state.Lifecycle.Find,null,state.Lifecycle.FindCarrier);
+        Assert.Null(scan.Snapshot);
+        Assert.Equal("Missing",Assert.Single(scan.Issues).Code);
+        var normalized=HostFounderBootstrapPlanner.NormalizeMissingPlainFounder(scan,new[]{original},
+            original,unbound,id);
+        Assert.NotNull(normalized);
+        Assert.Equal(unbound,Assert.Single(normalized!));
+        var duplicate=original with {Address=Slot(8)};
+        var duplicates=new[]{original,duplicate};
+        var duplicateScan=InventoryScan.Scan(AdapterId,0,fixture.SaveId,duplicates,
+            state.Lifecycle.Find,null,state.Lifecycle.FindCarrier);
+        Assert.Null(HostFounderBootstrapPlanner.NormalizeMissingPlainFounder(duplicateScan,duplicates,
+            original,unbound,id));
+        var attempt=PrepareAttempt(fixture,slot,normalized!,quantity:quantity);
+        Assert.NotNull(attempt.Prepared);
+        Assert.Equal(proof.TransactionId,attempt.Plan.TransactionId);
+        Assert.Equal(proof.Fingerprint,attempt.Plan.Fingerprint);
+        Assert.True(CoreSaveCodec.TryDecode(attempt.Prepared!.CandidateJson,out var candidate));
+        var candidateState=fixture.Restore(candidate!)!;
+        var projected=InventoryScan.Scan(AdapterId,1,fixture.SaveId,new[]{original},
+            candidateState.Lifecycle.Find,null,candidateState.Lifecycle.FindCarrier);
+        Assert.NotNull(projected.Snapshot);
+        Assert.Equal(id,Assert.Single(projected.Snapshot!.Slots).MaterialId);
+        Assert.Equal(quantity,Assert.Single(projected.Snapshot.Slots).Quantity);
+        string checkpoint=TransactionCheckpointCodec.Encode(fixture.Store.Export());
+        var directory=Path.Combine(Path.GetTempPath(),"sg-b80-orphan-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var journal=new HostJointRecoveryJournal(Path.Combine(directory,"journal.json"),fixture.SaveId);
+            bool applied=false;
+            var adapter=new HostJointInventoryAdapter(attempt.Baseline!,attempt.Inventory!,checkpoint,
+                journal,()=>applied?projected.Snapshot!:attempt.Baseline!,_=>{
+                    applied=true;return PlayerSlotWriteStatus.Applied;
+                });
+            Assert.Equal(JointCommitStatus.Committed,
+                new JointInventoryTransaction(fixture.Store,adapter,journal.ForNext(checkpoint),
+                    fixture.Restore).Begin(attempt.Prepared!,attempt.Inventory!));
+            fixture.ReloadCheckpoint();
+            Assert.Equal(raw,original.Binding);
+            AssertResolvedBinding(fixture,raw,id,quantity);
+            state=fixture.Restore(fixture.Store.Read())!;
+            Assert.Equal(HostFounderPlanStatus.Rejected,
+                Prove(slot,quantity,binding!,fixture.PhysicalFingerprint).Status);
+            // 即使材料查询缺失，原事务回执仍禁止重新登记同一身份。
+            Assert.Equal(HostFounderPlanStatus.Rejected,
+                HostFounderBootstrapPlanner.PlanMissingPlainFounder(fixture.Secret,fixture.SaveId,
+                    fixture.RulesFingerprint,slot,fixture.SpeciesId,fixture.PhysicalFingerprint,
+                    quantity,binding!,species!,_=>null,_=>null,fixture.Store.Find).Status);
+        }
+        finally
+        {
+            try{Directory.Delete(directory,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+
     private sealed class FaultingStore : ICoreTransactionStore
     {
         private readonly InMemoryCoreTransactionStore inner;
