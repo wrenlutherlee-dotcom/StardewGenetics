@@ -299,3 +299,8 @@ Host 负责游戏成熟时机、空间候选、蜂房及环境采集、自然授
 - `ModEntry.cs`：`SmapiConsumptionHook.Install` 传入 `ValidateReturnedDonationWithdrawal`；新增 `ReturnedDonationMaterialId` 与失物招领取回只读验证（单主机会话/存档/绑定活跃/数量/映射/归还列表唯一/已扫描容器与 ShopMenu 持有物无副本），验证失败仅拒绝放行、不清理/不删除物品。
 - `SmapiConsumptionHook.cs`：新增静态 `returnedDonationWithdrawal` 回调与安装参数；`PurchasePrefix` 的 `ReturnedDonations` 分支收窄为 `ItemToSyncStack==null && Price==0 && Stock==1`、仍在 `returnedDonations` 且回调验证通过才放行原版 `getOne()` 流程。
 - 保持 `HostJointTransactionExecutor`/`HostJointRecoveryJournal` 的 `"commission"` 原因与玩家槽位校验；未新增 Host 容器扫描/恢复类型，未改 Core 或公共 API 签名。
+
+## Alpha.2 钓鱼宝箱种子登记时序修正（2026-12-22，实机待验）
+
+- `ModEntry.cs`：原版钓鱼宝箱为 `ItemGrabMenu.source_fishingChest` 临时奖励菜单。主机背包始祖扫描在该菜单关闭后执行，关闭事件补发扫描请求；事务门禁暂不可用时保留单一内存待办，恢复后在现有 UpdateTicked 入口消费，存档关闭清空。复用既有 `SmapiFounderBootstrap` 和联合事务，未绑定且具有明确种子映射的材料按默认群体登记（包括稻苗 `(O)273`）。不新增钓鱼来源映射、领取接管或持久化。
+- 登记失败日志包含有限数量的实际库存校验错误码及槽位；已有不一致绑定保持 fail-closed，不自动解绑、重抽或更改数量。正常受管箱子转移仍走既有 Host 权威路径。当前仅静态审查，真实游戏领取、已异常物品的绑定状态及普通箱/种质库转移需实机复验；未验证的已有异常绑定需通过日志定位。

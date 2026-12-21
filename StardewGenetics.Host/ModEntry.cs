@@ -52,6 +52,7 @@ public sealed class ModEntry : Mod
     private bool maturityBlocked;
     private bool harvestBlocked;
     private bool founderBootstrapPending;
+    private bool deferredFounderRegistration;
     private bool blocked;
     private bool growthBlocked;
     private bool colorBlocked;
@@ -154,6 +155,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.Saved+=OnSaved;
         helper.Events.GameLoop.ReturnedToTitle+=OnReturnedToTitle;
         helper.Events.Player.InventoryChanged+=OnInventoryChanged;
+        helper.Events.Display.MenuChanged+=OnFounderMenuChanged;
     }
 
     /// <summary>返回启动能力，不暴露核心实例。</summary>
@@ -2125,6 +2127,20 @@ public sealed class ModEntry : Mod
         }
     }
 
+    // 钓鱼宝箱使用临时 ItemGrabMenu，而不是持久化 Chest。
+    // 领取完成后再登记背包内的普通种子；即使菜单内的库存变化事件已被合并，
+    // 关闭奖励菜单也会请求一次正常始祖扫描。不接管原版奖励的生成或领取。
+    private static bool IsFishingTreasureMenu(IClickableMenu? menu)=>
+        menu is ItemGrabMenu grab&&grab.source==ItemGrabMenu.source_fishingChest;
+
+    private void OnFounderMenuChanged(object? sender,MenuChangedEventArgs e)
+    {
+        if(Context.ScreenId!=0||!Context.IsWorldReady||!Context.IsMainPlayer||
+            blocked||founderBootstrapBlocked||founderBootstrap==null||save==null)return;
+        if(IsFishingTreasureMenu(e.OldMenu)&&!IsFishingTreasureMenu(e.NewMenu))
+            deferredFounderRegistration=true;
+    }
+
     /// <summary>客机本地背包出现明确映射且未绑定的普通种子时，只提交一次始祖登记意图。</summary>
     private void TryRegisterRemoteFounders(Farmer player)
     {
@@ -2177,6 +2193,12 @@ public sealed class ModEntry : Mod
         }
         if(blocked||core==null||save==null)return;
         if(!save.SessionUsable||!save.CanBeginTransaction)return;
+        if(deferredFounderRegistration&&!founderBootstrapBlocked&&
+            !IsFishingTreasureMenu(Game1.activeClickableMenu)&&Game1.player!=null)
+        {
+            TryRegisterFounders(Game1.player);
+            if(!save.CanBeginTransaction)return;
+        }
         if(lifecyclePending)
         {
             lifecyclePending=false;
@@ -2198,12 +2220,18 @@ public sealed class ModEntry : Mod
         }
     }
 
-    /// <summary>仅主机本地玩家库存变化后登记明确映射的种子；事务不确定时停止后续登记。</summary>
+    /// <summary>仅主机本地玩家稳定背包内登记明确映射的种子；临时奖励菜单或事务门禁关闭时延后，事务不确定时停止后续登记。</summary>
     private void TryRegisterFounders(Farmer player)
     {
         if(blocked||founderBootstrapBlocked||core==null||save==null||
-            founderBootstrap==null||!save.CanBeginTransaction||
-            !Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return;
+            founderBootstrap==null||!Context.IsMainPlayer||
+            !ReferenceEquals(player,Game1.player))return;
+        if(!save.CanBeginTransaction||IsFishingTreasureMenu(Game1.activeClickableMenu))
+        {
+            deferredFounderRegistration=true;
+            return;
+        }
+        deferredFounderRegistration=false;
         try
         {
             var report=founderBootstrap.RegisterMappedPlayerItems(player);
@@ -2217,11 +2245,15 @@ public sealed class ModEntry : Mod
             if(report.Issues.Count>0)
             {
                 founderBootstrapBlocked=true;
-                Monitor.Log($"Founder registration paused: inventory validation reported {report.Issues.Count} issue(s).",LogLevel.Warn);
+                var details=string.Join(", ",report.Issues.Take(8)
+                    .Select(issue=>$"{issue.Code}@{issue.Address.ContainerId}:{issue.Address.SlotId}"));
+                Monitor.Log($"Founder registration paused: inventory validation reported {report.Issues.Count} issue(s): {details}.",LogLevel.Warn);
                 return;
             }
             if(report.Registered>0)
                 Monitor.Log($"Registered {report.Registered} mapped seed stack(s) as genetic founders.",LogLevel.Info);
+            if(report.LastStatus==JointCommitStatus.Rejected)
+                Monitor.Log("Founder registration transaction rejected; unbound items retained for the next eligible inventory scan.",LogLevel.Warn);
         }
         catch(Exception ex)
         {
@@ -2858,6 +2890,7 @@ public sealed class ModEntry : Mod
         plantingBlocked=false;
         harvestBlocked=false;
         founderBootstrapPending=false;
+        deferredFounderRegistration=false;
         pendingGuestFounder=null;
         guestFounderWait=0;
         pendingGrowth.Clear();

@@ -11,6 +11,7 @@
 - Nursery now starts a timed batch using the same game-day duration as selfing and crossing; collect experimental plants when ready.
 - Default material inspection key changed to Left Shift, including both inventories in open chests; the original press-to-open trigger, eligibility filtering and visibility rules are retained, and existing saved key preferences are preserved. Left Shift is also a vanilla and field modifier key, so rebind inspection in GMCM or config.json if it conflicts with Shift shortcuts.
 - Correct gameplay unlock registration and align nursery/hybridization preview and submission context. Engineering uses its own unlock registration.
+- Defer ordinary seed founder registration until the fishing treasure menu closes, and retain pending registration across temporary transaction gates. Registered items still use the existing inventory and gene bank safety rules.
 - Prevent already intercepted NPC breeding commission delivery from falling back to vanilla item delivery or gifting if processing fails.
 - Reject unverified material for recognized genetic special orders and defer rewards until escrow is confirmed empty.
 - Improve Windows packaging path detection, validate the game/SMAPI and SpaceCore assemblies, and remember verified paths in a Git-ignored local configuration.
@@ -24,6 +25,7 @@
 - 育苗与自交、杂交统一采用有耗时的育种批次；到期领取实验植株。
 - 默认遗传详情键改为左 Shift，支持箱子两侧库存；沿用原检视键的按下触发、资格过滤与可见性规则，旧版已保存的自定义快捷键保持不变。左 Shift 同时是原版与田间操作修饰键，如与 Shift 组合操作冲突，可通过 GMCM 或 config.json 改键。
 - 修正通用解锁注册范围，统一育苗和人工繁殖预览与提交上下文；工程独立注册。
+- 钓鱼宝箱关闭后再登记普通种子的始祖身份，事务门禁临时关闭时保留待登记请求；已登记材料仍遵循既有原版箱子和种质库事务校验。
 - 修复 NPC 育种委托已接管交付在异常后可能回退到原版扣料或赠礼的问题。
 - 已识别的遗传特别订单在资格无法验证时拒绝材料，托管列表未确认清空时暂停奖励与清理。
 - 优化 Windows 打包路径识别与游戏/SMAPI、SpaceCore 程序集校验，交互式记忆经验证的路径（Git 忽略）。
