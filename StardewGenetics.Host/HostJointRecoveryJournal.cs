@@ -3234,6 +3234,60 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{faulted=true;throw;}
     }
 
+    /// <summary>
+    /// 旧 QuickSave 保存了绑定物品却漏存 Core 检查点时，仅在精确旧边界之后重放
+    /// 已提交的普通背包始祖登记。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
+    /// </summary>
+    internal bool TryRestoreCommittedFounderSuffix(StardewGenetics.Core.Runtime.GeneticsCore core,
+        string? savedCheckpoint,Func<HostSaveSession,bool> verifyLoadedEntities,out HostSaveSession? recovered)
+    {
+        recovered=null;
+        ArgumentNullException.ThrowIfNull(verifyLoadedEntities);
+        var entry=Load();
+        if(entry==null)return false;
+        var identity=JournalIdentity(entry);
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        var candidate=HostSaveSession.Open(core,saveId,savedCheckpoint);
+        try
+        {
+            string checkpoint=savedCheckpoint??candidate.Capture();
+            if(!TryGetCheckpointBoundary(checkpoint,entry,out int boundary)||boundary>=chain.Length)
+                return false;
+            CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>
+                core.TryRestoreSave(saveId,snapshot,out var restored)?restored:null;
+            var transactions=new CoreTransactions(candidate.Store,Restore);
+            for(int i=boundary;i<chain.Length;i++)
+            {
+                var item=chain[i];
+                if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
+                    !IsFounderInventoryOnly(item)||item.BreedingMoney!=null||
+                    item.EngineeringResources!=null||item.OrdinaryHarvestOutputs!=null||
+                    (item.CoreOnlyAdvances?.Length??0)!=0||
+                    item.BeforeCheckpointFingerprint!=CheckpointFingerprint(checkpoint)||
+                    !TryUnpackIntent(item.Intent,out var intent)||intent==null)
+                    return false;
+                var evt=intent.Core.Events[0];
+                // 商店、采集物、任务和邮件有额外实体/经济副作用，不适用此尾链恢复。
+                if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
+                    HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
+                    HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
+                    HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload)||
+                    transactions.Commit(intent.Core).Status!=TransactionStatus.Committed)return false;
+                checkpoint=candidate.Capture();
+            }
+            if(!MatchesCheckpoint(checkpoint,entry,HistoryOf(entry))||
+                !verifyLoadedEntities(candidate)||candidate.Capture()!=checkpoint)return false;
+            var latest=Load();
+            if(latest==null||JournalIdentity(latest)!=identity||!MatchesCheckpoint(checkpoint))return false;
+            recovered=candidate;
+            return true;
+        }
+        finally
+        {
+            if(recovered==null)candidate.Dispose();
+        }
+    }
+
     /// <summary>跨会话只读分类；除无日志外均须人工或独立库存证据协调。</summary>
     internal HostRecoveryStatus Inspect(string? saved)
     {

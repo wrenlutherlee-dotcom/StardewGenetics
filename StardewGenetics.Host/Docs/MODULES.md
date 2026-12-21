@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **Alpha.2 QuickSave 兼容修复**：可选识别 `DLX.QuickSave` 公开 Saving/Saved/Loading/Loaded 事件，无新增必需依赖。快速保存复用 Host 保存前置检查及内嵌 Core 检查点暂存；SavedEvent 只解除匹配的保存门禁，不冒充原版文件持久化证明或清理日志。快速读档优先沿用 SMAPI SaveLoaded，缺失或会话未对应当前玩家时由 LoadedEvent 补齐。对于旧快速存档的检查点落后，只有精确日志边界、连续已提交的普通始祖登记尾链及最终实际库存/实体证明一致，才恢复原始 Core 候选和回执；不清除日志、不重新生成基因、不恢复缺失证据或带额外副作用的事务。真实 QuickSave 兼容性与旧受损存档恢复待实机验收。
+
 > **Alpha.2 定时育苗**：`HostBreedingPlanner.PlanNursery` 复用批次检查点与虚拟产物，`HostBreedingInvariant` 允许育苗批次的显式实验植株模板，`HostBreedingIntentValidation` 区分旧直接交付与新定时日志。`HostBreedingService` 的预览不要求背包空位，`PlanClaim` 统一处理到期领取、部分领取和已有兼容堆叠。
 
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。

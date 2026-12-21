@@ -2898,6 +2898,63 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(File.Exists(JournalPath));
     }
 
+    [Theory]
+    [InlineData("exact",true)]
+    [InlineData("missing",false)]
+    [InlineData("wrong-quantity",false)]
+    [InlineData("uncommitted",false)]
+    public void LegacyQuickSaveFounderRecoveryRequiresExactCommittedPhysicalEvidence(string mode,bool expected)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        core.FreezeRules();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        using var original=HostSaveSession.Open(core,"save",null);
+        var tx=new CoreTransactions(original.Store,Restore);
+        var journal=Open();
+        string initial=original.Capture();
+        const string adapter="stardew.inventory",player="player:1";
+        var address=new InventoryAddress(adapter,player,"0");
+        var output=new GeneticInventorySlot(address,"founder",2);
+        var evt=new GeneticEventDraft("core.material.founder.registered","founder",
+            System.Text.Json.JsonSerializer.Serialize(new {
+                SpeciesId="pack.plant",Address=address,Quantity=2,PhysicalFingerprint="fingerprint"}));
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("register","register",0,state=>{
+            state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"founder",2,
+                new GeneticTime("stardew:save",1),"created-founder");
+            return true;
+        },out var prepared,new[]{evt}).Status);
+        var scope=journal.ForNext(initial);
+        Assert.True(scope.TryBegin(new(prepared!,new GeneticInventoryPlan("register",adapter,0,
+            new[]{new InventorySlotChange(address,null,output)}))));
+        journal.MarkApplying("register");journal.MarkApplied("register");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        if(mode!="uncommitted")scope.Complete("register");
+        var inventory=new GeneticInventorySnapshot(adapter,1,mode=="missing"
+            ?Array.Empty<GeneticInventorySlot>()
+            :new[]{mode=="wrong-quantity"?output with {Quantity=1}:output});
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,_=>null,allowCommittedFinalEntries:true);
+        string raw=File.ReadAllText(JournalPath);
+        bool result=journal.TryRestoreCommittedFounderSuffix(core,initial,
+            candidate=>journal.TryConfirmJointCommit(core,candidate.Capture(),inventory,_=>true,
+                Crops,()=>true,committedPlayerContainerId:player,clearJournal:false),out var recovered);
+        Assert.Equal(expected,result);
+        if(expected)
+        {
+            Assert.NotNull(recovered);
+            Assert.Equal(original.Capture(),recovered!.Capture());
+            recovered!.Dispose();
+        }
+        else Assert.Null(recovered);
+        Assert.Equal(raw,File.ReadAllText(JournalPath));
+    }
+
     [Fact]
     public void FinalConfirmationAllowsOnlyExplicitSavedGroundOmissionOfMovedFounder()
     {

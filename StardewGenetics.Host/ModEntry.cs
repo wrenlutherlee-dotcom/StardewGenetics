@@ -53,6 +53,8 @@ public sealed class ModEntry : Mod
     private bool harvestBlocked;
     private bool founderBootstrapPending;
     private bool deferredFounderRegistration;
+    private bool quickLoadPending;
+    private HostSaveLifecycle? quickSaveLifecycle;
     private bool blocked;
     private bool growthBlocked;
     private bool colorBlocked;
@@ -189,6 +191,7 @@ public sealed class ModEntry : Mod
                 Monitor.Log("Legacy preview detected. Development host disabled.",LogLevel.Warn);
                 return;
             }
+            AttachQuickSaveEvents();
             startupGate=new HostStartupGate();
             patcherReadiness=new SmapiContentPatcherReadiness(Helper);
         }
@@ -328,6 +331,12 @@ public sealed class ModEntry : Mod
 
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
+        // 保留正常 SMAPI 读档顺序，Base 仍可在其 SaveLoaded / DayStarted 中看到 Host 会话。
+        OpenSaveSession(quickLoad:quickLoadPending);
+    }
+
+    private void OpenSaveSession(bool quickLoad=false)
+    {
         var runtimeRevision=networkRuntimeRevision;
         if(Context.ScreenId!=0||blocked||core==null||runtimeRevision==null||
             !core.RulesFrozen||string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return;
@@ -456,7 +465,26 @@ public sealed class ModEntry : Mod
             HostSaveSession? recoveredSession=null;
             bool awaitingForwardCheckpoint=false;
             bool awaitingRecoveryCheckpoint=false;
-            if(recovery!=HostRecoveryStatus.Clear)
+            // 旧 QuickSave 未触发遗传检查点暂存：只重放明确已完成的普通始祖登记尾链，
+            // 且以实际加载的库存、完整最终实体证明及精确 Core 回执链验证，不重新生成基因。
+            if(quickLoad&&!Game1.player.modData.ContainsKey(GroundSaveOmissionsKey)&&
+                recovery is (HostRecoveryStatus.CheckpointBeforeIntent or HostRecoveryStatus.Uncertain)&&
+                journal.TryRestoreCommittedFounderSuffix(core,saved,candidate=>
+                {
+                    var checkpoint=candidate.Capture();
+                    if(!core.TryRestoreSave(saveId,candidate.Store.Read(),out var state)||state==null)return false;
+                    var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,core.Bindings,
+                        state.Lifecycle.Find,out _,RecoveryBankSlots(state,saveId),
+                        state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+                    return scan.Snapshot!=null&&scan.Issues.Count==0&&
+                        SmapiJointCropHistory.TryConfirmCommitted(saveId,checkpoint,core,core.Bindings,journal,
+                            scan.Snapshot,address=>IsCurrentInventoryAddress(address,scan.Snapshot),clearJournal:false);
+                },out recoveredSession)&&recoveredSession!=null)
+            {
+                awaitingForwardCheckpoint=true;
+                Monitor.Log("Recovered committed founder genetics from the QuickSave inventory and journal; evidence retained until a matching save is confirmed.",LogLevel.Info);
+            }
+            if(recovery!=HostRecoveryStatus.Clear&&!awaitingForwardCheckpoint)
             {
                 var evidence=HostInventoryEvidence.Invalid;
                 bool reconciled=false;
@@ -2671,7 +2699,81 @@ public sealed class ModEntry : Mod
                 ?HostSaveSessionState.Available:HostSaveSessionState.Frozen);
     }
 
+    // Optional integration with DeLiXx QuickSave's public API. No DLL reference or required dependency.
+    // The event delegate types belong to QuickSave; bind their reference-type arguments contravariantly.
+    private void AttachQuickSaveEvents()
+    {
+        const string modId="DLX.QuickSave";
+        if(!Helper.ModRegistry.IsLoaded(modId))return;
+        var attached=new List<(System.Reflection.EventInfo Event,Delegate Handler)>();
+        object? api=null;
+        try
+        {
+            var quickApi=Helper.ModRegistry.GetApi(modId)??throw new InvalidOperationException("QuickSave API unavailable.");
+            api=quickApi;
+            void Attach(string name,Action<object?,object> callback)
+            {
+                var evt=quickApi.GetType().GetEvent(name)??throw new InvalidOperationException("Missing QuickSave event: "+name);
+                var handler=Delegate.CreateDelegate(evt.EventHandlerType!,callback.Target,callback.Method);
+                evt.AddEventHandler(quickApi,handler);
+                attached.Add((evt,handler));
+            }
+            Attach("SavingEvent",OnQuickSaveStarting);
+            Attach("SavedEvent",OnQuickSaveFinished);
+            Attach("LoadingEvent",OnQuickLoadStarting);
+            Attach("LoadedEvent",OnQuickLoadFinished);
+            Monitor.Log("QuickSave lifecycle integration enabled.",LogLevel.Info);
+        }
+        catch(Exception ex)
+        {
+            foreach(var entry in attached)entry.Event.RemoveEventHandler(api,entry.Handler);
+            Monitor.Log($"QuickSave lifecycle integration unavailable; use normal overnight saves: {ex.Message}",LogLevel.Warn);
+        }
+    }
+
+    private void OnQuickSaveStarting(object? sender,object args)
+    {
+        if(Context.ScreenId!=0||!Context.IsMainPlayer||Context.IsMultiplayer||
+            !SinglePlayerContextActive()||saveLifecycle==null)return;
+        // Finish any delayed fishing/menu founder registration before staging the actual snapshot.
+        if(deferredFounderRegistration||founderBootstrapPending)TryRegisterFounders(Game1.player);
+        quickSaveLifecycle=saveLifecycle;
+        StageSave();
+    }
+
+    private void OnQuickSaveFinished(object? sender,object args)
+    {
+        if(Context.ScreenId!=0||quickSaveLifecycle==null)return;
+        bool paired=ReferenceEquals(quickSaveLifecycle,saveLifecycle);
+        quickSaveLifecycle=null;
+        if(paired)FinishSave(confirmVanillaFile:false);
+    }
+
+    private void OnQuickLoadStarting(object? sender,object args)
+    {
+        if(Context.ScreenId!=0||!Context.IsMainPlayer||Context.IsMultiplayer)return;
+        CloseSave();
+        quickLoadPending=true;
+    }
+
+    private void OnQuickLoadFinished(object? sender,object args)
+    {
+        if(Context.ScreenId!=0||!quickLoadPending)return;
+        quickLoadPending=false;
+        // Current QuickSave versions also emit SMAPI SaveLoaded. Only reopen if it was omitted,
+        // failed to establish a session or actually loaded a different player object.
+        if(save!=null&&ReferenceEquals(Game1.player,sessionPlayer)&&
+            Constants.SaveFolderName==sessionSaveId)return;
+        OpenSaveSession(quickLoad:true);
+        if(save!=null)lifecyclePending=true;
+    }
+
     private void OnSaving(object? sender,SavingEventArgs e)
+    {
+        if(quickSaveLifecycle==null)StageSave();
+    }
+
+    private void StageSave()
     {
         try
         {
@@ -2766,6 +2868,11 @@ public sealed class ModEntry : Mod
     /// <summary>配对保存结束后读取真实主存档，并重新核对实体证据，才可清理已提交日志。</summary>
     private void OnSaved(object? sender,SavedEventArgs e)
     {
+        if(quickSaveLifecycle==null)FinishSave(confirmVanillaFile:true);
+    }
+
+    private void FinishSave(bool confirmVanillaFile)
+    {
         if(Context.ScreenId==0&&Context.IsMainPlayer&&Context.IsMultiplayer)network?.SetSaving(false);
         if(!Context.IsMainPlayer)return;
         saveLifecycle?.OnSaved();
@@ -2775,7 +2882,9 @@ public sealed class ModEntry : Mod
                 :save?.SessionUsable==true?HostSaveSessionState.Saved:HostSaveSessionState.Frozen);
         var pending=pendingJournalConfirmation;
         pendingJournalConfirmation=null;
-        if(pending==null||save?.CanBeginTransaction!=true||recoveryJournal==null)return;
+        // QuickSave can target a custom file name; its SavedEvent does not prove the vanilla file.
+        // Retain the journal for the existing loaded-checkpoint confirmation path.
+        if(!confirmVanillaFile||pending==null||save?.CanBeginTransaction!=true||recoveryJournal==null)return;
         try
         {
             // Saved 本身及内存 modData 均不视为持久化证明。实际文件须包括本次唯一标记，
@@ -2855,6 +2964,7 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         if(Context.ScreenId!=0)return;
+        quickLoadPending=false;
         CloseSave();
     }
 
@@ -2876,6 +2986,7 @@ public sealed class ModEntry : Mod
         sessionSaveId=null;
         lastSinglePlayerRuntime=null;
         saveLifecycle=null;
+        quickSaveLifecycle=null;
         pendingJournalConfirmation=null;
         recoveryJournal=null;
         founderBootstrap=null;
