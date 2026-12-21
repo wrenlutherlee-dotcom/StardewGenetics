@@ -1187,10 +1187,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private static bool IsFounderInventoryOnly(Entry item)
     {
         if(item.HarvestMutation!=null||item.PlantingMutation!=null||
-            item.Intent.Core.Events is not {Count:1} events||
+            item.Intent.Core.Events is not {Count:>0} events||
             events[0] is not {Type:"core.material.founder.registered"} founder||
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
             item.Intent.Inventory.Changes is not {Count:>0} changes)
+            return false;
+        if(IsMissingFounderReconstruction(item.Intent))
+            return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null;
+        if(events.Count!=1||item.Intent.Core.Id.StartsWith("host.founder-reconstruction-transaction.",StringComparison.Ordinal))
             return false;
         // B8.2 自然采集物证据严格绑定完整单槽/多槽合并库存计划、品质/花色及实体移除证明。
         if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(founder.Type,founder.Payload))
@@ -1220,6 +1224,52 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 !string.IsNullOrWhiteSpace(data.GetProperty("PhysicalFingerprint").GetString());
         }
         catch{return false;}
+    }
+
+    /// <summary>多槽补登记仅承认带显式重建标记、全量一一匹配的普通背包始祖事件与计划。</summary>
+    internal static bool IsMissingFounderReconstruction(JointInventoryIntent intent)
+    {
+        if(intent?.Core?.Events is not {Count:>0} events||
+            intent.Inventory is not { } plan||string.IsNullOrWhiteSpace(plan.TransactionId)||
+            plan.TransactionId!=intent.Core.Id||
+            !plan.TransactionId.StartsWith("host.founder-reconstruction-transaction.",StringComparison.Ordinal)||
+            plan.AdapterId!="stardew.inventory"||plan.Changes==null||plan.Changes.Count!=events.Count)
+            return false;
+        var addresses=new HashSet<InventoryAddress>();
+        var ids=new HashSet<string>(StringComparer.Ordinal);
+        string? container=null;
+        for(int i=0;i<events.Count;i++)
+        {
+            var evt=events[i];
+            var change=plan.Changes[i];
+            if(evt is not {Type:"core.material.founder.registered"}||
+                !HostFounderBootstrapPlanner.IsCanonicalFounderId(evt.SubjectId)||!ids.Add(evt.SubjectId)||
+                change is not {Before:null,After:{ } after}||
+                change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                change.Address==null||!IsCanonicalPlayerSlot(change.Address)||
+                !addresses.Add(change.Address)||after.Address!=change.Address||
+                after.MaterialId!=evt.SubjectId||after.Quantity<=0||
+                HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
+                HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
+                HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
+                HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))
+                return false;
+            container??=change.Address.ContainerId;
+            if(container!=change.Address.ContainerId)return false;
+            try
+            {
+                using var payload=JsonDocument.Parse(evt.Payload);
+                var data=payload.RootElement;
+                if(data.GetProperty("MissingFounderReconstruction").ValueKind!=JsonValueKind.True||
+                    JsonSerializer.Deserialize<InventoryAddress>(data.GetProperty("Address").GetRawText())!=change.Address||
+                    data.GetProperty("Quantity").GetInt32()!=after.Quantity||
+                    string.IsNullOrWhiteSpace(data.GetProperty("SpeciesId").GetString())||
+                    string.IsNullOrWhiteSpace(data.GetProperty("PhysicalFingerprint").GetString()))
+                    return false;
+            }
+            catch{return false;}
+        }
+        return true;
     }
 
     /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
@@ -3266,12 +3316,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     item.BeforeCheckpointFingerprint!=CheckpointFingerprint(checkpoint)||
                     !TryUnpackIntent(item.Intent,out var intent)||intent==null)
                     return false;
-                var evt=intent.Core.Events[0];
                 // 商店、采集物、任务和邮件有额外实体/经济副作用，不适用此尾链恢复。
-                if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
+                if(intent.Core.Events.Any(evt=>
+                    HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
                     HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
                     HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
-                    HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload)||
+                    HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))||
                     transactions.Commit(intent.Core).Status!=TransactionStatus.Committed)return false;
                 checkpoint=candidate.Capture();
             }

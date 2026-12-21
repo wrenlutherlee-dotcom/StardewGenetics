@@ -974,6 +974,121 @@ public sealed class B80FounderIdentityRegressionTests
         }
     }
 
+    [Fact]
+    public void TwoMissingFounderStacksIncludingShopFingerprintReconstructTogetherAndReplayFromOldCheckpoint()
+    {
+        var fixture=new Fixture();
+        var state=fixture.Restore(fixture.Store.Read())!;
+        string checkpoint=TransactionCheckpointCodec.Encode(fixture.Store.Export());
+        Assert.True(fixture.Core.Definitions.TryGetSpecies(fixture.SpeciesId,out var species));
+        var first=Slot(7);var second=Slot(18);
+        string rice=fixture.LegacyMaterialId(first,quantity:9);
+        // 商店始祖身份使用报价指纹；当前物品无法反推出原报价。
+        string parsnip=fixture.LegacyMaterialId(second,fingerprint:"shop-offer-fingerprint",quantity:10);
+        var binding1=new MaterialBinding(1,fixture.SaveId,rice);
+        var binding2=new MaterialBinding(1,fixture.SaveId,parsnip);
+        var old=new[]{
+            Bound(fixture,first,MaterialBindingCodec.Encode(binding1),9,fingerprint:"bound-rice"),
+            Bound(fixture,second,MaterialBindingCodec.Encode(binding2),10,fingerprint:"bound-parsnip")
+        };
+        var unbound=new[]{Unbound(fixture,first,quantity:9),Unbound(fixture,second,quantity:10)};
+        HostFounderInitializationPlan Prove(InventoryAddress address,int quantity,MaterialBinding binding,
+            string evidence)=>HostFounderBootstrapPlanner.PlanReconstruction(fixture.Secret,fixture.SaveId,
+                fixture.RulesFingerprint,address,fixture.SpeciesId,fixture.PhysicalFingerprint,quantity,
+                binding,species!,evidence,state.Lifecycle.Find,state.Lifecycle.FindCarrier,fixture.Store.Find);
+        var plans=new[]{Prove(first,9,binding1,checkpoint),Prove(second,10,binding2,checkpoint)};
+        Assert.All(plans,plan=>Assert.Equal(HostFounderPlanStatus.Prepared,plan.Status));
+        Assert.Equal(rice,plans[0].MaterialId);
+        Assert.Equal(parsnip,plans[1].MaterialId);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(second,10,binding2 with {SaveId="another-save"},checkpoint).Status);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            Prove(second,10,binding2 with {MaterialId="host.founder-material.not-canonical"},checkpoint).Status);
+        Assert.Equal(HostFounderPlanStatus.Rejected,
+            HostFounderBootstrapPlanner.PlanMissingPlainFounder(fixture.Secret,fixture.SaveId,
+                fixture.RulesFingerprint,second,fixture.SpeciesId,fixture.PhysicalFingerprint,10,binding2,
+                species!,state.Lifecycle.Find,state.Lifecycle.FindCarrier,fixture.Store.Find).Status);
+
+        var scan=InventoryScan.Scan(AdapterId,0,fixture.SaveId,old,
+            state.Lifecycle.Find,null,state.Lifecycle.FindCarrier);
+        Assert.Equal(2,scan.Issues.Count);
+        Assert.Null(HostFounderBootstrapPlanner.NormalizeMissingPlainFounder(scan,old,old[0],unbound[0],rice));
+        var proofs=new[]{(old[0],unbound[0],rice),(old[1],unbound[1],parsnip)};
+        var normalized=HostFounderBootstrapPlanner.NormalizeMissingPlainFounders(scan,old,proofs);
+        Assert.NotNull(normalized);
+        Assert.Equal(unbound,normalized!.ToArray());
+        var duplicate=old.Append(old[0] with {Address=Slot(19)}).ToArray();
+        var bad=InventoryScan.Scan(AdapterId,0,fixture.SaveId,duplicate,
+            state.Lifecycle.Find,null,state.Lifecycle.FindCarrier);
+        Assert.Null(HostFounderBootstrapPlanner.NormalizeMissingPlainFounders(bad,duplicate,proofs));
+        var baseline=Scan(fixture,0,normalized!.ToArray());
+        string tx=HostStableIdentity.Derive(fixture.Secret,"founder-reconstruction-transaction",
+            fixture.SaveId,rice,parsnip);
+        var changes=plans.Select((plan,i)=>FounderInventoryPlan.Register(tx,baseline,
+            unbound[i],plan.MaterialId!)!.Changes.Single()).ToArray();
+        var inventory=new GeneticInventoryPlan(tx,AdapterId,0,changes);
+        Assert.NotNull(PhysicalInventoryGuard.ForPlan(baseline,inventory,normalized!));
+        var drafts=plans.Select((plan,i)=>new GeneticEventDraft("core.material.founder.registered",
+            plan.MaterialId!,JsonSerializer.Serialize(new {SpeciesId=fixture.SpeciesId,Address=unbound[i].Address,
+                Quantity=unbound[i].Quantity,PhysicalFingerprint=unbound[i].PhysicalFingerprint,
+                MissingFounderReconstruction=true}))).ToArray();
+        var result=new CoreTransactions(fixture.Store,fixture.Restore).Prepare(tx,"reconstruction-fingerprint",
+            fixture.Store.Read().Revision,candidate=>{
+                foreach(var (plan,i) in plans.Select((plan,i)=>(plan,i)))
+                {
+                    string id=plan.MaterialId!;
+                    fixture.Core.InitialMaterials.CreateTrackedFounder(candidate,fixture.SpeciesId,
+                        id,unbound[i].Quantity,fixture.NextTime(0),
+                        HostStableIdentity.Derive(fixture.Secret,"founder-event",id),
+                        HostStableIdentity.Derive(fixture.Secret,"founder-node",id),
+                        HostStableIdentity.Derive(fixture.Secret,"founder-family",id),
+                        new CalculationRandom(fixture.Secret).Create(fixture.SaveId,"founder",id,plan.Fingerprint!),
+                        null,HistoryLevel.Basic,null);
+                }
+                return true;
+            },out var prepared,drafts);
+        Assert.Equal(TransactionStatus.Prepared,result.Status);
+        var intent=new JointInventoryIntent(prepared!,inventory);
+        Assert.True(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent));
+        Assert.False(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent with {
+            Inventory=inventory with {Changes=changes.Take(1).ToArray()}}));
+        Assert.False(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent with {
+            Core=prepared! with {Events=drafts.Select(e=>e with {Payload="{}"}).ToArray()}}));
+        Assert.True(CoreSaveCodec.TryDecode(prepared!.CandidateJson,out var next));
+        var projectedState=fixture.Restore(next!)!;
+        var projected=InventoryScan.Scan(AdapterId,1,fixture.SaveId,old,
+            projectedState.Lifecycle.Find,null,projectedState.Lifecycle.FindCarrier);
+        Assert.NotNull(projected.Snapshot);
+        Assert.Equal(19,projected.Snapshot!.Slots.Sum(slot=>slot.Quantity));
+        var directory=Path.Combine(Path.GetTempPath(),"sg-b80-two-orphans-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var journal=new HostJointRecoveryJournal(Path.Combine(directory,"journal.json"),fixture.SaveId);
+            bool applied=false;
+            var adapter=new HostJointInventoryAdapter(baseline,inventory,checkpoint,journal,
+                ()=>applied?projected.Snapshot!:baseline,_=>{applied=true;return PlayerSlotWriteStatus.Applied;});
+            Assert.Equal(JointCommitStatus.Committed,new JointInventoryTransaction(fixture.Store,adapter,
+                journal.ForNext(checkpoint),fixture.Restore).Begin(prepared!,inventory));
+            Assert.True(journal.TryRestoreCommittedFounderSuffix(fixture.Core,checkpoint,session=>{
+                var restored=fixture.Restore(session.Store.Read())!;
+                return InventoryScan.Scan(AdapterId,1,fixture.SaveId,old,restored.Lifecycle.Find,
+                    null,restored.Lifecycle.FindCarrier).Snapshot!=null;
+            },out var replayed));
+            using var recovered=replayed!;
+            Assert.Equal(TransactionCheckpointCodec.Encode(fixture.Store.Export()),recovered.Capture());
+            fixture.ReloadCheckpoint();
+            AssertResolvedBinding(fixture,old[0].Binding!,rice,9);
+            AssertResolvedBinding(fixture,old[1].Binding!,parsnip,10);
+            Assert.Equal(HostFounderPlanStatus.Rejected,
+                Prove(second,10,binding2,TransactionCheckpointCodec.Encode(fixture.Store.Export())).Status);
+        }
+        finally
+        {
+            try{Directory.Delete(directory,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+
     private sealed class FaultingStore : ICoreTransactionStore
     {
         private readonly InMemoryCoreTransactionStore inner;

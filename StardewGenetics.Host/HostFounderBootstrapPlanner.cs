@@ -105,23 +105,75 @@ internal static class HostFounderBootstrapPlanner
             ?plan:HostFounderInitializationPlan.Rejected("missing-founder-not-authenticated");
     }
 
-    /// <summary>仅将唯一 Missing 原始观察逻辑投影为未登记槽，其他实体异常不放行。</summary>
+    /// <summary>
+    /// 对完整检查点中完全不存在的同存档始祖身份进行确定性重建，而非声称恢复原基因型。
+    /// 商店来源使用报价指纹，旧槽位/安装密钥也可能不同，因此不能要求现有物品复现原派生输入。
+    /// 只有无任何旧材料、载体、回执或检查点引用的规范始祖 ID 才可进入该专门补登记路径。
+    /// </summary>
+    internal static HostFounderInitializationPlan PlanReconstruction(
+        byte[] secret,string saveId,string rulesFingerprint,InventoryAddress address,
+        string speciesId,string physicalFingerprint,int quantity,MaterialBinding binding,
+        SpeciesDefinition species,string checkpoint,Func<string,TrackedMaterial?> findMaterial,
+        Func<string,TrackedCarrier?> findCarrier,Func<string,TransactionReceipt?> findReceipt)
+    {
+        if(binding==null||binding.Version!=1||binding.SaveId!=saveId||quantity<=0||
+            !IsCanonicalFounderId(binding.MaterialId)||string.IsNullOrWhiteSpace(physicalFingerprint)||
+            string.IsNullOrWhiteSpace(speciesId)||findMaterial(binding.MaterialId)!=null||
+            findCarrier(binding.MaterialId)!=null||
+            findReceipt(DeriveTransactionId(secret,binding.MaterialId))!=null||
+            !TransactionCheckpointCodec.TryDecode(checkpoint,out var decoded)||decoded==null||
+            decoded.State.SaveId!=saveId||checkpoint.Contains(binding.MaterialId,StringComparison.Ordinal))
+            return HostFounderInitializationPlan.Rejected("missing-founder-checkpoint-proof-rejected");
+        var authenticated=PlanMissingPlainFounder(secret,saveId,rulesFingerprint,address,speciesId,
+            physicalFingerprint,quantity,binding,species,findMaterial,findCarrier,findReceipt);
+        if(authenticated.Status==HostFounderPlanStatus.Prepared)return authenticated;
+        // 不推断来源、原群体、代次或原基因型。按当前默认规则创建缺失的始祖记录；
+        // 保留该物品唯一且无历史引用的绑定，不替换真实物品。
+        return HostFounderInitializationPlan.Prepared(binding.MaterialId,
+            DeriveTransactionId(secret,binding.MaterialId),0,
+            HostFounderCandidateSelection.ComputeFounderTransactionFingerprint(saveId,rulesFingerprint,
+                binding.MaterialId,speciesId,physicalFingerprint,quantity,null,null),null);
+    }
+
+    internal static bool IsCanonicalFounderId(string? id)
+    {
+        const string prefix="host.founder-material.";
+        return id!=null&&id.StartsWith(prefix,StringComparison.Ordinal)&&
+            id.Length==prefix.Length+64&&id.Skip(prefix.Length).All(c=>
+                c is >= '0' and <= '9' or >= 'A' and <= 'F');
+    }
+
+    /// <summary>仅将全部已确认 Missing 普通种子槽逻辑投影为未登记槽；任何其他异常不放行。</summary>
+    internal static IReadOnlyList<ObservedInventorySlot>? NormalizeMissingPlainFounders(
+        InventoryScanResult scan,IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<(ObservedInventorySlot Original,ObservedInventorySlot Unbound,string MaterialId)> candidates)
+    {
+        if(scan.Snapshot!=null||candidates.Count==0||scan.Issues.Count!=candidates.Count||
+            candidates.Select(c=>c.Original.Address).Distinct().Count()!=candidates.Count||
+            candidates.Select(c=>c.MaterialId).Distinct(StringComparer.Ordinal).Count()!=candidates.Count)
+            return null;
+        var replacements=new Dictionary<InventoryAddress,ObservedInventorySlot>();
+        foreach(var (original,unbound,materialId) in candidates)
+        {
+            if(!scan.Issues.Contains(new InventoryScanIssue(original.Address,MaterialBindingStatus.Missing.ToString()))||
+                original.Binding==null||!MaterialBindingCodec.TryDecode(original.Binding,out var binding)||
+                binding?.MaterialId!=materialId||unbound.Binding!=null||
+                unbound!=(original with {Binding=null,PhysicalFingerprint=unbound.PhysicalFingerprint})||
+                string.IsNullOrWhiteSpace(unbound.PhysicalFingerprint)||
+                observations.Count(slot=>slot.Address==original.Address)!=1||
+                observations.Count(slot=>slot==original)!=1||
+                observations.Count(slot=>MaterialBindingCodec.TryDecode(slot.Binding,out var observed)&&
+                    observed?.MaterialId==materialId)!=1)return null;
+            replacements.Add(original.Address,unbound);
+        }
+        return observations.Select(slot=>replacements.TryGetValue(slot.Address,out var normalized)
+            ?normalized:slot).ToArray();
+    }
+
     internal static IReadOnlyList<ObservedInventorySlot>? NormalizeMissingPlainFounder(
         InventoryScanResult scan,IReadOnlyList<ObservedInventorySlot> observations,
-        ObservedInventorySlot original,ObservedInventorySlot unbound,string materialId)
-    {
-        if(scan.Snapshot!=null||scan.Issues.Count!=1||
-            scan.Issues[0]!=new InventoryScanIssue(original.Address,MaterialBindingStatus.Missing.ToString())||
-            original.Binding==null||!MaterialBindingCodec.TryDecode(original.Binding,out var binding)||
-            binding?.MaterialId!=materialId||unbound.Binding!=null||
-            unbound!=(original with {Binding=null,PhysicalFingerprint=unbound.PhysicalFingerprint})||
-            string.IsNullOrWhiteSpace(unbound.PhysicalFingerprint)||
-            observations.Count(slot=>slot.Address==original.Address)!=1||
-            observations.Count(slot=>slot==original)!=1||
-            observations.Count(slot=>MaterialBindingCodec.TryDecode(slot.Binding,out var decoded)&&
-                decoded?.MaterialId==materialId)!=1)return null;
-        return observations.Select(slot=>slot.Address==original.Address?unbound:slot).ToArray();
-    }
+        ObservedInventorySlot original,ObservedInventorySlot unbound,string materialId)=>
+        NormalizeMissingPlainFounders(scan,observations,new[]{(original,unbound,materialId)});
 
     /// <summary>派生首次始祖材料身份；代次 0 保持 X02/X03 历史公式兼容。</summary>
     internal static string DeriveMaterialId(byte[] secret,string saveId,InventoryAddress address,

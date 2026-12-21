@@ -73,6 +73,7 @@ public sealed class ModEntry : Mod
     private long? lastLifecycleDay;
     private Farmer? sessionPlayer;
     private string? sessionSaveId;
+    private (bool Present,string? Raw)? sessionLoadedEmbeddedCheckpoint;
     private long sessionPlayerId=-1;
     private bool? lastSinglePlayerRuntime;
     private long materialInspectionGeneration;
@@ -907,6 +908,7 @@ public sealed class ModEntry : Mod
             sessionPlayer=Game1.player;
             sessionPlayerId=sessionPlayer.UniqueMultiplayerID;
             sessionSaveId=saveId;
+            sessionLoadedEmbeddedCheckpoint=(embedded,value);
             lastSinglePlayerRuntime=null;
             if(awaitingRecoveryCheckpoint)
                 save.BlockForRecoveryCheckpoint();
@@ -2199,7 +2201,7 @@ public sealed class ModEntry : Mod
 
     private void OnDeferredLifecycleTick(object? sender,UpdateTickedEventArgs e)
     {
-        if(Context.ScreenId!=0||!Context.IsWorldReady)return;
+        if(Context.ScreenId!=0||!Context.IsWorldReady||quickLoadPending)return;
         if(!Context.IsMainPlayer)
         {
             if(pendingGuestFounder is { } pending&&Game1.player!=null)
@@ -2220,7 +2222,7 @@ public sealed class ModEntry : Mod
         }
         if(blocked||core==null||save==null)return;
         if(!save.SessionUsable||!save.CanBeginTransaction)return;
-        if(deferredFounderRegistration&&!founderBootstrapBlocked&&
+        if((deferredFounderRegistration||founderBootstrapPending)&&!founderBootstrapBlocked&&
             !IsFishingTreasureMenu(Game1.activeClickableMenu)&&Game1.player!=null)
         {
             TryRegisterFounders(Game1.player);
@@ -2253,7 +2255,7 @@ public sealed class ModEntry : Mod
         if(blocked||founderBootstrapBlocked||core==null||save==null||
             founderBootstrap==null||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player))return;
-        if(!save.CanBeginTransaction||IsFishingTreasureMenu(Game1.activeClickableMenu))
+        if(quickLoadPending||!save.CanBeginTransaction||IsFishingTreasureMenu(Game1.activeClickableMenu))
         {
             deferredFounderRegistration=true;
             return;
@@ -2277,12 +2279,13 @@ public sealed class ModEntry : Mod
                         return;
                     }
                     if(recovered.Registered>0)
-                        Monitor.Log("Re-registered an authenticated missing plain seed founder under current default rules; original item binding and quantity retained. Original genotype cannot be independently verified.",LogLevel.Info);
+                        Monitor.Log($"Reconstructed {recovered.Registered} missing plain seed founder stack(s) in one transaction under current default rules; original bindings and quantities retained. Original genotypes cannot be independently verified.",LogLevel.Info);
                     else if(recovered.LastStatus==JointCommitStatus.Rejected)
                         Monitor.Log("Missing founder repair rejected; original item preserved: "+
                             string.Join(", ",recovered.Issues.Select(issue=>issue.Code+"@"+
                                 issue.Address.ContainerId+":"+issue.Address.SlotId)),LogLevel.Warn);
                 }
+                else Monitor.Log("Missing founder reconstruction skipped because the joint recovery journal is not clear.",LogLevel.Trace);
             }
             var report=founderBootstrap.RegisterMappedPlayerItems(player);
             if(report.LastStatus==JointCommitStatus.RecoveryRequired)
@@ -2758,9 +2761,10 @@ public sealed class ModEntry : Mod
         if(Context.ScreenId!=0||!Context.IsMainPlayer||Context.IsMultiplayer||
             !SinglePlayerContextActive()||saveLifecycle==null)return;
         // Finish any delayed fishing/menu founder registration before staging the actual snapshot.
-        if(deferredFounderRegistration||founderBootstrapPending)TryRegisterFounders(Game1.player);
+        TryRegisterFounders(Game1.player);
         quickSaveLifecycle=saveLifecycle;
         StageSave();
+        Monitor.Log($"QuickSave Host checkpoint staged at Core revision {save?.CoreRevision}.",LogLevel.Info);
     }
 
     private void OnQuickSaveFinished(object? sender,object args)
@@ -2782,12 +2786,19 @@ public sealed class ModEntry : Mod
     {
         if(Context.ScreenId!=0||!quickLoadPending)return;
         quickLoadPending=false;
-        // Current QuickSave versions also emit SMAPI SaveLoaded. Only reopen if it was omitted,
-        // failed to establish a session or actually loaded a different player object.
-        if(save!=null&&ReferenceEquals(Game1.player,sessionPlayer)&&
-            Constants.SaveFolderName==sessionSaveId)return;
-        OpenSaveSession(quickLoad:true);
-        if(save!=null)lifecyclePending=true;
+        // QuickSave may finish mutating the same Farmer after SMAPI SaveLoaded. Compare the actual
+        // embedded snapshot as well as player identity; never keep a session opened on an older snapshot.
+        if(Game1.player==null){CloseSave();return;}
+        var present=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var raw);
+        if(save==null||!ReferenceEquals(Game1.player,sessionPlayer)||
+            Constants.SaveFolderName!=sessionSaveId||sessionLoadedEmbeddedCheckpoint is not { } opened||
+            opened.Present!=present||!string.Equals(opened.Raw,raw,StringComparison.Ordinal))
+            OpenSaveSession(quickLoad:true);
+        if(save!=null)
+        {
+            lifecyclePending=true;
+            Monitor.Log($"QuickSave Host load completed at Core revision {save.CoreRevision}.",LogLevel.Info);
+        }
     }
 
     private void OnSaving(object? sender,SavingEventArgs e)
@@ -3006,6 +3017,7 @@ public sealed class ModEntry : Mod
         sessionPlayer=null;
         sessionPlayerId=-1;
         sessionSaveId=null;
+        sessionLoadedEmbeddedCheckpoint=null;
         lastSinglePlayerRuntime=null;
         saveLifecycle=null;
         quickSaveLifecycle=null;
