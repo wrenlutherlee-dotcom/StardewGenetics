@@ -1,5 +1,6 @@
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Core.Integration;
 
@@ -11,14 +12,18 @@ public static class InventoryTransactionValidation
         Func<CoreSaveSnapshot,CoreSaveState?> restore,out GeneticInventorySnapshot? projected)
     {
         projected=null;
+        bool perf=PerformanceDiagnostics.Enabled;
+        if(perf)PerformanceDiagnostics.Increment("inventory.validate");
         if(current==null||transaction==null||plan==null||restore==null||
             transaction.Id!=plan.TransactionId||transaction.ExpectedRevision!=current.Revision||
             current.Revision<0||current.Revision==long.MaxValue||
-            !CoreSaveCodec.TryDecode(transaction.CandidateJson,out var next)||next==null||
+            !TransactionStateCache.TryGetCandidate(transaction,restore,out var next,out var after)||
+            next==null||after==null||
             next.SaveId!=current.SaveId||next.Revision!=current.Revision+1||
             !GeneticInventoryValidation.TryProject(inventory,plan,out var candidate))return false;
-        var before=restore(current);var after=restore(next);
-        if(before==null||after==null||
+        // 仅做只读比对：当前快照与同一已准备候选的恢复结果在冻结规则集内可复用。
+        var before=TransactionStateCache.ReadOnlyState(current,restore);
+        if(before==null||
             !GeneticInventoryValidation.MatchesLifecycle(inventory,before.Lifecycle)||
             !GeneticInventoryValidation.MatchesLifecycle(candidate!,after.Lifecycle))return false;
         // 从库存移除的批次不得仍处于可用状态，除非由宿主另行提供跨容器联合视图。

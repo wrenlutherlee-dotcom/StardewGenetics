@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using StardewGenetics.Host;
+using StardewGenetics.Core.Diagnostics;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 using StardewUI.Framework;
@@ -70,6 +71,18 @@ internal sealed class GeneticsBrowserUi
 
     /// <summary>正式 UI API 是否已成功获取并完成视图注册。</summary>
     internal bool IsReady=>viewEngine!=null;
+
+    /// <summary>当前屏幕是否已有打开的图鉴视图；仅用于避免后台无意义刷新。</summary>
+    internal bool HasCodexOpen=>screens.Value?.Codex!=null;
+    /// <summary>当前屏幕是否已有打开的种质库视图。</summary>
+    internal bool HasGeneBankOpen=>screens.Value?.GeneBank!=null;
+    /// <summary>当前屏幕是否已有打开的育种工作台视图。</summary>
+    internal bool HasBreedingWorkbenchOpen=>screens.Value?.Workbench!=null;
+    /// <summary>当前屏幕是否已有打开的基因工程工作台视图。</summary>
+    internal bool HasEngineeringWorkbenchOpen=>screens.Value?.EngineeringWorkbench!=null;
+    /// <summary>当前屏幕是否存在任一需要遗传状态刷新的界面。</summary>
+    internal bool HasAnyGeneticsViewOpen=>HasCodexOpen||HasGeneBankOpen||HasBreedingWorkbenchOpen||
+        HasEngineeringWorkbenchOpen;
 
     /// <summary>在 GameLaunched 获取 StardewUI Continued API 并注册视图目录；失败时记录诊断并返回 false。</summary>
     internal bool Initialize(IModHelper helper)
@@ -317,7 +330,15 @@ internal sealed class GeneticsBrowserUi
     /// <summary>刷新当前屏幕打开的正式图鉴视图模型；不重建菜单控制器。</summary>
     internal void RefreshActiveCodex()
     {
-        try{screens.Value?.Codex?.Refresh();}
+        try
+        {
+            var view=screens.Value?.Codex;
+            if(view==null)return;
+            if(!PerformanceDiagnostics.Enabled){view.Refresh();return;}
+            long started=PerformanceDiagnostics.Start();
+            try{view.Refresh();}
+            finally{PerformanceDiagnostics.Stop("base.ui.refresh.codex.ms",started);}
+        }
         catch(Exception ex){monitor.Log($"Base genetics codex refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
 
@@ -355,7 +376,15 @@ internal sealed class GeneticsBrowserUi
     /// <summary>刷新当前屏幕打开的种质资源库视图模型；不重建菜单控制器。</summary>
     internal void RefreshActiveGeneBank()
     {
-        try{screens.Value?.GeneBank?.Refresh();}
+        try
+        {
+            var view=screens.Value?.GeneBank;
+            if(view==null)return;
+            if(!PerformanceDiagnostics.Enabled){view.Refresh();return;}
+            long started=PerformanceDiagnostics.Start();
+            try{view.Refresh();}
+            finally{PerformanceDiagnostics.Stop("base.ui.refresh.genebank.ms",started);}
+        }
         catch(Exception ex){monitor.Log($"Base germplasm bank refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
 
@@ -393,7 +422,15 @@ internal sealed class GeneticsBrowserUi
     /// <summary>刷新当前屏幕打开的育种工作台视图模型；不重建菜单控制器。</summary>
     internal void RefreshActiveBreedingWorkbench()
     {
-        try{screens.Value?.Workbench?.Refresh();}
+        try
+        {
+            var view=screens.Value?.Workbench;
+            if(view==null)return;
+            if(!PerformanceDiagnostics.Enabled){view.Refresh();return;}
+            long started=PerformanceDiagnostics.Start();
+            try{view.Refresh();}
+            finally{PerformanceDiagnostics.Stop("base.ui.refresh.breeding.ms",started);}
+        }
         catch(Exception ex){monitor.Log($"Base breeding workbench refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
 
@@ -438,7 +475,15 @@ internal sealed class GeneticsBrowserUi
     /// <summary>刷新当前屏幕打开的基因工程工作台视图模型；不重建菜单控制器。</summary>
     internal void RefreshActiveEngineeringWorkbench()
     {
-        try{screens.Value?.EngineeringWorkbench?.Refresh();}
+        try
+        {
+            var view=screens.Value?.EngineeringWorkbench;
+            if(view==null)return;
+            if(!PerformanceDiagnostics.Enabled){view.Refresh();return;}
+            long started=PerformanceDiagnostics.Start();
+            try{view.Refresh();}
+            finally{PerformanceDiagnostics.Stop("base.ui.refresh.engineering.ms",started);}
+        }
         catch(Exception ex){monitor.Log($"Base gene engineering workbench refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
 

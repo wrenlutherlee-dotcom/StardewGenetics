@@ -162,23 +162,32 @@ public sealed class ModEntry : Mod
         codexRuntime.StateChanged+=()=>
         {
             browserUi?.RefreshActiveCodex();
-            geneBankRuntime?.OnCodexStateChanged();
-            breedingRuntime?.OnCodexStateChanged();
-            engineeringRuntime?.OnCodexStateChanged();
+            bool singlePlayerUiOnly=Context.IsMainPlayer&&!Context.IsMultiplayer;
+            if(!singlePlayerUiOnly||browserUi?.HasGeneBankOpen==true)
+                geneBankRuntime?.OnCodexStateChanged();
+            if(!singlePlayerUiOnly||browserUi?.HasBreedingWorkbenchOpen==true)
+                breedingRuntime?.OnCodexStateChanged();
+            if(!singlePlayerUiOnly||browserUi?.HasEngineeringWorkbenchOpen==true)
+                engineeringRuntime?.OnCodexStateChanged();
             varietyRuntime?.OnCodexStateChanged();
         };
         varietyRuntime.StateChanged+=()=>
         {
             codexRuntime?.OnVarietyStateChanged();
-            geneBankRuntime?.OnVarietyStateChanged();
-            breedingRuntime?.OnVarietyStateChanged();
             browserUi?.RefreshActiveCodex();
             browserUi?.RefreshActiveGeneBank();
             browserUi?.RefreshActiveBreedingWorkbench();
+            geneBankRuntime?.OnVarietyStateChanged();
+            breedingRuntime?.OnVarietyStateChanged();
         };
         geneBankRuntime.StateChanged+=()=>browserUi?.RefreshActiveGeneBank();
         breedingRuntime.StateChanged+=()=>browserUi?.RefreshActiveBreedingWorkbench();
         engineeringRuntime.StateChanged+=()=>browserUi?.RefreshActiveEngineeringWorkbench();
+        geneBankRuntime.HasOpenView=()=>browserUi?.HasGeneBankOpen==true;
+        breedingRuntime.HasOpenView=()=>browserUi?.HasBreedingWorkbenchOpen==true;
+        engineeringRuntime.HasOpenView=()=>browserUi?.HasEngineeringWorkbenchOpen==true;
+        varietyRuntime.HasOpenView=()=>browserUi?.HasCodexOpen==true||
+            browserUi?.HasGeneBankOpen==true||browserUi?.HasBreedingWorkbenchOpen==true;
         codexRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
         breedingRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,

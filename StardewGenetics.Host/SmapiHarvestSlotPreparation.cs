@@ -420,7 +420,7 @@ internal static class SmapiHarvestSlotPreparation
     internal static bool Revalidate(SmapiHarvestSlotProof proof,string saveId,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
     {
-        if(proof==null||proof.Evidence.SaveId!=saveId||
+        if(proof==null||bindings==null||find==null||proof.Evidence.SaveId!=saveId||
             !ReferenceEquals(proof.Player,Game1.player)||
             !HostPlantSite.IsLoaded(proof.Location)||
             !(proof.IsJunimoRoute||ReferenceEquals(proof.Location,Game1.currentLocation))||
@@ -435,15 +435,58 @@ internal static class SmapiHarvestSlotPreparation
         if(proof.IsJunimoRoute)
         {
             if(ground||proof.OutputSlots.Any(slot=>slot.IsGround||slot.Merge))return false;
-            foreach(var slot in proof.OutputSlots)
-                if(!HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out int slotIndex)||
-                    kind!="junimo-hut"||owner!=proof.JunimoHutOwner||
-                    !SmapiContainerDiscovery.JunimoHutSlotEmpty(owner,slotIndex))return false;
         }
         else if(ground!=proof.Evidence.IsScytheRoute||
             proof.OutputSlots.Where((slot,index)=>slot.IsGround!=(ground||index>0)).Any())return false;
         if(proof.OutputSlots.Any(slot=>slot.Merge&&(slot.IsGround||slot.Slot<0||slot.Slot!=proof.OutputSlot)))
             return false;
+        if(proof.IsFlower!=proof.Crop.programColored.Value||
+            proof.IsPot!=HostPlantSite.IsPotDirt(proof.Location,proof.Tile,proof.Dirt))
+            return false;
+        if(!RevalidateCrop(proof,saveId,bindings,find))return false;
+        if(!RevalidateOutputSlots(proof,saveId,find))return false;
+        if(proof.TraitPlanner!=null&&
+            !HostMarketPricing.SameGeneticRecord(proof.TraitRecord,find(proof.Evidence.MaterialId)?.Record))
+            return false;
+        return RevalidateOrdinaryOutputs(proof,bindings);
+    }
+
+    /// <summary>
+    /// 复用同一次同步收获操作中已观察的库存快照，仅对受影响槽位做实际物理重读。
+    /// 调用方保证从初始扫描到本检查之间没有让出主线程、没有其他实体写入；Crop 本身由
+    /// RevalidateCrop 重新计算指纹，若无法证明地址/绑定一致则直接拒绝。
+    /// </summary>
+    private static bool RevalidateOutputSlots(SmapiHarvestSlotProof proof,string saveId,
+        Func<string,TrackedMaterial?> find)
+    {
+        string playerContainer="player:"+proof.Player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+        foreach(var slot in proof.OutputSlots)
+        {
+            if(slot==null||slot.Address==null)return false;
+            if(proof.IsJunimoRoute)
+            {
+                if(!HostInventoryAddressEvidence.TryStockSlot(slot.Address,out var kind,out var owner,out int slotIndex)||
+                    kind!="junimo-hut"||owner!=proof.JunimoHutOwner||
+                    !SmapiContainerDiscovery.JunimoHutSlotEmpty(owner,slotIndex))return false;
+            }
+            else if(slot.IsGround)
+            {
+                if(!HostGroundSlotAddress.TryParse(slot.Address,out var name,out _)||
+                    name!=proof.Location.NameOrUniqueName||
+                    !SmapiGroundInventoryScanner.MatchesAddress(slot.Address,false,proof.Player))return false;
+            }
+            else
+            {
+                if(slot.Slot<0||slot.Slot>=proof.Player.Items.Count||
+                    slot.Address!=new InventoryAddress(SmapiInventoryScanner.AdapterId,playerContainer,
+                        slot.Slot.ToString(CultureInfo.InvariantCulture)))return false;
+                if(slot.Merge)
+                {
+                    if(!ValidateReservedMergeTarget(proof.Player,slot.Slot,slot,saveId,find))return false;
+                }
+                else if(proof.Player.Items[slot.Slot]!=null)return false;
+            }
+        }
         if(proof.OffspringSlot is { } seed)
         {
             if(seed.Merge)return false;
@@ -460,29 +503,7 @@ internal static class SmapiHarvestSlotPreparation
                 seed.Address!=HostGroundSlotAddress.Create(proof.Location.NameOrUniqueName,id)||
                 !SmapiGroundInventoryScanner.MatchesAddress(seed.Address,false,proof.Player))return false;
         }
-        if(proof.TraitPlanner!=null&&
-            !HostMarketPricing.SameGeneticRecord(proof.TraitRecord,find(proof.Evidence.MaterialId)?.Record))
-            return false;
-        var actual=Observe(proof.Player,proof.Location,proof.Dirt,proof.Crop,
-            saveId,bindings,find,junimoHarvester:proof.Junimo,
-            isForcedScytheHarvest:proof.Evidence.IsAuthorizedForcedScytheRoute,
-            reservedOutputSlot:null,
-            reservedOutputSlots:null,
-            onInsufficientSlots:null,deriveOutputId:null,
-            reservedGroundOutputs:proof.IsJunimoRoute?null:
-                proof.OutputSlots.Where(slot=>slot.IsGround).ToArray(),
-            out _,out _,
-            reservedHutOutputs:proof.IsJunimoRoute?proof.OutputSlots:null,
-            traitPlanner:proof.TraitPlanner,precomputedTraitValues:proof.TraitValues,
-            reservedPlayerOutputs:proof.Evidence.IsScytheRoute||proof.IsJunimoRoute?null:
-                proof.OutputSlots.Where(slot=>!slot.IsGround).ToArray());
-        return actual!=null&&actual.RegrowDays==proof.RegrowDays&&
-            actual.Regrows==proof.Regrows&&actual.IsFlower==proof.IsFlower&&
-            actual.OutputSlots.SequenceEqual(proof.OutputSlots)&&
-            actual.OrdinarySideProductId==proof.OrdinarySideProductId&&
-            actual.IsPot==proof.IsPot&&
-            HarvestSlotGuard.Matches(proof.Evidence,actual.Evidence)&&
-            RevalidateOrdinaryOutputs(proof,bindings);
+        return true;
     }
 
     /// <summary>为原版未绑定副产物保留独立地面实体。</summary>

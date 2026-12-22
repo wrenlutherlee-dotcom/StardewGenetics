@@ -74,8 +74,12 @@ internal sealed class SmapiHarvestTransaction
 
         var currentSnapshot=session.Store.Read();
         string saveId=currentSnapshot.SaveId;
-        if(string.IsNullOrWhiteSpace(saveId)||
-            !core.TryRestoreSave(saveId,currentSnapshot,out var currentState)||currentState==null)
+        CoreSaveState? Restore(CoreSaveSnapshot value)
+            =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
+        if(string.IsNullOrWhiteSpace(saveId))
+            return false;
+        var currentState=TransactionStateCache.ReadOnlyState(currentSnapshot,Restore);
+        if(currentState==null)
             return false;
 
         string DeriveOutputId(string parent,long cycle,int count,int index)
@@ -123,9 +127,6 @@ internal sealed class SmapiHarvestTransaction
                 MixedFamilyId=slot.MixedFamilyId
             };
         }).ToArray();
-
-        CoreSaveState? Restore(CoreSaveSnapshot value)
-            =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
 
         // 已存在授粉事务时，缺失或损坏的受精回执不得降级为普通收获。
         var pollinationId=PollinationCycleIdentity.Create(proof.Evidence.MaterialId,

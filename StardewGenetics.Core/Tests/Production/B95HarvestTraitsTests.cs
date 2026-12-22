@@ -425,7 +425,12 @@ public sealed class B95HarvestTraitsTests
         Assert.Contains("precomputedTraitValues??traitPlanner.Evaluate(resolved.Binding.Material.Record,saveId,materialId,cycle)",
             slots,StringComparison.Ordinal);
         Assert.Contains("var traitValues=proof.TraitValues;",slots,StringComparison.Ordinal);
-        Assert.Contains("precomputedTraitValues:proof.TraitValues",slots,StringComparison.Ordinal);
+        // 写入前复验已改为复用同次同步操作的观察，仅针对受影响槽位做物理重读；
+        // Crop 仍经 RevalidateCrop 重新计算指纹，并继续复用 proof.TraitValues（不再重建 Observe）。
+        Assert.Contains("if(!RevalidateCrop(proof,saveId,bindings,find))return false;",
+            slots,StringComparison.Ordinal);
+        Assert.Contains("if(!RevalidateOutputSlots(proof,saveId,find))return false;",
+            slots,StringComparison.Ordinal);
         Assert.Contains("traitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,traitValues",
             slots,StringComparison.Ordinal);
         Assert.Contains("traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)",

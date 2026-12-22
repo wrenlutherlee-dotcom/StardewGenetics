@@ -143,7 +143,7 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
             if(pendingUiRefresh)
             {
                 pendingUiRefresh=false;
-                StateChanged?.Invoke();
+                if(HasOpenView?.Invoke()!=false)StateChanged?.Invoke();
             }
         }
         catch(Exception ex)
@@ -156,8 +156,12 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
     {
         if(e==null||!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
         ClearDetailCache();
-        pendingUiRefresh=true;
+        // 已打开的图鉴/种质库/育种工作台由各自运行时响应同一次库存事件并刷新；
+        // 这里不再通过 StateChanged 二次级联刷新同一界面。
     }
+
+    /// <summary>仅在图鉴/材料详情/品种页任一处可见时派发刷新；未打开时由打开动作读取最新状态。</summary>
+    internal Func<bool>? HasOpenView {get;set;}
 
     internal void OnCodexStateChanged()
     {

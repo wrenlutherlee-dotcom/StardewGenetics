@@ -1,1 +1,6 @@
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Core.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Host")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Base")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Production.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Base.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("StardewGenetics.Tests")]

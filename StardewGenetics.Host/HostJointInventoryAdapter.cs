@@ -1,4 +1,5 @@
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -27,6 +28,8 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
     private bool applied;
     private bool faulted;
     private bool rejectedCleanly;
+    private GeneticInventorySnapshot? cachedSnapshot;
+    private bool cachedApplied;
 
     internal HostJointInventoryAdapter(GeneticInventorySnapshot baseline,
         GeneticInventoryPlan expected,string checkpoint,IHostPlantingJournal journal,
@@ -64,12 +67,22 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
     public GeneticInventorySnapshot Read()
     {
         if(faulted)throw new InvalidOperationException("Joint inventory adapter is faulted.");
+        if(cachedSnapshot!=null&&cachedApplied==applied)
+        {
+            PerformanceDiagnostics.Increment("host.adapter.read");
+            PerformanceDiagnostics.Increment("host.adapter.read_cache_hit");
+            return cachedSnapshot;
+        }
         var actual=readPhysical();
         if(!GeneticInventoryValidation.Valid(actual)||actual.AdapterId!=Id)
             throw new InvalidOperationException("Invalid physical joint inventory.");
         var revision=applied?checked(baseline.Revision+1):baseline.Revision;
         if(actual.Revision!=revision)
             throw new InvalidOperationException("Unexpected joint inventory revision.");
+        cachedSnapshot=actual;
+        cachedApplied=applied;
+        PerformanceDiagnostics.Increment("host.adapter.read");
+        PerformanceDiagnostics.Increment("host.adapter.read_cache_miss");
         return actual;
     }
 
@@ -96,6 +109,8 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
             }
 
             // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。
+            // 物理写入前的适配器读可复用；从 Applying 开始必须重新读取物理状态验证回落或结果。
+            cachedSnapshot=null;
             journal.MarkApplying(plan.TransactionId);
             var status=applyPhysical(expected);
             if(status!=PlayerSlotWriteStatus.Applied)
@@ -116,6 +131,8 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
             }
 
             applied=true;
+            cachedSnapshot=after;
+            cachedApplied=true;
             journal.MarkApplied(plan.TransactionId);
             return true;
         }

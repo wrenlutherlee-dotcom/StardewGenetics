@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Diagnostics;
 using Microsoft.Xna.Framework.Graphics;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Diagnostics;
 using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
 using StardewGenetics.Host;
@@ -221,7 +223,7 @@ internal sealed class CodexRuntime
     internal void OnSaving()
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
-        ProcessPendingKnowledgeEvents();
+        ProcessPendingKnowledgeEvents(drainAll:true);
         if(saveRetry.Dirty)FlushSharedState(forceAttempt:true);
     }
 
@@ -807,7 +809,16 @@ internal sealed class CodexRuntime
         pendingKnowledgePayloadChars+=e.Payload.Length;
     }
 
-    private void ProcessPendingKnowledgeEvents()
+    private sealed record PlannedKnowledgeEvent(
+        KnowledgeEvent Item,KnowledgeEventResult Knowledge,ProgressionPlan? Plan,bool Registered);
+
+    private const int KnowledgeEventBudgetMilliseconds=4;
+
+    /// <summary>
+    /// 有界批处理：每个 tick 最多 32 条且默认约 4ms 预算；保存阶段可一次性排空当前有界队列。
+    /// 合法事件留在队列中等待下一批，不会因时间预算被丢弃。
+    /// </summary>
+    private void ProcessPendingKnowledgeEvents(bool drainAll=false)
     {
         if(pendingKnowledgeEvents.Count==0)return;
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!LocalKnowledgeWritable()||
@@ -835,13 +846,189 @@ internal sealed class CodexRuntime
         bool gatewayAvailable=gateway!=null&&SafeGatewayAvailable(gateway);
         int currentDay=(int)Math.Min(int.MaxValue,(long)Game1.stats.DaysPlayed);
         string? currentPlayerId=CurrentPlayerId;
-        bool changed=false;
-        int processed=0;
-        while(pendingKnowledgeEvents.Count>0&&processed<32)
+        var batch=new List<KnowledgeEvent>();
+        long budgetStart=Stopwatch.GetTimestamp();
+        double budgetTicks=KnowledgeEventBudgetMilliseconds*Stopwatch.Frequency/1000.0;
+        while(pendingKnowledgeEvents.Count>0&&batch.Count<32)
         {
             var item=pendingKnowledgeEvents.Dequeue();
             pendingKnowledgePayloadChars=Math.Max(0,pendingKnowledgePayloadChars-item.Payload.Length);
-            processed++;
+            batch.Add(item);
+            // 队列接近上限时放弃本帧时间预算，避免正常高峰事件因积压而触及有界丢弃。
+            if(!drainAll&&pendingKnowledgeEvents.Count<MaximumPendingKnowledgeEvents-32&&
+                Stopwatch.GetTimestamp()-budgetStart>=budgetTicks)break;
+        }
+        if(PerformanceDiagnostics.Enabled)
+        {
+            PerformanceDiagnostics.Increment("base.knowledge.batch");
+            PerformanceDiagnostics.Increment("base.knowledge.event",batch.Count);
+        }
+        long handleStart=PerformanceDiagnostics.Enabled?Stopwatch.GetTimestamp():0;
+        bool changed=ProcessKnowledgeEventBatch(batch,resources,progressionConfig,settlementEnabled,
+            gateway,gatewayAvailable,currentDay,currentPlayerId);
+        if(handleStart!=0)PerformanceDiagnostics.Stop("base.knowledge.handle.ms",handleStart);
+        if(changed)MarkSharedDirty();
+    }
+
+    /// <summary>
+    /// 先在独立临时会话中顺序规划整批事件，最后一次规范编码/登记/落盘后再逐项调用技能接口；
+    /// 任何临时规划失败或容量边界拒绝时回退到逐事件原路径，确保经验数量、职业加成与防重复语义不变。
+    /// </summary>
+    private bool ProcessKnowledgeEventBatch(IReadOnlyList<KnowledgeEvent> batch,IGeneticsResources resources,
+        ProgressionConfig progressionConfig,bool settlementEnabled,ISkillExperienceGateway? gateway,
+        bool gatewayAvailable,int currentDay,string? currentPlayerId)
+    {
+        var working=new CodexSession();
+        bool planningFailed=false;
+        bool adoptedWithoutEncode=false;
+        var planned=new List<PlannedKnowledgeEvent>(batch.Count);
+        CodexSaveState? normalized=null;
+        string? encodedJson=null;
+        try
+        {
+            working.LoadHost(CodexSaveStateCodec.Normalize(session.State!),true,"progression-batch");
+            foreach(var item in batch)
+            {
+                TrackedMaterial? FindMaterial(string? id)
+                {
+                    if(string.IsNullOrWhiteSpace(id))return null;
+                    try{return resources.FindMaterial(id);}
+                    catch(Exception){return null;}
+                }
+                var knowledge=CodexKnowledgeEvents.ProcessDetailed(working,catalog,query,FindMaterial,item.Type,
+                    item.SubjectId,item.Payload);
+                ProgressionPlan? plan=null;
+                bool registered=false;
+                try
+                {
+                    var input=ProgressionEventReader.Read(item.Type,item.SubjectId,item.Payload,item.TransactionId,
+                        item.Index,item.CandidateOwnerId,item.EventDay,currentDay,knowledge,FindMaterial,catalog,query,
+                        BatchOutputsResolver);
+                    if(input!=null&&currentPlayerId!=null&&
+                        string.Equals(input.OwnerPlayerId,currentPlayerId,StringComparison.Ordinal))
+                    {
+                        bool hasResearcher=false;
+                        if(gatewayAvailable&&gateway!=null)
+                        {
+                            try{hasResearcher=gateway.HasProfession("researcher");}
+                            catch(Exception){hasResearcher=false;}
+                        }
+                        plan=ProgressionEngine.Plan(working.State,progressionConfig,SkillConfig.Effects,
+                            settlementEnabled,gatewayAvailable,input,hasResearcher);
+                        if(plan.Status==ProgressionPlanStatus.Prepared&&plan.CandidateState!=null)
+                        {
+                            if(working.TryStageProgressionCandidate(plan.CandidateState)!=
+                                CodexMutationResult.Applied)
+                            {
+                                planningFailed=true;
+                                break;
+                            }
+                            registered=true;
+                        }
+                    }
+                }
+                catch(Exception)
+                {
+                    // 临时工作会话可能已有部分知识变更；回退到逐事件原路径会从真实会话重新处理整批。
+                    planningFailed=true;
+                    break;
+                }
+                planned.Add(new(item,knowledge,plan,registered));
+            }
+            if(!planningFailed)
+            {
+                bool anyChange=planned.Any(entry=>entry.Knowledge.Changed||entry.Registered);
+                if(!anyChange)return false;
+                if(planned.Any(entry=>entry.Registered))
+                {
+                    normalized=CodexSaveStateCodec.Normalize(working.State!);
+                    if(session.TryApplyNormalizedProgression(normalized,out encodedJson)!=
+                        CodexMutationResult.Applied)
+                    {
+                        planningFailed=true;
+                        normalized=null;
+                    }
+                }
+                else
+                {
+                    // 仅知识变更沿用原先的实时写入语义：此处不额外强制整份编码，保存/刷新阶段仍按既有路径校验落盘。
+                    if(session.TryStageProgressionCandidate(working.State)!=
+                        CodexMutationResult.Applied)planningFailed=true;
+                    else adoptedWithoutEncode=true;
+                }
+            }
+        }
+        catch(Exception ex)
+        {
+            planningFailed=true;
+            LogProgressionIssue($"Base progression batch planning failed safely: {ex.GetType().Name}.");
+        }
+        if(planningFailed||(!adoptedWithoutEncode&&normalized==null))
+        {
+            if(PerformanceDiagnostics.Enabled)PerformanceDiagnostics.Increment("base.knowledge.batch_fallback");
+            return ProcessKnowledgeEventsLegacy(batch,resources,progressionConfig,settlementEnabled,gateway,
+                gatewayAvailable,currentDay,currentPlayerId);
+        }
+
+        bool needsStaging=planned.Any(entry=>entry.Registered&&entry.Plan?.ShouldCallSkill==true);
+        bool persisted=true;
+        if(needsStaging)
+            persisted=TryPersistProgressionStaging("event batch",encodedJson);
+        bool changed=false;
+        foreach(var entry in planned)
+        {
+            var plan=entry.Plan;
+            if(entry.Knowledge.Changed)changed=true;
+            if(plan==null)continue;
+            if(plan.Status is ProgressionPlanStatus.LimitReached or ProgressionPlanStatus.Unavailable)
+            {
+                LogProgressionIssue($"Base progression event was not settled ({plan.Status}:{plan.Error}); no experience was granted.");
+                continue;
+            }
+            if(!entry.Registered)continue;
+            changed=true;
+            if(!string.IsNullOrEmpty(plan.Error))
+                LogProgressionIssue($"Base progression practice settlement was skipped ({plan.Error}); permanent research facts in the same event remain eligible.");
+            ProgressionExecutionResult execution;
+            if(plan.ShouldCallSkill&&!persisted)
+                execution=new(CodexMutationResult.Applied,true,false,null,false,"pre_settlement_persistence_failed");
+            else if(plan.ShouldCallSkill)
+            {
+                ExperienceApplyResult callResult;
+                if(gateway==null)callResult=ExperienceApplyResult.Unavailable;
+                else
+                {
+                    try{callResult=gateway.TryAddExperienceOnce(plan.TotalExperience);}
+                    catch(Exception){callResult=ExperienceApplyResult.Uncertain;}
+                }
+                bool marked=callResult==ExperienceApplyResult.Applied&&
+                    session.MarkResearchSettlementOutcome(plan.AwardIdsToGrant,true);
+                execution=new(CodexMutationResult.Applied,true,true,callResult,marked,string.Empty);
+            }
+            else execution=new(CodexMutationResult.Applied,true,false,null,false,string.Empty);
+            bool callSucceeded=execution.Called&&execution.CallResult==ExperienceApplyResult.Applied;
+            if(execution.Called&&!callSucceeded)
+                LogProgressionIssue($"Base progression experience settlement was not confirmed ({execution.CallResult}); registered state is retained and no automatic retry or compensation will be attempted.");
+            else if(!execution.Called)
+                LogProgressionIssue($"Base progression experience settlement was not called ({execution.Error}); registered state is retained without automatic retry.");
+            if(execution.Called&&callSucceeded&&!execution.MarkedGranted)
+                LogProgressionIssue("Base progression settlement result could not be marked as granted; reward remains consumed at-most-once.");
+            if(plan.PracticeExperience>0&&execution.Called&&callSucceeded)
+                dayPracticeExperience=(int)Math.Min(int.MaxValue,(long)dayPracticeExperience+plan.PracticeExperience);
+            DeliverProgressionFeedback(plan,execution,settlementEnabled);
+            pendingUiRefresh=true;
+        }
+        return changed;
+    }
+
+    /// <summary>原逐事件结算路径（容量边界与临时规划失败时的保守回退）。</summary>
+    private bool ProcessKnowledgeEventsLegacy(IReadOnlyList<KnowledgeEvent> batch,IGeneticsResources resources,
+        ProgressionConfig progressionConfig,bool settlementEnabled,ISkillExperienceGateway? gateway,
+        bool gatewayAvailable,int currentDay,string? currentPlayerId)
+    {
+        bool changed=false;
+        foreach(var item in batch)
+        {
             TrackedMaterial? FindMaterial(string? id)
             {
                 if(string.IsNullOrWhiteSpace(id))return null;
@@ -905,7 +1092,7 @@ internal sealed class CodexRuntime
             }
             if(outcome)changed=true;
         }
-        if(changed)MarkSharedDirty();
+        return changed;
     }
 
     /// <summary>当前单人主机 Base 本地奖励结算上下文是否可尝试写入 Commission 经验；不要求 Host 事务门禁开启。</summary>
@@ -1098,14 +1285,15 @@ internal sealed class CodexRuntime
     }
 
     /// <summary>在调用 SpaceCore 前同步落盘候选结算状态，缩小异常窗口并保证不确定状态不被自动重试。</summary>
-    private bool TryPersistProgressionStaging(string context)
+    private bool TryPersistProgressionStaging(string context,string? encoded=null)
     {
         if(session.Role!=CodexSessionRole.Host||session.State==null||!session.CanWriteSharedState)
             return false;
         try
         {
-            var encoded=CodexSaveStateCodec.Encode(session.State);
+            encoded??=CodexSaveStateCodec.Encode(session.State);
             helper.Data.WriteSaveData(CodexSaveMigration.CurrentSaveDataKey,encoded);
+            if(PerformanceDiagnostics.Enabled)PerformanceDiagnostics.Increment("base.progression.persist");
             saveRetry.MarkSuccess();
             return true;
         }

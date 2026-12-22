@@ -1270,4 +1270,45 @@ public sealed class B53ProgressionTests
         string hostNetwork=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host","SmapiNetworkAdapter.cs"));
         Assert.Contains("RealRemoteWritesEnabled=false",hostNetwork,StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void NormalizedBatchRegistrationMatchesCanonicalEncodingAndKeepsSameRewardSemantics()
+    {
+        var (session,state)=Host();
+        var config=EnabledConfig();
+        var facts=FactsInput(Owner,4,
+            new ResearchFact(ResearchKind.Species,ContributionIdentity.SpeciesReference("sp.batch","schema",1)),
+            new ResearchFact(ResearchKind.Trait,ContributionIdentity.TraitReference("sp.batch","schema",1,
+                "effect.yield")));
+        var plan=ProgressionEngine.Plan(state,config,GeneticsSkillConfig.Default().Effects,true,true,facts,false);
+        Assert.Equal(ProgressionPlanStatus.Prepared,plan.Status);
+        Assert.Equal(65,plan.TotalExperience);
+        var normalized=CodexSaveStateCodec.Normalize(plan.CandidateState!);
+        string canonical=CodexSaveStateCodec.Encode(normalized);
+        Assert.Equal(canonical,CodexSaveStateCodec.Encode(plan.CandidateState!));
+        Assert.Equal(CodexEncodeStatus.Ok,CodexSaveStateCodec.TryEncodeNormalized(normalized,out var json));
+        Assert.Equal(canonical,json);
+        Assert.Equal(CodexMutationResult.Applied,session.TryApplyNormalizedProgression(normalized,out var appliedJson));
+        Assert.Equal(canonical,appliedJson);
+        Assert.Same(normalized,session.State);
+        Assert.Equal(2,session.State!.ResearchAwards.Count);
+        Assert.All(session.State.ResearchAwards,award=>Assert.Equal(ResearchRewardState.Attempted,award.RewardState));
+
+        // 临时批量工作会话的候选登记不重复整份编码，但最终仍由 TryApplyNormalizedProgression 校验一次。
+        var staged=new CodexSession();
+        staged.LoadHost(new CodexSaveState(),true,"stage");
+        var staging=ProgressionEngine.Plan(staged.State,config,GeneticsSkillConfig.Default().Effects,true,true,
+            FactsInput(Owner,1,new ResearchFact(ResearchKind.Species,
+                ContributionIdentity.SpeciesReference("sp.stage","schema",1))),false);
+        Assert.Equal(ProgressionPlanStatus.Prepared,staging.Status);
+        Assert.Equal(CodexMutationResult.Applied,staged.TryStageProgressionCandidate(staging.CandidateState));
+        Assert.Equal(2,staged.Revision);
+        Assert.Equal(CodexMutationResult.Applied,staged.TryApplyNormalizedProgression(staged.State,out _));
+
+        // 保留未就绪/只读会话拒绝，不允许绕过权威门禁。
+        var guest=new CodexSession();
+        guest.LoadGuest();
+        Assert.Equal(CodexMutationResult.DeniedGuestReadOnly,
+            guest.TryApplyNormalizedProgression(normalized,out _));
+    }
 }

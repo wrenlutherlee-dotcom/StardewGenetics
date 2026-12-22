@@ -469,3 +469,12 @@ Base 作为官方基础拓展包（Official Base Expansion）及独立 SMAPI 模
 - **托管消耗与失败**：Host `ConsumeCompletedSpecialOrderEscrow` 先确认空槽、预验证全部托管堆叠身份/活跃/数量/映射，再逐项暂存空玩家槽并经 `"commission"` 联合事务消费；任一项消费失败时返还托管必须成功，否则阻塞并等待恢复（不放行奖励）；多堆叠可复用同一释放出的空槽。失败/到期仍由原版 `OnFail` 原样归还 Lost & Found，Core 保持活跃且绑定完整。
 - **失物招领取回**：Host `ValidateReturnedDonationWithdrawal` 在放行 `ReturnedDonations` 零价取出前验证 Host 会话可用、主玩家同存档、`core.active` 个体材料数量/物种映射一致、归还列表与已扫描容器/持有物中无同 MaterialId 副本；随后沿用原版 `getOne()` 复制与归还列表移除，入包经既有 Host 合并逻辑保持 Core 一致。异常/无效/重复状态失败关闭，不删除或清理异常实体。
 - **恢复边界**：未新增独立 Base 存档项或 Host 容器日志类型；`"commission"` 继续复用 `HostJointRecoveryJournal.IsPlayerConsumption` 的规范玩家槽位消费判定；真实保存退出/崩溃窗口/第三方重复物品/空槽提示与恢复仍待实机验证。
+
+## Alpha.2-P1 高频路径专项：持久化与恢复语义不变性（2026-12-22，自动化验证候选；实机未验证；未提交）
+
+- **格式不变**：`CoreSaveSnapshot`、`TransactionCheckpoint v1`、`HostJointRecoveryJournal` 主日志/归档/内容寻址快照、`CodexSaveState` v2 与各 Base 存档键的字段、排序、JSON 形状和版本均未改动；未新增存档键或迁移。
+- **写顺序与刷盘不变**：修改前后每笔联合事务仍按 `TryBegin`（新候选 `HostRecoverySnapshotStore.Pack` 写临时快照并 `Flush(true)` → 原子替换；归档前缀追加 `AppendHistoryAndFlush` 并在主日志提交前落盘）→ `MarkApplying` → 物理写入 → `MarkApplied` → Core 提交 → `Complete` 的次序；各次主日志 `WriteTemporaryAndFlush`/`Flush(true)`/`ReplaceTemporary` 次数不减少，未删除或绕过 `Flush(true)`，未推迟物理写入前必须持久化的证据。
+- **检查点缓存**：`HostSaveSession.Capture()` 的缓存键是会话内 `Snapshot.Revision`；任何成功 `TryCommit` 清空缓存（回执集合只在成功提交时改变）。缓存只复用同一状态/回执集合的检查点字符串，不替代对保存标记、实际存档文件与检查点的比对；恢复入口仍由 `TransactionCheckpointCodec.TryDecode/Valid` 对明文检查点校验。`CaptureForSaving` 同一修订同样走缓存，`OnSaved`/`OnSaveFailed`/`BlockForRecoveryCheckpoint` 等保存门禁语义不变。
+- **恢复日志操作域**：`HostJointRecoveryJournal.BeginOperationScope` 仅由 `HostJointTransactionExecutor` 的单次同步联合事务持有：进入时原 `LoadFromDisk` 完整读盘并校验证明、证据、归档前缀与快照存在性；域内 `Persist` 成功后才替换内存 Entry（写入失败即 `faulted=true` 并抛出，仍保留原文件证据），域结束清除视图。读档、`Inspect`、外部 `MatchesCheckpoint`、`TryConfirmJournal`/`TryConfirmCheckpoint`/`TryConfirmCommit` 等确认/恢复入口不进入该域，仍逐次从盘读取核验；既有测试中“确认回调期间替换/损坏快照或归档必须拒绝”的行为保持通过。
+- **只读缓存隔离**：`TransactionStateCache` 不用于可变候选写入；`CoreTransactions.Prepare` 始终用调用方 `restore` 新建可变候选，提交仍做版本/存档一致性/事件有效性校验与存储 CAS；候选/检查点/解码缓存均为进程内弱引用或有界条目，不写盘、不跨存档或跨冻结规则集作为持久化复用。`CoreSaveState` 可选服务惰性构造不改变 `Export` 的字段集合（导出仍访问三服务）；`InMemoryCoreTransactionStore` 的 CAS 字段与 JSON 在同一锁内维护。
+- **验证与待验证**：见 [TESTING.md](TESTING.md) Alpha.2-P1 节（新增定向缓存/作用域测试与此前确认路径测试均通过）；真实存档保存退出重载、崩溃窗口、外部破坏恢复文件、长期日志历史与真实磁盘延迟仍待实机/故障注入验收，自动化结果不替代真实持久化验证。

@@ -124,9 +124,8 @@ public sealed class JointInventoryTransaction
                 removal.Before.Address!=removal.Address)return false;
         }
 
-        if(!CoreSaveCodec.TryDecode(intent.Core.CandidateJson,out var next)||next==null)return false;
-        var candidate=restore(next);
-        if(candidate==null)return false;
+        if(!TransactionStateCache.TryGetCandidate(intent.Core,restore,out var next,out var candidate)||
+            next==null||candidate==null)return false;
         var mother=candidate.Lifecycle.Find(plantId);
         if(mother==null||mother.State!=(regrows?"core.active":"core.consumed")||mother.Quantity!=1||
             mother.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
@@ -214,10 +213,10 @@ public sealed class JointInventoryTransaction
                     ?JointCommitStatus.Rejected:JointCommitStatus.RecoveryRequired;
         }
         if(inventory.GetApplyState(prepared.Id)!=InventoryApplyState.Applied||
-            !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)
+            !TransactionStateCache.TryGetCandidate(prepared,restore,out var next,out var state)||
+            next==null||state==null)
             return JointCommitStatus.RecoveryRequired;
-        var state=restore(next);
-        if(state==null||!GeneticInventoryValidation.MatchesLifecycle(inventory.Read(),state.Lifecycle))
+        if(!GeneticInventoryValidation.MatchesLifecycle(inventory.Read(),state.Lifecycle))
             return JointCommitStatus.RecoveryRequired;
         var result=transactions.Commit(prepared);
         if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)

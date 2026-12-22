@@ -1,6 +1,7 @@
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -22,6 +23,8 @@ internal sealed class HostSaveSession : IDisposable
     {
         private readonly ICoreTransactionStore inner;
         private readonly Dictionary<string,TransactionReceipt> receipts=new(StringComparer.Ordinal);
+        private long checkpointRevision=-1;
+        private string? checkpointJson;
         internal CoreSaveSnapshot Snapshot {get;private set;}
         internal long Revision=>Snapshot.Revision;
         internal TrackedStore(InMemoryCoreTransactionStore inner)
@@ -39,11 +42,25 @@ internal sealed class HostSaveSession : IDisposable
             if(!inner.TryCommit(expectedRevision,next,receipt))return false;
             Snapshot=next;
             receipts[receipt.Id]=CopyReceipt(receipt);
+            checkpointJson=null;
+            checkpointRevision=-1;
             return true;
         }
-        internal string EncodeCheckpoint()=>TransactionCheckpointCodec.Encode(
-            new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
-                .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray())));
+        internal string EncodeCheckpoint()
+        {
+            // 同一会话、同一修订与回执集合的检查点字符串不可变，可直接复用；提交成功后失效。
+            if(checkpointJson!=null&&checkpointRevision==Snapshot.Revision)
+            {
+                PerformanceDiagnostics.Increment("host.checkpoint.cache_hit");
+                return checkpointJson;
+            }
+            var encoded=TransactionCheckpointCodec.Encode(
+                new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
+                    .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray())));
+            checkpointRevision=Snapshot.Revision;
+            checkpointJson=encoded;
+            return encoded;
+        }
         private static TransactionReceipt CopyReceipt(TransactionReceipt receipt)=>
             receipt with {Events=Array.AsReadOnly(receipt.Events.ToArray())};
     }

@@ -481,6 +481,7 @@ internal sealed class HostJointTransactionExecutor
     {
         if(!Context.IsMainPlayer||joined==null)return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
+        using var journalScope=journal.BeginOperationScope();
         return gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
@@ -491,8 +492,8 @@ internal sealed class HostJointTransactionExecutor
                 CoreSaveState? Restore(CoreSaveSnapshot value)=>
                     core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
                 if(joined.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||
-                    !CoreSaveCodec.TryDecode(joined.CandidateJson,out var next)||next==null||
-                    next.SaveId!=snapshot.SaveId||next.Revision!=snapshot.Revision+1||Restore(next)==null)
+                    !TransactionStateCache.TryGetCandidate(joined,Restore,out var next,out _)||next==null||
+                    next.SaveId!=snapshot.SaveId||next.Revision!=snapshot.Revision+1)
                     return JointCommitStatus.Rejected;
                 var transactions=new CoreTransactions(session.Store,Restore);
                 var result=transactions.Commit(joined);
@@ -520,6 +521,7 @@ internal sealed class HostJointTransactionExecutor
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
+        using var journalScope=journal.BeginOperationScope();
         return gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
@@ -537,14 +539,14 @@ internal sealed class HostJointTransactionExecutor
                 CoreSaveState? Restore(CoreSaveSnapshot value)=>
                     core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
                 if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _)||
-                    !CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next)||next==null)
+                    !TransactionStateCache.TryGetCandidate(prepared,Restore,out var next,out var candidate)||
+                    next==null||candidate==null)
                 {
                     HostStackDiagnostics.Trace("execute-validation:"+prepared.Id,
                         $"Execute rejected tx={prepared.Id}: pre-commit inventory/lifecycle validation failed.");
                     return JointCommitStatus.Rejected;
                 }
-                var current=Restore(snapshot);
-                var candidate=Restore(next);
+                var current=TransactionStateCache.ReadOnlyState(snapshot,Restore);
                 if(current==null||candidate==null)return JointCommitStatus.Rejected;
                 var context=new HostJointInventoryContext(player,snapshot.SaveId,core.Bindings,journal,
                     baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint,

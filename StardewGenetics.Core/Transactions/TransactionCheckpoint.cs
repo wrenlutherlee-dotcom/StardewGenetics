@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Core.Transactions;
 
@@ -11,11 +12,20 @@ public static class TransactionCheckpointCodec
     public static string Encode(TransactionCheckpoint checkpoint)
     {
         if(!Valid(checkpoint))throw new ArgumentException("Invalid checkpoint.");
-        return JsonSerializer.Serialize(checkpoint);
+        if(!PerformanceDiagnostics.Enabled)return JsonSerializer.Serialize(checkpoint);
+        long started=PerformanceDiagnostics.Start();
+        try{return JsonSerializer.Serialize(checkpoint);}
+        finally
+        {
+            PerformanceDiagnostics.Increment("checkpoint.encode");
+            PerformanceDiagnostics.Stop("checkpoint.encode.ms",started);
+        }
     }
     public static bool TryDecode(string json,out TransactionCheckpoint? checkpoint)
     {
         checkpoint=null;
+        bool perf=PerformanceDiagnostics.Enabled;
+        long started=perf?PerformanceDiagnostics.Start():0;
         try
         {
             var value=JsonSerializer.Deserialize<TransactionCheckpoint>(json);
@@ -25,6 +35,14 @@ public static class TransactionCheckpointCodec
         catch(JsonException){return false;}
         catch(ArgumentException){return false;}
         catch(NotSupportedException){return false;}
+        finally
+        {
+            if(perf)
+            {
+                PerformanceDiagnostics.Increment("checkpoint.decode");
+                PerformanceDiagnostics.Stop("checkpoint.decode.ms",started);
+            }
+        }
     }
     internal static bool Valid(TransactionCheckpoint? value)
     {

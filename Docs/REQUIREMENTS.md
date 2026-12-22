@@ -1013,3 +1013,9 @@ Base 实现现状与差异（2026-12-17 B0.3 源码核查；B1 已替换为正�
 - **基础育种与基因工程**：1 级覆盖工作台配方与使用、育苗、取苗、移栽/种植检查、人工自交/杂交、预测与批次领取；5 级覆盖提取/配方/工作台，8 级覆盖精准编辑；未解锁页/页签保留可见、统一置灰、无点击事件、悬停显示条件，初始化选择合法已解锁页；旧工作台/旧配方/旧实验植株未达标时受限、达标自动恢复，不删除工作台/物品/材料、不迁移存档。
 - **同步优化与 HUD**：等级/配置约每 60 tick 轻量轮询，仅存档加载、等级/配置变化、工作台打开初始化或检测到配方状态不一致时执行配方同步/界面刷新，不无条件改写配方集合或重建页面；HUD 复用遗传学技能图标并保留中英文文本，多项同时解锁逐项提示、读档不重复、缺失图标回退纯文本。
 - **剩余实机验收**：真实 SpaceCore 等级读取/升级触发与 HUD 图标、旧存档配方移除/补发与工作台限制、Host 规则下的直接提交/预览/种植拒绝与不扣料不发经验、育种/工程工作台锁定 tooltip 与点击拦截/初始页/刷新、保存重载一致性。
+
+## Alpha.2-P1 高频路径专项性能优化（2026-12-22，已实现、自动化验证候选；实机性能待验收；未提交）
+
+- **范围与状态**：完成 P1-A 静态调用链调查（含默认关闭的聚合诊断）、P1-B Core 事务/校验复用与惰性服务、P1-C Host 检查点/恢复日志/库存观察与收获定向复验、P1-D Base 知识事件批量与时间预算/合并结算落盘/UI 刷新门控。保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；未修改遗传规则、玩法平衡、公共 API、依赖、多人门禁或持久化格式。
+- **验收状态**：Core/Host/Base Release 编译通过（Base 保留既有 SpaceCore MSB3277 警告组）；新增定向自动化通过；全量 Production/Base 套件分别 1259/1264 与 488/498 通过，失败项为既有源码/测试断言或内容期望漂移（详见 [TESTING.md](TESTING.md) Alpha.2-P1 节），本轮未修改、未弱化或跳过不相关测试。15/100/300 棵田地、长期存档与保存重载等实机性能验收未执行，不宣称性能目标已达成。
+- **实现索引**：Core `TransactionStateCache`、`CoreSaveState` 惰性可选服务、`InMemoryCoreTransactionStore` 前置比较；Host 检查点修订缓存、恢复日志操作域与解码/编码缓存、`HostJointInventoryAdapter` 阶段读缓存、`SmapiHarvestSlotPreparation.Revalidate` 定向槽位物理复验；Base `CodexRuntime` 有界批量与单次规范化登记/暂存、保存排空、打开界面门控、`FinalContentAssets` 空分配消除。详见 [ARCHITECTURE.md](ARCHITECTURE.md)、[PERSISTENCE.md](PERSISTENCE.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 对应 Alpha.2-P1 节。

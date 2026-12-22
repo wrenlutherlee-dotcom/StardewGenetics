@@ -1,5 +1,6 @@
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Core.Transactions;
 
@@ -33,42 +34,79 @@ public sealed class CoreTransactions
     public TransactionResult Prepare(string id,string fingerprint,long expectedRevision,
         Func<CoreSaveState,bool> apply,out PreparedTransaction? prepared,IReadOnlyList<GeneticEventDraft>? events=null)
     {
+        bool perf=PerformanceDiagnostics.Enabled;
+        long started=perf?PerformanceDiagnostics.Start():0;
         prepared=null;
         if(string.IsNullOrWhiteSpace(id)||string.IsNullOrWhiteSpace(fingerprint)||apply==null ||
-            expectedRevision<0 || expectedRevision==long.MaxValue) return new(TransactionStatus.Rejected);
+            expectedRevision<0 || expectedRevision==long.MaxValue) return RejectPrepared(started);
         var previous=store.Find(id);
-        if(previous!=null) return Existing(previous,fingerprint);
+        if(previous!=null) return FinishPrepare(Existing(previous,fingerprint),started);
         var current=store.Read();
-        if(current.Revision!=expectedRevision) return new(TransactionStatus.Conflict);
+        if(current.Revision!=expectedRevision) return FinishPrepare(new(TransactionStatus.Conflict),started);
         var candidate=restore(current);
-        if(candidate==null || !apply(candidate)) return new(TransactionStatus.Rejected);
+        if(candidate==null || !apply(candidate)) return FinishPrepare(new(TransactionStatus.Rejected),started);
         var next=candidate.Export(expectedRevision+1);
-        if(next.SaveId!=current.SaveId || restore(next)==null) return new(TransactionStatus.Rejected);
+        if(next.SaveId!=current.SaveId) return FinishPrepare(new(TransactionStatus.Rejected),started);
+        var validated=restore(next);
+        if(validated==null) return FinishPrepare(new(TransactionStatus.Rejected),started);
         var drafts=events?.ToArray()??Array.Empty<GeneticEventDraft>();
-        if(!ValidEvents(drafts)) return new(TransactionStatus.Rejected);
-        prepared=new(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next)) {Events=Array.AsReadOnly(drafts)};
-        return new(TransactionStatus.Prepared);
+        if(!ValidEvents(drafts)) return FinishPrepare(new(TransactionStatus.Rejected),started);
+        var value=new PreparedTransaction(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next))
+            {Events=Array.AsReadOnly(drafts)};
+        TransactionStateCache.RegisterCandidate(value,next,validated);
+        prepared=value;
+        return FinishPrepare(new(TransactionStatus.Prepared),started);
     }
 
     public TransactionResult Commit(PreparedTransaction prepared)
     {
+        bool perf=PerformanceDiagnostics.Enabled;
+        long started=perf?PerformanceDiagnostics.Start():0;
         if(prepared==null || string.IsNullOrWhiteSpace(prepared.Id) ||
             string.IsNullOrWhiteSpace(prepared.Fingerprint) || prepared.ExpectedRevision<0 ||
-            prepared.ExpectedRevision==long.MaxValue) return new(TransactionStatus.Rejected);
+            prepared.ExpectedRevision==long.MaxValue) return FinishCommit(new(TransactionStatus.Rejected),started);
         var previous=store.Find(prepared.Id);
-        if(previous!=null) return Existing(previous,prepared.Fingerprint);
+        if(previous!=null) return FinishCommit(Existing(previous,prepared.Fingerprint),started);
         var current=store.Read();
-        if(current.Revision!=prepared.ExpectedRevision) return new(TransactionStatus.Conflict);
-        if(!CoreSaveCodec.TryDecode(prepared.CandidateJson,out var next) || next==null ||
-            next.SaveId!=current.SaveId || next.Revision!=prepared.ExpectedRevision+1 ||
-            restore(next)==null) return new(TransactionStatus.Rejected);
-        if(!ValidEvents(prepared.Events)) return new(TransactionStatus.Rejected);
+        if(current.Revision!=prepared.ExpectedRevision) return FinishCommit(new(TransactionStatus.Conflict),started);
+        if(!TransactionStateCache.TryGetCandidate(prepared,restore,out var next,out _) || next==null ||
+            !CoreSaveCodec.Valid(next) || next.SaveId!=current.SaveId ||
+            next.Revision!=prepared.ExpectedRevision+1)
+            return FinishCommit(new(TransactionStatus.Rejected),started);
+        if(!ValidEvents(prepared.Events)) return FinishCommit(new(TransactionStatus.Rejected),started);
         var receipt=new TransactionReceipt(prepared.Id,prepared.Fingerprint,next.Revision) {
             Events=Array.AsReadOnly(prepared.Events.Select((e,i)=>new GeneticEvent(prepared.Id,i,next.Revision,e.Type,e.SubjectId,e.Payload)).ToArray())
         };
-        if(store.TryCommit(prepared.ExpectedRevision,next,receipt)) return new(TransactionStatus.Committed,receipt);
+        if(store.TryCommit(prepared.ExpectedRevision,next,receipt))
+        {
+            PerformanceDiagnostics.Increment("core.commit");
+            PerformanceDiagnostics.Stop("core.commit.ms",started);
+            return new(TransactionStatus.Committed,receipt);
+        }
         previous=store.Find(prepared.Id);
-        return previous==null?new(TransactionStatus.Conflict):Existing(previous,prepared.Fingerprint);
+        return FinishCommit(previous==null?new(TransactionStatus.Conflict):Existing(previous,prepared.Fingerprint),started);
+    }
+
+    private static TransactionResult RejectPrepared(long started)
+    {
+        if(started!=0)PerformanceDiagnostics.Stop("core.prepare.rejected.ms",started);
+        return new(TransactionStatus.Rejected);
+    }
+
+    private static TransactionResult FinishPrepare(TransactionResult result,long started)
+    {
+        if(started!=0)
+        {
+            PerformanceDiagnostics.Increment("core.prepare");
+            PerformanceDiagnostics.Stop("core.prepare.ms",started);
+        }
+        return result;
+    }
+
+    private static TransactionResult FinishCommit(TransactionResult result,long started)
+    {
+        if(started!=0)PerformanceDiagnostics.Stop("core.commit.attempt.ms",started);
+        return result;
     }
 
     private static bool ValidEvents(IReadOnlyList<GeneticEventDraft>? events)=>events!=null && events.All(e=>e!=null &&
@@ -83,8 +121,15 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
 {
     private readonly object gate=new();
     private string json;
+    private string currentSaveId;
+    private long currentRevision;
     private readonly Dictionary<string,TransactionReceipt> receipts=new(StringComparer.Ordinal);
-    public InMemoryCoreTransactionStore(CoreSaveSnapshot initial)=>json=CoreSaveCodec.Encode(initial);
+    public InMemoryCoreTransactionStore(CoreSaveSnapshot initial)
+    {
+        json=CoreSaveCodec.Encode(initial);
+        currentSaveId=initial.SaveId;
+        currentRevision=initial.Revision;
+    }
     public TransactionCheckpoint Export()
     {
         lock(gate)return new(1,Read(),Array.AsReadOnly(receipts.Values.OrderBy(r=>r.Revision).Select(CopyReceipt).ToArray()));
@@ -114,14 +159,17 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
     {
         lock(gate)
         {
-            var current=Read();
-            if(expectedRevision<0 || expectedRevision==long.MaxValue || current.Revision!=expectedRevision ||
-                next.SaveId!=current.SaveId || next.Revision!=expectedRevision+1 || receipt.Revision!=next.Revision ||
+            // 修订号与存档身份与 JSON 一起在同一锁内维护；比较交换不需要为每次提交重新反序列化当前快照。
+            if(expectedRevision<0 || expectedRevision==long.MaxValue || currentRevision!=expectedRevision ||
+                next==null || next.SaveId!=currentSaveId || next.Revision!=expectedRevision+1 ||
+                receipt.Revision!=next.Revision ||
                 string.IsNullOrWhiteSpace(receipt.Id)||string.IsNullOrWhiteSpace(receipt.Fingerprint)||
                 receipts.ContainsKey(receipt.Id)) return false;
             var encoded=CoreSaveCodec.Encode(next);
             receipts.Add(receipt.Id,CopyReceipt(receipt));
             json=encoded;
+            currentSaveId=next.SaveId;
+            currentRevision=next.Revision;
             return true;
         }
     }

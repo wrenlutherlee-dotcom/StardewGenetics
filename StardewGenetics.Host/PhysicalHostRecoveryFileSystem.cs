@@ -1,4 +1,5 @@
 using System.Text;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -11,6 +12,7 @@ internal sealed class PhysicalHostRecoveryFileSystem : IHostRecoveryFileSystem
 
     public void WriteTemporaryAndFlush(string path,string contents)
     {
+        PerformanceDiagnostics.Increment("host.recovery.flush");
         var temporary=path+".tmp";
         var bytes=Encoding.UTF8.GetBytes(contents);
         using var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None);
@@ -43,6 +45,8 @@ internal sealed class PhysicalHostRecoveryFileSystem : IHostRecoveryFileSystem
 
     public void AppendHistoryAndFlush(string path,long prefixLength,byte[] suffix)
     {
+        PerformanceDiagnostics.Increment("host.recovery.archive_append");
+        PerformanceDiagnostics.Increment("host.recovery.flush");
         using var stream=new FileStream(path,FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
         if(prefixLength<0||stream.Length<prefixLength)
             throw new InvalidDataException("Missing recovery archive prefix.");

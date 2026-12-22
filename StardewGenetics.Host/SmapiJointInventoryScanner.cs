@@ -2,6 +2,7 @@ using StardewValley;
 using StardewModdingAPI;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -66,6 +67,26 @@ internal static class SmapiJointInventoryScanner
         IReadOnlyList<ObservedInventorySlot>? additionalSlots=null,
         Func<string,TrackedCarrier?>? findCarrier=null,
         StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
+    {
+        if(!PerformanceDiagnostics.Enabled)
+            return ScanCore(player,saveId,revision,bindings,find,out observations,additionalSlots,
+                findCarrier,inheritance);
+        long started=PerformanceDiagnostics.Start();
+        try{return ScanCore(player,saveId,revision,bindings,find,out observations,additionalSlots,
+            findCarrier,inheritance);}
+        finally
+        {
+            PerformanceDiagnostics.Increment("host.inventory.scan");
+            PerformanceDiagnostics.Stop("host.inventory.scan.ms",started);
+        }
+    }
+
+    private static InventoryScanResult ScanCore(Farmer player,string saveId,long revision,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        out IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<ObservedInventorySlot>? additionalSlots,
+        Func<string,TrackedCarrier?>? findCarrier,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance)
     {
         observations=Array.Empty<ObservedInventorySlot>();
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))

@@ -145,7 +145,7 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         if (pendingUiRefresh)
         {
             pendingUiRefresh = false;
-            StateChanged?.Invoke();
+            if (HasOpenView?.Invoke() != false) StateChanged?.Invoke();
         }
         if (saveLoaded && Context.IsMainPlayer && !hostReady && awaitingHostSave &&
             tickCounter >= nextHostAttachTick)
@@ -193,6 +193,9 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
         if (e == null || !e.IsLocalPlayer || !ReferenceEquals(e.Player, Game1.player)) return;
         pendingUiRefresh = true;
     }
+
+    /// <summary>仅在对应界面已打开时派发刷新；未打开时丢弃待刷新标记，打开动作本身会读取最新状态。</summary>
+    internal Func<bool>? HasOpenView {get;set;}
 
     internal void OnCodexStateChanged()
     {

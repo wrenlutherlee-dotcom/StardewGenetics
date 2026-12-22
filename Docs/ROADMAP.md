@@ -504,3 +504,9 @@ A 阶段已完成 C31/C32/H51–H53 扩展能力核查与 Core/Host 开发冻结
 - **基线与边界**：基线 `7ec991dc0155b4fffdd87204b445bff0fb0039ca`；仅处理 R1-A/B/C/D，不新增玩法或模板、不调整经济/经验、Core 未改；保持三项安全门禁（`false/true/true`）；未 push、未改 master、未查 Actions、未发布。
 - **修复摘要**：R1-A 将特别订单刷新从高优先级完整替换改为低优先级观察前缀 + 后置候选注入，保持原版与第三方候选兼容、未触发零改动；R1-B 修复托管状态判断阻塞缺陷、强化托管预验证/返还失败恢复、失物招领取出唯一性与身份验证；R1-C 普通任务完成/好感/经验可恢复且幂等、特别订单 Complete 托管清空后本地奖励恢复不依赖 Host 写入门禁、事实键仅防重复不推断任务完成、重试/提示节流；R1-D 保留空槽暂存保护并增加满包明确提示与自动恢复路径（直接消费需扩展 Host 容器/恢复体系，本轮不做）。
 - **验证**：静态调用链核查、JSON/本地化校验（对称 1522 键，29 个 `commission.*`）、Release 编译 0 错误（Base 保留既有 2 组 SpaceCore MSB3277 警告，无新增 C# 警告）、`git diff --check`；无新增测试/未运行测试或模拟。实机未验收；详见 REQUIREMENTS/ARCHITECTURE/TESTING 的 Alpha R6-R1 节。
+
+## Alpha.2-P1 高频路径专项性能优化（2026-12-22，自动化验证候选；实机性能待验收；未提交）
+
+- 基线 HEAD `60d5923129f0aafcd7bad80acfbdcf0a056ca996`。已实现并静态/自动化验证：Core 只读验证缓存与惰性服务、Host 检查点/恢复日志/库存观察复用及收获定向复验、Base 知识事件有界批量与合并结算落盘/UI 刷新门控；默认关闭的聚合性能诊断（`STARDENGENETICS_PERF_DIAGNOSTICS=1`）。
+- 门禁保持：`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；不新增依赖/公共 API/持久化格式/多人扩展。
+- 待用户实机验收：15 棵镰刀收获、100 棵连续收获、300 棵田地规模种植/收获/库存、大型长期存档常规游玩、收获后保存重载数据一致性；以及全量测试套件中已记录的既有基线断言漂移是否单独清理。未进行 Git 暂存/提交/推送、未发布、未改 master、未查询 Actions。

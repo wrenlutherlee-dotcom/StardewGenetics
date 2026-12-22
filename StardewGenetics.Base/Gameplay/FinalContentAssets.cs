@@ -375,6 +375,8 @@ internal sealed class WorkbenchFinalContentState
     /// <summary>取出并清空待失效的派生游戏资产名称列表。</summary>
     internal IReadOnlyList<string> TakePendingDerivedAssets()
     {
+        if(!cropsPending&&!recipesPending&&!specialOrdersPending&&!specialOrderStringsPending)
+            return Array.Empty<string>();
         var result=new List<string>(4);
         if(cropsPending)result.Add(CropsAssetName);
         if(recipesPending)result.Add(CraftingRecipesAssetName);

@@ -1,12 +1,14 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.CompilerServices;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Persistence;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Events;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -664,12 +666,40 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         value.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F');
     private static Entry[] HistoryOf(Entry entry)=>entry.History??Array.Empty<Entry>();
     private static string CheckpointFingerprint(string checkpoint)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(checkpoint)));
+    private string CachedCheckpointFingerprint(string checkpoint)
+    {
+        if(checkpointFingerprintCache.TryGetValue(checkpoint,out var cached))return cached;
+        var computed=CheckpointFingerprint(checkpoint);
+        if(checkpointFingerprintCache.Count>=64)checkpointFingerprintCache.Clear();
+        checkpointFingerprintCache[checkpoint]=computed;
+        return computed;
+    }
+    private bool TryDecodeCheckpoint(string? saved,out TransactionCheckpoint? checkpoint)
+    {
+        checkpoint=null;
+        if(string.IsNullOrEmpty(saved))return false;
+        if(checkpointCache.TryGetValue(saved,out checkpoint))return checkpoint!=null;
+        bool ok=TransactionCheckpointCodec.TryDecode(saved,out checkpoint)&&checkpoint!=null;
+        if(!ok)checkpoint=null;
+        if(checkpointCache.Count>=16)checkpointCache.Clear();
+        checkpointCache[saved]=checkpoint;
+        return ok;
+    }
+    private string EncodedSnapshot(CoreSaveSnapshot snapshot)=>
+        encodedSnapshotCache.GetValue(snapshot,_=>CoreSaveCodec.Encode(snapshot));
     private readonly string path;
     private readonly string saveId;
     private readonly IHostRecoveryFileSystem files;
     private readonly HostRecoverySnapshotStore snapshots;
     private bool faulted;
     private ValidatedHistory? validatedHistory;
+    private int operationScopeDepth;
+    private Entry? operationScopeEntry;
+    private readonly Dictionary<string,TransactionCheckpoint?> checkpointCache=new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string,CoreSaveSnapshot?> candidateCache=new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string,string?> unpackCache=new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string,string> checkpointFingerprintCache=new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<CoreSaveSnapshot,string> encodedSnapshotCache=new();
     internal HostJointRecoveryJournal(string path,string saveId,IHostRecoveryFileSystem? files=null)
     {
         this.path=path;
@@ -678,9 +708,48 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         snapshots=new(path,this.files);
         if(string.IsNullOrWhiteSpace(saveId))throw new ArgumentException("Missing save ID.");
     }
+    /// <summary>
+    /// 单次主线程联合事务的操作域：首次读盘完成全部既有完整性校验，之后本域内的
+    /// 读取/状态转换共用同一份已核验 Entry，Persist 成功后在内存中同步更新。
+    /// 磁盘写入、Flush 与故障语义不变；恢复/确认/检查路径不使用该域，仍逐次读盘核验。
+    /// </summary>
+    internal IDisposable BeginOperationScope()
+    {
+        if(operationScopeDepth==0)operationScopeEntry=LoadFromDisk();
+        operationScopeDepth++;
+        return new OperationScope(this);
+    }
+
+    private void EndOperationScope()
+    {
+        if(operationScopeDepth<=0)return;
+        operationScopeDepth--;
+        if(operationScopeDepth==0)operationScopeEntry=null;
+    }
+
+    private sealed class OperationScope:IDisposable
+    {
+        private HostJointRecoveryJournal? owner;
+        internal OperationScope(HostJointRecoveryJournal owner)=>this.owner=owner;
+        public void Dispose()
+        {
+            var current=owner;
+            owner=null;
+            current?.EndOperationScope();
+        }
+    }
+
     private Entry? Load()
     {
         if(faulted)throw new InvalidOperationException("Recovery journal faulted.");
+        if(operationScopeDepth>0)return operationScopeEntry;
+        return LoadFromDisk();
+    }
+
+    private Entry? LoadFromDisk()
+    {
+        if(faulted)throw new InvalidOperationException("Recovery journal faulted.");
+        long started=PerformanceDiagnostics.Start();
         try
         {
             // 不猜测中断的替换是否成功；保留两个文件供恢复检查。
@@ -757,6 +826,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                             a.Revision==core.ExpectedRevision&&a.Fingerprint==item.BeforeCheckpointFingerprint)))
                         throw new InvalidDataException("Unproven Core revision gap in journal.");
                 }
+            }
+            if(PerformanceDiagnostics.Enabled)
+            {
+                PerformanceDiagnostics.Increment("host.journal.load");
+                PerformanceDiagnostics.Stop("host.journal.load.ms",started);
             }
             return entry;
         }
@@ -912,15 +986,29 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private bool TryDecodeCandidate(PreparedTransaction prepared,out CoreSaveSnapshot? candidate)
     {
         candidate=null;
-        return snapshots.TryRead(prepared.CandidateJson,out var raw)&&
-            CoreSaveCodec.TryDecode(raw!,out candidate);
+        string key=prepared.CandidateJson;
+        if(candidateCache.TryGetValue(key,out candidate))return candidate!=null;
+        bool ok=snapshots.TryRead(key,out var raw)&&CoreSaveCodec.TryDecode(raw!,out candidate)&&
+            candidate!=null;
+        if(!ok)candidate=null;
+        if(candidateCache.Count>=32)candidateCache.Clear();
+        candidateCache[key]=candidate;
+        return ok;
     }
 
     private bool TryUnpackIntent(JointInventoryIntent stored,out JointInventoryIntent? intent)
     {
         intent=null;
-        if(!snapshots.TryRead(stored.Core.CandidateJson,out var candidate))return false;
-        intent=stored with {Core=stored.Core with {CandidateJson=candidate!}};
+        if(stored?.Core==null||string.IsNullOrWhiteSpace(stored.Core.CandidateJson))return false;
+        string key=stored.Core.CandidateJson;
+        if(!unpackCache.TryGetValue(key,out var candidate))
+        {
+            if(!snapshots.TryRead(key,out candidate))candidate=null;
+            if(unpackCache.Count>=32)unpackCache.Clear();
+            unpackCache[key]=candidate;
+        }
+        if(candidate==null)return false;
+        intent=stored with {Core=stored.Core with {CandidateJson=candidate}};
         return true;
     }
 
@@ -929,6 +1017,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // 先删除已确认的唯一主日志，再回收快照；中断最多遗留无引用文件，不能留下缺失引用。
         files.Delete(path);
         validatedHistory=null;
+        if(operationScopeDepth>0)operationScopeEntry=null;
         CleanupOrphanSnapshots(HistoryOf(entry).Append(entry)
             .SelectMany(item=>new[]{item.Intent.Core.CandidateJson,item.InitialHarvestCheckpoint}));
     }
@@ -947,12 +1036,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     private void Persist(Entry entry)
     {
+        long started=PerformanceDiagnostics.Start();
         try
         {
             var packed=PackHistory(entry);
             var contents=JsonSerializer.Serialize(packed);
             files.WriteTemporaryAndFlush(path,contents);
             files.ReplaceTemporary(path);
+            if(operationScopeDepth>0)operationScopeEntry=packed;
+            if(PerformanceDiagnostics.Enabled)
+            {
+                PerformanceDiagnostics.Increment("host.journal.persist");
+                PerformanceDiagnostics.Stop("host.journal.persist.ms",started);
+            }
         }
         catch{faulted=true;throw;}
     }
@@ -1794,7 +1890,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             TryDecodeInitialCheckpoint(beforeCheckpoint,intent,out _))
             initialHarvestCheckpoint=beforeCheckpoint;
         Persist(new(saveId,intent,InventoryApplyState.NotApplied,
-            BeforeCheckpointFingerprint:beforeCheckpoint==null?null:CheckpointFingerprint(beforeCheckpoint),
+            BeforeCheckpointFingerprint:beforeCheckpoint==null?null:CachedCheckpointFingerprint(beforeCheckpoint),
             InitialHarvestCheckpoint:initialHarvestCheckpoint));
         return true;
     }
@@ -1802,7 +1898,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private bool TryDecodeInitialCheckpoint(string saved,JointInventoryIntent intent,out CoreSaveSnapshot? state)
     {
         state=null;
-        if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+        if(!TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null||
             checkpoint.State.SaveId!=saveId||checkpoint.State.Revision!=intent.Core.ExpectedRevision||
             checkpoint.Receipts.Any(receipt=>receipt.Id==intent.Core.Id))return false;
         state=checkpoint.State;
@@ -1838,7 +1934,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryAppend(JointInventoryIntent intent,string currentCheckpoint)
     {
         var previous=Load();
-        if(previous==null||!TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null||
+        if(previous==null||!TryDecodeCheckpoint(currentCheckpoint,out var checkpoint)||checkpoint==null||
             !MatchesCheckpoint(currentCheckpoint,checkpoint,previous,HistoryOf(previous))||
             intent.Core.Id!=intent.Inventory.TransactionId||
             intent.Core.ExpectedRevision!=checkpoint.State.Revision)return false;
@@ -1851,7 +1947,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         previous=TrimAdvances(previous,checkpoint.State.Revision);
         Persist(new(saveId,intent,InventoryApplyState.NotApplied,
             History:history.Append(previous with {History=null,ArchivedHistory=null,ArchiveCursors=null}).ToArray(),
-            BeforeCheckpointFingerprint:CheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore,
+            BeforeCheckpointFingerprint:CachedCheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore,
             ArchivedHistory:previous.ArchivedHistory));
         return true;
     }
@@ -1914,7 +2010,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             entry.Intent.Core.Id!=transactionId||entry.Intent.Inventory.TransactionId!=transactionId||
             entry.CoreCompleted||entry.State is not (InventoryApplyState.NotApplied or InventoryApplyState.Unknown)||
             entry.BeforeCheckpointFingerprint is not {Length:64} beforeFingerprint||
-            !string.Equals(beforeFingerprint,CheckpointFingerprint(checkpoint),StringComparison.Ordinal)||
+            !string.Equals(beforeFingerprint,CachedCheckpointFingerprint(checkpoint),StringComparison.Ordinal)||
             entry.HarvestMutation!=null||entry.PlantingMutation!=null||
             entry.OrdinaryHarvestOutputs!=null||entry.InitialHarvestCheckpoint!=null||
             entry.EngineeringResources!=null)return false;
@@ -1999,7 +2095,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>核验指定已完成事务及其前序链是否精确对应已读取的游戏检查点。</summary>
     private bool MatchesCheckpoint(string saved,Entry completed,
         IReadOnlyList<Entry> priorEntries,bool allowUnrecordedAdvance=false)
-        =>TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)&&checkpoint!=null&&
+        =>TryDecodeCheckpoint(saved,out var checkpoint)&&checkpoint!=null&&
             MatchesCheckpoint(saved,checkpoint,completed,priorEntries,allowUnrecordedAdvance);
 
     private bool MatchesCheckpoint(string saved,TransactionCheckpoint checkpoint,Entry completed,
@@ -2015,11 +2111,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return false;
         if(checkpoint.State.Revision==committedRevision)
         {
-            if(CoreSaveCodec.Encode(candidate)!=CoreSaveCodec.Encode(checkpoint.State))return false;
+            if(EncodedSnapshot(candidate)!=EncodedSnapshot(checkpoint.State))return false;
         }
         else if(!allowUnrecordedAdvance&&
             !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
-                a.Revision==checkpoint.State.Revision&&a.Fingerprint==CheckpointFingerprint(saved)))
+                a.Revision==checkpoint.State.Revision&&a.Fingerprint==CachedCheckpointFingerprint(saved)))
             return false;
 
         var receipts=checkpoint.Receipts.ToDictionary(r=>r.Revision);
@@ -2068,7 +2164,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryRecordCoreOnlyAdvance(string currentCheckpoint)
     {
         var entry=Load();
-        if(entry==null||!TransactionCheckpointCodec.TryDecode(currentCheckpoint,out var checkpoint)||checkpoint==null)return false;
+        if(entry==null||!TryDecodeCheckpoint(currentCheckpoint,out var checkpoint)||checkpoint==null)return false;
         var history=HistoryOf(entry);
         if(MatchesCheckpoint(currentCheckpoint,checkpoint,entry,history))return true;
         if(!MatchesCheckpoint(currentCheckpoint,checkpoint,entry,history,allowUnrecordedAdvance:true))
@@ -2077,7 +2173,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         long revision=checkpoint.State.Revision;
         if(advances.Any(a=>a.Revision>=revision))return false;
         Persist(entry with {CoreOnlyAdvances=advances.Append(
-            new CoreOnlyAdvance(revision,CheckpointFingerprint(currentCheckpoint))).ToArray()});
+            new CoreOnlyAdvance(revision,CachedCheckpointFingerprint(currentCheckpoint))).ToArray()});
         return true;
     }
 
@@ -2092,7 +2188,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         var entry=Load();
         if(entry==null||!MatchesCheckpoint(saved,entry,HistoryOf(entry))||
-            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null)return;
+            !TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null)return;
         if(entry.CoreOnlyAdvances?.Any(a=>a.Revision>checkpoint.State.Revision)==true)
             Persist(TrimAdvances(entry,checkpoint.State.Revision));
     }
@@ -2119,12 +2215,12 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         persistedIntentCount=0;
         decodedCheckpoint=null;
-        if(entry==null||!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||
+        if(entry==null||!TryDecodeCheckpoint(saved,out var checkpoint)||
             checkpoint==null||checkpoint.State.SaveId!=saveId)return false;
         decodedCheckpoint=checkpoint;
         var chain=HistoryOf(entry).Append(entry).ToArray();
         if(!HostBoundarySet.ValidIntentCount(chain.Length))return false;
-        var fingerprint=CheckpointFingerprint(saved);
+        var fingerprint=CachedCheckpointFingerprint(saved);
 
         for(int boundary=0;boundary<chain.Length;boundary++)
         {
@@ -2712,7 +2808,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(!MatchesCheckpoint(saved,entry,HistoryOf(entry))||snapshot.AdapterId!="stardew.inventory"||
             !IsCanonicalPlayerSlot(new(snapshot.AdapterId,playerContainerId,"0"))||
             !GeneticInventoryValidation.Valid(snapshot)||
-            !TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+            !TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null||
             !core.TryRestoreSave(saveId,checkpoint.State,out var committed)||committed==null||
             !GeneticInventoryValidation.MatchesLifecycle(snapshot,committed.Lifecycle))return false;
 
@@ -2872,7 +2968,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             wild.Add((item,forage));
         }
         if(wild.Count==0)return true;
-        if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+        if(!TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null||
             !core.TryRestoreSave(saveId,checkpoint.State,out var committed)||committed==null)return false;
         foreach(var (_,forage) in wild)
             if(!verifyWildForageRemoved!(forage,committed))return false;
@@ -2909,7 +3005,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             }
         }
         if(quest.Count==0&&mail.Count==0)return true;
-        if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+        if(!TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null||
             !core.TryRestoreSave(saveId,checkpoint.State,out var committed)||committed==null)return false;
         foreach(var (_,evidence) in quest)
             if(verifyQuestRewardClaimed==null||!verifyQuestRewardClaimed(evidence,committed))return false;
@@ -3199,7 +3295,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         else
         {
             if(!omissions.MatchesInventory(snapshot,loadedOmissions)||
-                !TransactionCheckpointCodec.TryDecode(savedCheckpoint,out var decoded)||decoded==null||
+                !TryDecodeCheckpoint(savedCheckpoint,out var decoded)||decoded==null||
                 !core.TryRestoreSave(saveId,decoded.State,out var state)||state==null)return false;
             try{HostGroundSaveOmissions.Decode(omissions.Encode(),savedCheckpoint,state);}
             catch{return false;}
@@ -3351,7 +3447,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             var entry=Load();
             if(entry==null)return HostRecoveryStatus.Clear;
             if(saved==null)return HostRecoveryStatus.Uncertain;
-            if(!TransactionCheckpointCodec.TryDecode(saved,out var checkpoint)||checkpoint==null||
+            if(!TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null||
                 checkpoint.State.SaveId!=saveId)return HostRecoveryStatus.InvalidEvidence;
             if(MatchesCheckpoint(saved))return HostRecoveryStatus.CheckpointMatches;
             if(TryGetCheckpointBoundary(saved,out var persistedCount)&&

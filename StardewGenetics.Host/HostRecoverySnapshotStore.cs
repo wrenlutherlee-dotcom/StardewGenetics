@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -199,6 +200,20 @@ internal sealed class HostRecoverySnapshotStore
             if(!ReferenceExists(value))throw new InvalidDataException("Missing recovery snapshot.");
             return value;
         }
+        long started=PerformanceDiagnostics.Start();
+        try{return PackCore(value,previous);}
+        finally
+        {
+            if(started!=0)
+            {
+                PerformanceDiagnostics.Increment("host.snapshot.pack");
+                PerformanceDiagnostics.Stop("host.snapshot.pack.ms",started);
+            }
+        }
+    }
+
+    private string PackCore(string value,string? previous)
+    {
         byte[] bytes=Encoding.UTF8.GetBytes(value);
         if(bytes.Length<=InlineLimit)return value;
         var reference=new Reference(Convert.ToHexString(SHA256.HashData(bytes)),bytes.Length);
@@ -228,7 +243,10 @@ internal sealed class HostRecoverySnapshotStore
             string packed=delta.Encode()+"\n"+Convert.ToBase64String(CompressDelta(anchor,bytes));
             // 计入引用和文件头开销，避免为近似相同的磁盘占用引入额外依赖。
             if(packed.Length+128L<contents.Length&&packed.Length*100L<contents.Length*85L)
-            {reference=delta;contents=packed;}
+            {
+                reference=delta;contents=packed;
+                PerformanceDiagnostics.Increment("host.snapshot.delta");
+            }
         }
         // 不可变载荷先落盘，之后主日志才能发布引用。
         files.WriteTemporaryAndFlush(file,contents);

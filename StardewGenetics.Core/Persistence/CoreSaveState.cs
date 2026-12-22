@@ -9,6 +9,7 @@ using StardewGenetics.Core.Lineage;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Engineering;
 using StardewGenetics.Core.Operations;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Core.Persistence;
 
@@ -27,17 +28,32 @@ public sealed record CoreSaveSnapshot(int Version,string SaveId,long Revision,
 /// <summary>统一恢复边界：候选服务全部通过验证后才返回，宿主负责替换及原子写入。</summary>
 public sealed class CoreSaveState
 {
+    private readonly Func<PollinationService>? pollinationFactory;
+    private readonly Func<JournaledOperations>? operationsFactory;
+    private readonly Func<JournaledReproduction>? reproductionFactory;
+    private PollinationService? pollination;
+    private JournaledOperations? operations;
+    private JournaledReproduction? reproduction;
     public string SaveId {get;}
     public LineageService Lineage {get;}
     public LifecycleService Lifecycle {get;}
-    public JournaledOperations? Operations {get;}
-    public JournaledReproduction? Reproduction {get;}
-    public PollinationService? Pollination {get;}
+    // 恢复/导出的只读验证通常只使用 Lifecycle；可选服务按首次访问再构造，避免为每次验证
+    // 重建授粉/计算日志管线。属性仍保持原先的可空返回值与首次访问后的实例语义。
+    public JournaledOperations? Operations=>operations??=operationsFactory?.Invoke();
+    public JournaledReproduction? Reproduction=>reproduction??=reproductionFactory?.Invoke();
+    public PollinationService? Pollination=>pollination??=pollinationFactory?.Invoke();
     public ExtensionDataStore Extensions {get;}=new();
     public CalculationFulfillment Fulfillments {get;}=new();
     public EngineeringTraceStore EngineeringTraces {get;}=new();
-    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,PollinationService? pollination,JournaledOperations? operations,JournaledReproduction? reproduction)
-    {SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;Pollination=pollination;Operations=operations;Reproduction=reproduction;}
+    private CoreSaveState(string saveId,LineageService lineage,LifecycleService lifecycle,
+        Func<PollinationService>? pollinationFactory,Func<JournaledOperations>? operationsFactory,
+        Func<JournaledReproduction>? reproductionFactory)
+    {
+        SaveId=saveId;Lineage=lineage;Lifecycle=lifecycle;
+        this.pollinationFactory=pollinationFactory;
+        this.operationsFactory=operationsFactory;
+        this.reproductionFactory=reproductionFactory;
+    }
 
     public static CoreSaveState Create(DefinitionRegistry definitions,string saveId,
         Action<LifecycleService>? configureLifecycle=null,Func<PollinationService>? createPollination=null,
@@ -52,7 +68,8 @@ public sealed class CoreSaveState
         if(string.IsNullOrWhiteSpace(saveId)) throw new ArgumentException("Invalid save ID.");
         var lifecycle=new LifecycleService(definitions,inheritance);
         configureLifecycle?.Invoke(lifecycle);
-        return new(saveId,new LineageService(definitions),lifecycle,createPollination?.Invoke(),createOperations?.Invoke(),createReproduction?.Invoke());
+        return new(saveId,new LineageService(definitions),lifecycle,
+            createPollination,createOperations,createReproduction);
     }
 
     public CoreSaveSnapshot Export(long revision)
@@ -71,6 +88,26 @@ public sealed class CoreSaveState
             createOperations,createReproduction,null);
 
     public static bool TryRestore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
+        [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle,
+        Func<PollinationService>? createPollination,Func<JournaledOperations>? createOperations,
+        Func<JournaledReproduction>? createReproduction,InheritanceDefinitionRegistry? inheritance)
+    {
+        state=null;
+        bool perf=PerformanceDiagnostics.Enabled;
+        long started=perf?PerformanceDiagnostics.Start():0;
+        try{return TryRestoreCore(definitions,expectedSaveId,snapshot,out state,configureLifecycle,
+            createPollination,createOperations,createReproduction,inheritance);}
+        finally
+        {
+            if(perf)
+            {
+                PerformanceDiagnostics.Increment("core.restore");
+                PerformanceDiagnostics.Stop("core.restore.ms",started);
+            }
+        }
+    }
+
+    private static bool TryRestoreCore(DefinitionRegistry definitions,string expectedSaveId,CoreSaveSnapshot snapshot,
         [NotNullWhen(true)] out CoreSaveState? state,Action<LifecycleService>? configureLifecycle,
         Func<PollinationService>? createPollination,Func<JournaledOperations>? createOperations,
         Func<JournaledReproduction>? createReproduction,InheritanceDefinitionRegistry? inheritance)
@@ -133,12 +170,41 @@ public sealed class CoreSaveState
 
 public static class CoreSaveCodec
 {
-    public static string Encode(CoreSaveSnapshot snapshot)=>JsonSerializer.Serialize(snapshot);
+    public static string Encode(CoreSaveSnapshot snapshot)
+    {
+        if(!PerformanceDiagnostics.Enabled)return JsonSerializer.Serialize(snapshot);
+        long started=PerformanceDiagnostics.Start();
+        try{return JsonSerializer.Serialize(snapshot);}
+        finally
+        {
+            PerformanceDiagnostics.Increment("core.encode");
+            PerformanceDiagnostics.Stop("core.encode.ms",started);
+        }
+    }
     /// <summary>不经过 JSON 往返的浅层结构校验，供检查点验证复用既有解码语义。</summary>
     internal static bool Valid(CoreSaveSnapshot? value)=>
         value!=null && value.Version==1 && !string.IsNullOrWhiteSpace(value.SaveId) &&
         value.Revision>=0 && value.Lineage!=null && value.Lifecycle!=null;
     public static bool TryDecode(string json,out CoreSaveSnapshot? snapshot)
+    {
+        snapshot=null;
+        bool perf=PerformanceDiagnostics.Enabled;
+        long started=perf?PerformanceDiagnostics.Start():0;
+        try
+        {
+            return TryDecodeCore(json,out snapshot);
+        }
+        finally
+        {
+            if(perf)
+            {
+                PerformanceDiagnostics.Increment("core.decode");
+                PerformanceDiagnostics.Stop("core.decode.ms",started);
+            }
+        }
+    }
+
+    private static bool TryDecodeCore(string json,out CoreSaveSnapshot? snapshot)
     {
         snapshot=null;
         if(string.IsNullOrWhiteSpace(json)) return false;

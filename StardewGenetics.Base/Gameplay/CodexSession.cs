@@ -214,6 +214,38 @@ internal sealed class CodexSession
     }
 
     /// <summary>
+    /// 仅用于批量结算的临时工作会话：候选来自已经完整规范化的 Plan 输出，最终批次提交前
+    /// 仍会统一编码校验一次；真实会话不应通过本方法接收未经规范化或验证的状态。
+    /// </summary>
+    internal CodexMutationResult TryStageProgressionCandidate(CodexSaveState? candidate)
+    {
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
+        if(candidate==null)return CodexMutationResult.Invalid;
+        State=candidate;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    /// <summary>
+    /// 批量结算一次性登记：调用方传入独占且已规范化的候选状态；完整编码与大小校验通过后
+    /// 才替换当前状态并返回编码结果，避免每个事件重复整份规范化与序列化。
+    /// </summary>
+    internal CodexMutationResult TryApplyNormalizedProgression(CodexSaveState? candidate,out string? json)
+    {
+        json=null;
+        if(Role==CodexSessionRole.Guest)return CodexMutationResult.DeniedGuestReadOnly;
+        if(Role!=CodexSessionRole.Host||State==null||!CanWriteSharedState)return CodexMutationResult.DeniedUnavailable;
+        if(candidate==null)return CodexMutationResult.Invalid;
+        var status=CodexSaveStateCodec.TryEncodeNormalized(candidate,out json);
+        if(status==CodexEncodeStatus.SizeLimitExceeded)return CodexMutationResult.CapacityExceeded;
+        if(status!=CodexEncodeStatus.Ok)return CodexMutationResult.Invalid;
+        State=candidate;
+        Revision++;
+        return CodexMutationResult.Applied;
+    }
+
+    /// <summary>
     /// 单次 SpaceCore 调用返回后更新登记状态：仅将本次 Attempted 记录更新为 Granted；
     /// 不修改/补发已经处于 Unsettled 或 Granted 的记录，也不重算或保存任何经验数值。
     /// </summary>

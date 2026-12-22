@@ -17,6 +17,7 @@ using StardewGenetics.Core.Operations;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Transactions;
+using StardewGenetics.Core.Diagnostics;
 using System.Security.Cryptography;
 
 namespace StardewGenetics.Host;
@@ -80,8 +81,6 @@ public sealed class ModEntry : Mod
     private long cachedMaterialInspectionGeneration=-1;
     private Dictionary<string,TrackedMaterial>? cachedMaterialIndex;
     private string? cachedMaterialSaveId;
-    private long cachedCoreStateRevision=-1;
-    private CoreSaveState? cachedCoreState;
     private readonly HostMarketPriceCache marketPriceCache=new();
     private long cachedMaterialEligibilityGeneration=-1;
     private readonly Dictionary<(HostMaterialUse Use,string Key),HostMaterialEligibility> materialEligibilityCache=new();
@@ -1744,7 +1743,7 @@ public sealed class ModEntry : Mod
         var snapshot=activeSave.Store.Read();
         CoreSaveState? Restore(CoreSaveSnapshot value)=>
             activeCore.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
-        var state=Restore(snapshot);
+        var state=TransactionStateCache.ReadOnlyState(snapshot,Restore);
         if(state==null)return false;
         var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
             activeCore.Bindings,state.Lifecycle.Find);
@@ -1766,7 +1765,7 @@ public sealed class ModEntry : Mod
             if(!maturity!.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
             ApplyFlowerColor(crop);
             snapshot=activeSave.Store.Read();
-            state=Restore(snapshot);
+            state=TransactionStateCache.ReadOnlyState(snapshot,Restore);
             if(state==null)return false;
         }
         // 无需重复采集候选或重新计算已经终止的成熟周期。
@@ -2631,6 +2630,7 @@ public sealed class ModEntry : Mod
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
         SmapiMarketPricingHook.EndShippingSettlement();
+        if(Context.ScreenId==0)LogPerformanceDiagnostics("day-start",reset:true);
         if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||
             !Context.IsMainPlayer)return;
         if(!save.CanBeginTransaction)
@@ -3054,8 +3054,17 @@ public sealed class ModEntry : Mod
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
         if(Context.ScreenId!=0)return;
+        LogPerformanceDiagnostics("return-to-title",reset:true);
         quickLoadPending=false;
         CloseSave();
+    }
+
+    /// <summary>仅在显式开启聚合诊断时，于每日开始/返回标题输出一条累计摘要，默认完全不输出。</summary>
+    private void LogPerformanceDiagnostics(string phase,bool reset)
+    {
+        if(!PerformanceDiagnostics.Enabled)return;
+        try{Monitor.Log($"genetics-perf {phase} {PerformanceDiagnostics.Snapshot(reset)}",LogLevel.Info);}
+        catch(Exception){}
     }
 
     private void CloseSave()
@@ -3102,8 +3111,6 @@ public sealed class ModEntry : Mod
         startup?.CloseEvents();
         SmapiMarketPricingHook.Reset();
         marketPriceCache.Reset();
-        cachedCoreStateRevision=-1;
-        cachedCoreState=null;
         InvalidateMaterialInspectionCache();
         startup?.NotifySaveSessionChanged(HostSaveSessionState.Unavailable);
     }
@@ -3116,24 +3123,10 @@ public sealed class ModEntry : Mod
     {
         state=null;
         if(blocked||core==null||save==null||!save.SessionUsable)return false;
-        long revision=save.CoreRevision;
-        if(cachedCoreState!=null&&cachedCoreStateRevision==revision)
-        {
-            state=cachedCoreState;
-            return true;
-        }
         var snapshot=save.Store.Read();
-        if(snapshot.Revision!=revision||!core.TryRestoreSave(snapshot.SaveId,snapshot,out var restored)||
-            restored==null)
-        {
-            cachedCoreStateRevision=-1;
-            cachedCoreState=null;
-            return false;
-        }
-        cachedCoreStateRevision=revision;
-        cachedCoreState=restored;
-        state=restored;
-        return true;
+        state=TransactionStateCache.ReadOnlyState(snapshot,
+            value=>core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null);
+        return state!=null;
     }
 
     private void InvalidateMaterialInspectionCache()
