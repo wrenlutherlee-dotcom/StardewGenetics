@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **Alpha.2 默认作物兼容**：`HostDefaultCropRegistration` 在 `StartupApi.Complete` 全部显式回调之后、`FreezeRules` 之前消费最终模板与游戏作物对象数据，使用现有 `RegistrationSession` 为合法无冲突普通作物注册稳定独立物种、发育/普通繁殖/材料角色映射。共享已注册遗传结构和性状规则，不添加第二权威源、不修改游戏数据/存档格式、不在运行期补注册。`DefaultCropTemplates` 无配置时 Host 继续独立运行；显式物品或植株映射优先、歧义保持未管理。后续原版材料初始化与联合事务复用现有路径。
+
 > **Alpha.2 孤儿普通种子修复**：读档时仅在单人主机会话可写且联合日志无意图时，针对背包内全部同存档、规范始祖 ID、明确映射的普通种子 Missing 绑定进行一次联合补登记。完整检查点须不存在目标材料、载体、回执及其他身份引用；库存扫描异常必须恰好等于这些唯一身份的 Missing，拒绝重复、其他异常或特殊物品。商店报价指纹、过去槽位或安装秘密可能无法重新推导旧始祖 ID，此时不冒充身份认证或原遗传恢复，而是对已确认无历史记录的普通种子按现行默认规则重建 Core 记录。保留原绑定、物品及数量，通过完整候选库存检查；整批一次提交，带明确重建标记的多槽日志仍须逐事件核验并复用既有恢复/保存证据。QuickSave Loaded 回调同时比较最终内嵌检查点和玩家身份，防止保留提前打开的旧会话。不修改存档格式，不恢复无法证明的非始祖材料；待编译和实机验收。
 
 > **Alpha.2 QuickSave 兼容修复**：可选识别 `DLX.QuickSave` 公开 Saving/Saved/Loading/Loaded 事件，无新增必需依赖。快速保存复用 Host 保存前置检查及内嵌 Core 检查点暂存；SavedEvent 只解除匹配的保存门禁，不冒充原版文件持久化证明或清理日志。快速读档优先沿用 SMAPI SaveLoaded，缺失或会话未对应当前玩家时由 LoadedEvent 补齐。对于旧快速存档的检查点落后，只有精确日志边界、连续已提交的普通始祖登记尾链及最终实际库存/实体证明一致，才恢复原始 Core 候选和回执；不清除日志、不重新生成基因、不恢复缺失证据或带额外副作用的事务。真实 QuickSave 兼容性与旧受损存档恢复待实机验收。
@@ -8,7 +10,7 @@
 
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
 >
-> 单人运行是唯一支持目标；多人/分屏写入和同步暂停，`RealRemoteWritesEnabled=false` 继续保持。单人科研经验结算 `RealExperienceSettlementEnabled=true`、每日实践汇总 `DailyPracticeSummaryEnabled=true`，两者不是远端写入门禁。普通野外采集、四季野种（495–498）及混合种子（770）不自动纳入当前遗传材料生产；46 种常规作物为正式范围，既有野生遗传绑定保留兼容。 当前权限、功能范围与技术路线见 [需求与状态](../../Docs/REQUIREMENTS.md)。
+> 单人运行是唯一支持目标；多人/分屏写入和同步暂停，`RealRemoteWritesEnabled=false` 继续保持。单人科研经验结算 `RealExperienceSettlementEnabled=true`、每日实践汇总 `DailyPracticeSummaryEnabled=true`，两者不是远端写入门禁。普通野外采集、四季野种（495–498）及混合种子（770）不自动纳入当前遗传材料生产；46 种原版常规作物为正式官方预配置范围；合法未映射的常规第三方作物使用启动期默认模板适配，既有野生遗传绑定保留兼容。 当前权限、功能范围与技术路线见 [需求与状态](../../Docs/REQUIREMENTS.md)。
 
 > **B8.5 边界（2026-12-19，文档/规划；无 Host 生产代码/公共 API/协议/测试变更）：** 首发唯一完整支持目标为单人游戏；多人联机与分屏暂不支持并开发冻结，不宣称联机安全已验证。本文件既有 A3/A4/A6、B3/B4/B6/B7/B8 多人/双机/分屏章节与验证数字保留为历史软件实现与自动化测试记录（不代表已实现多人玩法或实机验收）；不删除、不重构，不新增客机入口、网络消息、同步字段、远端事务、多人 UI 或双机/分屏专项验收；`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=false`、`DailyPracticeSummaryEnabled=false` 保持，必要 fail-closed 防护保留；多人完善不作为 B9/B10 或首发前置，仅明确授权后另开独立专项。B8.5-A 无新增渠道 Hook/公共 API/映射（真实待批准缺口见 [REQUIREMENTS](../../Docs/REQUIREMENTS.md) B8.5-A）；B8.5-C 将产量加成/再生速度/市场售价列入 B10 功能冻结前交付计划（本轮仅规划未实现，不改变 B9 范围；B7.3-B/C 继续暂缓）。详见 [MULTIPLAYER](../../Docs/MULTIPLAYER.md) B8.5-B、[REQUIREMENTS](../../Docs/REQUIREMENTS.md) B8.5 与 [TESTING](../../Docs/TESTING.md) B8.5。
 

@@ -216,6 +216,27 @@ public sealed class ModEntry : Mod
 
     private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
     {
+        if(e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.DefaultCropTemplatesName))
+        {
+            // 官方默认采用标准二倍体基础作物；第三方可通过最终资产显式替换模板或移除条目。
+            e.LoadFrom(()=>
+            {
+                try
+                {
+                    return Helper.Data.ReadJsonFile<Dictionary<string,string>>("assets/default_crop_templates.json")
+                        ??new Dictionary<string,string>(StringComparer.Ordinal)
+                        {
+                            [BaseOfficialContent.OwnerId]=BaseOfficialContent.ParsnipSpeciesId
+                        };
+                }
+                catch(Exception ex)
+                {
+                    Monitor.Log($"Default crop template config is invalid; automatic fallback disabled: {ex.Message}",LogLevel.Warn);
+                    return new Dictionary<string,string>(StringComparer.Ordinal);
+                }
+            },AssetLoadPriority.Medium);
+            return;
+        }
         if(!e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.Name))return;
         e.LoadFrom(()=>
         {

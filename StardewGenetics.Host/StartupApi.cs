@@ -803,7 +803,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     /// 执行启动注册回调并冻结规则；可选回调用于在规则冻结后完成 Host 实际运行时初始化，
     /// 只有该回调成功后才发布查询与完成通知，避免冻结后初始化失败留下虚假就绪状态。
     /// </summary>
-    internal void Complete(GeneticsCore candidate,Action? onRulesFrozen=null)
+    internal void Complete(GeneticsCore candidate,Action? onRulesFrozen=null,
+        Action<RegistrationSession>? registerFallbacks=null)
     {
         if(closed)throw new InvalidOperationException("Startup already closed.");
         closed=true;
@@ -812,6 +813,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         {
             HostEffectContracts.Register(candidate);
             foreach(var pair in callbacks)pair.Value(session.ForOwner(pair.Key));
+            registerFallbacks?.Invoke(session);
             var frozenEngine=policies.TryFreeze(policyLog);
             marketPricing.Freeze();
             harvestTraits.Freeze();

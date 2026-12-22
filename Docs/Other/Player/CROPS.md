@@ -2,6 +2,10 @@
 
 **Alpha.2 (`1.0.0-alpha.2`)**
 
+Compatible unconfigured modded crops are assigned a separate species using the configurable default crop template at game startup. Explicit genetics mappings take priority. Existing unbound crops already planted before installation are not automatically migrated; plant newly initialized seeds to test genetics. Exotic or ambiguous crop mappings and experimental seedlings may still require a dedicated content pack.
+
+兼容的未配置模组常规作物在游戏启动时使用可配置的默认遗传模板，分别获得独立物种；显式遗传配置优先。已种植且未绑定的旧植株不会自动迁移，请种下已初始化遗传信息的种子进行验收；特殊或映射冲突的作物及实验植株可能仍需专用内容包。
+
 The 46 official cultivated crop profiles below are derived from `StardewGenetics.Base/assets/genetics.json` (species, Stardew item mappings and initial ploidy). Founder populations can have different initial genotypes; there is no single fixed genotype for every seed. See the in-game codex for the actual visible information, which depends on research difficulty. An effect defined in a crop's genetic data does not necessarily have a physical gameplay implementation.
 
 下表直接依据 Base 正式资产的物种、显式映射与初始倍性。始祖群可能有不同基因型，不能把一条模板基因型当成所有种子的固定值；实际按图鉴和科研难度显示。遗传数据中存在某项效果定义，不意味着游戏中已实际兑现该效果。

@@ -6,7 +6,7 @@ A single-player Stardew Valley genetics and crop breeding framework with an offi
 
 - **Core** — independent genetics engine.
 - **Host** — game adapter, authoritative transactions, materials, save and recovery.
-- **Base** — official genetics content, gameplay, research and UI.
+- **Base** — official genetics content, gameplay, research and UI. Eligible unconfigured modded crops use the configurable standard default genetics template; dedicated content packs take priority.
 
 Multiplayer and split-screen are not supported in this Alpha. Ordinary wild forage, seasonal wild seeds and mixed seeds remain unmanaged; existing genetically bound wild materials are retained. The frozen 0.8.x implementation is historical only.
 

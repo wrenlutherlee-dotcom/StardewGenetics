@@ -96,7 +96,7 @@ public sealed class BaseArchitectureTests
 
         foreach(var relativeAsset in new[]
                 {
-                    "manifest.json","assets/genetics.json","assets/founder_sources.json",
+                    "manifest.json","assets/genetics.json","assets/default_crop_templates.json","assets/founder_sources.json",
                     "assets/views/GeneticsBrowser.sml",
                     "assets/views/Codex.sml","assets/views/MaterialDetail.sml","assets/views/GeneBank.sml",
                     "assets/sprites/codex.png","assets/sprites/codex.json",

@@ -166,6 +166,11 @@ public sealed class ModEntry : Mod
 
     private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
     {
+        if(e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.DefaultCropTemplatesName))
+        {
+            e.LoadFrom(()=>new Dictionary<string,string>(StringComparer.Ordinal),AssetLoadPriority.Low);
+            return;
+        }
         if(!e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.Name))return;
         e.LoadFrom(()=>new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal),AssetLoadPriority.Low);
     }
@@ -173,10 +178,11 @@ public sealed class ModEntry : Mod
     private void OnAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
     {
         if(core==null||!core.RulesFrozen||e.NamesWithoutLocale==null)return;
-        if(e.NamesWithoutLocale.Any(name=>name.IsEquivalentTo(GeneticsContentAsset.Name)))
-            Monitor.Log(
-                $"Genetic content asset '{GeneticsContentAsset.Name}' was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.",
-                LogLevel.Warn);
+        foreach(var asset in new[]{GeneticsContentAsset.Name,GeneticsContentAsset.DefaultCropTemplatesName})
+            if(e.NamesWithoutLocale.Any(name=>name.IsEquivalentTo(asset)))
+                Monitor.Log(
+                    $"Genetic content asset '{asset}' was invalidated after rules froze; frozen definitions remain unchanged until the next game launch.",
+                    LogLevel.Warn);
     }
 
     private void OnFirstTick(object? sender,UpdateTickedEventArgs e)
@@ -220,6 +226,57 @@ public sealed class ModEntry : Mod
                 InitializeHost();
                 return;
         }
+    }
+
+    /// <summary>读取 SMAPI/Content Patcher 最终作物数据；仅在既有启动注册窗口补齐常规作物映射。</summary>
+    private void RegisterDefaultCropTemplates(GeneticsCore candidate,RegistrationSession session)
+    {
+        Dictionary<string,string>? templates;
+        try
+        {
+            templates=Helper.GameContent.Load<Dictionary<string,string>>(GeneticsContentAsset.DefaultCropTemplatesName);
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Default crop template asset unavailable; automatic fallback disabled: {ex.Message}",LogLevel.Warn);
+            return;
+        }
+        if(templates==null||templates.Count==0)return; // 无 Base/默认配置时 Host 保持独立，不自动启用遗传内容。
+        var enabled=templates.Where(pair=>!string.IsNullOrWhiteSpace(pair.Value)).ToArray();
+        if(enabled.Length==0)return;
+        if(enabled.Length!=1||!Helper.ModRegistry.IsLoaded(enabled[0].Key))
+        {
+            Monitor.Log("Default crop genetics disabled: configure exactly one loaded template owner.",LogLevel.Warn);
+            return;
+        }
+        var (owner,template)=enabled[0];
+        var candidates=new List<HostDefaultCropCandidate>();
+        IGeneticsRegistry registry;
+        try
+        {
+            registry=session.ForOwner(owner);
+            var crops=Helper.GameContent.Load<Dictionary<string,StardewValley.GameData.Crops.CropData>>("Data/Crops");
+            var objects=Helper.GameContent.Load<Dictionary<string,StardewValley.GameData.Objects.ObjectData>>("Data/Objects");
+            foreach(var pair in crops)
+            {
+                // Data/Crops 以原版未限定种子 ID 索引；不猜测非标准/非法内容的物品类型。
+                string? seed=HostDefaultCropRegistration.ObjectId(pair.Key);
+                string? harvest=HostDefaultCropRegistration.ObjectId(pair.Value?.HarvestItemId);
+                if(seed==null||seed!=pair.Key||harvest==null||
+                    !objects.TryGetValue(seed,out var seedData)||seedData==null||
+                    !objects.TryGetValue(harvest,out var harvestData)||harvestData==null)continue;
+                candidates.Add(new(seed,harvest,seedData.Category==-74));
+            }
+        }
+        catch(Exception ex)
+        {
+            // 可选内容发现失败且没有写入候选注册表：保留显式遗传内容。
+            Monitor.Log($"Default crop discovery failed; automatic fallback disabled: {ex.Message}",LogLevel.Warn);
+            return;
+        }
+        int count=HostDefaultCropRegistration.Register(candidate,registry,owner,template,candidates,
+            message=>Monitor.Log(message,LogLevel.Warn));
+        Monitor.Log($"Default crop genetics registered {count} additional crop species.",LogLevel.Info);
     }
 
     private void InitializeHost()
@@ -301,7 +358,7 @@ public sealed class ModEntry : Mod
                     RollbackHarmonyPatches(harmony);
                     throw;
                 }
-            });
+            },session=>RegisterDefaultCropTemplates(candidate,session));
             hostRuntimeReady=true;
             Monitor.Log(
                 $"Independent genetics host initialized. Content revision: {contentRevision}; rules fingerprint: {candidate.EffectiveRuleFingerprint}.",

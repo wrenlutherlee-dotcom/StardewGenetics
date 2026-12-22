@@ -14,6 +14,7 @@
     <Compile Remove="Tests/**/*.cs" />
     <None Update="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/genetics.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="assets/default_crop_templates.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/breeding.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/evaluation.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="assets/seed_pricing.json" CopyToOutputDirectory="PreserveNewest" />

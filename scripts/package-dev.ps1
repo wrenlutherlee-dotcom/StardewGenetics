@@ -287,6 +287,7 @@ $baseFiles = @(
     'StardewGenetics.Base.dll',
     'StardewGenetics.Base.deps.json',
     'assets/genetics.json',
+    'assets/default_crop_templates.json',
     'assets/breeding.json',
     'assets/evaluation.json',
     'assets/seed_pricing.json',
