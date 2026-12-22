@@ -40,9 +40,10 @@ internal sealed class HostJointTransactionExecutor
     /// <summary>通过生产联合事务执行器提交一次已预检的普通作物种植。</summary>
     internal JointCommitStatus ExecutePlanting(Farmer player,PreparedTransaction prepared,
         GeneticInventorySnapshot baseline,GeneticInventoryPlan plan,PhysicalInventoryGuard guard,
-        SmapiPlantingSlotProof proof,Func<JointInventoryIntent,bool> validateEffects)
+        SmapiPlantingSlotProof proof,Func<JointInventoryIntent,bool> validateEffects,
+        HostCropFingerprintCache? cropFingerprints=null)
         =>Execute(player,prepared,baseline,plan,guard,_=>null,validateEffects,
-            context=>HostPlantingInventoryAdapterFactory.Create(context,proof));
+            context=>HostPlantingInventoryAdapterFactory.Create(context,proof,cropFingerprints));
 
     /// <summary>通过生产联合事务执行器提交一次已预检的普通田间收获。</summary>
     internal JointCommitStatus ExecuteHarvest(Farmer player,PreparedTransaction prepared,

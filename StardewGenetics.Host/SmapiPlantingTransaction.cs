@@ -2,6 +2,7 @@ using System.Globalization;
 using StardewModdingAPI;
 using StardewValley;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Diagnostics;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
@@ -42,6 +43,14 @@ internal sealed class SmapiPlantingTransaction
     internal JointCommitStatus TryPlant(StardewValley.Object seed,GameLocation location,
         int pixelX,int pixelY,Farmer player,bool pot=false)
     {
+        long started=PerformanceDiagnostics.Start();
+        try{return TryPlantCore(seed,location,pixelX,pixelY,player,pot);}
+        finally{PerformanceDiagnostics.Stop("host.planting.total.ms",started);}
+    }
+
+    private JointCommitStatus TryPlantCore(StardewValley.Object seed,GameLocation location,
+        int pixelX,int pixelY,Farmer player,bool pot)
+    {
         if(!IsManagedSeed(seed)||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player)||!ReferenceEquals(location,Game1.currentLocation)||
             !ReferenceEquals(player.currentLocation,location)||!ReferenceEquals(player.ActiveObject,seed)||
@@ -60,9 +69,11 @@ internal sealed class SmapiPlantingTransaction
 
         var currentSnapshot=session.Store.Read();
         string saveId=currentSnapshot.SaveId;
-        CoreSaveState? Restore(CoreSaveSnapshot value)
-            =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
-        var currentState=Restore(currentSnapshot);
+        if(string.IsNullOrWhiteSpace(saveId)||saveId!=session.SaveId)return JointCommitStatus.Rejected;
+        long restoreStarted=PerformanceDiagnostics.Start();
+        var restore=session.Restore;
+        var currentState=TransactionStateCache.ReadOnlyState(currentSnapshot,restore);
+        PerformanceDiagnostics.Stop("host.planting.restore.ms",restoreStarted);
         if(currentState==null)return JointCommitStatus.Rejected;
 
         string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
@@ -74,9 +85,14 @@ internal sealed class SmapiPlantingTransaction
             seedAddress,saveId,core.Bindings,currentState.Lifecycle.Find,pot);
         if(proof==null)return JointCommitStatus.Rejected;
 
+        // 仅当前同步种植事务持有：每次扫描仍真实重读作物身份/位置/种子/modData，
+        // 相同内容跳过重复 JSON + SHA，目标新作物以及任何外部实际变化都重算。
+        var cropFingerprints=new HostCropFingerprintCache();
+        long scanStarted=PerformanceDiagnostics.Start();
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,
             currentState.Lifecycle.Find,out var observations,null,currentState.Lifecycle.FindCarrier,
-            core.InheritanceDefinitions);
+            core.InheritanceDefinitions,cropFingerprints);
+        PerformanceDiagnostics.Stop("host.planting.initial_scan.ms",scanStarted);
         if(scan.Snapshot==null||scan.Issues.Count!=0)
             return JointCommitStatus.Rejected;
 
@@ -116,16 +132,20 @@ internal sealed class SmapiPlantingTransaction
             ?seedSlot.MaterialId
             :HostStableIdentity.Derive(secret,"planting-material",transactionId,seedSlot.MaterialId);
 
-        var preparation=new PlantingPreparation(session.Store,Restore,core.Bindings,core.Development);
+        long prepareStarted=PerformanceDiagnostics.Start();
+        var preparation=new PlantingPreparation(session.Store,restore,core.Bindings,core.Development);
         var prepared=preparation.Prepare(transactionId,core.EffectiveRuleFingerprint!,
             currentSnapshot.Revision,scan.Snapshot,seedAddress,plantAddress,
             seed.QualifiedItemId,seed.ItemId,"stardew",plantMaterialId,time);
+        PerformanceDiagnostics.Stop("host.planting.prepare.ms",prepareStarted);
         if(prepared==null)return JointCommitStatus.Rejected;
 
         var physicalGuard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
         if(physicalGuard==null)return JointCommitStatus.Rejected;
 
-        return transactions.ExecutePlanting(player,prepared.Core,scan.Snapshot,
-            prepared.Inventory,physicalGuard,proof,_=>true);
+        long executeStarted=PerformanceDiagnostics.Start();
+        try{return transactions.ExecutePlanting(player,prepared.Core,scan.Snapshot,
+            prepared.Inventory,physicalGuard,proof,_=>true,cropFingerprints);}
+        finally{PerformanceDiagnostics.Stop("host.planting.execute.ms",executeStarted);}
     }
 }

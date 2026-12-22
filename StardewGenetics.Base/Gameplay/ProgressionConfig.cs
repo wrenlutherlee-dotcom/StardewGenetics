@@ -230,6 +230,9 @@ internal readonly record struct TechnologyPolicySnapshot(
     int GeneEngineeringBasic,
     int GeneEngineeringAdvanced);
 
+/// <summary>已知等级与配方知识之间的最小变更。</summary>
+internal enum RecipeKnowledgeChange { None, Learn, Remove }
+
 /// <summary>
 /// 技术解锁与实际生效等级的统一权限来源：技术提示、制作配方、工作台开放、界面选项与操作执行
 /// 均通过本解析器判定。经验结算关闭时基础工作台/人工杂交安全保持 0 级，避免默认关闭导致死锁；
@@ -325,8 +328,24 @@ internal static class TechnologyUnlockResolver
 
     internal static bool IsUnlocked(ProgressionConfig? config,bool settlementEnabled,int? skillLevel,TechnologyKey key)
     {
-        if(skillLevel is not int level||level<0||level>GeneticsSkillConfig.MaximumLevel)return false;
+        if(skillLevel is not int level||!HasKnownSkillLevel(level))return false;
         return level>=EffectiveUnlockLevel(config,settlementEnabled,key);
+    }
+
+    internal static bool HasKnownSkillLevel(int? level)=>level is int value&&value>=0&&
+        value<=GeneticsSkillConfig.MaximumLevel;
+
+    /// <summary>未知/非法等级不新增、不撤销配方知识；真实已知等级仍严格应用配置门槛。
+    /// 配方知识不作为任何育种/工程操作的授权凭证。
+    /// </summary>
+    internal static RecipeKnowledgeChange ResolveRecipeKnowledge(bool alreadyKnown,int? skillLevel,int requiredLevel)
+    {
+        if(skillLevel is not int level||!HasKnownSkillLevel(level)||requiredLevel<0||
+            requiredLevel>GeneticsSkillConfig.MaximumLevel)return RecipeKnowledgeChange.None;
+        bool unlocked=level>=requiredLevel;
+        return unlocked
+            ?alreadyKnown?RecipeKnowledgeChange.None:RecipeKnowledgeChange.Learn
+            :alreadyKnown?RecipeKnowledgeChange.Remove:RecipeKnowledgeChange.None;
     }
 
     /// <summary>原生 SpaceCore 制作配方的技能条件字段（Data/CraftingRecipes 第五字段）。

@@ -131,7 +131,7 @@ public sealed class ModEntry : Mod
         breedingRuntime=new BreedingRuntime(helper,Monitor,config,codexRuntime,finalContent,
             ResolveBatchCapacity,CurrentGeneticsSkillLevel);
         engineeringRuntime=new EngineeringRuntime(helper,Monitor,config,codexRuntime,finalContent,
-            ()=>skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null,
+            ()=>skillRegistrar.Registered?skillRegistrar.ReadLevel():null,
             key=>skillRegistrar.Registered&&skillRegistrar.HasActiveProfession(key));
         EvaluationRuleSet? CurrentEvaluationRules()
         {
@@ -503,14 +503,14 @@ public sealed class ModEntry : Mod
                         if(!Context.IsWorldReady||Game1.player==null||context==null||
                             context.PlayerId!=Game1.player.UniqueMultiplayerID||!skillRegistrar.Registered)
                             return null;
-                        return skillRegistrar.ReadProgress()?.Level;
+                        return skillRegistrar.ReadLevel();
                     },
                     ()=>finalContent?.GetBreedingConfig(),
                     context=>{
                         if(!Context.IsWorldReady||Game1.player==null||context==null||
                             context.PlayerId!=Game1.player.UniqueMultiplayerID||!skillRegistrar.Registered)
                             return null;
-                        return skillRegistrar.ReadProgress()?.Level;
+                        return skillRegistrar.ReadLevel();
                     }))
                     policyRegistrationFailed=true;
             });
@@ -718,7 +718,7 @@ public sealed class ModEntry : Mod
                 commissionRuntime?.AttachHost(api,commissionApi,entityInspection);
             var skillRegistration=skillRegistrar.RegisterOnce(Helper,
                 key=>Helper.Translation.Get(key).ToString(),skillConfig,
-                ()=>finalContent?.GetBreedingConfig().Progression);
+                ()=>finalContent?.GetBreedingConfig().Progression,Monitor);
             if(skillRegistration.Outcome==GeneticsSkillRegistrationOutcome.Registered)
             {
                 Monitor.Log(skillRegistration.Message,LogLevel.Info);
@@ -843,15 +843,15 @@ public sealed class ModEntry : Mod
         try
         {
             var config=finalContent?.GetBreedingConfig();
-            int? level=skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;
+            int? level=skillRegistrar.Registered?skillRegistrar.ReadLevel():null;
             int required=EngineeringContent.RequiredRecipeUnlockLevel(config);
             var policy=TechnologyUnlockResolver.PolicySnapshot(config?.Progression);
             bool unlocked=EngineeringContent.IsRecipeUnlocked(level,required);
-            bool mismatch=unlocked
+            bool mismatch=TechnologyUnlockResolver.HasKnownSkillLevel(level)&&(unlocked
                 ?!WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
                     !WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId)
                 :WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
-                    WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId);
+                    WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId));
             bool stateChanged=!geneRecipeSyncInitialized||force||level!=lastGeneRecipeSkillLevel||
                 lastGeneRecipePolicySnapshot!=policy||lastGeneRecipeUnlocked!=unlocked;
             if(!stateChanged&&!mismatch)return;
@@ -952,7 +952,7 @@ public sealed class ModEntry : Mod
 
     private int? CurrentGeneticsSkillLevel()
     {
-        try{return skillRegistrar.Registered?skillRegistrar.ReadProgress()?.Level:null;}
+        try{return skillRegistrar.Registered?skillRegistrar.ReadLevel():null;}
         catch(Exception){return null;}
     }
 

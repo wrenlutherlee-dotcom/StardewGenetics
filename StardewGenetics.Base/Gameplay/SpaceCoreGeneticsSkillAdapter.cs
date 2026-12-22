@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using SpaceCore;
@@ -5,6 +6,15 @@ using StardewModdingAPI;
 using StardewValley;
 
 namespace StardewGenetics.Base;
+
+/// <summary>供 SMAPI GetApi 代理使用的 SpaceCore 官方技能只读 API 子集；不是 Base 对外提供的 API。</summary>
+public interface ISpaceCoreSkillProgressApi
+{
+    /// <summary>读取不含增益的真实自定义技能等级。</summary>
+    int GetLevelForCustomSkill(Farmer farmer,string skill);
+    /// <summary>读取自定义技能的真实累计经验。</summary>
+    int GetExperienceForCustomSkill(Farmer farmer,string skill);
+}
 
 /// <summary>
 /// SpaceCore 1.28.4+ 唯一适配边界：真实技能/职业注册、图标切片、稳定字符串/整数标识校验与职业状态读取。
@@ -20,6 +30,12 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
     private readonly GeneticsSkillRegistrationGate gate=new();
     private readonly List<Texture2D> keptTextures=new();
     private Skills.Skill? registeredSkill;
+    private ISpaceCoreSkillProgressApi? progressApi;
+    private IModHelper? progressApiRetryHelper;
+    private IMonitor? progressMonitor;
+    private string? lastLevelReadIssue;
+    private string? lastExperienceReadIssue;
+    private string? lastSnapshotIssue;
     // 多个经验事件只设置同一个标记；Base 每个更新帧至多消费一次，不在经验写入内调用配方或 UI。
     private bool recipeSyncRequested;
 
@@ -42,7 +58,7 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
     /// 进程内仅尝试一次注册。重复调用返回 AlreadyAttempted（已注册时 Registered 仍为 true 可判别），绝不重复调用 SpaceCore 注册或重试不确定失败。
     /// </summary>
     internal GeneticsSkillRegistrationResult RegisterOnce(IModHelper helper,Func<string,string> localize,
-        GeneticsSkillConfig config,Func<ProgressionConfig?> getProgression)
+        GeneticsSkillConfig config,Func<ProgressionConfig?> getProgression,IMonitor? monitor=null)
     {
         ArgumentNullException.ThrowIfNull(helper);
         ArgumentNullException.ThrowIfNull(localize);
@@ -59,6 +75,18 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
         var result=RegisterCore(helper,localize,config,getProgression);
         gate.Complete(result.Outcome==GeneticsSkillRegistrationOutcome.Registered);
         lastResult=result;
+        progressMonitor=monitor;
+        if(Registered)
+        {
+            // 优先走 SpaceCore 公开 SMAPI API，静态程序集调用仅为兼容回退。
+            try{progressApi=helper.ModRegistry.GetApi<ISpaceCoreSkillProgressApi>(SpaceCoreModId);}
+            catch(Exception ex)
+            {
+                progressMonitor?.Log($"Base SpaceCore skill API unavailable: {ex.GetType().Name}: {ex.Message}",LogLevel.Trace);
+            }
+            // 首次注册可能早于 API 就绪；只在首次真正读档后再尝试一次，不逐帧绑定代理。
+            if(progressApi==null)progressApiRetryHelper=helper;
+        }
         return result;
     }
 
@@ -272,21 +300,132 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
         }
     }
 
-    /// <summary>读取当前本地玩家由 SpaceCore 权威维护的遗传学等级与经验；未注册或异常时返回 null，不估算。</summary>
+    // 将重绑定/JIT 异常隔离在独立兼容回退调用，避免静态引用失败使整个只读边界无法执行。
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReadLevelDirect(Farmer farmer,string id)=>Skills.GetSkillLevel(farmer,id);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReadExperienceDirect(Farmer farmer,string id)=>Skills.GetExperienceFor(farmer,id);
+
+    private void ReportReadIssue(ref string? previous,string? issue)
+    {
+        if(previous==issue)return;
+        previous=issue;
+        if(issue!=null)progressMonitor?.Log(issue,LogLevel.Trace);
+    }
+
+    private int? ReadExperience(Farmer farmer,string id)
+    {
+        string? apiIssue=null;
+        if(progressApi!=null)
+        {
+            try
+            {
+                int experience=progressApi.GetExperienceForCustomSkill(farmer,id);
+                if(experience>=0){ReportReadIssue(ref lastExperienceReadIssue,null);return experience;}
+                apiIssue=$"API returned {experience}";
+            }
+            catch(Exception ex){apiIssue=$"{ex.GetType().Name}: {ex.Message}";}
+        }
+        try
+        {
+            int experience=ReadExperienceDirect(farmer,id);
+            if(experience>=0)
+            {
+                ReportReadIssue(ref lastExperienceReadIssue,$"Base SpaceCore experience using direct compatibility path (API: {apiIssue??"unavailable"}).");
+                return experience;
+            }
+            ReportReadIssue(ref lastExperienceReadIssue,$"Base SpaceCore experience unavailable (API: {apiIssue??"unavailable"}; direct: {experience}).");
+        }
+        catch(Exception ex)
+        {
+            ReportReadIssue(ref lastExperienceReadIssue,$"Base SpaceCore experience unavailable (API: {apiIssue??"unavailable"}; direct: {ex.GetType().Name}: {ex.Message}).");
+        }
+        return null;
+    }
+
+    /// <summary>单独读取权威基础等级；经验/进度展示读取失败不得阻断已确认等级的技术权限。</summary>
+    internal int? ReadLevel()
+    {
+        var activeSkill=registeredSkill;
+        if(!Registered||activeSkill==null||!Context.IsWorldReady)return null;
+        var farmer=Game1.player;
+        if(farmer==null)return null;
+        string id=GeneticsSkillConfig.StableSkillId;
+        if(progressApi==null&&progressApiRetryHelper is { } helper)
+        {
+            progressApiRetryHelper=null;
+            try{progressApi=helper.ModRegistry.GetApi<ISpaceCoreSkillProgressApi>(SpaceCoreModId);}
+            catch(Exception ex)
+            {
+                progressMonitor?.Log($"Base SpaceCore skill API post-load lookup failed: {ex.GetType().Name}: {ex.Message}",LogLevel.Trace);
+            }
+        }
+        string? apiIssue=null;
+        if(progressApi!=null)
+        {
+            try
+            {
+                int level=progressApi.GetLevelForCustomSkill(farmer,id);
+                if(TechnologyUnlockResolver.HasKnownSkillLevel(level))
+                {
+                    ReportReadIssue(ref lastLevelReadIssue,null);
+                    return level;
+                }
+                apiIssue=$"API returned {level}";
+            }
+            catch(Exception ex){apiIssue=$"{ex.GetType().Name}: {ex.Message}";}
+        }
+
+        string directIssue;
+        try
+        {
+            int level=ReadLevelDirect(farmer,id);
+            if(TechnologyUnlockResolver.HasKnownSkillLevel(level))
+            {
+                ReportReadIssue(ref lastLevelReadIssue,$"Base SpaceCore level using direct compatibility path (API: {apiIssue??"unavailable"}).");
+                return level;
+            }
+            directIssue=$"direct returned {level}";
+        }
+        catch(Exception ex){directIssue=$"{ex.GetType().Name}: {ex.Message}";}
+
+        // SpaceCore 基础等级严格由当前权威累计 XP 与该技能实时注册曲线决定；
+        // 只有等级接口失败且 XP/完整曲线均有效时才按相同阈值计算，不读取存档副本或猜测等级。
+        try
+        {
+            int? experience=ReadExperience(farmer,id);
+            if(experience is int xp&&SkillProgressSnapshot.LevelFromExperience(xp,activeSkill.ExperienceCurve) is int level)
+            {
+                ReportReadIssue(ref lastLevelReadIssue,$"Base SpaceCore level recovered from authoritative experience and registered curve (API: {apiIssue??"unavailable"}; direct: {directIssue}).");
+                return level;
+            }
+        }
+        catch(Exception ex){directIssue+=$"; curve: {ex.GetType().Name}: {ex.Message}";}
+        ReportReadIssue(ref lastLevelReadIssue,$"Base SpaceCore level unavailable (API: {apiIssue??"unavailable"}; direct: {directIssue}).");
+        return null;
+    }
+
+    /// <summary>读取实际等级、真实经验与完整曲线供科研概览展示；技术权限独立调用 ReadLevel。</summary>
     internal SkillProgressSnapshot? ReadProgress()
     {
         var activeSkill=registeredSkill;
-        if(!Registered||activeSkill==null||!Context.IsWorldReady||Game1.player==null)return null;
+        if(!Registered||activeSkill==null||!Context.IsWorldReady)return null;
+        var farmer=Game1.player;
+        if(farmer==null)return null;
         try
         {
-            int level=Skills.GetSkillLevel(Game1.player,activeSkill.Id);
-            int experience=Skills.GetExperienceFor(Game1.player,activeSkill.Id);
-            var snapshot=new SkillProgressSnapshot(level,experience,activeSkill.ExperienceCurve.Length,
-                activeSkill.ExperienceCurve.ToArray());
-            return snapshot.Valid()?snapshot:null;
+            int? level=ReadLevel();
+            int? experience=ReadExperience(farmer,GeneticsSkillConfig.StableSkillId);
+            if(level is not int knownLevel||experience is not int xp)return null;
+            var curve=activeSkill.ExperienceCurve.ToArray();
+            var snapshot=new SkillProgressSnapshot(knownLevel,xp,curve.Length,curve);
+            if(snapshot.Valid()){ReportReadIssue(ref lastSnapshotIssue,null);return snapshot;}
+            ReportReadIssue(ref lastSnapshotIssue,$"Base SpaceCore progress snapshot invalid (level={knownLevel}, experience={xp}, curve length={curve.Length}).");
+            return null;
         }
-        catch(Exception)
+        catch(Exception ex)
         {
+            ReportReadIssue(ref lastSnapshotIssue,$"Base SpaceCore progress unavailable: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }

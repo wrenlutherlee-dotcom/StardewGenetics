@@ -455,7 +455,7 @@ public sealed class B63EngineeringBaseTests
         var entry=File.ReadAllText(Path.Combine(baseDir,"ModEntry.cs"));
         foreach(var expected in new[]
                 {
-                    "skillRegistrar.Registered","skillRegistrar.ReadProgress()?.Level",
+                    "skillRegistrar.Registered","skillRegistrar.ReadLevel()",
                     "context.PlayerId!=Game1.player.UniqueMultiplayerID",
                     "EnsureGeneEngineeringRecipesUnlocked",
                     "EngineeringContent.GeneWorkbenchPendingNoticeKey"

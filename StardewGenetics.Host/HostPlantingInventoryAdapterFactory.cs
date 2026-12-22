@@ -9,7 +9,7 @@ namespace StardewGenetics.Host;
 internal static class HostPlantingInventoryAdapterFactory
 {
     internal static IRecoverableGeneticInventoryAdapter? Create(
-        HostJointInventoryContext context,SmapiPlantingSlotProof proof)
+        HostJointInventoryContext context,SmapiPlantingSlotProof proof,HostCropFingerprintCache? cropFingerprints=null)
     {
         if(context==null||proof==null||!Context.IsMainPlayer||
             !ReferenceEquals(context.Player,Game1.player)||
@@ -46,7 +46,7 @@ internal static class HostPlantingInventoryAdapterFactory
             var find=physicalApplied?context.Candidate:context.Current;
             var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
                 revision,context.Bindings,find,out var observations,null,
-                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance,cropFingerprints);
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 throw new InvalidOperationException("Planting inventory scan is incomplete.");
 

@@ -66,14 +66,15 @@ internal static class SmapiJointInventoryScanner
         out IReadOnlyList<ObservedInventorySlot> observations,
         IReadOnlyList<ObservedInventorySlot>? additionalSlots=null,
         Func<string,TrackedCarrier?>? findCarrier=null,
-        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null,
+        HostCropFingerprintCache? cropFingerprints=null)
     {
         if(!PerformanceDiagnostics.Enabled)
             return ScanCore(player,saveId,revision,bindings,find,out observations,additionalSlots,
-                findCarrier,inheritance);
+                findCarrier,inheritance,cropFingerprints);
         long started=PerformanceDiagnostics.Start();
         try{return ScanCore(player,saveId,revision,bindings,find,out observations,additionalSlots,
-            findCarrier,inheritance);}
+            findCarrier,inheritance,cropFingerprints);}
         finally
         {
             PerformanceDiagnostics.Increment("host.inventory.scan");
@@ -86,7 +87,8 @@ internal static class SmapiJointInventoryScanner
         out IReadOnlyList<ObservedInventorySlot> observations,
         IReadOnlyList<ObservedInventorySlot>? additionalSlots,
         Func<string,TrackedCarrier?>? findCarrier,
-        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance)
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance,
+        HostCropFingerprintCache? cropFingerprints)
     {
         observations=Array.Empty<ObservedInventorySlot>();
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
@@ -107,7 +109,7 @@ internal static class SmapiJointInventoryScanner
             observed.Add(SmapiItemContainer.ObserveItem(SmapiItemContainer.CursorAddress(player),cursor,bindings));
         observed.AddRange(SmapiContainerDiscovery.ReadStorage(player,bindings));
         observed.AddRange(SmapiMachineInventoryScanner.ReadLoadedLocations(loaded,bindings));
-        observed.AddRange(SmapiCropInventoryScanner.ReadLoadedLocations(loaded,bindings));
+        observed.AddRange(SmapiCropInventoryScanner.ReadLoadedLocations(loaded,bindings,cropFingerprints));
         var ground=SmapiGroundInventoryScanner.ReadLoadedLocations(loaded,bindings,out var groundIssues);
         if(groundIssues.Count!=0)return new(null,groundIssues);
         observed.AddRange(ground);

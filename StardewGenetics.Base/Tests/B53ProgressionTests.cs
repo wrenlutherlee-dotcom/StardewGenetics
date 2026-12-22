@@ -1074,6 +1074,67 @@ public sealed class B53ProgressionTests
     }
 
     [Fact]
+    public void UnknownSkillLevelPreservesNativeRecipeKnowledgeWithoutAuthorizingTechnology()
+    {
+        var config=ProgressionConfig.Default();
+        foreach(int? unknown in new int?[]{null,-1,11})
+        {
+            foreach(int required in new[]{0,1,5})
+            {
+                Assert.Equal(RecipeKnowledgeChange.None,
+                    TechnologyUnlockResolver.ResolveRecipeKnowledge(false,unknown,required));
+                Assert.Equal(RecipeKnowledgeChange.None,
+                    TechnologyUnlockResolver.ResolveRecipeKnowledge(true,unknown,required));
+            }
+            Assert.False(TechnologyUnlockResolver.IsWorkbenchUnlocked(config,unknown));
+            Assert.False(TechnologyUnlockResolver.IsGeneEngineeringBasicUnlocked(config,unknown));
+        }
+        Assert.Equal(RecipeKnowledgeChange.Learn,TechnologyUnlockResolver.ResolveRecipeKnowledge(false,1,1));
+        Assert.Equal(RecipeKnowledgeChange.None,TechnologyUnlockResolver.ResolveRecipeKnowledge(true,1,1));
+        Assert.Equal(RecipeKnowledgeChange.Remove,TechnologyUnlockResolver.ResolveRecipeKnowledge(true,0,1));
+        Assert.Equal(RecipeKnowledgeChange.Remove,TechnologyUnlockResolver.ResolveRecipeKnowledge(true,4,5));
+        Assert.Equal(RecipeKnowledgeChange.Learn,TechnologyUnlockResolver.ResolveRecipeKnowledge(false,5,5));
+        Assert.Equal(RecipeKnowledgeChange.None,TechnologyUnlockResolver.ResolveRecipeKnowledge(true,5,5));
+    }
+
+    [Fact]
+    public void AuthoritativeExperienceLevelFallbackRequiresCompleteValidCurve()
+    {
+        var curve=GeneticsSkillConfig.Default().ExperienceCurve;
+        Assert.Equal<int?>(0,SkillProgressSnapshot.LevelFromExperience(99,curve));
+        Assert.Equal<int?>(1,SkillProgressSnapshot.LevelFromExperience(100,curve));
+        Assert.Equal<int?>(1,SkillProgressSnapshot.LevelFromExperience(215,curve));
+        Assert.Equal<int?>(2,SkillProgressSnapshot.LevelFromExperience(380,curve));
+        Assert.Equal<int?>(5,SkillProgressSnapshot.LevelFromExperience(2150,curve));
+        Assert.Equal<int?>(10,SkillProgressSnapshot.LevelFromExperience(int.MaxValue,curve));
+        Assert.Null(SkillProgressSnapshot.LevelFromExperience(-1,curve));
+        Assert.Null(SkillProgressSnapshot.LevelFromExperience(215,null));
+        Assert.Null(SkillProgressSnapshot.LevelFromExperience(215,curve.Take(9).ToArray()));
+        var invalid=curve.ToArray();
+        invalid[9]=invalid[8]; // 即使 XP 尚未到此处，完整曲线非法也不得授予任何技术。
+        Assert.Null(SkillProgressSnapshot.LevelFromExperience(215,invalid));
+    }
+
+    [Fact]
+    public void TechnologyPermissionsUseIndependentAuthoritativeLevelAndRecipeRepairPreservesUnknown()
+    {
+        string root=B2TestSupport.RepoRoot();
+        string folder=Path.Combine(root,"StardewGenetics.Base");
+        string entry=File.ReadAllText(Path.Combine(folder,"ModEntry.cs"));
+        string adapter=File.ReadAllText(Path.Combine(folder,"Gameplay","SpaceCoreGeneticsSkillAdapter.cs"));
+        string content=File.ReadAllText(Path.Combine(folder,"Gameplay","WorkbenchContent.cs"));
+        string runtime=File.ReadAllText(Path.Combine(folder,"BreedingRuntime.cs"));
+        Assert.Contains("GetApi<ISpaceCoreSkillProgressApi>(SpaceCoreModId)",adapter,StringComparison.Ordinal);
+        Assert.Contains("progressApi.GetLevelForCustomSkill",adapter,StringComparison.Ordinal);
+        Assert.Contains("SkillProgressSnapshot.LevelFromExperience",adapter,StringComparison.Ordinal);
+        Assert.Contains("skillRegistrar.ReadLevel()",entry,StringComparison.Ordinal);
+        Assert.DoesNotContain("skillRegistrar.ReadProgress()?.Level",entry,StringComparison.Ordinal);
+        Assert.Contains("WorkbenchContent.SyncBreedingWorkbenchRecipe",runtime,StringComparison.Ordinal);
+        Assert.Contains("TechnologyUnlockResolver.ResolveRecipeKnowledge",content,StringComparison.Ordinal);
+        Assert.Contains("change==RecipeKnowledgeChange.Remove",content,StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NativeSkillRecipeConditionsFollowEffectiveTechnologyLevels()
     {
         var config=BaseBreedingConfig.Default();
@@ -1321,7 +1382,11 @@ public sealed class B53ProgressionTests
         Assert.Contains("ResolveBatchCapacity",entry,StringComparison.Ordinal);
         Assert.Contains("ResolveBatchOutputs",entry,StringComparison.Ordinal);
         string breeding=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","BreedingRuntime.cs"));
-        Assert.Contains("TechnologyUnlockResolver.ShouldLearnWorkbenchRecipe",breeding,StringComparison.Ordinal);
+        Assert.Contains("WorkbenchContent.SyncBreedingWorkbenchRecipe",breeding,StringComparison.Ordinal);
+        string workbench=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","Gameplay","WorkbenchContent.cs"));
+        Assert.Contains("TechnologyUnlockResolver.ResolveRecipeKnowledge",workbench,StringComparison.Ordinal);
+        Assert.Contains("RecipeKnowledgeChange.Learn",workbench,StringComparison.Ordinal);
+        Assert.Contains("RecipeKnowledgeChange.Remove",workbench,StringComparison.Ordinal);
         Assert.Contains("batchCapacityResolver",breeding,StringComparison.Ordinal);
         string reader=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","Gameplay","ProgressionEngine.cs"));
         // Future gameplay facts stay contract-only: the production event reader never synthesizes them.

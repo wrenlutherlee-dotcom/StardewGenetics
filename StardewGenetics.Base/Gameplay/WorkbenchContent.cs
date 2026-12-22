@@ -512,37 +512,31 @@ internal sealed class WorkbenchContent
         return player.craftingRecipes.Remove(recipeId);
     }
 
-    /// <summary>
-    /// 统一同步育种工作台配方知识：达到基础育种技术等级时补齐，未达到时暂时移除制作入口。
-    /// 返回是否处于已解锁状态。
-    /// </summary>
+    private static void SyncRecipeKnowledge(Farmer player,string recipeId,int? skillLevel,int requiredLevel)
+    {
+        var change=TechnologyUnlockResolver.ResolveRecipeKnowledge(IsRecipeKnown(player,recipeId),skillLevel,requiredLevel);
+        if(change==RecipeKnowledgeChange.Learn)EnsureRecipeKnown(player,recipeId);
+        else if(change==RecipeKnowledgeChange.Remove)RemoveRecipeKnown(player,recipeId);
+    }
+
+    /// <summary>已确认等级达标则补齐，明确未达标则移除；未知等级不破坏配方知识。</summary>
     internal static bool SyncBreedingWorkbenchRecipe(Farmer? player,ProgressionConfig? progression,int? skillLevel)
     {
         if(player==null)return false;
-        bool unlocked=TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,skillLevel);
-        if(unlocked)EnsureRecipeKnown(player,BaseOfficialContent.WorkbenchRecipeId);
-        else RemoveRecipeKnown(player,BaseOfficialContent.WorkbenchRecipeId);
-        return unlocked;
+        SyncRecipeKnowledge(player,BaseOfficialContent.WorkbenchRecipeId,skillLevel,
+            TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(progression));
+        return TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,skillLevel);
     }
 
     /// <summary>
-    /// 统一同步基因工程工作台与空白承载物配方：达到基础基因工程等级时补齐，
-    /// 技能未知/未达标时暂时移除制作入口（不删除工作台、物品或材料）。
+    /// 统一同步基因工程工作台与空白承载物配方；只有确认未达标才移除知识。
+    /// 未知等级仍不授予工程操作权限，也不删除工作台、物品或材料。
     /// </summary>
     internal static bool EnsureGeneEngineeringRecipesUnlocked(Farmer? player,int? skillLevel,int requiredLevel)
     {
         if(player==null)return false;
-        bool unlocked=EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel);
-        if(unlocked)
-        {
-            EnsureRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
-            EnsureRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
-        }
-        else
-        {
-            RemoveRecipeKnown(player,BaseOfficialContent.BlankCarrierRecipeId);
-            RemoveRecipeKnown(player,BaseOfficialContent.GeneWorkbenchRecipeId);
-        }
-        return unlocked;
+        SyncRecipeKnowledge(player,BaseOfficialContent.BlankCarrierRecipeId,skillLevel,requiredLevel);
+        SyncRecipeKnowledge(player,BaseOfficialContent.GeneWorkbenchRecipeId,skillLevel,requiredLevel);
+        return EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel);
     }
 }

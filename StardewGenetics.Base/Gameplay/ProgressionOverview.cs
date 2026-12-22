@@ -25,17 +25,21 @@ internal interface ISkillExperienceGateway
 /// <summary>SpaceCore 权威技能进度的只读快照：用于界面概览与运行期升级提示，不写入或缓存为存档事实。</summary>
 internal sealed record SkillProgressSnapshot(int Level,int Experience,int MaxLevel,IReadOnlyList<int> ExperienceCurve)
 {
-    internal bool Valid()
+    internal bool Valid()=>MaxLevel==GeneticsSkillConfig.MaximumLevel&&Level>=0&&Level<=MaxLevel&&
+        LevelFromExperience(Experience,ExperienceCurve)!=null;
+
+    /// <summary>与 SpaceCore 基础等级阈值计算等价，仅接受完整有效的实时注册曲线和权威经验。</summary>
+    internal static int? LevelFromExperience(int experience,IReadOnlyList<int>? curve)
     {
-        if(MaxLevel!=GeneticsSkillConfig.MaximumLevel||Level<0||Level>MaxLevel||Experience<0||
-            ExperienceCurve==null||ExperienceCurve.Count!=MaxLevel)return false;
-        int previous=0;
-        foreach(int threshold in ExperienceCurve)
+        if(experience<0||curve==null||curve.Count!=GeneticsSkillConfig.MaximumLevel)return null;
+        int previous=0,level=0;
+        foreach(int threshold in curve)
         {
-            if(threshold<=previous||threshold>GeneticsSkillConfig.MaximumExperienceThreshold)return false;
+            if(threshold<=previous||threshold>GeneticsSkillConfig.MaximumExperienceThreshold)return null;
+            if(experience>=threshold)level++;
             previous=threshold;
         }
-        return true;
+        return level;
     }
 }
 

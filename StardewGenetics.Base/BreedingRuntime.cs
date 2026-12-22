@@ -492,21 +492,11 @@ internal sealed class BreedingRuntime : IBreedingOperations
                 lastPolicySnapshot=policy;
                 pendingUiRefresh=true;
             }
-            bool settlementEnabled=progression!=null&&progression.RealExperienceSettlementEnabled;
-            bool unlocked=TechnologyUnlockResolver.IsWorkbenchUnlocked(progression,level);
             bool alreadyKnown=WorkbenchContent.IsRecipeKnown(Game1.player);
-            bool shouldLearn=TechnologyUnlockResolver.ShouldLearnWorkbenchRecipe(alreadyKnown,progression,
-                level??0,settlementEnabled);
-            if(unlocked)
-            {
-                if(!alreadyKnown&&shouldLearn)WorkbenchContent.EnsureRecipeKnown(Game1.player);
-            }
-            else if(alreadyKnown)
-            {
-                WorkbenchContent.RemoveRecipeKnown(Game1.player,BaseOfficialContent.WorkbenchRecipeId);
-            }
+            bool unlocked=WorkbenchContent.SyncBreedingWorkbenchRecipe(Game1.player,progression,level);
+            bool mismatch=TechnologyUnlockResolver.HasKnownSkillLevel(level)&&alreadyKnown!=unlocked;
             // 等级/配置变化或实际配方不一致才记录，便于定位普通读档及 QuickSave 的同步时序。
-            if(stateChanged||alreadyKnown!=unlocked)
+            if(stateChanged||mismatch)
             {
                 bool known=WorkbenchContent.IsRecipeKnown(Game1.player);
                 int required=TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(progression);

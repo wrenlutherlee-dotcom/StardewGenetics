@@ -1,8 +1,7 @@
 using StardewValley;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.Integration;
-using System.Security.Cryptography;
-using System.Text.Json;
+using StardewGenetics.Core.Diagnostics;
 
 namespace StardewGenetics.Host;
 
@@ -10,7 +9,7 @@ namespace StardewGenetics.Host;
 internal static class SmapiCropInventoryScanner
 {
     internal static IReadOnlyList<ObservedInventorySlot> ReadLoadedLocations(
-        IEnumerable<GameLocation> locations,SpeciesBindings bindings)
+        IEnumerable<GameLocation> locations,SpeciesBindings bindings,HostCropFingerprintCache? fingerprints=null)
     {
         ArgumentNullException.ThrowIfNull(locations);
         ArgumentNullException.ThrowIfNull(bindings);
@@ -23,8 +22,17 @@ internal static class SmapiCropInventoryScanner
                 // 野种/采集作物（如姜、野山葵等）没有普通种子索引，不属于受管理耕地作物。
                 if(!HostPlantSite.TryGetRegularSeedId(plant.Crop,out var seedId))continue;
                 var raw=plant.Crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
-                var fingerprint=Fingerprint(location.NameOrUniqueName,(int)plant.Tile.X,
-                    (int)plant.Tile.Y,seedId,plant.Crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}));
+                var modData=plant.Crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value});
+                string fingerprint;
+                if(fingerprints==null)
+                    fingerprint=HostCropFingerprintCache.Compute(location.NameOrUniqueName,(int)plant.Tile.X,
+                        (int)plant.Tile.Y,seedId,modData);
+                else
+                {
+                    fingerprint=fingerprints.Read(plant.Crop,location.NameOrUniqueName,(int)plant.Tile.X,
+                        (int)plant.Tile.Y,seedId,modData,out bool hit);
+                    PerformanceDiagnostics.Increment(hit?"host.planting.crop_fingerprint.hit":"host.planting.crop_fingerprint.miss");
+                }
                 observed.Add(HostCropInventoryObservation.Create(location.NameOrUniqueName,
                     (int)plant.Tile.X,(int)plant.Tile.Y,seedId,raw,fingerprint,bindings,plant.IsPot));
             }
@@ -33,19 +41,9 @@ internal static class SmapiCropInventoryScanner
     }
 
     internal static string Fingerprint(GameLocation location,int x,int y,string seedId,Crop crop)
-        =>Fingerprint(location.NameOrUniqueName,x,y,seedId,
+        =>HostCropFingerprintCache.Compute(location.NameOrUniqueName,x,y,seedId,
             CropModData(crop));
 
     internal static IReadOnlyList<string[]> CropModData(Crop crop)
         =>crop.modData.Pairs.Select(pair=>new[]{pair.Key,pair.Value}).ToArray();
-
-    private static string Fingerprint(string location,int x,int y,string seedId,
-        IEnumerable<string[]> modData)
-    {
-        var payload=JsonSerializer.SerializeToUtf8Bytes(new {
-            Location=location,TileX=x,TileY=y,SeedId=seedId,
-            ModData=modData.OrderBy(pair=>pair[0],StringComparer.Ordinal).ToArray()
-        });
-        return Convert.ToHexString(SHA256.HashData(payload));
-    }
 }

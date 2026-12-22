@@ -1556,3 +1556,7 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 ## Alpha.2 技术配方解锁实机反馈修复（2026-12-22）
 - `Data/CraftingRecipes` 三个官方配方的第 5 字段使用 `TechnologyUnlockResolver.SpaceCoreRecipeCondition` 从最终技术等级生成 SpaceCore 技能条件，默认 `StardewGenetics.Base.genetics 1`（育种工作台）/ `StardewGenetics.Base.genetics 5`（空白承载物、基因工程工作台）。0 级及 10 级由 Base 同步，不依赖原生升级页的字符串包含匹配；既有 ID、配方成本、等级与 Host 权威操作检查保持。
 - 成功 SpaceCore XP 结算只设置一次同步请求标记，同帧由 Base 合并消费；不改变经验结算结果、回执、持久化或重试语义。会话就绪、保存前（Codex 排空后）、日开始和约 60 tick 检查继续校准实际配方；仅状态变化/配方不一致记录诊断，不增加逐事件配方写入或 UI 重建。真实 SpaceCore/QuickSave 时序仍待实机验证。
+
+## Alpha.2 等级读取异常及配方知识保护（2026-12-22）
+- SpaceCore 技能适配器使用正式 API 的基础等级读取，不再把完整经验进度快照作为技术权限前置条件；保持注册稳定 ID、真实经验与职业结算路径。API 异常后尝试隔离的直接读取；如等级接口均失败，只在实际 XP 和实时完整有效曲线明确时应用 SpaceCore 同一阈值算法，不读取旧存档副本、不根据配方推断等级。去重记录读取失败/回退诊断。
+- `ResolveRecipeKnowledge` 为三个配方统一变更判定：已知达标补齐、明确未达到撤销、未知不授予也不删除已学知识。原生配方可保留，但未知等级绝不据此获得育种/工程操作权限；工作台、操作与 Host 策略均独立读取等级。保留原生 SpaceCore 配方条件和经验后/读档/保存前同步。

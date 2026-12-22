@@ -592,3 +592,8 @@ Core 物种无关，负责遗传材料生命周期、发育、生殖资格、突
 
 - 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。本阶段针对 P1 复查发现的六类安全边界缺陷做最小收敛：① 操作域 `Persist` 后保留逻辑 `History`/`ArchiveCursors`，不以磁盘压缩表示充当内存视图；② `TransactionStateCache` 按 `restore` 委托实例隔离上下文，`Commit` 始终直接调用本次 restore，会话级稳定委托用于 Host 热路径但不共享可变候选；③ `candidateCache`/`unpackCache` 仅在操作域内有效并在域边界清空，最终持久化确认重新读取独立快照文件；④ `HostJointInventoryAdapter.TryApply` 在写前强制真实读取、写后重读，写前观察不复用 Begin/Recover 缓存；⑤ Base 时间预算移至每条事件完整处理之后检查，`OnSaving` 循环排空 >32 条事件并设无进展/批次数上限；⑥ 撤回 Base 批量经验登记/发放优化，恢复逐事件 `ProgressionSettlementCoordinator.Execute` 语义。其他 P1 优化（检查点修订缓存、恢复日志操作域读盘复用、定向收获槽位复验、惰性服务、UI 门控、空 List 消除、聚合诊断）保留。
 - 新增/更新定向回归与验证结果见 [TESTING.md](TESTING.md) “Alpha.2-P1-R1” 节（含 11 笔连续联合事务跨归档阈值、取消、Core-only、篡改快照确认、拒绝性 restore/上下文隔离、写前真实读取与 >8 笔真实日志状态机）。未修改存档格式、遗传规则、经验规则、依赖、多人门禁或公开 API。
+
+## Alpha.2 种植热点补充优化（2026-12-22）
+- `SmapiPlantingTransaction` 接入会话级稳定 `HostSaveSession.Restore` 及 `TransactionStateCache.ReadOnlyState`；Core Prepare 仍独立恢复可变候选、Commit 仍直接恢复验证，CAS/事件/回执均不变。
+- 每笔同步种植通过 `HostCropFingerprintCache` 对完整真实作物输入按引用、地图、坐标、种子与排序后的全部 modData 二元组逐项核验；仅完全等价复用上次指纹。JSON/SHA-256 字段形状不变，缓存不跨事务、不过度延长游戏对象生命周期，真实全量扫描与联合写后投影校验次数不变。
+- 主日志 Applying、种植前证据、实体变更、种植后证据、Applied、Core 完成等持久化顺序及 Flush(true) 不变；日志历史链与整份状态持久化仍可能是长档瓶颈，需用默认关闭的分段诊断实测后决定下一步，不以延迟刷盘换性能。
