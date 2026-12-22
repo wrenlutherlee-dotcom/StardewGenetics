@@ -20,6 +20,16 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
     private readonly GeneticsSkillRegistrationGate gate=new();
     private readonly List<Texture2D> keptTextures=new();
     private Skills.Skill? registeredSkill;
+    // 多个经验事件只设置同一个标记；Base 每个更新帧至多消费一次，不在经验写入内调用配方或 UI。
+    private bool recipeSyncRequested;
+
+    /// <summary>成功经验结算后请求一次配方同步；仅消费标记，不修改经验或存档。</summary>
+    internal bool TakeRecipeSyncRequest()
+    {
+        bool requested=recipeSyncRequested;
+        recipeSyncRequested=false;
+        return requested;
+    }
     private GeneticsSkillRegistrationResult lastResult=new(GeneticsSkillRegistrationOutcome.NotAttempted,
         "Genetics skill registration has not been attempted.");
 
@@ -253,6 +263,7 @@ internal sealed class GeneticsSkillRegistrar : ISkillExperienceGateway
             if(!string.Equals(skillId,GeneticsSkillConfig.StableSkillId,StringComparison.Ordinal))
                 return ExperienceApplyResult.Rejected;
             Game1.player.AddCustomSkillExperience(skillId,amount);
+            recipeSyncRequested=true;
             return ExperienceApplyResult.Applied;
         }
         catch(Exception)

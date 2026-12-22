@@ -146,7 +146,9 @@ internal static class WorkbenchContentResolver
             .Select(item=>item.ItemId+" "+item.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .ToArray();
         string displayTitle=string.IsNullOrWhiteSpace(title)?BaseOfficialContent.WorkbenchId:title;
-        string recipe=string.Join(" ",ingredients)+"/Home/"+BaseOfficialContent.WorkbenchId+" 1/true/null/"+
+        string condition=TechnologyUnlockResolver.SpaceCoreRecipeCondition(
+            TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(effective.Progression));
+        string recipe=string.Join(" ",ingredients)+"/Home/"+BaseOfficialContent.WorkbenchId+" 1/true/"+condition+"/"+
             displayTitle;
         diagnostics=messages.AsReadOnly();
         return recipe;

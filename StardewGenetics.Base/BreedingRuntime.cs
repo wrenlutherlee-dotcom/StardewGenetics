@@ -484,7 +484,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
             int? level=CurrentSkillLevel();
             var progression=Config.Progression;
             var policy=TechnologyUnlockResolver.PolicySnapshot(progression);
-            if(!hasObservedSkillLevel||level!=lastObservedSkillLevel||lastPolicySnapshot!=policy)
+            bool stateChanged=!hasObservedSkillLevel||level!=lastObservedSkillLevel||lastPolicySnapshot!=policy;
+            if(stateChanged)
             {
                 hasObservedSkillLevel=true;
                 lastObservedSkillLevel=level;
@@ -503,6 +504,14 @@ internal sealed class BreedingRuntime : IBreedingOperations
             else if(alreadyKnown)
             {
                 WorkbenchContent.RemoveRecipeKnown(Game1.player,BaseOfficialContent.WorkbenchRecipeId);
+            }
+            // 等级/配置变化或实际配方不一致才记录，便于定位普通读档及 QuickSave 的同步时序。
+            if(stateChanged||alreadyKnown!=unlocked)
+            {
+                bool known=WorkbenchContent.IsRecipeKnown(Game1.player);
+                int required=TechnologyUnlockResolver.EffectiveWorkbenchUnlockLevel(progression);
+                monitor.Log($"Base breeding recipe sync: level={level?.ToString()??"unknown"}, required={required}, known={alreadyKnown}->{known}.",
+                    known&&!alreadyKnown?LogLevel.Info:LogLevel.Trace);
             }
         }
         catch(Exception ex)

@@ -329,6 +329,14 @@ internal static class TechnologyUnlockResolver
         return level>=EffectiveUnlockLevel(config,settlementEnabled,key);
     }
 
+    /// <summary>原生 SpaceCore 制作配方的技能条件字段（Data/CraftingRecipes 第五字段）。
+    /// 0 级仍由 Base 补发；10 级使用 Base 严格判定，避免 SpaceCore 升级界面以字符串包含判断将 10 误认成 1。
+    /// </summary>
+    internal static string SpaceCoreRecipeCondition(int requiredLevel)=>
+        requiredLevel is >=1 and <=9
+            ? GeneticsSkillConfig.StableSkillId+" "+requiredLevel.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : "null";
+
     internal static bool IsWorkbenchUnlocked(ProgressionConfig? config,int? skillLevel)=>
         IsUnlocked(config,skillLevel,TechnologyKey.BreedingWorkbench);
 

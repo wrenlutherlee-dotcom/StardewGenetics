@@ -32,7 +32,8 @@ internal static class EngineeringContent
         if(config==null)messages.Add("Final breeding content asset is unavailable; official default blank carrier recipe used.");
         else if(!config.Valid())messages.Add("Final breeding content asset is invalid; official default blank carrier recipe used.");
         string recipe=BuildRecipe(Effective(config).BlankCarrierRecipe,false,BaseOfficialContent.BlankCarrierItemId,
-            string.IsNullOrWhiteSpace(title)?BaseOfficialContent.BlankCarrierItemId:title);
+            string.IsNullOrWhiteSpace(title)?BaseOfficialContent.BlankCarrierItemId:title,
+            RequiredRecipeUnlockLevel(config));
         diagnostics=messages.AsReadOnly();
         return recipe;
     }
@@ -44,18 +45,19 @@ internal static class EngineeringContent
         if(config==null)messages.Add("Final breeding content asset is unavailable; official default gene workbench recipe used.");
         else if(!config.Valid())messages.Add("Final breeding content asset is invalid; official default gene workbench recipe used.");
         string recipe=BuildRecipe(Effective(config).GeneWorkbenchRecipe,true,BaseOfficialContent.GeneWorkbenchId,
-            string.IsNullOrWhiteSpace(title)?BaseOfficialContent.GeneWorkbenchId:title);
+            string.IsNullOrWhiteSpace(title)?BaseOfficialContent.GeneWorkbenchId:title,
+            RequiredRecipeUnlockLevel(config));
         diagnostics=messages.AsReadOnly();
         return recipe;
     }
 
     private static string BuildRecipe(IReadOnlyList<BreedingRecipeIngredient> ingredients,bool bigCraftable,
-        string outputId,string title)
+        string outputId,string title,int requiredLevel)
     {
         string list=string.Join(" ",ingredients.Select(item=>
             item.ItemId+" "+item.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return list+"/"+(bigCraftable?"Home":"Field")+"/"+outputId+" 1/"+
-            (bigCraftable?"true":"false")+"/null/"+title;
+            (bigCraftable?"true":"false")+"/"+TechnologyUnlockResolver.SpaceCoreRecipeCondition(requiredLevel)+"/"+title;
     }
 
     /// <summary>工作台与空白承载物配方解锁等级；无效配置回退安全默认 Lv.5。</summary>

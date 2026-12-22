@@ -56,7 +56,7 @@ public sealed class B4R1FinalAssetContentTests
         var recipe=WorkbenchContentResolver.BuildWorkbenchRecipe(config,"Breeding Workbench",out var diagnostics);
         Assert.Empty(diagnostics);
         Assert.Equal(
-            "388 25 771 10/Home/StardewGenetics.Base_Workbench 1/true/null/Breeding Workbench",recipe);
+            "388 25 771 10/Home/StardewGenetics.Base_Workbench 1/true/StardewGenetics.Base.genetics 1/Breeding Workbench",recipe);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class B4R1FinalAssetContentTests
         };
         var recipe=WorkbenchContentResolver.BuildWorkbenchRecipe(edited,"Edited Bench",out var diagnostics);
         Assert.Empty(diagnostics);
-        Assert.Equal("475 5 771 2/Home/StardewGenetics.Base_Workbench 1/true/null/Edited Bench",recipe);
+        Assert.Equal("475 5 771 2/Home/StardewGenetics.Base_Workbench 1/true/StardewGenetics.Base.genetics 1/Edited Bench",recipe);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class B4R1FinalAssetContentTests
         var invalidBreeding=new BreedingContentPack{WorkbenchRecipe=new List<BreedingRecipeIngredient>()};
         var fallbackRecipe=WorkbenchContentResolver.BuildWorkbenchRecipe(invalidBreeding,"Broken",out var recipeDiagnostics);
         Assert.Equal(
-            "388 25 771 10/Home/StardewGenetics.Base_Workbench 1/true/null/Broken",fallbackRecipe);
+            "388 25 771 10/Home/StardewGenetics.Base_Workbench 1/true/StardewGenetics.Base.genetics 1/Broken",fallbackRecipe);
         Assert.Contains(recipeDiagnostics,diagnostic=>diagnostic.Contains("invalid",StringComparison.OrdinalIgnoreCase));
     }
 

@@ -1074,6 +1074,73 @@ public sealed class B53ProgressionTests
     }
 
     [Fact]
+    public void NativeSkillRecipeConditionsFollowEffectiveTechnologyLevels()
+    {
+        var config=BaseBreedingConfig.Default();
+        Assert.Equal("StardewGenetics.Base.genetics 1",
+            WorkbenchContentResolver.BuildWorkbenchRecipe(config,"Bench",out _).Split('/')[4]);
+        Assert.Equal("StardewGenetics.Base.genetics 5",
+            EngineeringContent.BuildBlankCarrierRecipe(config,"Carrier",out _).Split('/')[4]);
+        Assert.Equal("StardewGenetics.Base.genetics 5",
+            EngineeringContent.BuildGeneWorkbenchRecipe(config,"Engineering",out _).Split('/')[4]);
+        Assert.False(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,null));
+        Assert.False(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,0));
+        Assert.True(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,1));
+        Assert.False(EngineeringContent.IsRecipeUnlocked(config,4));
+        Assert.True(EngineeringContent.IsRecipeUnlocked(config,5));
+
+        config.Progression.Technology.BreedingWorkbench=2;
+        config.Progression.Technology.ArtificialHybridization=2;
+        config.Progression.Technology.GeneEngineeringBasic=6;
+        Assert.True(config.Valid());
+        Assert.Equal("StardewGenetics.Base.genetics 2",
+            WorkbenchContentResolver.BuildWorkbenchRecipe(config,"Bench",out _).Split('/')[4]);
+        Assert.Equal("StardewGenetics.Base.genetics 6",
+            EngineeringContent.BuildGeneWorkbenchRecipe(config,"Engineering",out _).Split('/')[4]);
+        Assert.False(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,1));
+        Assert.True(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,2));
+
+        // 经验关闭时的 Lv.0 仍由 Base 同步，避免把未知等级视为已解锁。
+        config.Progression.RealExperienceSettlementEnabled=false;
+        Assert.Equal("null",WorkbenchContentResolver.BuildWorkbenchRecipe(config,"Bench",out _).Split('/')[4]);
+        Assert.True(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,0));
+        Assert.False(TechnologyUnlockResolver.IsWorkbenchUnlocked(config.Progression,null));
+        // SpaceCore 某些版本的升级页用字符串包含匹配等级，10 会误命中 1。
+        config.Progression.Technology.GeneEngineeringBasic=10;
+        config.Progression.Technology.GeneEngineeringAdvanced=10;
+        Assert.True(config.Valid());
+        Assert.Equal("null",EngineeringContent.BuildGeneWorkbenchRecipe(config,"Engineering",out _).Split('/')[4]);
+        Assert.False(EngineeringContent.IsRecipeUnlocked(config,1));
+        Assert.True(EngineeringContent.IsRecipeUnlocked(config,10));
+    }
+
+    [Fact]
+    public void TechnologyRecipeRepairIsRequestedAfterExperienceAndAppliedBeforeSaving()
+    {
+        string root=B2TestSupport.RepoRoot();
+        string entry=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","ModEntry.cs"));
+        string adapter=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","Gameplay","SpaceCoreGeneticsSkillAdapter.cs"));
+        Assert.Contains("Game1.player.AddCustomSkillExperience(skillId,amount);",adapter,StringComparison.Ordinal);
+        int write=adapter.IndexOf("Game1.player.AddCustomSkillExperience(skillId,amount);",StringComparison.Ordinal);
+        int request=adapter.IndexOf("recipeSyncRequested=true;",write,StringComparison.Ordinal);
+        int applied=adapter.IndexOf("return ExperienceApplyResult.Applied;",write,StringComparison.Ordinal);
+        Assert.True(write<request&&request<applied);
+        string saving=entry[entry.IndexOf("private void OnSaving(",StringComparison.Ordinal)..
+            entry.IndexOf("private void OnBaseUpdateTicked(",StringComparison.Ordinal)];
+        Assert.True(saving.IndexOf("codexRuntime?.OnSaving();",StringComparison.Ordinal)>=0);
+        Assert.True(saving.IndexOf("breedingRuntime?.EnsureRecipeStateSynchronized();",StringComparison.Ordinal)>
+            saving.IndexOf("codexRuntime?.OnSaving();",StringComparison.Ordinal));
+        Assert.Contains("EnsureGeneEngineeringRecipesUnlocked();",saving,StringComparison.Ordinal);
+        string update=entry[entry.IndexOf("private void OnBaseUpdateTicked(",StringComparison.Ordinal)..
+            entry.IndexOf("private void OnInventoryChanged(",StringComparison.Ordinal)];
+        Assert.Contains("skillRegistrar.TakeRecipeSyncRequest()",update,StringComparison.Ordinal);
+        Assert.True(update.IndexOf("skillRegistrar.TakeRecipeSyncRequest()",StringComparison.Ordinal)>
+            update.IndexOf("codexRuntime?.OnUpdateTicked();",StringComparison.Ordinal));
+        Assert.Contains("breedingRuntime?.EnsureRecipeStateSynchronized();",update,StringComparison.Ordinal);
+        Assert.Contains("EnsureGeneEngineeringRecipesUnlocked();",update,StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ResearchOverviewShowsActualStatusesWithoutLeakingPrivateOrHiddenIdentifiers()
     {
         var config=ProgressionConfig.Default();

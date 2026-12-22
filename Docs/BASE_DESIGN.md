@@ -1552,3 +1552,7 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 ## Alpha.2-P1-R1 Base 安全性定向修复（2026-12-22，自动化验证候选；实机未验证；未提交）
 
 - 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。撤回批量经验登记/单次编码落盘优化，经验结算恢复原逐事件 `ProgressionSettlementCoordinator.Execute`（不改变防重复/奖励身份/职业加成/每日实践语义）；保留并修正时间预算：每条事件完整处理后才检查下一条，`OnSaving` 循环排空有界队列（>32 条）且设置无进展与批次数熔断。UI 门控、`FinalContentAssets` 空 List 消除、诊断计时保留。详见 [TESTING.md](TESTING.md) Alpha.2-P1-R1 节。
+
+## Alpha.2 技术配方解锁实机反馈修复（2026-12-22）
+- `Data/CraftingRecipes` 三个官方配方的第 5 字段使用 `TechnologyUnlockResolver.SpaceCoreRecipeCondition` 从最终技术等级生成 SpaceCore 技能条件，默认 `StardewGenetics.Base.genetics 1`（育种工作台）/ `StardewGenetics.Base.genetics 5`（空白承载物、基因工程工作台）。0 级及 10 级由 Base 同步，不依赖原生升级页的字符串包含匹配；既有 ID、配方成本、等级与 Host 权威操作检查保持。
+- 成功 SpaceCore XP 结算只设置一次同步请求标记，同帧由 Base 合并消费；不改变经验结算结果、回执、持久化或重试语义。会话就绪、保存前（Codex 排空后）、日开始和约 60 tick 检查继续校准实际配方；仅状态变化/配方不一致记录诊断，不增加逐事件配方写入或 UI 重建。真实 SpaceCore/QuickSave 时序仍待实机验证。

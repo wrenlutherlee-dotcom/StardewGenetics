@@ -1671,3 +1671,8 @@ B10 与玩家预览阶段新增待验证清单（B3 范围，不因自动化通�
   - 更新 `JointAdapterReusesReadsButRevalidatesRealStateBeforeWriteAndAfterWrite`：读次数从写前缓存 2 次改为写前强制真实读 + 写后真实读共 3 次，写后 `Read()` 缓存命中不再增加。
 - **验证结果（实际运行）**：Core Release 0 警告/0 错误；Host Release 0 警告/0 错误；Base Release 0 错误（保留既有 2 组 SpaceCore MSB3277 警告，未屏蔽）；`git diff --check` 通过。Production Tests 1266 项：1261 通过、5 失败（与 P1 相同的 5 项既有基线断言漂移，详见上节，未修改不相关测试）；Base Tests 497 项：487 通过、10 失败（同样为既有基线测试债务；临时批量测试已随实现回退移除）。新增 `TransactionPerformanceTests` 7/7 通过；B95 源码审计通过。
 - **未执行与待验收**：仍无真实游戏启动、实机 FPS/帧时间/内存测量、15/100/300 棵田地脚本、真实长期存档/崩溃窗口验收；Base 知识事件预算/OnSaving 排空/UI 刷新因 `CodexRuntime` 依赖游戏运行时未纳入 Base.Tests 单元编译，仅完成 Release 编译、源码自审与既有相关测试回归，真实 SpaceCore 经验结算与保存时序待实机验收。未扩大功能范围、未改多人联机限制。
+
+## Alpha.2 技术配方解锁实机反馈修复（2026-12-22，代码候选）
+- 证据：用户提供的 QuickSave 保存了 SpaceCore 遗传学 XP 215（等级曲线第一阈值 100、第二阈值 380），但 craftingRecipes 未含 `StardewGenetics.Base_Workbench`。SMAPI 日志确认遗传技能注册、Base 会话就绪；当次 Base 补发失败的具体运行时原因未确认。源码确认工作台与工程配方的第五字段均为 `null`，SpaceCore 无法按技能原生学习；补齐原生条件及经验结算后/保存前同步，增加低频实际等级、阈值与配方状态诊断。
+- 回归：更新 `B4R1FinalAssetContentTests` 与 `B63EngineeringBaseTests` 的完整配方字符串断言；`B53ProgressionTests.NativeSkillRecipeConditionsFollowEffectiveTechnologyLevels` 覆盖默认 1/5、配置 2/6、0/10 安全回退与未知/未达标拒绝；`TechnologyRecipeRepairIsRequestedAfterExperienceAndAppliedBeforeSaving` 审计 XP 成功写入后请求、同帧同步、保存前同步接线。当前远程环境缺 .NET SDK/游戏依赖，未运行这些 xUnit 测试、Release 编译或游戏；不将源码检查视为测试通过。未删除、跳过或弱化不相关测试。
+- 待实机：正常新档升级、当前 215 XP 存档加载、QuickSave 重载，验证制作菜单出现育种工作台且重复加载不重置制作次数；Lv.0 不开放，Lv.4→5 正确补齐两项工程配方，升级后直接快存/重载仍可用；查看 `Base breeding recipe sync` 与 `Base gene engineering recipe sync` 日志，确认实际等级/阈值/配方结果。

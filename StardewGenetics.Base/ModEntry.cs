@@ -822,6 +822,8 @@ public sealed class ModEntry : Mod
                 return;
             }
             saveLevelReady=true;
+            // Host 与技能加载时序可能不同；会话就绪后再次补齐实际玩家的配方。
+            breedingRuntime?.EnsureRecipeStateSynchronized();
             EnsureGeneEngineeringRecipesUnlocked();
             Monitor.Log(
                 $"Base save-level foundation ready (role={status.Role}, canWrite={status.CanWrite}, remoteWrites={status.RemoteWritesEnabled}).",
@@ -858,6 +860,8 @@ public sealed class ModEntry : Mod
             lastGeneRecipePolicySnapshot=policy;
             lastGeneRecipeUnlocked=unlocked;
             WorkbenchContent.EnsureGeneEngineeringRecipesUnlocked(Game1.player,level,required);
+            Monitor.Log($"Base gene engineering recipe sync: level={level?.ToString()??"unknown"}, required={required}, unlocked={unlocked}, corrected={mismatch}.",
+                unlocked&&mismatch?LogLevel.Info:LogLevel.Trace);
         }
         catch(Exception ex)
         {
@@ -1028,6 +1032,7 @@ public sealed class ModEntry : Mod
         varietyRuntime?.OnReturnedToTitle();
         evaluationService?.NotifySaveChanged(null);
         pendingGeneBankMenuSwitch=false;
+        skillRegistrar.TakeRecipeSyncRequest();
         geneRecipeSyncInitialized=false;
         lastGeneRecipeSkillLevel=null;
         lastGeneRecipePolicySnapshot=null;
@@ -1052,6 +1057,10 @@ public sealed class ModEntry : Mod
     private void OnSaving(object? sender,SavingEventArgs e)
     {
         codexRuntime?.OnSaving();
+        // Codex 保存前可能刚完成经验结算；在玩家配方被序列化前补齐两组技术配方。
+        skillRegistrar.TakeRecipeSyncRequest();
+        breedingRuntime?.EnsureRecipeStateSynchronized();
+        EnsureGeneEngineeringRecipesUnlocked();
         tastingRuntime?.OnSaving();
         geneBankRuntime?.OnSaving();
         breedingRuntime?.OnSaving();
@@ -1063,6 +1072,13 @@ public sealed class ModEntry : Mod
     {
         workbenchContent?.OnUpdateTicked();
         codexRuntime?.OnUpdateTicked();
+        // 同帧经验结算后立即同步，避免在一秒轮询前打开制作菜单或触发快速保存。
+        bool recipeSyncRequested=skillRegistrar.TakeRecipeSyncRequest();
+        if(recipeSyncRequested)
+        {
+            breedingRuntime?.EnsureRecipeStateSynchronized();
+            EnsureGeneEngineeringRecipesUnlocked();
+        }
         commissionRuntime?.OnUpdateTicked();
         worldCropTooltip?.OnUpdateTicked();
         tastingRuntime?.OnUpdateTicked();
@@ -1077,7 +1093,7 @@ public sealed class ModEntry : Mod
         if(recipeUnlockTickCounter>=nextGeneRecipeUnlockTick)
         {
             nextGeneRecipeUnlockTick=recipeUnlockTickCounter+60;
-            EnsureGeneEngineeringRecipesUnlocked();
+            if(!recipeSyncRequested)EnsureGeneEngineeringRecipesUnlocked();
         }
     }
 

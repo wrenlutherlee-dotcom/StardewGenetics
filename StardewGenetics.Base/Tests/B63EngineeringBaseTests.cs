@@ -368,18 +368,18 @@ public sealed class B63EngineeringBaseTests
         var config=BaseBreedingConfig.Default();
         string blank=EngineeringContent.BuildBlankCarrierRecipe(config,"Blank Carrier",out var blankDiagnostics);
         Assert.Empty(blankDiagnostics);
-        Assert.Equal("338 1 334 1 771 5/Field/StardewGenetics.Base_BlankCarrier 1/false/null/Blank Carrier",blank);
+        Assert.Equal("338 1 334 1 771 5/Field/StardewGenetics.Base_BlankCarrier 1/false/StardewGenetics.Base.genetics 5/Blank Carrier",blank);
         string bench=EngineeringContent.BuildGeneWorkbenchRecipe(config,"Gene Workbench",out var benchDiagnostics);
         Assert.Empty(benchDiagnostics);
-        Assert.Equal("709 20 335 10 336 5 338 10 787 1/Home/StardewGenetics.Base_GeneEngineeringWorkbench 1/true/null/Gene Workbench",bench);
+        Assert.Equal("709 20 335 10 336 5 338 10 787 1/Home/StardewGenetics.Base_GeneEngineeringWorkbench 1/true/StardewGenetics.Base.genetics 5/Gene Workbench",bench);
         var custom=new BreedingContentPack
         {
             BlankCarrierRecipe=new(){new(){ItemId="338",Count=2}},
             GeneWorkbenchRecipe=new(){new(){ItemId="709",Count=30}}
         };
-        Assert.Equal("338 2/Field/StardewGenetics.Base_BlankCarrier 1/false/null/Blank",
+        Assert.Equal("338 2/Field/StardewGenetics.Base_BlankCarrier 1/false/StardewGenetics.Base.genetics 5/Blank",
             EngineeringContent.BuildBlankCarrierRecipe(custom,"Blank",out _));
-        Assert.Equal("709 30/Home/StardewGenetics.Base_GeneEngineeringWorkbench 1/true/null/Bench",
+        Assert.Equal("709 30/Home/StardewGenetics.Base_GeneEngineeringWorkbench 1/true/StardewGenetics.Base.genetics 5/Bench",
             EngineeringContent.BuildGeneWorkbenchRecipe(custom,"Bench",out _));
         var invalid=new BreedingContentPack{ExtractionFee=-1};
         Assert.NotEmpty(EngineeringContent.BuildBlankCarrierRecipe(invalid,"X",out var invalidDiagnostics));

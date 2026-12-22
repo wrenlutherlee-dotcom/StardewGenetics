@@ -514,3 +514,7 @@ A 阶段已完成 C31/C32/H51–H53 扩展能力核查与 Core/Host 开发冻结
 ## Alpha.2-P1-R1 安全性定向修复（2026-12-22，自动化验证候选；实机待验收；未提交）
 
 - 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。已修复并定向验证：恢复日志操作域保留完整 History/ArchiveCursors（>8 笔连续事务跨归档阈值、取消、Core-only、最终确认快照重读）、`TransactionStateCache` 按 restore 委托实例隔离且 Commit 仍直接调用 restore、候选/解包缓存仅限操作域且域外确认重读快照、`HostJointInventoryAdapter.TryApply` 写前强制真实读取、Base 逐事件时间预算覆盖处理开销与 `OnSaving` 循环排空 >32 条并防无进展死循环、Base 经验结算回退原逐事件防重复契约。未扩大范围、未改多人联机门禁、未发布或操作 Git/ Actions；真实游戏与长期存档验收仍待用户。
+
+## Alpha.2 技术配方解锁实机反馈修复（2026-12-22）
+- 对 Lv.1 存档有 XP 无育种工作台配方的反馈，补齐 SpaceCore 原生配方条件及经验结算/保存前同步，覆盖 Lv.5 两个工程配方；不改变成长配置和 Core/Host，不开启联机。
+- 验收：拉取修复后构建/运行 Base.Tests；新档 Lv.0 不可制作，升至 Lv.1 即可制作，既有 Lv.1 存档普通加载与 QuickSave 快速重载自动补发，Lv.5 前后核对载体和工程台，核对自定义等级及原有配方不重复。当前远程环境没有 .NET SDK，未执行编译与测试，实机待验收。
