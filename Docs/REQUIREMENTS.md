@@ -1016,6 +1016,11 @@ Base 实现现状与差异（2026-12-17 B0.3 源码核查；B1 已替换为正�
 
 ## Alpha.2-P1 高频路径专项性能优化（2026-12-22，已实现、自动化验证候选；实机性能待验收；未提交）
 
-- **范围与状态**：完成 P1-A 静态调用链调查（含默认关闭的聚合诊断）、P1-B Core 事务/校验复用与惰性服务、P1-C Host 检查点/恢复日志/库存观察与收获定向复验、P1-D Base 知识事件批量与时间预算/合并结算落盘/UI 刷新门控。保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；未修改遗传规则、玩法平衡、公共 API、依赖、多人门禁或持久化格式。
-- **验收状态**：Core/Host/Base Release 编译通过（Base 保留既有 SpaceCore MSB3277 警告组）；新增定向自动化通过；全量 Production/Base 套件分别 1259/1264 与 488/498 通过，失败项为既有源码/测试断言或内容期望漂移（详见 [TESTING.md](TESTING.md) Alpha.2-P1 节），本轮未修改、未弱化或跳过不相关测试。15/100/300 棵田地、长期存档与保存重载等实机性能验收未执行，不宣称性能目标已达成。
-- **实现索引**：Core `TransactionStateCache`、`CoreSaveState` 惰性可选服务、`InMemoryCoreTransactionStore` 前置比较；Host 检查点修订缓存、恢复日志操作域与解码/编码缓存、`HostJointInventoryAdapter` 阶段读缓存、`SmapiHarvestSlotPreparation.Revalidate` 定向槽位物理复验；Base `CodexRuntime` 有界批量与单次规范化登记/暂存、保存排空、打开界面门控、`FinalContentAssets` 空分配消除。详见 [ARCHITECTURE.md](ARCHITECTURE.md)、[PERSISTENCE.md](PERSISTENCE.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 对应 Alpha.2-P1 节。
+- **范围与状态**：完成 P1-A 静态调用链调查（含默认关闭的聚合诊断）、P1-B Core 事务/校验复用与惰性服务、P1-C Host 检查点/恢复日志/库存观察与收获定向复验、P1-D Base 逐事件时间预算/OnSaving 排空/UI 刷新门控（P1 的临时会话批量经验登记/合并落盘已在 R1 安全回退中撤回）。保持 `RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；未修改遗传规则、玩法平衡、公共 API、依赖、多人门禁或持久化格式。
+- **验收状态（R1 后）**：Core/Host/Base Release 编译通过（Base 保留既有 SpaceCore MSB3277 警告组）；新增定向自动化通过；全量 Production/Base 套件分别 1261/1266 与 487/497 通过，失败项为既有源码/测试断言或内容期望漂移（详见 [TESTING.md](TESTING.md) Alpha.2-P1 与 Alpha.2-P1-R1 节），本轮未修改、未弱化或跳过不相关测试。15/100/300 棵田地、长期存档与保存重载等实机性能验收未执行，不宣称性能目标已达成。
+- **实现索引**：Core `TransactionStateCache`（按 restore 委托实例隔离；Commit 仍直接调用 restore 重新验证）、`CoreSaveState` 惰性可选服务、`InMemoryCoreTransactionStore` 前置比较；Host 检查点修订缓存、恢复日志操作域逻辑视图（保留 History/ArchiveCursors）与域内候选/解包缓存、`HostJointInventoryAdapter` 写前强制真实读取、`SmapiHarvestSlotPreparation.Revalidate` 定向槽位物理复验；Base `CodexRuntime` 逐事件 4ms 时间预算、`OnSaving` 循环排空与 UI 门控、`FinalContentAssets` 空分配消除（经验结算已回退原逐事件 `ProgressionSettlementCoordinator.Execute`）。详见 [ARCHITECTURE.md](ARCHITECTURE.md)、[PERSISTENCE.md](PERSISTENCE.md)、[BASE_DESIGN.md](BASE_DESIGN.md) 对应 Alpha.2-P1/P1-R1 节。
+
+## Alpha.2-P1-R1 性能优化安全性定向修复（2026-12-22，已实现、自动化验证候选；实机性能待验收；未提交）
+
+- 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。修复 P1 复查发现的恢复日志操作域视图丢失历史/归档游标、Core 验证缓存跨 restore/Core 上下文复用、日志候选/解包缓存越过最终快照文件核验、写前复用缓存观察、Base 时间预算未覆盖真实处理与 OnSaving 未排空 >32 条事件、批量经验登记/发放异常窗口等缺陷。其他已证明安全优化保留；未改功能、遗传/经验规则、公共 API、依赖、存档格式或多人门禁。
+- R1 训练/验收状态：新增/更新定向测试 `TransactionPerformanceTests` 7/7 通过（含 11 笔连续联合事务跨归档阈值、取消、Core-only 后继、最终确认重读被篡改快照、restore 上下文隔离、拒绝性 Commit、写前真实读取）；Production 1261/1266 通过（5 项既有基线断言漂移），Base 487/497 通过（10 项既有基线测试债务）；详见 [TESTING.md](TESTING.md) 的 Alpha.2-P1-R1 节。Base `CodexRuntime` 依赖游戏运行时，未纳入 Base.Tests 单元编译；其时间预算/OnSaving 修复仅完成 Release 编译、源码自审与回归，真实 SpaceCore 经验、保存时序、15/100/300 棵田地与长期存档待实机验收。

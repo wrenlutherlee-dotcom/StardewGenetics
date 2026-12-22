@@ -187,9 +187,8 @@ internal sealed class HostJointTransactionExecutor
             maximum=Math.Min(maximum,targetItem.maximumStackSize());
         }
         var snapshot=session.Store.Read();
-        CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
-        current=Restore(snapshot);
+        var restore=session.Restore;
+        current=restore(snapshot);
         if(current==null)return Reject("core-restore-failed",sourceItem:sourceItem,targetItem:targetItem);
         var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
             current.Lifecycle.Find,out var observations,null,current.Lifecycle.FindCarrier,
@@ -267,7 +266,7 @@ internal sealed class HostJointTransactionExecutor
         }
         var sourceMaterialRecord=current.Lifecycle.Find(sourceSlot.MaterialId)?.Record;
         var targetMaterialRecord=targetSlot?.MaterialId==null?null:current.Lifecycle.Find(targetSlot.MaterialId)?.Record;
-        var intent=new BatchJointPreparation(session.Store,Restore,core.Merge).Prepare(id,
+        var intent=new BatchJointPreparation(session.Store,restore,core.Merge).Prepare(id,
             core.EffectiveRuleFingerprint!,snapshot.Revision,scan.Snapshot,source,target,outputId,time,
             split?quantity:null,maximum,policy,split?null:mergeFamilyId,split?null:quantity);
         if(intent==null)
@@ -381,9 +380,8 @@ internal sealed class HostJointTransactionExecutor
             plan,time,incomingMaterialId=incomingBinding.MaterialId,targetMaterialId=targetBinding.MaterialId,
             quantity,mixedFamilyId,maximumStack=targetItem.maximumStackSize()
         });
-        CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
-        var preparedResult=new CoreTransactions(session.Store,Restore).Prepare(transactionId,payload,
+        var restore=session.Restore;
+        var preparedResult=new CoreTransactions(session.Store,restore).Prepare(transactionId,payload,
             snapshot.Revision,state=>
             {
                 if(!GeneticInventoryValidation.MatchesLifecycle(baseline,state.Lifecycle))return false;
@@ -391,7 +389,7 @@ internal sealed class HostJointTransactionExecutor
                     mergedId,quantity,core.Merge,MergePolicy.SameGenotype,time,e0,e1,e2,mixedFamilyId)!=null;
             },out var prepared,new[]{new GeneticEventDraft("core.batch.merge_incoming",mergedId,payload)});
         if(preparedResult.Status!=TransactionStatus.Prepared||prepared==null||
-            !InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _))
+            !InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,restore,out _))
             return JointCommitStatus.Rejected;
         var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
         if(guard==null)return JointCommitStatus.Rejected;
@@ -441,9 +439,8 @@ internal sealed class HostJointTransactionExecutor
             reason is ("shipping" or "buyback-expired")&&quantity!=expected.Stack||
             (reason=="shipping")!=(settlementPayload!=null))return JointCommitStatus.Rejected;
         var current=session.Store.Read();
-        CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            core.TryRestoreSave(current.SaveId,value,out var restored)?restored:null;
-        var state=Restore(current);
+        var restore=session.Restore;
+        var state=restore(current);
         if(state==null)return JointCommitStatus.Rejected;
         var scan=SmapiJointInventoryScanner.Scan(player,current.SaveId,0,core.Bindings,
             state.Lifecycle.Find,out var observations,null,state.Lifecycle.FindCarrier,
@@ -461,10 +458,10 @@ internal sealed class HostJointTransactionExecutor
                 current.Revision.ToString(CultureInfo.InvariantCulture),source.MaterialId,address.SlotId,
                 quantity.ToString(CultureInfo.InvariantCulture),reason);
         JointInventoryIntent? intent=reason=="trash"
-            ?quantity==source.Quantity?new MaterialDestructionPreparation(session.Store,Restore,core.Bindings)
+            ?quantity==source.Quantity?new MaterialDestructionPreparation(session.Store,restore,core.Bindings)
                 .Prepare(core.EffectiveRuleFingerprint!,current.Revision,scan.Snapshot,address,
                     "stardew",expected.QualifiedItemId,"player-trash",time):null
-            :new BatchJointPreparation(session.Store,Restore,core.Merge).PrepareConsumption(
+            :new BatchJointPreparation(session.Store,restore,core.Merge).PrepareConsumption(
                 id,core.EffectiveRuleFingerprint!,current.Revision,scan.Snapshot,address,quantity,reason,time);
         if(intent==null)return JointCommitStatus.Rejected;
         var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,intent.Inventory,observations);
@@ -489,13 +486,12 @@ internal sealed class HostJointTransactionExecutor
             {
                 if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
                 var snapshot=session.Store.Read();
-                CoreSaveState? Restore(CoreSaveSnapshot value)=>
-                    core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
+                var restore=session.Restore;
                 if(joined.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||
-                    !TransactionStateCache.TryGetCandidate(joined,Restore,out var next,out _)||next==null||
+                    !TransactionStateCache.TryGetCandidate(joined,restore,out var next,out _)||next==null||
                     next.SaveId!=snapshot.SaveId||next.Revision!=snapshot.Revision+1)
                     return JointCommitStatus.Rejected;
-                var transactions=new CoreTransactions(session.Store,Restore);
+                var transactions=new CoreTransactions(session.Store,restore);
                 var result=transactions.Commit(joined);
                 if(result.Status!=TransactionStatus.Committed&&result.Status!=TransactionStatus.Reused)
                     return JointCommitStatus.Rejected;
@@ -536,17 +532,16 @@ internal sealed class HostJointTransactionExecutor
                     return JointCommitStatus.Rejected;
                 }
                 var snapshot=session.Store.Read();
-                CoreSaveState? Restore(CoreSaveSnapshot value)=>
-                    core.TryRestoreSave(snapshot.SaveId,value,out var state)?state:null;
-                if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,Restore,out _)||
-                    !TransactionStateCache.TryGetCandidate(prepared,Restore,out var next,out var candidate)||
+                var restore=session.Restore;
+                if(!InventoryTransactionValidation.TryValidate(snapshot,prepared,baseline,plan,restore,out _)||
+                    !TransactionStateCache.TryGetCandidate(prepared,restore,out var next,out var candidate)||
                     next==null||candidate==null)
                 {
                     HostStackDiagnostics.Trace("execute-validation:"+prepared.Id,
                         $"Execute rejected tx={prepared.Id}: pre-commit inventory/lifecycle validation failed.");
                     return JointCommitStatus.Rejected;
                 }
-                var current=TransactionStateCache.ReadOnlyState(snapshot,Restore);
+                var current=TransactionStateCache.ReadOnlyState(snapshot,restore);
                 if(current==null||candidate==null)return JointCommitStatus.Rejected;
                 var context=new HostJointInventoryContext(player,snapshot.SaveId,core.Bindings,journal,
                     baseline,plan,guard,current.Lifecycle.Find,candidate.Lifecycle.Find,outputItemId,checkpoint,
@@ -560,7 +555,7 @@ internal sealed class HostJointTransactionExecutor
                     :inventoryAdapterFactory(context);
                 if(adapter==null||adapter.Id!=plan.AdapterId)return JointCommitStatus.Rejected;
                 var coordinator=new JointInventoryTransaction(session.Store,adapter,
-                    journal.ForNext(checkpoint),Restore,validateEffects);
+                    journal.ForNext(checkpoint),restore,validateEffects);
                 var status=coordinator.Begin(prepared,plan);
                 if(status==JointCommitStatus.Committed&&adapter is IHostPostCommitAction completion&&
                     !completion.TryComplete())

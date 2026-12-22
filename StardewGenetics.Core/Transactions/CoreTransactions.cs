@@ -53,7 +53,7 @@ public sealed class CoreTransactions
         if(!ValidEvents(drafts)) return FinishPrepare(new(TransactionStatus.Rejected),started);
         var value=new PreparedTransaction(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next))
             {Events=Array.AsReadOnly(drafts)};
-        TransactionStateCache.RegisterCandidate(value,next,validated);
+        TransactionStateCache.RegisterCandidate(value,next,validated,restore);
         prepared=value;
         return FinishPrepare(new(TransactionStatus.Prepared),started);
     }
@@ -74,6 +74,9 @@ public sealed class CoreTransactions
             next.Revision!=prepared.ExpectedRevision+1)
             return FinishCommit(new(TransactionStatus.Rejected),started);
         if(!ValidEvents(prepared.Events)) return FinishCommit(new(TransactionStatus.Rejected),started);
+        // 最终提交必须由本次调用方的 restore 重新接受候选；拒绝性或不同上下文的 restore
+        // 即使命中同一 PreparedTransaction 的对象级只读缓存，也不能通过提交。
+        if(restore(next)==null) return FinishCommit(new(TransactionStatus.Rejected),started);
         var receipt=new TransactionReceipt(prepared.Id,prepared.Fingerprint,next.Revision) {
             Events=Array.AsReadOnly(prepared.Events.Select((e,i)=>new GeneticEvent(prepared.Id,i,next.Revision,e.Type,e.SubjectId,e.Payload)).ToArray())
         };

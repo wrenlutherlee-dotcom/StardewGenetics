@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
+using StardewGenetics.Core.Events;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
@@ -12,7 +15,7 @@ namespace StardewGenetics.Tests;
 /// <summary>P1 性能优化的定向验证：只验证复用边界与失效语义，不模拟真实游戏帧率。</summary>
 public sealed class TransactionPerformanceTests
 {
-    private static (GeneticsCore Core,CoreSaveSnapshot Snapshot) CreateSave(bool freeze=false)
+    private static (GeneticsCore Core,CoreSaveSnapshot Snapshot) CreateSave(bool freeze=false,int quantity=1)
     {
         var core=new GeneticsCore();
         var schema=new SchemaReference("perf.schema",1);
@@ -25,7 +28,8 @@ public sealed class TransactionPerformanceTests
         if(freeze)core.FreezeRules();
         var save=core.CreateSave("save");
         if(!freeze)
-            save.Lifecycle.Track(core.InitialMaterials.Create("perf.plant"),"plant",1,new GeneticTime("game",1),"created");
+            save.Lifecycle.Track(core.InitialMaterials.Create("perf.plant"),"plant",quantity,
+                new GeneticTime("game",1),"created");
         return (core,save.Export(0));
     }
 
@@ -35,33 +39,89 @@ public sealed class TransactionPerformanceTests
         var (core,initial)=CreateSave();
         var store=new InMemoryCoreTransactionStore(initial);
         int restores=0;
-        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+        Func<CoreSaveSnapshot,CoreSaveState?> restore=snapshot=>
         {
             restores++;
             return core.TryRestoreSave("save",snapshot,out var state)?state:null;
-        }
+        };
         var plant=new InventoryAddress("game","field","0");
         var output=new InventoryAddress("game","player","0");
         var inventory=new GeneticInventorySnapshot("game",0,new[]{new GeneticInventorySlot(plant,"plant",1)});
-        var preparation=new HarvestPreparation(store,Restore,core.Bindings);
+        var preparation=new HarvestPreparation(store,restore,core.Bindings);
         var intent=preparation.Prepare("rules",0,inventory,plant,output,"game","plant","fruit","fruit",
             0,1,999,false,new GeneticTime("game",2));
         Assert.NotNull(intent);
         var current=store.Read();
         restores=0;
         Assert.True(InventoryTransactionValidation.TryValidate(current,intent!.Core,inventory,
-            intent.Inventory,Restore,out var projected));
+            intent.Inventory,restore,out var projected));
         Assert.NotNull(projected);
         int firstValidationRestores=restores;
         Assert.True(firstValidationRestores<=1);
         Assert.True(InventoryTransactionValidation.TryValidate(current,intent.Core,inventory,
-            intent.Inventory,Restore,out _));
+            intent.Inventory,restore,out _));
         // 相同 current 快照引用与相同 PreparedTransaction 的只读验证不再重复恢复。
         Assert.Equal(firstValidationRestores,restores);
-        restores=0;
-        var commit=new CoreTransactions(store,Restore).Commit(intent.Core);
+        int beforeCommit=restores;
+        var commit=new CoreTransactions(store,restore).Commit(intent.Core);
         Assert.Equal(TransactionStatus.Committed,commit.Status);
-        Assert.Equal(0,restores);
+        // 最终提交必须由本次 restore 重新接受候选：只保留这一次真实恢复，不再重复多次恢复。
+        Assert.Equal(beforeCommit+1,restores);
+        Assert.Equal(1,store.Read().Revision);
+    }
+
+    [Fact]
+    public void CachedValidationIsIsolatedByRestoreContextAndCommitNeverBypassesRejectingRestore()
+    {
+        var (core,initial)=CreateSave();
+        var store=new InMemoryCoreTransactionStore(initial);
+        Func<CoreSaveSnapshot,CoreSaveState?> restore=snapshot=>
+            core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        Func<CoreSaveSnapshot,CoreSaveState?> rejecting=_=>null;
+        var plant=new InventoryAddress("game","field","0");
+        var output=new InventoryAddress("game","player","0");
+        var inventory=new GeneticInventorySnapshot("game",0,new[]{new GeneticInventorySlot(plant,"plant",1)});
+        var preparation=new HarvestPreparation(store,restore,core.Bindings);
+        var intent=preparation.Prepare("rules",0,inventory,plant,output,"game","plant","fruit","fruit",
+            0,1,999,false,new GeneticTime("game",2));
+        Assert.NotNull(intent);
+        var current=store.Read();
+        Assert.True(InventoryTransactionValidation.TryValidate(current,intent!.Core,inventory,
+            intent.Inventory,restore,out _));
+        // 不同（拒绝性）restore 委托属于不同验证上下文，不得命中先前缓存。
+        Assert.False(InventoryTransactionValidation.TryValidate(current,intent.Core,inventory,
+            intent.Inventory,rejecting,out _));
+        Assert.Equal(TransactionStatus.Rejected,
+            new CoreTransactions(store,rejecting).Commit(intent.Core).Status);
+        Assert.Equal(0,store.Read().Revision);
+
+        // 不同 Core/规则集由不同恢复委托表示，同样不得跨上下文复用。
+        var other=new GeneticsCore();
+        other.FreezeRules();
+        Func<CoreSaveSnapshot,CoreSaveState?> otherRestore=snapshot=>
+            other.TryRestoreSave("save",snapshot,out var state)?state:null;
+        Assert.False(InventoryTransactionValidation.TryValidate(current,intent.Core,inventory,
+            intent.Inventory,otherRestore,out _));
+        Assert.Equal(TransactionStatus.Rejected,
+            new CoreTransactions(store,otherRestore).Commit(intent.Core).Status);
+        Assert.Equal(0,store.Read().Revision);
+
+        // 即使同一委托的捕获状态之后改为拒绝，最终 Commit 仍会直接调用 restore 而不因对象缓存通过。
+        bool rejectNow=false;
+        Func<CoreSaveSnapshot,CoreSaveState?> toggled=snapshot=>rejectNow
+            ?null
+            :core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var second=new HarvestPreparation(store,toggled,core.Bindings)
+            .Prepare("rules",0,inventory,plant,output,"game","plant","fruit","fruit",
+                0,1,999,false,new GeneticTime("game",2));
+        Assert.NotNull(second);
+        rejectNow=true;
+        Assert.Equal(TransactionStatus.Rejected,
+            new CoreTransactions(store,toggled).Commit(second!.Core).Status);
+        Assert.Equal(0,store.Read().Revision);
+        rejectNow=false;
+        Assert.Equal(TransactionStatus.Committed,
+            new CoreTransactions(store,toggled).Commit(second.Core).Status);
         Assert.Equal(1,store.Read().Revision);
     }
 
@@ -93,6 +153,7 @@ public sealed class TransactionPerformanceTests
     {
         var (core,_)=CreateSave(freeze:true);
         using var session=HostSaveSession.Open(core,"save",null);
+        Assert.Same(session.Restore,session.Restore);
         var first=session.Capture();
         Assert.Same(first,session.Capture());
         var transactions=new CoreTransactions(session.Store,
@@ -105,7 +166,7 @@ public sealed class TransactionPerformanceTests
     }
 
     [Fact]
-    public void JointAdapterReusesPhysicalReadUntilAPhysicalWriteInvalidatesIt()
+    public void JointAdapterReusesReadsButRevalidatesRealStateBeforeWriteAndAfterWrite()
     {
         var address=new InventoryAddress("stardew.inventory","player:1","0");
         var crop=new InventoryAddress("stardew.inventory","location:Farm","crop:4,5");
@@ -126,9 +187,10 @@ public sealed class TransactionPerformanceTests
         Assert.Same(baseline,adapter.Read());
         Assert.Equal(1,reads);
         Assert.True(adapter.TryApply(plan));
-        Assert.Equal(2,reads);
+        // TryApply 写入前强制真实读取（Begin/Recover 缓存失效），写后再次真实读取。
+        Assert.Equal(3,reads);
         Assert.Same(after,adapter.Read());
-        Assert.Equal(2,reads);
+        Assert.Equal(3,reads);
     }
 
     [Fact]
@@ -156,6 +218,120 @@ public sealed class TransactionPerformanceTests
         Assert.NotNull(journal.Read());
         // 操作域结束后的新读取必须重新读主日志（不复用域内缓存）。
         Assert.Equal(2,files.MainReads);
+    }
+
+    [Fact]
+    public void ContinuousJointTransactionsAcrossArchiveThresholdKeepHistoryAndRevalidateSnapshotFiles()
+    {
+        var (core,initial)=CreateSave(quantity:30);
+        Func<CoreSaveSnapshot,CoreSaveState?> restore=snapshot=>
+            core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        var session=SaveBoundCheckpoint.Open(initial,null,restore);
+        string directory=Path.Combine(Path.GetTempPath(),"sg-p1r1-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string journalPath=Path.Combine(directory,"journal.json");
+        try
+        {
+            var journal=new HostJointRecoveryJournal(journalPath,"save");
+            var preparation=new BatchJointPreparation(session.Store,restore,core.Merge);
+            const string adapter="stardew.inventory",player="player:1";
+            var source=new InventoryAddress(adapter,player,"0");
+            var physical=new GeneticInventorySnapshot(adapter,0,
+                new[]{new GeneticInventorySlot(source,"plant",30)});
+            const int transactions=11;
+            for(int i=0;i<transactions;i++)
+            {
+                string id="split-"+i.ToString(CultureInfo.InvariantCulture);
+                string outputId="child-"+i.ToString(CultureInfo.InvariantCulture);
+                var target=new InventoryAddress(adapter,player,(i+1).ToString(CultureInfo.InvariantCulture));
+                var intent=preparation.Prepare(id,"rules",session.Store.Read().Revision,physical,source,target,
+                    outputId,new GeneticTime("game",2+i),1,999);
+                Assert.NotNull(intent);
+                string checkpoint=session.Capture();
+                using var scope=journal.BeginOperationScope();
+                Assert.Null(journal.ForNext(checkpoint).Read());
+                var inventory=new HostJointInventoryAdapter(physical,intent!.Inventory,checkpoint,journal,
+                    ()=>physical,plan=>
+                    {
+                        if(!GeneticInventoryValidation.TryProject(physical,plan,out var projected)||projected==null)
+                            return PlayerSlotWriteStatus.Rejected;
+                        physical=projected;
+                        return PlayerSlotWriteStatus.Applied;
+                    });
+                var coordinator=new JointInventoryTransaction(session.Store,inventory,
+                    journal.ForNext(checkpoint),restore);
+                Assert.Equal(JointCommitStatus.Committed,coordinator.Begin(intent.Core,intent.Inventory));
+                Assert.Equal(i+1,session.Store.Read().Revision);
+                Assert.Equal(i+1,journal.IntentCount);
+                Assert.True(GeneticInventoryValidation.MatchesLifecycle(physical,
+                    restore(session.Store.Read())!.Lifecycle));
+            }
+            Assert.Equal(transactions-1,File.ReadAllLines(journalPath+".history").Length);
+
+            // 取消未应用意图：归档历史必须回退到上一已完成边界，不得重复追加或丢历史。
+            {
+                var cancelled=preparation.Prepare("split-cancel","rules",session.Store.Read().Revision,
+                    physical,source,new InventoryAddress(adapter,player,"99"),"child-cancel",
+                    new GeneticTime("game",2+transactions),1,999);
+                Assert.NotNull(cancelled);
+                string checkpoint=session.Capture();
+                using var scope=journal.BeginOperationScope();
+                Assert.True(journal.ForNext(checkpoint).TryBegin(cancelled!));
+                Assert.Equal(InventoryApplyState.NotApplied,journal.GetApplyState("split-cancel"));
+                Assert.True(journal.TryCancelUnapplied("split-cancel",checkpoint,physical));
+                Assert.Equal(transactions,journal.IntentCount);
+            }
+
+            // Core-only 后继推进：保留归档历史与游标，最终确认需接受 CoreOnlyAdvances 证明。
+            Assert.Equal(TransactionStatus.Prepared,
+                new CoreTransactions(session.Store,restore).Prepare("core.maturity:test","fp",
+                    session.Store.Read().Revision,_=>true,out var coreOnly,
+                    new[]{new GeneticEventDraft("core.maturity","plant","{}")}).Status);
+            Assert.Equal(TransactionStatus.Committed,
+                new CoreTransactions(session.Store,restore).Commit(coreOnly!).Status);
+            string saved=session.Capture();
+            using(var scope=journal.BeginOperationScope())
+            {
+                Assert.True(journal.TryRecordCoreOnlyAdvance(saved));
+                Assert.Equal(transactions,journal.IntentCount);
+                Assert.Equal(transactions,journal.ReadHistoryEvidence().Count);
+            }
+
+            var reopened=new HostJointRecoveryJournal(journalPath,"save");
+            Assert.Equal(transactions,reopened.IntentCount);
+            Assert.Equal(Enumerable.Range(0,transactions).Select(i=>"split-"+i),
+                reopened.ReadHistoryEvidence().Select(item=>item.TransactionId));
+            string[] historyLines=File.ReadAllLines(journalPath+".history");
+            Assert.True(historyLines.Length>=transactions-1);
+            string? snapshotReference=null;
+            foreach(string line in historyLines.Take(transactions-1))
+            {
+                using var frame=JsonDocument.Parse(line);
+                string candidate=frame.RootElement.GetProperty("Entry").GetProperty("Intent").GetProperty("Core")
+                    .GetProperty("CandidateJson").GetString()!;
+                if(candidate.StartsWith("sg.snapshot.",StringComparison.Ordinal))
+                {
+                    snapshotReference=candidate;
+                    break;
+                }
+            }
+            Assert.NotNull(snapshotReference);
+            string snapshotPath=journalPath+".snapshot-"+snapshotReference!.Split(':')[1];
+            byte[] original=File.ReadAllBytes(snapshotPath);
+            File.WriteAllText(snapshotPath,"invalid");
+            // 归档历史 Entry 的引用字符串可能来自已验证前缀缓存，但最终确认仍必须重新读取独立快照文件。
+            Assert.False(reopened.TryConfirmJournal(saved,_=>true,clearJournal:false));
+            Assert.False(journal.TryConfirmJournal(saved,_=>true,clearJournal:false));
+            Assert.True(File.Exists(journalPath));
+            File.WriteAllBytes(snapshotPath,original);
+            Assert.True(reopened.TryConfirmJournal(saved,_=>true,clearJournal:false));
+            Assert.True(reopened.TryConfirmJournal(saved,_=>true,clearJournal:true));
+            Assert.False(File.Exists(journalPath));
+        }
+        finally
+        {
+            try{Directory.Delete(directory,true);}catch{}
+        }
     }
 
     private sealed class TestPlantingJournal : IHostPlantingJournal

@@ -1543,8 +1543,12 @@ A 普通农场主正常经营且自然感知差异；B 兴趣育种者收藏、�
 
 ## Alpha.2-P1 Base 高频路径专项（2026-12-22，自动化验证候选；实机未验证；未提交）
 
-- **知识事件批量预算**：`CodexRuntime.ProcessPendingKnowledgeEvents` 每 tick 最多 32 条并设 4ms 时间预算；未处理事件保留在既有有界队列（`MaximumPendingKnowledgeEvents=128`），不因预算丢弃；队列接近上限时继续处理当前帧、不因预算提前停止；`OnSaving` 以 `drainAll:true` 排空当前队列。`OnUpdateTicked` 与 `OnSaving` 仍按原生命周期调用。
-- **经验结算去重构造与合并落盘**：新增 `CodexSession.TryStageProgressionCandidate`（仅用于独立临时工作会话的批量规划）与 `TryApplyNormalizedProgression`（一次验证/编码/登记并返回 canonical JSON）、`CodexSaveStateCodec.TryEncodeNormalized`（调用方保证已规范化）。`CodexRuntime` 在临时 `CodexSession` 对整批顺序执行原 `CodexKnowledgeEvents.ProcessDetailed`、`ProgressionEventReader.Read`、`ProgressionEngine.Plan`，保留每个事件的经验数量、职业加成、奖励身份与 `PracticeGrant` 递减/每日上限；整批一次 `TryPersistProgressionStaging` 后按原顺序逐个 `TryAddExperienceOnce` 并 `MarkResearchSettlementOutcome`，日志、反馈与 `dayPracticeExperience` 语义保持。仅知识变更批次沿用原未额外编码的实时状态语义；临时规划异常或最终容量校验不通过时回退原逐事件 `ProgressionSettlementCoordinator.Execute` 路径（不丢合法事件、不改变边界行为）。`OnSaving` 仍走原 `saveRetry`/`FlushSharedState` 节流与落盘。
+- **知识事件时间预算与保存排空（R1 修正）**：`CodexRuntime.ProcessPendingKnowledgeEvents` 恢复逐事件处理，每 tick 最多 32 条并设 4ms 时间预算；预算在**每条事件完整完成知识处理、规划、结算与持久化之后、下一条出队之前**检查，覆盖真实处理开销而不只是出队；未处理事件保留在既有有界队列（`MaximumPendingKnowledgeEvents=128`），不因预算丢弃；队列接近上限时继续处理当前帧、不因预算提前停止。`OnSaving` 循环调用 `drainAll:true` 排空超过 32 条的待处理事件，若计数不下降（无进展）或达到 16 批硬上限即记录并停止，避免死循环；守卫余下事件仍保留内存。`OnUpdateTicked` 与 `OnSaving` 仍按原生命周期调用。
+- **经验结算安全回退**：已撤回 P1 的临时 `CodexSession` 批量规划、整批 `TryApplyNormalizedProgression` 登记后逐事件发放、`TryStageProgressionCandidate`/`TryEncodeNormalized` 及其 B53 批量测试；所有经验事件回到原逐事件 `ProgressionSettlementCoordinator.Execute`（候选登记→同步持久化→至多一次 `TryAddExperienceOnce`→标记 Granted），不改变经验数量、职业加成、奖励身份、每日实践汇总与防重复/不重试语义。`OnSaving` 仍走原 `saveRetry`/`FlushSharedState` 节流与落盘。
 - **UI 刷新门控**：`GeneticsBrowserUi.HasCodexOpen/HasGeneBankOpen/HasBreedingWorkbenchOpen/HasEngineeringWorkbenchOpen/HasAnyGeneticsViewOpen` 与各运行时的 `HasOpenView` 委托使关闭的界面不调用 `StateChanged`/`RefreshActive*`；单机主机在 `CodexRuntime.StateChanged` 中跳过未打开界面的 `OnCodexStateChanged` 级联（客机/多人路径保持原逻辑）；`VarietyRuntime.OnInventoryChanged` 仅清详情缓存，不再通过自身 `StateChanged` 让已打开界面重复刷新。打开菜单仍即时构造/读取最新状态。
 - **其他**：`FinalContentAssets.TakePendingDerivedAssets` 无待失效资产时返回 `Array.Empty<string>()`，去除 `OnBaseUpdateTicked` 每帧的空 `List<string>` 分配。
 - **验证**：见 [TESTING.md](TESTING.md) Alpha.2-P1 节；真实 SpaceCore 经验接口/每日实践汇总 HUD/StardewUI 菜单刷新/长期事件高峰性能待实机验收；`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true` 保持。
+
+## Alpha.2-P1-R1 Base 安全性定向修复（2026-12-22，自动化验证候选；实机未验证；未提交）
+
+- 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。撤回批量经验登记/单次编码落盘优化，经验结算恢复原逐事件 `ProgressionSettlementCoordinator.Execute`（不改变防重复/奖励身份/职业加成/每日实践语义）；保留并修正时间预算：每条事件完整处理后才检查下一条，`OnSaving` 循环排空有界队列（>32 条）且设置无进展与批次数熔断。UI 门控、`FinalContentAssets` 空 List 消除、诊断计时保留。详见 [TESTING.md](TESTING.md) Alpha.2-P1-R1 节。

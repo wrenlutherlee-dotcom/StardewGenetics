@@ -1741,9 +1741,8 @@ public sealed class ModEntry : Mod
         var activeCore=core!;
         var activeSave=save!;
         var snapshot=activeSave.Store.Read();
-        CoreSaveState? Restore(CoreSaveSnapshot value)=>
-            activeCore.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null;
-        var state=TransactionStateCache.ReadOnlyState(snapshot,Restore);
+        var restore=activeSave.Restore;
+        var state=TransactionStateCache.ReadOnlyState(snapshot,restore);
         if(state==null)return false;
         var resolved=PlantBinding.Resolve(raw,snapshot.SaveId,"stardew",crop.netSeedIndex.Value,
             activeCore.Bindings,state.Lifecycle.Find);
@@ -1765,7 +1764,7 @@ public sealed class ModEntry : Mod
             if(!maturity!.TryCommit(dirt,crop)||!HasUnharvestedCycle(out currentCycle))return false;
             ApplyFlowerColor(crop);
             snapshot=activeSave.Store.Read();
-            state=TransactionStateCache.ReadOnlyState(snapshot,Restore);
+            state=TransactionStateCache.ReadOnlyState(snapshot,restore);
             if(state==null)return false;
         }
         // 无需重复采集候选或重新计算已经终止的成熟周期。
@@ -1775,7 +1774,7 @@ public sealed class ModEntry : Mod
         var target=new SmapiDailyPollination.Target(id,currentCycle,
             SmapiPollinationCandidates.Collect(location,dirt.Tile,snapshot.SaveId,
                 activeCore.Bindings,state.Lifecycle.Find));
-        return EnsurePollinationCycle(target,now,Restore,out _);
+        return EnsurePollinationCycle(target,now,restore,out _);
     }
 
     private bool InterceptManagedBatch(Farmer player,int source,int target,int quantity,bool split)
@@ -3124,8 +3123,7 @@ public sealed class ModEntry : Mod
         state=null;
         if(blocked||core==null||save==null||!save.SessionUsable)return false;
         var snapshot=save.Store.Read();
-        state=TransactionStateCache.ReadOnlyState(snapshot,
-            value=>core.TryRestoreSave(snapshot.SaveId,value,out var restored)?restored:null);
+        state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
         return state!=null;
     }
 

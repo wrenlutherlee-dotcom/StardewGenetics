@@ -74,11 +74,10 @@ internal sealed class SmapiHarvestTransaction
 
         var currentSnapshot=session.Store.Read();
         string saveId=currentSnapshot.SaveId;
-        CoreSaveState? Restore(CoreSaveSnapshot value)
-            =>core.TryRestoreSave(saveId,value,out var restored)?restored:null;
-        if(string.IsNullOrWhiteSpace(saveId))
+        if(string.IsNullOrWhiteSpace(saveId)||saveId!=session.SaveId)
             return false;
-        var currentState=TransactionStateCache.ReadOnlyState(currentSnapshot,Restore);
+        var restore=session.Restore;
+        var currentState=TransactionStateCache.ReadOnlyState(currentSnapshot,restore);
         if(currentState==null)
             return false;
 
@@ -159,7 +158,7 @@ internal sealed class SmapiHarvestTransaction
         if(!SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
             core.Bindings,currentState.Lifecycle.Find))return false;
 
-        var prepared=HostHarvestPlanPreparation.Prepare(core,session.Store,Restore,
+        var prepared=HostHarvestPlanPreparation.Prepare(core,session.Store,restore,
             core.EffectiveRuleFingerprint!,currentSnapshot.Revision,observedSnapshot,
             proof.Evidence.PlantAddress,HostHarvestPlanPreparation.BindingAdapterId,proof.Evidence.SeedObjectId,
             proof.Evidence.HarvestObjectId,outputRequests,proof.Evidence.MaturityCycle,

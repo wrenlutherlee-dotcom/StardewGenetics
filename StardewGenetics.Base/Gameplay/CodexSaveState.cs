@@ -198,14 +198,6 @@ internal static class CodexSaveStateCodec
         return TrySerialize(normalized,out json);
     }
 
-    /// <summary>调用方保证状态已经过 <see cref="Normalize"/> 且为独占可变副本；避免重复构造整份状态。</summary>
-    internal static CodexEncodeStatus TryEncodeNormalized(CodexSaveState? normalized,out string? json)
-    {
-        json=null;
-        if(normalized==null||!IsValid(normalized))return CodexEncodeStatus.Invalid;
-        return TrySerialize(normalized,out json);
-    }
-
     private static CodexEncodeStatus TrySerialize(CodexSaveState normalized,out string? json)
     {
         json=null;

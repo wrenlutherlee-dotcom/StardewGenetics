@@ -507,6 +507,10 @@ A 阶段已完成 C31/C32/H51–H53 扩展能力核查与 Core/Host 开发冻结
 
 ## Alpha.2-P1 高频路径专项性能优化（2026-12-22，自动化验证候选；实机性能待验收；未提交）
 
-- 基线 HEAD `60d5923129f0aafcd7bad80acfbdcf0a056ca996`。已实现并静态/自动化验证：Core 只读验证缓存与惰性服务、Host 检查点/恢复日志/库存观察复用及收获定向复验、Base 知识事件有界批量与合并结算落盘/UI 刷新门控；默认关闭的聚合性能诊断（`STARDENGENETICS_PERF_DIAGNOSTICS=1`）。
+- 基线 HEAD `60d5923129f0aafcd7bad80acfbdcf0a056ca996`；R1 基线 `e07091015581db7647a14d5d2cfe834bef4602ff`。已实现并静态/自动化验证：Core 只读验证缓存（按 restore 上下文隔离）与惰性服务、Host 检查点/恢复日志逻辑视图与域内缓存/写前真实读取及收获定向复验、Base 逐事件时间预算/`OnSaving` 循环排空/UI 刷新门控；默认关闭的聚合性能诊断（`STARDENGENETICS_PERF_DIAGNOSTICS=1`）。P1 的 Base 批量经验登记/单次编码落盘已按 R1 安全要求回退，经验防重复语义回归原逐事件路径。
 - 门禁保持：`RealRemoteWritesEnabled=false`、`RealExperienceSettlementEnabled=true`、`DailyPracticeSummaryEnabled=true`；不新增依赖/公共 API/持久化格式/多人扩展。
 - 待用户实机验收：15 棵镰刀收获、100 棵连续收获、300 棵田地规模种植/收获/库存、大型长期存档常规游玩、收获后保存重载数据一致性；以及全量测试套件中已记录的既有基线断言漂移是否单独清理。未进行 Git 暂存/提交/推送、未发布、未改 master、未查询 Actions。
+
+## Alpha.2-P1-R1 安全性定向修复（2026-12-22，自动化验证候选；实机待验收；未提交）
+
+- 基线 HEAD `e07091015581db7647a14d5d2cfe834bef4602ff`。已修复并定向验证：恢复日志操作域保留完整 History/ArchiveCursors（>8 笔连续事务跨归档阈值、取消、Core-only、最终确认快照重读）、`TransactionStateCache` 按 restore 委托实例隔离且 Commit 仍直接调用 restore、候选/解包缓存仅限操作域且域外确认重读快照、`HostJointInventoryAdapter.TryApply` 写前强制真实读取、Base 逐事件时间预算覆盖处理开销与 `OnSaving` 循环排空 >32 条并防无进展死循环、Base 经验结算回退原逐事件防重复契约。未扩大范围、未改多人联机门禁、未发布或操作 Git/ Actions；真实游戏与长期存档验收仍待用户。

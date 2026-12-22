@@ -9,6 +9,8 @@ namespace StardewGenetics.Host;
 internal sealed class HostSaveSession : IDisposable
 {
     private readonly TrackedStore tracked;
+    private readonly string saveId;
+    private readonly Func<CoreSaveSnapshot,CoreSaveState?> restore;
     private bool disposed;
     private bool saving;
     private bool writeBlocked;
@@ -65,17 +67,26 @@ internal sealed class HostSaveSession : IDisposable
             receipt with {Events=Array.AsReadOnly(receipt.Events.ToArray())};
     }
 
-    private HostSaveSession(SaveBoundCheckpoint checkpoint)
+    private HostSaveSession(string saveId,GeneticsCore core,SaveBoundCheckpoint checkpoint)
     {
+        this.saveId=saveId;
+        restore=snapshot=>core.TryRestoreSave(saveId,snapshot,out var state)?state:null;
         tracked=new TrackedStore(checkpoint.Store);
     }
     internal ICoreTransactionStore Store=>tracked;
     internal long CoreRevision=>tracked.Revision;
+    internal string SaveId=>saveId;
+    /// <summary>
+    /// 会话级稳定的只读恢复委托：作为 Core 验证上下文隔离键，跨同一存档内的热路径调用保持同一实例；
+    /// 直接调用仍每次构造新状态，只有显式只读验证缓存按该委托实例复用结果。
+    /// </summary>
+    internal Func<CoreSaveSnapshot,CoreSaveState?> Restore=>restore;
     internal static HostSaveSession Open(GeneticsCore core,string saveId,string? saved)
     {
         if(!core.RulesFrozen||string.IsNullOrWhiteSpace(saveId))throw new InvalidOperationException("Rules or save unavailable.");
-        CoreSaveState? Restore(CoreSaveSnapshot snapshot)=>core.TryRestoreSave(saveId,snapshot,out var state)?state:null;
-        return new(SaveBoundCheckpoint.Open(core.CreateSave(saveId).Export(0),saved,Restore));
+        Func<CoreSaveSnapshot,CoreSaveState?> restore=snapshot=>
+            core.TryRestoreSave(saveId,snapshot,out var state)?state:null;
+        return new(saveId,core,SaveBoundCheckpoint.Open(core.CreateSave(saveId).Export(0),saved,restore));
     }
 
     /// <summary>存档会话自身是否可用；不含外部在途远端事务串行门禁。</summary>

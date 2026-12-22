@@ -99,17 +99,35 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
 
         try
         {
+            // 物理写入前的最后一道库存验证必须重新读取真实状态，不能使用 Begin/Recover 阶段的缓存观察。
+            cachedSnapshot=null;
             var before=Read();
             if(!GeneticInventoryValidation.Valid(before)||
-                !before.Slots.ToHashSet().SetEquals(baseline.Slots)||
-                (preparePhysical!=null&&!preparePhysical(expected)))
+                !before.Slots.ToHashSet().SetEquals(baseline.Slots))
             {
                 CancelUnapplied(plan.TransactionId);
                 return false;
             }
+            if(preparePhysical!=null)
+            {
+                if(!preparePhysical(expected))
+                {
+                    CancelUnapplied(plan.TransactionId);
+                    return false;
+                }
+                // 物理写入计划构造完成后再取一次真实前态，确保 MarkApplying 前的最后验证不早于准备步骤。
+                cachedSnapshot=null;
+                before=Read();
+                if(!GeneticInventoryValidation.Valid(before)||
+                    !before.Slots.ToHashSet().SetEquals(baseline.Slots))
+                {
+                    CancelUnapplied(plan.TransactionId);
+                    return false;
+                }
+            }
 
             // 持久化 Applying 后才允许触碰游戏实体；不确定结果绝不盲目重放。
-            // 物理写入前的适配器读可复用；从 Applying 开始必须重新读取物理状态验证回落或结果。
+            // preparePhysical 只构造写入计划、不改实体；从 Applying 开始再次清空缓存，写后必须重新读取。
             cachedSnapshot=null;
             journal.MarkApplying(plan.TransactionId);
             var status=applyPhysical(expected);

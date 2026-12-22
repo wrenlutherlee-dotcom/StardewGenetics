@@ -715,7 +715,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// </summary>
     internal IDisposable BeginOperationScope()
     {
-        if(operationScopeDepth==0)operationScopeEntry=LoadFromDisk();
+        if(operationScopeDepth==0)
+        {
+            ClearOperationCaches();
+            operationScopeEntry=LoadFromDisk();
+        }
         operationScopeDepth++;
         return new OperationScope(this);
     }
@@ -724,7 +728,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         if(operationScopeDepth<=0)return;
         operationScopeDepth--;
-        if(operationScopeDepth==0)operationScopeEntry=null;
+        if(operationScopeDepth==0)
+        {
+            operationScopeEntry=null;
+            ClearOperationCaches();
+        }
+    }
+
+    /// <summary>候选/解包缓存只服务于一次同步联合事务操作域；域外确认与恢复路径必须重新读快照文件。</summary>
+    private void ClearOperationCaches()
+    {
+        candidateCache.Clear();
+        unpackCache.Clear();
     }
 
     private sealed class OperationScope:IDisposable
@@ -983,16 +998,47 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         };
     }
 
+    /// <summary>
+    /// 磁盘表示会把已归档历史压缩为游标；操作域内存视图必须继续携带完整 History 与对应
+    /// ArchiveCursors，否则后续追加、取消或 Core-only 操作会丢失历史或重复归档。
+    /// 仅重建内存副本，不回写磁盘；只有实际校验不一致时才回退到一次完整读盘。
+    /// </summary>
+    private Entry ScopeViewAfterPersist(Entry logical,Entry packed)
+    {
+        if(packed.ArchivedHistory==null)return packed;
+        var history=HistoryOf(logical);
+        if(history.Length==0||packed.ArchivedHistory.Count!=history.Length)return LoadFromDisk()??packed;
+        var cursors=new HistoryCursor[history.Length];
+        var existing=logical.ArchiveCursors;
+        int reused=existing==null?0:Math.Min(existing.Length,history.Length);
+        if(reused>0)Array.Copy(existing!,cursors,reused);
+        long offset=reused>0?cursors[reused-1].Bytes:0;
+        string previous=reused>0?cursors[reused-1].Fingerprint:string.Empty;
+        for(int i=reused;i<history.Length;i++)
+        {
+            var item=PackEntry(history[i]) with {History=null,ArchivedHistory=null,ArchiveCursors=null};
+            string line=JsonSerializer.Serialize(new HistoryFrame(previous,item));
+            previous=CheckpointFingerprint(line);
+            offset+=Encoding.UTF8.GetByteCount(line)+1L;
+            cursors[i]=new(i+1,offset,previous);
+        }
+        if(cursors.Length==0||cursors[^1]!=packed.ArchivedHistory)return LoadFromDisk()??packed;
+        return packed with {History=history,ArchiveCursors=cursors};
+    }
+
     private bool TryDecodeCandidate(PreparedTransaction prepared,out CoreSaveSnapshot? candidate)
     {
         candidate=null;
         string key=prepared.CandidateJson;
-        if(candidateCache.TryGetValue(key,out candidate))return candidate!=null;
+        if(operationScopeDepth>0&&candidateCache.TryGetValue(key,out candidate))return candidate!=null;
         bool ok=snapshots.TryRead(key,out var raw)&&CoreSaveCodec.TryDecode(raw!,out candidate)&&
             candidate!=null;
         if(!ok)candidate=null;
-        if(candidateCache.Count>=32)candidateCache.Clear();
-        candidateCache[key]=candidate;
+        if(operationScopeDepth>0)
+        {
+            if(candidateCache.Count>=32)candidateCache.Clear();
+            candidateCache[key]=candidate;
+        }
         return ok;
     }
 
@@ -1001,11 +1047,15 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         intent=null;
         if(stored?.Core==null||string.IsNullOrWhiteSpace(stored.Core.CandidateJson))return false;
         string key=stored.Core.CandidateJson;
-        if(!unpackCache.TryGetValue(key,out var candidate))
+        string? candidate=null;
+        if(operationScopeDepth<=0||!unpackCache.TryGetValue(key,out candidate))
         {
             if(!snapshots.TryRead(key,out candidate))candidate=null;
-            if(unpackCache.Count>=32)unpackCache.Clear();
-            unpackCache[key]=candidate;
+            if(operationScopeDepth>0)
+            {
+                if(unpackCache.Count>=32)unpackCache.Clear();
+                unpackCache[key]=candidate;
+            }
         }
         if(candidate==null)return false;
         intent=stored with {Core=stored.Core with {CandidateJson=candidate}};
@@ -1017,7 +1067,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // 先删除已确认的唯一主日志，再回收快照；中断最多遗留无引用文件，不能留下缺失引用。
         files.Delete(path);
         validatedHistory=null;
-        if(operationScopeDepth>0)operationScopeEntry=null;
+        if(operationScopeDepth>0)
+        {
+            operationScopeEntry=null;
+            ClearOperationCaches();
+        }
         CleanupOrphanSnapshots(HistoryOf(entry).Append(entry)
             .SelectMany(item=>new[]{item.Intent.Core.CandidateJson,item.InitialHarvestCheckpoint}));
     }
@@ -1043,7 +1097,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             var contents=JsonSerializer.Serialize(packed);
             files.WriteTemporaryAndFlush(path,contents);
             files.ReplaceTemporary(path);
-            if(operationScopeDepth>0)operationScopeEntry=packed;
+            if(operationScopeDepth>0)operationScopeEntry=ScopeViewAfterPersist(entry,packed);
             if(PerformanceDiagnostics.Enabled)
             {
                 PerformanceDiagnostics.Increment("host.journal.persist");
@@ -1948,7 +2002,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         Persist(new(saveId,intent,InventoryApplyState.NotApplied,
             History:history.Append(previous with {History=null,ArchivedHistory=null,ArchiveCursors=null}).ToArray(),
             BeforeCheckpointFingerprint:CachedCheckpointFingerprint(currentCheckpoint),InitialHarvestCheckpoint:harvestBefore,
-            ArchivedHistory:previous.ArchivedHistory));
+            ArchivedHistory:previous.ArchivedHistory){ArchiveCursors=previous.ArchiveCursors});
         return true;
     }
 
