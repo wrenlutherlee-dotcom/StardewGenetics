@@ -1,7 +1,7 @@
 {
   "Name": "Stardew Genetics Base (Development)",
   "Author": "StardewGenetics",
-  "Version": "1.0.0-alpha.2",
+  "Version": "1.0.0-alpha.3",
   "Description": "Development-only gameplay layer foundation for Stardew Genetics.",
   "UniqueID": "StardewGenetics.Base",
   "EntryDll": "StardewGenetics.Base.dll",

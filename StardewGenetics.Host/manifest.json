@@ -1,7 +1,7 @@
 {
   "Name": "Stardew Genetics Host (Development)",
   "Author": "StardewGenetics",
-  "Version": "1.0.0-alpha.2",
+  "Version": "1.0.0-alpha.3",
   "Description": "Development-only host for the independent genetics engine.",
   "UniqueID": "StardewGenetics.Host",
   "EntryDll": "StardewGenetics.Host.dll",
