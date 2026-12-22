@@ -974,17 +974,21 @@ public sealed class B80FounderIdentityRegressionTests
         }
     }
 
-    [Fact]
-    public void TwoMissingFounderStacksIncludingShopFingerprintReconstructTogetherAndReplayFromOldCheckpoint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoMissingFounderStacksIncludingShopFingerprintReconstructTogetherAndReplayFromOldCheckpoint(bool secondInChest)
     {
         var fixture=new Fixture();
         var state=fixture.Restore(fixture.Store.Read())!;
         string checkpoint=TransactionCheckpointCodec.Encode(fixture.Store.Export());
         Assert.True(fixture.Core.Definitions.TryGetSpecies(fixture.SpeciesId,out var species));
-        var first=Slot(7);var second=Slot(18);
+        var first=Slot(7);
+        // 实测快速存档：背包槽 7 稻苗 9 个，农场普通箱子 (76,19) 槽 18 防风草种子 10 个。
+        var second=secondInChest?HostInventoryAddressEvidence.ChestSlot("Farm",76,19,18):Slot(18);
         string rice=fixture.LegacyMaterialId(first,quantity:9);
         // 商店始祖身份使用报价指纹；当前物品无法反推出原报价。
-        string parsnip=fixture.LegacyMaterialId(second,fingerprint:"shop-offer-fingerprint",quantity:10);
+        string parsnip=fixture.LegacyMaterialId(Slot(18),fingerprint:"shop-offer-fingerprint",quantity:10);
         var binding1=new MaterialBinding(1,fixture.SaveId,rice);
         var binding2=new MaterialBinding(1,fixture.SaveId,parsnip);
         var old=new[]{
@@ -1050,6 +1054,21 @@ public sealed class B80FounderIdentityRegressionTests
         Assert.Equal(TransactionStatus.Prepared,result.Status);
         var intent=new JointInventoryIntent(prepared!,inventory);
         Assert.True(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent));
+        // 即使事件与计划一致，也不得借重建路径登记其他玩家、游标、临时出货或机器库存。
+        foreach(var unsupported in new[]{
+            new InventoryAddress(AdapterId,"player:999","18"),
+            new InventoryAddress(AdapterId,first.ContainerId,"cursor"),
+            HostInventoryAddressEvidence.ChestSlot("Farm",76,19,18,true),
+            HostInventoryAddressEvidence.MachineSlot("Farm",76,19)})
+        {
+            var invalidChange=changes[1] with {Address=unsupported,After=changes[1].After! with {Address=unsupported}};
+            var invalidDraft=drafts[1] with {Payload=JsonSerializer.Serialize(new {
+                SpeciesId=fixture.SpeciesId,Address=unsupported,Quantity=unbound[1].Quantity,
+                PhysicalFingerprint=unbound[1].PhysicalFingerprint,MissingFounderReconstruction=true})};
+            Assert.False(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent with {
+                Inventory=inventory with {Changes=new[]{changes[0],invalidChange}},
+                Core=prepared! with {Events=new[]{drafts[0],invalidDraft}}}));
+        }
         Assert.False(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent with {
             Inventory=inventory with {Changes=changes.Take(1).ToArray()}}));
         Assert.False(HostJointRecoveryJournal.IsMissingFounderReconstruction(intent with {

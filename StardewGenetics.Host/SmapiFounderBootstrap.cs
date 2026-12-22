@@ -56,7 +56,13 @@ internal sealed class SmapiFounderBootstrap
             new(0,JointCommitStatus.Rejected,new[]{new InventoryScanIssue(address,code)});
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             !session.CanBeginTransaction||!core.RulesFrozen)return None();
-        var seeds=player.Items.Select((item,index)=>(Item:item,Index:index))
+        // 联合扫描覆盖普通持久箱子，因此补登记候选也必须覆盖同一范围内的普通种子。
+        // 仅重建 Core 记录，不调用任何物理槽位 Write。
+        var slots=Enumerable.Range(0,player.Items.Count)
+            .Select(index=>SmapiPhysicalItemSlot.Player(player,index))
+            .Concat(SmapiContainerDiscovery.PlainFounderChestSlots(player));
+        var seeds=slots.Where(slot=>slot.Available())
+            .Select(slot=>(Slot:slot,Item:slot.Read()))
             .Where(x=>x.Item is StardewValley.Object seed&&
                 seed.GetType()==typeof(StardewValley.Object)&&!seed.bigCraftable.Value&&
                 seed.Category==-74&&seed.modData.ContainsKey(SmapiMaterialBinding.Key))
@@ -73,12 +79,12 @@ internal sealed class SmapiFounderBootstrap
         if(missing.Length==0)return None();
 
         string checkpoint=session.Capture();
-        var candidates=new List<(int Index,Item Item,ObservedInventorySlot Original,
+        var candidates=new List<(SmapiPhysicalItemSlot Slot,Item Item,ObservedInventorySlot Original,
             ObservedInventorySlot Unbound,HostFounderInitializationPlan Initialization)>();
         foreach(var entry in missing)
         {
             var item=entry.Item!;
-            var address=SmapiPhysicalItemSlot.Player(player,entry.Index).Address;
+            var address=entry.Slot.Address;
             var original=SmapiItemContainer.ObserveItem(address,item,core.Bindings);
             var view=SmapiItemFingerprint.View(item);
             if(view.ModData.Count!=1||original.Binding==null||
@@ -100,30 +106,41 @@ internal sealed class SmapiFounderBootstrap
                 current.Lifecycle.FindCarrier,session.Store.Find);
             if(initialization.Status!=HostFounderPlanStatus.Prepared)
                 return Reject(address,initialization.ErrorCode!);
-            candidates.Add((entry.Index,item,original,unbound,initialization));
+            candidates.Add((entry.Slot,item,original,unbound,initialization));
         }
 
         // 多个缺失槽必须作为一个联合事务兑现；逐个登记会被其他孤儿导致的全库存扫描拒绝。
         var proofs=candidates.Select(c=>(c.Original,c.Unbound,c.Initialization.MaterialId!)).ToArray();
         var firstAddress=candidates[0].Original.Address;
-        bool PhysicalItemsUnchanged()=>candidates.All(c=>c.Index<player.Items.Count&&
-            ReferenceEquals(player.Items[c.Index],c.Item)&&
+        bool PhysicalItemsUnchanged()=>candidates.All(c=>c.Slot.Available()&&
+            ReferenceEquals(c.Slot.Read(),c.Item)&&
             SmapiItemContainer.ObserveItem(c.Original.Address,c.Item,core.Bindings)==c.Original);
+        IReadOnlyList<InventoryScanIssue> proofIssues=Array.Empty<InventoryScanIssue>();
         InventoryScanResult? ReadBefore(Func<string,TrackedMaterial?> find,
             Func<string,TrackedCarrier?>? findCarrier,out IReadOnlyList<ObservedInventorySlot> normalized)
         {
             normalized=Array.Empty<ObservedInventorySlot>();
-            if(!PhysicalItemsUnchanged())return null;
+            if(!PhysicalItemsUnchanged())
+            {
+                proofIssues=new[]{new InventoryScanIssue(firstAddress,"missing-founder-physical-slot-changed")};
+                return null;
+            }
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,find,
                 out var observations,null,findCarrier,core.InheritanceDefinitions);
+            proofIssues=scan.Issues;
             var verified=HostFounderBootstrapPlanner.NormalizeMissingPlainFounders(scan,observations,proofs);
             if(verified==null)return null;
             normalized=verified;
-            return InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,normalized,
+            var normalizedScan=InventoryScan.Scan(SmapiInventoryScanner.AdapterId,0,saveId,normalized,
                 find,null,findCarrier,core.InheritanceDefinitions);
+            proofIssues=normalizedScan.Issues;
+            return normalizedScan;
         }
         var before=ReadBefore(current.Lifecycle.Find,current.Lifecycle.FindCarrier,out var observations);
-        if(before?.Snapshot==null)return Reject(firstAddress,"missing-founder-inventory-proof-rejected");
+        if(before?.Snapshot==null)
+            return new(0,JointCommitStatus.Rejected,new[]{
+                new InventoryScanIssue(firstAddress,"missing-founder-inventory-proof-rejected")
+            }.Concat(proofIssues.Take(16)).ToArray());
         var baseline=before.Snapshot;
         var ids=candidates.Select(c=>c.Initialization.MaterialId!).OrderBy(id=>id,StringComparer.Ordinal).ToArray();
         string transactionId=HostStableIdentity.Derive(secret,"founder-reconstruction-transaction",

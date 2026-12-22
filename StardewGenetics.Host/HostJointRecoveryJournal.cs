@@ -1226,7 +1226,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return false;}
     }
 
-    /// <summary>多槽补登记仅承认带显式重建标记、全量一一匹配的普通背包始祖事件与计划。</summary>
+    /// <summary>多槽补登记仅承认带显式重建标记、全量一一匹配的单玩家背包及普通持久箱子始祖事件与计划。</summary>
     internal static bool IsMissingFounderReconstruction(JointInventoryIntent intent)
     {
         if(intent?.Core?.Events is not {Count:>0} events||
@@ -1237,7 +1237,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             return false;
         var addresses=new HashSet<InventoryAddress>();
         var ids=new HashSet<string>(StringComparer.Ordinal);
-        string? container=null;
+        string? playerContainer=null;
         for(int i=0;i<events.Count;i++)
         {
             var evt=events[i];
@@ -1246,7 +1246,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 !HostFounderBootstrapPlanner.IsCanonicalFounderId(evt.SubjectId)||!ids.Add(evt.SubjectId)||
                 change is not {Before:null,After:{ } after}||
                 change.OutputQuality!=null||change.OutputFlowerColor!=null||
-                change.Address==null||!IsCanonicalPlayerSlot(change.Address)||
+                change.Address==null||
+                (!IsCanonicalPlayerSlot(change.Address)&&
+                    !HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _))||
                 !addresses.Add(change.Address)||after.Address!=change.Address||
                 after.MaterialId!=evt.SubjectId||after.Quantity<=0||
                 HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
@@ -1254,8 +1256,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
                 HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))
                 return false;
-            container??=change.Address.ContainerId;
-            if(container!=change.Address.ContainerId)return false;
+            if(IsCanonicalPlayerSlot(change.Address))
+            {
+                playerContainer??=change.Address.ContainerId;
+                if(playerContainer!=change.Address.ContainerId)return false;
+            }
             try
             {
                 using var payload=JsonDocument.Parse(evt.Payload);
@@ -3286,7 +3291,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>
     /// 旧 QuickSave 保存了绑定物品却漏存 Core 检查点时，仅在精确旧边界之后重放
-    /// 已提交的普通背包始祖登记。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
+    /// 已提交的普通始祖登记（含显式标记的持久箱子缺失重建）。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
     /// </summary>
     internal bool TryRestoreCommittedFounderSuffix(StardewGenetics.Core.Runtime.GeneticsCore core,
         string? savedCheckpoint,Func<HostSaveSession,bool> verifyLoadedEntities,out HostSaveSession? recovered)

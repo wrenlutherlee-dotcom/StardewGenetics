@@ -2266,7 +2266,7 @@ public sealed class ModEntry : Mod
             if(founderBootstrapPending)
             {
                 founderBootstrapPending=false;
-                // 优先处理旧存档中已带始祖身份但 Core 记录缺失的普通种子。
+                // 优先处理旧存档背包及原版普通持久箱子中已带始祖身份但 Core 记录缺失的普通种子。
                 // 已存在日志意图时继续由原恢复流程负责，绝不覆盖历史。
                 if(recoveryJournal?.IntentCount==0)
                 {
