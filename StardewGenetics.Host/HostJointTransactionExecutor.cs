@@ -481,7 +481,7 @@ internal sealed class HostJointTransactionExecutor
         if(!Context.IsMainPlayer||joined==null)return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
         using var journalScope=journal.BeginOperationScope();
-        var result=gate.Execute(session.CanBeginTransaction,
+        var outcome=gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
@@ -510,6 +510,7 @@ internal sealed class HostJointTransactionExecutor
             },
             ()=>journal.IntentCount==0||journal.MatchesCheckpoint(session.Capture()),
             session.BlockTransactions);
+        return CompleteExecution(outcome);
     }
 
     internal JointCommitStatus Execute(Farmer player,PreparedTransaction prepared,
@@ -520,7 +521,7 @@ internal sealed class HostJointTransactionExecutor
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
         using var journalScope=journal.BeginOperationScope();
-        return gate.Execute(session.CanBeginTransaction,
+        var outcome=gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
@@ -574,8 +575,14 @@ internal sealed class HostJointTransactionExecutor
             },
             ()=>journal.MatchesCheckpoint(session.Capture()),
             session.BlockTransactions);
-        if(result==JointCommitStatus.RecoveryRequired||gate.IsBlocked)
+        return CompleteExecution(outcome);
+    }
+
+    /// <summary>联合库存与 Core-only 事务共用不确定状态证据落盘出口。</summary>
+    private JointCommitStatus CompleteExecution(JointCommitStatus outcome)
+    {
+        if(outcome==JointCommitStatus.RecoveryRequired||gate.IsBlocked)
             journal.FlushSessionEvidence();
-        return result;
+        return outcome;
     }
 }

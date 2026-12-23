@@ -348,7 +348,7 @@ internal sealed class SmapiFounderBootstrap
                 !=targets.Count(target=>target.Item!=null))return Reject();
 
         var pending=SmapiHarvestSupplementHook.InventoryCandidates(player)
-            .ToDictionary(entry=>entry.Item,entry=>entry.Proof,ReferenceEqualityComparer.Instance);
+            .ToDictionary(entry=>entry.Item,entry=>entry.Proof,(IEqualityComparer<Item>)ReferenceEqualityComparer.Instance);
         var snapshot=session.Store.Read();
         var saveId=snapshot.SaveId;
         var current=TransactionStateCache.ReadOnlyState(snapshot,session.Restore);

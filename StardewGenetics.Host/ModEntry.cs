@@ -2975,19 +2975,22 @@ public sealed class ModEntry : Mod
             if(!Context.IsMainPlayer||saveLifecycle==null)return;
             pendingJournalConfirmation=null;
             if(unresolvedRemote)return;
+            var savingPlayer=Game1.player??throw new InvalidOperationException("Missing player for genetics checkpoint staging.");
             bool allowConfirmation=save?.CanBeginTransaction==true;
             saveLifecycle.RunSave(()=>
             {
                 // 游标不是可依赖的持久容器。正常菜单关闭前应归还物品；
                 // 强制保存时尽可能归入真实空槽，否则拒绝暂存不完整的 Core 检查点。
-                if(SmapiBatchHook.IsManaged(Game1.player.CursorSlotItem)&&
-                    !SmapiBatchHook.TryReturnCursor(Game1.player))
+                if(SmapiBatchHook.IsManaged(savingPlayer.CursorSlotItem)&&
+                    !SmapiBatchHook.TryReturnCursor(savingPlayer))
                     throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
                 if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any()||
-                    SmapiContainerDiscovery.MainShipping(Game1.player).Items.Any(SmapiBatchHook.IsManaged))
+                    SmapiContainerDiscovery.MainShipping(savingPlayer).Items.Any(SmapiBatchHook.IsManaged))
                     throw new InvalidOperationException("Unsettled temporary genetic stock cannot be saved.");
             },checkpoint=>
             {
+                if(!ReferenceEquals(savingPlayer,Game1.player))
+                    throw new InvalidOperationException("Player changed during genetics checkpoint staging.");
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
                 if(recoveryJournal!=null&&recoveryJournal.IntentCount>0&&
                     !recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _)&&
@@ -2996,17 +2999,17 @@ public sealed class ModEntry : Mod
                 var omissions=CaptureGroundSaveOmissions(checkpoint);
                 string? omissionRaw=omissions?.Encode();
                 // 同一玩家主存档同时序列化检查点和本次省略证明；没有掉落时清除上一份证明。
-                if(omissionRaw==null)Game1.player.modData.Remove(GroundSaveOmissionsKey);
-                else Game1.player.modData[GroundSaveOmissionsKey]=omissionRaw;
-                if((Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var writtenOmissions)
+                if(omissionRaw==null)savingPlayer.modData.Remove(GroundSaveOmissionsKey);
+                else savingPlayer.modData[GroundSaveOmissionsKey]=omissionRaw;
+                if((savingPlayer.modData.TryGetValue(GroundSaveOmissionsKey,out var writtenOmissions)
                     ?writtenOmissions:null)!=omissionRaw)
                     throw new InvalidOperationException("Ground omission staging failed.");
                 string? saveFolder=Constants.SaveFolderName;
                 if(string.IsNullOrWhiteSpace(saveFolder))
                     throw new InvalidOperationException("Missing save identity for checkpoint staging.");
                 HostCheckpointStorage.Stage(saveFolder,checkpoint,
-                    value=>Game1.player.modData[EmbeddedCheckpointKey]=value,
-                    ()=>Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
+                    value=>savingPlayer.modData[EmbeddedCheckpointKey]=value,
+                    ()=>savingPlayer.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
                 // 保存前只读预检：仍保留日志。只有全部实体证据通过才暂存本次唯一标记。
                 if(allowConfirmation&&recoveryJournal?.IntentCount>0)
                 {
@@ -3018,8 +3021,8 @@ public sealed class ModEntry : Mod
                             if(recoveryJournal.HasOrdinaryHarvestOutputs&&
                                 !recoveryJournal.TryStageOrdinarySaveConfirmation(checkpoint,confirmation))
                                 throw new InvalidOperationException("Ordinary harvest save confirmation staging failed.");
-                            Game1.player.modData[SaveConfirmationKey]=confirmation;
-                            if(Game1.player.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
+                            savingPlayer.modData[SaveConfirmationKey]=confirmation;
+                            if(savingPlayer.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
                                 pendingJournalConfirmation=(checkpoint,confirmation,omissionRaw);
                         }
                     }
