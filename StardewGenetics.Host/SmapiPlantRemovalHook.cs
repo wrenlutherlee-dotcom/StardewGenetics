@@ -15,8 +15,6 @@ internal static class SmapiPlantRemovalHook
     private static Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool>? harvestCallback;
     [ThreadStatic] private static HoeDirt? authorizedDirt;
     [ThreadStatic] private static Crop? authorizedCrop;
-    [ThreadStatic] private static Crop? managedHarvestCrop;
-    private static Func<double>? levelUpExtraCropChance;
 
     private sealed class RemovalAuthorization : IDisposable
     {
@@ -60,7 +58,7 @@ internal static class SmapiPlantRemovalHook
             new[]{typeof(int),typeof(int),typeof(HoeDirt),typeof(JunimoHarvester),typeof(bool)});
         callback=handle;
         harvestCallback=handleHarvest;
-        InstallLevelUpCompatibility(harmony,harvest,monitor);
+        SmapiHarvestSupplementHook.Install(harmony,monitor);
         harmony.Patch(target,prefix:new HarmonyMethod(
             typeof(SmapiPlantRemovalHook),nameof(Prefix)));
         harmony.Patch(destroy,prefix:new HarmonyMethod(
@@ -70,54 +68,9 @@ internal static class SmapiPlantRemovalHook
             typeof(SmapiPlantRemovalHook),nameof(HarvestFinalizer)));
     }
 
-    /// <summary>Level Up 的额外产物必须在 Host 收获计划中兑现，不能在 Crop.harvest 后置补丁中另造无绑定物品。</summary>
-    private static void InstallLevelUpCompatibility(Harmony harmony,System.Reflection.MethodBase harvest,IMonitor? monitor)
+    private static Exception? HarvestFinalizer(Exception? __exception,SmapiHarvestSupplementHook.ScopeState? __state)
     {
-        levelUpExtraCropChance=null;
-        var postfix=Harmony.GetPatchInfo(harvest)?.Postfixes.FirstOrDefault(patch=>
-            patch.owner=="skint007.LevelUp"&&patch.PatchMethod.Name=="Harvest_Postfix"&&
-            patch.PatchMethod.DeclaringType?.FullName=="LevelUp.Patches.CropPatches");
-        if(postfix==null)return;
-        try
-        {
-            var method=postfix.PatchMethod;
-            var parameters=method.GetParameters();
-            if(!method.IsStatic||method.ReturnType!=typeof(void)||parameters.Length!=6||
-                parameters[0].ParameterType!=typeof(Crop))
-                throw new InvalidOperationException("Unexpected Level Up harvest postfix signature.");
-            var field=AccessTools.Field(method.DeclaringType,"_bonusApplier");
-            var property=field==null?null:AccessTools.Property(field.FieldType,"CurrentExtraCropChance");
-            if(field==null||!field.IsStatic||property==null||property.PropertyType!=typeof(float)||
-                property.GetGetMethod()==null)
-                throw new InvalidOperationException("Level Up harvest bonus accessor unavailable.");
-            // 仅包裹明确识别的后置补丁方法；不卸载第三方 Harmony 补丁，不改变未绑定作物。
-            // 先安装此门禁，再重建本模组的 Crop.harvest 补丁链。
-            harmony.Patch(method,prefix:new HarmonyMethod(typeof(SmapiPlantRemovalHook),
-                nameof(LevelUpHarvestPostfixPrefix)));
-            levelUpExtraCropChance=()=>field.GetValue(null) is object applier&&
-                property.GetValue(applier) is float chance&&float.IsFinite(chance)&&chance>0f?chance:0d;
-            monitor?.Log("Level Up harvest compatibility enabled: managed bonus crops use Host harvest transactions.",LogLevel.Info);
-        }
-        catch(Exception ex)
-        {
-            monitor?.Log($"Level Up harvest compatibility unavailable; bonus crops may lack genetic binding: {ex.Message}",LogLevel.Warn);
-        }
-    }
-
-    /// <summary>读取第三方当前奖励概率；未安装或不可读取时不增加产量。</summary>
-    internal static double LevelUpExtraCropChance()
-    {
-        try{return levelUpExtraCropChance?.Invoke()??0d;}
-        catch{return 0d;}
-    }
-
-    private static bool LevelUpHarvestPostfixPrefix(Crop __0)
-        =>__0==null||(!ReferenceEquals(managedHarvestCrop,__0)&&
-            !__0.modData.ContainsKey(SmapiMaterialBinding.Key));
-
-    private static Exception? HarvestFinalizer(Exception? __exception,Crop? __state)
-    {
-        managedHarvestCrop=__state;
+        SmapiHarvestSupplementHook.End(__state);
         return __exception;
     }
 
@@ -133,12 +86,11 @@ internal static class SmapiPlantRemovalHook
 
     /// <summary>所有已绑定 Crop.harvest 调用均由 Host 事务接管；失败时阻止原版先产出再移除。</summary>
     private static bool HarvestPrefix(Crop __instance,int xTile,int yTile,HoeDirt soil,
-        JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest,ref bool __result,out Crop? __state)
+        JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest,ref bool __result,out SmapiHarvestSupplementHook.ScopeState? __state)
     {
-        __state=managedHarvestCrop;
+        __state=SmapiHarvestSupplementHook.Begin(__instance,junimoHarvester==null);
         if(!__instance.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;
-        managedHarvestCrop=__instance;
         try
         {
             // 所有已绑定植株始终由 Host 接管；不支持或事务失败时返回 false，绝不回退原版产物路径。

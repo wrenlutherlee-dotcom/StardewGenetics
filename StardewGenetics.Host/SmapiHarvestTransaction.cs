@@ -24,6 +24,7 @@ internal sealed class SmapiHarvestTransaction
     private readonly HostHarvestTraitPlanner? traitPlanner;
     private readonly CalculationRandom bonusRandom;
     private readonly HostBreedingBindingIndex? breedingMappings;
+    private readonly IReadOnlyDictionary<string,string> supplementSpecies;
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
         HostJointTransactionExecutor transactions,byte[] secret,
@@ -40,10 +41,20 @@ internal sealed class SmapiHarvestTransaction
         if(hasYield||hasRegrowth)
             traitPlanner=new HostHarvestTraitPlanner(core.Phenotypes,yieldBonusEffectIds,
                 regrowthSpeedEffectIds,bonusRandom);
+        supplementSpecies=new Dictionary<string,string>(StringComparer.Ordinal);
         try
         {
+            var catalog=core.Query.GetCatalog().Bindings;
+            var cultivatedSpecies=catalog.Where(binding=>binding.AdapterId=="stardew"&&
+                binding.Role==MaterialRoles.Plant&&binding.CarrierDefinitionId==null&&!string.IsNullOrWhiteSpace(binding.SpeciesId))
+                .Select(binding=>binding.SpeciesId!).ToHashSet(StringComparer.Ordinal);
+            supplementSpecies=catalog.Where(binding=>binding.AdapterId=="stardew"&&binding.Role==MaterialRoles.Harvest&&
+                binding.CarrierDefinitionId==null&&cultivatedSpecies.Contains(binding.SpeciesId)&&
+                HostFounderCandidateSelection.IsEligibleAsexualHarvest(true,
+                    core.Bindings.Find("stardew",binding.ObjectId,MaterialRoles.Item),binding,binding.SpeciesId,true))
+                .ToDictionary(binding=>binding.ObjectId,binding=>binding.SpeciesId!,StringComparer.Ordinal);
             breedingMappings=new HostBreedingBindingIndex(core.Bindings,
-                core.Query.GetCatalog().Bindings,core.ReproductionRules.Export());
+                catalog,core.ReproductionRules.Export());
         }
         catch(Exception)
         {
@@ -97,20 +108,13 @@ internal sealed class SmapiHarvestTransaction
         string DeriveOutputId(string parent,long cycle,int count,int index)
             =>HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,parent,cycle,count,index);
 
-        int ExtraYield(string materialId,long cycle,int quantity,int maximum)
-        {
-            double chance=SmapiPlantRemovalHook.LevelUpExtraCropChance();
-            string id=materialId+":"+cycle.ToString(CultureInfo.InvariantCulture);
-            return HostHarvestTraits.CalculateYieldQuantity(quantity,maximum,chance,
-                ()=>bonusRandom.Create(saveId,"levelup-harvest-yield",id,"core.harvest:"+id).NextDouble())-quantity;
-        }
         var cropFingerprints=new HostCropFingerprintCache();
         long observeStarted=PerformanceDiagnostics.Start();
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
             DeriveOutputId,null,out var observedSnapshot,out var observations,
-            traitPlanner:traitPlanner,merge:core.Merge,core:core,extraYield:ExtraYield,
+            traitPlanner:traitPlanner,merge:core.Merge,core:core,
             cropFingerprints:cropFingerprints);
         PerformanceDiagnostics.Stop("host.harvest.observe.ms",observeStarted);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity||
@@ -204,8 +208,11 @@ internal sealed class SmapiHarvestTransaction
 
         if(status==JointCommitStatus.Committed)
         {
-            if(proof.ExternalBonusQuantity>0)
-                PerformanceDiagnostics.Increment("host.harvest.levelup_bonus",proof.ExternalBonusQuantity);
+            // Only the committed authoritative harvest can authorize supplemental outputs.
+            if(proof.Junimo==null)
+                SmapiHarvestSupplementHook.MarkCommitted(crop,saveId,proof.Evidence.MaterialId,
+                    proof.Evidence.MaturityCycle,proof.Evidence.SpeciesId,proof.Evidence.HarvestObjectId,
+                    currentState.Lifecycle.Find(proof.Evidence.MaterialId),supplementSpecies);
             if(proof.Junimo==null)ApplyVanillaHarvestFeedback(proof);
             // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
             // performs its normal destroyCrop call against an already-empty slot.

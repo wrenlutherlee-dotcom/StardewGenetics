@@ -25,6 +25,7 @@ internal static class SmapiInventoryAddHook
     private static bool Prefix(Farmer __instance,Item item,List<Item>? affected_items_list,
         ref Item? __result)
     {
+        SmapiHarvestSupplementHook.ObserveIncoming(__instance,item);
         if(handler!=null&&handler(__instance,item,affected_items_list,out var handled))
         {
             __result=handled;

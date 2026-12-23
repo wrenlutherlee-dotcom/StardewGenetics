@@ -1427,9 +1427,67 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return true;
     }
 
+    /// <summary>Supplemental harvest registration is inventory-only, never another Crop mutation.
+    /// Accept only complete one-to-one player-slot evidence with the exact serialized plan.</summary>
+    internal static bool IsHarvestSupplementInventoryOnly(JointInventoryIntent intent)
+    {
+        if(intent?.Core?.Events is not {Count:1} events||
+            events[0] is not {Type:"core.material.harvest.supplement.registered"} evt||
+            intent.Inventory is not { } plan||plan.AdapterId!="stardew.inventory"||
+            intent.Core.Id!=plan.TransactionId||evt.SubjectId!=plan.TransactionId||
+            !plan.TransactionId.StartsWith("host.harvest-supplement-transaction.",StringComparison.Ordinal)||
+            plan.Changes is not {Count:>0} changes)return false;
+        try
+        {
+            using var document=JsonDocument.Parse(evt.Payload);
+            var data=document.RootElement;
+            var recorded=JsonSerializer.Deserialize<GeneticInventoryPlan>(data.GetProperty("Plan").GetRawText());
+            if(recorded==null||recorded.TransactionId!=plan.TransactionId||
+                recorded.AdapterId!=plan.AdapterId||recorded.ExpectedRevision!=plan.ExpectedRevision||
+                !recorded.Changes.SequenceEqual(changes))return false;
+            var entries=data.GetProperty("Entries");
+            if(entries.ValueKind!=JsonValueKind.Array||entries.GetArrayLength()!=changes.Count)return false;
+            var addresses=new HashSet<InventoryAddress>();
+            var ids=new HashSet<string>(StringComparer.Ordinal);
+            string? player=null;
+            string? save=null;
+            for(int i=0;i<changes.Count;i++)
+            {
+                var change=changes[i];
+                var entry=entries[i];
+                if(change is not {Before:null,After:{ } after}||
+                    change.Address==null||!IsCanonicalPlayerSlot(change.Address)||
+                    after.Address!=change.Address||after.Quantity<=0||
+                    change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                    !addresses.Add(change.Address)||!ids.Add(after.MaterialId)||
+                    string.IsNullOrWhiteSpace(after.MaterialId)||
+                    !after.MaterialId.StartsWith("host.harvest-supplement-material.",StringComparison.Ordinal)||
+                    JsonSerializer.Deserialize<InventoryAddress>(entry.GetProperty("Address").GetRawText())!=change.Address||
+                    entry.GetProperty("MaterialId").GetString()!=after.MaterialId||
+                    entry.GetProperty("Quantity").GetInt32()!=after.Quantity||
+                    string.IsNullOrWhiteSpace(entry.GetProperty("PhysicalFingerprint").GetString())||
+                    string.IsNullOrWhiteSpace(entry.GetProperty("SpeciesId").GetString())||
+                    string.IsNullOrWhiteSpace(entry.GetProperty("ParentId").GetString())||
+                    entry.GetProperty("ParentId").GetString()==after.MaterialId||
+                    entry.GetProperty("Cycle").GetInt64()<0||
+                    entry.GetProperty("QualifiedItemId").GetString()?.StartsWith("(O)",StringComparison.Ordinal)!=true||
+                    entry.GetProperty("Inherited").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return false;
+                string? saveId=entry.GetProperty("SaveId").GetString();
+                if(string.IsNullOrWhiteSpace(saveId))return false;
+                player??=change.Address.ContainerId;
+                save??=saveId;
+                if(player!=change.Address.ContainerId||save!=saveId)return false;
+            }
+            return true;
+        }
+        catch{return false;}
+    }
+
     /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
+        if(IsHarvestSupplementInventoryOnly(intent))return true;
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
         if(HostEngineeringIntentValidation.IsEngineeringInventoryOnly(intent))return true;

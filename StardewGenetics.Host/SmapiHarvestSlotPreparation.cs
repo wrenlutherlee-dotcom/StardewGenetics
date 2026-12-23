@@ -50,7 +50,6 @@ internal sealed record SmapiHarvestSlotProof(
     internal HostHarvestTraitPlanner? TraitPlanner {get;init;}
     internal HostHarvestTraitValues? TraitValues {get;init;}
     internal GeneticRecord? TraitRecord {get;init;}
-    internal int ExternalBonusQuantity {get;init;}
     internal HostCropFingerprintCache? CropFingerprints {get;init;}
 }
 
@@ -101,7 +100,7 @@ internal static class SmapiHarvestSlotPreparation
         HostHarvestTraitPlanner? traitPlanner=null,HostHarvestTraitValues? precomputedTraitValues=null,
         IReadOnlyList<SmapiHarvestOutputSlot>? reservedPlayerOutputs=null,
         MaterialMergeService? merge=null,GeneticsCore? core=null,
-        Func<string,long,int,int,int>? extraYield=null,HostCropFingerprintCache? cropFingerprints=null)
+        HostCropFingerprintCache? cropFingerprints=null)
     {
         snapshot=null;
         observations=Array.Empty<ObservedInventorySlot>();
@@ -166,10 +165,6 @@ internal static class SmapiHarvestSlotPreparation
         int quantity=traitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,traitValues,
             saveId,materialId,cycle)??harvest.Quantity;
         if(quantity<1||quantity>harvest.MaximumStackSize)return null;
-        // 额外收获奖励已局限于本次预检；重验仅使用冻结数量，不重新抽样。
-        int externalBonus=junimo?0:extraYield?.Invoke(materialId,cycle,quantity,harvest.MaximumStackSize)??0;
-        if(externalBonus<0||externalBonus>harvest.MaximumStackSize-quantity)return null;
-        quantity+=externalBonus;
         int vanillaRegrowDays=crop.GetData()?.RegrowDays??-1;
         int regrowDays=traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)??vanillaRegrowDays;
 
@@ -355,7 +350,7 @@ internal static class SmapiHarvestSlotPreparation
             {OutputSlots=Array.AsReadOnly(outputProofs),OrdinarySideProductId=harvest.OrdinarySideProductId,
              IsPot=pot,Junimo=junimoHarvester,JunimoHutOwner=junimoHutOwner,TraitPlanner=traitPlanner,
              TraitValues=traitValues,TraitRecord=traitPlanner==null?null:resolved.Binding.Material.Record,
-             ExternalBonusQuantity=externalBonus,CropFingerprints=cropFingerprints};
+             CropFingerprints=cropFingerprints};
     }
 
     /// <summary>在产物已写入后仅重新验证 Crop 本身，不要求预留背包槽仍为空。</summary>
@@ -415,9 +410,6 @@ internal static class SmapiHarvestSlotPreparation
         var traitValues=proof.TraitValues;
         int quantity=proof.TraitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,
             traitValues,saveId,proof.Evidence.MaterialId,cycle)??harvest.Quantity;
-        if(proof.ExternalBonusQuantity<0||proof.ExternalBonusQuantity>harvest.MaximumStackSize-quantity||
-            (proof.IsJunimoRoute&&proof.ExternalBonusQuantity!=0))return false;
-        quantity+=proof.ExternalBonusQuantity;
         int vanillaRegrowDays=proof.Crop.GetData()?.RegrowDays??-1;
         int regrowDays=proof.TraitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)??vanillaRegrowDays;
         if(quantity!=proof.OutputQuantity||regrowDays!=proof.RegrowDays||(regrowDays>0)!=proof.Regrows)

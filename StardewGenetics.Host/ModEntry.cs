@@ -2369,6 +2369,18 @@ public sealed class ModEntry : Mod
                 }
                 else Monitor.Log("Missing founder reconstruction skipped because the joint recovery journal is not clear.",LogLevel.Trace);
             }
+            var supplements=founderBootstrap.RegisterHarvestSupplements(player);
+            if(supplements.LastStatus==JointCommitStatus.RecoveryRequired)
+            {
+                founderBootstrapBlocked=true;
+                save.BlockTransactions();
+                Monitor.Log("Supplemental harvest registration requires recovery.",LogLevel.Error);
+                return;
+            }
+            if(supplements.LastStatus==JointCommitStatus.Rejected)
+                Monitor.Log("Supplemental harvest registration rejected; physical rewards retained.",LogLevel.Warn);
+            if(supplements.Registered>0)
+                Monitor.Log($"Registered {supplements.Registered} supplemental harvest stack(s).",LogLevel.Trace);
             var report=founderBootstrap.RegisterMappedPlayerItems(player);
             if(report.LastStatus==JointCommitStatus.RecoveryRequired)
             {
@@ -2900,6 +2912,9 @@ public sealed class ModEntry : Mod
             bool unresolvedRemote=false;
             if(Context.ScreenId==0&&Context.IsMainPlayer)
             {
+                // InventoryChanged may be coalesced or a quick save may precede it.
+                if(Game1.player!=null&&SmapiHarvestSupplementHook.HasInventoryCandidates)
+                    TryRegisterFounders(Game1.player);
                 startup?.NotifySaveSessionChanged(HostSaveSessionState.Saving);
                 if(Context.IsMultiplayer)
                 {
@@ -3102,6 +3117,7 @@ public sealed class ModEntry : Mod
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiConsumptionHook.ClearBuybackStocks();
+        SmapiHarvestSupplementHook.Reset();
         SmapiSpecialOrderRewardHook.ResetState();
         SmapiMailAttachmentHook.ResetState();
         resourceSession?.Close();

@@ -32,6 +32,48 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Theory]
+    [InlineData("valid",true)]
+    [InlineData("quantity",false)]
+    [InlineData("missing-entry",false)]
+    [InlineData("duplicate",false)]
+    [InlineData("foreign-player",false)]
+    [InlineData("missing-source",false)]
+    [InlineData("negative-cycle",false)]
+    [InlineData("wrong-slot",false)]
+    [InlineData("wrong-event",false)]
+    public void SupplementHistoryRequiresExactBatchAndSourceEvidence(string scenario,bool accepted)
+    {
+        const string tx="host.harvest-supplement-transaction.test";
+        const string adapter="stardew.inventory";
+        var a=new InventoryAddress(adapter,"player:42","0");
+        var b=new InventoryAddress(adapter,scenario=="foreign-player"?"player:43":"player:42","1");
+        var materialA="host.harvest-supplement-material.a";
+        var materialB=scenario=="duplicate"?materialA:"host.harvest-supplement-material.b";
+        var plan=new GeneticInventoryPlan(tx,adapter,0,new[]{
+            new InventorySlotChange(a,null,new GeneticInventorySlot(a,materialA,1)),
+            new InventorySlotChange(b,null,new GeneticInventorySlot(b,materialB,2))
+        });
+        object Entry(InventoryAddress address,string material,int quantity,bool inherited)=>new
+        {
+            Address=address,MaterialId=material,Quantity=quantity,PhysicalFingerprint="fingerprint",
+            SaveId="save",ParentId=scenario=="missing-source"?"":"parent",Cycle=scenario=="negative-cycle"?-1L:0L,
+            SpeciesId=inherited?"parsnip":"cauliflower",QualifiedItemId=inherited?"(O)24":"(O)190",
+            Inherited=inherited
+        };
+        var entries=new List<object>{Entry(a,materialA,1,true)};
+        if(scenario!="missing-entry")
+            entries.Add(Entry(scenario=="wrong-slot"?a:b,materialB,scenario=="quantity"?3:2,false));
+        string payload=System.Text.Json.JsonSerializer.Serialize(new {Plan=plan,Entries=entries});
+        var intent=new JointInventoryIntent(new PreparedTransaction(tx,"fingerprint",0,"candidate")
+        {
+            Events=new[]{new GeneticEventDraft(scenario=="wrong-event"?"core.harvest":
+                "core.material.harvest.supplement.registered",tx,payload)}
+        },plan);
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsHarvestSupplementInventoryOnly(intent));
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+    }
+
+    [Theory]
     [InlineData("food",1,true)]
     [InlineData("gift",1,true)]
     [InlineData("sale",10,true)]

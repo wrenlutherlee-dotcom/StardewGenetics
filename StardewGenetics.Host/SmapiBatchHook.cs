@@ -85,6 +85,7 @@ internal static class SmapiBatchHook
         if(checkingCompatibility)return true;
         var otherItem=other as Item;
         if(IsManaged(__instance)||IsManaged(otherItem)||
+            SmapiHarvestSupplementHook.IsPending(__instance)||SmapiHarvestSupplementHook.IsPending(otherItem)||
             !SmapiMarketPricingHook.CanMergeShippingPayloads(__instance,otherItem))
         {
             __result=false;return false;
@@ -94,6 +95,7 @@ internal static class SmapiBatchHook
     private static bool AddStackPrefix(Item __instance,Item otherStack,ref int __result)
     {
         if(IsManaged(__instance)||IsManaged(otherStack)||
+            SmapiHarvestSupplementHook.IsPending(__instance)||SmapiHarvestSupplementHook.IsPending(otherStack)||
             !SmapiMarketPricingHook.CanMergeShippingPayloads(__instance,otherStack))
         {
             __result=otherStack?.Stack??0;return false;

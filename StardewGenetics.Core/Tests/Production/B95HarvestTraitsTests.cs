@@ -504,22 +504,33 @@ public sealed class B95HarvestTraitsTests
     }
 
     [Fact]
-    public void LevelUpExtraYieldIsPlannedBeforePhysicalOutputsAndDoesNotRepeatDuringRevalidation()
+    public void SupplementalHarvestUsesCommittedSourceAndGenericItemIngressRatherThanModSpecificRolls()
     {
         string slots=Read("StardewGenetics.Host","SmapiHarvestSlotPreparation.cs");
-        Assert.Contains("quantity+=externalBonus;",slots,StringComparison.Ordinal);
-        Assert.Contains("quantity+=proof.ExternalBonusQuantity;",slots,StringComparison.Ordinal);
-        Assert.Contains("ExternalBonusQuantity=externalBonus",slots,StringComparison.Ordinal);
-        Assert.Contains("junimo?0:extraYield?.Invoke",slots,StringComparison.Ordinal);
-        Assert.True(slots.IndexOf("quantity+=externalBonus;",StringComparison.Ordinal)<
-            slots.IndexOf("var outputs=new List<SmapiHarvestOutputSlot>(quantity);",StringComparison.Ordinal));
+        Assert.DoesNotContain("ExternalBonusQuantity",slots,StringComparison.Ordinal);
         string hook=Read("StardewGenetics.Host","SmapiPlantRemovalHook.cs");
-        Assert.Contains("skint007.LevelUp",hook,StringComparison.Ordinal);
-        Assert.Contains("LevelUpHarvestPostfixPrefix",hook,StringComparison.Ordinal);
-        Assert.Contains("!__0.modData.ContainsKey(SmapiMaterialBinding.Key)",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("LevelUp",hook,StringComparison.Ordinal);
+        Assert.Contains("SmapiHarvestSupplementHook.Begin",hook,StringComparison.Ordinal);
+        Assert.Contains("SmapiHarvestSupplementHook.End",hook,StringComparison.Ordinal);
         string transaction=Read("StardewGenetics.Host","SmapiHarvestTransaction.cs");
-        Assert.Contains("levelup-harvest-yield",transaction,StringComparison.Ordinal);
-        Assert.Contains("extraYield:ExtraYield",transaction,StringComparison.Ordinal);
+        Assert.Contains("SmapiHarvestSupplementHook.MarkCommitted",transaction,StringComparison.Ordinal);
+        Assert.True(transaction.IndexOf("if(status==JointCommitStatus.Committed)",StringComparison.Ordinal)<
+            transaction.IndexOf("SmapiHarvestSupplementHook.MarkCommitted",StringComparison.Ordinal));
+        Assert.DoesNotContain("extraYield",transaction,StringComparison.Ordinal);
+        string supplement=Read("StardewGenetics.Host","SmapiHarvestSupplementHook.cs");
+        Assert.Contains("ConditionalWeakTable<Item,Pending>",supplement,StringComparison.Ordinal);
+        Assert.Contains("ConditionalWeakTable<Debris,Source>",supplement,StringComparison.Ordinal);
+        Assert.Contains("!SmapiBatchHook.IsManaged(item)",supplement,StringComparison.Ordinal);
+        Assert.Contains("source.CultivatedHarvests.ContainsKey",supplement,StringComparison.Ordinal);
+        string ingress=Read("StardewGenetics.Host","SmapiInventoryAddHook.cs");
+        Assert.Contains("SmapiHarvestSupplementHook.ObserveIncoming",ingress,StringComparison.Ordinal);
+        string pickup=Read("StardewGenetics.Host","SmapiGroundPickupHook.cs");
+        Assert.Contains("SmapiHarvestSupplementHook.BeginPickup",pickup,StringComparison.Ordinal);
+        string bootstrap=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
+        Assert.Contains("HarvestPreparation.HasAnyReceipt",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("state.Lifecycle.Track(parent.Record with {MaterialId=null}",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("CreateTrackedFounder(state,candidate.RewardSpecies",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("HostJointRecoveryJournal.IsHarvestSupplementInventoryOnly",bootstrap,StringComparison.Ordinal);
     }
 
     private static string RepoRoot()

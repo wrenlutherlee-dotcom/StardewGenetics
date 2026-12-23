@@ -222,6 +222,157 @@ internal sealed class SmapiFounderBootstrap
             :new(0,status,new[]{new InventoryScanIssue(firstAddress,"missing-founder-transaction-"+status)});
     }
 
+    /// <summary>
+    /// Register a batch of exact, previously observed supplemental harvest items in-place.
+    /// This never changes the quantity, quality or physical item, and never re-harvests the Crop.
+    /// </summary>
+    internal FounderBootstrapReport RegisterHarvestSupplements(Farmer player)
+    {
+        FounderBootstrapReport None()=>new(0,null,Array.Empty<InventoryScanIssue>());
+        FounderBootstrapReport Reject()=>new(0,JointCommitStatus.Rejected,Array.Empty<InventoryScanIssue>());
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||!session.CanBeginTransaction||
+            !core.RulesFrozen||!SmapiHarvestSupplementHook.HasInventoryCandidates)return None();
+        var pending=SmapiHarvestSupplementHook.InventoryCandidates(player);
+        if(pending.Count==0)
+        {
+            SmapiHarvestSupplementHook.CompleteInventoryCandidates(Array.Empty<Item>());
+            return None();
+        }
+
+        var snapshot=session.Store.Read();
+        var saveId=snapshot.SaveId;
+        var current=TransactionStateCache.ReadOnlyState(snapshot,session.Restore);
+        if(current==null)return new(0,JointCommitStatus.RecoveryRequired,Array.Empty<InventoryScanIssue>());
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,current.Lifecycle.Find,
+            out var observations,null,current.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        if(scan.Snapshot==null||scan.Issues.Count!=0)return Reject();
+        var baseline=scan.Snapshot;
+        string playerId=SmapiItemContainer.Player(player).Id;
+        var candidates=new List<(Item Item,ObservedInventorySlot Observed,SmapiHarvestSupplementHook.Source Source,
+            string RewardSpecies,string RewardItemId,TrackedMaterial? Parent,string MaterialId)>();
+        var rejected=new List<Item>();
+        foreach(var (index,item,proof) in pending)
+        {
+            var source=proof.Source;
+            var address=new InventoryAddress(baseline.AdapterId,playerId,SmapiItemContainer.PlayerSlotId(index));
+            var observed=observations.SingleOrDefault(slot=>slot.Address==address);
+            // In addition to the exact live object, require an authoritative receipt for this Crop cycle.
+            // Do not interpret arbitrary same-ID objects, mixed seeds, wild forage or other side products as rewards.
+            bool valid=source.SaveId==saveId&&source.Cycle>=0&&
+                HarvestPreparation.HasAnyReceipt(session.Store,source.ParentId,source.Cycle)&&
+                ReferenceEquals(player.Items[index],item)&&!SmapiBatchHook.IsManaged(item)&&
+                item.QualifiedItemId==proof.QualifiedItemId&&
+                source.CultivatedHarvests.TryGetValue(proof.QualifiedItemId,out var mappedSpecies)&&
+                mappedSpecies==proof.SpeciesId&&observed!=null&&
+                observed.Binding==null&&observed.InheritanceCarrierBinding==null&&
+                observed.Quantity==proof.Quantity&&observed.PhysicalFingerprint==proof.Fingerprint&&
+                observed.SpeciesId==proof.SpeciesId&&
+                HostFounderCandidateSelection.IsEligibleAsexualHarvest(true,
+                    core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Item),
+                    core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Harvest),
+                    proof.SpeciesId,true)&&core.Definitions.TryGetSpecies(proof.SpeciesId,out _);
+            // A reward of a different mapped cultivated crop has proven reward provenance but no
+            // matching biological parent; register its own default founder, never the trigger crop's genes.
+            var parent=proof.QualifiedItemId==source.QualifiedItemId&&proof.SpeciesId==source.SpeciesId
+                ?source.Parent:null;
+            if(!valid||(parent!=null&&(parent.Record.MaterialId!=source.ParentId||
+                parent.Record.Material.Kind!=GeneticMaterialKind.Individual||
+                parent.Record.Material.Identity.SpeciesId!=proof.SpeciesId)))
+            {
+                rejected.Add(item);
+                continue;
+            }
+            string materialId=HostStableIdentity.Derive(secret,"harvest-supplement-material",saveId,
+                source.ParentId,source.Cycle.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                address.ContainerId,address.SlotId,proof.Fingerprint);
+            if(current.Lifecycle.Find(materialId)!=null||current.Lifecycle.FindCarrier(materialId)!=null)
+            {
+                rejected.Add(item);
+                continue;
+            }
+            candidates.Add((item,observed!,source,proof.SpeciesId,proof.QualifiedItemId,parent,materialId));
+        }
+        if(candidates.Count==0)
+        {
+            SmapiHarvestSupplementHook.CompleteInventoryCandidates(rejected);
+            return Reject();
+        }
+        string transactionId=HostStableIdentity.Derive(secret,"harvest-supplement-transaction",
+            new[]{saveId}.Concat(candidates.Select(c=>c.MaterialId)).ToArray());
+        var changes=new List<InventorySlotChange>();
+        foreach(var candidate in candidates)
+        {
+            var single=FounderInventoryPlan.Register(transactionId,baseline,candidate.Observed,candidate.MaterialId);
+            if(single==null)return Reject();
+            changes.AddRange(single.Changes);
+        }
+        var plan=new GeneticInventoryPlan(transactionId,baseline.AdapterId,baseline.Revision,changes.ToArray());
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
+        if(guard==null||!GeneticInventoryValidation.TryProject(baseline,plan,out _))return Reject();
+        string payload=JsonSerializer.Serialize(new
+        {
+            Plan=plan,
+            Entries=candidates.Select(c=>new
+            {
+                Address=c.Observed.Address,Quantity=c.Observed.Quantity,PhysicalFingerprint=c.Observed.PhysicalFingerprint,
+                c.Source.SaveId,c.Source.ParentId,c.Source.Cycle,SpeciesId=c.RewardSpecies,QualifiedItemId=c.RewardItemId,
+                c.MaterialId,Inherited=c.Parent!=null
+            }).ToArray()
+        });
+        string fingerprint=HostStableIdentity.Fingerprint("host.harvest.supplement.v1",
+            core.EffectiveRuleFingerprint!,payload);
+        var time=new GeneticTime("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var result=new CoreTransactions(session.Store,session.Restore).Prepare(
+            transactionId,fingerprint,snapshot.Revision,state=>
+            {
+                try
+                {
+                    foreach(var candidate in candidates)
+                    {
+                        // Use the exact genetic record captured at harvest, not a later generation or a new random roll.
+                        if(candidate.Parent is { } parent)
+                            state.Lifecycle.Track(parent.Record with {MaterialId=null},candidate.MaterialId,
+                                candidate.Observed.Quantity,time,transactionId+":"+candidate.MaterialId,parent.Level);
+                        else
+                        {
+                            // Only proven harvest provenance may fall back to the species' existing default founder.
+                            // For colored objects, require exact color phenotype as in ordinary founder registration.
+                            var founderRandom=random.Create(saveId,"harvest-supplement-founder",candidate.MaterialId,fingerprint);
+                            Func<GeneticRecord,bool>? predicate=null;
+                            if(candidate.Item is ColoredObject colored)
+                            {
+                                var color=colored.color.Value;
+                                var selection=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects);
+                                var selected=selection.Select(core.InitialMaterials,candidate.RewardSpecies,
+                                    new FlowerColor(color.R,color.G,color.B),founderRandom,null);
+                                if(selected==null)return false;
+                                predicate=record=>record.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
+                                    record.Material.Genes.Count==selected.Material.Genes.Count&&
+                                    record.Material.Genes.All(pair=>selected.Material.Genes.TryGetValue(pair.Key,out var alleles)&&
+                                        pair.Value.SequenceEqual(alleles));
+                            }
+                            core.InitialMaterials.CreateTrackedFounder(state,candidate.RewardSpecies,candidate.MaterialId,
+                                candidate.Observed.Quantity,time,
+                                HostStableIdentity.Derive(secret,"founder-event",candidate.MaterialId),
+                                HostStableIdentity.Derive(secret,"founder-node",candidate.MaterialId),
+                                HostStableIdentity.Derive(secret,"founder-family",candidate.MaterialId),
+                                founderRandom,null,HistoryLevel.Basic,predicate);
+                        }
+                    }
+                    return true;
+                }
+                catch(ArgumentException){return false;}
+                catch(InvalidOperationException){return false;}
+            },out var prepared,new[]{new GeneticEventDraft("core.material.harvest.supplement.registered",transactionId,payload)});
+        if(result.Status!=TransactionStatus.Prepared||prepared==null)return Reject();
+        var status=transactions.Execute(player,prepared,baseline,plan,guard,_=>null,
+            HostJointRecoveryJournal.IsHarvestSupplementInventoryOnly);
+        if(status==JointCommitStatus.Committed)
+            SmapiHarvestSupplementHook.CompleteInventoryCandidates(candidates.Select(c=>c.Item).Concat(rejected));
+        return new(status==JointCommitStatus.Committed?candidates.Count:0,status,Array.Empty<InventoryScanIssue>());
+    }
+
     /// <summary>为机器输入中已映射但未绑定的收获物建立始祖身份；成功后返回真实绑定。</summary>
     internal bool TryRegisterMappedHarvestInput(Farmer player,int index,Item expected)
     {

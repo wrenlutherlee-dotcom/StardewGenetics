@@ -22,7 +22,8 @@ internal static class SmapiGroundPickupHook
         callback=handle;
         retire=handleRetirement??throw new ArgumentNullException(nameof(handleRetirement));
         canAccept=canAcceptManagedItem;
-        harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(Prefix)));
+        harmony.Patch(target,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(Prefix)),
+            finalizer:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(CollectFinalizer)));
         harmony.Patch(update,postfix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(UpdatePostfix)));
         if(canAccept!=null)
             harmony.Patch(accept,prefix:new HarmonyMethod(typeof(SmapiGroundPickupHook),nameof(AcceptPrefix)));
@@ -45,11 +46,18 @@ internal static class SmapiGroundPickupHook
         __result=retire?.Invoke(__instance,location)??false;
     }
 
-    private static bool Prefix(Debris __instance,Farmer farmer,ref bool __result)
+    private static bool Prefix(Debris __instance,Farmer farmer,ref bool __result,
+        out SmapiHarvestSupplementHook.PickupState? __state)
     {
+        __state=SmapiHarvestSupplementHook.BeginPickup(__instance,farmer);
         if(__instance.item is not Item item||!item.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;
         __result=callback?.Invoke(__instance,farmer)??false;
         return false;
+    }
+    private static Exception? CollectFinalizer(Exception? __exception,SmapiHarvestSupplementHook.PickupState? __state)
+    {
+        SmapiHarvestSupplementHook.EndPickup(__state);
+        return __exception;
     }
 }
