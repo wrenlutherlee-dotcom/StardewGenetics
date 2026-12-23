@@ -73,7 +73,7 @@ internal sealed class SmapiMaturityTransaction
                     !MaturityPreparation.HasReceipt(session.Store,materialId,cycle); // 无收获证据才允许保持当前周期。
             if(!crop.fullyGrown.Value||previousHarvest<=previousMaturity||previousHarvest>snapshot.Revision)return false;
         }
-        else if(crop.fullyGrown.Value)return false;
+        else if(crop.fullyGrown.Value&&!HasAdoptedReceipt(dirt,crop,snapshot.SaveId,materialId,mapping.SpeciesId))return false;
 
         if(MaturityPreparation.TryGetReceiptRevision(session.Store,materialId,cycle,out var existing))
         {
@@ -110,6 +110,23 @@ internal sealed class SmapiMaturityTransaction
             try{committedReceipt(committedResult.Receipt);}catch{}
         }
         return marked;
+    }
+
+    internal bool IsAdoptedFirstCycle(HoeDirt dirt,Crop crop)
+    {
+        if(crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key)||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||
+            !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null)return false;
+        var species=core.Bindings.Find("stardew",crop.netSeedIndex.Value,MaterialRoles.Plant)?.SpeciesId;
+        string saveId=session.Store.Read().SaveId;
+        return binding.SaveId==saveId&&species!=null&&HasAdoptedReceipt(dirt,crop,saveId,binding.MaterialId,species);
+    }
+
+    private bool HasAdoptedReceipt(HoeDirt dirt,Crop crop,string saveId,string materialId,string speciesId)
+    {
+        var location=HostPlantSite.FindLocation(dirt);
+        return location!=null&&HostJointRecoveryJournal.HasAdoptedPlantReceipt(session.Store,saveId,
+            materialId,HostPlantSite.Address(location,dirt.Tile,dirt),speciesId,crop.netSeedIndex.Value);
     }
 
     private static bool WriteMarker(Crop crop,string saveId,string materialId,long cycle)

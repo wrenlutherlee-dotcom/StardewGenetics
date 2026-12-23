@@ -1342,6 +1342,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
             item.Intent.Inventory.Changes is not {Count:>0} changes)
             return false;
+        if(IsUnifiedBindingInventoryOnly(item.Intent))
+            return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null&&
+                events.All(evt=>evt.Type=="core.material.founder.registered")&&changes.All(change=>IsCanonicalPlayerSlot(change.Address));
         if(IsMissingFounderReconstruction(item.Intent))
             return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null;
         if(events.Count!=1||item.Intent.Core.Id.StartsWith("host.founder-reconstruction-transaction.",StringComparison.Ordinal))
@@ -1427,6 +1430,103 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         return true;
     }
 
+    /// <summary>One exact, source-independent registration batch. No physical removals or new game outputs.</summary>
+    internal static bool IsUnifiedBindingInventoryOnly(JointInventoryIntent intent)
+    {
+        if(intent?.Core?.Events is not {Count:>0} events||
+            intent.Inventory is not { } plan||plan.AdapterId!="stardew.inventory"||
+            intent.Core.Id!=plan.TransactionId||
+            !plan.TransactionId.StartsWith(HostFounderCandidateSelection.UnifiedTransactionPrefix,StringComparison.Ordinal)||
+            plan.Changes is not {Count:>0} changes||changes.Count!=events.Count)return false;
+        var addresses=new HashSet<InventoryAddress>();
+        var ids=new HashSet<string>(StringComparer.Ordinal);
+        string? save=null,player=null;
+        try
+        {
+            for(int i=0;i<changes.Count;i++)
+            {
+                var change=changes[i];
+                var evt=events[i];
+                if(change is not {Before:null,After:{ } after}||
+                    change.Address==null||after.Address!=change.Address||after.Quantity<=0||
+                    change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                    !addresses.Add(change.Address)||!ids.Add(after.MaterialId)||
+                    evt.SubjectId!=after.MaterialId)return false;
+                using var payload=JsonDocument.Parse(evt.Payload);
+                var data=payload.RootElement;
+                string? saveId=data.GetProperty("SaveId").GetString();
+                string? objectId=data.GetProperty("QualifiedItemId").GetString();
+                if(data.GetProperty("UnifiedBinding").ValueKind!=JsonValueKind.True||
+                    string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(objectId)||
+                    string.IsNullOrWhiteSpace(data.GetProperty("SpeciesId").GetString())||
+                    string.IsNullOrWhiteSpace(data.GetProperty("PhysicalFingerprint").GetString())||
+                    JsonSerializer.Deserialize<InventoryAddress>(data.GetProperty("Address").GetRawText())!=change.Address||
+                    data.GetProperty("Quantity").GetInt32()!=after.Quantity)return false;
+                save??=saveId;
+                if(save!=saveId)return false;
+                bool inherited=data.GetProperty("Inherited").GetBoolean();
+                bool plant=data.GetProperty("BindingKind").GetString()=="plant";
+                if(plant)
+                {
+                    if(inherited||after.Quantity!=1||
+                        !HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _)||
+                        !HostFounderCandidateSelection.TryGetAdoptedPlantTransaction(after.MaterialId,out var tx)||
+                        tx!=plan.TransactionId)return false;
+                }
+                else
+                {
+                    if(data.GetProperty("BindingKind").GetString()!="item"||
+                        !objectId.StartsWith("(O)",StringComparison.Ordinal)||
+                        !(IsCanonicalPlayerSlot(change.Address)||
+                          HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _)))return false;
+                    if(IsCanonicalPlayerSlot(change.Address))
+                    {
+                        player??=change.Address.ContainerId;
+                        if(player!=change.Address.ContainerId)return false;
+                    }
+                }
+                if(inherited)
+                {
+                    if(evt.Type!="core.material.harvest.supplement.registered"||
+                        !after.MaterialId.StartsWith("host.harvest-supplement-material.",StringComparison.Ordinal)||
+                        string.IsNullOrWhiteSpace(data.GetProperty("ParentId").GetString())||
+                        data.GetProperty("ParentId").GetString()==after.MaterialId||
+                        data.GetProperty("Cycle").GetInt64()<0)return false;
+                }
+                else if(evt.Type!="core.material.founder.registered"||
+                    (!plant&&!after.MaterialId.StartsWith("host.founder-material.",StringComparison.Ordinal))||
+                    data.GetProperty("ParentId").ValueKind!=JsonValueKind.Null||
+                    data.GetProperty("Cycle").ValueKind!=JsonValueKind.Null)return false;
+            }
+            return true;
+        }
+        catch{return false;}
+    }
+
+    internal static bool HasAdoptedPlantReceipt(ICoreTransactionStore store,string saveId,string materialId,
+        InventoryAddress address,string speciesId,string seedId)
+    {
+        if(!HostFounderCandidateSelection.TryGetAdoptedPlantTransaction(materialId,out var tx)||
+            store.Find(tx) is not { } receipt)return false;
+        var matches=receipt.Events.Where(evt=>evt.SubjectId==materialId).ToArray();
+        if(matches.Length!=1||matches[0].Type!="core.material.founder.registered")return false;
+        try
+        {
+            using var payload=JsonDocument.Parse(matches[0].Payload);
+            var data=payload.RootElement;
+            return data.GetProperty("UnifiedBinding").ValueKind==JsonValueKind.True&&
+                data.GetProperty("BindingKind").GetString()=="plant"&&
+                data.GetProperty("SaveId").GetString()==saveId&&
+                data.GetProperty("SpeciesId").GetString()==speciesId&&
+                data.GetProperty("QualifiedItemId").GetString()==seedId&&
+                data.GetProperty("Quantity").GetInt32()==1&&
+                data.GetProperty("Inherited").ValueKind==JsonValueKind.False&&
+                !string.IsNullOrWhiteSpace(data.GetProperty("PhysicalFingerprint").GetString())&&
+                JsonSerializer.Deserialize<InventoryAddress>(data.GetProperty("Address").GetRawText())==address;
+        }
+        catch{return false;}
+    }
+
     /// <summary>Supplemental harvest registration is inventory-only, never another Crop mutation.
     /// Accept only complete one-to-one player-slot evidence with the exact serialized plan.</summary>
     internal static bool IsHarvestSupplementInventoryOnly(JointInventoryIntent intent)
@@ -1487,7 +1587,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
-        if(IsHarvestSupplementInventoryOnly(intent))return true;
+        if(IsUnifiedBindingInventoryOnly(intent)||IsHarvestSupplementInventoryOnly(intent))return true;
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
         if(HostEngineeringIntentValidation.IsEngineeringInventoryOnly(intent))return true;
@@ -2597,7 +2697,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 mailAttachment!=null&&(verifyMailBefore==null||!verifyMailBefore(mailAttachment)))
                 return false;
             var changes=item.Intent.Inventory.Changes;
-            if(changes.Any(change=>!IsAuthorizedBatchSlot(change.Address,player)))return false;
+            bool unified=IsUnifiedBindingInventoryOnly(item.Intent);
+            if(changes.Any(change=>!IsAuthorizedBatchSlot(change.Address,player)&&
+                !(unified&&HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _))))return false;
             var before=changes.Select(change=>change.Before).OfType<GeneticInventorySlot>()
                 .ToDictionary(slot=>slot.MaterialId,StringComparer.Ordinal);
             foreach(var slot in before.Values)
@@ -2930,6 +3032,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         foreach(var item in HistoryOf(entry).Append(entry))
         {
             var plan=item.Intent.Inventory;
+            bool unified=IsUnifiedBindingInventoryOnly(item.Intent);
             var groundRemoval=ReadGroundRemoval(item);
             if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)return false;
             var addresses=new HashSet<InventoryAddress>();
@@ -2958,6 +3061,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                     if(cropProjection.TryGetValue(change.Address,out var previousCrop)&&
                         previousCrop!=change.Before)return false;
                     cropProjection[change.Address]=change.After;
+                    if(unified)inventoryTouched=true;
                 }
                 else if(change.Before==null&&change.After is { } groundOutput&&
                     item.CoreCompleted&&item.State==InventoryApplyState.Applied&&

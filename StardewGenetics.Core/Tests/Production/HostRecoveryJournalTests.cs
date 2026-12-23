@@ -74,6 +74,48 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Theory]
+    [InlineData("valid",true)]
+    [InlineData("quantity",false)]
+    [InlineData("missing-event",false)]
+    [InlineData("duplicate-id",false)]
+    [InlineData("wrong-plant-address",false)]
+    [InlineData("unknown-kind",false)]
+    [InlineData("missing-parent",false)]
+    [InlineData("foreign-save",false)]
+    public void UnifiedRegistrationRequiresOneExactProofPerExistingEntity(string scenario,bool accepted)
+    {
+        string tx=HostStableIdentity.Derive(new byte[32],"unified-binding-transaction","save","1");
+        var a=new InventoryAddress("stardew.inventory","player:42","0");
+        var b=HostPlantSlotAddress.Create("Farm",1,2);
+        var d=new InventoryAddress("stardew.inventory","player:42","1");
+        string item="host.founder-material.test";
+        string plant=HostFounderCandidateSelection.DeriveAdoptedPlantIdentity(new byte[32],tx,b);
+        string inherited=scenario=="duplicate-id"?item:"host.harvest-supplement-material.test";
+        var plan=new GeneticInventoryPlan(tx,a.AdapterId,0,new[]{
+            new InventorySlotChange(a,null,new GeneticInventorySlot(a,item,2)),
+            new InventorySlotChange(b,null,new GeneticInventorySlot(b,plant,1)),
+            new InventorySlotChange(d,null,new GeneticInventorySlot(d,inherited,1))
+        });
+        GeneticEventDraft Event(string id,InventoryAddress address,int quantity,string kind,bool parent,string save="save")=>
+            new(parent?"core.material.harvest.supplement.registered":"core.material.founder.registered",id,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    UnifiedBinding=true,SaveId=save,BindingKind=kind,SpeciesId="crop",Address=address,
+                    Quantity=quantity,PhysicalFingerprint="fingerprint",QualifiedItemId=kind=="plant"?"472":"(O)24",
+                    Inherited=parent,ParentId=parent?(scenario=="missing-parent"?null:"parent"):null,
+                    Cycle=parent?(long?)0:null
+                }));
+        var events=new List<GeneticEventDraft>{
+            Event(item,a,scenario=="quantity"?3:2,"item",false),
+            Event(plant,scenario=="wrong-plant-address"?a:b,1,scenario=="unknown-kind"?"unknown":"plant",false)
+        };
+        if(scenario!="missing-event")events.Add(Event(inherited,d,1,"item",true,scenario=="foreign-save"?"other":"save"));
+        var intent=new JointInventoryIntent(new PreparedTransaction(tx,"fingerprint",0,"candidate"){Events=events},plan);
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsUnifiedBindingInventoryOnly(intent));
+        Assert.Equal(accepted,HostJointRecoveryJournal.IsBatchInventoryOnly(intent));
+    }
+
+    [Theory]
     [InlineData("food",1,true)]
     [InlineData("gift",1,true)]
     [InlineData("sale",10,true)]

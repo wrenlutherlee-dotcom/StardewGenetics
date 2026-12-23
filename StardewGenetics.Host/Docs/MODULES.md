@@ -1,6 +1,6 @@
 # Host 模块说明
 
-> **Alpha.3 收获绑定与性能定向修复**：SmapiPlantRemovalHook 在已提交的 Crop.harvest 调用内开启通用来源观察；SmapiHarvestSupplementHook 按 Item/Debris 实例、实际拾取和背包入库捕获附加奖励，禁止尚待登记的精确物品自动混入普通堆叠，保留外部奖励滚动与物理行为。SmapiFounderBootstrap 在背包变化/保存前用单批次联合库存原位绑定，同种同收获物继承收获时记录，不同映射栽培作物使用相应默认始祖。HostJointRecoveryJournal 仅承认事件计划与一一对应的玩家槽位/数量/指纹/来源证明；不是二次 Crop 收获。禁止猜测未知或历史无绑定产物的遗传来源；临时引用不跨存档。SmapiPlantingInputHook 通过精确地块/种子/玩家授权约束 HoeDirt.plant，原版放置的未绑定映射种子先复用始祖登记。保留地面空槽快速预检、拾取规划避免重复全局扫描、共享只读状态和事务内 Crop 指纹缓存。Core 候选、物理守卫、日志落盘、失败补偿与远端门禁不削弱。
+> **Alpha.3 统一遗传绑定**：SmapiFounderBootstrap 以一个实际观察、批量 FounderInventoryPlan.RegisterMany 和现有 HostJointTransactionExecutor/HostJointInventoryAdapter/HostSlotMutationBatch 执行未绑定种子、栽培映射产物及旧普通植株的原位登记；SmapiHarvestSupplementHook 只提供可验证的临时亲本证据，不决定登记资格。库存事件合并到稳定帧，普通物品转移菜单关闭后复查，读档/每日/保存边界检查已加载普通箱与植株，未登记成熟植株收获前补查。HostJointRecoveryJournal 逐项验证统一事件与库存计划，不授权任意 Crop 修改；历史额外奖励和创始材料恢复机制保留。首次再生植株成熟需验证本存档同地块的补登记回执。未知来源默认始祖，已有/损坏绑定绝不覆盖；特殊库存及未加载地图留待后续实际观察，不扩大野采和联机写入。没有匹配颜色的初始候选时保留物品现有颜色并给予默认遗传记录，不推断未知家系。
 
 > **Alpha.2 默认作物兼容**：`HostDefaultCropRegistration` 在 `StartupApi.Complete` 全部显式回调之后、`FreezeRules` 之前消费最终模板与游戏作物对象数据，使用现有 `RegistrationSession` 为合法无冲突普通作物注册稳定独立物种、发育/普通繁殖/材料角色映射。共享已注册遗传结构和性状规则，不添加第二权威源、不修改游戏数据/存档格式、不在运行期补注册。`DefaultCropTemplates` 无配置时 Host 继续独立运行；显式物品或植株映射优先、歧义保持未管理。后续原版材料初始化与联合事务复用现有路径。
 

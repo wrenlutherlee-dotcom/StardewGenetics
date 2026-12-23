@@ -13,6 +13,7 @@ internal static class SmapiPlantRemovalHook
 {
     private static Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision>? callback;
     private static Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool>? harvestCallback;
+    private static Func<Crop,HoeDirt,bool?>? ensureMappedCrop;
     [ThreadStatic] private static HoeDirt? authorizedDirt;
     [ThreadStatic] private static Crop? authorizedCrop;
 
@@ -46,7 +47,7 @@ internal static class SmapiPlantRemovalHook
 
     internal static void Install(Harmony harmony,
         Func<HoeDirt,Tool?,int,Vector2,SmapiPlantRemovalDecision> handle,
-        Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool> handleHarvest,IMonitor? monitor=null)
+        Func<Crop,int,int,HoeDirt,JunimoHarvester?,bool,bool> handleHarvest,IMonitor? monitor=null,Func<Crop,HoeDirt,bool?>? ensureMapped=null)
     {
         ArgumentNullException.ThrowIfNull(harmony);
         ArgumentNullException.ThrowIfNull(handle);
@@ -58,6 +59,7 @@ internal static class SmapiPlantRemovalHook
             new[]{typeof(int),typeof(int),typeof(HoeDirt),typeof(JunimoHarvester),typeof(bool)});
         callback=handle;
         harvestCallback=handleHarvest;
+        ensureMappedCrop=ensureMapped;
         SmapiHarvestSupplementHook.Install(harmony,monitor);
         harmony.Patch(target,prefix:new HarmonyMethod(
             typeof(SmapiPlantRemovalHook),nameof(Prefix)));
@@ -88,6 +90,18 @@ internal static class SmapiPlantRemovalHook
     private static bool HarvestPrefix(Crop __instance,int xTile,int yTile,HoeDirt soil,
         JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest,ref bool __result,out SmapiHarvestSupplementHook.ScopeState? __state)
     {
+        if(!__instance.modData.ContainsKey(SmapiMaterialBinding.Key))
+        {
+            bool? ready;
+            try{ready=ensureMappedCrop?.Invoke(__instance,soil);}
+            catch{ready=false;}
+            if(ready==false)
+            {
+                __state=SmapiHarvestSupplementHook.Begin(__instance,false);
+                __result=false;
+                return false;
+            }
+        }
         __state=SmapiHarvestSupplementHook.Begin(__instance,junimoHarvester==null);
         if(!__instance.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;

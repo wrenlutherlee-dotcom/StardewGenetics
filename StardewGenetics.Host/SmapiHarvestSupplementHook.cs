@@ -203,7 +203,6 @@ internal static class SmapiHarvestSupplementHook
 
     internal static IReadOnlyList<(int Index,Item Item,Pending Proof)> InventoryCandidates(Farmer player)
     {
-        if(!HasInventoryCandidates)return Array.Empty<(int,Item,Pending)>();
         var result=new List<(int,Item,Pending)>();
         for(int i=0;i<player.Items.Count;i++)
             if(player.Items[i] is Item item&&pending.TryGetValue(item,out var proof))
@@ -215,10 +214,10 @@ internal static class SmapiHarvestSupplementHook
             }
         return result;
     }
-    internal static void CompleteInventoryCandidates(IEnumerable<Item> items)
+    internal static void CompleteInventoryCandidates(IEnumerable<Item> items,bool resetFlag=true)
     {
         foreach(var item in items)pending.Remove(item);
-        HasInventoryCandidates=false;
+        if(resetFlag)HasInventoryCandidates=false;
     }
     internal static void Reset()
     {

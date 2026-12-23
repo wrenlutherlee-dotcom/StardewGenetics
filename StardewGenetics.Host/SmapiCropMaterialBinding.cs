@@ -18,17 +18,18 @@ internal sealed class SmapiCropBindingAttempt
     private readonly string seedId;
     private readonly IReadOnlyDictionary<string,string> originalModData;
     private readonly string encoded;
+    private readonly bool allowLoadedLocation;
 
     internal SmapiCropBindingAttempt(GameLocation location,Vector2 tile,Crop crop,string seedId,
-        IReadOnlyDictionary<string,string> originalModData,string encoded)
+        IReadOnlyDictionary<string,string> originalModData,string encoded,bool allowLoadedLocation=false)
     {
         this.location=location;this.tile=tile;this.crop=crop;this.seedId=seedId;
-        this.originalModData=originalModData;this.encoded=encoded;
+        this.originalModData=originalModData;this.encoded=encoded;this.allowLoadedLocation=allowLoadedLocation;
     }
 
     internal bool TryRollback()
     {
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.currentLocation,location)||
+        if(!Context.IsMainPlayer||(!allowLoadedLocation&&!ReferenceEquals(Game1.currentLocation,location))||
             !HostPlantSite.IsLoaded(location)||crop==null||crop.Dirt==null||
             !HostPlantSite.Matches(location,tile,crop.Dirt,
                 HostPlantSite.IsPotDirt(location,tile,crop.Dirt))||
@@ -58,11 +59,11 @@ internal static class SmapiCropMaterialBinding
     internal static SmapiCropBindingStatus TryBind(GameLocation location,Vector2 tile,Crop crop,
         string expectedSeedId,string saveId,string materialId,string speciesId,
         IReadOnlyDictionary<string,string> expectedModData,SpeciesBindings bindings,
-        Func<string,TrackedMaterial?> candidate,out SmapiCropBindingAttempt? attempt)
+        Func<string,TrackedMaterial?> candidate,out SmapiCropBindingAttempt? attempt,bool allowLoadedLocation=false)
     {
         attempt=null;
         if(!Context.IsMainPlayer||location==null||crop==null||expectedModData==null||
-            !ReferenceEquals(Game1.currentLocation,location)||
+            (!allowLoadedLocation&&!ReferenceEquals(Game1.currentLocation,location))||
             !HostPlantSite.IsLoaded(location)||crop.Dirt==null||
             !HostPlantSite.Matches(location,tile,crop.Dirt,HostPlantSite.IsPotDirt(location,tile,crop.Dirt))||
             !ReferenceEquals(crop.Dirt.crop,crop)||
@@ -92,7 +93,7 @@ internal static class SmapiCropMaterialBinding
                 return SmapiCropBindingStatus.RecoveryRequired;
             }
             attempt=new SmapiCropBindingAttempt(location,tile,crop,expectedSeedId,
-                expectedModData,encoded);
+                expectedModData,encoded,allowLoadedLocation);
             return SmapiCropBindingStatus.Applied;
         }
         catch

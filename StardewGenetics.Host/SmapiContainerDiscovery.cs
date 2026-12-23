@@ -204,9 +204,9 @@ internal static class SmapiContainerDiscovery
 
     /// <summary>
     /// 读档补登记使用普通持久箱子的真实槽位，而非只依赖背包或当前打开的菜单。
-    /// 仅观察既有绑定；调用方不修改这些槽位。迷你出货箱、共享/特殊库存不参与补登记。
+    /// 默认仅观察既有绑定；统一登记可显式读取未绑定普通物品，写入仍经联合事务。迷你出货箱、共享/特殊库存不参与补登记。
     /// </summary>
-    internal static IEnumerable<SmapiPhysicalItemSlot> PlainFounderChestSlots(Farmer player)
+    internal static IEnumerable<SmapiPhysicalItemSlot> PlainFounderChestSlots(Farmer player,bool includeUnbound=false)
     {
         if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))yield break;
         foreach(var chest in PersistentChests())
@@ -218,7 +218,7 @@ internal static class SmapiContainerDiscovery
                 ReferenceEquals(existing,chest.Chest)&&ReferenceEquals(chest.ReadItems(player),items)&&
                 chest.Chest.SpecialChestType is (Chest.SpecialChestTypes.None or Chest.SpecialChestTypes.BigChest);
             for(int index=0;index<items.Count;index++)
-                if(items[index] is Item item&&item.modData.ContainsKey(SmapiMaterialBinding.Key)&&
+                if(items[index] is Item item&&(includeUnbound||item.modData.ContainsKey(SmapiMaterialBinding.Key))&&
                     SmapiPhysicalItemSlot.List(chest.Address(index),items,index,false,Available) is { } slot)
                     yield return slot;
         }

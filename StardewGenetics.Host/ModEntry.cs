@@ -54,6 +54,7 @@ public sealed class ModEntry : Mod
     private bool harvestBlocked;
     private bool founderBootstrapPending;
     private bool deferredFounderRegistration;
+    private bool deferredWorldBinding;
     private bool quickLoadPending;
     private HostSaveLifecycle? quickSaveLifecycle;
     private bool blocked;
@@ -322,7 +323,7 @@ public sealed class ModEntry : Mod
                     SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting,
                         seedId=>core.Bindings.Find("stardew",seedId.StartsWith("(O)",StringComparison.Ordinal)
                             ?seedId:"(O)"+seedId,MaterialRoles.Seed)!=null);
-                    SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest,Monitor);
+                    SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest,Monitor,EnsureMappedCropBeforeHarvest);
                     SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
                         message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
                         ()=>{save?.BlockTransactions();},
@@ -1446,6 +1447,16 @@ public sealed class ModEntry : Mod
         }
     }
 
+    // Third-party and older planting paths may bypass the normal planting hook.
+    // Only actual mapped mature plants are adopted, without fabricating a parent.
+    private bool? EnsureMappedCropBeforeHarvest(Crop crop,HoeDirt dirt)
+    {
+        if(!Context.IsMainPlayer||founderBootstrap==null||dirt==null||!ReferenceEquals(dirt.crop,crop)||
+            !SmapiMaturityHook.IsMature(crop)||!founderBootstrap.IsEligibleUnboundPlant(crop))return null;
+        TryRegisterFounders(Game1.player,includeWorld:true,atSaveBoundary:true);
+        return crop.modData.ContainsKey(SmapiMaterialBinding.Key);
+    }
+
     /// <summary>接管已绑定 Crop 的普通 Grab 收获；不支持或失败时阻止原版绕过遗传事务。</summary>
     private bool InterceptManagedCropHarvest(Crop crop,int xTile,int yTile,HoeDirt dirt,
         StardewValley.Characters.JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
@@ -2230,7 +2241,7 @@ public sealed class ModEntry : Mod
     private void OnInventoryChanged(object? sender,InventoryChangedEventArgs e)
     {
         if(!e.IsLocalPlayer||!ReferenceEquals(e.Player,Game1.player))return;
-        if(Context.IsMainPlayer)TryRegisterFounders(e.Player);
+        if(Context.IsMainPlayer)deferredFounderRegistration=true;
         else
         {
             TryRegisterRemoteFounders(e.Player);
@@ -2238,17 +2249,14 @@ public sealed class ModEntry : Mod
         }
     }
 
-    // 钓鱼宝箱使用临时 ItemGrabMenu，而不是持久化 Chest。
-    // 领取完成后再登记背包内的普通种子；即使菜单内的库存变化事件已被合并，
-    // 关闭奖励菜单也会请求一次正常始祖扫描。不接管原版奖励的生成或领取。
-    private static bool IsFishingTreasureMenu(IClickableMenu? menu)=>
-        menu is ItemGrabMenu grab&&grab.source==ItemGrabMenu.source_fishingChest;
+    // All transient item-transfer menus share the same stable inventory boundary.
+    private static bool IsUnstableInventoryMenu(IClickableMenu? menu)=>menu is ItemGrabMenu;
 
     private void OnFounderMenuChanged(object? sender,MenuChangedEventArgs e)
     {
         if(Context.ScreenId!=0||!Context.IsWorldReady||!Context.IsMainPlayer||
             blocked||founderBootstrapBlocked||founderBootstrap==null||save==null)return;
-        if(IsFishingTreasureMenu(e.OldMenu)&&!IsFishingTreasureMenu(e.NewMenu))
+        if(e.OldMenu!=null&&!ReferenceEquals(e.OldMenu,e.NewMenu))
             deferredFounderRegistration=true;
     }
 
@@ -2304,8 +2312,8 @@ public sealed class ModEntry : Mod
         }
         if(blocked||core==null||save==null)return;
         if(!save.SessionUsable||!save.CanBeginTransaction)return;
-        if((deferredFounderRegistration||founderBootstrapPending)&&!founderBootstrapBlocked&&
-            !IsFishingTreasureMenu(Game1.activeClickableMenu)&&Game1.player!=null)
+        if((deferredFounderRegistration||founderBootstrapPending||SmapiHarvestSupplementHook.HasInventoryCandidates)&&!founderBootstrapBlocked&&
+            !IsUnstableInventoryMenu(Game1.activeClickableMenu)&&Game1.player!=null)
         {
             TryRegisterFounders(Game1.player);
             if(!save.CanBeginTransaction)return;
@@ -2331,18 +2339,21 @@ public sealed class ModEntry : Mod
         }
     }
 
-    /// <summary>仅主机本地玩家稳定背包内登记明确映射的种子；临时奖励菜单或事务门禁关闭时延后，事务不确定时停止后续登记。</summary>
-    private void TryRegisterFounders(Farmer player)
+    /// <summary>登记稳定库存中明确映射的材料及世界边界上的普通植株；来源无关，事务不确定时停止登记。</summary>
+    private void TryRegisterFounders(Farmer player,bool includeWorld=false,bool atSaveBoundary=false)
     {
         if(blocked||founderBootstrapBlocked||core==null||save==null||
             founderBootstrap==null||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player))return;
-        if(quickLoadPending||!save.CanBeginTransaction||IsFishingTreasureMenu(Game1.activeClickableMenu))
+        includeWorld|=founderBootstrapPending||deferredWorldBinding;
+        if(quickLoadPending||!save.CanBeginTransaction||(!atSaveBoundary&&IsUnstableInventoryMenu(Game1.activeClickableMenu)))
         {
             deferredFounderRegistration=true;
+            deferredWorldBinding|=includeWorld;
             return;
         }
         deferredFounderRegistration=false;
+        deferredWorldBinding=false;
         try
         {
             if(founderBootstrapPending)
@@ -2369,19 +2380,7 @@ public sealed class ModEntry : Mod
                 }
                 else Monitor.Log("Missing founder reconstruction skipped because the joint recovery journal is not clear.",LogLevel.Trace);
             }
-            var supplements=founderBootstrap.RegisterHarvestSupplements(player);
-            if(supplements.LastStatus==JointCommitStatus.RecoveryRequired)
-            {
-                founderBootstrapBlocked=true;
-                save.BlockTransactions();
-                Monitor.Log("Supplemental harvest registration requires recovery.",LogLevel.Error);
-                return;
-            }
-            if(supplements.LastStatus==JointCommitStatus.Rejected)
-                Monitor.Log("Supplemental harvest registration rejected; physical rewards retained.",LogLevel.Warn);
-            if(supplements.Registered>0)
-                Monitor.Log($"Registered {supplements.Registered} supplemental harvest stack(s).",LogLevel.Trace);
-            var report=founderBootstrap.RegisterMappedPlayerItems(player);
+            var report=founderBootstrap.RegisterMappedPlayerItems(player,includeWorld:includeWorld);
             if(report.LastStatus==JointCommitStatus.RecoveryRequired)
             {
                 founderBootstrapBlocked=true;
@@ -2398,7 +2397,7 @@ public sealed class ModEntry : Mod
                 return;
             }
             if(report.Registered>0)
-                Monitor.Log($"Registered {report.Registered} mapped seed stack(s) as genetic founders.",LogLevel.Info);
+                Monitor.Log($"Registered {report.Registered} mapped material stack(s) or plant(s) with genetic identity.",LogLevel.Info);
             if(report.LastStatus==JointCommitStatus.Rejected)
                 Monitor.Log("Founder registration transaction rejected; unbound items retained for the next eligible inventory scan.",LogLevel.Warn);
         }
@@ -2407,6 +2406,11 @@ public sealed class ModEntry : Mod
             founderBootstrapBlocked=true;
             save.BlockTransactions();
             Monitor.Log($"Founder registration failed; host writes suspended for recovery: {ex}",LogLevel.Error);
+        }
+        finally
+        {
+            // Do not retry a rejected proof on every tick; future inventory/menu or save boundaries retry it.
+            SmapiHarvestSupplementHook.CompleteInventoryCandidates(Array.Empty<Item>());
         }
     }
 
@@ -2688,6 +2692,8 @@ public sealed class ModEntry : Mod
         if(lastLifecycleDay==lifecycleDay)return;
         try
         {
+            if(Game1.player!=null)TryRegisterFounders(Game1.player,includeWorld:true);
+            if(!save.CanBeginTransaction)return;
             // 原版枯死实体仍占据耕地；只提交生物死亡，不执行库存移除。
             var deathSnapshot=save.Store.Read();
             CoreSaveState? RestoreDeath(CoreSaveSnapshot value)=>
@@ -2733,7 +2739,8 @@ public sealed class ModEntry : Mod
                         !HostPlantSite.Matches(location,plant.Tile,dirt,plant.IsPot)||
                         !SmapiMaturityHook.IsMature(crop)||
                         !crop.modData.ContainsKey(SmapiMaterialBinding.Key)||
-                        (crop.fullyGrown.Value!=crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key))||
+                        (crop.fullyGrown.Value!=crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key)&&
+                            !(crop.fullyGrown.Value&&maturity?.IsAdoptedFirstCycle(dirt,crop)==true))||
                         crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key))continue;
                     ApplyMaturity(dirt,crop);
                 }
@@ -2855,8 +2862,6 @@ public sealed class ModEntry : Mod
     {
         if(Context.ScreenId!=0||!Context.IsMainPlayer||Context.IsMultiplayer||
             !SinglePlayerContextActive()||saveLifecycle==null)return;
-        // Finish any delayed fishing/menu founder registration before staging the actual snapshot.
-        TryRegisterFounders(Game1.player);
         quickSaveLifecycle=saveLifecycle;
         StageSave();
         Monitor.Log($"QuickSave Host checkpoint staged at Core revision {save?.CoreRevision}.",LogLevel.Info);
@@ -2913,8 +2918,7 @@ public sealed class ModEntry : Mod
             if(Context.ScreenId==0&&Context.IsMainPlayer)
             {
                 // InventoryChanged may be coalesced or a quick save may precede it.
-                if(Game1.player!=null&&SmapiHarvestSupplementHook.HasInventoryCandidates)
-                    TryRegisterFounders(Game1.player);
+                if(Game1.player!=null)TryRegisterFounders(Game1.player,includeWorld:true,atSaveBoundary:true);
                 startup?.NotifySaveSessionChanged(HostSaveSessionState.Saving);
                 if(Context.IsMultiplayer)
                 {
@@ -3148,6 +3152,7 @@ public sealed class ModEntry : Mod
         harvestBlocked=false;
         founderBootstrapPending=false;
         deferredFounderRegistration=false;
+        deferredWorldBinding=false;
         pendingGuestFounder=null;
         guestFounderWait=0;
         pendingGrowth.Clear();

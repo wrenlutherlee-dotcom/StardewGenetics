@@ -79,4 +79,38 @@ public sealed class HostFounderCandidateSelectionTests
             true,MushroomItem() with {CarrierDefinitionId="carrier.item"},
             Harvest(),"Test.Mushroom",hasClonalOnlyRule:true));
     }
+    [Theory]
+    [InlineData(true,false,false,true)]
+    [InlineData(false,true,false,true)]
+    [InlineData(false,false,true,true)]
+    [InlineData(false,false,false,false)]
+    public void MappedHarvestQualificationDoesNotDependOnAcquisitionChannel(
+        bool cultivated,bool clonal,bool explicitInput,bool expected)
+    {
+        var harvest=new SpeciesBinding("stardew","(O)472",MaterialRoles.Harvest,"Test.Crop");
+        Assert.Equal(expected,HostFounderCandidateSelection.IsEligibleMappedHarvest(
+            Item(),harvest,"Test.Crop",cultivated,clonal,explicitInput));
+        Assert.False(HostFounderCandidateSelection.IsEligibleMappedHarvest(
+            Item("Other.Crop"),harvest,"Test.Crop",cultivated,clonal,explicitInput));
+    }
+
+    [Fact]
+    public void UnifiedFounderPlanRegistersMultipleActualSlotsWithoutOverwritingOrDuplicating()
+    {
+        var a=new InventoryAddress("stardew.inventory","player:42","0");
+        var b=HostPlantSlotAddress.Create("Farm",1,2);
+        var seed=new ObservedInventorySlot(a,null,3,"Test.Crop",PhysicalFingerprint:"seed",RequireSpeciesMapping:true);
+        var plant=new ObservedInventorySlot(b,null,1,"Test.Crop",PhysicalFingerprint:"plant",RequireSpeciesMapping:true);
+        var baseline=new GeneticInventorySnapshot(a.AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        var plan=FounderInventoryPlan.RegisterMany("tx",baseline,new[]{(seed,"seed-id"),(plant,"plant-id")});
+        Assert.NotNull(plan);
+        Assert.Equal(2,plan!.Changes.Count);
+        Assert.True(GeneticInventoryValidation.TryProject(baseline,plan,out var after));
+        Assert.Equal(2,after!.Slots.Count);
+        Assert.Null(FounderInventoryPlan.RegisterMany("tx",baseline,new[]{(seed,"seed-id"),(seed,"other-id")}));
+        Assert.Null(FounderInventoryPlan.RegisterMany("tx",baseline,new[]{(seed,"same-id"),(plant,"same-id")}));
+        Assert.Null(FounderInventoryPlan.RegisterMany("tx",baseline,new[]{(seed with {Binding="existing"},"other-id")}));
+        Assert.Null(FounderInventoryPlan.RegisterMany("tx",after,new[]{(seed,"new-id")}));
+    }
+
 }

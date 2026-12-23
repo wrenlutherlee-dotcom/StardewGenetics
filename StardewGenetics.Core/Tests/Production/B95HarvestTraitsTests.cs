@@ -529,8 +529,22 @@ public sealed class B95HarvestTraitsTests
         string bootstrap=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
         Assert.Contains("HarvestPreparation.HasAnyReceipt",bootstrap,StringComparison.Ordinal);
         Assert.Contains("state.Lifecycle.Track(parent.Record with {MaterialId=null}",bootstrap,StringComparison.Ordinal);
-        Assert.Contains("CreateTrackedFounder(state,candidate.RewardSpecies",bootstrap,StringComparison.Ordinal);
-        Assert.Contains("HostJointRecoveryJournal.IsHarvestSupplementInventoryOnly",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("CreateTrackedFounder(state,observed.SpeciesId!",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("HostJointRecoveryJournal.IsUnifiedBindingInventoryOnly",bootstrap,StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnifiedBindingRunsAtStableInventoryAndWorldBoundaries()
+    {
+        string host=Read("StardewGenetics.Host","ModEntry.cs");
+        string bootstrap=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
+        Assert.Contains("IsUnstableInventoryMenu",host,StringComparison.Ordinal);
+        Assert.DoesNotContain("source_fishingChest",host,StringComparison.Ordinal);
+        Assert.Contains("includeWorld:true",host,StringComparison.Ordinal);
+        Assert.Contains("EnsureMappedCropBeforeHarvest",host,StringComparison.Ordinal);
+        Assert.Contains("FounderInventoryPlan.RegisterMany",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("IsEligibleMappedHarvest",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("PlainFounderChestSlots(player,includeUnbound:true)",bootstrap,StringComparison.Ordinal);
     }
 
     private static string RepoRoot()
