@@ -7,7 +7,7 @@ using StardewGenetics.Host;
 namespace StardewGenetics.Base.Tests;
 
 /// <summary>
-/// Alpha R05 回归：世界已种植作物 Shift 遗传摘要、只读求值与缓存失效、背包 Shift 摘要移除、种质资源库连续取苗 UI 调用链。
+/// Alpha R05 回归：世界已种植作物自动遗传摘要、只读求值与缓存失效、物品自动悬停摘要、种质资源库连续取苗 UI 调用链。
 /// </summary>
 public sealed class AlphaR05UprootAndWorldHoverTests
 {
@@ -15,27 +15,23 @@ public sealed class AlphaR05UprootAndWorldHoverTests
         File.ReadAllText(Path.Combine(new[]{B2TestSupport.RepoRoot()}.Concat(parts).ToArray()));
 
     [Fact]
-    public void WorldCropTooltipRulesRequireShiftWorldTargetAndGeneticBinding()
+    public void WorldCropTooltipRulesRequireLiveWorldTargetAndGeneticBindingWithoutShift()
     {
-        Assert.True(WorldCropHoverSelection.ShiftHeld(leftShift:true,rightShift:false));
-        Assert.True(WorldCropHoverSelection.ShiftHeld(leftShift:false,rightShift:true));
-        Assert.True(WorldCropHoverSelection.ShiftHeld(leftShift:true,rightShift:true));
-        Assert.False(WorldCropHoverSelection.ShiftHeld(leftShift:false,rightShift:false));
-
         Assert.True(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:true,menuOpen:false,
-            localPlayer:true,showTooltips:true,shiftHeld:true));
+            localPlayer:true,showTooltips:true,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:false,worldReady:true,menuOpen:false,
-            localPlayer:true,showTooltips:true,shiftHeld:true));
+            localPlayer:true,showTooltips:true,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:false,menuOpen:false,
-            localPlayer:true,showTooltips:true,shiftHeld:true));
+            localPlayer:true,showTooltips:true,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:true,menuOpen:true,
-            localPlayer:true,showTooltips:true,shiftHeld:true));
+            localPlayer:true,showTooltips:true,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:true,menuOpen:false,
-            localPlayer:false,showTooltips:true,shiftHeld:true));
+            localPlayer:false,showTooltips:true,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:true,menuOpen:false,
-            localPlayer:true,showTooltips:false,shiftHeld:true));
+            localPlayer:true,showTooltips:false,itemHovered:false));
         Assert.False(WorldCropHoverSelection.CanInspect(saveLoaded:true,worldReady:true,menuOpen:false,
-            localPlayer:true,showTooltips:true,shiftHeld:false));
+            localPlayer:true,showTooltips:true,itemHovered:true));
+
 
         var selection=new WorldCropHoverSelection();
         var location=new object();
@@ -179,7 +175,7 @@ public sealed class AlphaR05UprootAndWorldHoverTests
         string runtime=ReadFile("StardewGenetics.Base","Ui","WorldCropTooltipRuntime.cs");
         foreach(string marker in new[]
                 {
-                    "helper.Input.IsDown(SButton.LeftShift)","helper.Input.IsDown(SButton.RightShift)",
+                    "codexRuntime.Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY()) is Item",
                     "helper.Input.GetCursorPosition()","cursor.Tile","Game1.currentLocation",
                     "location.terrainFeatures.TryGetValue","feature is HoeDirt","location.Objects.TryGetValue",
                     "obj is IndoorPot","IClickableMenu.drawHoverText(e.SpriteBatch,activeSuffix,Game1.smallFont)",
@@ -192,6 +188,7 @@ public sealed class AlphaR05UprootAndWorldHoverTests
                     "OnSaveLoaded()","OnReturnedToTitle()","OnHostSaveSessionChanged()"
                 })
             Assert.Contains(marker,runtime,StringComparison.Ordinal);
+        Assert.DoesNotContain("helper.Input.IsDown",runtime,StringComparison.Ordinal);
         // 光标定位必须使用实际悬停地块，不得使用 GrabTile 或玩家工具作用距离。
         Assert.DoesNotContain("cursor.GrabTile",runtime,StringComparison.Ordinal);
         Assert.DoesNotContain("GetToolLocation",runtime,StringComparison.Ordinal);
@@ -214,12 +211,14 @@ public sealed class AlphaR05UprootAndWorldHoverTests
                     "worldCropTooltip?.AttachHost(api,entityInspection);","private void OnRenderedHud(object? sender,RenderedHudEventArgs e)=>worldCropTooltip?.Draw(e);"
                 })
             Assert.Contains(marker,entry,StringComparison.Ordinal);
-        // 背包/物品栏 Shift 专用摘要触发逻辑已移除：仅保留悬停引用跟踪供 F8 使用，不注入 getDescription。
+        // 自动追加绘制摘要，不修改原始物品描述或引入 Shift 门禁。
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
         Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
-        Assert.DoesNotContain("suffixProvider",hook,StringComparison.Ordinal);
+        Assert.Contains("suffixProvider(hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("GeneticTooltipRules.AppendSummary",hook,StringComparison.Ordinal);
+        Assert.Contains("__args[target.Index]",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("SButton",hook,StringComparison.Ordinal);
         Assert.Contains("HoverPrefix",hook,StringComparison.Ordinal);
         Assert.Contains("drawHoverText",hook,StringComparison.Ordinal);

@@ -60,7 +60,7 @@ public sealed class AlphaR05R2BaseTests
         Assert.Contains("if(Game1.activeClickableMenu!=null)return null;",target,StringComparison.Ordinal);
         Assert.Contains("HoeDirt",target,StringComparison.Ordinal);
         Assert.Contains("IndoorPot",target,StringComparison.Ordinal);
-        Assert.Contains("Hover.Recent(60)",target,StringComparison.Ordinal);
+        Assert.Contains("Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY())",target,StringComparison.Ordinal);
 
         string entry=ReadBase("ModEntry.cs");
         int pressed=entry.IndexOf("private void OnButtonPressed",StringComparison.Ordinal);

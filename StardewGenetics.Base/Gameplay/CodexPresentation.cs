@@ -106,6 +106,13 @@ internal sealed class CodexEntryData
 /// <summary>B2 玩家信息展示：材料详情、悬停摘要、图鉴条目均经统一可见性过滤生成。</summary>
 internal static class CodexPresentation
 {
+    // A passive tooltip is deliberately short; all other effects remain in material details.
+    private static readonly string[] HoverTraitPriority=
+    {
+        "growth_speed","yield_bonus","market_value_multiplier","regrowth_speed","flower_color"
+    };
+    private const int MaxHoverTraits=3;
+
     private static readonly string[] MultiplierEffects=
     {
         "growth_speed","regrowth_speed","market_value_multiplier","nutrition_multiplier","healing_multiplier"
@@ -328,9 +335,13 @@ internal static class CodexPresentation
         else if(phenotype.TooltipParts.Count==0)
             tooltipLines.Add(text.Format("tooltip.traits",text.Text("tooltip.none")));
         else
-            tooltipLines.Add(text.Format("tooltip.traits",string.Join(text.Text("tooltip.separator"),phenotype.TooltipParts)));
+            tooltipLines.Add(text.Format("tooltip.traits",string.Join(text.Text("tooltip.separator"),
+                SelectHoverTraitParts(phenotype))));
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
             tooltipLines.Add(text.Format("tooltip.ploidy",text.PloidyText(genetic.Ploidy)));
+        if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.LineageAndGeneration)&&
+            record.Lineage?.Generation is int visibleGeneration)
+            tooltipLines.Add(text.Format("lineage.generation",visibleGeneration));
         if(access.HasFlag(GeneticInfoAccess.ActualGenotype))
             tooltipLines.Add(text.Text(!individual?"tooltip.genotype.not-applicable":
                 actualGenesAvailable?"tooltip.genotype.known":"tooltip.genotype.unknown"));
@@ -343,6 +354,19 @@ internal static class CodexPresentation
         if(!string.IsNullOrWhiteSpace(inspectKeyDisplay))
             tooltipLines.Add(text.Format("tooltip.hint",inspectKeyDisplay));
         return new(detail,string.Join("\n",tooltipLines),true);
+    }
+
+    internal static IReadOnlyList<string> SelectHoverTraitParts(PhenotypePresentation phenotype)
+    {
+        int Priority(string id)
+        {
+            int index=Array.IndexOf(HoverTraitPriority,GeneticsBrowserText.ShortId(id));
+            return index<0?int.MaxValue:index;
+        }
+        return phenotype.Details.Zip(phenotype.TooltipParts,(detail,part)=>(EffectId:detail.EffectId,Part:part))
+            .OrderBy(entry=>Priority(entry.EffectId))
+            .ThenBy(entry=>entry.EffectId,StringComparer.Ordinal)
+            .Take(MaxHoverTraits).Select(entry=>entry.Part).ToArray();
     }
 
     private static MaterialPresentation StatusOnly(string title,string name,string status,string note,

@@ -391,4 +391,24 @@ public sealed class B2PresentationAndViewModelTests
         Assert.Equal(before,CodexSaveStateCodec.Encode(guest.State!));
         Assert.Equal(ResearchDifficulty.Hard,guest.State.Difficulty);
     }
+
+    [Fact]
+    public void HoverSummaryPrioritizesThreeFilteredTraitsWithoutRemovingDetailRows()
+    {
+        var details=new[]
+        {
+            new CodexPresentation.VisiblePhenotypeRow("core.aroma","Aroma","A"),
+            new CodexPresentation.VisiblePhenotypeRow("core.market_value_multiplier","Value","V"),
+            new CodexPresentation.VisiblePhenotypeRow("core.growth_speed","Growth","G"),
+            new CodexPresentation.VisiblePhenotypeRow("core.yield_bonus","Yield","Y"),
+            new CodexPresentation.VisiblePhenotypeRow("core.regrowth_speed","Regrowth","R")
+        };
+        var phenotype=new CodexPresentation.PhenotypePresentation(
+            details.Select(detail=>new PresentationRow(detail.Label,detail.Value)).ToArray(),
+            details.Select(detail=>detail.Label+" "+detail.Value).ToArray(),details);
+        Assert.Equal(new[]{"Growth G","Yield Y","Value V"},CodexPresentation.SelectHoverTraitParts(phenotype));
+        Assert.Equal(5,phenotype.Rows.Count);
+        Assert.Equal(5,phenotype.Details.Count);
+    }
+
 }

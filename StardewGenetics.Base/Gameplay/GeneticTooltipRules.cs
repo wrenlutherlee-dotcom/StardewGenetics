@@ -2,7 +2,7 @@ using StardewGenetics.Host;
 
 namespace StardewGenetics.Base;
 
-/// <summary>Shift 遗传悬浮摘要的状态；用于区分无遗传信息、正常、受限、查询失败、渲染失败与输入未识别。</summary>
+/// <summary>遗传悬浮摘要的状态；用于区分无遗传信息、正常、受限、查询失败、渲染失败与输入未识别。</summary>
 internal enum GeneticTooltipState
 {
     /// <summary>无遗传信息或普通实体：不追加任何提示，保持原版/其他模组文本。</summary>
@@ -21,7 +21,7 @@ internal enum GeneticTooltipState
     QueryFailed,
     /// <summary>摘要展示构建失败。</summary>
     RenderFailed,
-    /// <summary>Shift 输入检测失败或不可识别。</summary>
+    /// <summary>悬停目标的输入检测失败或不可识别。</summary>
     InputUnrecognized
 }
 
@@ -32,7 +32,7 @@ internal sealed record GeneticTooltipOutcome(GeneticTooltipState State,string? S
 }
 
 /// <summary>
-/// 遗传悬浮摘要纯规则：Shift 按住才请求，普通/无显式遗传身份实体保持隐藏；
+/// 遗传悬浮摘要纯规则：自动悬停请求，普通/无显式遗传身份实体保持隐藏；
 /// 显式遗传实体查询失败、绑定无效、玩法受限、渲染失败均给出明确但不泄露隐藏遗传信息的本地化提示。
 /// </summary>
 internal static class GeneticTooltipRules
@@ -44,9 +44,18 @@ internal static class GeneticTooltipRules
     internal const string RenderFailedKey="tooltip.status.render-failed";
     internal const string CarrierKey="tooltip.status.carrier";
 
-    /// <summary>只有启用摘要、Shift 按住且输入检测有效时才调用摘要提供器，松开 Shift 不触发任何查询或序列化。</summary>
-    internal static bool ShouldRequest(bool showTooltips,bool modifierDown,bool inputRecognized)=>
-        showTooltips&&modifierDown&&inputRecognized;
+    /// <summary>启用摘要且存在显式遗传身份时才查询；不需要按住修饰键。</summary>
+    internal static bool ShouldRequest(bool showTooltips,bool targetRecognized)=>
+        showTooltips&&targetRecognized;
+
+    /// <summary>保留原始悬停正文；多层绘制重载转发相同摘要时不重复追加。</summary>
+    internal static string AppendSummary(string? body,string? suffix)
+    {
+        string original=body??string.Empty;
+        if(string.IsNullOrWhiteSpace(suffix)||original.Contains(suffix,StringComparison.Ordinal))
+            return original;
+        return string.IsNullOrEmpty(original)?suffix:original+"\n"+suffix;
+    }
 
     /// <summary>输入检测不可识别（例如探测异常）时返回输入未识别状态且不追加文本。</summary>
     internal static GeneticTooltipOutcome InputUnrecognized()=>

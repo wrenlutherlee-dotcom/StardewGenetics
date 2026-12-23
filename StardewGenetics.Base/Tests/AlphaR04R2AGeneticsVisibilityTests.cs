@@ -142,6 +142,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
             MaterialText(presentation.Detail),StringComparison.Ordinal);
         Assert.Equal(string.Empty,presentation.Detail.Note);
         Assert.Contains("Genotype: Known",presentation.TooltipSuffix!,StringComparison.Ordinal);
+        Assert.Contains(fixture.Text.Format("lineage.generation",2),presentation.TooltipSuffix!,StringComparison.Ordinal);
         Assert.DoesNotContain("Not yet mastered",presentation.TooltipSuffix!,StringComparison.Ordinal);
         Assert.Equal(before,CodexSaveStateCodec.Encode(state));
 
@@ -252,6 +253,7 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
             Assert.DoesNotContain(fixture.GenotypeText,material.TooltipSuffix!,StringComparison.Ordinal);
             if(hardcore)
             {
+                Assert.DoesNotContain(fixture.Text.Format("lineage.generation",2),material.TooltipSuffix!,StringComparison.Ordinal);
                 Assert.Equal(fixture.Text.Text("codex.state.restricted"),RowValue(material.Detail.Sections,
                     fixture.Text.Text("material.field.ploidy")));
                 Assert.DoesNotContain("2n",materialText,StringComparison.Ordinal);

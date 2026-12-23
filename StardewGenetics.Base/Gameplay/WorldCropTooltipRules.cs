@@ -4,7 +4,7 @@ using StardewGenetics.Host;
 namespace StardewGenetics.Base;
 
 /// <summary>
-/// 世界已种植作物 Shift 悬停目标选择纯状态：只跟踪输入门禁、菜单/地图/存档边界与目标引用变化，
+/// 世界已种植作物悬停目标选择纯状态：只跟踪输入门禁、菜单/地图/存档边界与目标引用变化，
 /// 不访问游戏对象、不创建或修改遗传实体，也不写入任何持久化数据。
 /// </summary>
 internal sealed class WorldCropHoverSelection
@@ -31,15 +31,12 @@ internal sealed class WorldCropHoverSelection
     internal int TileY=>tileY;
     internal bool IsPot=>pot;
 
-    /// <summary>左 Shift 或右 Shift 任一按住即视为请求遗传摘要。</summary>
-    internal static bool ShiftHeld(bool leftShift,bool rightShift)=>leftShift||rightShift;
-
     /// <summary>
-    /// 仅当已加载存档、世界与当前屏幕可交互、未打开菜单、本地玩家有效、摘要配置开启且 Shift 按住时允许检视。
+    /// 已加载存档、世界可交互、无菜单、本地玩家有效、配置开启且未悬停 HUD 物品时自动显示。
     /// </summary>
     internal static bool CanInspect(bool saveLoaded,bool worldReady,bool menuOpen,bool localPlayer,
-        bool showTooltips,bool shiftHeld)=>
-        saveLoaded&&worldReady&&!menuOpen&&localPlayer&&showTooltips&&shiftHeld;
+        bool showTooltips,bool itemHovered)=>
+        saveLoaded&&worldReady&&!menuOpen&&localPlayer&&showTooltips&&!itemHovered;
 
     /// <summary>
     /// 更新当前悬停目标。缺少已绑定遗传材料、作物/土壤/地图/坐标任一字段无效或输入门禁关闭时立即清空；

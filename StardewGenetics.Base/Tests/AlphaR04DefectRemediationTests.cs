@@ -157,10 +157,10 @@ public sealed class AlphaR04DefectRemediationTests
     {
         var (env,_,seedItem)=CreateSeedEnv();
         var text=B2TestSupport.EnglishText();
-        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:true,modifierDown:false,inputRecognized:true));
-        Assert.True(GeneticTooltipRules.ShouldRequest(showTooltips:true,modifierDown:true,inputRecognized:true));
-        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:true,modifierDown:true,inputRecognized:false));
-        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:false,modifierDown:true,inputRecognized:true));
+        Assert.True(GeneticTooltipRules.ShouldRequest(showTooltips:true,targetRecognized:true));
+        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:true,targetRecognized:false));
+        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:false,targetRecognized:true));
+        Assert.False(GeneticTooltipRules.ShouldRequest(showTooltips:false,targetRecognized:false));
         var unrecognized=GeneticTooltipRules.InputUnrecognized();
         Assert.Equal(GeneticTooltipState.InputUnrecognized,unrecognized.State);
         Assert.Null(unrecognized.Suffix);
@@ -224,17 +224,21 @@ public sealed class AlphaR04DefectRemediationTests
     }
 
     [Fact]
-    public void ShiftTooltipHookQueriesOnlyWhileModifierHeldAndWiringCoversBothShiftKeys()
+    public void PassiveTooltipHookWiringLeavesInspectKeyAndDescriptionUntouched()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
         Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("ModifierDown",hook,StringComparison.Ordinal);
-        Assert.DoesNotContain("suffixProvider",hook,StringComparison.Ordinal);
+        Assert.Contains("suffixProvider(hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("GeneticTooltipRules.AppendSummary",hook,StringComparison.Ordinal);
+        Assert.Contains("new StringBuilder(combined)",hook,StringComparison.Ordinal);
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
         Assert.DoesNotContain("IsGeneticTooltipSummaryHeld",entry,StringComparison.Ordinal);
-        Assert.DoesNotContain("BuildTooltipSuffix(item)",entry,StringComparison.Ordinal);
+        Assert.Contains("codexRuntime.BuildTooltipSuffix",entry,StringComparison.Ordinal);
+        Assert.Contains("MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button)",entry,StringComparison.Ordinal);
+        Assert.Contains("TryOpenMaterialDetail",entry,StringComparison.Ordinal);
         Assert.Contains("SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,",entry,
             StringComparison.Ordinal);
         Assert.Contains("helper.Events.Display.RenderedHud+=OnRenderedHud;",entry,StringComparison.Ordinal);
@@ -242,8 +246,8 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.Contains("worldCropTooltip?.Draw(e);",entry,StringComparison.Ordinal);
         Assert.Contains("worldCropTooltip?.AttachHost(api,entityInspection);",entry,StringComparison.Ordinal);
         string world=ReadFile("StardewGenetics.Base","Ui","WorldCropTooltipRuntime.cs");
-        Assert.Contains("SButton.LeftShift",world,StringComparison.Ordinal);
-        Assert.Contains("SButton.RightShift",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("SButton.LeftShift",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("SButton.RightShift",world,StringComparison.Ordinal);
         Assert.Contains("helper.Input.GetCursorPosition()",world,StringComparison.Ordinal);
         Assert.Contains("cursor.Tile",world,StringComparison.Ordinal);
         Assert.DoesNotContain("cursor.GrabTile",world,StringComparison.Ordinal);
@@ -259,6 +263,18 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.Contains("GeneticTooltipRules.RenderFailed",runtime,StringComparison.Ordinal);
         Assert.Contains("GeneticEntityIdentity.Classify(lookup,catalog,item.QualifiedItemId)",runtime,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PassiveSummaryPreservesOriginalTextAndDoesNotAppendTwice()
+    {
+        Assert.Equal("Vanilla description",GeneticTooltipRules.AppendSummary("Vanilla description",null));
+        Assert.Equal("Unrelated text",GeneticTooltipRules.AppendSummary("Unrelated text"," "));
+        const string suffix="Species: Parsnip\nPress LeftShift for details";
+        string combined=GeneticTooltipRules.AppendSummary("Vanilla description",suffix);
+        Assert.Equal("Vanilla description\n"+suffix,combined);
+        Assert.Equal(combined,GeneticTooltipRules.AppendSummary(combined,suffix));
+        Assert.Equal(suffix,GeneticTooltipRules.AppendSummary(null,suffix));
     }
 
     [Fact]

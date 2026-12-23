@@ -640,7 +640,7 @@ internal sealed class CodexRuntime
         // 背包或箱子打开时仅解析当前悬停槽物品；空槽/普通物/工具绝不回退到手持物品或世界植株。
         if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();
         if(Game1.activeClickableMenu!=null)return null;
-        var recent=Hover.Recent(60);
+        var recent=Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY());
         if(recent is Item recentItem)
         {
             if(IsLiveInspectedItem(recentItem))return recentItem;
@@ -649,12 +649,21 @@ internal sealed class CodexRuntime
         var location=Game1.currentLocation;
         if(location!=null)
         {
-            var tile=Game1.currentCursorTile;
-            if(location.terrainFeatures.TryGetValue(tile,out var feature)&&feature is HoeDirt dirt&&dirt.crop!=null)
-                return dirt.crop;
-            if(location.Objects.TryGetValue(tile,out var value)&&value is IndoorPot pot&&
-                pot.hoeDirt?.Value?.crop is Crop potCrop)
-                return potCrop;
+            // Use the same actual mouse world tile as the passive crop tooltip, not a stale target.
+            try
+            {
+                var cursorTile=helper.Input.GetCursorPosition().Tile;
+                var tile=new Microsoft.Xna.Framework.Vector2((int)Math.Floor(cursorTile.X),(int)Math.Floor(cursorTile.Y));
+                if(location.terrainFeatures.TryGetValue(tile,out var feature)&&feature is HoeDirt dirt&&dirt.crop!=null)
+                    return dirt.crop;
+                if(location.Objects.TryGetValue(tile,out var value)&&value is IndoorPot pot&&
+                    pot.hoeDirt?.Value?.crop is Crop potCrop)
+                    return potCrop;
+            }
+            catch(Exception ex)
+            {
+                monitor.Log($"Base crop inspection cursor unavailable: {ex.GetType().Name}",LogLevel.Trace);
+            }
         }
         return Game1.player.CurrentItem;
     }
@@ -679,10 +688,11 @@ internal sealed class CodexRuntime
 
     internal string? BuildTooltipSuffix(Item item)
     {
-        if(!saveLoaded||!config.ShowGeneticTooltips||!Context.IsWorldReady)return null;
-        // 普通物品悬停每帧仅在 Shift 按住时进入；无遗传/载体绑定键时直接返回，避免无意义排序与 SHA-256。
-        if(item==null||(!item.modData.ContainsKey(TastingContract.MaterialBindingKey)&&
-            !item.modData.ContainsKey(TastingContract.CarrierBindingKey)))return null;
+        if(!saveLoaded||!config.ShowGeneticTooltips||!Context.IsWorldReady||item==null)return null;
+        // 只有显式遗传/载体绑定的当前悬停物品才查询；普通物品不计算签名或调用 Host。
+        if(!GeneticTooltipRules.ShouldRequest(config.ShowGeneticTooltips,
+            item.modData.ContainsKey(TastingContract.MaterialBindingKey)||
+            item.modData.ContainsKey(TastingContract.CarrierBindingKey)))return null;
         if(session.Role==CodexSessionRole.Guest)
             return Text.Text(GeneticTooltipRules.HostOnlyKey);
         if(session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||

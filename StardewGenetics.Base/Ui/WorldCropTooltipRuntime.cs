@@ -12,7 +12,7 @@ using StardewValley.TerrainFeatures;
 namespace StardewGenetics.Base;
 
 /// <summary>
-/// 世界已种植作物 Shift 悬停遗传摘要运行时：使用 SMAPI 光标世界地块与输入状态定位当前地图地面/花盆作物，
+/// 世界已种植作物自动悬停遗传摘要运行时：使用 SMAPI 光标世界地块定位当前地图地面/花盆作物，
 /// 经 Host 只读检视与既有遗传摘要 Presenter 生成摘要，仅通过屏幕 HUD 渲染显示；不修改实体、绑定或持久化状态。
 /// </summary>
 internal sealed class WorldCropTooltipRuntime
@@ -108,30 +108,12 @@ internal sealed class WorldCropTooltipRuntime
             activeSuffix=null;
             summaryCache.Clear();
         }
-        bool leftShift;
-        bool rightShift;
-        try
-        {
-            leftShift=helper.Input.IsDown(SButton.LeftShift);
-            rightShift=helper.Input.IsDown(SButton.RightShift);
-        }
-        catch(Exception ex)
-        {
-            if(!inputFailureLogged)
-            {
-                inputFailureLogged=true;
-                monitor.Log($"Base world crop tooltip modifier input could not be recognized: {ex.GetType().Name}: {ex.Message}",
-                    LogLevel.Warn);
-            }
-            leftShift=false;
-            rightShift=false;
-        }
-        bool shiftHeld=WorldCropHoverSelection.ShiftHeld(leftShift,rightShift);
         bool worldReady=Context.IsWorldReady&&Context.ScreenId==0;
         bool menuOpen=Game1.activeClickableMenu!=null;
         bool localPlayer=Game1.player!=null&&Game1.player.IsLocalPlayer;
+        bool itemHovered=codexRuntime.Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY()) is Item;
         bool allowed=WorldCropHoverSelection.CanInspect(saveLoaded,worldReady,menuOpen,localPlayer,
-            config.ShowGeneticTooltips,shiftHeld);
+            config.ShowGeneticTooltips,itemHovered);
         if(!allowed)
         {
             if(selection.IsActive||activeSuffix!=null||activeCrop!=null)Invalidate();
@@ -269,7 +251,8 @@ internal sealed class WorldCropTooltipRuntime
     internal void Draw(RenderedHudEventArgs e)
     {
         if(!saveLoaded||string.IsNullOrWhiteSpace(activeSuffix)||!selection.IsActive)return;
-        if(!Context.IsWorldReady||Context.ScreenId!=0||Game1.activeClickableMenu!=null)return;
+        if(!Context.IsWorldReady||Context.ScreenId!=0||Game1.activeClickableMenu!=null||
+            !config.ShowGeneticTooltips||(codexRuntime.Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY()) is Item))return;
         if(selection.Location==null||!ReferenceEquals(selection.Location,Game1.currentLocation))return;
         try
         {

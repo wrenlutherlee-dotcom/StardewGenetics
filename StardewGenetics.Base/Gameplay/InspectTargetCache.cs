@@ -33,6 +33,7 @@ internal sealed class HoverTracker
     private readonly Func<long> clock;
     private long tick;
     private object? entity;
+    private (int X,int Y)? pointer;
 
     internal HoverTracker(Func<long>? clock=null)=>this.clock=clock??(()=>Environment.TickCount64);
 
@@ -41,11 +42,27 @@ internal sealed class HoverTracker
         if(value==null)return;
         entity=value;
         tick=clock();
+        pointer=null;
+    }
+
+    /// <summary>记录真实绘制时指针坐标，防止移出物品后仍检视旧目标。</summary>
+    internal void Set(object? value,int x,int y)
+    {
+        if(value==null)return;
+        Set(value);
+        pointer=(x,y);
+    }
+
+    internal object? RecentAt(int x,int y,long maximumAgeTicks=1)
+    {
+        var recent=Recent(maximumAgeTicks);
+        return pointer is { } current&&current.X==x&&current.Y==y?recent:null;
     }
 
     internal void Clear()
     {
         entity=null;
+        pointer=null;
         tick=0;
     }
 

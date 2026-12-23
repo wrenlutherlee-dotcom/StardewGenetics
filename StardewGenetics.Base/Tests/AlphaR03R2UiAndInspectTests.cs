@@ -155,7 +155,7 @@ public sealed class AlphaR03R2UiAndInspectTests
         int resolveEnd=runtime.IndexOf("private static bool IsLiveInspectedItem",resolveStart,StringComparison.Ordinal);
         Assert.True(resolveStart>0&&resolveEnd>resolveStart);
         string resolveBody=runtime[resolveStart..resolveEnd];
-        foreach(var marker in new[]{"Hover.Recent(60)","IsLiveInspectedItem(recentItem)","HoeDirt",
+        foreach(var marker in new[]{"Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY())","IsLiveInspectedItem(recentItem)","HoeDirt",
                     "IndoorPot","Game1.player.CurrentItem","IsVanillaInspectMenuOpen()",
                     "ResolveOpenInventoryHoveredItem()"})
             Assert.Contains(marker,resolveBody,StringComparison.Ordinal);
@@ -193,6 +193,11 @@ public sealed class AlphaR03R2UiAndInspectTests
         Assert.Same(item,hover.Recent(60));
         now=200;
         Assert.Null(hover.Recent(60));
+        hover.Set(item,10,20);
+        Assert.Same(item,hover.RecentAt(10,20));
+        Assert.Null(hover.RecentAt(11,20));
+        now+=2;
+        Assert.Null(hover.RecentAt(10,20));
 
         var live=new object();
         var removed=new object();
