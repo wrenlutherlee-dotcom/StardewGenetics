@@ -57,6 +57,17 @@ internal static class GeneticTooltipRules
         return string.IsNullOrEmpty(original)?suffix:original+"\n"+suffix;
     }
 
+    /// <summary>只有文本确属当前存活悬停物品的原版描述时，才允许无物品参数的绘制使用该物品。</summary>
+    internal static bool MatchesDescription(string? body,string? description)
+    {
+        if(string.IsNullOrWhiteSpace(body)||string.IsNullOrWhiteSpace(description))return false;
+        if(string.Equals(body.Trim(),description.Trim(),StringComparison.Ordinal))return true;
+        // The game may wrap a description to the menu width. Ignore differences in
+        // whitespace boundaries, but not words, punctuation, or additional unrelated text.
+        return body.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)
+            .SequenceEqual(description.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries),StringComparer.Ordinal);
+    }
+
     /// <summary>输入检测不可识别（例如探测异常）时返回输入未识别状态且不追加文本。</summary>
     internal static GeneticTooltipOutcome InputUnrecognized()=>
         new(GeneticTooltipState.InputUnrecognized,null);

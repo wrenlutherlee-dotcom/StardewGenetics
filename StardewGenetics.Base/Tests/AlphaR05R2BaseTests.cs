@@ -90,14 +90,15 @@ public sealed class AlphaR05R2BaseTests
         Assert.True(retain>0&&elseBranch>retain);
         Assert.Contains("detached=returnMenu;",ui[retain..elseBranch],StringComparison.Ordinal);
 
-        // 世界 Shift 摘要保留在 WorldCropTooltipRuntime；背包物品悬停 Hook 仍只跟踪引用，不注入摘要。
+        // 自动摘要仅修改当前绘制结果；默认 LeftShift 继续打开详情而非控制摘要。
         string tooltipHook=ReadBase("Ui","SmapiTooltipHook.cs");
-        Assert.Contains("HoverPrefix(Item hoveredItem)",tooltipHook,StringComparison.Ordinal);
-        Assert.DoesNotContain("getDescription",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("HoverPrefix(MethodBase __originalMethod,object[] __args,out TooltipScope __state)",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("currentTooltip=__state;",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("LeftShift",tooltipHook,StringComparison.Ordinal);
         string world=ReadBase("Ui","WorldCropTooltipRuntime.cs");
         Assert.Contains("Draw(RenderedHudEventArgs",world,StringComparison.Ordinal);
-        Assert.Contains("LeftShift",world,StringComparison.Ordinal);
+        Assert.DoesNotContain("LeftShift",world,StringComparison.Ordinal);
     }
 
     [Fact]

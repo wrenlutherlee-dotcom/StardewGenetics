@@ -624,6 +624,17 @@ internal sealed class CodexRuntime
             hovered,item=>player.Items.Any(slot=>ReferenceEquals(slot,item)));
     }
 
+    /// <summary>普通提示绘制未传入 Item 时，仅读取当前显示的实际库存槽；不扩大 Shift 详情的菜单范围。</summary>
+    internal Item? ResolveTooltipHoveredItem()
+    {
+        if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
+        if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();
+        var menu=Game1.activeClickableMenu;
+        if(menu is GameMenu gameMenu)menu=gameMenu.GetCurrentPage();
+        return menu is MenuWithInventory inventoryMenu
+            ?ResolveHoveredContainerItem(inventoryMenu.inventory):null;
+    }
+
     private static Item? ResolveHoveredContainerItem(InventoryMenu? menu)
     {
         if(menu?.actualInventory==null)return null;

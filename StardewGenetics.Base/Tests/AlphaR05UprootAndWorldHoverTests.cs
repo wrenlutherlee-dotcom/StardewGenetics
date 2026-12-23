@@ -213,10 +213,13 @@ public sealed class AlphaR05UprootAndWorldHoverTests
             Assert.Contains(marker,entry,StringComparison.Ordinal);
         // 自动追加绘制摘要，不修改原始物品描述或引入 Shift 门禁。
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
-        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.Contains("getDescription",hook,StringComparison.Ordinal);
+        Assert.Contains("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",hook,StringComparison.Ordinal);
+        Assert.Contains("currentTooltip=__state;",hook,StringComparison.Ordinal);
+        Assert.Contains("return __exception;",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
-        Assert.Contains("suffixProvider(hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("suffixProvider?.Invoke(hoveredItem)",hook,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.AppendSummary",hook,StringComparison.Ordinal);
         Assert.Contains("__args[target.Index]",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("SButton",hook,StringComparison.Ordinal);

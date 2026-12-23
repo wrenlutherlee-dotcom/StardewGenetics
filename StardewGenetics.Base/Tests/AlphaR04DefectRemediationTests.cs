@@ -224,19 +224,28 @@ public sealed class AlphaR04DefectRemediationTests
     }
 
     [Fact]
-    public void PassiveTooltipHookWiringLeavesInspectKeyAndDescriptionUntouched()
+    public void PassiveTooltipHookWiringKeepsInspectKeyAndScopesDescriptionToDrawing()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.DoesNotContain("getDescription",hook,StringComparison.Ordinal);
-        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.Contains("getDescription",hook,StringComparison.Ordinal);
+        Assert.Contains("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",hook,StringComparison.Ordinal);
+        Assert.Contains("currentTooltip=__state;",hook,StringComparison.Ordinal);
+        Assert.Contains("return __exception;",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("ModifierDown",hook,StringComparison.Ordinal);
-        Assert.Contains("suffixProvider(hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("suffixProvider?.Invoke(hoveredItem)",hook,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.AppendSummary",hook,StringComparison.Ordinal);
         Assert.Contains("new StringBuilder(combined)",hook,StringComparison.Ordinal);
         string entry=ReadFile("StardewGenetics.Base","ModEntry.cs");
         Assert.DoesNotContain("IsGeneticTooltipSummaryHeld",entry,StringComparison.Ordinal);
-        Assert.Contains("codexRuntime.BuildTooltipSuffix",entry,StringComparison.Ordinal);
+        Assert.Contains("codexRuntime.BuildTooltipSuffix,codexRuntime.ResolveTooltipHoveredItem",entry,StringComparison.Ordinal);
+        Assert.Contains("inventoryHoverProvider?.Invoke()",hook,StringComparison.Ordinal);
+        Assert.Contains("GeneticTooltipRules.MatchesDescription(body,candidate.getDescription())",hook,StringComparison.Ordinal);
+        Assert.Contains("var hoveredItem=target.ItemIndex>=0",hook,StringComparison.Ordinal);
+        Assert.Contains("hoveredItem=__state.Item;",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("RecentAt(",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("modData[",hook,StringComparison.Ordinal);
         Assert.Contains("MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button)",entry,StringComparison.Ordinal);
         Assert.Contains("TryOpenMaterialDetail",entry,StringComparison.Ordinal);
         Assert.Contains("SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,",entry,
@@ -275,6 +284,48 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.Equal("Vanilla description\n"+suffix,combined);
         Assert.Equal(combined,GeneticTooltipRules.AppendSummary(combined,suffix));
         Assert.Equal(suffix,GeneticTooltipRules.AppendSummary(null,suffix));
+    }
+
+    [Theory]
+    [InlineData("Vanilla description","Vanilla description",true)]
+    [InlineData(" Vanilla\n description ","Vanilla description",true)]
+    [InlineData("Unrelated text","Vanilla description",false)]
+    [InlineData("Vanilla description plus price","Vanilla description",false)]
+    [InlineData("", "Vanilla description",false)]
+    [InlineData(null,"Vanilla description",false)]
+    public void TextOnlyTooltipRequiresMatchingLiveItemDescription(string? body,string? description,bool expected)
+    {
+        Assert.Equal(expected,GeneticTooltipRules.MatchesDescription(body,description));
+    }
+
+    [Theory]
+    [InlineData("seed")]
+    [InlineData("harvest")]
+    [InlineData("seedling")]
+    [InlineData("vegetative")]
+    [InlineData("spore")]
+    [InlineData("item")]
+    public void AllResolvedMaterialRolesUseSameDifficultyFilteredSummary(string role)
+    {
+        var (core,catalog)=B2TestSupport.LoadOfficial();
+        var text=B2TestSupport.EnglishText();
+        var tracked=B2TestSupport.TrackMaterial(core,
+            core.InitialMaterials.Create(B2TestSupport.SpeciesId("parsnip")),"tooltip-"+role,1);
+        var lookup=B2TestSupport.Lookup(tracked,role:role);
+        Assert.True(GeneticEntityIdentity.Classify(lookup,catalog).IsResolved);
+        foreach(var difficulty in new[]{ResearchDifficulty.Normal,ResearchDifficulty.Hardcore})
+        {
+            var presentation=CodexPresentation.BuildMaterial(lookup,"Material",catalog,core.Query,
+                new CodexSaveState{Difficulty=difficulty},difficulty,text,"LeftShift");
+            Assert.True(presentation.Available);
+            Assert.Contains("Species: Parsnip",presentation.TooltipSuffix!,StringComparison.Ordinal);
+            if(difficulty==ResearchDifficulty.Hardcore)
+            {
+                Assert.DoesNotContain("Ploidy:",presentation.TooltipSuffix!,StringComparison.Ordinal);
+                Assert.DoesNotContain("Genotype: Known",presentation.TooltipSuffix!,StringComparison.Ordinal);
+            }
+            else Assert.Contains("Ploidy: 2n",presentation.TooltipSuffix!,StringComparison.Ordinal);
+        }
     }
 
     [Fact]

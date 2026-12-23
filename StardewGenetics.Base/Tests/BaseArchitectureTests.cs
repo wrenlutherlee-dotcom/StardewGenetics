@@ -329,8 +329,11 @@ public sealed class BaseArchitectureTests
         Assert.Contains("HarmonyLib",tooltipHook,StringComparison.Ordinal);
         Assert.Contains("drawHoverText",tooltipHook,StringComparison.Ordinal);
         Assert.Contains("drawToolTip",tooltipHook,StringComparison.Ordinal);
-        Assert.DoesNotContain("getDescription",tooltipHook,StringComparison.Ordinal);
-        Assert.DoesNotContain("DescriptionPostfix",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("getDescription",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("DescriptionPostfix",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("currentTooltip=__state;",tooltipHook,StringComparison.Ordinal);
+        Assert.Contains("return __exception;",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("SubmitOperation",tooltipHook,StringComparison.Ordinal);
         Assert.DoesNotContain("SubmitGeneBankOperation",tooltipHook,StringComparison.Ordinal);
