@@ -224,14 +224,14 @@ public sealed class AlphaR04DefectRemediationTests
     }
 
     [Fact]
-    public void PassiveTooltipHookWiringKeepsInspectKeyAndScopesDescriptionToDrawing()
+    public void PassiveTooltipHookWiringKeepsInspectKeyAndUsesFinalRenderer()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.Contains("getDescription",hook,StringComparison.Ordinal);
-        Assert.Contains("DescriptionPostfix",hook,StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",hook,StringComparison.Ordinal);
-        Assert.Contains("currentTooltip=__state;",hook,StringComparison.Ordinal);
-        Assert.Contains("return __exception;",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__args",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__state",hook,StringComparison.Ordinal);
+        Assert.Contains("HoverPrefix(ref StringBuilder text,Item? hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("text=new StringBuilder(combined);",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("ModifierDown",hook,StringComparison.Ordinal);
         Assert.Contains("suffixProvider?.Invoke(hoveredItem)",hook,StringComparison.Ordinal);
@@ -242,8 +242,10 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.Contains("codexRuntime.BuildTooltipSuffix,codexRuntime.ResolveTooltipHoveredItem",entry,StringComparison.Ordinal);
         Assert.Contains("inventoryHoverProvider?.Invoke()",hook,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.MatchesDescription(body,candidate.getDescription())",hook,StringComparison.Ordinal);
-        Assert.Contains("var hoveredItem=target.ItemIndex>=0",hook,StringComparison.Ordinal);
-        Assert.Contains("hoveredItem=__state.Item;",hook,StringComparison.Ordinal);
+        Assert.Contains("parameter.Name==\"hoveredItem\"",hook,StringComparison.Ordinal);
+        Assert.Contains("parameter.Name==\"text\"",hook,StringComparison.Ordinal);
+        Assert.Contains("summary length=",hook,StringComparison.Ordinal);
+        Assert.Contains("priority=Priority.Last",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("RecentAt(",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("modData[",hook,StringComparison.Ordinal);
         Assert.Contains("MatchKey(config.InspectKey,BaseConfig.DefaultInspectKey,e.Button)",entry,StringComparison.Ordinal);
@@ -266,6 +268,9 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.DoesNotContain("ObserveMaterial",world,StringComparison.Ordinal);
         Assert.DoesNotContain("MarkSharedDirty",world,StringComparison.Ordinal);
         string runtime=ReadFile("StardewGenetics.Base","CodexRuntime.cs");
+        Assert.Contains("Game1.onScreenMenus.OfType<Toolbar>()",runtime,StringComparison.Ordinal);
+        Assert.Contains("button.bounds.Contains(x,y)",runtime,StringComparison.Ordinal);
+        Assert.Contains("Game1.player.Items[index]",runtime,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.ForUnresolved",runtime,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.ForResolved",runtime,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.QueryFailed",runtime,StringComparison.Ordinal);

@@ -38,6 +38,7 @@ internal sealed class CodexRuntime
     private readonly BaseConfig config;
     private readonly CodexSession session=new();
     private readonly InspectCache<Item> tooltipCache=new();
+    private bool tooltipGateLogged;
     private readonly List<Item> pendingItems=new();
     private readonly Queue<KnowledgeEvent> pendingKnowledgeEvents=new();
     private readonly List<string> knowledgeEventSubscriptions=new();
@@ -124,6 +125,7 @@ internal sealed class CodexRuntime
 
     internal void OnSaveLoaded()
     {
+        tooltipGateLogged=false;
         if(hostApi==null||inspection==null||catalog==null||query==null)return;
         saveLoaded=true;
         awaitingHostSave=false;
@@ -630,6 +632,22 @@ internal sealed class CodexRuntime
         if(!saveLoaded||!Context.IsWorldReady||Game1.player==null)return null;
         if(IsVanillaInspectMenuOpen())return ResolveOpenInventoryHoveredItem();
         var menu=Game1.activeClickableMenu;
+        if(menu==null)
+        {
+            // Toolbar is a HUD menu, not activeClickableMenu. Use actual rendered
+            // button bounds and their numeric inventory slot IDs, not current held item.
+            int x=Game1.getMouseX(),y=Game1.getMouseY();
+            foreach(var toolbar in Game1.onScreenMenus.OfType<Toolbar>())
+            {
+                foreach(var button in toolbar.buttons)
+                {
+                    if(!button.bounds.Contains(x,y)||!int.TryParse(button.name,out int index)||
+                        index<0||index>=Game1.player.Items.Count)continue;
+                    return Game1.player.Items[index];
+                }
+            }
+            return null;
+        }
         if(menu is GameMenu gameMenu)menu=gameMenu.GetCurrentPage();
         return menu is MenuWithInventory inventoryMenu
             ?ResolveHoveredContainerItem(inventoryMenu.inventory):null;
@@ -699,11 +717,17 @@ internal sealed class CodexRuntime
 
     internal string? BuildTooltipSuffix(Item item)
     {
-        if(!saveLoaded||!config.ShowGeneticTooltips||!Context.IsWorldReady||item==null)return null;
+        if(!Context.IsWorldReady||item==null)return null;
         // 只有显式遗传/载体绑定的当前悬停物品才查询；普通物品不计算签名或调用 Host。
-        if(!GeneticTooltipRules.ShouldRequest(config.ShowGeneticTooltips,
-            item.modData.ContainsKey(TastingContract.MaterialBindingKey)||
-            item.modData.ContainsKey(TastingContract.CarrierBindingKey)))return null;
+        bool bound=item.modData.ContainsKey(TastingContract.MaterialBindingKey)||
+            item.modData.ContainsKey(TastingContract.CarrierBindingKey);
+        if(!bound)return null;
+        if(!tooltipGateLogged)
+        {
+            tooltipGateLogged=true;
+            monitor.Log($"Base genetic item hover provider: enabled={config.ShowGeneticTooltips}, saveLoaded={saveLoaded}, role={session.Role}, hasState={session.HasState}, inspection={inspection!=null}, catalog={catalog!=null}, query={query!=null}.",LogLevel.Debug);
+        }
+        if(!saveLoaded||!GeneticTooltipRules.ShouldRequest(config.ShowGeneticTooltips,bound))return null;
         if(session.Role==CodexSessionRole.Guest)
             return Text.Text(GeneticTooltipRules.HostOnlyKey);
         if(session.Role!=CodexSessionRole.Host||!session.HasState||catalog==null||query==null||

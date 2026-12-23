@@ -213,19 +213,20 @@ public sealed class AlphaR05UprootAndWorldHoverTests
             Assert.Contains(marker,entry,StringComparison.Ordinal);
         // 自动追加绘制摘要，不修改原始物品描述或引入 Shift 门禁。
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.Contains("getDescription",hook,StringComparison.Ordinal);
-        Assert.Contains("DescriptionPostfix",hook,StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",hook,StringComparison.Ordinal);
-        Assert.Contains("currentTooltip=__state;",hook,StringComparison.Ordinal);
-        Assert.Contains("return __exception;",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__args",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__state",hook,StringComparison.Ordinal);
+        Assert.Contains("HoverPrefix(ref StringBuilder text,Item? hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("text=new StringBuilder(combined);",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.Contains("suffixProvider?.Invoke(hoveredItem)",hook,StringComparison.Ordinal);
         Assert.Contains("GeneticTooltipRules.AppendSummary",hook,StringComparison.Ordinal);
-        Assert.Contains("__args[target.Index]",hook,StringComparison.Ordinal);
+        Assert.Contains("parameter.ParameterType==typeof(StringBuilder)",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("SButton",hook,StringComparison.Ordinal);
         Assert.Contains("HoverPrefix",hook,StringComparison.Ordinal);
         Assert.Contains("drawHoverText",hook,StringComparison.Ordinal);
-        Assert.Contains("drawToolTip",hook,StringComparison.Ordinal);
+        Assert.Contains("method.Name!=\"drawHoverText\"",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("harmony.Patch(method,postfix",hook,StringComparison.Ordinal);
     }
 
     private static string MappedSeedItemId(GeneticsCatalog catalog,string speciesId)=>

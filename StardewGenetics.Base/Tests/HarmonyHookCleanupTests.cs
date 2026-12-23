@@ -9,11 +9,11 @@ public sealed class HarmonyHookCleanupTests
     public void TooltipHookRejectsInheritedOrAbstractTargetsAndCleansPartialInstall()
     {
         string hook=ReadFile("StardewGenetics.Base","Ui","SmapiTooltipHook.cs");
-        Assert.Contains("getDescription",hook,StringComparison.Ordinal);
-        Assert.Contains("DescriptionPostfix",hook,StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(currentTooltip.Item,__instance)",hook,StringComparison.Ordinal);
-        Assert.Contains("currentTooltip=__state;",hook,StringComparison.Ordinal);
-        Assert.Contains("return __exception;",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("DescriptionPostfix",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__args",hook,StringComparison.Ordinal);
+        Assert.DoesNotContain("__state",hook,StringComparison.Ordinal);
+        Assert.Contains("HoverPrefix(ref StringBuilder text,Item? hoveredItem)",hook,StringComparison.Ordinal);
+        Assert.Contains("text=new StringBuilder(combined);",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("summaryModifier",hook,StringComparison.Ordinal);
         Assert.Contains("IsDeclaredPatchable(method,typeof(IClickableMenu))",hook,StringComparison.Ordinal);
         Assert.Contains("method.DeclaringType==declaringType",hook,StringComparison.Ordinal);
@@ -21,10 +21,12 @@ public sealed class HarmonyHookCleanupTests
         Assert.Contains("harmony.Unpatch(method,HarmonyPatchType.All,modId)",hook,StringComparison.Ordinal);
         Assert.DoesNotContain("UnpatchAll",hook,StringComparison.Ordinal);
         Assert.True(hook.IndexOf("patched.Add(method)",StringComparison.Ordinal)<
-            hook.IndexOf("harmony.Patch(method,prefix:hoverPrefix,finalizer:hoverFinalizer)",StringComparison.Ordinal));
+            hook.IndexOf("harmony.Patch(method,prefix:hoverPrefix)",StringComparison.Ordinal));
         Assert.Contains("BindingFlags.DeclaredOnly",hook,StringComparison.Ordinal);
-        Assert.Contains("IsDeclaredPatchable(method,type)",hook,StringComparison.Ordinal);
-        Assert.Contains("harmony.Patch(method,postfix:descriptionPostfix)",hook,StringComparison.Ordinal);
+        Assert.Contains("parameter.ParameterType==typeof(StringBuilder)",hook,StringComparison.Ordinal);
+        Assert.Contains("parameter.ParameterType==typeof(Item)",hook,StringComparison.Ordinal);
+        Assert.Contains("Harmony.GetPatchInfo(method)",hook,StringComparison.Ordinal);
+        Assert.Contains("patch.owner==modId&&patch.PatchMethod==prefix",hook,StringComparison.Ordinal);
         int limited=hook.IndexOf("if(patched.Count==0)",StringComparison.Ordinal);
         Assert.True(limited>=0);
         Assert.True(hook.IndexOf("UnpatchInstalled(harmony,modId,patched);",limited,StringComparison.Ordinal)>

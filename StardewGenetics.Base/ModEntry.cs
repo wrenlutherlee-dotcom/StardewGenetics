@@ -192,7 +192,7 @@ public sealed class ModEntry : Mod
         breedingRuntime.OpenGeneBankRequested=RequestGeneBankMenuSwitch;
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,
             codexRuntime.BuildTooltipSuffix,codexRuntime.ResolveTooltipHoveredItem,
-            message=>Monitor.Log(message,LogLevel.Warn));
+            message=>Monitor.Log(message,LogLevel.Warn),message=>Monitor.Log(message,LogLevel.Debug));
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
         SmapiGiftPreferenceHook.Install(BaseOfficialContent.OwnerId,npcPreferenceRuntime,
