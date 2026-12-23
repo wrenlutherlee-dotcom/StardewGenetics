@@ -4,6 +4,7 @@ using StardewValley;
 using StardewValley.Characters;
 using StardewValley.TerrainFeatures;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Diagnostics;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Operations;
@@ -21,6 +22,7 @@ internal sealed class SmapiHarvestTransaction
     private readonly HostJointTransactionExecutor transactions;
     private readonly byte[] secret;
     private readonly HostHarvestTraitPlanner? traitPlanner;
+    private readonly CalculationRandom bonusRandom;
     private readonly HostBreedingBindingIndex? breedingMappings;
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
@@ -32,11 +34,12 @@ internal sealed class SmapiHarvestTransaction
         this.transactions=transactions??throw new ArgumentNullException(nameof(transactions));
         this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
         if(this.secret.Length<32)throw new ArgumentException("Host secret is too short.",nameof(secret));
+        bonusRandom=new CalculationRandom(this.secret);
         bool hasYield=yieldBonusEffectIds!=null&&yieldBonusEffectIds.Count>0;
         bool hasRegrowth=regrowthSpeedEffectIds!=null&&regrowthSpeedEffectIds.Count>0;
         if(hasYield||hasRegrowth)
             traitPlanner=new HostHarvestTraitPlanner(core.Phenotypes,yieldBonusEffectIds,
-                regrowthSpeedEffectIds,new CalculationRandom(this.secret));
+                regrowthSpeedEffectIds,bonusRandom);
         try
         {
             breedingMappings=new HostBreedingBindingIndex(core.Bindings,
@@ -60,6 +63,14 @@ internal sealed class SmapiHarvestTransaction
     internal bool TryHarvest(Crop crop,HoeDirt dirt,int xTile,int yTile,
         JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
     {
+        long started=PerformanceDiagnostics.Start();
+        try{return TryHarvestCore(crop,dirt,xTile,yTile,junimoHarvester,isForcedScytheHarvest);}
+        finally{PerformanceDiagnostics.Stop("host.harvest.total.ms",started);}
+    }
+
+    private bool TryHarvestCore(Crop crop,HoeDirt dirt,int xTile,int yTile,
+        JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
+    {
         if(crop==null||dirt==null||!crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return false;
         if(!Context.IsMainPlayer||Game1.player==null||
@@ -77,18 +88,31 @@ internal sealed class SmapiHarvestTransaction
         if(string.IsNullOrWhiteSpace(saveId)||saveId!=session.SaveId)
             return false;
         var restore=session.Restore;
+        long restoreStarted=PerformanceDiagnostics.Start();
         var currentState=TransactionStateCache.ReadOnlyState(currentSnapshot,restore);
+        PerformanceDiagnostics.Stop("host.harvest.restore.ms",restoreStarted);
         if(currentState==null)
             return false;
 
         string DeriveOutputId(string parent,long cycle,int count,int index)
             =>HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,parent,cycle,count,index);
 
+        int ExtraYield(string materialId,long cycle,int quantity,int maximum)
+        {
+            double chance=SmapiPlantRemovalHook.LevelUpExtraCropChance();
+            string id=materialId+":"+cycle.ToString(CultureInfo.InvariantCulture);
+            return HostHarvestTraits.CalculateYieldQuantity(quantity,maximum,chance,
+                ()=>bonusRandom.Create(saveId,"levelup-harvest-yield",id,"core.harvest:"+id).NextDouble())-quantity;
+        }
+        var cropFingerprints=new HostCropFingerprintCache();
+        long observeStarted=PerformanceDiagnostics.Start();
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,
             junimoHarvester,isForcedScytheHarvest,null,null,ShowInventoryFull,
             DeriveOutputId,null,out var observedSnapshot,out var observations,
-            traitPlanner:traitPlanner,merge:core.Merge,core:core);
+            traitPlanner:traitPlanner,merge:core.Merge,core:core,extraYield:ExtraYield,
+            cropFingerprints:cropFingerprints);
+        PerformanceDiagnostics.Stop("host.harvest.observe.ms",observeStarted);
         if(proof==null||proof.OutputQuantity<1||proof.OutputSlots.Count!=proof.OutputQuantity||
             observedSnapshot==null)return false;
         proof=AssignMergeIdentities(proof,saveId);
@@ -158,24 +182,30 @@ internal sealed class SmapiHarvestTransaction
         if(!SmapiHarvestSlotPreparation.Revalidate(proof,saveId,
             core.Bindings,currentState.Lifecycle.Find))return false;
 
+        long prepareStarted=PerformanceDiagnostics.Start();
         var prepared=HostHarvestPlanPreparation.Prepare(core,session.Store,restore,
             core.EffectiveRuleFingerprint!,currentSnapshot.Revision,observedSnapshot,
             proof.Evidence.PlantAddress,HostHarvestPlanPreparation.BindingAdapterId,proof.Evidence.SeedObjectId,
             proof.Evidence.HarvestObjectId,outputRequests,proof.Evidence.MaturityCycle,
             proof.Regrows,time,proof.IsFlower,proof.OffspringSlot?.Address,
             proof.OffspringSlot==null?null:proof.OffspringObjectId??"(O)"+proof.Evidence.SeedObjectId);
+        PerformanceDiagnostics.Stop("host.harvest.prepare.ms",prepareStarted);
         if(prepared==null)return false;
         var intent=prepared.Intent;
         var physicalGuard=PhysicalInventoryGuard.ForPlan(
             observedSnapshot,intent.Inventory,observations);
         if(physicalGuard==null)return false;
 
+        long executeStarted=PerformanceDiagnostics.Start();
         JointCommitStatus status=transactions.ExecuteHarvest(Game1.player,
             intent.Core,observedSnapshot,intent.Inventory,physicalGuard,proof,
             prepared.ValidateEffects);
+        PerformanceDiagnostics.Stop("host.harvest.execute.ms",executeStarted);
 
         if(status==JointCommitStatus.Committed)
         {
+            if(proof.ExternalBonusQuantity>0)
+                PerformanceDiagnostics.Increment("host.harvest.levelup_bonus",proof.ExternalBonusQuantity);
             if(proof.Junimo==null)ApplyVanillaHarvestFeedback(proof);
             // Crop.harvest returns true only for non-regrowing crops; HoeDirt then
             // performs its normal destroyCrop call against an already-empty slot.

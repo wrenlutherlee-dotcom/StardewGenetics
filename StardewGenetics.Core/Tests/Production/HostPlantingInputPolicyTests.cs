@@ -17,13 +17,13 @@ public sealed class HostPlantingInputPolicyTests
     }
 
     [Theory]
-    [InlineData(true,true,false,false,false)]
+    [InlineData(true,true,false,false,true)]
     [InlineData(true,true,false,true,true)]
     [InlineData(true,true,true,false,true)]
     [InlineData(true,false,true,false,true)]
     [InlineData(true,false,false,true,false)]
     [InlineData(false,true,true,true,false)]
-    public void UnboundMappedSeedsFailOpenOnlyWhenOrdinaryHostPathUnavailableAndBoundSeedsStayProtected(
+    public void MappedAndBoundSeedsStayProtectedEvenWhenOrdinaryHostPathUnavailable(
         bool isOrdinarySeed,bool hasExplicitSeedMapping,bool hasGeneticBinding,bool ordinaryHostAvailable,
         bool expected)
     {

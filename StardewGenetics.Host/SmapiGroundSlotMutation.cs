@@ -260,15 +260,13 @@ internal static class SmapiGroundSlotMutation
             sourceTracked.Quantity!=item.Stack||
             sourceTracked.Record.MaterialId!=binding.MaterialId||
             sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        // 含空槽时原有容量判定必然通过，无需对全部堆叠重复做遗传合并预检；
+        // 实际拾取仍经精确转移和完整联合库存验证。
+        if(player.Items.Any(existing=>existing==null))return true;
         int remaining=item.Stack;
-        bool hasEmpty=false;
         for(int index=0;index<player.Items.Count&&remaining>0;index++)
         {
-            if(player.Items[index] is not Item targetItem)
-            {
-                hasEmpty=true;
-                continue;
-            }
+            if(player.Items[index] is not Item targetItem)continue;
             if(ReferenceEquals(targetItem,item)||!SmapiBatchHook.IsManaged(targetItem)||
                 SmapiBatchHook.IsCarrier(targetItem)||targetItem.Stack<=0||
                 targetItem.Stack>=targetItem.maximumStackSize()||
@@ -289,7 +287,7 @@ internal static class SmapiGroundSlotMutation
             if(capacity<=0)continue;
             remaining-=Math.Min(remaining,capacity);
         }
-        return remaining<=0||hasEmpty;
+        return remaining<=0;
     }
 
     internal static PlayerSlotWriteStatus TryPickup(Debris debris,Farmer player,string saveId,
@@ -306,17 +304,17 @@ internal static class SmapiGroundSlotMutation
         bool Available()=>IsCurrent(player,location)&&Constants.SaveFolderName==saveId&&
             location.debris.Count(value=>ReferenceEquals(value,debris))==1&&debris.Chunks.Count==1;
         if(!Available())return PlayerSlotWriteStatus.Rejected;
-        var before=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out _);
-        if(before.Snapshot==null||before.Issues.Count!=0)return PlayerSlotWriteStatus.Rejected;
-        var source=before.Snapshot.Slots.SingleOrDefault(slot=>slot.Address==address);
-        var sourceTracked=source==null?null:find(source.MaterialId);
-        if(source==null||source.Quantity!=item.Stack||sourceTracked?.State!="core.active"||
-            sourceTracked.Quantity!=source.Quantity||
+        // 此处只做容量规划；精确源地址、数量、全库存一致性和补偿均由每次 ExecuteTransfer 验证。
+        // 不再先扫描整世界后马上让执行器重复扫描相同物理状态。
+        var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
+        var sourceTracked=resolved.Material;
+        if(resolved.Status!=MaterialBindingStatus.Resolved||sourceTracked?.State!="core.active"||
+            sourceTracked.Quantity!=item.Stack||
             sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)
             return PlayerSlotWriteStatus.Rejected;
 
         var merges=new List<(int Slot,int Quantity)>();
-        int remaining=source.Quantity;
+        int remaining=item.Stack;
         for(int index=0;index<player.Items.Count&&remaining>0;index++)
         {
             if(player.Items[index] is not Item targetItem||!SmapiBatchHook.IsManaged(targetItem)||

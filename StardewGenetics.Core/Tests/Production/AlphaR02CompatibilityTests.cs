@@ -31,13 +31,14 @@ public sealed class AlphaR02CompatibilityTests
     }
 
     [Fact]
-    public void OrdinaryInterceptionFailsOpenOnlyForUnboundItemsWhileBoundMaterialsStayFailClosed()
+    public void OrdinaryInterceptionPreservesUnmappedItemsAndProtectsMappedOrBoundSeeds()
     {
         string policy=Read("StardewGenetics.Host","HostPlantingInputPolicy.cs");
         Assert.Contains("bool hasGeneticBinding,bool ordinaryHostAvailable",policy,StringComparison.Ordinal);
-        Assert.Contains("=>isOrdinarySeed&&(hasGeneticBinding||(hasExplicitSeedMapping&&ordinaryHostAvailable));",
+        Assert.Contains("=>isOrdinarySeed&&(hasGeneticBinding||hasExplicitSeedMapping);",
             policy,StringComparison.Ordinal);
-        Assert.True(HostPlantingInputPolicy.ShouldIntercept(true,true,false,false)==false);
+        Assert.True(HostPlantingInputPolicy.ShouldIntercept(true,true,false,false));
+        Assert.False(HostPlantingInputPolicy.ShouldIntercept(true,false,false,false));
         Assert.True(HostPlantingInputPolicy.ShouldIntercept(true,true,false,true));
         Assert.True(HostPlantingInputPolicy.ShouldIntercept(true,true,true,false));
         Assert.True(HostPlantingInputPolicy.ShouldIntercept(true,false,true,false));
@@ -52,6 +53,13 @@ public sealed class AlphaR02CompatibilityTests
         Assert.Contains("!founderBootstrapBlocked",entry,StringComparison.Ordinal);
         Assert.Contains("()=>!blocked&&!founderBootstrapBlocked&&founderBootstrap!=null&&save!=null&&",
             entry,StringComparison.Ordinal);
+
+        string planting=Read("StardewGenetics.Host","SmapiPlantingInputHook.cs");
+        Assert.Contains("nameof(HoeDirt.plant)",planting,StringComparison.Ordinal);
+        Assert.Contains("mappedSeed?.Invoke(__0)!=true",planting,StringComparison.Ordinal);
+        Assert.Contains("ReferenceEquals(__instance,authorization.Dirt)",planting,StringComparison.Ordinal);
+        string adapter=Read("StardewGenetics.Host","SmapiVanillaPlantingAdapter.cs");
+        Assert.Contains("AuthorizePlanting(proof.Dirt,seedObjectId,proof.Player)",adapter,StringComparison.Ordinal);
 
         string forage=Read("StardewGenetics.Host","SmapiWildForagePickupHook.cs");
         Assert.Contains("if(!facts.HasGeneticBinding)",forage,StringComparison.Ordinal);

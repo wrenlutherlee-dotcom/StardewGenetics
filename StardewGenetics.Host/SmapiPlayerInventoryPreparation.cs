@@ -20,7 +20,8 @@ internal static class SmapiPlayerInventoryPreparation
         Func<string,TrackedCarrier?>? carrierCurrent=null,
         Func<string,TrackedCarrier?>? carrierCandidate=null,
         StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null,
-        Func<InventorySlotChange,Item?>? outputItemFactory=null,Action<string>? diagnostic=null)
+        Func<InventorySlotChange,Item?>? outputItemFactory=null,Action<string>? diagnostic=null,
+        HostCropFingerprintCache? cropFingerprints=null)
     {
         IReadOnlyList<PlayerSlotWrite>? Fail(string reason,[CallerLineNumber] int line=0)
         {
@@ -35,7 +36,7 @@ internal static class SmapiPlayerInventoryPreparation
                 address.ContainerId==container.Id&&SmapiItemContainer.TryPlayerIndex(player,address.SlotId,out int index)
                     ?SmapiPhysicalItemSlot.Player(player,index,()=>ReferenceEquals(player,Game1.player)):null;
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,snapshot.Revision,
-            bindings,current,out var observations,null,carrierCurrent,inheritance);
+            bindings,current,out var observations,null,carrierCurrent,inheritance,cropFingerprints);
         if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=snapshot.Slots.Count||
             !scan.Snapshot.Slots.ToHashSet().SetEquals(snapshot.Slots))return Fail("rejected");
         var expected=allowControlledClonalOutputIncrease

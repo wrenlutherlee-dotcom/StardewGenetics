@@ -503,6 +503,25 @@ public sealed class B95HarvestTraitsTests
         Assert.False(HostVanillaHarvestLuck.ShouldDouble(true,0.1,()=>0.09));
     }
 
+    [Fact]
+    public void LevelUpExtraYieldIsPlannedBeforePhysicalOutputsAndDoesNotRepeatDuringRevalidation()
+    {
+        string slots=Read("StardewGenetics.Host","SmapiHarvestSlotPreparation.cs");
+        Assert.Contains("quantity+=externalBonus;",slots,StringComparison.Ordinal);
+        Assert.Contains("quantity+=proof.ExternalBonusQuantity;",slots,StringComparison.Ordinal);
+        Assert.Contains("ExternalBonusQuantity=externalBonus",slots,StringComparison.Ordinal);
+        Assert.Contains("junimo?0:extraYield?.Invoke",slots,StringComparison.Ordinal);
+        Assert.True(slots.IndexOf("quantity+=externalBonus;",StringComparison.Ordinal)<
+            slots.IndexOf("var outputs=new List<SmapiHarvestOutputSlot>(quantity);",StringComparison.Ordinal));
+        string hook=Read("StardewGenetics.Host","SmapiPlantRemovalHook.cs");
+        Assert.Contains("skint007.LevelUp",hook,StringComparison.Ordinal);
+        Assert.Contains("LevelUpHarvestPostfixPrefix",hook,StringComparison.Ordinal);
+        Assert.Contains("!__0.modData.ContainsKey(SmapiMaterialBinding.Key)",hook,StringComparison.Ordinal);
+        string transaction=Read("StardewGenetics.Host","SmapiHarvestTransaction.cs");
+        Assert.Contains("levelup-harvest-yield",transaction,StringComparison.Ordinal);
+        Assert.Contains("extraYield:ExtraYield",transaction,StringComparison.Ordinal);
+    }
+
     private static string RepoRoot()
     {
         var directory=new DirectoryInfo(AppContext.BaseDirectory);

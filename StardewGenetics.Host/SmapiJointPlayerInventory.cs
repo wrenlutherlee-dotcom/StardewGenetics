@@ -24,7 +24,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
         bool allowControlledClonalOutputIncrease=false,
         Func<string,TrackedCarrier?>? carrierCurrent=null,Func<string,TrackedCarrier?>? carrierCandidate=null,
         StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null,
-        Func<InventorySlotChange,Item?>? outputItemFactory=null)
+        Func<InventorySlotChange,Item?>? outputItemFactory=null,HostCropFingerprintCache? cropFingerprints=null)
     {
         this.carrierCurrent=carrierCurrent;
         this.carrierCandidate=carrierCandidate;
@@ -43,7 +43,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
             var scan=SmapiJointInventoryScanner.Scan(player,saveId,
                 physicalApplied?projected.Revision:baseline.Revision,bindings,
                 physicalApplied?candidate:current,out _,
-                null,physicalApplied?carrierCandidate:carrierCurrent,inheritance);
+                null,physicalApplied?carrierCandidate:carrierCurrent,inheritance,cropFingerprints);
             return scan.Snapshot??throw new InvalidOperationException("Invalid physical inventory.");
         }
 
@@ -63,7 +63,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
                     HostStackDiagnostics.Trace("prepare:"+plan.TransactionId+":"+reason,
                         $"SmapiPlayerInventoryPreparation rejected tx={plan.TransactionId} {reason} "+
                         $"changes=[{changes}] baselineSlots=[{slots}]");
-                });
+                },cropFingerprints);
             return writes!=null;
         }
 
@@ -73,7 +73,7 @@ internal sealed class SmapiJointPlayerInventory : IRecoverableGeneticInventoryAd
             bool Verify()
             {
                 var actual=SmapiJointInventoryScanner.Scan(player,saveId,projected.Revision,
-                    bindings,candidate,out _,null,carrierCandidate,inheritance);
+                    bindings,candidate,out _,null,carrierCandidate,inheritance,cropFingerprints);
                 return actual.Snapshot!=null&&actual.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
             }
             var status=SmapiWritablePlayerSlots.Apply(player,writes,resolveSlot,Verify,sideEffect,reason=>

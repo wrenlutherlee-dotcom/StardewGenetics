@@ -37,7 +37,8 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
             var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
                 physicalApplied?checked(baseline.Revision+1):baseline.Revision,
                 context.Bindings,physicalApplied?context.Candidate:context.Current,out var observations,null,
-                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance,
+                proof.CropFingerprints);
             var actual=scan.Snapshot;
             if(actual==null||scan.Issues.Count!=0||
                 !GeneticInventoryValidation.Valid(actual)||actual.AdapterId!=baseline.AdapterId)

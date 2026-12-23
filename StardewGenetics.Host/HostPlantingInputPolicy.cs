@@ -9,7 +9,7 @@ internal static class HostPlantingInputPolicy
     /// </summary>
     internal static bool ShouldIntercept(bool isOrdinarySeed,bool hasExplicitSeedMapping,
         bool hasGeneticBinding,bool ordinaryHostAvailable)
-        =>isOrdinarySeed&&(hasGeneticBinding||(hasExplicitSeedMapping&&ordinaryHostAvailable));
+        =>isOrdinarySeed&&(hasGeneticBinding||hasExplicitSeedMapping);
 
     /// <summary>Legacy overload: mapping-only decision for callers without binding/host state.</summary>
     internal static bool ShouldIntercept(bool isOrdinarySeed,bool hasExplicitSeedMapping)

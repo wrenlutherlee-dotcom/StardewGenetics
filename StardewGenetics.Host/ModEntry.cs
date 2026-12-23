@@ -319,8 +319,10 @@ public sealed class ModEntry : Mod
                     SmapiGiantCropHook.Install(harmony,crop=>Monitor.Log(
                         $"Giant crop formation blocked for genetically managed crop at {crop.Dirt?.Location?.NameOrUniqueName} ({crop.tilePosition.X},{crop.tilePosition.Y}).",
                         LogLevel.Trace));
-                    SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting);
-                    SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest);
+                    SmapiPlantingInputHook.Install(harmony,InterceptManagedPlanting,InterceptManagedPotPlanting,
+                        seedId=>core.Bindings.Find("stardew",seedId.StartsWith("(O)",StringComparison.Ordinal)
+                            ?seedId:"(O)"+seedId,MaterialRoles.Seed)!=null);
+                    SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest,Monitor);
                     SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
                         message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
                         ()=>{save?.BlockTransactions();},
@@ -1087,12 +1089,20 @@ public sealed class ModEntry : Mod
         }
 
         // Host 会话不可用时 fail-closed，避免生成没有遗传身份的植株。
-        if(player==null||!ReferenceEquals(player,Game1.player)||
+        if(!ordinaryHostAvailable||player==null||!ReferenceEquals(player,Game1.player)||
             planting==null||plantingBlocked||save==null||!save.CanBeginTransaction)
             return true;
 
         try
         {
+            // 获得种子与库存变化事件可能同一帧；先通过原始祖事务登记，再进入种植，绝不回退原版。
+            if(!hasGeneticBinding)
+            {
+                TryRegisterFounders(player);
+                if(!save.CanBeginTransaction||founderBootstrapBlocked||
+                    !seed.modData.ContainsKey(SmapiMaterialBinding.Key)||
+                    !ReferenceEquals(player.ActiveObject,seed))return true;
+            }
             var status=planting.TryPlant(seed,location,pixelX,pixelY,player);
             if(status==JointCommitStatus.Committed)
                 Monitor.Log($"Genetic planting committed at {location.NameOrUniqueName} ({pixelX/64},{pixelY/64}).",LogLevel.Trace);
@@ -1141,10 +1151,10 @@ public sealed class ModEntry : Mod
         }
         if(probe)
         {
-            result=true;
+            result=ordinaryHostAvailable;
             return true;
         }
-        if(who==null||!ReferenceEquals(who,Game1.player)||pot?.Location is not GameLocation location||
+        if(!ordinaryHostAvailable||who==null||!ReferenceEquals(who,Game1.player)||pot?.Location is not GameLocation location||
             planting==null||plantingBlocked||save==null||!save.CanBeginTransaction||
             !ReferenceEquals(location,Game1.currentLocation))
             return true;
@@ -1152,6 +1162,13 @@ public sealed class ModEntry : Mod
         {
             int pixelX=checked((int)(pot.TileLocation.X*64f));
             int pixelY=checked((int)(pot.TileLocation.Y*64f));
+            if(!hasGeneticBinding)
+            {
+                TryRegisterFounders(who);
+                if(!save.CanBeginTransaction||founderBootstrapBlocked||
+                    !seed.modData.ContainsKey(SmapiMaterialBinding.Key)||
+                    !ReferenceEquals(who.ActiveObject,seed))return true;
+            }
             var status=planting.TryPlant(seed,location,pixelX,pixelY,who,pot:true);
             if(status==JointCommitStatus.Committed)
             {
@@ -1464,8 +1481,11 @@ public sealed class ModEntry : Mod
             bool junimo=junimoHarvester!=null;
             if(Game1.player==null||
                 !SmapiHarvestSlotPreparation.IsSupportedRoute(crop,Game1.player,isForcedScytheHarvest,junimo)||
-                xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y||
-                !TryPrepareHarvestCycle(dirt,crop,junimo))return false;
+                xTile!=(int)dirt.Tile.X||yTile!=(int)dirt.Tile.Y)return false;
+            long cycleStarted=PerformanceDiagnostics.Start();
+            bool cycleReady=TryPrepareHarvestCycle(dirt,crop,junimo);
+            PerformanceDiagnostics.Stop("host.harvest.cycle.ms",cycleStarted);
+            if(!cycleReady)return false;
             bool vanillaResult=harvest.TryHarvest(crop,dirt,xTile,yTile,
                 junimoHarvester,isForcedScytheHarvest);
             if(!save.CanBeginTransaction)
@@ -1538,8 +1558,9 @@ public sealed class ModEntry : Mod
         try
         {
             var snapshot=save.Store.Read();
-            if(string.IsNullOrWhiteSpace(snapshot.SaveId)||
-                !core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            if(string.IsNullOrWhiteSpace(snapshot.SaveId))return false;
+            var state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
+            if(state==null)return false;
             return SmapiGroundSlotMutation.CouldAcceptManagedItem(item,player,snapshot.SaveId,core,
                 state.Lifecycle.Find);
         }
@@ -1566,10 +1587,15 @@ public sealed class ModEntry : Mod
             !save.CanBeginTransaction||!ReferenceEquals(player,Game1.player))return false;
         try
         {
+            long restoreStarted=PerformanceDiagnostics.Start();
             var snapshot=save.Store.Read();
-            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
+            PerformanceDiagnostics.Stop("host.ground.pickup.restore.ms",restoreStarted);
+            if(state==null)return false;
+            long pickupStarted=PerformanceDiagnostics.Start();
             var status=SmapiGroundSlotMutation.TryPickup(debris,player,snapshot.SaveId,
                 core,core.Bindings,state.Lifecycle.Find,groundTransactions,hostSecret);
+            PerformanceDiagnostics.Stop("host.ground.pickup.ms",pickupStarted);
             if(status==PlayerSlotWriteStatus.RecoveryRequired)
             {
                 save.BlockTransactions();
@@ -1908,7 +1934,8 @@ public sealed class ModEntry : Mod
         try
         {
             var snapshot=save.Store.Read();
-            if(!core.TryRestoreSave(snapshot.SaveId,snapshot,out var state)||state==null)return false;
+            var state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
+            if(state==null)return false;
             var incomingTracked=state.Lifecycle.Find(incomingMaterialId);
             if(incomingTracked==null||incomingTracked.State!="core.active"||
                 incomingTracked.Quantity!=item.Stack||
@@ -2828,7 +2855,11 @@ public sealed class ModEntry : Mod
         if(Context.ScreenId!=0||quickSaveLifecycle==null)return;
         bool paired=ReferenceEquals(quickSaveLifecycle,saveLifecycle);
         quickSaveLifecycle=null;
-        if(paired)FinishSave(confirmVanillaFile:false);
+        if(paired)
+        {
+            FinishSave(confirmVanillaFile:false);
+            LogPerformanceDiagnostics("quick-save",reset:true);
+        }
     }
 
     private void OnQuickLoadStarting(object? sender,object args)

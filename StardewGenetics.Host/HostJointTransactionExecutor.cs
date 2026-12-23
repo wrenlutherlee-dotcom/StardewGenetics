@@ -189,11 +189,12 @@ internal sealed class HostJointTransactionExecutor
         }
         var snapshot=session.Store.Read();
         var restore=session.Restore;
-        current=restore(snapshot);
+        current=TransactionStateCache.ReadOnlyState(snapshot,restore);
         if(current==null)return Reject("core-restore-failed",sourceItem:sourceItem,targetItem:targetItem);
+        var cropFingerprints=new HostCropFingerprintCache();
         var scan=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
             current.Lifecycle.Find,out var observations,null,current.Lifecycle.FindCarrier,
-            core.InheritanceDefinitions);
+            core.InheritanceDefinitions,cropFingerprints);
         if(scan.Snapshot==null)
             return Reject("inventory-scan-failed",sourceItem:sourceItem,targetItem:targetItem,state:current,
                 extra:"issues=["+string.Join(",",scan.Issues.Select(issue=>issue.Code+"@"+
@@ -222,7 +223,7 @@ internal sealed class HostJointTransactionExecutor
             {
                 var after=SmapiJointInventoryScanner.Scan(player,snapshot.SaveId,0,core.Bindings,
                     current.Lifecycle.Find,out _,null,current.Lifecycle.FindCarrier,
-                    core.InheritanceDefinitions);
+                    core.InheritanceDefinitions,cropFingerprints);
                 return after.Snapshot!=null&&expected.SetEquals(after.Snapshot.Slots);
             }
             moving=true;
@@ -296,7 +297,7 @@ internal sealed class HostJointTransactionExecutor
                 context.Baseline,context.Plan,context.Guard,context.Current,context.Candidate,
                 context.OutputItemId,context.Checkpoint,split,Resolve,sideEffect:sideEffect,
                 carrierCurrent:context.CurrentCarrier,carrierCandidate:context.CandidateCarrier,
-                inheritance:context.Inheritance));
+                inheritance:context.Inheritance,cropFingerprints:cropFingerprints));
     }
 
     private static string? BindingId(Item? item)
