@@ -481,7 +481,7 @@ internal sealed class HostJointTransactionExecutor
         if(!Context.IsMainPlayer||joined==null)return JointCommitStatus.Rejected;
         string checkpoint=string.Empty;
         using var journalScope=journal.BeginOperationScope();
-        return gate.Execute(session.CanBeginTransaction,
+        var result=gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
             ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
@@ -574,5 +574,8 @@ internal sealed class HostJointTransactionExecutor
             },
             ()=>journal.MatchesCheckpoint(session.Capture()),
             session.BlockTransactions);
+        if(result==JointCommitStatus.RecoveryRequired||gate.IsBlocked)
+            journal.FlushSessionEvidence();
+        return result;
     }
 }

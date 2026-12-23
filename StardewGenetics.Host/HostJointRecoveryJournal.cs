@@ -689,8 +689,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         encodedSnapshotCache.GetValue(snapshot,_=>CoreSaveCodec.Encode(snapshot));
     private readonly string path;
     private readonly string saveId;
-    private readonly IHostRecoveryFileSystem files;
-    private readonly HostRecoverySnapshotStore snapshots;
+    private IHostRecoveryFileSystem files;
+    private HostRecoverySnapshotStore snapshots;
     private bool faulted;
     private ValidatedHistory? validatedHistory;
     private int operationScopeDepth;
@@ -708,6 +708,21 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         snapshots=new(path,this.files);
         if(string.IsNullOrWhiteSpace(saveId))throw new ArgumentException("Missing save ID.");
     }
+    /// <summary>Only a reconciled, empty journal may start a new buffered session.</summary>
+    internal void EnableSessionBuffering()
+    {
+        if(files is HostSessionRecoveryFileSystem)return;
+        if(operationScopeDepth!=0||Load()!=null)
+            throw new InvalidOperationException("Recovery must finish before session buffering.");
+        files=new HostSessionRecoveryFileSystem(path,files);
+        snapshots=new(path,files);
+    }
+
+    internal void FlushSessionEvidence()
+    {
+        if(files is HostSessionRecoveryFileSystem buffered)buffered.Publish();
+    }
+
     /// <summary>
     /// 单次主线程联合事务的操作域：首次读盘完成全部既有完整性校验，之后本域内的
     /// 读取/状态转换共用同一份已核验 Entry，Persist 成功后在内存中同步更新。
@@ -3653,6 +3668,94 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         {
             if(recovered==null)candidate.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Reverse completeness matters: a clean scan alone does not prove all active/stored
+    /// records are represented. No missing or duplicate material/carrier is accepted.
+    /// </summary>
+    internal static bool MatchesCompleteSavedInventory(CoreSaveSnapshot checkpoint,
+        CoreSaveState restored,GeneticInventorySnapshot inventory)
+    {
+        if(checkpoint.SaveId!=restored.SaveId||
+            !GeneticInventoryValidation.MatchesLifecycle(inventory,restored.Lifecycle))return false;
+        var expected=checkpoint.Lifecycle.Materials
+            .Where(m=>m.State is "core.active" or "core.stored")
+            .Select(m=>(Id:m.Record.MaterialId,Quantity:m.Quantity))
+            .Concat((checkpoint.Lifecycle.Carriers??Array.Empty<TrackedCarrier>())
+                .Where(c=>c.State is "core.active" or "core.stored")
+                .Select(c=>(Id:c.Carrier.MaterialId,Quantity:c.Quantity))).ToArray();
+        var actual=inventory.Slots.ToDictionary(slot=>slot.MaterialId,slot=>slot.Quantity,StringComparer.Ordinal);
+        return expected.Length==actual.Count&&expected.All(x=>
+            x.Id!=null&&actual.TryGetValue(x.Id,out int quantity)&&quantity==x.Quantity);
+    }
+
+    /// <summary>
+    /// A valid selected save can be an older or different history from the last journal.
+    /// Only complete, nonconflicting evidence and an independently verified physical
+    /// checkpoint authorize archiving; no game/Core entity is replayed or rewritten.
+    /// </summary>
+    internal bool TryArchiveDetachedCheckpoint(string saved,Func<bool> verifyLoadedEntities)
+    {
+        if(Inspect(saved)!=HostRecoveryStatus.Uncertain||
+            !TryDecodeCheckpoint(saved,out var checkpoint)||checkpoint==null)return false;
+        var entry=Load();
+        if(entry==null||!entry.CoreCompleted||entry.State!=InventoryApplyState.Applied)return false;
+        var receipts=checkpoint.Receipts.ToDictionary(r=>r.Id,StringComparer.Ordinal);
+        var byRevision=checkpoint.Receipts.ToDictionary(r=>r.Revision);
+        bool detached=false;
+        foreach(var item in HistoryOf(entry).Append(entry))
+        {
+            var intent=item.Intent.Core;
+            long revision=intent.ExpectedRevision+1;
+            if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
+                !TryDecodeCandidate(intent,out var candidate)||candidate==null||
+                candidate.SaveId!=saveId||candidate.Revision!=revision||
+                (item.InitialHarvestCheckpoint!=null&&!snapshots.TryRead(item.InitialHarvestCheckpoint,out _)))
+                return false;
+            if(receipts.TryGetValue(intent.Id,out var receipt))
+            {
+                if(receipt.Revision!=revision||receipt.Fingerprint!=intent.Fingerprint||
+                    intent.Events==null||receipt.Events.Count!=intent.Events.Count||
+                    !receipt.Events.Zip(intent.Events,(actual,expected)=>expected!=null&&
+                        actual.Type==expected.Type&&actual.SubjectId==expected.SubjectId&&
+                        actual.Payload==expected.Payload).All(match=>match))return false;
+            }
+            else if(checkpoint.State.Revision<revision||
+                (byRevision.TryGetValue(revision,out var other)&&other.Id!=intent.Id))
+                detached=true;
+            else return false;
+        }
+        // Fully included receipts followed by otherwise unrecognized Core history are
+        // also superseded by an independently complete selected save.
+        if(!detached&&checkpoint.State.Revision<=entry.Intent.Core.ExpectedRevision+1)return false;
+        if(!verifyLoadedEntities())return false;
+        // Keep a complete, independently readable archive, with the original file's
+        // dependency suffixes. Publish the archive main last; delete the live journal
+        // only after verifying the exact loaded entities again.
+        string archive=path+".detached-"+Guid.NewGuid().ToString("N");
+        try
+        {
+            string original=files.ReadAllText(path);
+            var dependencies=files.EnumerateSnapshotFiles(path).ToList();
+            if(files.Exists(HistoryPath))dependencies.Add(HistoryPath);
+            foreach(string source in dependencies)
+            {
+                string destination=archive+source[path.Length..];
+                string contents=files.ReadAllText(source);
+                files.WriteTemporaryAndFlush(destination,contents);
+                files.ReplaceTemporary(destination);
+                if(files.ReadAllText(destination)!=contents)return false;
+            }
+            files.WriteTemporaryAndFlush(archive,original);
+            files.ReplaceTemporary(archive);
+            if(files.ReadAllText(archive)!=original||files.ReadAllText(path)!=original||
+                !verifyLoadedEntities())return false;
+            DeleteJournal(entry);
+            return true;
+        }
+        catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
     }
 
     /// <summary>跨会话只读分类；除无日志外均须人工或独立库存证据协调。</summary>

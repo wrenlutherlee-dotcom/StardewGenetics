@@ -1239,6 +1239,127 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(File.Exists(JournalPath+".tmp"));
     }
 
+    [Theory]
+    [InlineData("different-receipt",true,true)]
+    [InlineData("older-save",true,false)]
+    [InlineData("different-receipt",false,false)]
+    [InlineData("same-id-wrong-fingerprint",true,false)]
+    [InlineData("incomplete",true,false)]
+    public void DetachedCompletedHistoryRequiresIndependentSelectedSaveProof(
+        string scenario,bool physicalProof,bool accepted)
+    {
+        var core=new GeneticsCore();
+        var initial=core.CreateSave("save").Export(0);
+        CoreSaveState? Restore(CoreSaveSnapshot state)=>core.TryRestoreSave("save",state,out var value)?value:null;
+        var abandoned=SaveBoundCheckpoint.Open(initial,null,Restore);
+        var selected=SaveBoundCheckpoint.Open(initial,null,Restore);
+        var originalTx=new CoreTransactions(abandoned.Store,Restore);
+        var selectedTx=new CoreTransactions(selected.Store,Restore);
+        var journal=Open();
+        Assert.Equal(TransactionStatus.Prepared,originalTx.Prepare("tx","original",0,_=>true,out var prepared).Status);
+        // The previous history and the selected save have different receipts at the same revision.
+        Assert.True(journal.TryBegin(new(prepared!,Intent().Inventory),abandoned.Capture()));
+        journal.MarkApplying("tx");
+        journal.MarkApplied("tx");
+        Assert.Equal(TransactionStatus.Committed,originalTx.Commit(prepared!).Status);
+        if(scenario!="incomplete")journal.Complete("tx");
+        if(scenario!="older-save")
+        {
+            string id=scenario=="same-id-wrong-fingerprint"?"tx":"other";
+            Assert.Equal(TransactionStatus.Prepared,selectedTx.Prepare(id,"different",0,_=>true,out var other).Status);
+            Assert.Equal(TransactionStatus.Committed,selectedTx.Commit(other!).Status);
+        }
+        string checkpoint=selected.Capture();
+        if(scenario=="older-save")
+        {
+            // A known exact pre-intent boundary remains on the existing rollback path.
+            Assert.Equal(HostRecoveryStatus.CheckpointBeforeIntent,journal.Inspect(checkpoint));
+            Assert.False(journal.TryArchiveDetachedCheckpoint(checkpoint,()=>true));
+            Assert.True(File.Exists(JournalPath));
+            return;
+        }
+        Assert.Equal(HostRecoveryStatus.Uncertain,journal.Inspect(checkpoint));
+        Assert.Equal(accepted,journal.TryArchiveDetachedCheckpoint(checkpoint,()=>physicalProof));
+        Assert.Equal(!accepted,File.Exists(JournalPath));
+        if(accepted)
+        {
+            Assert.Equal(HostRecoveryStatus.Clear,Open().Inspect(checkpoint));
+            string archived=Assert.Single(Directory.GetFiles(directory,"journal.json.detached-*")
+                .Where(path=>!path.Contains(".snapshot-")&&!path.EndsWith(".history")));
+            Assert.True(new HostJointRecoveryJournal(archived,"save").MatchesCheckpoint(abandoned.Capture()));
+        }
+        else Assert.NotNull(Open().Read());
+        Assert.Equal(checkpoint,selected.Capture());
+    }
+
+    [Fact]
+    public void SessionRecoveryIsMemoryOnlyUntilSaveAndPreservesPublishedHistoryPrefix()
+    {
+        var core=new GeneticsCore();
+        CoreSaveState? Restore(CoreSaveSnapshot value)=>core.TryRestoreSave("save",value,out var restored)?restored:null;
+        var session=SaveBoundCheckpoint.Open(core.CreateSave("save").Export(0),null,Restore);
+        var tx=new CoreTransactions(session.Store,Restore);
+        var journal=Open();
+        journal.EnableSessionBuffering();
+        var address=new InventoryAddress("adapter","bag","0");
+        for(int index=0;index<10;index++)
+        {
+            string id="tx"+index;
+            var checkpoint=session.Capture();
+            Assert.Equal(TransactionStatus.Prepared,tx.Prepare(id,id,index,_=>true,out var prepared).Status);
+            var before=new GeneticInventorySlot(address,"material",50-index);
+            var intent=new JointInventoryIntent(prepared!,new GeneticInventoryPlan(id,"adapter",index,
+                new[]{new InventorySlotChange(address,before,before with {Quantity=before.Quantity-1})}));
+            var next=journal.ForNext(checkpoint);
+            Assert.True(next.TryBegin(intent));
+            journal.MarkApplying(id);
+            journal.MarkApplied(id);
+            Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+            next.Complete(id);
+            Assert.True(journal.MatchesCheckpoint(session.Capture()));
+            if(index==8)
+            {
+                Assert.Empty(Directory.GetFiles(directory));
+                journal.FlushSessionEvidence();
+                Assert.Equal(9,Open().IntentCount);
+                Assert.True(Open().MatchesCheckpoint(session.Capture()));
+            }
+        }
+        // Transaction ten has not changed durable evidence before the next save.
+        Assert.Equal(9,Open().IntentCount);
+        Assert.Equal(10,journal.IntentCount);
+        string prefix=File.ReadAllText(JournalPath+".history");
+        journal.FlushSessionEvidence();
+        Assert.StartsWith(prefix,File.ReadAllText(JournalPath+".history"));
+        Assert.True(Open().MatchesCheckpoint(session.Capture()));
+        Assert.True(journal.TryConfirmJournal(session.Capture(),_=>true,clearJournal:true));
+        Assert.True(File.Exists(JournalPath));
+        journal.FlushSessionEvidence();
+        Assert.Equal(HostRecoveryStatus.Clear,Open().Inspect(session.Capture()));
+    }
+
+    [Fact]
+    public void CompleteSelectedSaveProofRejectsMissingAndDuplicateMaterials()
+    {
+        var core=new GeneticsCore();
+        const string schema="test.schema";
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        var state=core.CreateSave("save");
+        state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"original",10,
+            new GeneticTime("game",1),"created");
+        var snapshot=state.Export(0);
+        var slot=new GeneticInventorySlot(new("adapter","bag","0"),"original",10);
+        GeneticInventorySnapshot Inventory(params GeneticInventorySlot[] slots)=>new("adapter",0,slots);
+        Assert.True(HostJointRecoveryJournal.MatchesCompleteSavedInventory(snapshot,state,Inventory(slot)));
+        Assert.False(HostJointRecoveryJournal.MatchesCompleteSavedInventory(snapshot,state,Inventory()));
+        Assert.False(HostJointRecoveryJournal.MatchesCompleteSavedInventory(snapshot,state,Inventory(slot with {Quantity=9})));
+        Assert.False(HostJointRecoveryJournal.MatchesCompleteSavedInventory(snapshot,state,
+            Inventory(slot,slot with {Address=new("adapter","bag","1")})));
+    }
+
     [Fact]
     public void CheckpointMustMatchCommittedIntentExactly()
     {

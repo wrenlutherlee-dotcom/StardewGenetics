@@ -430,36 +430,6 @@ public sealed class ModEntry : Mod
             Directory.CreateDirectory(journalDirectory);
             var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
             var recovery=journal.Inspect(saved);
-            if(journal.HasBreedingMoneyEvidence&&recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
-            {
-                var currentMoney=journal.CurrentBreedingMoneyEvidence;
-                bool provenUnchanged=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
-                    currentMoney!=null&&Game1.player.Money==currentMoney.MoneyBefore;
-                if(!provenUnchanged)
-                {
-                    Monitor.Log(
-                        $"Genetics nursery money transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
-                        LogLevel.Error);
-                    return;
-                }
-            }
-            if(journal.HasEngineeringResourceEvidence&&
-                recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
-            {
-                var evidence=journal.CurrentEngineeringResourceEvidence;
-                bool provenBefore=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
-                    evidence!=null&&HostEngineeringRecovery.Matches(evidence,false,Game1.player.Money);
-                bool provenForward=recovery==HostRecoveryStatus.Uncertain&&evidence!=null&&
-                    journal.GetApplyState(evidence.TransactionId)==InventoryApplyState.Applied&&
-                    HostEngineeringRecovery.Matches(evidence,true,Game1.player.Money);
-                if(!provenBefore&&!provenForward)
-                {
-                    Monitor.Log(
-                        $"Genetics engineering resource transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
-                        LogLevel.Error);
-                    return;
-                }
-            }
             HostGroundSaveOmissions? loadedOmissions=null;
             string? projectedOmissionsCheckpoint=null;
             if(Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var omissionRaw))
@@ -488,6 +458,67 @@ public sealed class ModEntry : Mod
                     recovery=journal.Inspect(saved);
                     loadedOmissions=null;
                     projectedOmissionsCheckpoint=null;
+                }
+            }
+            // The player's selected embedded save, not the most recent external journal,
+            // is the persistence authority. Validate complete material/virtual-slot coverage
+            // and actual markers before archiving a completed, unrelated history.
+            if(embedded&&!Context.IsMultiplayer&&saved!=null&&recovery==HostRecoveryStatus.Uncertain)
+            {
+                string selectedCheckpoint=saved;
+                string effectiveCheckpoint=projectedOmissionsCheckpoint??selectedCheckpoint;
+                bool VerifySelectedSave()
+                {
+                    if(!Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var current)||
+                        current!=selectedCheckpoint||
+                        (Game1.player.modData.TryGetValue(GroundSaveOmissionsKey,out var proof)?proof:null)!=omissionRaw||
+                        !SmapiHarvestMarkerRecovery.HasNoPhysicalMarkers()||
+                        !TransactionCheckpointCodec.TryDecode(effectiveCheckpoint,out var decoded)||decoded==null||
+                        decoded.State.SaveId!=saveId||
+                        !core.TryRestoreSave(saveId,decoded.State,out var state)||state==null)return false;
+                    // Open the full checkpoint as well as its state, including receipt invariants.
+                    using var verifiedSession=HostSaveSession.Open(core,saveId,effectiveCheckpoint);
+                    var scan=SmapiJointInventoryScanner.Scan(Game1.player,saveId,0,core.Bindings,
+                        state.Lifecycle.Find,out _,RecoveryBankSlots(state,saveId),
+                        state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+                    return scan.Snapshot!=null&&scan.Issues.Count==0&&
+                        !HostGroundSlotAddress.ContainsTransientSlots(scan.Snapshot)&&
+                        HostJointRecoveryJournal.MatchesCompleteSavedInventory(decoded.State,state,scan.Snapshot);
+                }
+                if(journal.TryArchiveDetachedCheckpoint(selectedCheckpoint,VerifySelectedSave))
+                {
+                    recovery=HostRecoveryStatus.Clear;
+                    Monitor.Log("Genetics selected save verified; detached completed recovery history archived without replay.",LogLevel.Info);
+                }
+            }
+            if(journal.HasBreedingMoneyEvidence&&recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
+            {
+                var currentMoney=journal.CurrentBreedingMoneyEvidence;
+                bool provenUnchanged=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
+                    currentMoney!=null&&Game1.player.Money==currentMoney.MoneyBefore;
+                if(!provenUnchanged)
+                {
+                    Monitor.Log(
+                        $"Genetics nursery money transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
+                }
+            }
+            if(journal.HasEngineeringResourceEvidence&&
+                recovery is not (HostRecoveryStatus.Clear or HostRecoveryStatus.CheckpointMatches))
+            {
+                var evidence=journal.CurrentEngineeringResourceEvidence;
+                bool provenBefore=recovery==HostRecoveryStatus.CheckpointBeforeIntent&&
+                    evidence!=null&&HostEngineeringRecovery.Matches(evidence,false,Game1.player.Money);
+                bool provenForward=recovery==HostRecoveryStatus.Uncertain&&evidence!=null&&
+                    journal.GetApplyState(evidence.TransactionId)==InventoryApplyState.Applied&&
+                    HostEngineeringRecovery.Matches(evidence,true,Game1.player.Money);
+                if(!provenBefore&&!provenForward)
+                {
+                    Monitor.Log(
+                        $"Genetics engineering resource transaction requires recovery: {saveId} / {recovery}. Existing checkpoint and journal preserved; Host writes remain unavailable.",
+                        LogLevel.Error);
+                    return;
                 }
             }
             if(journal.HasShopPurchaseEvidence)
@@ -963,6 +994,11 @@ public sealed class ModEntry : Mod
                 saved=projectedOmissionsCheckpoint;
             }
             save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
+            // Legacy recovery remains durable until completely reconciled. New clean
+            // single-player sessions use memory until the next actual save boundary.
+            if(!Context.IsMultiplayer&&!awaitingForwardCheckpoint&&!awaitingRecoveryCheckpoint&&
+                journal.IntentCount==0)
+                journal.EnableSessionBuffering();
             recoveryJournal=journal;
             sessionPlayer=Game1.player;
             sessionPlayerId=sessionPlayer.UniqueMultiplayerID;
@@ -2993,10 +3029,18 @@ public sealed class ModEntry : Mod
                     }
                 }
             });
+            // The game has not serialized yet. Persist recovery evidence once at
+            // this boundary, after any checkpoint/ordinary-output confirmation staging.
+            recoveryJournal?.FlushSessionEvidence();
         }
         catch(Exception ex)
         {
             pendingJournalConfirmation=null;
+            // SMAPI cannot cancel the vanilla save. Preserve any completed or
+            // uncertain session evidence even when checkpoint staging fails.
+            try{recoveryJournal?.FlushSessionEvidence();}
+            catch(Exception flushError)
+            {Monitor.Log($"Genetics recovery evidence publication failed: {flushError}",LogLevel.Error);}
             saveLifecycle?.OnSaveFailed();
             startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
@@ -3045,11 +3089,22 @@ public sealed class ModEntry : Mod
                 Monitor.Log("Genetics save confirmation incomplete; recovery journal retained.",LogLevel.Warn);
                 return;
             }
+            try
+            {
+                recoveryJournal.FlushSessionEvidence();
+                if(!Context.IsMultiplayer&&recoveryJournal.IntentCount==0)
+                    recoveryJournal.EnableSessionBuffering();
+            }
+            catch
+            {
+                save?.BlockTransactions();
+                throw;
+            }
             Monitor.Log("Committed genetics journal confirmed after saving.",LogLevel.Trace);
         }
         catch(Exception ex)
         {
-            Monitor.Log($"Genetics save confirmation unavailable; recovery journal retained: {ex.Message}",LogLevel.Warn);
+            Monitor.Log($"Genetics save confirmation unavailable; recovery evidence retained where possible: {ex.Message}",LogLevel.Warn);
         }
     }
 
