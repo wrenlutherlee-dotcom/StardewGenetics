@@ -37,6 +37,8 @@ internal sealed class HostSaveSession : IDisposable
             foreach(var receipt in initial.Receipts)receipts[receipt.Id]=CopyReceipt(receipt);
         }
         public CoreSaveSnapshot Read()=>Snapshot;
+        internal IReadOnlyList<TransactionReceipt> Receipts=>Array.AsReadOnly(
+            receipts.Values.OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray());
         public TransactionReceipt? Find(string id)=>
             receipts.TryGetValue(id,out var receipt)?CopyReceipt(receipt):null;
         public bool TryCommit(long expectedRevision,CoreSaveSnapshot next,TransactionReceipt receipt)
@@ -74,6 +76,7 @@ internal sealed class HostSaveSession : IDisposable
         tracked=new TrackedStore(checkpoint.Store);
     }
     internal ICoreTransactionStore Store=>tracked;
+    internal IReadOnlyList<TransactionReceipt> Receipts=>tracked.Receipts;
     internal long CoreRevision=>tracked.Revision;
     internal string SaveId=>saveId;
     /// <summary>

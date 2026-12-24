@@ -225,6 +225,111 @@ internal sealed class SmapiFounderBootstrap
             :new(0,status,new[]{new InventoryScanIssue(firstAddress,"missing-founder-transaction-"+status)});
     }
 
+    /// <summary>
+    /// 在存档边界补救“有绑定但材料记录缺失”的实体。仅当扫描异常全部是 Missing、
+    /// 所有受影响实体均有明确映射且当前无待恢复日志时，才保持物理槽位不变，
+    /// 以新的默认始祖事务重建缺失材料；不宣称恢复原基因型，也不覆盖已有材料或回执。
+    /// </summary>
+    internal FounderBootstrapReport RecoverOrphanedBindings(Farmer player)
+    {
+        FounderBootstrapReport None()=>new(0,null,Array.Empty<InventoryScanIssue>());
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen||
+            string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return None();
+        var snapshot=session.Store.Read();
+        string saveId=snapshot.SaveId;
+        var state=session.Restore(snapshot);
+        if(state==null)return new(0,JointCommitStatus.RecoveryRequired,Array.Empty<InventoryScanIssue>());
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+            out var observations,null,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        if(scan.Issues.Count==0)return None();
+        if(scan.Issues.Any(issue=>issue.Code!=MaterialBindingStatus.Missing.ToString()))
+            return new(0,JointCommitStatus.Rejected,scan.Issues);
+        var byAddress=new Dictionary<InventoryAddress,ObservedInventorySlot>();
+        foreach(var observation in observations)
+            if(observation?.Address==null||!byAddress.TryAdd(observation.Address,observation))
+                return new(0,JointCommitStatus.Rejected,scan.Issues);
+        bool IsMissing(ObservedInventorySlot observation)
+            =>observation?.Address!=null&&!string.IsNullOrWhiteSpace(observation.Binding)&&
+                MaterialBindingCodec.TryDecode(observation.Binding,out var binding)&&binding!=null&&
+                binding.SaveId==saveId&&state.Lifecycle.Find(binding.MaterialId)==null&&
+                state.Lifecycle.FindCarrier(binding.MaterialId)==null;
+        var candidates=new List<HostOrphanBindingRepairCandidate>();
+        var addresses=new HashSet<InventoryAddress>();
+        bool Collect(ObservedInventorySlot observation,bool plant,string qualifiedItemId)
+        {
+            if(observation?.Address==null||!addresses.Add(observation.Address)||
+                string.IsNullOrWhiteSpace(observation.Binding)||
+                !MaterialBindingCodec.TryDecode(observation.Binding,out var binding)||binding==null||
+                binding.SaveId!=saveId||string.IsNullOrWhiteSpace(observation.SpeciesId)||
+                observation.Quantity<=0||string.IsNullOrWhiteSpace(observation.PhysicalFingerprint)||
+                !byAddress.TryGetValue(observation.Address,out var actual)||actual!=observation||
+                state.Lifecycle.Find(binding.MaterialId)!=null||state.Lifecycle.FindCarrier(binding.MaterialId)!=null||
+                !scan.Issues.Contains(new InventoryScanIssue(observation.Address,MaterialBindingStatus.Missing.ToString())))
+                return false;
+            if(plant)
+            {
+                if(observation.Quantity!=1||
+                    !HostFounderCandidateSelection.TryGetAdoptedPlantTransaction(binding.MaterialId,out _))return false;
+            }
+            else if(!HostFounderBootstrapPlanner.IsCanonicalFounderId(binding.MaterialId))return false;
+            candidates.Add(new(observation,binding.MaterialId,plant,qualifiedItemId));
+            return true;
+        }
+        bool CollectItem(SmapiPhysicalItemSlot slot)
+        {
+            if(!slot.Available()||slot.Read() is not Item item||!SmapiBatchHook.IsManaged(item))return true;
+            var observation=SmapiItemContainer.ObserveItem(slot.Address,item,core.Bindings);
+            return !IsMissing(observation)||Collect(observation,false,item.QualifiedItemId);
+        }
+        for(int i=0;i<player.Items.Count;i++)
+            if(!CollectItem(SmapiPhysicalItemSlot.Player(player,i)))
+                return new(0,JointCommitStatus.Rejected,scan.Issues);
+        foreach(var slot in SmapiContainerDiscovery.PlainFounderChestSlots(player,includeUnbound:true))
+            if(!CollectItem(slot))return new(0,JointCommitStatus.Rejected,scan.Issues);
+        foreach(var slot in SmapiContainerDiscovery.ShippingSlots(player))
+            if(!CollectItem(slot))return new(0,JointCommitStatus.Rejected,scan.Issues);
+        foreach(var plant in HostPlantSite.LoadedLocations().SelectMany(HostPlantSite.Enumerate))
+        {
+            var crop=plant.Crop;
+            if(!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var rawBinding))continue;
+            string seedId=crop.netSeedIndex.Value;
+            var rawObservation=HostCropInventoryObservation.Create(plant.Location.NameOrUniqueName,
+                (int)plant.Tile.X,(int)plant.Tile.Y,seedId,rawBinding,
+                SmapiCropInventoryScanner.Fingerprint(plant.Location,(int)plant.Tile.X,(int)plant.Tile.Y,seedId,crop),
+                core.Bindings,plant.IsPot);
+            if(!IsMissing(rawObservation))continue;
+            if(!IsEligibleRepairPlant(crop)||!PlantAvailable(plant)||!Collect(rawObservation,true,seedId))
+                return new(0,JointCommitStatus.Rejected,scan.Issues);
+        }
+        if(candidates.Count!=scan.Issues.Count||
+            !candidates.Select(candidate=>candidate.Observed.Address).ToHashSet().SetEquals(
+                scan.Issues.Select(issue=>issue.Address)))
+            return new(0,JointCommitStatus.Rejected,scan.Issues);
+        var time=new GeneticTime("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var repaired=HostOrphanBindingRepair.Commit(core,session,secret,time,candidates,
+            (candidateSnapshot,candidateState,remaining)=>{
+                if(candidateSnapshot==null||candidateState==null)return false;
+                var after=SmapiJointInventoryScanner.Scan(player,saveId,candidateSnapshot.Revision,core.Bindings,
+                    candidateState.Lifecycle.Find,out _,null,candidateState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+                var expected=remaining.Select(candidate=>new InventoryScanIssue(candidate.Observed.Address,
+                    MaterialBindingStatus.Missing.ToString())).ToHashSet();
+                if(!after.Issues.ToHashSet().SetEquals(expected))return false;
+                return remaining.Count!=0?after.Snapshot==null:
+                    after.Snapshot!=null&&HostJointRecoveryJournal.MatchesCompleteSavedInventory(
+                        candidateSnapshot,candidateState,after.Snapshot);
+            });
+        if(repaired.Repaired>0)
+            return new(repaired.Repaired,
+                repaired.ErrorCode==null?JointCommitStatus.Committed:JointCommitStatus.Rejected,
+                repaired.ErrorCode==null?Array.Empty<InventoryScanIssue>():
+                    new[]{new InventoryScanIssue(candidates[0].Observed.Address,repaired.ErrorCode)});
+        if(repaired.ErrorCode!=null)
+            return new(0,JointCommitStatus.Rejected,
+                new[]{new InventoryScanIssue(candidates[0].Observed.Address,repaired.ErrorCode)});
+        return None();
+    }
+
     private sealed record BindingTarget(ObservedInventorySlot Observed,string ObjectId,
         Item? Item,SmapiPhysicalItemSlot? Slot,HostPlant? Plant,
         IReadOnlyDictionary<string,string>? CropModData,bool Additional,string? StableItemFingerprint=null)
@@ -237,11 +342,16 @@ internal sealed class SmapiFounderBootstrap
         Func<GeneticRecord,bool>? Predicate);
 
     /// <summary>判断现有普通植株是否具有明确的植物及对应收获物映射；野种与非作物仍沿用原版。</summary>
-    internal bool IsEligibleUnboundPlant(Crop crop)
+    internal bool IsEligibleUnboundPlant(Crop crop)=>
+        crop!=null&&!crop.modData.ContainsKey(SmapiMaterialBinding.Key)&&IsEligiblePlantMappings(crop);
+
+    private bool IsEligibleRepairPlant(Crop crop)=>
+        crop!=null&&crop.modData.ContainsKey(SmapiMaterialBinding.Key)&&IsEligiblePlantMappings(crop);
+
+    private bool IsEligiblePlantMappings(Crop crop)
     {
         if(crop==null||crop.dead.Value||crop.isWildSeedCrop()||crop.IsErrorCrop()||
             !HostPlantSite.TryGetRegularSeedId(crop,out var seedId)||
-            crop.modData.ContainsKey(SmapiMaterialBinding.Key)||
             crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key)||
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             core.Bindings.Find("stardew","(O)"+seedId,HostBreeding.SeedlingRole)!=null)
@@ -307,36 +417,7 @@ internal sealed class SmapiFounderBootstrap
         includeWorld=includeWorld&&onlyIndex==null;
 
         // 真实对象引用只是本次同步调用的证据，不保存第二份库存。
-        var targets=new List<BindingTarget>();
-        void CollectItem(SmapiPhysicalItemSlot slot,bool additional)
-        {
-            if(!slot.Available()||slot.Read() is not Item item)return;
-            string? species=ResolveItemSpecies(item,allowMappedHarvest&&onlyIndex!=null);
-            if(species==null)return;
-            var observed=SmapiItemContainer.ObserveItem(slot.Address,item,core.Bindings);
-            if(observed.Binding==null&&observed.InheritanceCarrierBinding==null&&
-                observed.SpeciesId==species&&observed.CarrierDefinitionId==null&&
-                !string.IsNullOrWhiteSpace(observed.PhysicalFingerprint))
-                targets.Add(new(observed,item.QualifiedItemId,item,slot,null,null,additional,SmapiItemFingerprint.Compute(item,true)));
-        }
-        for(int i=onlyIndex??0;i<(onlyIndex.HasValue?onlyIndex.Value+1:player.Items.Count);i++)
-            CollectItem(SmapiPhysicalItemSlot.Player(player,i),false);
-        if(includeWorld)
-        {
-            foreach(var slot in SmapiContainerDiscovery.PlainFounderChestSlots(player,includeUnbound:true))
-                CollectItem(slot,true);
-            foreach(var plant in HostPlantSite.LoadedLocations().SelectMany(HostPlantSite.Enumerate))
-            {
-                if(!IsEligibleUnboundPlant(plant.Crop)||!PlantAvailable(plant))continue;
-                string seedId=plant.Crop.netSeedIndex.Value;
-                var original=SmapiCropMaterialBinding.ReadModData(plant.Crop);
-                var observed=HostCropInventoryObservation.Create(plant.Location.NameOrUniqueName,
-                    (int)plant.Tile.X,(int)plant.Tile.Y,seedId,null,
-                    SmapiCropInventoryScanner.Fingerprint(plant.Location,(int)plant.Tile.X,(int)plant.Tile.Y,seedId,plant.Crop),
-                    core.Bindings,plant.IsPot);
-                targets.Add(new(observed,seedId,null,null,plant,original,false));
-            }
-        }
+        var targets=CollectUnboundBindingTargets(player,allowMappedHarvest,onlyIndex,includeWorld);
 
         if(targets.Count==0)
         {
@@ -362,6 +443,22 @@ internal sealed class SmapiFounderBootstrap
         var observedByAddress=observations.ToDictionary(slot=>slot.Address);
         if(targets.Any(target=>!observedByAddress.TryGetValue(target.Observed.Address,out var actual)||
             actual!=target.Observed||!MatchesTarget(target)))return Reject();
+        // 存在未绑定的活跃材料时，不为同物种同数量的未绑定实体生成新始祖；
+        // 优先等待绑定恢复证据，避免把“仅绑定失败”误变成重复遗传记录。
+        var orphanCandidates=snapshot.Lifecycle.Materials.Where(material=>
+            material.State=="core.active"&&material.Record.MaterialId!=null&&
+            !baseline.Slots.Any(slot=>slot.MaterialId==material.Record.MaterialId)).ToArray();
+        if(orphanCandidates.Length>0)
+        {
+            targets=targets.Where(target=>!orphanCandidates.Any(material=>
+                material.Record.Material.Identity.SpeciesId==target.Observed.SpeciesId&&
+                material.Quantity==target.Observed.Quantity)).ToList();
+            if(targets.Count==0)
+            {
+                SmapiHarvestSupplementHook.CompleteInventoryCandidates(Array.Empty<Item>(),resetFlag:onlyIndex==null);
+                return new(0,JointCommitStatus.Rejected,Array.Empty<InventoryScanIssue>());
+            }
+        }
 
         targets=targets.OrderBy(target=>target.Observed.Address.ContainerId,StringComparer.Ordinal)
             .ThenBy(target=>target.Observed.Address.SlotId,StringComparer.Ordinal).ToList();
@@ -546,6 +643,159 @@ internal sealed class SmapiFounderBootstrap
             SmapiHarvestSupplementHook.CompleteInventoryCandidates(candidates.Select(candidate=>candidate.Target.Item).OfType<Item>(),
                 resetFlag:onlyIndex==null);
         return new(status==JointCommitStatus.Committed?candidates.Count:0,status,Array.Empty<InventoryScanIssue>());
+    }
+
+    /// <summary>
+    /// 在生成新始祖前，先按已提交的 UnifiedBinding 回执恢复未绑定实体与既有活跃材料的精确关系。
+    /// 仅接受地址、物种、数量、物品 ID 与物理指纹全部一致且唯一匹配的回执；不覆盖损坏绑定，
+    /// 也不修改既有 Core 材料，只通过联合库存事务恢复实体绑定。
+    /// </summary>
+    internal FounderBootstrapReport RecoverProvenBindings(Farmer player)
+    {
+        FounderBootstrapReport None()=>new(0,null,Array.Empty<InventoryScanIssue>());
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen||
+            string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return None();
+        var targets=CollectUnboundBindingTargets(player,false,null,true);
+        if(targets.Count==0)return None();
+        FounderBootstrapReport Reject(string code)=>new(0,JointCommitStatus.Rejected,
+            new[]{new InventoryScanIssue(targets[0].Observed.Address,code)});
+        if(targets.Select(target=>target.Observed.Address).Distinct().Count()!=targets.Count)
+            return Reject("binding-recovery-duplicate-target");
+        var snapshot=session.Store.Read();
+        string saveId=snapshot.SaveId;
+        var current=TransactionStateCache.ReadOnlyState(snapshot,session.Restore);
+        if(current==null)return new(0,JointCommitStatus.RecoveryRequired,Array.Empty<InventoryScanIssue>());
+        var fingerprints=new HostCropFingerprintCache();
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,current.Lifecycle.Find,
+            out var observations,targets.Where(target=>target.Additional).Select(target=>target.Observed).ToArray(),
+            current.Lifecycle.FindCarrier,core.InheritanceDefinitions,fingerprints);
+        if(scan.Snapshot==null||scan.Issues.Count!=0)return new(0,JointCommitStatus.Rejected,scan.Issues);
+        var baseline=scan.Snapshot;
+        var observedByAddress=observations.ToDictionary(slot=>slot.Address);
+        if(targets.Any(target=>!observedByAddress.TryGetValue(target.Observed.Address,out var actual)||
+            actual!=target.Observed||!MatchesTarget(target)))return Reject("binding-recovery-target-changed");
+        var bound=baseline.Slots.Select(slot=>slot.MaterialId).ToHashSet(StringComparer.Ordinal);
+        var matches=new List<(BindingTarget Target,HostBindingRecoveryCandidate Candidate)>();
+        foreach(var target in targets.OrderBy(target=>target.Observed.Address.ContainerId,StringComparer.Ordinal)
+            .ThenBy(target=>target.Observed.Address.SlotId,StringComparer.Ordinal))
+        {
+            if(!HostBindingRecovery.TryFindProvenMaterial(target.Observed,target.ObjectId,target.IsPlant,saveId,
+                current,session.Receipts,bound,out var found)||found==null||
+                !bound.Add(found.MaterialId))continue;
+            matches.Add((target,found));
+        }
+        if(matches.Count==0)return None();
+        string transactionId=HostStableIdentity.Derive(secret,"binding-recovery-transaction",
+            new[]{saveId,snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)}
+                .Concat(matches.SelectMany(match=>new[]{match.Target.Observed.Address.ContainerId,
+                    match.Target.Observed.Address.SlotId,match.Candidate.MaterialId,
+                    match.Candidate.SourceReceiptId})).ToArray());
+        if(session.Store.Find(transactionId)!=null)return Reject("binding-recovery-transaction-exists");
+        var plan=FounderInventoryPlan.RegisterMany(transactionId,baseline,
+            matches.Select(match=>(match.Target.Observed,match.Candidate.MaterialId)).ToArray());
+        if(plan==null||!GeneticInventoryValidation.TryProject(baseline,plan,out var projected)||projected==null)
+            return Reject("binding-recovery-plan-rejected");
+        var guard=PhysicalInventoryGuard.ForPlan(baseline,plan,observations);
+        if(guard==null)return Reject("binding-recovery-guard-rejected");
+        var candidates=matches.Select(match=>new BindingCandidate(match.Target,match.Candidate.MaterialId,
+            string.Empty,null,null,null,null)).ToList();
+        var events=matches.Select(match=>new GeneticEventDraft("core.material.binding.recovered",
+            match.Candidate.MaterialId,JsonSerializer.Serialize(new {
+                BindingRecovered=true,SaveId=saveId,BindingKind=match.Candidate.IsPlant?"plant":"item",
+                SpeciesId=match.Candidate.Observed.SpeciesId,Address=match.Candidate.Observed.Address,
+                Quantity=match.Candidate.Observed.Quantity,
+                PhysicalFingerprint=match.Candidate.Observed.PhysicalFingerprint,
+                QualifiedItemId=match.Candidate.QualifiedItemId,
+                SourceReceiptId=match.Candidate.SourceReceiptId
+            }))).ToArray();
+        string transactionFingerprint=HostStableIdentity.Fingerprint(new[]{
+            "host.binding.recovery.v1",core.EffectiveRuleFingerprint!,transactionId
+        }.Concat(matches.Select(match=>match.Candidate.MaterialId+"|"+match.Candidate.SourceReceiptId+"|"+
+            match.Target.Observed.Binding+"|"+match.Target.Observed.PhysicalFingerprint)).ToArray());
+        var result=new CoreTransactions(session.Store,session.Restore).Prepare(
+            transactionId,transactionFingerprint,snapshot.Revision,_=>true,out var prepared,events);
+        if(result.Status!=TransactionStatus.Prepared||prepared==null)
+            return Reject("binding-recovery-prepare-failed");
+        if(!CoreSaveCodec.TryDecode(prepared.CandidateJson,out var afterSnapshot)||
+            afterSnapshot==null||!core.TryRestoreSave(saveId,afterSnapshot,out var afterState)||afterState==null)
+            return Reject("binding-recovery-candidate-unavailable");
+        var afterScan=SmapiJointInventoryScanner.Scan(player,saveId,afterSnapshot.Revision,core.Bindings,
+            afterState.Lifecycle.Find,out _,null,afterState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        if(afterScan.Snapshot==null||afterScan.Issues.Count!=0||
+            !afterScan.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots))
+            return Reject("binding-recovery-inventory-proof-failed");
+        var status=transactions.Execute(player,prepared,baseline,plan,guard,_=>null,
+            HostJointRecoveryJournal.IsBindingRecoveryInventoryOnly,context=>
+            {
+                bool applied=false;
+                GeneticInventorySnapshot? Read(bool after)
+                {
+                    if(!after&&!candidates.All(candidate=>MatchesTarget(candidate.Target)))return null;
+                    var additional=after?Array.Empty<ObservedInventorySlot>():
+                        candidates.Where(candidate=>candidate.Target.Additional).Select(candidate=>candidate.Target.Observed).ToArray();
+                    var read=SmapiJointInventoryScanner.Scan(player,saveId,
+                        after?projected.Revision:baseline.Revision,core.Bindings,
+                        after?context.Candidate:context.Current,out var latest,additional,
+                        after?context.CandidateCarrier:context.CurrentCarrier,core.InheritanceDefinitions,fingerprints);
+                    if(read.Snapshot==null||read.Issues.Count!=0)return null;
+                    if(!after&&!guard.Matches(baseline.Revision,latest,
+                        latest.Select(slot=>slot.Address.ContainerId).Append(SmapiItemContainer.Player(player).Id)
+                            .ToHashSet(StringComparer.Ordinal),baseline.AdapterId))return null;
+                    return read.Snapshot;
+                }
+                bool Verify()=>candidates.All(candidate=>MatchesBoundTarget(candidate,saveId))&&
+                    Read(true) is { } actual&&actual.Slots.ToHashSet().SetEquals(projected.Slots);
+                PlayerSlotWriteStatus Apply(GeneticInventoryPlan _)
+                {
+                    if(!candidates.All(candidate=>MatchesTarget(candidate.Target)))return PlayerSlotWriteStatus.Rejected;
+                    var mutations=candidates.Select(candidate=>BuildMutation(candidate,context,saveId)).ToList();
+                    mutations.Add(new HostSlotMutation(Verify,()=>true));
+                    var appliedStatus=HostSlotMutationBatch.Apply(mutations);
+                    if(appliedStatus==PlayerSlotWriteStatus.Applied)applied=true;
+                    return appliedStatus;
+                }
+                return new HostJointInventoryAdapter(baseline,plan,context.Checkpoint,context.Journal,
+                    ()=>Read(applied)??throw new InvalidOperationException("Recovered binding evidence changed."),
+                    Apply,_=>candidates.All(candidate=>MatchesTarget(candidate.Target)));
+            });
+        return new(status==JointCommitStatus.Committed?matches.Count:0,status,Array.Empty<InventoryScanIssue>());
+    }
+
+    private List<BindingTarget> CollectUnboundBindingTargets(Farmer player,bool allowMappedHarvest,
+        int? onlyIndex,bool includeWorld)
+    {
+        var targets=new List<BindingTarget>();
+        void CollectItem(SmapiPhysicalItemSlot slot,bool additional)
+        {
+            if(!slot.Available()||slot.Read() is not Item item)return;
+            string? species=ResolveItemSpecies(item,allowMappedHarvest&&onlyIndex!=null);
+            if(species==null)return;
+            var observed=SmapiItemContainer.ObserveItem(slot.Address,item,core.Bindings);
+            if(observed.Binding==null&&observed.InheritanceCarrierBinding==null&&
+                observed.SpeciesId==species&&observed.CarrierDefinitionId==null&&
+                !string.IsNullOrWhiteSpace(observed.PhysicalFingerprint))
+                targets.Add(new(observed,item.QualifiedItemId,item,slot,null,null,additional,SmapiItemFingerprint.Compute(item,true)));
+        }
+        for(int i=onlyIndex??0;i<(onlyIndex.HasValue?onlyIndex.Value+1:player.Items.Count);i++)
+            CollectItem(SmapiPhysicalItemSlot.Player(player,i),false);
+        if(includeWorld)
+        {
+            foreach(var slot in SmapiContainerDiscovery.PlainFounderChestSlots(player,includeUnbound:true))
+                CollectItem(slot,true);
+            foreach(var plant in HostPlantSite.LoadedLocations().SelectMany(HostPlantSite.Enumerate))
+            {
+                if(!IsEligibleUnboundPlant(plant.Crop)||!PlantAvailable(plant))continue;
+                string seedId=plant.Crop.netSeedIndex.Value;
+                var original=SmapiCropMaterialBinding.ReadModData(plant.Crop);
+                var observed=HostCropInventoryObservation.Create(plant.Location.NameOrUniqueName,
+                    (int)plant.Tile.X,(int)plant.Tile.Y,seedId,null,
+                    SmapiCropInventoryScanner.Fingerprint(plant.Location,(int)plant.Tile.X,(int)plant.Tile.Y,seedId,plant.Crop),
+                    core.Bindings,plant.IsPot);
+                targets.Add(new(observed,seedId,null,null,plant,original,false));
+            }
+        }
+        return targets;
     }
 
     private static bool PlantAvailable(HostPlant plant)

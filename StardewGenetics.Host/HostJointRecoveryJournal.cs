@@ -1599,10 +1599,63 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return false;}
     }
 
+    /// <summary>只承认把无绑定实体重新指向已提交回执所证明的既有活跃材料的最小计划。</summary>
+    internal static bool IsBindingRecoveryInventoryOnly(JointInventoryIntent intent)
+    {
+        if(intent?.Core?.Events is not {Count:>0} events||
+            intent.Inventory is not { } plan||plan.AdapterId!="stardew.inventory"||
+            intent.Core.Id!=plan.TransactionId||
+            !plan.TransactionId.StartsWith("host.binding-recovery-transaction.",StringComparison.Ordinal)||
+            plan.Changes is not {Count:>0} changes||changes.Count!=events.Count)return false;
+        var addresses=new HashSet<InventoryAddress>();
+        var ids=new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            for(int i=0;i<changes.Count;i++)
+            {
+                var change=changes[i];
+                var evt=events[i];
+                if(change is not {Before:null,After:{ } after}||change.Address==null||
+                    after.Address!=change.Address||after.Quantity<=0||
+                    change.OutputQuality!=null||change.OutputFlowerColor!=null||
+                    !addresses.Add(change.Address)||!ids.Add(after.MaterialId)||
+                    evt==null||evt.Type!="core.material.binding.recovered"||
+                    evt.SubjectId!=after.MaterialId||string.IsNullOrWhiteSpace(evt.Payload))
+                    return false;
+                bool plant=HostPlantSlotAddress.TryParse(change.Address,out _,out _,out _);
+                if(!plant&&!IsCanonicalPlayerSlot(change.Address)&&
+                    !HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _)&&
+                    !HostInventoryAddressEvidence.TryChestSlot(change.Address,out _,out _,out _,out _,true))
+                    return false;
+                using var payload=JsonDocument.Parse(evt.Payload);
+                var data=payload.RootElement;
+                string? saveId=data.GetProperty("SaveId").GetString();
+                string? speciesId=data.GetProperty("SpeciesId").GetString();
+                string? fingerprint=data.GetProperty("PhysicalFingerprint").GetString();
+                string? objectId=data.GetProperty("QualifiedItemId").GetString();
+                string? receiptId=data.GetProperty("SourceReceiptId").GetString();
+                if(data.GetProperty("BindingRecovered").ValueKind!=JsonValueKind.True||
+                    string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(speciesId)||
+                    string.IsNullOrWhiteSpace(fingerprint)||string.IsNullOrWhiteSpace(objectId)||
+                    string.IsNullOrWhiteSpace(receiptId)||
+                    data.GetProperty("BindingKind").GetString()!=(plant?"plant":"item")||
+                    JsonSerializer.Deserialize<InventoryAddress>(data.GetProperty("Address").GetRawText())!=change.Address||
+                    data.GetProperty("Quantity").GetInt32()!=after.Quantity||
+                    (plant&&after.Quantity!=1))return false;
+            }
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+        catch(KeyNotFoundException){return false;}
+        catch(ArgumentException){return false;}
+    }
+
     /// <summary>仅承认事件载荷与规范批次计划完全相同的受支持宿主库存事务。</summary>
     internal static bool IsBatchInventoryOnly(JointInventoryIntent intent)
     {
-        if(IsUnifiedBindingInventoryOnly(intent)||IsHarvestSupplementInventoryOnly(intent))return true;
+        if(IsUnifiedBindingInventoryOnly(intent)||IsBindingRecoveryInventoryOnly(intent)||
+            IsHarvestSupplementInventoryOnly(intent))return true;
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
         if(HostEngineeringIntentValidation.IsEngineeringInventoryOnly(intent))return true;
@@ -3641,7 +3694,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             for(int i=boundary;i<chain.Length;i++)
             {
                 var item=chain[i];
-                bool inventoryOnly=IsFounderInventoryOnly(item)||IsUnifiedBindingInventoryOnly(item.Intent);
+                bool inventoryOnly=IsFounderInventoryOnly(item)||IsUnifiedBindingInventoryOnly(item.Intent)||
+                    IsBindingRecoveryInventoryOnly(item.Intent);
                 if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
                     !inventoryOnly||item.BreedingMoney!=null||
                     item.EngineeringResources!=null||item.OrdinaryHarvestOutputs!=null||

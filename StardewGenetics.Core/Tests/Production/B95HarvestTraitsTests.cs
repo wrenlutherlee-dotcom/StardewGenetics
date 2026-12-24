@@ -547,6 +547,52 @@ public sealed class B95HarvestTraitsTests
         Assert.Contains("PlainFounderChestSlots(player,includeUnbound:true)",bootstrap,StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SaveStagingAllowsPersistentManagedShippingBinItems()
+    {
+        string host=Read("StardewGenetics.Host","ModEntry.cs");
+        int start=host.IndexOf("private void StageSave()",StringComparison.Ordinal);
+        int end=host.IndexOf("private void FinishSave(",start,StringComparison.Ordinal);
+        Assert.True(start>=0&&end>start);
+        string stage=host[start..end];
+        Assert.DoesNotContain("MainShipping(",stage,StringComparison.Ordinal);
+        Assert.Contains("RetireClosedBuybacks()",stage,StringComparison.Ordinal);
+        Assert.Contains("BuybackStocks().Any()",stage,StringComparison.Ordinal);
+        Assert.Contains("Return the genetic cursor item to a backpack slot before saving.",stage,StringComparison.Ordinal);
+        Assert.Contains("private bool SettleBeforeNight()",host,StringComparison.Ordinal);
+        Assert.Contains("SmapiContainerDiscovery.ShippingSlots(Game1.player)",host,StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OrphanBindingAuditRunsAtWorldBoundariesBeforeNormalRegistration()
+    {
+        string host=Read("StardewGenetics.Host","ModEntry.cs");
+        int pending=host.IndexOf("founderBootstrapPending=false;",StringComparison.Ordinal);
+        int audit=host.IndexOf("founderBootstrap.RecoverOrphanedBindings(player)",StringComparison.Ordinal);
+        int rebound=host.IndexOf("founderBootstrap.RecoverProvenBindings(player)",StringComparison.Ordinal);
+        int register=host.IndexOf("var report=founderBootstrap.RegisterMappedPlayerItems(player,includeWorld:includeWorld)",
+            StringComparison.Ordinal);
+        Assert.True(pending>=0&&audit>pending&&rebound>audit&&register>rebound);
+        Assert.Contains("(initialBootstrap||auditOrphans)&&recoveryJournal?.IntentCount==0",host,StringComparison.Ordinal);
+        Assert.Contains("TryRegisterFounders(Game1.player,includeWorld:true,auditOrphans:true)",host,
+            StringComparison.Ordinal);
+        Assert.Contains("InvalidateMaterialInspectionCache();",host[audit..register],StringComparison.Ordinal);
+        Assert.Contains("Original genotypes cannot be verified.",host[audit..register],StringComparison.Ordinal);
+        Assert.Contains("Recovered {rebound.Registered} existing genetic material binding(s) from committed receipts",
+            host[audit..register],StringComparison.Ordinal);
+        string repair=Read("StardewGenetics.Host","HostOrphanBindingRepair.cs");
+        Assert.Contains("OrphanBindingRepair=true",repair,StringComparison.Ordinal);
+        Assert.Contains("host.orphan-binding-repair.v1",repair,StringComparison.Ordinal);
+        Assert.Contains("TransactionStatus.Committed",repair,StringComparison.Ordinal);
+        string bootstrap=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
+        Assert.Contains("core.material.binding.recovered",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("RecoverProvenBindings(Farmer player)",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("material.Quantity==target.Observed.Quantity",bootstrap,StringComparison.Ordinal);
+        Assert.Contains("不为同物种同数量的未绑定实体生成新始祖",bootstrap,StringComparison.Ordinal);
+        string bindingRecovery=Read("StardewGenetics.Host","HostBindingRecovery.cs");
+        Assert.Contains("alreadyBound.Contains(evt.SubjectId)",bindingRecovery,StringComparison.Ordinal);
+    }
+
     private static string RepoRoot()
     {
         var directory=new DirectoryInfo(AppContext.BaseDirectory);

@@ -2376,11 +2376,12 @@ public sealed class ModEntry : Mod
     }
 
     /// <summary>登记稳定库存中明确映射的材料及世界边界上的普通植株；来源无关，事务不确定时停止登记。</summary>
-    private void TryRegisterFounders(Farmer player,bool includeWorld=false,bool atSaveBoundary=false)
+    private void TryRegisterFounders(Farmer player,bool includeWorld=false,bool atSaveBoundary=false,bool auditOrphans=false)
     {
         if(blocked||founderBootstrapBlocked||core==null||save==null||
             founderBootstrap==null||!Context.IsMainPlayer||
             !ReferenceEquals(player,Game1.player))return;
+        bool initialBootstrap=founderBootstrapPending;
         includeWorld|=founderBootstrapPending||deferredWorldBinding;
         if(quickLoadPending||!save.CanBeginTransaction||(!atSaveBoundary&&IsUnstableInventoryMenu(Game1.activeClickableMenu)))
         {
@@ -2415,6 +2416,50 @@ public sealed class ModEntry : Mod
                                 issue.Address.ContainerId+":"+issue.Address.SlotId)),LogLevel.Warn);
                 }
                 else Monitor.Log("Missing founder reconstruction skipped because the joint recovery journal is not clear.",LogLevel.Trace);
+            }
+            if((initialBootstrap||auditOrphans)&&recoveryJournal?.IntentCount==0)
+            {
+                var repaired=founderBootstrap.RecoverOrphanedBindings(player);
+                if(repaired.LastStatus==JointCommitStatus.RecoveryRequired)
+                {
+                    founderBootstrapBlocked=true;
+                    save.BlockTransactions();
+                    Monitor.Log("Orphan binding repair requires transaction recovery.",LogLevel.Error);
+                    return;
+                }
+                if(repaired.Registered>0)
+                {
+                    InvalidateMaterialInspectionCache();
+                    Monitor.Log($"Reconstructed {repaired.Registered} missing binding material(s) as new default founder(s); "+
+                        "physical items, crops and old binding references retained. Original genotypes cannot be verified.",LogLevel.Warn);
+                }
+                if(repaired.Issues.Count>0)
+                {
+                    var details=string.Join(", ",repaired.Issues.Take(8)
+                        .Select(issue=>$"{issue.Code}@{issue.Address.ContainerId}:{issue.Address.SlotId}"));
+                    Monitor.Log($"Orphan binding repair skipped; inventory anomalies remain: {details}.",LogLevel.Warn);
+                }
+            }
+            if((initialBootstrap||auditOrphans)&&recoveryJournal?.IntentCount==0)
+            {
+                var rebound=founderBootstrap.RecoverProvenBindings(player);
+                if(rebound.LastStatus==JointCommitStatus.RecoveryRequired)
+                {
+                    founderBootstrapBlocked=true;
+                    save.BlockTransactions();
+                    Monitor.Log("Proven binding recovery requires transaction recovery.",LogLevel.Error);
+                    return;
+                }
+                if(rebound.Registered>0)
+                {
+                    InvalidateMaterialInspectionCache();
+                    Monitor.Log($"Recovered {rebound.Registered} existing genetic material binding(s) from committed receipts; "+
+                        "no new genetic records were created.",LogLevel.Info);
+                }
+                else if(rebound.Issues.Count>0)
+                {
+                    Monitor.Log("Proven binding recovery skipped; inventory evidence is not complete.",LogLevel.Trace);
+                }
             }
             var report=founderBootstrap.RegisterMappedPlayerItems(player,includeWorld:includeWorld);
             if(report.LastStatus==JointCommitStatus.RecoveryRequired)
@@ -2728,7 +2773,7 @@ public sealed class ModEntry : Mod
         if(lastLifecycleDay==lifecycleDay)return;
         try
         {
-            if(Game1.player!=null)TryRegisterFounders(Game1.player,includeWorld:true);
+            if(Game1.player!=null)TryRegisterFounders(Game1.player,includeWorld:true,auditOrphans:true);
             if(!save.CanBeginTransaction)return;
             // 原版枯死实体仍占据耕地；只提交生物死亡，不执行库存移除。
             var deathSnapshot=save.Store.Read();
@@ -2984,9 +3029,10 @@ public sealed class ModEntry : Mod
                 if(SmapiBatchHook.IsManaged(savingPlayer.CursorSlotItem)&&
                     !SmapiBatchHook.TryReturnCursor(savingPlayer))
                     throw new InvalidOperationException("Return the genetic cursor item to a backpack slot before saving.");
-                if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any()||
-                    SmapiContainerDiscovery.MainShipping(savingPlayer).Items.Any(SmapiBatchHook.IsManaged))
-                    throw new InvalidOperationException("Unsettled temporary genetic stock cannot be saved.");
+                // 主/迷你出货箱中的受管材料随游戏存档持久化，仍由夜间结算处理，不得阻止快速保存。
+                // 这里只拒绝无法随存档保留的游标和已关闭商店的临时回购库存。
+                if(!SmapiConsumptionHook.RetireClosedBuybacks()||SmapiConsumptionHook.BuybackStocks().Any())
+                    throw new InvalidOperationException("Unsettled temporary shop stock cannot be saved.");
             },checkpoint=>
             {
                 if(!ReferenceEquals(savingPlayer,Game1.player))
