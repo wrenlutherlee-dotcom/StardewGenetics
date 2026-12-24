@@ -58,6 +58,17 @@ public sealed class AlphaR02CompatibilityTests
         Assert.Contains("nameof(HoeDirt.plant)",planting,StringComparison.Ordinal);
         Assert.Contains("mappedSeed?.Invoke(__0)!=true",planting,StringComparison.Ordinal);
         Assert.Contains("ReferenceEquals(__instance,authorization.Dirt)",planting,StringComparison.Ordinal);
+        Assert.Contains("if(vanillaPlantingDepth>0)return true;",planting,StringComparison.Ordinal);
+        Assert.Contains("vanillaPlantingDepth++;",planting,StringComparison.Ordinal);
+        Assert.Contains("nameof(Finalizer)",planting,StringComparison.Ordinal);
+        Assert.Contains("out int __state",planting,StringComparison.Ordinal);
+        Assert.Contains("Finalizer(Exception? __exception,int __state)",planting,StringComparison.Ordinal);
+        Assert.Contains("UnmanagedSeedOriginKey",planting,StringComparison.Ordinal);
+        Assert.Contains("mixedSeedPlantingDepth>0",planting,StringComparison.Ordinal);
+        Assert.Contains("nameof(PlantPostfix)",planting,StringComparison.Ordinal);
+        string bootstrap=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
+        Assert.Contains("crop.modData.ContainsKey(SmapiPlantingInputHook.UnmanagedSeedOriginKey)",
+            bootstrap,StringComparison.Ordinal);
         string adapter=Read("StardewGenetics.Host","SmapiVanillaPlantingAdapter.cs");
         Assert.Contains("AuthorizePlanting(proof.Dirt,seedObjectId,proof.Player)",adapter,StringComparison.Ordinal);
 

@@ -362,6 +362,7 @@ internal sealed class SmapiFounderBootstrap
     {
         if(crop==null||crop.dead.Value||crop.isWildSeedCrop()||crop.IsErrorCrop()||
             !HostPlantSite.TryGetRegularSeedId(crop,out var seedId)||
+            crop.modData.ContainsKey(SmapiPlantingInputHook.UnmanagedSeedOriginKey)||
             crop.modData.ContainsKey(SmapiMaturityCycleStateCodec.Key)||
             crop.modData.ContainsKey(HarvestCropMutationMarkerCodec.Key)||
             core.Bindings.Find("stardew","(O)"+seedId,HostBreeding.SeedlingRole)!=null)

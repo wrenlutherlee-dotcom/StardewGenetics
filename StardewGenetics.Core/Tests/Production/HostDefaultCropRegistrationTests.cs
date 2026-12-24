@@ -75,6 +75,7 @@ public sealed class HostDefaultCropRegistrationTests
             new HostDefaultCropCandidate("472","24",true),
             new HostDefaultCropCandidate("495","Example.Wild",true),
             new HostDefaultCropCandidate("770","Example.Mixed",true),
+            new HostDefaultCropCandidate("MixedFlowerSeeds","Example.MixedFlower",true),
             new HostDefaultCropCandidate("Example.PartialSeed","Example.Shared",true),
             new HostDefaultCropCandidate("Example.OtherSeed","Example.Shared",true),
             new HostDefaultCropCandidate("Example.A","Example.Shared2",true),
@@ -85,7 +86,7 @@ public sealed class HostDefaultCropRegistrationTests
         Assert.Equal(1,HostDefaultCropRegistration.Register(core,registry,Owner,Template,crops,_=>{}));
         Assert.Equal(Template,core.Bindings.Find("stardew","(O)472",MaterialRoles.Seed)!.SpeciesId);
         Assert.Equal(Template,core.Bindings.Find("stardew","(O)Example.PartialSeed",MaterialRoles.Seed)!.SpeciesId);
-        foreach(var seed in new[]{"495","770","Example.OtherSeed","Example.A","Example.B","Example.NonSeed"})
+        foreach(var seed in new[]{"495","770","MixedFlowerSeeds","Example.OtherSeed","Example.A","Example.B","Example.NonSeed"})
             Assert.Null(core.Bindings.Find("stardew","(O)"+seed,MaterialRoles.Seed));
         Assert.Null(core.Bindings.Find("stardew","(O)Example.Shared",MaterialRoles.Harvest));
         Assert.NotNull(core.Bindings.Find("stardew","(O)Example.ValidSeed",MaterialRoles.Seed));

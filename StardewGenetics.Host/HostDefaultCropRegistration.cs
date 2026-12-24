@@ -16,7 +16,7 @@ internal static class HostDefaultCropRegistration
     private const string Adapter="stardew";
     private static readonly HashSet<string> ExcludedSeeds=new(StringComparer.Ordinal)
     {
-        "495","496","497","498","770"
+        "495","496","497","498","770","MixedFlowerSeeds"
     };
 
     /// <summary>仅接受普通 Object ID；规范化游戏收获数据的可选 (O) 前缀。</summary>
