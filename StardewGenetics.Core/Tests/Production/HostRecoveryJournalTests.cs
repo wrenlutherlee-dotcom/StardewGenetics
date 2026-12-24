@@ -1293,7 +1293,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
-    public void OlderDifferentCheckpointCannotArchivePendingCompletedHistory()
+    public void OlderVerifiedCheckpointCanArchiveCompletedHistoryWithoutReplay()
     {
         var core=new GeneticsCore();
         var initial=core.CreateSave("save").Export(0);
@@ -1315,9 +1315,16 @@ public sealed class HostRecoveryJournalTests : IDisposable
         scope.Complete("pending");
         string older=selected.Capture();
         Assert.Equal(HostRecoveryStatus.Uncertain,journal.Inspect(older));
-        Assert.False(journal.TryArchiveDetachedCheckpoint(older,()=>true));
+        Assert.False(journal.TryArchiveDetachedCheckpoint(older,()=>false));
         Assert.True(File.Exists(JournalPath));
         Assert.NotNull(Open().Read());
+        Assert.True(journal.TryArchiveDetachedCheckpoint(older,()=>true));
+        Assert.False(File.Exists(JournalPath));
+        Assert.Equal(HostRecoveryStatus.Clear,Open().Inspect(older));
+        string archived=Assert.Single(Directory.GetFiles(directory,"journal.json.detached-*")
+            .Where(path=>!path.Contains(".snapshot-")&&!path.EndsWith(".history")));
+        Assert.True(new HostJointRecoveryJournal(archived,"save").MatchesCheckpoint(abandoned.Capture()));
+        Assert.Equal(older,selected.Capture());
     }
 
     [Fact]

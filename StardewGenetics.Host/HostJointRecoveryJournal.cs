@@ -3758,8 +3758,13 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(entry==null||!entry.CoreCompleted||entry.State!=InventoryApplyState.Applied)return false;
         var receipts=checkpoint.Receipts.ToDictionary(r=>r.Id,StringComparer.Ordinal);
         var byRevision=checkpoint.Receipts.ToDictionary(r=>r.Revision);
+        var chain=HistoryOf(entry).Append(entry).ToArray();
+        // 所选存档严格早于整条未确认事务链：它不可能包含这些事务，且稍后仍会经
+        // verifyLoadedEntities 独立核验完整库存/检查点/标记。只有此时可把已完成的
+        // 后续分支日志归档，让玩家回到该有效存档，而不是整个遗传会话被永久隔离。
+        bool strictlyOlder=checkpoint.State.Revision<chain.Min(item=>item.Intent.Core.ExpectedRevision);
         bool detached=false;
-        foreach(var item in HistoryOf(entry).Append(entry))
+        foreach(var item in chain)
         {
             var intent=item.Intent.Core;
             long revision=intent.ExpectedRevision+1;
@@ -3777,9 +3782,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                         actual.Payload==expected.Payload).All(match=>match))return false;
             }
             // 只有同一修订上的不同回执才证明所选存档属于另一条历史。
-            // 仅因所选检查点修订更旧，不能丢弃尚未进入任何检查点的完成事务证据。
             else if(byRevision.TryGetValue(revision,out var other)&&other.Id!=intent.Id)
                 detached=true;
+            else if(strictlyOlder)detached=true;
             else return false;
         }
         // Fully included receipts followed by otherwise unrecognized Core history are

@@ -1,5 +1,7 @@
 # 统一需求清单
 
+> **Alpha.3 较旧完整存档不再被恢复日志误隔离（2026-12-25，自动化候选；待实机验收）**：已应用且 Core 已完成的恢复日志若来自 QuickSave 的较新分支，不应使玩家从标题选择的独立完整主存档（修订更旧）进入永久 Quarantine、看不到任何遗传摘要。现仅当日志整条链均完成并已应用、所选检查点修订严格早于链中最早预期修订、且该检查点的完整 Core 快照/库存/载体/实体标记全部通过独立复核时，才把完整日志及依赖归档为 `.detached-*` 并打开所选存档；绝不回放或改写已保存遗传数据。较新/同修订冲突、未完成、半应用或物理证明不足仍拒绝开放会话。主存档 rev175 与日志候选 rev206 的实机案例见 [TESTING.md](TESTING.md)；用户仍可从 `Quicksave_old` 加载较新的 rev206 备份。
+
 > **Alpha.3 混合种子原版种植修复（2026-12-24，自动化候选；待实机验收）**：原版 `Object.placementAction` 对混合种子会先 `Crop.ResolveSeedId` 选出具体作物种子，再直接调用 `HoeDirt.plant(实际种子 ID, ...)`；Host 只用 `HoeDirt.plant` 前缀阻止未授权绕过，因而把原版混合种子内部调用误拦为“直接绕过已映射种子”。修复为 `SmapiPlantingInputHook` 仅在原版未接管的 `placementAction`/`IndoorPot.performObjectDropInAction` 放行期间，用线程级 `out __state` 上下文允许随后的原版 `HoeDirt.plant`；context 在 finalizer 中成对清理（异常也清理），正常受管种子的 `AuthorizePlanting` 精确授权与直接绕过拦截保持不变。混合/野种/肥料继续完整走原版，不创建遗传绑定、不改变过滤或规则。混合种子与混合花种成功种下后，Host 给原版新作物写入非遗传来源标记 `StardewGenetics.Host/unmanaged-seed-origin=mixed`，供启动/每日/收获前补登记跳过，保持原版未管理；四季野种继续由 Vanilla `Crop.isWildSeedCrop()` 排除，`HostDefaultCropRegistration.ExcludedSeeds` 也显式排除 495–498、770 与 MixedFlowerSeeds。此前已存在且无来源标记的混合来源作物仍按既有“无可辨识混种来源按实际物种”政策处理。
 
 > **Alpha.3 第三方自动物种显示名修复（2026-12-24，自动化候选；待实机验收）**：材料/遗传记录只保存稳定 `SpeciesId`，摘要与图鉴中的物种文字来自 Base `species.<SpeciesId>` 本地化键；Host 为第三方常规作物自动生成的 `*.species.crop.auto.<sha256>` 物种没有静态翻译键，原实现因此回退“未知物种”。现 Base 在取得冻结目录后，仅在翻译缺失时按该物种的显式 `stardew` 收获物（其次物品/种子/植株等）映射，读取当前语言下游戏物品的显示名作为后备（例如自动物种按收获物得到“咬人瓜”）；翻译键仍最优先，不能解析出非空游戏名时继续回退 `species.unknown`。不修改物种 ID、基因型、绑定、规则、存档、公共 API 或第三方内容；不按显示名/名称反推物种，仅影响展示。

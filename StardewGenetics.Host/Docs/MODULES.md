@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **Alpha.3 较旧完整存档的恢复日志误隔离修复（2026-12-25，自动化候选；待实机验收）**：`HostJointRecoveryJournal.TryArchiveDetachedCheckpoint` 在原有“同修订不同回执/已完整包含整条日志”之外，接纳严格早于整条待确认事务链且经 `VerifySelectedSave` 独立通过完整检查点、库存/载体扫描、无实体标记复核的旧检查点；只有日志链全部 `CoreCompleted && State=Applied` 才归档 `.detached-*` 并打开所选旧存档，不重放事务、不写存档。未完成/半应用/同修订冲突/物理证明失败仍 Quarantine；`HostRecoveryJournalTests.OlderVerifiedCheckpointCanArchiveCompletedHistoryWithoutReplay` 覆盖有/无物理证明与归档后 `Clear`。
+
 > **Alpha.3 悬空绑定存档边界自检补救（2026-12-24，自动化候选；待实机验收）**：`SmapiFounderBootstrap.RecoverProvenBindings` 先依据 `HostSaveSession.Receipts` 中已提交的 `UnifiedBinding` 回执，通过 `HostBindingRecovery` 按地址、物种、数量、物品 ID、物理指纹唯一匹配仍活跃且未绑定的既有材料，并用 `core.material.binding.recovered` 联合库存事务只恢复绑定（不新建材料/不重新随机）。`RegisterMappedPlayerItems` 对仍存在同物种同数量未绑定活跃材料的未绑定实体不再生成新始祖。仅当无既有材料可证明或候选时，`RecoverOrphanedBindings`/`HostOrphanBindingRepair` 才在异常全部为 Missing、所有槽位均为受支持的物品/箱子/出货箱/已加载植株时，按原缺失材料 ID 重建新的默认始祖 Core 记录与回执，标记 `OrphanBindingRepair=true`，不覆盖已有身份/载体/回执；其他异常、待恢复日志和不支持的容器保持跳过。首轮覆盖玩家背包、普通/大箱子、主/迷你出货箱和已加载田间/花盆作物。
 
 > **Alpha.3 出货箱受管材料快速保存修复（2026-12-24，自动化候选；待实机验收）**：主/迷你出货箱中尚未结算的受管材料已实际保存在游戏存档及 Core `core.active` 中，快速保存时不再被保存前置检查误判为无法持久化的临时库存。保存仍要求游标已归还、已关闭商店的临时回购库存已收敛；夜间 `SettleBeforeNight` 仍在原版过夜前逐槽结算出货材料并保留原有校验。该修复不改变存档格式、公共 API、遗传规则或恢复授权。
