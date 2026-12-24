@@ -679,6 +679,17 @@ public sealed class ModEntry : Mod
                     :$"Base initialization failed after Host startup: {missing}");
                 return;
             }
+            // 自动注册的第三方作物没有静态 species.<id> 翻译键；缺翻译时按冻结目录的
+            // 显式收获物映射读取当前语言下的作物名，不按名称推断物种、不写存档。
+            GeneticsBrowserText.ConfigureSpeciesDisplayNameFallback(speciesId=>SpeciesDisplayNames.Resolve(catalog,speciesId,
+                qualifiedItemId=>{
+                    try
+                    {
+                        var data=ItemRegistry.GetData(qualifiedItemId);
+                        return data!=null&&!data.IsErrorItem?data.DisplayName:null;
+                    }
+                    catch(Exception){return null;}
+                }));
             if(!founderSourceRegistered)
             {
                 if(founderSourcesApi==null||founderSources==null)

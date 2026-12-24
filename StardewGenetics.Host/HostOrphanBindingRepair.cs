@@ -29,7 +29,7 @@ internal static class HostOrphanBindingRepair
 
     internal static HostOrphanBindingRepairReport Commit(GeneticsCore core,HostSaveSession session,
         byte[] secret,GeneticTime time,IReadOnlyList<HostOrphanBindingRepairCandidate> candidates,
-        Func<CoreSaveSnapshot,CoreSaveState?,IReadOnlyList<HostOrphanBindingRepairCandidate>,bool>? validateCandidate=null)
+        Func<CoreSaveSnapshot,CoreSaveState?,IReadOnlyList<HostOrphanBindingRepairCandidate>,string?>? validateCandidate=null)
     {
         var issues=new List<string>();
         HostOrphanBindingRepairReport Reject(string code)=>
@@ -153,8 +153,8 @@ internal static class HostOrphanBindingRepair
                     return new(repaired,"host.orphan-repair.candidate-invalid",Array.Empty<string>());
             }
             var remaining=candidates.Where(candidate=>!group.Value.Contains(candidate)).ToArray();
-            if(validateCandidate!=null&&!validateCandidate(candidateSnapshot,candidateState,remaining))
-                return new(repaired,"host.orphan-repair.inventory-proof-failed",Array.Empty<string>());
+            if(validateCandidate!=null&&validateCandidate(candidateSnapshot,candidateState,remaining) is { } proofFailure)
+                return new(repaired,"host.orphan-repair."+proofFailure,Array.Empty<string>());
             var committed=transactions.Commit(prepared);
             if(committed.Status!=TransactionStatus.Committed)
                 return new(repaired,"host.orphan-repair.commit-failed",Array.Empty<string>());

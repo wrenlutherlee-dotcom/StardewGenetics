@@ -6,9 +6,14 @@ namespace StardewGenetics.Base;
 internal sealed class GeneticsBrowserText
 {
     private readonly Func<string,string?>? translate;
+    private static Func<string,string?>? speciesDisplayNameFallback;
 
     /// <summary>使用可选的翻译查询委托创建文本解析器。</summary>
     internal GeneticsBrowserText(Func<string,string?>? translate=null)=>this.translate=translate;
+
+    /// <summary>配置缺翻译物种的显示名后备；由 Base 在取得冻结目录后接入当前游戏物品本地化名。</summary>
+    internal static void ConfigureSpeciesDisplayNameFallback(Func<string,string?>? resolver)=>
+        speciesDisplayNameFallback=resolver;
 
     /// <summary>取得指定键的翻译；缺失时返回键本身。</summary>
     internal string Text(string key)
@@ -43,7 +48,7 @@ internal sealed class GeneticsBrowserText
     internal string SpeciesName(string speciesId)
     {
         if(string.IsNullOrWhiteSpace(speciesId))return speciesId;
-        return Resolve("species."+speciesId)??speciesId;
+        return Resolve("species."+speciesId)??GameSpeciesName(speciesId)??speciesId;
     }
 
     /// <summary>取得正式玩家界面使用的物种显示名称；缺少翻译时回退到通用物种文案，不暴露内部标识。</summary>
@@ -53,8 +58,22 @@ internal sealed class GeneticsBrowserText
         {
             var value=Resolve("species."+speciesId);
             if(!string.IsNullOrWhiteSpace(value))return value;
+            var gameName=GameSpeciesName(speciesId);
+            if(!string.IsNullOrWhiteSpace(gameName))return gameName;
         }
         return Resolve("species.unknown")??"Unknown species";
+    }
+
+    private static string? GameSpeciesName(string speciesId)
+    {
+        var resolver=speciesDisplayNameFallback;
+        if(resolver==null)return null;
+        try
+        {
+            var value=resolver(speciesId);
+            return string.IsNullOrWhiteSpace(value)?null:value.Trim();
+        }
+        catch(Exception){return null;}
     }
 
     internal static string ShortId(string? id)

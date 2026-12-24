@@ -18,6 +18,7 @@
     <Compile Include="../Gameplay/BreedingConfig.cs" Link="Base/Gameplay/BreedingConfig.cs" />
     <Compile Include="../Gameplay/FinalContentAssets.cs" Link="Base/Gameplay/FinalContentAssets.cs" />
     <Compile Include="../Gameplay/LocalizedRecipeText.cs" Link="Base/Gameplay/LocalizedRecipeText.cs" />
+    <Compile Include="../Gameplay/SpeciesDisplayNames.cs" Link="Base/Gameplay/SpeciesDisplayNames.cs" />
     <Compile Include="../Gameplay/MaterialEligibilityRules.cs" Link="Base/Gameplay/MaterialEligibilityRules.cs" />
     <Compile Include="../Gameplay/GmcmConfigBindings.cs" Link="Base/Gameplay/GmcmConfigBindings.cs" />
     <Compile Include="../Gameplay/FounderSourceContent.cs" Link="Base/Gameplay/FounderSourceContent.cs" />

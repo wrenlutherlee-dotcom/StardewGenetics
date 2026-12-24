@@ -309,15 +309,25 @@ internal sealed class SmapiFounderBootstrap
         var time=new GeneticTime("stardew:"+saveId,checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
         var repaired=HostOrphanBindingRepair.Commit(core,session,secret,time,candidates,
             (candidateSnapshot,candidateState,remaining)=>{
-                if(candidateSnapshot==null||candidateState==null)return false;
+                if(candidateSnapshot==null||candidateState==null)return "inventory-proof-unavailable";
                 var after=SmapiJointInventoryScanner.Scan(player,saveId,candidateSnapshot.Revision,core.Bindings,
                     candidateState.Lifecycle.Find,out _,null,candidateState.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                 var expected=remaining.Select(candidate=>new InventoryScanIssue(candidate.Observed.Address,
                     MaterialBindingStatus.Missing.ToString())).ToHashSet();
-                if(!after.Issues.ToHashSet().SetEquals(expected))return false;
-                return remaining.Count!=0?after.Snapshot==null:
-                    after.Snapshot!=null&&HostJointRecoveryJournal.MatchesCompleteSavedInventory(
-                        candidateSnapshot,candidateState,after.Snapshot);
+                if(!after.Issues.ToHashSet().SetEquals(expected))
+                    return "inventory-issues:"+string.Join(";",after.Issues.Take(4).Select(issue=>
+                        issue.Code+"@"+issue.Address.ContainerId+":"+issue.Address.SlotId));
+                if(remaining.Count!=0)return after.Snapshot==null?null:"unexpected-snapshot";
+                if(after.Snapshot==null)return "inventory-snapshot-unavailable";
+                var slots=after.Snapshot.Slots.ToDictionary(slot=>slot.Address);
+                foreach(var candidate in candidates)
+                {
+                    if(!slots.TryGetValue(candidate.Observed.Address,out var slot)||
+                        slot.MaterialId!=candidate.MaterialId||slot.Quantity!=candidate.Observed.Quantity)
+                        return "repaired-slot-missing@"+candidate.Observed.Address.ContainerId+":"+
+                            candidate.Observed.Address.SlotId;
+                }
+                return null;
             });
         if(repaired.Repaired>0)
             return new(repaired.Repaired,
