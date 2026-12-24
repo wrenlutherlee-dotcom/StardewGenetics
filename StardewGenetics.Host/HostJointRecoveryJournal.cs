@@ -1357,9 +1357,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             item.Intent.Inventory.AdapterId!="stardew.inventory"||
             item.Intent.Inventory.Changes is not {Count:>0} changes)
             return false;
-        if(IsUnifiedBindingInventoryOnly(item.Intent))
-            return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null&&
-                events.All(evt=>evt.Type=="core.material.founder.registered")&&changes.All(change=>IsCanonicalPlayerSlot(change.Address));
+        // UnifiedBinding 可同时包含玩家/箱内物品和田间植株，只走统一批次证据；
+        // 不同时声明为 FounderInventoryOnly，避免与 InventoryOnlyBatch 同时为真而无法分类。
+        if(IsUnifiedBindingInventoryOnly(item.Intent))return false;
         if(IsMissingFounderReconstruction(item.Intent))
             return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null;
         if(events.Count!=1||item.Intent.Core.Id.StartsWith("host.founder-reconstruction-transaction.",StringComparison.Ordinal))
@@ -3618,7 +3618,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
 
     /// <summary>
     /// 旧 QuickSave 保存了绑定物品却漏存 Core 检查点时，仅在精确旧边界之后重放
-    /// 已提交的普通始祖登记（含显式标记的持久箱子缺失重建）。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
+    /// 已提交的普通始祖登记或统一绑定登记（含显式标记的持久箱子缺失重建）。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
     /// </summary>
     internal bool TryRestoreCommittedFounderSuffix(StardewGenetics.Core.Runtime.GeneticsCore core,
         string? savedCheckpoint,Func<HostSaveSession,bool> verifyLoadedEntities,out HostSaveSession? recovered)
@@ -3641,8 +3641,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             for(int i=boundary;i<chain.Length;i++)
             {
                 var item=chain[i];
+                bool inventoryOnly=IsFounderInventoryOnly(item)||IsUnifiedBindingInventoryOnly(item.Intent);
                 if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
-                    !IsFounderInventoryOnly(item)||item.BreedingMoney!=null||
+                    !inventoryOnly||item.BreedingMoney!=null||
                     item.EngineeringResources!=null||item.OrdinaryHarvestOutputs!=null||
                     (item.CoreOnlyAdvances?.Length??0)!=0||
                     item.BeforeCheckpointFingerprint!=CheckpointFingerprint(checkpoint)||
@@ -3721,8 +3722,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                         actual.Type==expected.Type&&actual.SubjectId==expected.SubjectId&&
                         actual.Payload==expected.Payload).All(match=>match))return false;
             }
-            else if(checkpoint.State.Revision<revision||
-                (byRevision.TryGetValue(revision,out var other)&&other.Id!=intent.Id))
+            // 只有同一修订上的不同回执才证明所选存档属于另一条历史。
+            // 仅因所选检查点修订更旧，不能丢弃尚未进入任何检查点的完成事务证据。
+            else if(byRevision.TryGetValue(revision,out var other)&&other.Id!=intent.Id)
                 detached=true;
             else return false;
         }

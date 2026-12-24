@@ -1293,6 +1293,34 @@ public sealed class HostRecoveryJournalTests : IDisposable
     }
 
     [Fact]
+    public void OlderDifferentCheckpointCannotArchivePendingCompletedHistory()
+    {
+        var core=new GeneticsCore();
+        var initial=core.CreateSave("save").Export(0);
+        CoreSaveState? Restore(CoreSaveSnapshot state)=>core.TryRestoreSave("save",state,out var value)?value:null;
+        var abandoned=SaveBoundCheckpoint.Open(initial,null,Restore);
+        var selected=SaveBoundCheckpoint.Open(initial,null,Restore);
+        var tx=new CoreTransactions(abandoned.Store,Restore);
+        var journal=Open();
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("prior","prior",0,_=>true,out var prior).Status);
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prior!).Status);
+        string baseCheckpoint=abandoned.Capture();
+        Assert.Equal(TransactionStatus.Prepared,tx.Prepare("pending","pending",1,_=>true,out var pending).Status);
+        var plan=new GeneticInventoryPlan("pending","adapter",1,Array.Empty<InventorySlotChange>());
+        var scope=journal.ForNext(baseCheckpoint);
+        Assert.True(scope.TryBegin(new(pending!,plan)));
+        journal.MarkApplying("pending");
+        journal.MarkApplied("pending");
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(pending!).Status);
+        scope.Complete("pending");
+        string older=selected.Capture();
+        Assert.Equal(HostRecoveryStatus.Uncertain,journal.Inspect(older));
+        Assert.False(journal.TryArchiveDetachedCheckpoint(older,()=>true));
+        Assert.True(File.Exists(JournalPath));
+        Assert.NotNull(Open().Read());
+    }
+
+    [Fact]
     public void SessionRecoveryIsMemoryOnlyUntilSaveAndPreservesPublishedHistoryPrefix()
     {
         var core=new GeneticsCore();
@@ -1342,7 +1370,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
     public void CompleteSelectedSaveProofRejectsMissingAndDuplicateMaterials()
     {
         var core=new GeneticsCore();
-        const string schema="test.schema";
+        var schema=new SchemaReference("test.schema",1);
         Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
             new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
         Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
@@ -3158,6 +3186,95 @@ public sealed class HostRecoveryJournalTests : IDisposable
         }
         else Assert.Null(recovered);
         Assert.Equal(raw,File.ReadAllText(JournalPath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnifiedBindingSuffixRecoveryHandlesPlayerChestAndPlantSlots(bool includeWorldSlots)
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        core.FreezeRules();
+        CoreSaveState? Restore(CoreSaveSnapshot snapshot)
+            =>core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        using var original=HostSaveSession.Open(core,"save",null);
+        var tx=new CoreTransactions(original.Store,Restore);
+        var journal=Open();
+        string initial=original.Capture();
+        const string adapter="stardew.inventory";
+        byte[] secret=new byte[32];
+        string transactionId=HostStableIdentity.Derive(secret,"unified-binding-transaction","save","0");
+        var addresses=new List<InventoryAddress>{new(adapter,"player:1","0")};
+        if(includeWorldSlots)
+        {
+            addresses.Add(HostInventoryAddressEvidence.ChestSlot("Farm",10,20,0));
+            addresses.Add(HostPlantSlotAddress.Create("Farm",2,3));
+        }
+        var changes=new List<InventorySlotChange>();
+        var events=new List<GeneticEventDraft>();
+        var materialIds=new List<string>();
+        for(int i=0;i<addresses.Count;i++)
+        {
+            var address=addresses[i];
+            bool plant=HostPlantSlotAddress.TryParse(address,out _,out _,out _);
+            string materialId=plant
+                ?HostFounderCandidateSelection.DeriveAdoptedPlantIdentity(secret,transactionId,address)
+                :"host.founder-material.unified-"+i;
+            int quantity=i==0?2:1;
+            var slot=new GeneticInventorySlot(address,materialId,quantity);
+            changes.Add(new(address,null,slot));
+            materialIds.Add(materialId);
+            events.Add(new GeneticEventDraft("core.material.founder.registered",materialId,
+                System.Text.Json.JsonSerializer.Serialize(new {
+                    UnifiedBinding=true,SaveId="save",BindingKind=plant?"plant":"item",SpeciesId="pack.plant",
+                    Address=address,Quantity=quantity,PhysicalFingerprint="unified-fingerprint-"+i,
+                    QualifiedItemId=plant?"472":"(O)24",Inherited=false,ParentId=(string?)null,Cycle=(long?)null
+                })));
+        }
+        var preparedResult=tx.Prepare(transactionId,"unified-fingerprint",0,state=>{
+            for(int i=0;i<materialIds.Count;i++)
+                state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),materialIds[i],
+                    i==0?2:1,new GeneticTime("stardew:save",1),"unified-created-"+i);
+            return true;
+        },out var prepared,events.ToArray());
+        Assert.Equal(TransactionStatus.Prepared,preparedResult.Status);
+        Assert.NotNull(prepared);
+        var plan=new GeneticInventoryPlan(transactionId,adapter,0,changes.ToArray());
+        var intent=new JointInventoryIntent(prepared!,plan);
+        Assert.True(HostJointRecoveryJournal.IsUnifiedBindingInventoryOnly(intent));
+        var scope=journal.ForNext(initial);
+        Assert.True(scope.TryBegin(intent));
+        journal.MarkApplying(transactionId);
+        journal.MarkApplied(transactionId);
+        Assert.Equal(TransactionStatus.Committed,tx.Commit(prepared!).Status);
+        scope.Complete(transactionId);
+        var evidence=Assert.Single(journal.ReadHistoryEvidence());
+        Assert.True(evidence.InventoryOnlyBatch);
+        Assert.False(evidence.InventoryOnlyFounder);
+        var snapshot=new GeneticInventorySnapshot(adapter,1,changes.Select(change=>change.After!).ToArray());
+        IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
+            =>HostCropHistoryAnalyzer.CollectBoundaries(history,_=>null,allowCommittedFinalEntries:true);
+        HostSaveSession? recovered=null;
+        try
+        {
+            bool result=journal.TryRestoreCommittedFounderSuffix(core,initial,session=>
+                session.CoreRevision==1&&journal.TryConfirmJointCommit(core,session.Capture(),snapshot,_=>true,
+                    Crops,()=>true,committedPlayerContainerId:"player:1",clearJournal:false),out recovered);
+            Assert.True(result);
+            Assert.NotNull(recovered);
+            Assert.Equal(1,recovered!.CoreRevision);
+            Assert.NotNull(recovered.Store.Find(transactionId));
+            var restored=Restore(recovered.Store.Read());
+            Assert.NotNull(restored);
+            foreach(string materialId in materialIds)Assert.NotNull(restored!.Lifecycle.Find(materialId));
+            Assert.True(File.Exists(JournalPath));
+        }
+        finally{recovered?.Dispose();}
     }
 
     [Fact]
