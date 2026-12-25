@@ -26,6 +26,16 @@ internal static class SmapiShopSeedPurchaseHook
         "ReturnedDonations","FishTank","Dresser"
     };
 
+    /// <summary>只读判断某个商品是否属于金币种子接管范围；不产生计划、事务或写入。</summary>
+    internal static HostShopSeedBranchDecision ClassifyOffer(ShopMenu shop,ISalable item,
+        ItemStockInformation info,GeneticsCore? core)
+    {
+        if(core?.Bindings==null||shop==null||item==null||info==null)
+            return HostShopSeedBranchDecision.NotApplicable;
+        return HostShopSeedPurchasePlanner.ClassifyBranch(core.Bindings,
+            BuildOfferFacts(shop,item,info,Game1.player));
+    }
+
     /// <summary>
     /// Harmony 购买前缀入口：返回 null 表示不属于接管范围、保留既有原版/受管回购路径；
     /// 非 null 表示已接管并根据结果阻止原版再次执行购买。

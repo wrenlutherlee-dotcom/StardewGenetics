@@ -384,7 +384,9 @@ internal sealed class FounderSourceContentProvider
             return HostFounderSourceResolution.Failed;
         var result=GetResult();
         if(!result.IsTrusted||result.Table==null)return HostFounderSourceResolution.Failed;
-        return result.Table.Resolve(request.SpeciesId,request.SourceType,request.SourceId);
+        var resolution=result.Table.Resolve(request.SpeciesId,request.SourceType,request.SourceId);
+        if(request.SourceType!="stardew.shop")return resolution;
+        return resolution with { ShopVariantChance=BaseShopVariantChances.ForShop(request.SourceId) };
     }
 
     /// <summary>提前校验当前资产并记录诊断；非法映射不会抛异常阻断默认路径。</summary>
@@ -413,4 +415,21 @@ internal sealed class FounderSourceContentProvider
         }
         return result;
     }
+}
+
+/// <summary>B8.1 商店逐件变异的旧版默认概率；由 Base 作为官方玩法平衡数据提供。</summary>
+internal static class BaseShopVariantChances
+{
+    internal const double SeedShop=1.0/300.0;
+    internal const double Joja=1.0/500.0;
+    internal const double Traveler=0.25;
+    internal const double Default=1.0/400.0;
+
+    internal static double ForShop(string? shopId)=>shopId switch
+    {
+        "SeedShop"=>SeedShop,
+        "Joja"=>Joja,
+        "Traveler"=>Traveler,
+        _=>Default
+    };
 }

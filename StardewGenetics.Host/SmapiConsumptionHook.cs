@@ -304,6 +304,7 @@ internal static class SmapiConsumptionHook
     private static bool CleanupBeforeExitPrefix(IClickableMenu __instance)
     {
         if(__instance is not ShopMenu shop)return true;
+        if(!SmapiShopSeedGestureHook.TryFinalizeBeforeClose(shop))return false;
         return CloseShopPrefix(shop);
     }
 
@@ -382,6 +383,8 @@ internal static class SmapiConsumptionHook
             Game1.player.team.returnedDonations.Any(entry=>ReferenceEquals(entry,returned))&&
             returnedDonationWithdrawal?.Invoke(returned)==true)
             return true;
+        // 右键游标累积由手势钩子接管；本次原版调用仍负责逐次扣款、库存及 heldItem 数量。
+        if(SmapiShopSeedGestureHook.ShouldAllowVanillaPurchase(shop,item,held_item))return true;
         var actual=info.ItemToSyncStack as Item;
         if(!SmapiBatchHook.IsManaged(actual)&&!SmapiBatchHook.IsManaged(item as Item))
         {

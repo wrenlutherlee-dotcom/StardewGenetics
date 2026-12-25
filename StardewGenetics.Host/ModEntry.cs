@@ -19,6 +19,7 @@ using StardewGenetics.Core.Materials;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Core.Diagnostics;
 using System.Security.Cryptography;
+using System.Globalization;
 
 namespace StardewGenetics.Host;
 
@@ -344,6 +345,8 @@ public sealed class ModEntry : Mod
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                         InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
                         TryPurchaseShopSeed,ValidateReturnedDonationWithdrawal);
+                    SmapiShopSeedGestureHook.Install(harmony,IsShopSeedGestureOffer,TryFinalizeShopSeedGesture,
+                        message=>Monitor.Log(message,LogLevel.Warn));
                     marketPriceCache.Reset();
                     SmapiMarketPricingHook.Reset();
                     marketValueEffectIds=startup.MarketValueEffectIds;
@@ -1893,6 +1896,124 @@ public sealed class ModEntry : Mod
             groundTransactions,hostSecret,resolver,blocked,message=>Monitor.Log(message,LogLevel.Warn));
     }
 
+    /// <summary>右键游标入口只接管安全子集内的普通未绑定种子；着色商品和复杂商店沿用原路径。</summary>
+    private bool IsShopSeedGestureOffer(ShopMenu shop,ISalable offer)
+    {
+        if(blocked||core?.Bindings==null||offer is not Item item||
+            item is StardewValley.Objects.ColoredObject||
+            !shop.itemPriceAndStock.TryGetValue(offer,out var info))return false;
+        try
+        {
+            return SmapiShopSeedPurchaseHook.ClassifyOffer(shop,offer,info,core)==
+                HostShopSeedBranchDecision.Takeover;
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Shop gesture classification failed: {ex.GetType().Name}",LogLevel.Trace);
+            return false;
+        }
+    }
+
+    /// <summary>游标种子放入背包时按整次手势读取商店来源、逐件变异并一次提交绑定与掉落。</summary>
+    private bool TryFinalizeShopSeedGesture(PendingShopSeedGesture state)
+    {
+        var shop=state?.Shop;var player=Game1.player;var location=Game1.currentLocation;
+        if(blocked||core==null||save==null||groundTransactions==null||hostSecret==null||state==null||
+            shop==null||player==null||location==null||!Context.IsWorldReady||!Context.IsMainPlayer||
+            !ReferenceEquals(player,Game1.player)||!ReferenceEquals(Game1.activeClickableMenu,shop)||
+            !save.CanBeginTransaction||!ReferenceEquals(shop.heldItem,state.HeldItem)||
+            player.CursorSlotItem!=null)
+            return false;
+        var held=state.HeldItem;
+        if(held.Stack<=0||held.QualifiedItemId!=state.QualifiedItemId||SmapiBatchHook.IsManaged(held)||
+            state.ItemStackPerSet<=0||held.Stack%state.ItemStackPerSet!=0)
+            return false;
+        int sets=held.Stack/state.ItemStackPerSet;
+        if(sets<=0||state.TotalCost<0||state.TotalCost>int.MaxValue||state.TotalCost%sets!=0)
+        {
+            Monitor.Log("Shop seed gesture rejected before binding: shop-price-invalid.",LogLevel.Warn);
+            return false;
+        }
+        int unitPrice=(int)(state.TotalCost/sets);
+        try
+        {
+            var snapshot=save.Store.Read();
+            string saveId=snapshot.SaveId;
+            var currentState=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
+            if(currentState==null)return false;
+            var scan=SmapiShopSeedGestureScanner.Scan(player,location,saveId,0,core.Bindings,
+                currentState.Lifecycle.Find,out var observations,currentState.Lifecycle.FindCarrier,
+                core.InheritanceDefinitions);
+            if(scan.Snapshot==null||scan.Issues.Count!=0)
+            {
+                Monitor.Log("Shop seed gesture inventory scan unavailable.",LogLevel.Warn);
+                return false;
+            }
+            string playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+            var inventorySlots=new List<HostShopSeedInventorySlot>(player.Items.Count);
+            for(int i=0;i<player.Items.Count;i++)
+            {
+                var actual=player.Items[i];
+                inventorySlots.Add(new HostShopSeedInventorySlot
+                {
+                    Address=new InventoryAddress(HostShopSeedBatch.InventoryAdapterId,playerContainer,
+                        i.ToString(CultureInfo.InvariantCulture)),
+                    Empty=actual==null,Quantity=actual?.Stack??0,
+                    MaximumStackSize=actual?.maximumStackSize()??state.MaxStackSize
+                });
+            }
+            long tick;
+            try{tick=checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay);}
+            catch(OverflowException){return false;}
+            var request=new HostShopSeedGestureRequest
+            {
+                SaveId=saveId,AbsoluteDay=Game1.stats.DaysPlayed,
+                Time=new GeneticTime("stardew:"+saveId,tick),PlayerContainerId=playerContainer,
+                ShopId=shop.ShopId,QualifiedItemId=state.QualifiedItemId,Category=state.Category,
+                ItemStackPerSet=state.ItemStackPerSet,Sets=sets,MaxStackSize=state.MaxStackSize,
+                UnitPrice=unitPrice,TotalCost=(int)state.TotalCost,
+                LocationUniqueName=location.NameOrUniqueName,InventorySlotCount=player.Items.Count,
+                InventorySlots=inventorySlots.AsReadOnly()
+            };
+            Func<HostFounderSourceRequest,HostFounderSourceResolution>? resolver=
+                startup==null?null:startup.ResolveFounderSource;
+            var plan=HostShopSeedGesturePlanner.Prepare(core,save.Store,scan.Snapshot,observations,
+                hostSecret,request,resolver);
+            if(plan.Status!=HostShopSeedGestureStatus.Prepared)
+            {
+                Monitor.Log($"Shop seed gesture rejected before binding: {plan.ErrorCode}.",LogLevel.Warn);
+                Game1.playSound("cancel");
+                return false;
+            }
+            var status=groundTransactions.Execute(player,plan.Prepared!,plan.Baseline!,plan.InventoryPlan!,
+                plan.Guard!,_=>plan.QualifiedItemId,
+                intent=>HostShopDeferredEvidenceCodec.TryReadFromIntent(intent,out _),
+                context=>new SmapiShopSeedGestureInventory(player,location,shop,saveId,core.Bindings,
+                    context.Journal,plan,context.Checkpoint,context.Current,context.Candidate,
+                    context.CurrentCarrier,context.CandidateCarrier,context.Inheritance));
+            if(status!=JointCommitStatus.Committed)
+            {
+                if(status==JointCommitStatus.RecoveryRequired)
+                {
+                    save.BlockTransactions();
+                    Monitor.Log($"Shop seed gesture requires recovery: {shop.ShopId} / {plan.TransactionId}.",
+                        LogLevel.Error);
+                }
+                Game1.playSound("cancel");
+                return false;
+            }
+            Monitor.Log($"Shop seed gesture committed: {plan.Groups.Count} group(s), {sets} set(s).",LogLevel.Trace);
+            return true;
+        }
+        catch(Exception ex)
+        {
+            save.BlockTransactions();
+            Monitor.Log($"Shop seed gesture failed; host writes suspended for recovery: {ex}",LogLevel.Error);
+            Game1.playSound("cancel");
+            return false;
+        }
+    }
+
     /// <summary>原版背包整理前自动合并兼容的受管遗传材料；普通物品仍由原版整理排序</summary>
     private void OrganizeManagedInventory(Farmer player)
     {
@@ -2988,6 +3109,11 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
+        if(!SmapiShopSeedGestureHook.TryFinalizeForSave())
+        {
+            save?.BlockTransactions();
+            Monitor.Log("Shop seed cursor could not be finalized before save; host writes suspended.",LogLevel.Error);
+        }
         if(quickSaveLifecycle==null)StageSave();
     }
 
@@ -3224,6 +3350,7 @@ public sealed class ModEntry : Mod
     {
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
+        SmapiShopSeedGestureHook.Reset();
         SmapiConsumptionHook.ClearBuybackStocks();
         SmapiHarvestSupplementHook.Reset();
         SmapiSpecialOrderRewardHook.ResetState();

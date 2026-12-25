@@ -41,7 +41,7 @@ public sealed class B81ShopSeedChannelTests
         internal InMemoryCoreTransactionStore Store {get;set;}
         internal Func<CoreSaveSnapshot,CoreSaveState?> Restore {get;}
 
-        internal Fixture()
+        internal Fixture(bool withShopMutations=false)
         {
             Core=new GeneticsCore();
             Assert.Empty(Core.Definitions.RegisterSchema(new GenomeSchema(SchemaId,
@@ -89,6 +89,13 @@ public sealed class B81ShopSeedChannelTests
             Assert.True(Core.Effects.Register(new("B81.color",EffectValueKind.Discrete,
                 new[]{FlowerColorSelection.Trigger})));
             Assert.True(Core.EffectHandlers.Register(new ColorHandler()));
+            if(withShopMutations)
+            {
+                Assert.True(Core.Mutations.Register(new MutationDefinition("B81.shop.A",SchemaId,
+                    "stardew.maturity","A","A","a",1,Array.Empty<AlleleCondition>())));
+                Assert.True(Core.Mutations.Register(new MutationDefinition("B81.shop.B",SchemaId,
+                    "stardew.maturity","B","B","b",1,Array.Empty<AlleleCondition>())));
+            }
             Core.FreezeRules();
             Store=new InMemoryCoreTransactionStore(Core.CreateSave(SaveId).Export(0));
             Restore=snapshot=>Core.TryRestoreSave(SaveId,snapshot,out var state)?state:null;
@@ -1954,6 +1961,173 @@ public sealed class B81ShopSeedChannelTests
         Assert.NotEqual(day10.BatchKey,day11.BatchKey);
         Assert.Equal(CandidateGenesKey(fixture,day10),CandidateGenesKey(fixture,day11));
         Assert.Equal("A:A,A|B:B,B",CandidateGenesKey(fixture,day10));
+    }
+
+    [Fact]
+    public void RightClickGestureRollsShopMutationsAndDropsOverflowInOneFounderTransaction()
+    {
+        var fixture=new Fixture(withShopMutations:true);
+        var request=GestureRequest(fixture,new[]{EmptySlot(0)},quantity:30);
+        Func<HostFounderSourceRequest,HostFounderSourceResolution> resolver=
+            _=>HostFounderSourceResolution.Mapped("stable") with {ShopVariantChance=1};
+        var baseline=new GeneticInventorySnapshot(AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        var plan=HostShopSeedGesturePlanner.Prepare(fixture.Core,fixture.Store,baseline,
+            Array.Empty<ObservedInventorySlot>(),fixture.Secret,request,resolver);
+        Assert.True(plan.Status==HostShopSeedGestureStatus.Prepared,$"error={plan.ErrorCode}");
+        Assert.Equal(2,plan.Groups.Count);
+        Assert.Equal(30,plan.Groups.Sum(group=>group.Quantity));
+        Assert.Equal(1,plan.Groups.Count(group=>!group.Dropped));
+        Assert.Equal(1,plan.Groups.Count(group=>group.Dropped));
+        Assert.Equal(Slot(0),plan.Groups.Single(group=>!group.Dropped).Address);
+        Assert.True(HostGroundSlotAddress.TryParse(plan.Groups.Single(group=>group.Dropped).Address,
+            out var droppedLocation,out var droppedMaterial));
+        Assert.Equal("TestShop",droppedLocation);
+        Assert.Equal(plan.Groups.Single(group=>group.Dropped).MaterialId,droppedMaterial);
+        Assert.False(fixture.Core.Equivalence.Equivalent(plan.Groups[0].Record,plan.Groups[1].Record));
+        Assert.Equal(2,plan.InventoryPlan!.Changes.Count);
+        Assert.True(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared!,plan.InventoryPlan!),out var evidence));
+        Assert.Equal(2,evidence!.Count);
+        Assert.Equal(30,evidence.Sum(item=>item.Quantity));
+        Assert.Equal(600,evidence[0].TotalCost);
+        Assert.Contains(evidence,item=>item.Dropped);
+        Assert.Contains(evidence,item=>!item.Dropped);
+
+        string directory=Path.Combine(Path.GetTempPath(),"sg-gesture-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var journal=new HostJointRecoveryJournal(Path.Combine(directory,"journal.json"),fixture.SaveId);
+            string checkpoint=TransactionCheckpointCodec.Encode(fixture.Store.Export());
+            Assert.True(GeneticInventoryValidation.TryProject(plan.Baseline!,plan.InventoryPlan!,out var projected));
+            var physical=plan.Baseline!;
+            var adapter=new HostJointInventoryAdapter(plan.Baseline!,plan.InventoryPlan!,checkpoint,journal,
+                ()=>physical,geneticPlan=>{physical=projected!;return PlayerSlotWriteStatus.Applied;});
+            var coordinator=new JointInventoryTransaction(fixture.Store,adapter,journal.ForNext(checkpoint),
+                fixture.Restore,intent=>HostShopDeferredEvidenceCodec.TryReadFromIntent(intent,out _));
+            Assert.Equal(JointCommitStatus.Committed,coordinator.Begin(plan.Prepared!,plan.InventoryPlan!));
+            Assert.True(journal.ReadHistoryEvidence().Single().InventoryOnlyFounder);
+            string saved=TransactionCheckpointCodec.Encode(fixture.Store.Export());
+            var reopened=new HostJointRecoveryJournal(Path.Combine(directory,"journal.json"),fixture.SaveId);
+            Assert.Equal(HostRecoveryStatus.CheckpointMatches,reopened.Inspect(saved));
+            // 已掉落的绑定种子被玩家拾取（或由保存省略证明覆盖）后，地面槽不再是持久库存；
+            // 最终确认允许材料在玩家持久槽中换位。
+            var persisted=projected! with
+            {
+                Slots=projected.Slots.Select(slot=>HostGroundSlotAddress.TryParse(slot.Address,out _,out _)
+                    ?new GeneticInventorySlot(Slot(1),slot.MaterialId,slot.Quantity):slot).ToArray()
+            };
+            Assert.True(reopened.TryConfirmJointCommit(fixture.Core,saved,persisted,
+                address=>persisted.Slots.Any(slot=>slot.Address==address),
+                _=>Array.Empty<HostCropHistoryBoundaryEvidence>(),()=>true,PlayerContainer));
+            Assert.Null(reopened.Read());
+            var state=fixture.Restore(fixture.Store.Read())!;
+            foreach(var group in plan.Groups)
+            {
+                var tracked=state.Lifecycle.Find(group.MaterialId);
+                Assert.NotNull(tracked);
+                Assert.Equal("core.active",tracked!.State);
+                Assert.Equal(group.Quantity,tracked.Quantity);
+                Assert.Equal(fixture.SpeciesId,tracked.Record.Material.Identity.SpeciesId);
+            }
+        }
+        finally
+        {
+            try{Directory.Delete(directory,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+
+    [Fact]
+    public void RightClickGestureCanDropAllGroupsWhenNoInventorySlotIsEmpty()
+    {
+        var fixture=new Fixture(withShopMutations:true);
+        var request=GestureRequest(fixture,new[]{UnmanagedSlot(0)},quantity:12);
+        Func<HostFounderSourceRequest,HostFounderSourceResolution> resolver=
+            _=>HostFounderSourceResolution.Mapped("stable") with {ShopVariantChance=1};
+        var baseline=new GeneticInventorySnapshot(AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        var plan=HostShopSeedGesturePlanner.Prepare(fixture.Core,fixture.Store,baseline,
+            Array.Empty<ObservedInventorySlot>(),fixture.Secret,request,resolver);
+        Assert.True(plan.Status==HostShopSeedGestureStatus.Prepared,$"error={plan.ErrorCode}");
+        Assert.NotEmpty(plan.Groups);
+        Assert.All(plan.Groups,group=>Assert.True(group.Dropped));
+        Assert.All(plan.Groups,group=>Assert.True(HostGroundSlotAddress.TryParse(group.Address,out _,out _)));
+        Assert.Equal(12,plan.Groups.Sum(group=>group.Quantity));
+        Assert.Equal(plan.Groups.Count,plan.InventoryPlan!.Changes.Count);
+        Assert.All(plan.InventoryPlan.Changes,change=>{
+            Assert.Null(change.Before);Assert.NotNull(change.After);
+            Assert.True(HostGroundSlotAddress.TryParse(change.Address,out _,out _));
+        });
+    }
+
+    [Fact]
+    public void RightClickGestureWithoutVariationKeepsSingleBoundGroup()
+    {
+        var fixture=new Fixture(withShopMutations:true);
+        var request=GestureRequest(fixture,new[]{EmptySlot(0)},quantity:7);
+        Func<HostFounderSourceRequest,HostFounderSourceResolution> resolver=
+            _=>HostFounderSourceResolution.Mapped("stable") with {ShopVariantChance=0};
+        var baseline=new GeneticInventorySnapshot(AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        var plan=HostShopSeedGesturePlanner.Prepare(fixture.Core,fixture.Store,baseline,
+            Array.Empty<ObservedInventorySlot>(),fixture.Secret,request,resolver);
+        Assert.True(plan.Status==HostShopSeedGestureStatus.Prepared,$"error={plan.ErrorCode}");
+        var group=Assert.Single(plan.Groups);
+        Assert.False(group.Dropped);
+        Assert.Equal(7,group.Quantity);
+        Assert.Equal(Slot(0),group.Address);
+        Assert.True(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared!,plan.InventoryPlan!),out var evidence));
+        Assert.Single(evidence!);
+        Assert.False(evidence![0].Dropped);
+    }
+
+    [Fact]
+    public void RightClickGestureEvidenceRejectsAlteredOrMissingGroups()
+    {
+        var fixture=new Fixture(withShopMutations:true);
+        var request=GestureRequest(fixture,new[]{EmptySlot(0)},quantity:20);
+        Func<HostFounderSourceRequest,HostFounderSourceResolution> resolver=
+            _=>HostFounderSourceResolution.Mapped("stable") with {ShopVariantChance=1};
+        var baseline=new GeneticInventorySnapshot(AdapterId,0,Array.Empty<GeneticInventorySlot>());
+        var plan=HostShopSeedGesturePlanner.Prepare(fixture.Core,fixture.Store,baseline,
+            Array.Empty<ObservedInventorySlot>(),fixture.Secret,request,resolver);
+        Assert.True(plan.Status==HostShopSeedGestureStatus.Prepared,$"error={plan.ErrorCode}");
+        Assert.True(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared!,plan.InventoryPlan!),out var evidence));
+        var altered=new GeneticEventDraft[evidence!.Count];
+        for(int i=0;i<altered.Length;i++)
+        {
+            altered[i]=plan.Prepared!.Events[i];
+            if(i==0)
+            {
+                var changed=evidence[i] with {Quantity=evidence[i].Quantity+1};
+                altered[i]=new GeneticEventDraft(HostShopDeferredEvidenceCodec.EventType,
+                    changed.MaterialId,HostShopDeferredEvidenceCodec.SerializeEvent(changed));
+            }
+        }
+        Assert.False(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared! with {Events=altered},plan.InventoryPlan!),out _));
+        var missingChange=new GeneticInventoryPlan(plan.InventoryPlan!.TransactionId,
+            plan.InventoryPlan.AdapterId,plan.InventoryPlan.ExpectedRevision,
+            plan.InventoryPlan.Changes.Skip(1).ToArray());
+        Assert.False(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared!,missingChange),out _));
+        var duplicate=altered.ToArray();
+        duplicate[1]=duplicate[0];
+        Assert.False(HostShopDeferredEvidenceCodec.TryReadFromIntent(
+            new(plan.Prepared! with {Events=duplicate},plan.InventoryPlan!),out _));
+    }
+
+    private static HostShopSeedGestureRequest GestureRequest(Fixture fixture,
+        IReadOnlyList<HostShopSeedInventorySlot> slots,int quantity,int unitPrice=20)
+    {
+        return new HostShopSeedGestureRequest
+        {
+            SaveId=fixture.SaveId,AbsoluteDay=10,Time=fixture.Time(10),
+            PlayerContainerId=PlayerContainer,ShopId=ShopId,QualifiedItemId=ItemId,Category=-74,
+            ItemStackPerSet=1,Sets=quantity,MaxStackSize=999,UnitPrice=unitPrice,
+            TotalCost=checked(unitPrice*quantity),LocationUniqueName="TestShop",
+            InventorySlotCount=slots.Count,InventorySlots=slots
+        };
     }
 
     private sealed class FaultingStore : ICoreTransactionStore

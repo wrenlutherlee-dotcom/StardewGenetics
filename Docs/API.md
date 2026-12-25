@@ -1,5 +1,7 @@
 # 公共 API（Alpha）
 
+> **Alpha.3 商店变异概率回传补充（2026-12-25，自动化候选；待实机验收）**：`HostFounderSourceResolution` 追加可选初始化属性 `double? ShopVariantChance { get; init; }`（默认 null，等同于不启用商店逐件变异）；它是来源解析结果的可选附加信息，不改变既有构造/静态工厂或来源解析状态语义。Host 来源注册表拒绝非有限或不在 `[0,1]` 的值（按 Failed 处理）；Base 官方解析器只对 `SourceType=="stardew.shop"` 填入旧版默认概率：SeedShop `1/300`、Joja `1/500`、Traveler `1/4`、其他 `1/400`。不新增能力位、不提升公共 API 版本（保持 `0.3.0-alpha`）、不改变存档格式；未提供该值的第三方来源解析器行为不变。`HostShopSeedGesture*`、`ShopDeferred` 证据均为 Host internal，不属于公共 API。
+
 > **Alpha.2 育苗操作语义更新**：`HostBreedingAction.Nursery` 在成功提交时返回 `BatchId` 以及已安排的 `CreatedCount`/`OutputCount`，`TargetSlot=-1`；不会立即向玩家背包交付实验植株。同现有自交/杂交流程记录 `SubmittedDay`/`ReadyDay`，`HostBreedingBatchView.Kind` 新增字符串 `Nursery`，提交时费用和材料按旧策略结算、到期使用 `ClaimBatch` 领取（空间不足保留未领取产物）；API 方法/记录签名及版本不变，调用方不得假定该方法立即占用玩家槽。
 
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。

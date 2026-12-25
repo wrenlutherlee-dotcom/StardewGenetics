@@ -18,6 +18,8 @@ public enum HostFounderSourceResolutionStatus
 /// <summary>来源上下文解析结果；Mapped 必须携带已注册命名始祖群名称，其余状态不得携带群体。</summary>
 public sealed record HostFounderSourceResolution(HostFounderSourceResolutionStatus Status,string? Population=null)
 {
+    /// <summary>商店来源可选回传的单件变异概率；其他来源或未提供时为 null（按 0 处理）。</summary>
+    public double? ShopVariantChance {get;init;}
     /// <summary>无匹配，走既有默认初始化路径。</summary>
     public static HostFounderSourceResolution Default=>new(HostFounderSourceResolutionStatus.Default);
     /// <summary>解析失败；Host 必须拒绝本次初始化且不产生部分写入。</summary>
@@ -120,6 +122,9 @@ internal sealed class HostFounderSourceRegistry
         try{result=current(request);}
         catch{return HostFounderSourceResolution.Failed;}
         if(result==null)return HostFounderSourceResolution.Failed;
+        if(result.ShopVariantChance is double chance&&
+            (!double.IsFinite(chance)||chance<0||chance>1))
+            return HostFounderSourceResolution.Failed;
         return result.Status switch
         {
             HostFounderSourceResolutionStatus.Default when result.Population==null=>result,

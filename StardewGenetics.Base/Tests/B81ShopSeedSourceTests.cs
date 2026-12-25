@@ -172,4 +172,21 @@ public sealed class B81ShopSeedSourceTests
         Assert.Equal(0L,fixture.Store.Read().Revision);
         Assert.Empty(fixture.Store.Export().Receipts);
     }
+
+    [Fact]
+    public void BaseProviderReturnsLegacyShopVariantChancesOnlyForShopSources()
+    {
+        var fixture=Fixture();
+        double? Chance(string shopId)=>fixture.Provider.Resolve(
+            new HostFounderSourceRequest("Test.Parsnip","stardew.shop",shopId)).ShopVariantChance;
+        Assert.Equal(1.0/300.0,Chance("SeedShop")!.Value,12);
+        Assert.Equal(1.0/500.0,Chance("Joja")!.Value,12);
+        Assert.Equal(0.25,Chance("Traveler")!.Value,12);
+        Assert.Equal(1.0/400.0,Chance("SomeOtherGoldShop")!.Value,12);
+        // 非法 ShopId 在来源解析本身失败，不会伪造精确来源；正常规划器归一化为 null 后走默认 1/400。
+        Assert.Equal(HostFounderSourceResolutionStatus.Failed,
+            fixture.Provider.Resolve(new HostFounderSourceRequest("Test.Parsnip","stardew.shop"," SeedShop ")).Status);
+        Assert.Null(fixture.Provider.Resolve(new HostFounderSourceRequest("Test.Parsnip","stardew.wild",null))
+            .ShopVariantChance);
+    }
 }

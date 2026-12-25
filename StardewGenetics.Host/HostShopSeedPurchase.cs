@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
@@ -217,6 +217,15 @@ internal static class HostShopSeedBatch
         if(string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(batchKey))
             throw new ArgumentException("Invalid shop batch random input.");
         return new CalculationRandom(secret).Create(saveId,"shop-founder",batchKey,AlgorithmVersion);
+    }
+
+    /// <summary>按一次商店手势的事务身份创建逐件商店变异随机源；失败重试与恢复不重抽。</summary>
+    internal static Random CreateVariantRandom(byte[] secret,string saveId,string transactionId)
+    {
+        if(secret==null||secret.Length<32)throw new ArgumentException("Invalid host secret.",nameof(secret));
+        if(string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(transactionId))
+            throw new ArgumentException("Invalid shop variant random input.");
+        return new CalculationRandom(secret).Create(saveId,"shop-variants",transactionId,AlgorithmVersion);
     }
 
     /// <summary>仅当原始 ShopId 满足既有 X03 标识契约时才作为精确来源标识；不做裁剪/大小写折叠，否则仅通用/默认。</summary>

@@ -824,6 +824,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(HostShopPurchaseEvidenceCodec.MentionsShopPurchase(item.Intent.Core.Events)&&
                     !HostShopPurchaseEvidenceCodec.TryReadFromIntent(item.Intent,out _))
                     throw new InvalidDataException("Invalid shop purchase evidence.");
+                if(HostShopDeferredEvidenceCodec.MentionsShopDeferred(item.Intent.Core.Events)&&
+                    !HostShopDeferredEvidenceCodec.TryReadFromIntent(item.Intent,out _))
+                    throw new InvalidDataException("Invalid deferred shop gesture evidence.");
                 if(HostWildForagePickupEvidenceCodec.MentionsForagePickup(item.Intent.Core.Events)&&
                     !HostWildForagePickupEvidenceCodec.TryReadFromIntent(item.Intent,out _))
                     throw new InvalidDataException("Invalid wild forage pickup evidence.");
@@ -1360,6 +1363,9 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         // UnifiedBinding 可同时包含玩家/箱内物品和田间植株，只走统一批次证据；
         // 不同时声明为 FounderInventoryOnly，避免与 InventoryOnlyBatch 同时为真而无法分类。
         if(IsUnifiedBindingInventoryOnly(item.Intent))return false;
+        // 右键手势允许一个始祖事务产生多个基因型分组，且用地面掉落槽承载背包放不下的分组。
+        if(HostShopDeferredEvidenceCodec.MentionsShopDeferred(events))
+            return HostShopDeferredEvidenceCodec.TryReadFromIntent(item.Intent,out _);
         if(IsMissingFounderReconstruction(item.Intent))
             return item.BreedingMoney==null&&item.EngineeringResources==null&&item.OrdinaryHarvestOutputs==null;
         if(events.Count!=1||item.Intent.Core.Id.StartsWith("host.founder-reconstruction-transaction.",StringComparison.Ordinal))
@@ -1421,6 +1427,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 after.MaterialId!=evt.SubjectId||after.Quantity<=0||
                 HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
                 HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
+                HostShopDeferredEvidenceCodec.MentionsShopDeferred(evt.Type,evt.Payload)||
                 HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
                 HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))
                 return false;
@@ -3101,6 +3108,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         {
             var plan=item.Intent.Inventory;
             bool unified=IsUnifiedBindingInventoryOnly(item.Intent);
+            bool deferredShop=HostShopDeferredEvidenceCodec.TryReadFromIntent(item.Intent,out _);
             var groundRemoval=ReadGroundRemoval(item);
             if(plan.AdapterId!=snapshot.AdapterId||plan.Changes==null||plan.Changes.Count==0)return false;
             var addresses=new HashSet<InventoryAddress>();
@@ -3167,7 +3175,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 }
                 else
                 {
-                    if(IsBatchInventoryOnly(item.Intent)?!IsAuthorizedBatchSlot(change.Address,playerContainerId):
+                    bool movable=IsBatchInventoryOnly(item.Intent)||deferredShop;
+                    if(movable?!IsAuthorizedBatchSlot(change.Address,playerContainerId):
                         !IsCanonicalPlayerSlot(change.Address)||change.Address.ContainerId!=playerContainerId)
                         return false;
                     inventoryTouched=true;
@@ -3707,6 +3716,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 if(intent.Core.Events.Any(evt=>
                     HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
                     HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
+                    HostShopDeferredEvidenceCodec.MentionsShopDeferred(evt.Type,evt.Payload)||
                     HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
                     HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))||
                     transactions.Commit(intent.Core).Status!=TransactionStatus.Committed)return false;

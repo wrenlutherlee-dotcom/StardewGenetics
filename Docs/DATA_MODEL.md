@@ -1,5 +1,7 @@
 # 数据模型与生命周期
 
+> **Alpha.3 商店右键手势多分组证据（2026-12-25，自动化候选；待实机验收）**：每个最终基因型分组产生一条既有 `core.material.founder.registered` 事件，其 Payload 在既有顶层 `SpeciesId/Address/Quantity/PhysicalFingerprint` 之外带 `ShopDeferred`：`TransactionId/ShopId/SpeciesId/MaterialId/QualifiedItemId/Address/Quantity/PhysicalFingerprint/Dropped/GroupIndex/GroupCount/TotalQuantity/TotalSets/ItemStackPerSet/UnitPrice/TotalCost/BatchKey/AlgorithmVersion`。`HostShopDeferredEvidenceCodec` 要求事件数与 `GeneticInventoryPlan.Changes` 一一对应、全部为 `Before=null` 的新槽、组号唯一且等于序号、同手势共享商店/物种/商品/批次/总量/组数/单价；`sum(Quantity)==TotalQuantity==TotalSets*ItemStackPerSet` 且 `TotalCost==UnitPrice*TotalSets`。非掉落组的 Address 必须是同一玩家容器的规范槽；掉落组的 Address 必须是 `HostGroundSlotAddress` 且含该分组材料 ID。验证不依赖或改写原 `HostShopPurchaseEvidence` 的金币/库存前后算术；`TotalCost` 为原版逐次已收金额的审计汇总。新增 `HostShopSeedGestureRequest/Plan/Group` 与 `HostShopSeedMutationGroup` 仅 Host internal，不新增持久化字段/格式版本。
+
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
 
 ## 遗传记录与身份
