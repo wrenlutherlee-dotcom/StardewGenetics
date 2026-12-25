@@ -49,9 +49,9 @@ internal static class SmapiContainerDiscovery
         return seen.ToArray();
     }
 
-    private static IEnumerable<MapChest> PersistentChests()
+    private static IEnumerable<MapChest> PersistentChests(IReadOnlyList<GameLocation>? locations=null)
     {
-        foreach(var location in PersistentLocations())
+        foreach(var location in locations??PersistentLocations())
             foreach(var pair in location.Objects.Pairs)
                 if(pair.Value is Chest chest&&Supported(chest)&&pair.Key.X>=0&&pair.Key.Y>=0&&
                     pair.Key.X==(int)pair.Key.X&&pair.Key.Y==(int)pair.Key.Y)
@@ -165,16 +165,17 @@ internal static class SmapiContainerDiscovery
         return reservation.IsReady()?reservation:null;
     }
 
-    private static IEnumerable<Stock> Stocks(Farmer player)
+    private static IEnumerable<Stock> Stocks(Farmer player,IReadOnlyList<GameLocation>? locations=null)
     {
-        foreach(var shop in PersistentLocations().OfType<ShopLocation>())
+        var persistent=locations??PersistentLocations();
+        foreach(var shop in persistent.OfType<ShopLocation>())
         {
             yield return ShopStock(shop,false);
             yield return ShopStock(shop,true);
         }
         yield return MainShipping(player);
         foreach(var buyback in SmapiConsumptionHook.BuybackStocks())yield return buyback;
-        foreach(var location in PersistentLocations())
+        foreach(var location in persistent)
             foreach(var building in location.buildings)
                 if(building is JunimoHut hut&&JunimoOwner(hut) is { } owner)
                 {
@@ -196,9 +197,11 @@ internal static class SmapiContainerDiscovery
                 if(list[i] is Item item&&SmapiBatchHook.IsManaged(item))
                     result.Add(SmapiItemContainer.ObserveItem(address(i),item,bindings));
         }
-        foreach(var chest in PersistentChests())
+        // 一次库存读取只枚举一遍地点；箱子、商店和祝尼魔屋共用同一份地点快照。
+        var locations=PersistentLocations();
+        foreach(var chest in PersistentChests(locations))
             if(chest.ReadItems(player) is { } items)Observe(items,chest.Address);
-        foreach(var stock in Stocks(player))Observe(stock.Items,stock.Address);
+        foreach(var stock in Stocks(player,locations))Observe(stock.Items,stock.Address);
         return result.AsReadOnly();
     }
 

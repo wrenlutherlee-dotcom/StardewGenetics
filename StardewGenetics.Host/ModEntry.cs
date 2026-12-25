@@ -2874,6 +2874,7 @@ public sealed class ModEntry : Mod
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
         planting?.ClearCropFingerprints();
+        harvest?.ClearCropFingerprints();
         SmapiMarketPricingHook.EndShippingSettlement();
         if(Context.ScreenId==0)LogPerformanceDiagnostics("day-start",reset:true);
         if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||

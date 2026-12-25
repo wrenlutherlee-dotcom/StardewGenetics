@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **Alpha.3 高频路径检查点与收获指纹复核（2026-12-25，自动化候选；待实机验收）**：`HostSaveSession` 新增 `Capture(out TransactionCheckpoint)` 并缓存同一检查点对象；`HostJointTransactionExecutor` 在操作域内向 `HostJointRecoveryJournal` 登记；`MatchesCheckpoint` 对域内已登记、精确同修订的检查点以 `HostRecoverySnapshotStore.MatchesEncoded`（长度+SHA-256）比较候选原文，外部保存文本/确认恢复仍走原完整读取。`CoreSaveCodec.EncodeCached` 按同一快照对象复用编码。`SmapiHarvestTransaction` 的 `HostCropFingerprintCache` 改为实例级并跨连续收获复用，`ModEntry.OnDayStarted` 清空；`SmapiContainerDiscovery.ReadStorage` 的箱子、商店、祝尼魔屋共用一次 `PersistentLocations()` 枚举。恢复日志、快照引用格式、回滚与事务顺序不变。
+
 > **Alpha.3 种植局部扫描（2026-12-25，自动化候选；待实机验收）**：`SmapiPlantingScopeScanner` 只观察玩家背包/游标与目标耕地/花盆作物，替代 `SmapiPlantingTransaction` 与 `HostPlantingInventoryAdapterFactory` 中每粒种子的 4 次全世界库存扫描；`HostCropFingerprintCache` 在 `SmapiPlantingTransaction` 内跨次复用并在每日开始 `Clear`。种子拆分/复制、写前复核、物理回滚、Core 候选提交、恢复日志和全量读档/每日/保存确认不变；混合/野种仍不接管。
 
 > **Alpha.3 商店右键游标手势（2026-12-25，自动化候选；待实机验收）**：`SmapiShopSeedGestureHook` 放行安全子集内普通未绑定种子的原版右键购买与即时金币/库存结算，记录游标手势力；左键放入背包、Esc/菜单键、关闭或保存边界经 `TryFinalizeShopSeedGesture` 仅提交一次。`HostShopSeedGesturePlanner`/`HostShopSeedVariantRoller` 逐件按商店概率从现行自然突变方向取值、合堆并生成一个含玩家空槽/地面掉落槽的 `GeneticInventoryPlan` 与多事件 `PreparedTransaction`；`SmapiShopSeedGestureScanner` 仅扫描玩家与当前地点地面，`SmapiShopSeedGestureInventory` 在单次 `HostSlotMutationBatch` 中写空槽并创建绑定 `Debris`。`HostShopDeferredEvidenceCodec` 与恢复日志 `InventoryOnlyFounder` 识别 `ShopDeferred`；原有 B8.1 `ShopPurchase`/左键与 Shift 立即购买路径保留。

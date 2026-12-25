@@ -25,6 +25,7 @@ internal sealed class SmapiHarvestTransaction
     private readonly CalculationRandom bonusRandom;
     private readonly HostBreedingBindingIndex? breedingMappings;
     private readonly IReadOnlyDictionary<string,string> supplementSpecies;
+    private readonly HostCropFingerprintCache harvestCropFingerprints=new();
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
         HostJointTransactionExecutor transactions,byte[] secret,
@@ -79,6 +80,9 @@ internal sealed class SmapiHarvestTransaction
         finally{PerformanceDiagnostics.Stop("host.harvest.total.ms",started);}
     }
 
+    /// <summary>新的一天清空跨收获复用的作物指纹，避免持有已移除作物的长期引用。</summary>
+    internal void ClearCropFingerprints()=>harvestCropFingerprints.Clear();
+
     private bool TryHarvestCore(Crop crop,HoeDirt dirt,int xTile,int yTile,
         JunimoHarvester? junimoHarvester,bool isForcedScytheHarvest)
     {
@@ -108,7 +112,7 @@ internal sealed class SmapiHarvestTransaction
         string DeriveOutputId(string parent,long cycle,int count,int index)
             =>HostHarvestPlanPreparation.DeriveOutputId(secret,saveId,parent,cycle,count,index);
 
-        var cropFingerprints=new HostCropFingerprintCache();
+        var cropFingerprints=harvestCropFingerprints;
         long observeStarted=PerformanceDiagnostics.Start();
         var proof=SmapiHarvestSlotPreparation.Observe(Game1.player,location,
             dirt,crop,saveId,core.Bindings,currentState.Lifecycle.Find,

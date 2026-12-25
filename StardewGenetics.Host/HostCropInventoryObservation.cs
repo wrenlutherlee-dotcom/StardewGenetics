@@ -30,8 +30,8 @@ internal static class HostCropInventoryObservation
 }
 
 /// <summary>
-/// 只在一次主线程同步种植操作内复用作物指纹。每次仍重新观察全部参与指纹的字段，
-/// 逐项完全相同时复用旧 SHA；位置、对象身份、种子、任意 modData 变化均重算。不跨事务持有游戏对象。
+/// 宿主事务实例跨连续种植/收获复用作物指纹，并在每日开始清空。每次仍重新观察全部参与指纹的字段，
+/// 逐项完全相同时复用旧 SHA；位置、对象身份、种子、任意 modData 变化均重算。
 /// </summary>
 internal sealed class HostCropFingerprintCache
 {

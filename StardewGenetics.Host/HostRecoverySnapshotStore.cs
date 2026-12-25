@@ -75,6 +75,21 @@ internal sealed class HostRecoverySnapshotStore
         catch(DecoderFallbackException){return false;}
     }
 
+    /// <summary>
+    /// 仅比较已给出候选原文与快照引用；内容寻址哈希保证与完整读回原文后再比较等价。
+    /// 只供已核验的会话内检查点快路径使用，不替代恢复/确认路径的独立文件读取。
+    /// </summary>
+    internal bool MatchesEncoded(string? stored,string encoded)
+    {
+        if(stored==null||encoded==null)return false;
+        if(!IsReference(stored))return string.Equals(stored,encoded,StringComparison.Ordinal);
+        if(!TryParse(stored,out var reference))return false;
+        var bytes=Encoding.UTF8.GetBytes(encoded);
+        if(bytes.Length!=reference.Bytes)return false;
+        return string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),reference.Hash,
+            StringComparison.Ordinal);
+    }
+
     // 读取时不信任文件名、差分指令或缓存；先校验完整基准，再校验精确的目标原文。
     private byte[] ReadBytes(Reference reference,string? contents=null)
     {

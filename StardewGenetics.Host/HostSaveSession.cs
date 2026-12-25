@@ -27,6 +27,7 @@ internal sealed class HostSaveSession : IDisposable
         private readonly Dictionary<string,TransactionReceipt> receipts=new(StringComparer.Ordinal);
         private long checkpointRevision=-1;
         private string? checkpointJson;
+        private TransactionCheckpoint? checkpointValue;
         internal CoreSaveSnapshot Snapshot {get;private set;}
         internal long Revision=>Snapshot.Revision;
         internal TrackedStore(InMemoryCoreTransactionStore inner)
@@ -47,22 +48,28 @@ internal sealed class HostSaveSession : IDisposable
             Snapshot=next;
             receipts[receipt.Id]=CopyReceipt(receipt);
             checkpointJson=null;
+            checkpointValue=null;
             checkpointRevision=-1;
             return true;
         }
-        internal string EncodeCheckpoint()
+        internal string EncodeCheckpoint()=>EncodeCheckpoint(out _);
+        /// <summary>同时返回本次编码对应的不可变检查点对象，供热路径避免再次把它解码回来。</summary>
+        internal string EncodeCheckpoint(out TransactionCheckpoint checkpoint)
         {
             // 同一会话、同一修订与回执集合的检查点字符串不可变，可直接复用；提交成功后失效。
-            if(checkpointJson!=null&&checkpointRevision==Snapshot.Revision)
+            if(checkpointJson!=null&&checkpointValue!=null&&checkpointRevision==Snapshot.Revision)
             {
                 PerformanceDiagnostics.Increment("host.checkpoint.cache_hit");
+                checkpoint=checkpointValue;
                 return checkpointJson;
             }
-            var encoded=TransactionCheckpointCodec.Encode(
-                new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
-                    .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray())));
+            var value=new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
+                .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray()));
+            var encoded=TransactionCheckpointCodec.Encode(value);
             checkpointRevision=Snapshot.Revision;
+            checkpointValue=value;
             checkpointJson=encoded;
+            checkpoint=value;
             return encoded;
         }
         private static TransactionReceipt CopyReceipt(TransactionReceipt receipt)=>
@@ -117,6 +124,13 @@ internal sealed class HostSaveSession : IDisposable
     {
         if(!CanBeginTransaction)throw new InvalidOperationException("Save session unavailable for transaction checkpoint.");
         return tracked.EncodeCheckpoint();
+    }
+
+    /// <summary>捕获检查点文本及同一次构造的检查点对象，后者只供本会话热路径确认使用。</summary>
+    internal string Capture(out TransactionCheckpoint checkpoint)
+    {
+        if(!CanBeginTransaction)throw new InvalidOperationException("Save session unavailable for transaction checkpoint.");
+        return tracked.EncodeCheckpoint(out checkpoint);
     }
 
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StardewGenetics.Core.Contracts;
@@ -170,6 +171,15 @@ public sealed class CoreSaveState
 
 public static class CoreSaveCodec
 {
+    private static readonly ConditionalWeakTable<CoreSaveSnapshot,string> encodedCache=new();
+
+    /// <summary>同一不可变快照对象的热路径编码复用；不同对象仍重新按当前字段编码。</summary>
+    internal static string EncodeCached(CoreSaveSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return encodedCache.GetValue(snapshot,_=>Encode(snapshot));
+    }
+
     public static string Encode(CoreSaveSnapshot snapshot)
     {
         if(!PerformanceDiagnostics.Enabled)return JsonSerializer.Serialize(snapshot);

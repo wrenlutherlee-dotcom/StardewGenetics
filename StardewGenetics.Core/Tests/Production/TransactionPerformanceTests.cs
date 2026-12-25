@@ -334,6 +334,62 @@ public sealed class TransactionPerformanceTests
         }
     }
 
+    [Fact]
+    public void CachedStateEncodingIsBoundToSnapshotInstanceAndTracksNewRevision()
+    {
+        var (_,initial)=CreateSave(freeze:true);
+        string first=CoreSaveCodec.EncodeCached(initial);
+        Assert.Same(first,CoreSaveCodec.EncodeCached(initial));
+        Assert.Equal(CoreSaveCodec.Encode(initial),first);
+        var next=initial with {Revision=1};
+        string changed=CoreSaveCodec.EncodeCached(next);
+        Assert.NotEqual(first,changed);
+        Assert.Equal(CoreSaveCodec.Encode(next),changed);
+    }
+
+    [Fact]
+    public void SnapshotEncodingComparisonMatchesContentHashAndInlineText()
+    {
+        var files=new CountingRecoveryFileSystem();
+        var store=new HostRecoverySnapshotStore("journal",files);
+        string large=new string('a',5000);
+        string reference=store.Pack(large);
+        Assert.True(store.MatchesEncoded(reference,large));
+        Assert.False(store.MatchesEncoded(reference,large+"b"));
+        Assert.True(store.MatchesEncoded("inline","inline"));
+        Assert.False(store.MatchesEncoded("inline","other"));
+    }
+
+    [Fact]
+    public void LiveCheckpointRegistrationMatchesSameSessionStateInsideOperationScope()
+    {
+        var (core,_)=CreateSave(freeze:true);
+        Func<CoreSaveSnapshot,CoreSaveState?> restore=snapshot=>
+            core.TryRestoreSave("save",snapshot,out var state)?state:null;
+        using var session=HostSaveSession.Open(core,"save",null);
+        var transactions=new CoreTransactions(session.Store,restore);
+        Assert.Equal(TransactionStatus.Prepared,
+            transactions.Prepare("perf-live","fp",0,_=>true,out var prepared).Status);
+        var plan=new GeneticInventoryPlan("perf-live","adapter",0,
+            Array.Empty<InventorySlotChange>());
+        var journal=new HostJointRecoveryJournal("journal","save",new CountingRecoveryFileSystem());
+        Assert.True(journal.TryBegin(new JointInventoryIntent(prepared!,plan)));
+        journal.MarkApplying("perf-live");
+        journal.MarkApplied("perf-live");
+        Assert.Equal(TransactionStatus.Committed,transactions.Commit(prepared!).Status);
+        journal.Complete("perf-live");
+        string saved=session.Capture(out var live);
+        journal.RememberLiveCheckpoint(saved,live);
+        using(var scope=journal.BeginOperationScope())
+        {
+            Assert.True(journal.MatchesCheckpoint(saved));
+            Assert.Same(saved,session.Capture());
+            Assert.True(journal.MatchesCheckpoint(saved));
+        }
+        // 域外确认不享受热路径快捷比较，仍走完整候选读取与编码比对。
+        Assert.True(journal.MatchesCheckpoint(saved));
+    }
+
     private sealed class TestPlantingJournal : IHostPlantingJournal
     {
         private readonly GeneticInventoryPlan expected;

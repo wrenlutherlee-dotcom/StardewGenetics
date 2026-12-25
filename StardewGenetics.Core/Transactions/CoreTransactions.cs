@@ -51,7 +51,7 @@ public sealed class CoreTransactions
         if(validated==null) return FinishPrepare(new(TransactionStatus.Rejected),started);
         var drafts=events?.ToArray()??Array.Empty<GeneticEventDraft>();
         if(!ValidEvents(drafts)) return FinishPrepare(new(TransactionStatus.Rejected),started);
-        var value=new PreparedTransaction(id,fingerprint,expectedRevision,CoreSaveCodec.Encode(next))
+        var value=new PreparedTransaction(id,fingerprint,expectedRevision,CoreSaveCodec.EncodeCached(next))
             {Events=Array.AsReadOnly(drafts)};
         TransactionStateCache.RegisterCandidate(value,next,validated,restore);
         prepared=value;
@@ -168,7 +168,7 @@ public sealed class InMemoryCoreTransactionStore : ICoreTransactionStore
                 receipt.Revision!=next.Revision ||
                 string.IsNullOrWhiteSpace(receipt.Id)||string.IsNullOrWhiteSpace(receipt.Fingerprint)||
                 receipts.ContainsKey(receipt.Id)) return false;
-            var encoded=CoreSaveCodec.Encode(next);
+            var encoded=CoreSaveCodec.EncodeCached(next);
             receipts.Add(receipt.Id,CopyReceipt(receipt));
             json=encoded;
             currentSaveId=next.SaveId;

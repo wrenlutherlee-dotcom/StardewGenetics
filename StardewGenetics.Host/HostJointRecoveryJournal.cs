@@ -685,8 +685,19 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         checkpointCache[saved]=checkpoint;
         return ok;
     }
+    /// <summary>
+    /// 登记本会话 Capture 直接构造的检查点对象：它未经过 JSON 往返，且与同一字符串一一对应；
+    /// 只有操作域内的内容哈希比对可使用，恢复/确认路径仍读取保存文本。
+    /// </summary>
+    internal void RememberLiveCheckpoint(string saved,TransactionCheckpoint checkpoint)
+    {
+        if(string.IsNullOrEmpty(saved)||checkpoint==null)return;
+        if(checkpointCache.Count>=16)checkpointCache.Clear();
+        checkpointCache[saved]=checkpoint;
+        liveCheckpoints.GetValue(checkpoint,_=>new object());
+    }
     private string EncodedSnapshot(CoreSaveSnapshot snapshot)=>
-        encodedSnapshotCache.GetValue(snapshot,_=>CoreSaveCodec.Encode(snapshot));
+        encodedSnapshotCache.GetValue(snapshot,_=>CoreSaveCodec.EncodeCached(snapshot));
     private readonly string path;
     private readonly string saveId;
     private IHostRecoveryFileSystem files;
@@ -699,6 +710,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private readonly Dictionary<string,CoreSaveSnapshot?> candidateCache=new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string,string?> unpackCache=new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string,string> checkpointFingerprintCache=new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<TransactionCheckpoint,object> liveCheckpoints=new();
     private readonly ConditionalWeakTable<CoreSaveSnapshot,string> encodedSnapshotCache=new();
     internal HostJointRecoveryJournal(string path,string saveId,IHostRecoveryFileSystem? files=null)
     {
@@ -2392,18 +2404,28 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         var prepared=completed.Intent.Core;
         long committedRevision=prepared.ExpectedRevision+1;
         if(prepared.ExpectedRevision<0||prepared.ExpectedRevision==long.MaxValue||
-            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision<committedRevision||
-            !TryDecodeCandidate(prepared,out var candidate)||candidate==null||
-            candidate.SaveId!=saveId||candidate.Revision!=committedRevision)
+            checkpoint.State.SaveId!=saveId||checkpoint.State.Revision<committedRevision)
             return false;
         if(checkpoint.State.Revision==committedRevision)
         {
-            if(EncodedSnapshot(candidate)!=EncodedSnapshot(checkpoint.State))return false;
+            // 会话内 Capture(out checkpoint) 已编码过同一快照；内容寻址哈希与读回原文比较等价，
+            // 免去一次快照读取/解码。外部保存文本与域外确认不走此分支。
+            bool live=operationScopeDepth>0&&liveCheckpoints.TryGetValue(checkpoint,out _)&&
+                snapshots.MatchesEncoded(prepared.CandidateJson,EncodedSnapshot(checkpoint.State));
+            if(live)PerformanceDiagnostics.Increment("host.checkpoint.live_match");
+            if(!live&&(!TryDecodeCandidate(prepared,out var candidate)||candidate==null||
+                candidate.SaveId!=saveId||candidate.Revision!=committedRevision||
+                EncodedSnapshot(candidate)!=EncodedSnapshot(checkpoint.State)))return false;
         }
-        else if(!allowUnrecordedAdvance&&
-            !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
-                a.Revision==checkpoint.State.Revision&&a.Fingerprint==CachedCheckpointFingerprint(saved)))
-            return false;
+        else
+        {
+            if(!TryDecodeCandidate(prepared,out var candidate)||candidate==null||
+                candidate.SaveId!=saveId||candidate.Revision!=committedRevision)return false;
+            if(!allowUnrecordedAdvance&&
+                !(completed.CoreOnlyAdvances??Array.Empty<CoreOnlyAdvance>()).Any(a=>
+                    a.Revision==checkpoint.State.Revision&&a.Fingerprint==CachedCheckpointFingerprint(saved)))
+                return false;
+        }
 
         var receipts=checkpoint.Receipts.ToDictionary(r=>r.Revision);
         var jointRevisions=new HashSet<long>();

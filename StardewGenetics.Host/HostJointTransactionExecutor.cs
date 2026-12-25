@@ -483,10 +483,10 @@ internal sealed class HostJointTransactionExecutor
         using var journalScope=journal.BeginOperationScope();
         var outcome=gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
-            ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
+            ()=>{checkpoint=CaptureLiveCheckpoint();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
             {
-                if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
+                if(string.IsNullOrEmpty(checkpoint))checkpoint=CaptureLiveCheckpoint();
                 var snapshot=session.Store.Read();
                 var restore=session.Restore;
                 if(joined.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||
@@ -501,14 +501,14 @@ internal sealed class HostJointTransactionExecutor
                 {
                     try{committedReceipt(result.Receipt);}catch{}
                 }
-                if(journal.IntentCount>0&&!journal.TryRecordCoreOnlyAdvance(session.Capture()))
+                if(journal.IntentCount>0&&!journal.TryRecordCoreOnlyAdvance(CaptureLiveCheckpoint()))
                 {
                     session.BlockTransactions();
                     return JointCommitStatus.RecoveryRequired;
                 }
                 return JointCommitStatus.Committed;
             },
-            ()=>journal.IntentCount==0||journal.MatchesCheckpoint(session.Capture()),
+            ()=>journal.IntentCount==0||journal.MatchesCheckpoint(CaptureLiveCheckpoint()),
             session.BlockTransactions);
         return CompleteExecution(outcome);
     }
@@ -523,10 +523,10 @@ internal sealed class HostJointTransactionExecutor
         using var journalScope=journal.BeginOperationScope();
         var outcome=gate.Execute(session.CanBeginTransaction,
             ()=>journal.IntentCount>0,
-            ()=>{checkpoint=session.Capture();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
+            ()=>{checkpoint=CaptureLiveCheckpoint();return journal.TryRecordCoreOnlyAdvance(checkpoint);},
             ()=>
             {
-                if(string.IsNullOrEmpty(checkpoint))checkpoint=session.Capture();
+                if(string.IsNullOrEmpty(checkpoint))checkpoint=CaptureLiveCheckpoint();
                 // 仅在日志格式已无法表示下一笔时正常拒绝；不设置固定事务笔数配额。
                 if(!journal.CanAppendIntent())
                 {
@@ -573,7 +573,7 @@ internal sealed class HostJointTransactionExecutor
                 }
                 return status;
             },
-            ()=>journal.MatchesCheckpoint(session.Capture()),
+            ()=>journal.MatchesCheckpoint(CaptureLiveCheckpoint()),
             session.BlockTransactions);
         return CompleteExecution(outcome);
     }
@@ -584,5 +584,13 @@ internal sealed class HostJointTransactionExecutor
         if(outcome==JointCommitStatus.RecoveryRequired||gate.IsBlocked)
             journal.FlushSessionEvidence();
         return outcome;
+    }
+
+    /// <summary>捕获检查点文本并登记同一次构造的对象，供本次操作域的内容寻址比对使用。</summary>
+    private string CaptureLiveCheckpoint()
+    {
+        var json=session.Capture(out var checkpoint);
+        journal.RememberLiveCheckpoint(json,checkpoint);
+        return json;
     }
 }
