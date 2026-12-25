@@ -19,6 +19,7 @@ internal sealed class SmapiPlantingTransaction
     private readonly HostJointTransactionExecutor transactions;
     private readonly byte[] secret;
     private readonly HostGameplayPolicyEngine? gameplayPolicies;
+    private readonly HostCropFingerprintCache cropFingerprints=new();
 
     internal SmapiPlantingTransaction(GeneticsCore core,HostSaveSession session,
         HostJointTransactionExecutor transactions,byte[] secret,HostGameplayPolicyEngine? gameplayPolicies=null)
@@ -35,6 +36,9 @@ internal sealed class SmapiPlantingTransaction
     internal bool IsManagedSeed(StardewValley.Object? item)
         =>item!=null&&item.Category==-74&&
             core.Bindings.Find("stardew",item.QualifiedItemId,MaterialRoles.Seed)!=null;
+
+    /// <summary>新的一天清空跨种植复用的作物指纹，避免持有已移除作物的长期引用。</summary>
+    internal void ClearCropFingerprints()=>cropFingerprints.Clear();
 
     /// <summary>
     /// 通过真实目标地块预检、Core 候选准备及 Host 联合事务完成种植。
@@ -85,12 +89,10 @@ internal sealed class SmapiPlantingTransaction
             seedAddress,saveId,core.Bindings,currentState.Lifecycle.Find,pot);
         if(proof==null)return JointCommitStatus.Rejected;
 
-        // 仅当前同步种植事务持有：每次扫描仍真实重读作物身份/位置/种子/modData，
-        // 相同内容跳过重复 JSON + SHA，目标新作物以及任何外部实际变化都重算。
-        var cropFingerprints=new HostCropFingerprintCache();
         long scanStarted=PerformanceDiagnostics.Start();
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,
-            currentState.Lifecycle.Find,out var observations,null,currentState.Lifecycle.FindCarrier,
+        // 种植只改种子槽与目标作物槽；按相同内容复核的局部观察替代每粒种子的全世界扫描。
+        var scan=SmapiPlantingScopeScanner.Scan(player,location,tileX,tileY,pot,saveId,0,core.Bindings,
+            currentState.Lifecycle.Find,out var observations,currentState.Lifecycle.FindCarrier,
             core.InheritanceDefinitions,cropFingerprints);
         PerformanceDiagnostics.Stop("host.planting.initial_scan.ms",scanStarted);
         if(scan.Snapshot==null||scan.Issues.Count!=0)

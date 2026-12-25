@@ -2873,6 +2873,7 @@ public sealed class ModEntry : Mod
     /// <summary>原版每日更新完成后统一采集成熟植株，供授粉事务调度使用。</summary>
     private void OnDayStarted(object? sender,DayStartedEventArgs e)
     {
+        planting?.ClearCropFingerprints();
         SmapiMarketPricingHook.EndShippingSettlement();
         if(Context.ScreenId==0)LogPerformanceDiagnostics("day-start",reset:true);
         if(blocked||pollinationBlocked||maturityBlocked||core==null||save==null||

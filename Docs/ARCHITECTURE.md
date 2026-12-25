@@ -1,5 +1,7 @@
 # Stardew Genetics 架构
 
+> **Alpha.3 种植局部扫描（2026-12-25，自动化候选；待实机验收）**：新增 `SmapiPlantingScopeScanner`，只读取玩家背包/游标、目标地块的作物观察（种植前为空，写后为原版生成的 Crop），供 `SmapiPlantingTransaction` 初始扫描与 `HostPlantingInventoryAdapterFactory` 的事务前/后读取复用。`SmapiPlantingTransaction` 在实例内持有 `HostCropFingerprintCache` 供连续种植复核相同内容，于每日开始清空；不再在每次种植构造新缓存。`PlantingPreparation` 的种子拆分/材料状态迁移、生存评估、写前指纹复核、物理批次补偿、联合日志、Core 候选/提交及全量恢复证明保持不变。`SmapiJointInventoryScanner` 仍用于读档、每日、保存边界和非种植事务；混合/野种/肥料不进入该范围。
+
 > **Alpha.3 商店右键游标手势（2026-12-25，自动化候选；待实机验收）**：`SmapiShopSeedGestureHook` 在非 Snappy、非着色、非仓库商店的安全子集内放行原版右键购买；首次右键由普通 `tryToPurchaseItem` 逐次产生原版游标堆叠并即时结算金币/库存，钩子只记录 `PendingShopSeedGesture`（持物引用、捕获的每组数量/上限、累计实付）。放入玩家背包（左键槽位）、Esc/菜单键或关闭/保存边界时进入 `TryFinalizeShopSeedGesture`，以一次 `HostShopSeedGesturePlanner.Prepare` 与 `HostJointTransactionExecutor.Execute` 提交。新扫描器 `SmapiShopSeedGestureScanner` 只观察玩家背包和当前地点已有/新增掉落，不再扫描整张世界的箱子、机器、作物与地面；`HostShopSeedGestureInventory` 在一个 `HostSlotMutationBatch` 中写入空槽（每基因型一个独立材料）并创建已绑定的地面 Debris，失败逆序撤销；所有分组在同一个 `GeneticInventoryPlan`/回执事务中。掉落仍使用既有 `HostGroundSlotAddress` 与 `HostGroundSaveOmissions` 语义。`HostShopDeferredEvidenceCodec` 校验一事件一组、玩家槽或地面槽地址、组号/总量/组数及单价算术，`HostJointRecoveryJournal.IsFounderInventoryOnly` 将其按仅库存始祖登记纳入既有确认/恢复门禁；原 `HostShopPurchaseEvidence` / 左键与 Shift 立即购买路径保留。
 
 > **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。

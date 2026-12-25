@@ -100,6 +100,10 @@ public sealed class HostCropInventoryObservationTests
         Assert.Equal(HostCropFingerprintCache.Compute("Greenhouse",5,7,"O456",data.Take(1)),
             cache.Read(new object(),"Greenhouse",5,7,"O456",data.Take(1),out hit));
         Assert.False(hit);
+        cache.Clear();
+        Assert.Equal(HostCropFingerprintCache.Compute("Greenhouse",5,7,"O456",data.Take(1)),
+            cache.Read(new object(),"Greenhouse",5,7,"O456",data.Take(1),out hit));
+        Assert.False(hit);
     }
 
     [Theory]

@@ -44,9 +44,11 @@ internal static class HostPlantingInventoryAdapterFactory
                 ?checked(context.Baseline.Revision+1)
                 :context.Baseline.Revision;
             var find=physicalApplied?context.Candidate:context.Current;
-            var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
-                revision,context.Bindings,find,out var observations,null,
-                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance,cropFingerprints);
+            var scan=SmapiPlantingScopeScanner.Scan(context.Player,proof.Location,
+                (int)proof.Tile.X,(int)proof.Tile.Y,proof.IsPot,
+                context.SaveId,revision,context.Bindings,find,out var observations,
+                physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance,
+                cropFingerprints);
             if(scan.Snapshot==null||scan.Issues.Count!=0)
                 throw new InvalidOperationException("Planting inventory scan is incomplete.");
 

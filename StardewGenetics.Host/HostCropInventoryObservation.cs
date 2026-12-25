@@ -38,6 +38,8 @@ internal sealed class HostCropFingerprintCache
     private sealed record Entry(string Location,int X,int Y,string SeedId,string[][] ModData,string Value);
     private readonly Dictionary<object,Entry> entries=new(ReferenceEqualityComparer.Instance);
 
+    internal void Clear()=>entries.Clear();
+
     internal static string Compute(string location,int x,int y,string seedId,IEnumerable<string[]> modData)
         =>ComputeOrdered(location,x,y,seedId,modData.OrderBy(pair=>pair[0],StringComparer.Ordinal).ToArray());
 
