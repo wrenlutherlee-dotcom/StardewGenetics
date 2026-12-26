@@ -11,7 +11,7 @@
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 
 > **对应源码基线（Git SHA）：** `f218a78004fbb090f4664fec8eac0384635acc47`（`feature/core-extraction-opencode`，B6.4 基线；本指南包含其上的 B6.5 变更）
-> **当前发行版本：** `1.0.0-alpha.2`（公共 API 仍为 `0.3.0-alpha`）
+> **当前发行版本：** `1.0.0-alpha.4`（公共 API 仍为 `0.3.0-alpha`）
 > **公共 API 版本：** `0.3.0-alpha`（`GeneticsApiVersion.Current`、`IGeneticsHostApi.ApiVersion`、`HostApiStatus.ApiVersion`）
 > **状态：** Framework Developer Preview（框架开发者预览）——API、DTO、内容格式及存档格式可能变化，不承诺长期源码/二进制兼容。
 > **指南历史基线日期：** 2026-12-19
@@ -1174,7 +1174,7 @@ public static class PolicySample
 ### 11.1 约定、版本与共享枚举
 
 - `GeneticsApiVersion.Current = "0.3.0-alpha"`；`GeneticsApiVersion.DefaultMaxPredictionCombinations = 4096`。
-- Host `ApiVersion` 与 `HostApiStatus.ApiVersion` 均暴露 `GeneticsApiVersion.Current`。当前 Core/Host/Base 工程版本与 Host/Base manifest 版本均为 `0.3.0-alpha`；Core 程序集没有独立 SMAPI ID。
+- Host `ApiVersion` 与 `HostApiStatus.ApiVersion` 均暴露 `GeneticsApiVersion.Current`。当前 Core/Host/Base 工程版本与 Host/Base manifest 版本均为 `1.0.0-alpha.4`；Core 程序集没有独立 SMAPI ID。
 - 请在 SMAPI 主线程调用游戏实体/Host API。`ownerId` 必须是已安装模组/内容包 ID。Request ID 必须非空、在校验处 ≤200 字符、去除首尾空白且不含控制字符；仅在同一会话内对相同规范化载荷复用。
 - 有效规则指纹（`sg-effective-v2:...`）随定义/规则（以及配置时的可选继承定义、突变门槛、扩展生命周期定义、物种核）变化；缺少/不兼容定义的历史记录恢复 fail-closed。
 - **Core `GeneticsCapability` 能力位：** `None = 0`、`MaterialValidation = 1<<0`、`StructureAssessment = 1<<1`、`DevelopmentAssessment = 1<<2`、`PhenotypeEvaluation = 1<<3`、`LocusExpression = 1<<4`、`GeneticEquivalence = 1<<5`、`DefinitionCatalog = 1<<6`、`ReproductionCompatibility = 1<<7`、`ReproductionSimulation = 1<<8`、`ReproductionPrediction = 1<<9`、`StabilityEvaluation = 1<<10`、`InheritanceEngineering = 1<<11`。当前查询实现声明全部标志；请检查 `Capabilities.RulesFrozen` 与你使用的具体能力位。
@@ -1360,7 +1360,7 @@ Core 接口位于 `StardewGenetics.Core.Api`（程序集 `StardewGenetics.Core.d
 
 ### 12.1 开发者预览状态
 
-- 当前为 **Framework Developer Preview**（包/manifest/公共 API `0.3.0-alpha`）。API、DTO、枚举值、JSON 内容形状、存档/检查点形状、错误码与行为可能变化，不承诺长期兼容；B6.5 将 Core/Host/Base 版本统一为 `0.3.0-alpha`，属于源码级基线，不承诺与旧构建的二进制兼容。
+- 当前为 **Framework Developer Preview**（发行版本 `1.0.0-alpha.4`；公共 API `0.3.0-alpha`）。API、DTO、枚举值、JSON 内容形状、存档/检查点形状、错误码与行为可能变化，不承诺长期兼容；B6.5 将 Core/Host/Base 版本统一为 `0.3.0-alpha`，属于源码级基线，不承诺与旧构建的二进制兼容。
 - 公共 API 软冻结文档描述的是兼容意图，不是源码/二进制稳定承诺；外部自行实现 `IGeneticsRegistry`、`IGeneticsHostGeneBank` 或 `IGeneticsHostPolicyRegistry` 等接口的代码在未来新增成员时需要重新编译。请消费 Host 提供的实现，而不是自行实现 Host 接口。
 - 现有文档可能包含历史声明；本指南与基线源码保持一致。旧文档与源码冲突时以源码为准。
 

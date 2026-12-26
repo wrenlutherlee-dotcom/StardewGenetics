@@ -6,13 +6,13 @@
 
 > **Alpha.2 育苗操作语义更新**：`HostBreedingAction.Nursery` 在成功提交时返回 `BatchId` 以及已安排的 `CreatedCount`/`OutputCount`，`TargetSlot=-1`；不会立即向玩家背包交付实验植株。同现有自交/杂交流程记录 `SubmittedDay`/`ReadyDay`，`HostBreedingBatchView.Kind` 新增字符串 `Nursery`，提交时费用和材料按旧策略结算、到期使用 `ClaimBatch` 领取（空间不足保留未领取产物）；API 方法/记录签名及版本不变，调用方不得假定该方法立即占用玩家槽。
 
-> **Alpha.2 当前基线（2026-12-20）**：发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。本轮以 `f9995a0b100992b614d837d3c6094a4accbbf554` 为审查起点；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
+> **Alpha.4 当前基线（2026-12-26）**：发行候选版本 `1.0.0-alpha.4`，公共 API `0.3.0-alpha`。当前为开发候选，最终构建、打包与实机验收待完成；以分支实际源码为准。以下已有阶段报告中的提交状态、测试数字、门禁和值均为各阶段历史证据，不作为当前验收或现行配置。当前维护以缺陷修复、性能、平衡和兼容性为主；真实游戏及本轮构建验收不能由历史测试替代。
 >
 > 通用 `RegisterGameplayUnlock` 只接受 Nursery、ArtificialHybridization、BatchClaim、UprootPlant、ExperimentalPlanting；Extraction、GeneEditing 必须使用工程专用 `RegisterEngineeringUnlock`。育苗与人工杂交预览和提交使用同一策略上下文构造方式（操作、变体、数量、基础消耗/产出、输出物品 ID 等），不把预览许可当成提交授权；提交仍独立校验。
 
 > **历史阶段状态（2026-12-20，Alpha R05 单人运行收敛与实机玩法修复自动化验收候选完成；待用户实机复验；未提交；基线 HEAD `3031cda` `fix 取苗`）：** 公共 API、能力位、记录形状、版本 `0.3.0-alpha`、Base 内容版本、三项安全门禁与同步协议均未变更；`HostAlphaRuntime`/`AlphaRuntimePolicy`、`EvaluationTraitAvailability`、`GenotypeNotKnown` 均为 Host/Base 内部实现；新增本地化键与内部错误码 `host.alpha.single_player_only`。详见文末 Alpha R05 续与 [TESTING.md](TESTING.md)。
 
-当前公共 API 为 `0.3.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）；独立的发行版本为 `1.0.0-alpha.2`（Core/Host/Base 工程版本与 Host/Base manifest 对齐）。版本号只标识候选契约与发行基线，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，A7 完成集中审查与最终收敛；B6.5 统一升级至 `0.3.0-alpha` 并仅保证本轮源码级契约兼容，不承诺旧二进制长期兼容；正式冻结与长期兼容承诺须经用户综合实机验收确认。下文 B6.1–B6.3 等历史小节中的 `0.2.0-alpha` 记录保留为历史基线。
+当前公共 API 为 `0.3.0-alpha`（`GeneticsApiVersion.Current` / Host API `ApiVersion`）；独立的发行版本为 `1.0.0-alpha.4`（Core/Host/Base 工程版本与 Host/Base manifest 对齐）。版本号只标识候选契约与发行基线，不等同于存档格式版本（`CoreSaveSnapshot.Version=1`、`TransactionCheckpoint.Version=1`）或遗传规则指纹（`sg-effective-v2:...`）。A6 完成候选公共契约收敛，A7 完成集中审查与最终收敛；B6.5 统一升级至 `0.3.0-alpha` 并仅保证本轮源码级契约兼容，不承诺旧二进制长期兼容；正式冻结与长期兼容承诺须经用户综合实机验收确认。下文 B6.1–B6.3 等历史小节中的 `0.2.0-alpha` 记录保留为历史基线。
 
 IStardewGeneticsApi 包含五组能力：
 - Genetics：IGeneticsQuery 提供材料校验、结构合法性、发育评估、位点表达、表型计算、遗传等价、能力/定义目录、亲本兼容性、显式随机模拟、纯繁殖概率预测与独立稳定性门槛查询；所有返回集合为只读快照，不暴露可变组合根。

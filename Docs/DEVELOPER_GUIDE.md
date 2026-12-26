@@ -9,7 +9,7 @@
 [English](DEVELOPER_GUIDE.md) | [简体中文](DEVELOPER_GUIDE.zh-CN.md)
 
 > **Source baseline (Git SHA):** `f218a78004fbb090f4664fec8eac0384635acc47` (`feature/core-extraction-opencode`, B6.4 baseline; this guide includes B6.5 changes on top of that baseline)
-> **Current distribution version:** `1.0.0-alpha.2` (public API remains `0.3.0-alpha`)
+> **Current distribution version:** `1.0.0-alpha.4` (public API remains `0.3.0-alpha`)
 > **Public API version:** `0.3.0-alpha` (`GeneticsApiVersion.Current`, `IGeneticsHostApi.ApiVersion`, `HostApiStatus.ApiVersion`)
 > **Status:** Framework Developer Preview — APIs, DTOs, content formats and save formats may change; no long-term source/binary compatibility is promised.
 > **Historical guide baseline date:** 2026-12-19
@@ -1172,7 +1172,7 @@ Detailed rationale and historical contract notes are in [Docs/API.md](API.md), [
 ### 11.1 Conventions, versions and shared enums
 
 - `GeneticsApiVersion.Current = "0.3.0-alpha"`; `GeneticsApiVersion.DefaultMaxPredictionCombinations = 4096`.
-- Host `ApiVersion` and `HostApiStatus.ApiVersion` both expose `GeneticsApiVersion.Current`. Current Core/Host/Base project versions and Host/Base manifest versions are `0.3.0-alpha`; Core assembly has no separate SMAPI ID.
+- Host `ApiVersion` and `HostApiStatus.ApiVersion` both expose `GeneticsApiVersion.Current`. Current Core/Host/Base project versions and Host/Base manifest versions are `1.0.0-alpha.4`; Core assembly has no separate SMAPI ID.
 - Call game-entity/Host APIs on the SMAPI main thread. `ownerId` must be an installed mod/content-pack ID. Request IDs must be non-empty, ≤ 200 chars where validated, trimmed and free of control characters; reuse only for identical normalized payloads within a session.
 - Effective rule fingerprint (`sg-effective-v2:...`) changes with definitions/rules (and optional inheritance definitions, mutation gates, custom lifecycle definitions, species kernels when configured); saved records with incompatible/missing definitions fail closed.
 - **Core `GeneticsCapability` flags:** `None = 0`, `MaterialValidation = 1<<0`, `StructureAssessment = 1<<1`, `DevelopmentAssessment = 1<<2`, `PhenotypeEvaluation = 1<<3`, `LocusExpression = 1<<4`, `GeneticEquivalence = 1<<5`, `DefinitionCatalog = 1<<6`, `ReproductionCompatibility = 1<<7`, `ReproductionSimulation = 1<<8`, `ReproductionPrediction = 1<<9`, `StabilityEvaluation = 1<<10`, `InheritanceEngineering = 1<<11`. The current query implementation advertises all flags; check `Capabilities.RulesFrozen` and the specific bits you use.
@@ -1358,7 +1358,7 @@ Full lists and rationale are in [Host API](../StardewGenetics.Host/Docs/API.md) 
 
 ### 12.1 Developer Preview status
 
-- This is **Framework Developer Preview** (`0.3.0-alpha` package/manifest/API). APIs, DTOs, enum values, JSON content shape, save/checkpoint shape, error codes and behavior may change without long-term compatibility guarantees. B6.5 aligned Core/Host/Base versions to `0.3.0-alpha`; this is a source-level baseline and does not promise binary compatibility with earlier builds.
+- This is **Framework Developer Preview** (distribution `1.0.0-alpha.4`; public API `0.3.0-alpha`). APIs, DTOs, enum values, JSON content shape, save/checkpoint shape, error codes and behavior may change without long-term compatibility guarantees. B6.5 aligned Core/Host/Base versions to `0.3.0-alpha`; this is a source-level baseline and does not promise binary compatibility with earlier builds.
 - Public API soft-freeze documents describe compatibility intent, not a promise of source/binary stability; external implementations of interfaces such as `IGeneticsRegistry`, `IGeneticsHostGeneBank` or `IGeneticsHostPolicyRegistry` must be recompiled when members are added in future versions. Consume Host's implementation rather than implementing Host interfaces yourself.
 - Existing docs may contain historical statements; this guide and the baseline source are aligned. Where older docs conflict with source, source wins.
 

@@ -12,7 +12,7 @@
 
 ## 当前维护边界
 
-当前开发分支为 `feature/core-extraction-opencode`；发行候选版本 `1.0.0-alpha.2`，公共 API `0.3.0-alpha`。实际分支、版本及阶段以源码、[需求](Docs/REQUIREMENTS.md) 和 [路线图](Docs/ROADMAP.md) 为准。
+当前开发分支为 `feature/core-extraction-opencode`；发行候选版本 `1.0.0-alpha.4`，公共 API `0.3.0-alpha`。实际分支、版本及阶段以源码、[需求](Docs/REQUIREMENTS.md) 和 [路线图](Docs/ROADMAP.md) 为准。
 
 - A1–A7 软件开发与历史自动化验收已结束，Core 开发冻结、Host 基础架构冻结、公共 API 软冻结；B0–B10 的过程、历史基线和测试数字归档于现有技术文档及 Git，不在本规范重复维护。
 - Alpha.2 为功能范围收敛版本；后续优先处理缺陷、数据安全、性能、平衡、兼容性及玩家反馈。开发冻结不是正式发布验收，也不禁止已确认的必要修复。
