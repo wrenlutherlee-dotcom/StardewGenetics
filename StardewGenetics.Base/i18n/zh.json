@@ -1527,7 +1527,7 @@
   "commission.condition.separator": "、",
   "commission.rewards": "奖励：{0}金币、{1}点遗传学经验。",
   "commission.rewards.friendship": "奖励：{0}金币、{1}点遗传学经验、{2}点好感度。",
-  "commission.deadline.normal": "期限：接受后 2 天内。",
+  "commission.deadline.normal": "期限：接受后 {0} 天内。",
   "commission.deadline.days": "期限：剩余 {0} 天。",
   "commission.deadline.final-day": "期限：今天截止。",
   "commission.material.fallback": "所需材料",

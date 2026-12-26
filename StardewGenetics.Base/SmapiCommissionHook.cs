@@ -1,6 +1,7 @@
 using System.Reflection;
 using HarmonyLib;
 using StardewValley;
+using StardewValley.Menus;
 using StardewValley.Quests;
 using StardewValley.SpecialOrders;
 using StardewValley.SpecialOrders.Objectives;
@@ -30,6 +31,12 @@ internal static class SmapiCommissionHook
                 return Failure(harmony,modId,patched,"Utility.getQuestOfTheDay is unavailable.");
             patched.Add(daily!);
             harmony.Patch(daily!,postfix:new HarmonyMethod(Require(nameof(DailyQuestPostfix))));
+
+            var refreshDaily=AccessTools.Method(typeof(Game1),nameof(Game1.RefreshQuestOfTheDay),Type.EmptyTypes);
+            if(!IsDeclaredPatchable(refreshDaily,typeof(Game1)))
+                return Failure(harmony,modId,patched,"Game1.RefreshQuestOfTheDay is unavailable.");
+            patched.Add(refreshDaily!);
+            harmony.Patch(refreshDaily!,postfix:new HarmonyMethod(Require(nameof(RefreshDailyPostfix))));
 
             var refresh=AccessTools.Method(typeof(SpecialOrder),nameof(SpecialOrder.UpdateAvailableSpecialOrders),
                 new[]{typeof(string),typeof(bool)});
@@ -102,6 +109,13 @@ internal static class SmapiCommissionHook
             patched.Add(orderObjectives!);
             harmony.Patch(orderObjectives!,postfix:new HarmonyMethod(Require(nameof(SpecialOrderObjectivesPostfix))));
 
+            var boardClick=AccessTools.Method(typeof(Billboard),nameof(Billboard.receiveLeftClick),
+                new[]{typeof(int),typeof(int),typeof(bool)});
+            if(!IsDeclaredPatchable(boardClick,typeof(Billboard)))
+                return Failure(harmony,modId,patched,"Billboard.receiveLeftClick is unavailable.");
+            patched.Add(boardClick!);
+            harmony.Patch(boardClick!,postfix:new HarmonyMethod(Require(nameof(BillboardAcceptPostfix))));
+
             runtime.SetHooksInstalled(true);
             return true;
         }
@@ -151,6 +165,22 @@ internal static class SmapiCommissionHook
         if(current==null)return;
         try{__result=current.OfferDailyCommission(__result);}
         catch(Exception ex){LogSafe(ex,"daily generation");}
+    }
+
+    private static void RefreshDailyPostfix()
+    {
+        var current=runtime;
+        if(current==null)return;
+        try{current.OfferFestivalDailyCommission();}
+        catch(Exception ex){LogSafe(ex,"festival daily generation");}
+    }
+
+    private static void BillboardAcceptPostfix()
+    {
+        var current=runtime;
+        if(current==null)return;
+        try{current.ApplyAcceptedNormalCommissionDeadline(Game1.questOfTheDay);}
+        catch(Exception ex){LogSafe(ex,"daily commission deadline");}
     }
 
     private static void SpecialOrderRefreshPrefix(string orderType,bool forceRefresh,

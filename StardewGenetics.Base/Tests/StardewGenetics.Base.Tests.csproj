@@ -34,6 +34,7 @@
     <Compile Include="../Gameplay/NpcPreferences/NpcPreferenceContent.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferenceContent.cs" />
     <Compile Include="../Gameplay/NpcPreferences/NpcPreferenceEngine.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferenceEngine.cs" />
     <Compile Include="../Gameplay/NpcPreferences/NpcPreferencePresentation.cs" Link="Base/Gameplay/NpcPreferences/NpcPreferencePresentation.cs" />
+    <Compile Include="../Gameplay/Commissions/CommissionContent.cs" Link="Base/Gameplay/Commissions/CommissionContent.cs" />
     <Compile Include="../Gameplay/Tasting/TastingContracts.cs" Link="Base/Gameplay/Tasting/TastingContracts.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackFingerprint.cs" Link="Base/Gameplay/Tasting/TastingStackFingerprint.cs" />
     <Compile Include="../Gameplay/Tasting/TastingStackCompatibilityProbe.cs" Link="Base/Gameplay/Tasting/TastingStackCompatibilityProbe.cs" />

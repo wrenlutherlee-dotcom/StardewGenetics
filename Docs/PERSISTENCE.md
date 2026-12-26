@@ -1,5 +1,9 @@
 # 事务、存档与恢复
 
+> **Alpha.3 育种委托期限快照（2026-12-26，自动化候选；待实机验收）**：`CommissionInstanceMetadata.DeadlineDays` 随既有 `Quest.modData` 普通委托实例快照保存；旧记录和特别订单缺省为 0，显示及期限回退原版 2 天，新普通模板生成时写入已解析的 1..28 天值。接受时仅在原版 Billboard 接受完成当次按快照覆盖 `daysLeft`，其后仍由原版 `Farmer.dayupdate` 每晚递减并在到期时删除；不新增 Base 存档字段/文件/版本或迁移。节日放行不改变 `NetWorldState.netQuestOfTheDay` 不进入本地存档、读档重建的原版事实；历史接受快照不被改写。
+
+> **Alpha.3 读档后普通公告栏育种委托恢复（2026-12-26，自动化候选；待实机验收）**：更正 Alpha R6“普通公告栏候选（`Game1.questOfTheDay`）由原版保存”的表述：候选位于 `NetWorldState.netQuestOfTheDay`，不进入本地存档 XML；读档时由 `SaveGame.getLoadEnumerator` 调用 `Game1.RefreshQuestOfTheDay()` 重建。Base 在 `OnSaveLoaded` 挂起并在 `OnUpdateTicked` 世界与 Host 单人状态就绪后重调同一刷新，以同一日期确定性 RNG 在内存恢复本应生成的普通委托，不新增 Base 存档键或字段，不改变已接受普通任务的 `Quest.modData` 快照/剩余进度与特别订单 `preSelectedItems`/`donatedItems`/归还列表的原版序列化与对账；未命中或非单人保持原版重建结果。
+
 > **Alpha.3 普通交付任务消耗与只读/写门分离（2026-12-26，自动化候选；待实机验收）**：普通 `ItemDeliveryQuest` 的受管物品交付新增消耗原因 `quest`，复用既有单槽 `ExecuteConsumptionAt`、Core 批次消耗、联合恢复日志、快照与保存边界；`HostJointTransactionExecutor` 与 `HostJointRecoveryJournal.IsPlayerConsumption` 同步认可该原因并继续校验精确数量与规范玩家槽。原版 `Inventory.Reduce` 仅在 Host 事务已提交后跳过同一次重复扣料，任务对话/好感/完成状态仍由原版产生。不新增日志字段、文件、存档键或迁移。`HostSaveSession.SessionReadable` 与 `SessionUsable`/`CanBeginTransaction` 分离：保存中、写保护或待恢复检查点不销毁既有已提交快照的只读资格，也不会放宽任何不确定事务的写保护或宣称保存成功。
 
 > **Alpha.3 商店右键手势恢复证据（2026-12-25，自动化候选；待实机验收）**：右键手势一次入包事务可包含多个新基因型分组和地面掉落槽，每分组一条 `core.material.founder.registered`，Payload 以新增 `ShopDeferred` 对象声明同一次手势；`HostJointRecoveryJournal.LoadFromDisk` 对每个相关事件调用 `HostShopDeferredEvidenceCodec.TryReadFromIntent` 严格校验，`IsFounderInventoryOnly` 接纳为可最终确认的仅库存始祖事务，仍经过既有完整库存/回执链/保存边界证明。掉落槽沿用 `HostGroundSlotAddress`（`location:<location>/debris:<materialId>`）并进入同一个 `GeneticInventoryPlan`，因此 `HostGroundSaveOmissions`、临时地面槽保存门禁与加载确认不需新增格式。该路径不接受 `ShopPurchase` 的金额/库存前后算术：原版扣款和库存扣减发生在入包事务之前，`ShopDeferred` 仅保存实付总额/单价/组数审计且不据此限制未来余额、库存或加载恢复；事务失败/中断后仍按既有联合日志门禁处理。不新增恢复日志 Entry 字段、文件、键或迁移；不把该证据纳入仅 QuickSave 遗失检查点的纯背包尾链重放。

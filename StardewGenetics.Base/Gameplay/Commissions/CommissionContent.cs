@@ -70,6 +70,7 @@ internal sealed class CommissionTemplateConfig
     public int? MinDaysPlayed {get;set;}=0;
     public List<string>? RequiredMail {get;set;}=new();
     public string? Duration {get;set;}="Week";
+    public int? DeadlineDays {get;set;}
     public int? Weight {get;set;}=1;
     public int? GoldReward {get;set;}
     public int? ExperienceReward {get;set;}
@@ -115,6 +116,7 @@ internal sealed record CommissionTemplate
     internal int MinDaysPlayed {get;init;}
     internal IReadOnlyList<string> RequiredMail {get;init;}=Array.Empty<string>();
     internal string Duration {get;init;}="Week";
+    internal int DeadlineDays {get;init;}
     internal int Weight {get;init;}=1;
     internal int GoldReward {get;init;}
     internal int ExperienceReward {get;init;}
@@ -130,6 +132,26 @@ internal sealed record CommissionTemplate
 internal sealed record CommissionSettings(double NormalQuestChancePercent,double SpecialOrderChancePercent)
 {
     internal static CommissionSettings Default {get;}=new(15,20);
+}
+
+/// <summary>
+/// 普通公告栏育种委托的接受后天数（含接受当天）：原版种子委托 2 天；收获物委托默认 7 天，
+/// 官方模板按作物生长周期显式配置。特别订单继续使用原版 Duration，不使用此值。
+/// </summary>
+internal static class CommissionDeadlines
+{
+    internal const int MinimumDays=1;
+    internal const int MaximumDays=28;
+    internal const int SeedDefaultDays=2;
+    internal const int HarvestDefaultDays=7;
+
+    internal static int DefaultDays(string? role)=>
+        string.Equals(role,MaterialRoles.Seed,StringComparison.Ordinal)?SeedDefaultDays:HarvestDefaultDays;
+
+    internal static int Resolve(string? role,int? configuredDays)=>configuredDays??DefaultDays(role);
+
+    internal static int ForMetadata(CommissionInstanceMetadata? metadata)=>
+        metadata==null||metadata.DeadlineDays<=0?SeedDefaultDays:metadata.DeadlineDays;
 }
 
 /// <summary>委托运行时验证快照：合法模板与诊断；按内容修订与冻结目录/进度范围缓存。</summary>
@@ -173,6 +195,7 @@ internal sealed class CommissionInstanceMetadata
     public string ItemId {get;set;}="";
     public string Role {get;set;}="";
     public int RequiredQuantity {get;set;}
+    public int DeadlineDays {get;set;}
     public List<CommissionConditionMetadata> Conditions {get;set;}=new();
     public int GoldReward {get;set;}
     public int ExperienceReward {get;set;}
@@ -194,6 +217,7 @@ internal sealed class CommissionInstanceMetadata
         (string.Equals(Role,MaterialRoles.Seed,StringComparison.Ordinal)||
          string.Equals(Role,MaterialRoles.Harvest,StringComparison.Ordinal))&&
         RequiredQuantity>=1&&RequiredQuantity<=999&&
+        DeadlineDays>=0&&DeadlineDays<=CommissionDeadlines.MaximumDays&&
         Conditions!=null&&Conditions.Count is >=1 and <=8&&
         Conditions.All(condition=>condition!=null&&!string.IsNullOrWhiteSpace(condition.EffectId)&&
             (condition.Min.HasValue||condition.Max.HasValue)&&
@@ -309,6 +333,7 @@ internal static class CommissionMetadataCodec
         ItemId=template.ItemId,
         Role=template.Role,
         RequiredQuantity=quantity,
+        DeadlineDays=template.DeadlineDays,
         Conditions=template.Conditions.Select(condition=>new CommissionConditionMetadata
         {
             EffectId=condition.EffectId,Min=condition.Min,Max=condition.Max
@@ -393,7 +418,7 @@ internal static class BaseCommissionContent
         CommissionTemplateConfig Template(string id,string type,string npc,string slug,string role,
             int minQuantity,int maxQuantity,int gold,int xp,int friendship,string[] seasons,
             CommissionConditionConfig[] conditions,string titleEn,string titleZh,string descriptionEn,
-            string descriptionZh,string objectiveEn,string objectiveZh)=>new()
+            string descriptionZh,string objectiveEn,string objectiveZh,int? deadlineDays=null)=>new()
         {
             Id=BaseOfficialContent.OwnerId+".commission."+id,
             Type=type,
@@ -407,6 +432,7 @@ internal static class BaseCommissionContent
             MinDaysPlayed=0,
             RequiredMail=new List<string>(),
             Duration="Week",
+            DeadlineDays=deadlineDays,
             Weight=1,
             GoldReward=gold,
             ExperienceReward=xp,
@@ -430,35 +456,35 @@ internal static class BaseCommissionContent
             Template("normal.gus_sweet_parsnip","Normal","Gus","parsnip","harvest",2,4,300,60,40,new[]{"spring"},
                 new[]{Trait("sweetness",0.5m,1m)},
                 "{npc}: Sweet Parsnips","{npc}：香甜防风草",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:6),
             Template("normal.pierre_yield_potato_seed","Normal","Pierre","potato","seed",3,5,350,70,35,new[]{"spring"},
                 new[]{Trait("yield_bonus",0.05m,1m)},
                 "{npc}: High-Yield Potato Seeds","{npc}：高产土豆种子",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:2),
             Template("normal.harvey_nutrition_carrot","Normal","Harvey","carrot","harvest",2,4,350,75,45,new[]{"spring"},
                 new[]{Trait("nutrition_multiplier",1.1m,1.5m)},
                 "{npc}: Nutritious Carrots","{npc}：营养胡萝卜",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:5),
             Template("normal.emily_aroma_tulip","Normal","Emily","tulip","harvest",3,5,300,65,40,new[]{"spring"},
                 new[]{Trait("aroma",0.5m,1m)},
                 "{npc}: Fragrant Tulips","{npc}：芬芳郁金香",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:8),
             Template("normal.demetrius_growth_tomato","Normal","Demetrius","tomato","harvest",3,5,400,80,40,new[]{"summer"},
                 new[]{Trait("growth_speed",1.05m,2m)},
                 "{npc}: Fast-Growing Tomatoes","{npc}：速生番茄",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:13),
             Template("normal.marnie_yield_blueberry","Normal","Marnie","blueberry","harvest",3,5,350,70,40,new[]{"summer"},
                 new[]{Trait("yield_bonus",0.05m,1m)},
                 "{npc}: Bountiful Blueberries","{npc}：丰产蓝莓",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:15),
             Template("normal.pierre_market_pumpkin","Normal","Pierre","pumpkin","harvest",2,4,500,90,35,new[]{"fall"},
                 new[]{Trait("market_value_multiplier",1.05m,1.5m)},
                 "{npc}: Prime Pumpkins","{npc}：优质南瓜",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:15),
             Template("normal.caroline_aroma_wheat_seed","Normal","Caroline","wheat","seed",3,6,300,70,40,new[]{"spring","summer","fall"},
                 new[]{Trait("aroma",0.5m,1m)},
                 "{npc}: Aromatic Wheat Seeds","{npc}：芳香小麦种子",
-                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh),
+                normalDescriptionEn,normalDescriptionZh,normalObjectiveTextEn,normalObjectiveTextZh,deadlineDays:2),
             Template("special.gus_strawberry_sweet_acidity","SpecialOrder","Gus","strawberry","harvest",8,12,1500,300,150,new[]{"spring"},
                 new[]{Trait("sweetness",0.7m,1m),Trait("acidity",0.5m,1m)},
                 "{npc}: Sweet-and-Tart Strawberries","{npc}：酸甜草莓订单",
@@ -648,6 +674,15 @@ internal static class BaseCommissionContent
         if(type==CommissionType.Normal)duration="Week";
         if(string.Equals(duration,"Week",StringComparison.OrdinalIgnoreCase))duration="Week";
         else if(string.Equals(duration,"TwoWeeks",StringComparison.OrdinalIgnoreCase))duration="TwoWeeks";
+        int deadlineDays=0;
+        if(type==CommissionType.Normal)
+        {
+            if(config.DeadlineDays.HasValue&&
+                (config.DeadlineDays.Value<CommissionDeadlines.MinimumDays||
+                 config.DeadlineDays.Value>CommissionDeadlines.MaximumDays))
+                return Fail($"DeadlineDays must be between {CommissionDeadlines.MinimumDays} and {CommissionDeadlines.MaximumDays}.");
+            deadlineDays=CommissionDeadlines.Resolve(role,config.DeadlineDays);
+        }
         int weight=config.Weight??1;
         if(weight<1||weight>10_000)return Fail("Weight must be between 1 and 10000.");
         int gold=config.GoldReward??0,xp=config.ExperienceReward??0,friendship=config.FriendshipReward??0;
@@ -674,6 +709,7 @@ internal static class BaseCommissionContent
             MinDaysPlayed=minDays,
             RequiredMail=requiredMail.AsReadOnly(),
             Duration=duration,
+            DeadlineDays=deadlineDays,
             Weight=weight,
             GoldReward=gold,
             ExperienceReward=xp,

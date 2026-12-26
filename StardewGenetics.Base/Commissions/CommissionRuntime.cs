@@ -68,6 +68,7 @@ internal sealed class CommissionRuntime
     private bool saveLoaded;
     private bool hooksInstalled;
     private bool reconcilePending;
+    private bool dailyCommissionRestorePending;
     private long tickCounter;
     private long nextReconcileTick;
     private long nextLocalReconcileTick;
@@ -143,6 +144,7 @@ internal sealed class CommissionRuntime
     {
         saveLoaded=true;
         reconcilePending=true;
+        dailyCommissionRestorePending=true;
         nextReconcileTick=tickCounter;
         nextLocalReconcileTick=tickCounter;
         retryAfter.Clear();
@@ -155,6 +157,7 @@ internal sealed class CommissionRuntime
     {
         saveLoaded=false;
         reconcilePending=false;
+        dailyCommissionRestorePending=false;
         retryAfter.Clear();
         completionNoticeAfter.Clear();
         lastFeedbackTick.Clear();
@@ -174,6 +177,7 @@ internal sealed class CommissionRuntime
     {
         tickCounter++;
         if(!saveLoaded)return;
+        TryRestoreDailyCommissionAfterLoad();
         if(reconcilePending&&tickCounter>=nextReconcileTick&&CanOperate())
         {
             reconcilePending=false;
@@ -185,6 +189,69 @@ internal sealed class CommissionRuntime
         {
             nextLocalReconcileTick=tickCounter+60;
             ReconcileNormalQuests();
+        }
+    }
+
+    /// <summary>
+    /// 原版读档枚举器会在 Context.IsWorldReady 仍为 false 时调用 RefreshQuestOfTheDay，
+    /// 此时日常委托后置无法替换原版任务；待存档真正可操作且 Host 就绪后按同一日期确定性 RNG
+    /// 重新刷新一次，让育种委托在保存/重载后仍与原日初结果一致。未命中时保持原版结果。
+    /// </summary>
+    private void TryRestoreDailyCommissionAfterLoad()
+    {
+        if(!dailyCommissionRestorePending)return;
+        if(!Context.IsWorldReady||!Context.IsMainPlayer||Context.ScreenId!=0||Game1.player==null)return;
+        if(!hooksInstalled||hostApi==null||inspection==null||query==null||catalog==null||!catalog.RulesFrozen)return;
+        var status=SafeStatus();
+        if(status==null||!status.IsInitialized)return;
+        if(!AlphaRuntimePolicy.IsSinglePlayerStatus(status,Context.IsMultiplayer,Context.ScreenId!=0,
+            requireSaveAvailable:false))
+        {
+            dailyCommissionRestorePending=false;
+            return;
+        }
+        dailyCommissionRestorePending=false;
+        try
+        {
+            var current=Game1.questOfTheDay;
+            if(current!=null&&TryReadNormalMetadata(current,out _))return;
+            Game1.RefreshQuestOfTheDay();
+            var restored=Game1.questOfTheDay;
+            if(restored!=null&&TryReadNormalMetadata(restored,out var metadata)&&metadata!=null)
+            {
+                monitor.Log($"Base breeding commission restored after save load: template={metadata.TemplateId}, npc={metadata.NpcId}, item={metadata.ItemId}, quantity={metadata.RequiredQuantity}.",
+                    LogLevel.Trace);
+            }
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base daily breeding commission restore after save load failed safely: {ex.GetType().Name}",
+                LogLevel.Trace);
+        }
+    }
+
+    /// <summary>
+    /// 原版 Billboard 接受每日任务时固定写入 daysLeft=2；育种委托接受完成后改回模板快照的期限
+    /// （种子默认 2 天，收获物默认 7 天，官方模板按作物生长周期配置）。只在本次日任务刚接受时生效。
+    /// </summary>
+    internal void ApplyAcceptedNormalCommissionDeadline(Quest? quest)
+    {
+        try
+        {
+            if(quest==null||!quest.accepted.Value||
+                quest.dayQuestAccepted.Value!=Game1.Date.TotalDays)return;
+            if(!TryReadNormalMetadata(quest,out var metadata)||metadata==null)return;
+            int deadlineDays=CommissionDeadlines.ForMetadata(metadata);
+            if(deadlineDays<CommissionDeadlines.MinimumDays||
+                deadlineDays>CommissionDeadlines.MaximumDays)return;
+            if(quest.daysLeft.Value==deadlineDays)return;
+            quest.daysLeft.Value=deadlineDays;
+            monitor.Log($"Base breeding commission deadline applied after accepting: template={metadata.TemplateId}, days={deadlineDays}.",
+                LogLevel.Trace);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base breeding commission deadline application failed safely: {ex.GetType().Name}",LogLevel.Trace);
         }
     }
 
@@ -363,27 +430,8 @@ internal sealed class CommissionRuntime
             if(eligible.Count==0)return vanilla;
             var template=PickWeighted(eligible,random);
             if(template==null)return vanilla;
-            int quantity=template.QuantityMin+(template.QuantityMax>template.QuantityMin
-                ?random.Next(template.QuantityMax-template.QuantityMin+1):0);
-            string instanceId="normal:"+Game1.uniqueIDForThisGame.ToString(CultureInfo.InvariantCulture)+":"+
-                Game1.stats.DaysPlayed.ToString(CultureInfo.InvariantCulture)+":"+template.Id;
-            var metadata=CommissionMetadataCodec.Create(template,instanceId,quantity);
-            var quest=new ItemDeliveryQuest(template.NpcId,template.ItemId);
-            quest.number.Value=quantity;
-            quest.moneyReward.Value=template.GoldReward;
-            quest.rewardDescription.Value=null;
-            quest.canBeCancelled.Value=true;
-            quest._questTitle=FormatMetadataText(metadata,metadata.Title,metadata.RequiredQuantity,
-                metadata.RequiredQuantity,2,CommissionType.Normal);
-            quest._questDescription=FormatMetadataText(metadata,metadata.Description,metadata.RequiredQuantity,
-                metadata.RequiredQuantity,2,CommissionType.Normal);
-            quest._currentObjective=FormatMetadataText(metadata,metadata.Objective,metadata.RequiredQuantity,
-                metadata.RequiredQuantity,2,CommissionType.Normal);
-            quest.parts.Clear();
-            quest.dialogueparts.Clear();
-            quest.modData[QuestModDataKey]=CommissionMetadataCodec.Encode(metadata);
-            quest.modData[QuestProgressKey]=quantity.ToString(CultureInfo.InvariantCulture);
-            monitor.Log($"Base breeding commission offered on the daily board: template={template.Id}, npc={template.NpcId}, item={template.ItemId}, quantity={quantity}.",
+            var quest=CreateDailyCommissionQuest(template,random);
+            monitor.Log($"Base breeding commission offered on the daily board: template={template.Id}, npc={template.NpcId}, item={template.ItemId}, quantity={quest.number.Value}.",
                 LogLevel.Trace);
             return quest;
         }
@@ -392,6 +440,75 @@ internal sealed class CommissionRuntime
             monitor.Log($"Base daily breeding commission generation failed safely: {ex.GetType().Name}",LogLevel.Trace);
             return vanilla;
         }
+    }
+
+    /// <summary>
+    /// 原版 RefreshQuestOfTheDay 在节日或节日前夕直接把当日委托设为 null 且不调用 getQuestOfTheDay；
+    /// 其公共后置按同一日期确定性 RNG 单独尝试普通育种委托，成功后写入原版网络任务字段。
+    /// </summary>
+    internal void OfferFestivalDailyCommission()
+    {
+        try
+        {
+            if(!CanOfferContent()||!IsFestivalBlockedDay()||Game1.questOfTheDay!=null)return;
+            var snapshot=content.GetRuntimeCatalog();
+            double chance=snapshot.Settings.NormalQuestChancePercent;
+            if(chance<=0)return;
+            var random=Utility.CreateDaySaveRandom(6151.0);
+            if(random.NextDouble()*100.0>=chance)return;
+            var eligible=EligibleTemplates(snapshot,CommissionType.Normal);
+            if(eligible.Count==0)return;
+            var template=PickWeighted(eligible,random);
+            if(template==null)return;
+            var quest=CreateDailyCommissionQuest(template,random);
+            quest.dailyQuest.Value=true;
+            quest.reloadObjective();
+            quest.reloadDescription();
+            Game1.netWorldState.Value.SetQuestOfTheDay(quest);
+            monitor.Log($"Base breeding commission offered on the festival daily board: template={template.Id}, npc={template.NpcId}, item={template.ItemId}, quantity={quest.number.Value}.",
+                LogLevel.Trace);
+        }
+        catch(Exception ex)
+        {
+            monitor.Log($"Base festival daily breeding commission generation failed safely: {ex.GetType().Name}",LogLevel.Trace);
+        }
+    }
+
+    private static bool IsFestivalBlockedDay()
+    {
+        try
+        {
+            return Utility.isFestivalDay()||Utility.isFestivalDay(Game1.dayOfMonth+1,Game1.season);
+        }
+        catch(Exception)
+        {
+            return false;
+        }
+    }
+
+    private ItemDeliveryQuest CreateDailyCommissionQuest(CommissionTemplate template,Random random)
+    {
+        int quantity=template.QuantityMin+(template.QuantityMax>template.QuantityMin
+            ?random.Next(template.QuantityMax-template.QuantityMin+1):0);
+        string instanceId="normal:"+Game1.uniqueIDForThisGame.ToString(CultureInfo.InvariantCulture)+":"+
+            Game1.stats.DaysPlayed.ToString(CultureInfo.InvariantCulture)+":"+template.Id;
+        var metadata=CommissionMetadataCodec.Create(template,instanceId,quantity);
+        var quest=new ItemDeliveryQuest(template.NpcId,template.ItemId);
+        quest.number.Value=quantity;
+        quest.moneyReward.Value=template.GoldReward;
+        quest.rewardDescription.Value=null;
+        quest.canBeCancelled.Value=true;
+        quest._questTitle=FormatMetadataText(metadata,metadata.Title,metadata.RequiredQuantity,
+            metadata.RequiredQuantity,2,CommissionType.Normal);
+        quest._questDescription=FormatMetadataText(metadata,metadata.Description,metadata.RequiredQuantity,
+            metadata.RequiredQuantity,2,CommissionType.Normal);
+        quest._currentObjective=FormatMetadataText(metadata,metadata.Objective,metadata.RequiredQuantity,
+            metadata.RequiredQuantity,2,CommissionType.Normal);
+        quest.parts.Clear();
+        quest.dialogueparts.Clear();
+        quest.modData[QuestModDataKey]=CommissionMetadataCodec.Encode(metadata);
+        quest.modData[QuestProgressKey]=quantity.ToString(CultureInfo.InvariantCulture);
+        return quest;
     }
 
     /// <summary>
@@ -660,9 +777,11 @@ internal sealed class CommissionRuntime
         return Text.Format("commission.rewards",metadata.GoldReward,metadata.ExperienceReward);
     }
 
-    private string FormatDeadline(CommissionType type,int daysLeft)
+    private string FormatDeadline(CommissionType type,int daysLeft,CommissionInstanceMetadata metadata)
     {
-        if(type==CommissionType.Normal)return Text.Text("commission.deadline.normal");
+        if(type==CommissionType.Normal)
+            return Text.Format("commission.deadline.normal",
+                Math.Max(CommissionDeadlines.MinimumDays,CommissionDeadlines.ForMetadata(metadata)));
         if(daysLeft>1)return Text.Format("commission.deadline.days",daysLeft);
         return Text.Text("commission.deadline.final-day");
     }
@@ -681,7 +800,7 @@ internal sealed class CommissionRuntime
         result=result.Replace("{total}",total.ToString(CultureInfo.InvariantCulture),StringComparison.OrdinalIgnoreCase);
         result=result.Replace("{remaining}",Math.Max(0,remaining).ToString(CultureInfo.InvariantCulture),StringComparison.OrdinalIgnoreCase);
         result=result.Replace("{conditions}",FormatConditions(metadata.Conditions),StringComparison.OrdinalIgnoreCase);
-        result=result.Replace("{deadline}",FormatDeadline(type,daysLeft),StringComparison.OrdinalIgnoreCase);
+        result=result.Replace("{deadline}",FormatDeadline(type,daysLeft,metadata),StringComparison.OrdinalIgnoreCase);
         result=result.Replace("{rewards}",FormatRewards(metadata),StringComparison.OrdinalIgnoreCase);
         return result;
     }

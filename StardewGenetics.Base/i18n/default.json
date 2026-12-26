@@ -1527,7 +1527,7 @@
   "commission.condition.separator": ", ",
   "commission.rewards": "Rewards: {0}g, {1} Genetics XP.",
   "commission.rewards.friendship": "Rewards: {0}g, {1} Genetics XP, +{2} friendship.",
-  "commission.deadline.normal": "Time limit: 2 days after accepting.",
+  "commission.deadline.normal": "Time limit: {0} days after accepting.",
   "commission.deadline.days": "Time limit: {0} days left.",
   "commission.deadline.final-day": "Time limit: due today.",
   "commission.material.fallback": "requested material",
