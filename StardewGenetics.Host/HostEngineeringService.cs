@@ -109,7 +109,7 @@ internal sealed class HostEngineeringService
         if(blocked||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
             return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unauthorized,
                 "host.main_player_required");
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new HostEngineeringCarrierQueryResult(HostEngineeringCarrierQueryStatus.Unavailable,
                 "host.save.unavailable");
         try
@@ -185,7 +185,7 @@ internal sealed class HostEngineeringService
             !Enum.IsDefined(typeof(HostEngineeringOperation),request.Operation))
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.InvalidRequest,
                 HostEngineeringErrors.InvalidRequest);
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,
                 "host.save.unavailable");
         try

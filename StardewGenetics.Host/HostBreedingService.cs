@@ -436,7 +436,7 @@ internal sealed class HostBreedingService
     {
         if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
             return new(HostBreedingReadStatus.Unauthorized,"host.main_player_required");
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new(HostBreedingReadStatus.Unavailable,"host.save.unavailable");
         try
         {
@@ -634,7 +634,7 @@ internal sealed class HostBreedingService
     {
         if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
             return new(HostGameplayQuoteStatus.Unauthorized,"host.main_player_required");
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new(HostGameplayQuoteStatus.Unavailable,"host.save.unavailable");
         if(request==null||request.Quantity<1||request.Quantity>HostBreeding.MaximumAttemptsPerBatch||
             !IsUnlockedSlot(player,request.SourceSlot)||

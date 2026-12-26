@@ -99,8 +99,11 @@ internal sealed class HostSaveSession : IDisposable
         return new(saveId,core,SaveBoundCheckpoint.Open(core.CreateSave(saveId).Export(0),saved,restore));
     }
 
-    /// <summary>存档会话自身是否可用；不含外部在途远端事务串行门禁。</summary>
-    internal bool SessionUsable=>!disposed&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
+    /// <summary>已加载且未释放的会话可提供只读快照；保存门禁或写保护不使既有快照失效。</summary>
+    internal bool SessionReadable=>!disposed;
+
+    /// <summary>存档会话自身是否允许写入；不含外部在途远端事务串行门禁。</summary>
+    internal bool SessionUsable=>SessionReadable&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
 
     /// <summary>只允许在存档已加载、没有保存/恢复故障且外部在途门禁放行时发起本地或自动事务。</summary>
     internal bool CanBeginTransaction=>SessionUsable&&(externalGate?.Invoke()??true);

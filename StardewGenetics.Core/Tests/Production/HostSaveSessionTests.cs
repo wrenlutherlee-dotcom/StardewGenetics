@@ -82,4 +82,33 @@ public sealed class HostSaveSessionTests
         session.Dispose();
         Assert.Throws<InvalidOperationException>(()=>session.CaptureForSaving());
     }
+
+    [Fact]
+    public void ReadOnlySnapshotRemainsAvailableWhenWriteGatesClose()
+    {
+        using var blocked=Open();
+        blocked.BlockTransactions();
+        Assert.False(blocked.SessionUsable);
+        Assert.True(blocked.SessionReadable);
+
+        using var saving=Open();
+        saving.CaptureForSaving();
+        Assert.False(saving.SessionUsable);
+        Assert.True(saving.SessionReadable);
+
+        using var recovery=Open();
+        recovery.BlockForRecoveryCheckpoint();
+        Assert.False(recovery.SessionUsable);
+        Assert.True(recovery.SessionReadable);
+
+        using var failed=Open();
+        failed.OnSaveFailed();
+        Assert.False(failed.SessionUsable);
+        Assert.True(failed.SessionReadable);
+
+        var disposed=Open();
+        disposed.Dispose();
+        Assert.False(disposed.SessionReadable);
+        Assert.False(disposed.SessionUsable);
+    }
 }

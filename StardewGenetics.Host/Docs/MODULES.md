@@ -1,5 +1,7 @@
 # Host 模块说明
 
+> **Alpha.3 普通交付任务接入与只读/写门分离（2026-12-26，自动化候选；待实机验收）**：`SmapiConsumptionHook` 增加 `ItemDeliveryQuest.OnItemOfferedToNpc` 前缀/finalizer 与 `Inventory.Reduce` 前缀，对命中原版实际扣料条件的受管普通交付任务以新 `quest` 原因调用既有 `ExecuteConsumptionAt`，再仅抑制同次重复扣料；任务对话/好感/完成由原版继续。Host 拒绝时原版不扣料且不会落入礼物回退。`HostJointTransactionExecutor` 与 `HostJointRecoveryJournal.IsPlayerConsumption` 认可 `quest`。`HostSaveSession.SessionReadable` 仅表示会话快照可读，`SessionUsable`/`CanBeginTransaction` 仍独占写权限；`ModEntry` 的检视/资格/价格/只读预览以及 `HostGeneBankService`/`HostBreedingService`/`HostEngineeringService` 的只读查询改用 `SessionReadable`，写保护时仍可读取摘要与快照。Host 单机可读时发布 `Available` 而非因写保护发布 `Frozen`；移除只读校验异常、委托只读校验异常与 `OnClosedShopTick` 暂态拒绝的永久写冻结。
+
 > **Alpha.3 高频路径检查点与收获指纹复核（2026-12-25，自动化候选；待实机验收）**：`HostSaveSession` 新增 `Capture(out TransactionCheckpoint)` 并缓存同一检查点对象；`HostJointTransactionExecutor` 在操作域内向 `HostJointRecoveryJournal` 登记；`MatchesCheckpoint` 对域内已登记、精确同修订的检查点以 `HostRecoverySnapshotStore.MatchesEncoded`（长度+SHA-256）比较候选原文，外部保存文本/确认恢复仍走原完整读取。`CoreSaveCodec.EncodeCached` 按同一快照对象复用编码。`SmapiHarvestTransaction` 的 `HostCropFingerprintCache` 改为实例级并跨连续收获复用，`ModEntry.OnDayStarted` 清空；`SmapiContainerDiscovery.ReadStorage` 的箱子、商店、祝尼魔屋共用一次 `PersistentLocations()` 枚举。恢复日志、快照引用格式、回滚与事务顺序不变。
 
 > **Alpha.3 种植局部扫描（2026-12-25，自动化候选；待实机验收）**：`SmapiPlantingScopeScanner` 只观察玩家背包/游标与目标耕地/花盆作物，替代 `SmapiPlantingTransaction` 与 `HostPlantingInventoryAdapterFactory` 中每粒种子的 4 次全世界库存扫描；`HostCropFingerprintCache` 在 `SmapiPlantingTransaction` 内跨次复用并在每日开始 `Clear`。种子拆分/复制、写前复核、物理回滚、Core 候选提交、恢复日志和全量读档/每日/保存确认不变；混合/野种仍不接管。

@@ -97,7 +97,7 @@ internal sealed class HostGeneBankService
     {
         if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
             return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
         try
         {
@@ -122,7 +122,7 @@ internal sealed class HostGeneBankService
     {
         if(blocked||!Context.IsMainPlayer||!ReferenceEquals(Game1.player,player))
             return new(HostGeneBankReadStatus.Unauthorized,"host.main_player_required");
-        if(!session.SessionUsable)
+        if(!session.SessionReadable)
             return new(HostGeneBankReadStatus.Unavailable,"host.save.unavailable");
         try
         {

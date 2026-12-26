@@ -344,7 +344,8 @@ public sealed class ModEntry : Mod
                     SmapiInventoryAddHook.Install(harmony,TryAutoStackIncomingItem);
                     SmapiConsumptionHook.Install(harmony,InterceptManagedConsumption,BlockUncertainCursorMove,
                         InterceptManagedTransfer,InterceptManagedRetirement,InterceptManagedShippingMove,SettleBeforeNight,
-                        TryPurchaseShopSeed,ValidateReturnedDonationWithdrawal);
+                        TryPurchaseShopSeed,ValidateReturnedDonationWithdrawal,
+                        message=>Monitor.Log(message,LogLevel.Warn));
                     SmapiShopSeedGestureHook.Install(harmony,IsShopSeedGestureOffer,TryFinalizeShopSeedGesture,
                         message=>Monitor.Log(message,LogLevel.Warn));
                     marketPriceCache.Reset();
@@ -1058,7 +1059,7 @@ public sealed class ModEntry : Mod
                 activeSession.SetExternalGate(()=>SinglePlayerContextActive());
             }
             startup?.OpenEvents(saveId);
-            startup?.NotifySaveSessionChanged(awaitingRecoveryCheckpoint||Context.IsMultiplayer
+            startup?.NotifySaveSessionChanged(Context.IsMultiplayer
                 ?HostSaveSessionState.Frozen:HostSaveSessionState.Available);
             Monitor.Log($"Genetics checkpoint opened: {saveId}. Bound-crop growth hook available.",LogLevel.Info);
         }
@@ -1665,7 +1666,7 @@ public sealed class ModEntry : Mod
     // 原有 A2 写入路径仍仅允许本地主机，不能以此观察替代远端同步证明。
     private RemoteInventoryView? ObserveRemoteInventory(long actor,HostRemoteInventoryObservation observer)
     {
-        if(blocked||core==null||save==null||!Context.IsMainPlayer||!save.SessionUsable)return null;
+        if(blocked||core==null||save==null||!Context.IsMainPlayer||!save.SessionReadable)return null;
         try
         {
             var checkpoint=save.Store.Read();
@@ -1673,7 +1674,7 @@ public sealed class ModEntry : Mod
             {observer.InvalidateAll();return null;}
             var frames=SmapiRemoteInventoryObservation.CaptureOnline(actor,core.Bindings);
             var current=save.Store.Read();
-            if(current.SaveId!=checkpoint.SaveId||current.Revision!=checkpoint.Revision||!save.SessionUsable)
+            if(current.SaveId!=checkpoint.SaveId||current.Revision!=checkpoint.Revision||!save.SessionReadable)
             {observer.InvalidateAll();return null;}
             return observer.Observe(actor,checkpoint.SaveId,checkpoint.Revision,frames,state.Lifecycle.Find);
         }
@@ -2303,7 +2304,8 @@ public sealed class ModEntry : Mod
     private void OnClosedShopTick(object? sender,UpdateTickedEventArgs e)
     {
         if(!Context.IsWorldReady||!Context.IsMainPlayer)return;
-        if(!SmapiConsumptionHook.RetireClosedBuybacks())save?.BlockTransactions();
+        // 暂态拒绝下一 tick 重试；真正不确定的事务已在 InterceptManagedRetirement 内设置写保护。
+        SmapiConsumptionHook.RetireClosedBuybacks();
     }
 
     // 在 Game1 启动原版夜间任务之前，用独立未绑定结算载荷替换已联合终止的遗传材料。
@@ -2389,8 +2391,7 @@ public sealed class ModEntry : Mod
         {
             HostStackDiagnostics.Trace("canmove-exception:"+ex.GetType().Name,
                 $"CanMoveManagedCursor exception: {ex.GetType().Name}: {ex.Message}");
-            save.BlockTransactions();
-            Monitor.Log($"Genetic cursor validation failed: {ex}",LogLevel.Error);
+            Monitor.Log($"Genetic cursor validation unavailable; cursor move rejected: {ex}",LogLevel.Warn);
             return false;
         }
     }
@@ -2994,7 +2995,7 @@ public sealed class ModEntry : Mod
 
     private bool SaveSessionAvailableForApi()
     {
-        if(core==null||save==null||!save.SessionUsable||!Context.IsWorldReady||Context.ScreenId!=0||
+        if(core==null||save==null||!save.SessionReadable||!Context.IsWorldReady||Context.ScreenId!=0||
             Game1.player==null)return false;
         if(!ReferenceEquals(Game1.player,sessionPlayer))return false;
         if(Game1.player.UniqueMultiplayerID!=sessionPlayerId)return false;
@@ -3025,9 +3026,8 @@ public sealed class ModEntry : Mod
             startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
             return;
         }
-        if(save.SessionUsable)
-            startup?.NotifySaveSessionChanged(save.CanBeginTransaction
-                ?HostSaveSessionState.Available:HostSaveSessionState.Frozen);
+        if(save.SessionReadable)
+            startup?.NotifySaveSessionChanged(HostSaveSessionState.Available);
     }
 
     // Optional integration with DeLiXx QuickSave's public API. No DLL reference or required dependency.
@@ -3219,7 +3219,8 @@ public sealed class ModEntry : Mod
             catch(Exception flushError)
             {Monitor.Log($"Genetics recovery evidence publication failed: {flushError}",LogLevel.Error);}
             saveLifecycle?.OnSaveFailed();
-            startup?.NotifySaveSessionChanged(HostSaveSessionState.Frozen);
+            startup?.NotifySaveSessionChanged(save?.SessionReadable==true
+                ?HostSaveSessionState.Available:HostSaveSessionState.Frozen);
             Monitor.Log($"Genetics checkpoint staging failed; transaction writes disabled: {ex}",LogLevel.Error);
             throw;
         }
@@ -3237,9 +3238,8 @@ public sealed class ModEntry : Mod
         if(!Context.IsMainPlayer)return;
         saveLifecycle?.OnSaved();
         if(Context.ScreenId==0&&Context.IsMainPlayer)
-            startup?.NotifySaveSessionChanged(save?.CanBeginTransaction==true
-                ?HostSaveSessionState.Available
-                :save?.SessionUsable==true?HostSaveSessionState.Saved:HostSaveSessionState.Frozen);
+            startup?.NotifySaveSessionChanged(save?.SessionReadable==true
+                ?HostSaveSessionState.Available:HostSaveSessionState.Frozen);
         var pending=pendingJournalConfirmation;
         pendingJournalConfirmation=null;
         // QuickSave can target a custom file name; its SavedEvent does not prove the vanilla file.
@@ -3406,7 +3406,7 @@ public sealed class ModEntry : Mod
     private bool TryGetCachedCoreState(out CoreSaveState? state)
     {
         state=null;
-        if(blocked||core==null||save==null||!save.SessionUsable)return false;
+        if(blocked||core==null||save==null||!save.SessionReadable)return false;
         var snapshot=save.Store.Read();
         state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
         return state!=null;
@@ -3463,7 +3463,7 @@ public sealed class ModEntry : Mod
     private int AdjustGeneticSalePrice(Item item,int vanillaPrice)
     {
         if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0||
-            !Context.IsMainPlayer||!save.SessionUsable||vanillaPrice<=0)return vanillaPrice;
+            !Context.IsMainPlayer||!save.SessionReadable||vanillaPrice<=0)return vanillaPrice;
         try
         {
             var effects=marketValueEffectIds;
@@ -3496,7 +3496,7 @@ public sealed class ModEntry : Mod
         if(blocked||core==null||save==null||!Context.IsWorldReady||Context.ScreenId!=0)
             return new(HostMaterialLookupStatus.Unavailable);
         if(!Context.IsMainPlayer)return new(HostMaterialLookupStatus.Unauthorized);
-        if(!save.SessionUsable)return new(HostMaterialLookupStatus.Unavailable);
+        if(!save.SessionReadable)return new(HostMaterialLookupStatus.Unavailable);
         try
         {
             if(!TryEnsureMaterialIndex())
@@ -3614,7 +3614,7 @@ public sealed class ModEntry : Mod
         if(!Context.IsMainPlayer)
             return FailMaterialEligibility(HostMaterialLookupStatus.Unauthorized,
                 HostMaterialEligibilityLogic.ReasonUnauthorized);
-        if(!save.SessionUsable)
+        if(!save.SessionReadable)
             return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
                 HostMaterialEligibilityLogic.ReasonUnavailable);
         if(!Enum.IsDefined(typeof(HostMaterialUse),use))
@@ -3703,7 +3703,7 @@ public sealed class ModEntry : Mod
         if(!Context.IsMainPlayer)
             return FailMaterialEligibility(HostMaterialLookupStatus.Unauthorized,
                 HostMaterialEligibilityLogic.ReasonUnauthorized);
-        if(!save.SessionUsable)
+        if(!save.SessionReadable)
             return FailMaterialEligibility(HostMaterialLookupStatus.Unavailable,
                 HostMaterialEligibilityLogic.ReasonUnavailable);
         if(!Enum.IsDefined(typeof(HostMaterialUse),use)||!HostGeneBank.ValidIdentifier(recordId))
@@ -3782,7 +3782,7 @@ public sealed class ModEntry : Mod
         if(!Context.IsMainPlayer)
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unauthorized,
                 "host.main_player_required");
-        if(!save.SessionUsable)
+        if(!save.SessionReadable)
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,
                 "host.transaction_gate_closed");
         return engineering.Preview(request);

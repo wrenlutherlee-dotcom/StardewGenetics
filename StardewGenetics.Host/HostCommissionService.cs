@@ -123,8 +123,6 @@ internal sealed class HostCommissionService
         }
         catch(Exception)
         {
-            session.BlockTransactions();
-            blocked=true;
             errorCode="host.commission.internal_error";
             return false;
         }
@@ -437,8 +435,6 @@ internal sealed class HostCommissionService
         }
         catch(Exception)
         {
-            session.BlockTransactions();
-            blocked=true;
             return false;
         }
     }

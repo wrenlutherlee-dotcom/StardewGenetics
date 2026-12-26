@@ -1,5 +1,7 @@
 # 公共 API（Alpha）
 
+> **Alpha.3 只读状态语义与任务消耗衔接（2026-12-26，自动化候选；待实机验收）**：不新增/删除公共成员，不提升 `0.3.0-alpha`。`HostApiStatus` 的 `IsSaveSessionAvailable` 只表示当前存档已有可读的已提交快照：在会话仍加载且世界/主屏上下文有效时，保存中、既有写保护或待恢复检查点仍为 true，只读检视/图鉴/种质库/育种与工程预览可用；是否允许写入仅由 `CanWrite` 表示，并在写保护期间为 false。单机可读会话不再因写保护收到 `HostSaveSessionState.Frozen`，可读时发布 `Available`；真正无会话仍发布 `Unavailable`。普通 `ItemDeliveryQuest` 的 `quest` 消耗原因、重复扣料抑制和礼物作用域处理均为 Host 内部实现，不属于公共 API 或存档格式扩展。
+
 > **Alpha.3 商店变异概率回传补充（2026-12-25，自动化候选；待实机验收）**：`HostFounderSourceResolution` 追加可选初始化属性 `double? ShopVariantChance { get; init; }`（默认 null，等同于不启用商店逐件变异）；它是来源解析结果的可选附加信息，不改变既有构造/静态工厂或来源解析状态语义。Host 来源注册表拒绝非有限或不在 `[0,1]` 的值（按 Failed 处理）；Base 官方解析器只对 `SourceType=="stardew.shop"` 填入旧版默认概率：SeedShop `1/300`、Joja `1/500`、Traveler `1/4`、其他 `1/400`。不新增能力位、不提升公共 API 版本（保持 `0.3.0-alpha`）、不改变存档格式；未提供该值的第三方来源解析器行为不变。`HostShopSeedGesture*`、`ShopDeferred` 证据均为 Host internal，不属于公共 API。
 
 > **Alpha.2 育苗操作语义更新**：`HostBreedingAction.Nursery` 在成功提交时返回 `BatchId` 以及已安排的 `CreatedCount`/`OutputCount`，`TargetSlot=-1`；不会立即向玩家背包交付实验植株。同现有自交/杂交流程记录 `SubmittedDay`/`ReadyDay`，`HostBreedingBatchView.Kind` 新增字符串 `Nursery`，提交时费用和材料按旧策略结算、到期使用 `ClaimBatch` 领取（空间不足保留未领取产物）；API 方法/记录签名及版本不变，调用方不得假定该方法立即占用玩家槽。

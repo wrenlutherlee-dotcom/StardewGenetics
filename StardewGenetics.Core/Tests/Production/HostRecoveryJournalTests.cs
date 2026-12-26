@@ -118,8 +118,10 @@ public sealed class HostRecoveryJournalTests : IDisposable
     [Theory]
     [InlineData("food",1,true)]
     [InlineData("gift",1,true)]
+    [InlineData("quest",1,true)]
     [InlineData("sale",10,true)]
     [InlineData("food",2,false)]
+    [InlineData("quest",2,false)]
     [InlineData("transfer",1,false)]
     public void PlayerConsumptionHistoryRequiresExactQuantityAndExplicitReason(string reason,int quantity,bool accepted)
     {

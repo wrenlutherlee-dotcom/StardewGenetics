@@ -7,6 +7,8 @@ using StardewValley.Locations;
 using StardewValley.Buildings;
 using StardewValley.Util;
 using StardewValley.GameData.Shops;
+using StardewValley.Inventories;
+using StardewValley.Quests;
 using Microsoft.Xna.Framework;
 using Object=StardewValley.Object;
 
@@ -17,6 +19,7 @@ internal static class SmapiConsumptionHook
 {
     private static Func<Farmer,int,Item,int,string,bool>? consume;
     private static Action? block;
+    private static Action<string>? report;
     private static Func<SmapiPhysicalItemSlot,SmapiPhysicalItemSlot,int,HostSlotMutation?,bool>? transfer;
     private static Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool>? retire;
     private static Func<Farmer,Item,int,bool,bool>? shippingMove;
@@ -26,6 +29,7 @@ internal static class SmapiConsumptionHook
     private static readonly Dictionary<ShopMenu,SmapiContainerDiscovery.Stock> buybacks=new(ReferenceEqualityComparer.Instance);
     [ThreadStatic] private static GiftScope? gift;
     [ThreadStatic] private static SaleScope? sale;
+    [ThreadStatic] private static QuestDeliveryScope? questDelivery;
 
     private sealed class GiftScope
     {
@@ -39,6 +43,7 @@ internal static class SmapiConsumptionHook
         internal GiftScope? Previous {get;}
         internal bool Committed;
         internal bool ReductionSkipped;
+        internal bool Rejected;
     }
     private sealed class SaleScope
     {
@@ -47,6 +52,16 @@ internal static class SmapiConsumptionHook
         internal SaleScope? Previous {get;}
         internal bool Committed;
     }
+    private sealed class QuestDeliveryScope
+    {
+        internal QuestDeliveryScope(Farmer player,Item item,int quantity,QuestDeliveryScope? previous)
+        {Player=player;Item=item;Quantity=quantity;Previous=previous;}
+        internal Farmer Player {get;}
+        internal Item Item {get;}
+        internal int Quantity {get;}
+        internal QuestDeliveryScope? Previous {get;}
+        internal bool ReductionSkipped;
+    }
     private sealed class GiftRejectedException : Exception {}
 
     internal static void Install(Harmony harmony,Func<Farmer,int,Item,int,string,bool> execute,Action onUncertain,
@@ -54,10 +69,11 @@ internal static class SmapiConsumptionHook
         Func<SmapiPhysicalItemSlot,Item,int,string,Item?,HostSlotMutation?,bool> executeRetirement,
         Func<Farmer,Item,int,bool,bool> executeShipping,Func<bool> settleBeforeNight,
         Func<ShopMenu,ISalable,ISalable,ItemStockInformation,int,HostShopSeedTakeoverResult?>? executeShopSeedPurchase=null,
-        Func<Item,bool>? validateReturnedDonationWithdrawal=null)
+        Func<Item,bool>? validateReturnedDonationWithdrawal=null,Action<string>? reportFailure=null)
     {
         consume=execute??throw new ArgumentNullException(nameof(execute));
         block=onUncertain??throw new ArgumentNullException(nameof(onUncertain));
+        report=reportFailure;
         transfer=executeTransfer;retire=executeRetirement;shippingMove=executeShipping;settle=settleBeforeNight;
         shopSeedPurchase=executeShopSeedPurchase;
         returnedDonationWithdrawal=validateReturnedDonationWithdrawal;
@@ -91,6 +107,13 @@ internal static class SmapiConsumptionHook
         Patch(typeof(NPC),nameof(NPC.receiveGift),
             new[]{typeof(Object),typeof(Farmer),typeof(bool),typeof(float),typeof(bool)},nameof(GiftPrefix));
         Patch(typeof(Farmer),nameof(Farmer.reduceActiveItemByOne),Type.EmptyTypes,nameof(ReducePrefix));
+        var delivery=SmapiHarmonyTargets.Declared(typeof(ItemDeliveryQuest),nameof(ItemDeliveryQuest.OnItemOfferedToNpc),
+            new[]{typeof(NPC),typeof(Item),typeof(bool)});
+        harmony.Patch(delivery,
+            prefix:new HarmonyMethod(typeof(SmapiConsumptionHook),nameof(QuestDeliveryPrefix)),
+            finalizer:new HarmonyMethod(typeof(SmapiConsumptionHook),nameof(QuestDeliveryFinalizer)));
+        Patch(typeof(Inventory),nameof(Inventory.Reduce),new[]{typeof(Item),typeof(int),typeof(bool)},
+            nameof(QuestDeliveryReducePrefix));
         Patch(typeof(ShopMenu),nameof(ShopMenu.receiveLeftClick),new[]{typeof(int),typeof(int),typeof(bool)},
             nameof(SalePrefix),nameof(SaleFinalizer));
         Patch(typeof(ShopMenu),nameof(ShopMenu.receiveRightClick),new[]{typeof(int),typeof(int),typeof(bool)},
@@ -194,6 +217,86 @@ internal static class SmapiConsumptionHook
         return true;
     }
 
+    // 普通物品交付任务由 Host 精确提交消耗，再让原版仅完成对话、好感与任务状态。
+    private static bool QuestDeliveryPrefix(ItemDeliveryQuest __instance,NPC npc,Item item,bool probe,
+        ref bool __result,out QuestDeliveryScope? __state)
+    {
+        __state=null;
+        if(item==null||npc==null||!HostQuestDeliveryRules.ShouldRoute(SmapiBatchHook.IsManaged(item),
+            probe,__instance.completed.Value,npc.IsVillager,npc.Name,__instance.target.Value,
+            item.QualifiedItemId,__instance.ItemId.Value,item.Stack,__instance.number.Value))return true;
+        var player=Game1.player;
+        int index=player?.CurrentToolIndex??-1;
+        string quest=__instance.id.Value;
+        if(player==null||!Host(player)||index<0||index>=player.Items.Count||
+            !ReferenceEquals(player.Items[index],item))
+        {
+            report?.Invoke($"Managed quest delivery could not be routed to Host; item was not consumed. Quest={quest}.");
+            __result=true;
+            return false;
+        }
+        bool committed=false;
+        int beforeStack=item.Stack;
+        try
+        {
+            committed=consume?.Invoke(player,index,item,__instance.number.Value,"quest")==true;
+        }
+        catch(Exception ex)
+        {
+            block?.Invoke();
+            report?.Invoke($"Managed quest delivery failed; host writes suspended: {ex}");
+            __result=true;
+            return false;
+        }
+        if(!committed)
+        {
+            bool unchanged=index>=0&&index<player.Items.Count&&
+                ReferenceEquals(player.Items[index],item)&&item.Stack==beforeStack;
+            report?.Invoke("Managed quest delivery was not committed; "+
+                (unchanged?"item was not consumed.":"source changed; host writes remain gated.")+
+                $" Quest={quest}.");
+            __result=true;
+            return false;
+        }
+        var scope=new QuestDeliveryScope(player,item,__instance.number.Value,questDelivery);
+        questDelivery=scope;
+        __state=scope;
+        if(gift!=null&&ReferenceEquals(gift.Player,player)&&ReferenceEquals(gift.Item,item))
+            gift.Committed=true;
+        return true;
+    }
+
+    private static Exception? QuestDeliveryFinalizer(Exception? __exception,QuestDeliveryScope? __state)
+    {
+        if(__state==null)return __exception;
+        questDelivery=__state.Previous;
+        if(__exception!=null||!__state.ReductionSkipped)
+        {
+            block?.Invoke();
+            report?.Invoke("Managed quest delivery was not paired with vanilla deduction confirmation; host writes suspended.");
+        }
+        return __exception;
+    }
+
+    // Host 已扣除同一来源，不让原版对已落账的槽位再次扣料。
+    private static bool QuestDeliveryReducePrefix(Inventory __instance,Item item,int count,ref int __result)
+    {
+        var scope=questDelivery;
+        if(scope==null||!ReferenceEquals(__instance,scope.Player.Items)||
+            !ReferenceEquals(item,scope.Item)||count!=scope.Quantity)return true;
+        __result=count;
+        if(scope.ReductionSkipped)
+        {
+            block?.Invoke();
+            report?.Invoke("Managed quest delivery attempted a second vanilla deduction; host writes suspended.");
+            return false;
+        }
+        scope.ReductionSkipped=true;
+        if(gift!=null&&ReferenceEquals(gift.Player,scope.Player)&&ReferenceEquals(gift.Item,scope.Item))
+            gift.ReductionSkipped=true;
+        return false;
+    }
+
     private static bool GiftPrefix(NPC __instance,ref Object o,Farmer giver)
     {
         var scope=gift;
@@ -201,9 +304,16 @@ internal static class SmapiConsumptionHook
             return !SmapiBatchHook.IsManaged(o);
         // 只有原版已通过拒绝、礼物次数等检查并真实调用 receiveGift 时才提交。
         if(scope.Committed||!ReferenceEquals(scope.Item,o)||!ExactSource(giver,scope.Index,o)||
-            !__instance.CanReceiveGifts()||Payload(o,1) is not Object payload||
-            consume?.Invoke(giver,scope.Index,o,1,"gift")!=true)
+            !__instance.CanReceiveGifts()||Payload(o,1) is not Object payload)
+        {
+            if(!scope.Committed)scope.Rejected=true;
             throw new GiftRejectedException();
+        }
+        if(consume?.Invoke(giver,scope.Index,o,1,"gift")!=true)
+        {
+            scope.Rejected=true;
+            throw new GiftRejectedException();
+        }
         scope.Committed=true;
         o=payload;
         return true;
@@ -220,6 +330,12 @@ internal static class SmapiConsumptionHook
         {
             scope.ReductionSkipped=true;
             if(scope.Quantity==1)__instance.showNotCarrying();
+            return false;
+        }
+        // 礼物的 Host 前置已干净拒绝且未改变来源；原版仍会调用本方法，只跳过这次扣料，不永久写冻结。
+        if(!scope.Committed&&scope.Rejected)
+        {
+            scope.ReductionSkipped=true;
             return false;
         }
         // 特殊订单/任务交付不是普通送礼入口；拒绝不明确的扣料。
