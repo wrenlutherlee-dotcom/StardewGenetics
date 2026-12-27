@@ -1,6 +1,6 @@
 # Stardew Genetics — Player guide / 玩家指南
 
-**1.0.0-alpha.5 · Single-player Alpha**
+**1.0.0-alpha.5 · Alpha.5-F single-player reference candidate**
 
 ## English guide
 
@@ -24,7 +24,7 @@ Default workbench fees are 20g per nursery unit and 10g per artificial breeding 
 
 ### Genetics and limitations
 
-Growth, regrowth, extra yield, market price and other supported features depend on the actual expressed traits and the integrated game path. Some traits are evaluation/reference data only; not every phenotype has a direct vanilla gameplay effect. The 46 official crop profiles are listed in [Crops](CROPS.md). Existing genetic wild material is kept compatible, but no ordinary wild forage genetics or domestication gameplay is enabled. Giant crop conversion is blocked for managed plants; unsupported third-party containers or machines may reject genetic operations. Automate integration is not provided. Save regularly and report reproducible bugs with the SMAPI log, game/mod versions and reproduction steps.
+Growth, regrowth, extra yield, market price and other supported features depend on the actual expressed traits and the integrated game path. Some traits are evaluation/reference data only; not every phenotype has a direct vanilla gameplay effect. The generated [crop genetics reference](CROPS.md) lists all 46 official crop profiles and separates species templates, founder distributions and individual genotypes, including resistance thresholds, breeding reachability and Schema limits. Existing genetic wild material is kept compatible, but no ordinary wild forage genetics or domestication gameplay is enabled. Giant crop conversion is blocked for managed plants; unsupported third-party containers or machines may reject genetic operations. Automate integration is not provided. Legacy codex entries that cannot be immediately reconstructed are preserved and may resolve after a later exact observation; legacy single-allele carriers remain readable but do not participate in current engineering. Save regularly and report reproducible bugs with the SMAPI log, game/mod versions and reproduction steps.
 
 ### Crop resistance and growing seasons
 
@@ -60,7 +60,7 @@ Bird Resistance uses the number of favorable `Br` copies: 0 copies gives 0% prot
 
 ### 功能边界
 
-生长、再生、额外产量、售价等实际效果取决于表达性状与已接入游戏路径；部分性状仅用于评价或参考，并非所有性状均直接影响原版机制。正式支持的 46 种常规作物见[作物表](CROPS.md)。野生遗传材料保留兼容，但野外采集遗传与驯化暂缓；受管理植株巨型化暂时阻止。部分第三方机器、容器或未验证入口拒绝遗传操作，不提供 Automate 自动化接入。建议备份存档；报告问题时附 SMAPI 日志、版本和复现步骤。
+生长、再生、额外产量、售价等实际效果取决于表达性状与已接入游戏路径；部分性状仅用于评价或参考，并非所有性状均直接影响原版机制。自动生成的[作物遗传参考资料](CROPS.md)列出 46 种官方作物，区分物种模板、始祖分布与个体基因型，并包含抗逆阈值、育种可达性与 Schema 限制。野生遗传材料保留兼容，但野外采集遗传与驯化暂缓；受管理植株巨型化暂时阻止。部分第三方机器、容器或未验证入口拒绝遗传操作，不提供 Automate 自动化接入。无法立即重建的旧图鉴知识原样保留，以后精确观察可解析；旧单等位基因载体仅保留历史读取，不参与当前工程。建议备份存档；报告问题时附 SMAPI 日志、版本和复现步骤。
 
 ### 抗逆与季节适应性
 

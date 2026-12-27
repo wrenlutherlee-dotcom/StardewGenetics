@@ -1,0 +1,691 @@
+{
+  "FormatVersion": 1,
+  "GameVersion": "1.6.15.24356",
+  "Source": "Content/Data/Crops.xnb",
+  "SourceSha256": "F8A4479265A9218BADF47D3324BFE6F2BE3F0EDE453CB06DB278CF77721AA4C8",
+  "Crops": {
+    "472": {
+      "Species": "StardewGenetics.Base.species.crop.parsnip",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "473": {
+      "Species": "StardewGenetics.Base.species.crop.green_bean",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        3,
+        4
+      ],
+      "RegrowDays": 3,
+      "HarvestMethod": "Grab"
+    },
+    "474": {
+      "Species": "StardewGenetics.Base.species.crop.cauliflower",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        4,
+        4,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "475": {
+      "Species": "StardewGenetics.Base.species.crop.potato",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        2,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "476": {
+      "Species": "StardewGenetics.Base.species.crop.garlic",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "273": {
+      "Species": "StardewGenetics.Base.species.crop.rice",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Scythe"
+    },
+    "831": {
+      "Species": "StardewGenetics.Base.species.crop.taro",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "477": {
+      "Species": "StardewGenetics.Base.species.crop.kale",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Scythe"
+    },
+    "478": {
+      "Species": "StardewGenetics.Base.species.crop.rhubarb",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        2,
+        2,
+        2,
+        3,
+        4
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "745": {
+      "Species": "StardewGenetics.Base.species.crop.strawberry",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": 4,
+      "HarvestMethod": "Grab"
+    },
+    "479": {
+      "Species": "StardewGenetics.Base.species.crop.melon",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        3,
+        3,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "480": {
+      "Species": "StardewGenetics.Base.species.crop.tomato",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        2,
+        2,
+        2,
+        2,
+        3
+      ],
+      "RegrowDays": 4,
+      "HarvestMethod": "Grab"
+    },
+    "481": {
+      "Species": "StardewGenetics.Base.species.crop.blueberry",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        3,
+        3,
+        4,
+        2
+      ],
+      "RegrowDays": 4,
+      "HarvestMethod": "Grab"
+    },
+    "482": {
+      "Species": "StardewGenetics.Base.species.crop.hot_pepper",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": 3,
+      "HarvestMethod": "Grab"
+    },
+    "483": {
+      "Species": "StardewGenetics.Base.species.crop.wheat",
+      "Seasons": [
+        "Summer",
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Scythe"
+    },
+    "484": {
+      "Species": "StardewGenetics.Base.species.crop.radish",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        2,
+        1,
+        2,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "485": {
+      "Species": "StardewGenetics.Base.species.crop.red_cabbage",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        2,
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "486": {
+      "Species": "StardewGenetics.Base.species.crop.starfruit",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        2,
+        3,
+        2,
+        3,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "833": {
+      "Species": "StardewGenetics.Base.species.crop.pineapple",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        3,
+        3,
+        4,
+        3
+      ],
+      "RegrowDays": 7,
+      "HarvestMethod": "Grab"
+    },
+    "433": {
+      "Species": "StardewGenetics.Base.species.crop.coffee_bean",
+      "Seasons": [
+        "Spring",
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        3,
+        2
+      ],
+      "RegrowDays": 2,
+      "HarvestMethod": "Grab"
+    },
+    "802": {
+      "Species": "StardewGenetics.Base.species.crop.cactus_fruit",
+      "Seasons": [
+        "Spring",
+        "Summer",
+        "Fall",
+        "Winter"
+      ],
+      "DaysInPhase": [
+        2,
+        2,
+        2,
+        3,
+        3
+      ],
+      "RegrowDays": 3,
+      "HarvestMethod": "Grab"
+    },
+    "487": {
+      "Species": "StardewGenetics.Base.species.crop.corn",
+      "Seasons": [
+        "Summer",
+        "Fall"
+      ],
+      "DaysInPhase": [
+        2,
+        3,
+        3,
+        3,
+        3
+      ],
+      "RegrowDays": 4,
+      "HarvestMethod": "Grab"
+    },
+    "302": {
+      "Species": "StardewGenetics.Base.species.crop.hops",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        2,
+        3,
+        4
+      ],
+      "RegrowDays": 1,
+      "HarvestMethod": "Grab"
+    },
+    "301": {
+      "Species": "StardewGenetics.Base.species.crop.grape",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        2,
+        3,
+        3
+      ],
+      "RegrowDays": 3,
+      "HarvestMethod": "Grab"
+    },
+    "299": {
+      "Species": "StardewGenetics.Base.species.crop.amaranth",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Scythe"
+    },
+    "488": {
+      "Species": "StardewGenetics.Base.species.crop.eggplant",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": 5,
+      "HarvestMethod": "Grab"
+    },
+    "489": {
+      "Species": "StardewGenetics.Base.species.crop.artichoke",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        2,
+        2,
+        1,
+        2,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "490": {
+      "Species": "StardewGenetics.Base.species.crop.pumpkin",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        3,
+        4,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "491": {
+      "Species": "StardewGenetics.Base.species.crop.bok_choy",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "492": {
+      "Species": "StardewGenetics.Base.species.crop.yam",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        3,
+        3,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "493": {
+      "Species": "StardewGenetics.Base.species.crop.cranberry",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        1,
+        1,
+        2
+      ],
+      "RegrowDays": 5,
+      "HarvestMethod": "Grab"
+    },
+    "494": {
+      "Species": "StardewGenetics.Base.species.crop.beet",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "499": {
+      "Species": "StardewGenetics.Base.species.crop.ancient_fruit",
+      "Seasons": [
+        "Spring",
+        "Summer",
+        "Fall"
+      ],
+      "DaysInPhase": [
+        2,
+        7,
+        7,
+        7,
+        5
+      ],
+      "RegrowDays": 7,
+      "HarvestMethod": "Grab"
+    },
+    "427": {
+      "Species": "StardewGenetics.Base.species.crop.tulip",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "429": {
+      "Species": "StardewGenetics.Base.species.crop.blue_jazz",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "453": {
+      "Species": "StardewGenetics.Base.species.crop.poppy",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "455": {
+      "Species": "StardewGenetics.Base.species.crop.summer_spangle",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        3,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "431": {
+      "Species": "StardewGenetics.Base.species.crop.sunflower",
+      "Seasons": [
+        "Summer",
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        3,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "425": {
+      "Species": "StardewGenetics.Base.species.crop.fairy_rose",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        4,
+        4,
+        3
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "347": {
+      "Species": "StardewGenetics.Base.species.crop.sweet_gem_berry",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        2,
+        4,
+        6,
+        6,
+        6
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "885": {
+      "Species": "StardewGenetics.Base.species.crop.fiber",
+      "Seasons": [
+        "Spring",
+        "Summer",
+        "Fall",
+        "Winter"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Scythe"
+    },
+    "890": {
+      "Species": "StardewGenetics.Base.species.crop.qi_fruit",
+      "Seasons": [
+        "Spring",
+        "Summer",
+        "Fall",
+        "Winter"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "CarrotSeeds": {
+      "Species": "StardewGenetics.Base.species.crop.carrot",
+      "Seasons": [
+        "Spring"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    },
+    "SummerSquashSeeds": {
+      "Species": "StardewGenetics.Base.species.crop.summer_squash",
+      "Seasons": [
+        "Summer"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "RegrowDays": 3,
+      "HarvestMethod": "Grab"
+    },
+    "BroccoliSeeds": {
+      "Species": "StardewGenetics.Base.species.crop.broccoli",
+      "Seasons": [
+        "Fall"
+      ],
+      "DaysInPhase": [
+        1,
+        2,
+        2,
+        3
+      ],
+      "RegrowDays": 4,
+      "HarvestMethod": "Grab"
+    },
+    "PowdermelonSeeds": {
+      "Species": "StardewGenetics.Base.species.crop.powdermelon",
+      "Seasons": [
+        "Winter"
+      ],
+      "DaysInPhase": [
+        1,
+        1,
+        1,
+        2,
+        2
+      ],
+      "RegrowDays": -1,
+      "HarvestMethod": "Grab"
+    }
+  }
+}
