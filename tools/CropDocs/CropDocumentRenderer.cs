@@ -436,11 +436,11 @@ internal sealed class CropDocumentRenderer
         var spec = analysis.TargetTraits.Single(trait => trait.Kind == TargetTraitKind.ContinuousHarvest);
         H(4, "ContinuousHarvest");
         P(S(
-            "Continuous Harvest is an all-copy recessive condition. Every expected copy of the locus on the real chromosome structure must carry the favorable `Ch` allele; any unfavorable `ch`, a missing copy, or a suppressed/dosage-incomplete value prevents expression. A material carrying some `Ch` without full expression is displayed as carried-but-not-expressed and behaves like its vanilla counterpart. A missing favorable homozygote must never be counted as homozygous because the Schema/template knows the locus.",
-            "持续收获是全应有副本隐性条件。真实染色体结构上每个应有副本都必须携带有利等位基因 `Ch`；任何不利 `ch`、缺失副本、被抑制或剂量不足都会阻止表达。只携带部分 `Ch` 但未完整表达的材料会显示为“携带但未表达”，并保持原版行为。不能因为 Schema/模板知道某位点就把缺失副本算作有利纯合。"));
+            "Continuous Harvest is an all-copy recessive condition. Every expected copy of the locus on the real chromosome structure must carry the favorable `Ch` allele; any unfavorable `ch`, a missing copy, or a suppressed/dosage-incomplete value prevents expression. A material carrying some `Ch` without full expression is displayed as carried-but-not-expressed and follows single-harvest behavior. A missing favorable homozygote must never be counted as homozygous because the Schema/template knows the locus. All 16 official natively repeat-harvesting crops start with every copy of this locus fixed to `Ch`; natively single-harvest crops do not carry it in their official templates.",
+            "持续收获是全应有副本隐性条件。真实染色体结构上每个应有副本都必须携带有利等位基因 `Ch`；任何不利 `ch`、缺失副本、被抑制或剂量不足都会阻止表达。只携带部分 `Ch` 但未完整表达的材料会显示为“携带但未表达”，并按一次性收获处理。不能因为 Schema/模板知道某位点就把缺失副本算作有利纯合。官方 16 种原版重复收获作物的模板均固定为全部副本 `Ch`；原本一次性收获作物的官方模板不含该位点。"));
         P(S(
-            "Native repeat-harvest crops keep their existing regrowth rule; Continuous Harvest does not replace it. For a natively single-harvest crop, only full expression and reliable vanilla mature days make the plant regrow after harvest. With `M` = sum of vanilla `DaysInPhase` (no genetic growth speed and no fertilizer re-application), `lower = max(2, ceil(0.75 × M))`: if a valid RegrowthRate speed exists, `period = max(lower, ceil(M / speed))`; with no valid speed, the candidate remains `M`, so the result is `M`. This differs from the lower bound being a default. Missing, negative, all-zero, over-summing phase data or an overflowing result falls back to vanilla single-harvest behavior. A native repeat crop never uses this new formula.",
-            "原版重复收获作物继续使用既有再生规则；持续收获不替换它。对原本一次性收获的作物，只有完整表达且原版成熟数据可靠时，收获后才会保留植株并进入再生。令 `M` 为原版 `DaysInPhase` 总和（不应用遗传初速和肥料二次修正），`lower = max(2, ceil(0.75 × M))`：若存在有效 RegrowthRate 速度，`period = max(lower, ceil(M / speed))`；没有有效速度时候选值保持为 `M`，因此结果是 `M`，而不是把 75% 下限当默认值。成熟数据缺失、负数、全零、求和溢出或结果溢出时回退为原版一次性收获。原本重复收获的作物不会套用该新公式。"));
+            "Only full expression keeps the plant after harvest. A natively repeat-harvesting crop uses its vanilla regrow days and base period; a natively single-harvest crop uses reliable vanilla mature days instead. With `M` = sum of vanilla `DaysInPhase` (no genetic growth speed and no fertilizer re-application), `lower = max(2, ceil(0.75 × M))`: if a valid RegrowthRate speed exists, `period = max(lower, ceil(M / speed))`; with no valid speed, the candidate remains `M`, so the result is `M`. This differs from the lower bound being a default. Missing, negative, all-zero, over-summing phase data or an overflowing result falls back to single-harvest behavior. Without expression, even a natively repeat-harvesting crop is removed after harvest.",
+            "只有完整表达才在收获后保留植株。原版重复收获作物采用原版再生天数作为基础周期；原本一次性收获作物改为使用可靠的原版成熟天数。令 `M` 为原版 `DaysInPhase` 总和（不应用遗传初速和肥料二次修正），`lower = max(2, ceil(0.75 × M))`：若存在有效 RegrowthRate 速度，`period = max(lower, ceil(M / speed))`；没有有效速度时候选值保持为 `M`，因此结果是 `M`，而不是把 75% 下限当默认值。成熟数据缺失、负数、全零、求和溢出或结果溢出时回退为一次性收获。未表达时，原版重复收获作物也会在收获后移除。"));
         P(S(
             "The new period is initialized once after a successful harvest through the existing harvest transaction; it is not a change to first growth, a new growth stage, or a daily tick. The official definitions include no natural mutation direction for this locus; it enters a lineage through initial template/founder material or through engineering where the Schema and a donor permit it.",
             "新周期仅在成功收获后经既有收获事务初始化一次；它不是首次生长修改、不会新增生长阶段，也不会逐日重算。当前官方定义没有该位点的自然突变方向；它只能通过初始模板/始祖材料，或在 Schema 与供体允许时通过工程进入家系。"));
@@ -548,7 +548,7 @@ internal sealed class CropDocumentRenderer
         "flower_color" => S("Bound dyeable flower/crop color and colored harvest output; it does not alter genetics of the colored object.", "已绑定可染色花卉/作物的颜色与彩色收获输出；不改变彩色物品的遗传信息。"),
         "cold_resistance" or "heat_resistance" or "drought_resistance" =>
             S("Real season growth/survival, planting or deterministic consecutive-dry protection as described above; no soil/weather writes.", "按上文影响真实跨季生长/存活、播种或确定性连续缺水保护；不写土壤/天气。"),
-        "continuous_harvest" => S("Full-expression trigger for the new regrowth behavior of native single-harvest crops; native repeat crops keep their existing rule.", "作为原本一次性作物新再生行为的完整表达触发器；原版重复收获作物保留既有规则。"),
+        "continuous_harvest" => S("Full-expression trigger for regrowth on every crop; native repeat crops use vanilla regrow days, single-harvest crops use the new-period formula, and any ch suppresses regrowth.", "所有作物再生的完整表达触发器；原版重复收获作物采用原版再生天数，原本一次性作物采用新周期公式，任一 ch 抑制表达且不进入再生。"),
         "bird_resistance" => S("Final crow destruction branch only; 0/60/100% thresholds; no extra crows, retargeting or attacks.", "仅最终乌鸦销毁分支；0/60/100% 阈值；不新增乌鸦、重选目标或攻击次数。"),
         "genetic_stability" => S("Maturity mutation gate from Stability; it does not remove segregation or make an unstable genotype impossible to differ in offspring.", "由 Stability 决定的成熟突变门槛；不会消除分离，也不保证不稳定基因型不会产生不同后代。"),
         "recombination_tendency" => S("Core segregation/recombination-rate logic; a phenotype display value, not a Host price or appearance hook.", "Core 分离/重组率逻辑；表型展示值，不是 Host 售价或外观挂钩。"),
@@ -756,8 +756,8 @@ internal sealed class CropDocumentRenderer
     {
         int copies = facts.Dose!.Length - 1;
         if (crop.Vanilla.RegrowDays > 0)
-            return S($"All {CopiesLabel(copies)} must be Ch; native repeat crop keeps its existing regrowth rule (base {crop.Vanilla.RegrowDays} d).",
-                $"全部 {copies} 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 {crop.Vanilla.RegrowDays} 天）。");
+            return S($"All {CopiesLabel(copies)} must be Ch; when expressed, native repeat crop uses base {crop.Vanilla.RegrowDays} d and RegrowthRate; otherwise no regrowth.",
+                $"全部 {copies} 个副本为 Ch；表达时原版重复收获作物采用基础 {crop.Vanilla.RegrowDays} 天并受 RegrowthRate 影响；未表达则不进入再生。");
         int mature = crop.Vanilla.DaysInPhase.Sum();
         double speed = crop.Traits["RegrowthRate"].CeilingValue;
         int? withSpeed = ContinuousPeriod(mature, speed);
@@ -806,8 +806,8 @@ internal sealed class CropDocumentRenderer
             S($"{CopiesLabel(copies)} = ×{Num(values[copies])}", $"{copies} 副本 = ×{Num(values[copies])}"));
         string all = string.Join("; ", parts) + ".";
         if (crop.Vanilla.RegrowDays > 0)
-            return all + S($" Native repeat: period = max(1, round({crop.Vanilla.RegrowDays} / speed, AwayFromZero)).",
-                $" 原版重复收获：周期 = max(1, round({crop.Vanilla.RegrowDays} / speed, AwayFromZero))。");
+            return all + S($" Native repeat when Ch is expressed: period = max(1, round({crop.Vanilla.RegrowDays} / speed, AwayFromZero)); otherwise no regrowth.",
+                $" 原版重复收获在 Ch 表达时：周期 = max(1, round({crop.Vanilla.RegrowDays} / speed, AwayFromZero))；未表达则不进入再生。");
         return all + S(" On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed.",
             " 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。");
     }
@@ -1204,8 +1204,8 @@ internal sealed class CropDocumentRenderer
     private string? RegrowthExample(CropModel crop, TraitFacts facts)
     {
         if (crop.Vanilla.RegrowDays > 0)
-            return S($"Cycle: native repeat has base {crop.Vanilla.RegrowDays} d; R shortens it by max(1, round(days / speed, AwayFromZero)); Ch does not change that rule.",
-                $"周期：原版重复收获基础 {crop.Vanilla.RegrowDays} 天；R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；Ch 不改变该规则。");
+            return S($"Cycle: when all copies are Ch, native repeat uses base {crop.Vanilla.RegrowDays} d and R shortens it by max(1, round(days / speed, AwayFromZero)); without full expression it is single-harvest.",
+                $"周期：全部副本为 Ch 时，原版重复收获采用基础 {crop.Vanilla.RegrowDays} 天，R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；未完整表达时按一次性收获处理。");
         int mature = crop.Vanilla.DaysInPhase.Sum();
         double speed = crop.Traits["RegrowthRate"].CeilingValue;
         return S($"Cycle: originally single-harvest; when all copies Ch are expressed, the new period is {mature} d without R and {ContinuousPeriod(mature, speed)?.ToString(CultureInfo.InvariantCulture) ?? "—"} d with max R ×{Num(speed)} (lower bound {LowerBound(mature)?.ToString(CultureInfo.InvariantCulture) ?? "—"} d).",

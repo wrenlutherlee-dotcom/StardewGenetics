@@ -433,7 +433,9 @@ public sealed class B95HarvestTraitsTests
             slots,StringComparison.Ordinal);
         Assert.Contains("traitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,traitValues",
             slots,StringComparison.Ordinal);
-        Assert.Contains("traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)",
+        Assert.Contains("HostHarvestTraits.ResolveRegrowthDays(vanillaRegrowDays",
+            slots,StringComparison.Ordinal);
+        Assert.DoesNotContain("traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)",
             slots,StringComparison.Ordinal);
         Assert.Contains("int groundCount=junimo?0:groundRoute?quantity:Math.Max(0,quantity-1);",
             slots,StringComparison.Ordinal);
@@ -442,11 +444,9 @@ public sealed class B95HarvestTraitsTests
         Assert.Contains("AdditionalOutputAddresses=outputAddresses.Skip(1).ToArray()",slots,StringComparison.Ordinal);
         Assert.Contains("OrdinarySideProductId=harvest.OrdinarySideProductId",slots,StringComparison.Ordinal);
         Assert.Contains("HarvestQuantity=quantity,HarvestQuality=harvest.Quality",slots,StringComparison.Ordinal);
-        Assert.Contains("regrowDays=proof.TraitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)",
-            slots,StringComparison.Ordinal);
         Assert.True(slots.IndexOf("traitPlanner?.ApplyYield(",StringComparison.Ordinal)<
             slots.IndexOf("var outputs=new List<SmapiHarvestOutputSlot>(quantity);",StringComparison.Ordinal));
-        Assert.True(slots.IndexOf("traitPlanner?.ApplyRegrowth(",StringComparison.Ordinal)<
+        Assert.True(slots.IndexOf("HostHarvestTraits.ResolveRegrowthDays(vanillaRegrowDays",StringComparison.Ordinal)<
             slots.IndexOf("bool scythe=isForcedScytheHarvest",StringComparison.Ordinal));
         Assert.DoesNotContain("ApplyYield(quantity",slots,StringComparison.Ordinal);
         Assert.DoesNotContain("ApplyRegrowth(proof.RegrowDays",slots,StringComparison.Ordinal);

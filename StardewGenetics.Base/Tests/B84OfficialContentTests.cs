@@ -178,7 +178,7 @@ public sealed class B84OfficialContentTests
             var loci=schema!.Loci.ToDictionary(locus=>locus.Id,StringComparer.Ordinal);
             Assert.True(species.InitialGenes.Count>=3);
             Assert.True(species.InitialGenes.Count<=(wild?8:species.Id==BaseOfficialContent.StrawberrySpeciesId||
-                species.Id==BaseOfficialContent.GrapeSpeciesId?20:8));
+                species.Id==BaseOfficialContent.GrapeSpeciesId?20:9));
             Assert.Equal(wild?2:species.Id==BaseOfficialContent.StrawberrySpeciesId?4:
                 species.Id==BaseOfficialContent.GrapeSpeciesId?3:2,species.InitialPloidy);
             var template=core.InitialMaterials.Create(species.Id);

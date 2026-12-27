@@ -1567,6 +1567,10 @@
         "Yield": [
           "B",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -1596,6 +1600,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1625,6 +1633,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1654,6 +1666,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1683,6 +1699,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1712,6 +1732,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1741,6 +1765,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1770,6 +1798,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1799,6 +1831,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1828,6 +1864,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1857,6 +1897,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1886,6 +1930,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1915,6 +1963,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1944,6 +1996,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -1973,6 +2029,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2002,6 +2062,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2031,6 +2095,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2060,6 +2128,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2089,6 +2161,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2118,6 +2194,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2147,6 +2227,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2176,6 +2260,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2205,6 +2293,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2234,6 +2326,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -2263,6 +2359,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -7884,10 +7984,10 @@
           "br"
         ],
         "ContinuousHarvest": [
-          "ch",
-          "ch",
-          "ch",
-          "ch"
+          "Ch",
+          "Ch",
+          "Ch",
+          "Ch"
         ],
         "Gloss": [
           "Gl",
@@ -7980,9 +8080,9 @@
             ],
             "ContinuousHarvest": [
               "Ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8074,10 +8174,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8169,10 +8269,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -8264,10 +8364,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -8359,10 +8459,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -8454,10 +8554,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8549,10 +8649,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8644,10 +8744,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8739,10 +8839,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8834,10 +8934,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8929,10 +9029,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -8943,196 +9043,6 @@
             "GrowthRate": [
               "A",
               "a",
-              "a",
-              "a"
-            ],
-            "Healing": [
-              "h",
-              "h",
-              "h",
-              "h"
-            ],
-            "MarketValue": [
-              "V",
-              "v",
-              "v",
-              "v"
-            ],
-            "Nutrition": [
-              "e",
-              "e",
-              "e",
-              "e"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "rm",
-              "rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "S",
-              "S",
-              "S"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw",
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "B",
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar",
-              "ar",
-              "ar"
-            ],
-            "BirdResistance": [
-              "br",
-              "br",
-              "br",
-              "br"
-            ],
-            "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
-            ],
-            "Gloss": [
-              "Gl",
-              "Gl",
-              "gl",
-              "gl"
-            ],
-            "GrowthRate": [
-              "a",
-              "a",
-              "a",
-              "a"
-            ],
-            "Healing": [
-              "h",
-              "h",
-              "h",
-              "h"
-            ],
-            "MarketValue": [
-              "V",
-              "v",
-              "v",
-              "v"
-            ],
-            "Nutrition": [
-              "e",
-              "e",
-              "e",
-              "e"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "Rm",
-              "rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "s",
-              "s",
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "Sw",
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "B",
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar",
-              "ar",
-              "ar"
-            ],
-            "BirdResistance": [
-              "br",
-              "br",
-              "br",
-              "br"
-            ],
-            "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
-            ],
-            "Gloss": [
-              "Gl",
-              "Gl",
-              "gl",
-              "gl"
-            ],
-            "GrowthRate": [
-              "A",
-              "A",
               "a",
               "a"
             ],
@@ -9180,6 +9090,196 @@
             ],
             "Sweetness": [
               "Sw",
+              "sw",
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "B",
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "h",
+              "h",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "V",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "e",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "s",
+              "s",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw",
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "B",
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "A",
+              "A",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "h",
+              "h",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "V",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "e",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "rm",
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S",
+              "S",
+              "S"
+            ],
+            "Sweetness": [
+              "Sw",
               "Sw",
               "sw",
               "sw"
@@ -9214,10 +9314,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9309,10 +9409,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9404,10 +9504,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9499,10 +9599,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9594,10 +9694,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9689,10 +9789,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9784,10 +9884,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9879,10 +9979,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -9974,10 +10074,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -10069,10 +10169,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -10164,10 +10264,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -10259,10 +10359,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -10354,10 +10454,10 @@
               "br"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -10462,16 +10562,6 @@
                 "Weight": 3
               }
             ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
-              }
-            ],
             "BirdResistance": [
               {
                 "Allele": "Br",
@@ -10519,16 +10609,6 @@
               {
                 "Allele": "Sx",
                 "Weight": 2
-              }
-            ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
               }
             ],
             "BirdResistance": [
@@ -11538,8 +11618,8 @@
           "ar"
         ],
         "ContinuousHarvest": [
-          "ch",
-          "ch"
+          "Ch",
+          "Ch"
         ],
         "GrowthRate": [
           "a",
@@ -11575,8 +11655,8 @@
               "Ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11612,8 +11692,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11649,8 +11729,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11686,8 +11766,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11723,8 +11803,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11760,8 +11840,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11797,8 +11877,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11834,8 +11914,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11871,8 +11951,8 @@
               "Ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11908,8 +11988,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11945,8 +12025,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -11982,8 +12062,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12019,8 +12099,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12056,8 +12136,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12093,8 +12173,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12130,8 +12210,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12167,8 +12247,8 @@
               "Ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12204,8 +12284,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12241,8 +12321,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12278,8 +12358,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "A",
@@ -12315,8 +12395,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12352,8 +12432,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12389,8 +12469,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12426,8 +12506,8 @@
               "ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12463,8 +12543,8 @@
               "Ar"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12501,7 +12581,7 @@
             ],
             "ContinuousHarvest": [
               "Ch",
-              "ch"
+              "Ch"
             ],
             "GrowthRate": [
               "a",
@@ -12599,16 +12679,6 @@
                 "Allele": "b",
                 "Weight": 18
               }
-            ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
-              }
             ]
           }
         },
@@ -12684,16 +12754,6 @@
                 "Allele": "b",
                 "Weight": 14
               }
-            ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
-              }
             ]
           }
         }
@@ -12738,6 +12798,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -12775,6 +12839,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12812,6 +12880,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12849,6 +12921,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12886,6 +12962,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12923,6 +13003,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12960,6 +13044,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -12997,6 +13085,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13034,6 +13126,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13071,6 +13167,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13108,6 +13208,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13145,6 +13249,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13182,6 +13290,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13219,6 +13331,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13256,6 +13372,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13293,6 +13413,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13330,6 +13454,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13367,6 +13495,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13404,6 +13536,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13441,6 +13577,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13478,6 +13618,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13515,6 +13659,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13552,6 +13700,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13589,6 +13741,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13626,6 +13782,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13663,6 +13823,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -13782,6 +13946,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -13811,6 +13979,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13840,6 +14012,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13869,6 +14045,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13898,6 +14078,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13927,6 +14111,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13956,6 +14144,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -13985,6 +14177,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14014,6 +14210,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14043,6 +14243,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14072,6 +14276,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14101,6 +14309,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14130,6 +14342,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14159,6 +14375,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14188,6 +14408,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14217,6 +14441,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14246,6 +14474,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14275,6 +14507,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14304,6 +14540,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14333,6 +14573,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14362,64 +14606,10 @@
             "Yield": [
               "B",
               "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "GrowthRate": [
-              "A",
-              "a"
             ],
-            "Heat": [
-              "T",
-              "T"
-            ],
-            "RegrowthRate": [
-              "R",
-              "r"
-            ],
-            "Spiciness": [
-              "sp",
-              "sp"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "GrowthRate": [
-              "A",
-              "a"
-            ],
-            "Heat": [
-              "T",
-              "T"
-            ],
-            "RegrowthRate": [
-              "R",
-              "r"
-            ],
-            "Spiciness": [
-              "sp",
-              "sp"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Yield": [
-              "b",
-              "b"
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14449,6 +14639,76 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "GrowthRate": [
+              "A",
+              "a"
+            ],
+            "Heat": [
+              "T",
+              "T"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r"
+            ],
+            "Spiciness": [
+              "sp",
+              "sp"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "GrowthRate": [
+              "A",
+              "a"
+            ],
+            "Heat": [
+              "T",
+              "T"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r"
+            ],
+            "Spiciness": [
+              "sp",
+              "sp"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -14478,6 +14738,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -18259,6 +18523,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -18296,6 +18564,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18333,43 +18605,10 @@
             "Yield": [
               "b",
               "b"
-            ]
-          }
-        },
-        {
-          "Weight": 5,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac"
             ],
-            "Aroma": [
-              "ar",
-              "ar"
-            ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "Heat": [
-              "T",
-              "T"
-            ],
-            "RegrowthRate": [
-              "R",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18407,6 +18646,51 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
+            ]
+          }
+        },
+        {
+          "Weight": 5,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac"
+            ],
+            "Aroma": [
+              "ar",
+              "ar"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "Heat": [
+              "T",
+              "T"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18444,6 +18728,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18481,6 +18769,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18518,6 +18810,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18555,6 +18851,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18592,6 +18892,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18629,6 +18933,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18666,6 +18974,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18703,6 +19015,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18740,6 +19056,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18777,6 +19097,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18814,6 +19138,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18851,6 +19179,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18888,6 +19220,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18925,6 +19261,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18962,6 +19302,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -18999,6 +19343,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19036,6 +19384,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19073,6 +19425,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19110,6 +19466,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19147,6 +19507,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -19187,6 +19551,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -19220,6 +19588,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19253,6 +19625,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19286,6 +19662,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19319,6 +19699,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19352,6 +19736,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19385,6 +19773,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19418,6 +19810,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19451,6 +19847,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19484,6 +19884,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19517,6 +19921,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19550,6 +19958,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19583,6 +19995,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19616,6 +20032,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19649,6 +20069,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19682,6 +20106,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19715,6 +20143,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19748,6 +20180,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19781,6 +20217,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19814,6 +20254,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19847,6 +20291,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19880,6 +20328,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19913,6 +20365,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19946,6 +20402,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -19979,6 +20439,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20012,6 +20476,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -20133,6 +20601,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -20170,6 +20642,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20207,6 +20683,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20244,6 +20724,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20281,6 +20765,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20318,6 +20806,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20355,6 +20847,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20392,6 +20888,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20429,6 +20929,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20466,6 +20970,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20503,6 +21011,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20540,6 +21052,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20577,6 +21093,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20614,6 +21134,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20651,6 +21175,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20688,6 +21216,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20725,6 +21257,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20762,6 +21298,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20799,6 +21339,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20836,6 +21380,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20873,6 +21421,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20910,6 +21462,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20947,6 +21503,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -20984,6 +21544,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21021,6 +21585,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21058,6 +21626,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -21266,6 +21838,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -21299,6 +21875,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21332,6 +21912,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21365,6 +21949,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21398,6 +21986,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21431,6 +22023,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21464,6 +22060,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21497,6 +22097,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21530,6 +22134,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21563,6 +22171,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21596,6 +22208,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21629,6 +22245,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21662,6 +22282,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21695,6 +22319,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21728,6 +22356,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21761,6 +22393,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21794,6 +22430,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21827,6 +22467,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21860,6 +22504,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21893,6 +22541,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21926,6 +22578,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21959,6 +22615,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -21992,6 +22652,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22025,6 +22689,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22058,6 +22726,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22091,6 +22763,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -22279,6 +22955,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -22308,6 +22988,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22337,6 +23021,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22366,6 +23054,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22395,6 +23087,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22424,6 +23120,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22453,6 +23153,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22482,6 +23186,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22511,6 +23219,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22540,6 +23252,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22569,6 +23285,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22598,6 +23318,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22627,6 +23351,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22656,6 +23384,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22685,6 +23417,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22714,6 +23450,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22743,6 +23483,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22772,6 +23516,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22801,6 +23549,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22830,6 +23582,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22859,6 +23615,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22888,6 +23648,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22917,6 +23681,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22946,6 +23714,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -22975,6 +23747,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -23004,6 +23780,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -23170,9 +23950,9 @@
           "c"
         ],
         "ContinuousHarvest": [
-          "ch",
-          "ch",
-          "ch"
+          "Ch",
+          "Ch",
+          "Ch"
         ],
         "Gloss": [
           "Gl",
@@ -23245,9 +24025,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23320,9 +24100,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23395,9 +24175,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23470,9 +24250,9 @@
               "C"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23545,9 +24325,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23620,9 +24400,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23695,9 +24475,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23770,9 +24550,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23845,84 +24625,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
-            ],
-            "Gloss": [
-              "Gl",
-              "gl",
-              "gl"
-            ],
-            "GrowthRate": [
-              "a",
-              "a",
-              "a"
-            ],
-            "MarketValue": [
-              "v",
-              "v",
-              "v"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "Rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "R",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sg",
-              "Sg",
-              "sg"
-            ],
-            "Yield": [
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "Ar",
-              "ar"
-            ],
-            "BirdResistance": [
-              "br",
-              "br",
-              "br"
-            ],
-            "Cold": [
-              "c",
-              "c",
-              "c"
-            ],
-            "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -23990,14 +24695,89 @@
               "br"
             ],
             "Cold": [
+              "c",
+              "c",
+              "c"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch",
+              "Ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sg",
+              "Sg",
+              "sg"
+            ],
+            "Yield": [
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "Ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
+            "Cold": [
               "C",
               "c",
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24070,9 +24850,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24145,9 +24925,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24220,9 +25000,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24295,9 +25075,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24370,9 +25150,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -24445,9 +25225,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -24520,9 +25300,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24595,9 +25375,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24670,9 +25450,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -24745,9 +25525,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -24820,9 +25600,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -24895,9 +25675,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "gl",
@@ -24970,9 +25750,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -25045,9 +25825,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -25121,8 +25901,8 @@
             ],
             "ContinuousHarvest": [
               "Ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -25195,9 +25975,9 @@
               "c"
             ],
             "ContinuousHarvest": [
-              "ch",
-              "ch",
-              "ch"
+              "Ch",
+              "Ch",
+              "Ch"
             ],
             "Gloss": [
               "Gl",
@@ -25301,16 +26081,6 @@
                 "Weight": 9
               }
             ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
-              }
-            ],
             "BirdResistance": [
               {
                 "Allele": "Br",
@@ -25366,16 +26136,6 @@
                 "Weight": 18
               }
             ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
-              }
-            ],
             "BirdResistance": [
               {
                 "Allele": "Br",
@@ -25429,16 +26189,6 @@
               {
                 "Allele": "p",
                 "Weight": 16
-              }
-            ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
               }
             ],
             "BirdResistance": [
@@ -25498,16 +26248,6 @@
               {
                 "Allele": "b",
                 "Weight": 17
-              }
-            ],
-            "ContinuousHarvest": [
-              {
-                "Allele": "Ch",
-                "Weight": 1
-              },
-              {
-                "Allele": "ch",
-                "Weight": 99
               }
             ],
             "BirdResistance": [
@@ -26291,6 +27031,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -26324,6 +27068,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26357,6 +27105,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26390,6 +27142,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26423,6 +27179,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26456,6 +27216,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26489,6 +27253,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26522,6 +27290,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26555,6 +27327,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26588,6 +27364,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26621,6 +27401,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26654,6 +27438,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26687,6 +27475,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26720,6 +27512,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26753,6 +27549,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26786,6 +27586,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26819,6 +27623,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26852,6 +27660,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26885,6 +27697,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26918,6 +27734,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26951,6 +27771,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -26984,6 +27808,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -27017,6 +27845,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -27050,6 +27882,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -27083,6 +27919,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -27116,6 +27956,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -30868,6 +31712,10 @@
         "Yield": [
           "B",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -30897,6 +31745,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -30926,6 +31778,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -30955,6 +31811,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -30984,6 +31844,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31013,35 +31877,10 @@
             "Yield": [
               "b",
               "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "ac",
-              "ac"
             ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "Processing": [
-              "P",
-              "p"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "S"
-            ],
-            "Yield": [
-              "b",
-              "b"
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31071,6 +31910,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31100,6 +31943,43 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "ac",
+              "ac"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "Processing": [
+              "P",
+              "p"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31129,6 +32009,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31158,6 +32042,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31187,6 +32075,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31216,6 +32108,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31245,6 +32141,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31274,6 +32174,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31303,6 +32207,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31332,6 +32240,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31361,6 +32273,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31390,6 +32306,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31419,6 +32339,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31448,6 +32372,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31477,6 +32405,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31506,6 +32438,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31535,6 +32471,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31564,6 +32504,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -31593,6 +32537,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -32483,6 +33431,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -32520,6 +33472,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32557,6 +33513,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32594,6 +33554,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32631,6 +33595,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32668,6 +33636,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32705,6 +33677,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32742,6 +33718,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32779,6 +33759,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32816,6 +33800,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32853,6 +33841,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32890,6 +33882,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32927,6 +33923,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -32964,6 +33964,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33001,6 +34005,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33038,6 +34046,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33075,6 +34087,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33112,6 +34128,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33149,6 +34169,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33186,6 +34210,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33223,6 +34251,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33260,6 +34292,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33297,6 +34333,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33334,6 +34374,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -33371,6 +34415,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -40258,6 +41306,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -40295,6 +41347,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40332,6 +41388,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40369,6 +41429,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40406,6 +41470,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40443,6 +41511,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40480,6 +41552,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40517,6 +41593,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40554,6 +41634,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40591,6 +41675,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40628,6 +41716,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40665,6 +41757,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40702,6 +41798,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40739,6 +41839,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40776,6 +41880,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40813,6 +41921,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40850,6 +41962,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40887,6 +42003,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40924,6 +42044,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40961,6 +42085,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -40998,6 +42126,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41035,6 +42167,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41072,6 +42208,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41109,6 +42249,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41146,6 +42290,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41183,6 +42331,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -41219,6 +42371,10 @@
         "Yield": [
           "b",
           "b"
+        ],
+        "ContinuousHarvest": [
+          "Ch",
+          "Ch"
         ]
       },
       "InitialPopulation": [
@@ -41248,6 +42404,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41277,6 +42437,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41306,6 +42470,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41335,6 +42503,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41364,6 +42536,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41393,6 +42569,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41422,6 +42602,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41451,6 +42635,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41480,6 +42668,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41509,6 +42701,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41538,6 +42734,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41567,6 +42767,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41596,6 +42800,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41625,6 +42833,10 @@
             "Yield": [
               "B",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41654,6 +42866,10 @@
             "Yield": [
               "B",
               "B"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41683,6 +42899,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41712,6 +42932,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41741,6 +42965,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41770,6 +42998,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41799,6 +43031,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41828,6 +43064,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41857,6 +43097,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41886,6 +43130,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41915,6 +43163,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         },
@@ -41944,6 +43196,10 @@
             "Yield": [
               "b",
               "b"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "Ch"
             ]
           }
         }
@@ -61691,6 +62947,22 @@
         "ContinuousHarvest",
         "BirdResistance"
       ]
+    },
+    {
+      "Id": "StardewGenetics.Base.migration.alpha5d-continuous-present-v1",
+      "FromVersion": "1.0.0-alpha.5",
+      "AddedLoci": [],
+      "PreviousDefaults": {
+        "ContinuousHarvest": "ch"
+      }
+    },
+    {
+      "Id": "StardewGenetics.Base.migration.alpha5d-continuous-absent-v1",
+      "FromVersion": "1.0.0-alpha.5",
+      "AddedLoci": [],
+      "PreviousDefaults": {
+        "ContinuousHarvest": null
+      }
     }
   ]
 }

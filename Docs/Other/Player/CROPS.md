@@ -5,8 +5,8 @@
 > Generated reference. Do not edit by hand; regenerate with `dotnet run --project tools/CropDocs -c Release --`.
 > 自动生成参考资料，请勿手工修改；使用上方命令重新生成，使用 `--check` 进行逐字节一致性检查。
 >
-> Formal genetic asset: `StardewGenetics.Base/assets/genetics.json` (content version `1.3.0`, SHA-256 `57440F1128C594C6E82B98B5EA281F8144857D3381F2DE9979C48D516B985896`).
-> 正式遗传资产：`StardewGenetics.Base/assets/genetics.json`（内容版本 `1.3.0`，SHA-256 `57440F1128C594C6E82B98B5EA281F8144857D3381F2DE9979C48D516B985896`）。
+> Formal genetic asset: `StardewGenetics.Base/assets/genetics.json` (content version `1.3.0`, SHA-256 `97357DFE0DA8DB0474CD8408F4DF752EEB3E961BBD8B31E5BD6587B38F2FC27A`).
+> 正式遗传资产：`StardewGenetics.Base/assets/genetics.json`（内容版本 `1.3.0`，SHA-256 `97357DFE0DA8DB0474CD8408F4DF752EEB3E961BBD8B31E5BD6587B38F2FC27A`）。
 > Official crop policy: `StardewGenetics.Base/Gameplay/CropResistanceRules.cs`; vanilla crop snapshot: `tools/CropDocs/data/vanilla_crops.json` (Stardew Valley `1.6.15.24356`).
 > 官方作物策略：`StardewGenetics.Base/Gameplay/CropResistanceRules.cs`；原版作物快照：`tools/CropDocs/data/vanilla_crops.json`（星露谷 `1.6.15.24356`）。
 >
@@ -201,10 +201,10 @@ Protection applies only after the required number of consecutive dry days is rea
 #### ContinuousHarvest
 
 
-Continuous Harvest is an all-copy recessive condition. Every expected copy of the locus on the real chromosome structure must carry the favorable `Ch` allele; any unfavorable `ch`, a missing copy, or a suppressed/dosage-incomplete value prevents expression. A material carrying some `Ch` without full expression is displayed as carried-but-not-expressed and behaves like its vanilla counterpart. A missing favorable homozygote must never be counted as homozygous because the Schema/template knows the locus.
+Continuous Harvest is an all-copy recessive condition. Every expected copy of the locus on the real chromosome structure must carry the favorable `Ch` allele; any unfavorable `ch`, a missing copy, or a suppressed/dosage-incomplete value prevents expression. A material carrying some `Ch` without full expression is displayed as carried-but-not-expressed and follows single-harvest behavior. A missing favorable homozygote must never be counted as homozygous because the Schema/template knows the locus. All 16 official natively repeat-harvesting crops start with every copy of this locus fixed to `Ch`; natively single-harvest crops do not carry it in their official templates.
 
 
-Native repeat-harvest crops keep their existing regrowth rule; Continuous Harvest does not replace it. For a natively single-harvest crop, only full expression and reliable vanilla mature days make the plant regrow after harvest. With `M` = sum of vanilla `DaysInPhase` (no genetic growth speed and no fertilizer re-application), `lower = max(2, ceil(0.75 × M))`: if a valid RegrowthRate speed exists, `period = max(lower, ceil(M / speed))`; with no valid speed, the candidate remains `M`, so the result is `M`. This differs from the lower bound being a default. Missing, negative, all-zero, over-summing phase data or an overflowing result falls back to vanilla single-harvest behavior. A native repeat crop never uses this new formula.
+Only full expression keeps the plant after harvest. A natively repeat-harvesting crop uses its vanilla regrow days and base period; a natively single-harvest crop uses reliable vanilla mature days instead. With `M` = sum of vanilla `DaysInPhase` (no genetic growth speed and no fertilizer re-application), `lower = max(2, ceil(0.75 × M))`: if a valid RegrowthRate speed exists, `period = max(lower, ceil(M / speed))`; with no valid speed, the candidate remains `M`, so the result is `M`. This differs from the lower bound being a default. Missing, negative, all-zero, over-summing phase data or an overflowing result falls back to single-harvest behavior. Without expression, even a natively repeat-harvesting crop is removed after harvest.
 
 
 The new period is initialized once after a successful harvest through the existing harvest transaction; it is not a change to first growth, a new growth stage, or a daily tick. The official definitions include no natural mutation direction for this locus; it enters a lineage through initial template/founder material or through engineering where the Schema and a donor permit it.
@@ -270,7 +270,7 @@ The table below is a status summary for the current Alpha.5-F code, not a claim 
 | Cold Resistance | Integrated (automated candidate; in-game pending) | Real season growth/survival, planting or deterministic consecutive-dry protection as described above; no soil/weather writes. |
 | Heat Resistance | Integrated (automated candidate; in-game pending) | Real season growth/survival, planting or deterministic consecutive-dry protection as described above; no soil/weather writes. |
 | Drought Resistance | Integrated (automated candidate; in-game pending) | Real season growth/survival, planting or deterministic consecutive-dry protection as described above; no soil/weather writes. |
-| Continuous Harvest | Integrated (automated candidate; in-game pending) | Full-expression trigger for the new regrowth behavior of native single-harvest crops; native repeat crops keep their existing rule. |
+| Continuous Harvest | Integrated (automated candidate; in-game pending) | Full-expression trigger for regrowth on every crop; native repeat crops use vanilla regrow days, single-harvest crops use the new-period formula, and any ch suppresses regrowth. |
 | Bird Resistance | Integrated (automated candidate; in-game pending) | Final crow destruction branch only; 0/60/100% thresholds; no extra crows, retargeting or attacks. |
 | Genetic Stability | Integrated (automated candidate; in-game pending) | Maturity mutation gate from Stability; it does not remove segregation or make an unstable genotype impossible to differ in offspring. |
 | Recombination Tendency | Integrated (automated candidate; in-game pending) | Core segregation/recombination-rate logic; a phenotype display value, not a Host price or appearance hook. |
@@ -303,7 +303,7 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | ColdTolerance (Cold Tolerance) | 6 | 6 | 6 | 6 | 39 | 39 | 45 | 1 |
 | HeatTolerance (Heat Tolerance) | 10 | 10 | 10 | 10 | 34 | 34 | 44 | 2 |
 | DroughtTolerance (Drought Tolerance) | 6 | 6 | 6 | 6 | 38 | 38 | 44 | 2 |
-| ContinuousHarvest (Continuous Harvest) | 3 | 3 | 3 | 0 | 43 | 43 | 46 | 0 |
+| ContinuousHarvest (Continuous Harvest) | 16 | 16 | 16 | 0 | 30 | 30 | 46 | 0 |
 | BirdResistance (Bird Resistance) | 3 | 3 | 3 | 0 | 43 | 43 | 46 | 0 |
 | RegrowthRate (Regrowth Speed) | 16 | 16 | 16 | 16 | 30 | 30 | 46 | 0 |
 
@@ -636,52 +636,52 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 
 | Crop | Template | Default founder | Traditional | Mutation | Lv5 | Lv8 | Compatible donor | Theoretical ceiling |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Parsnip | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Green Bean | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Cauliflower | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Potato | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Garlic | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Unmilled Rice | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Taro Root | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Kale | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Rhubarb | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
+| Parsnip | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Green Bean | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Tomato (same Schema) | all 2 copies Ch (value 1) |
+| Cauliflower | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Potato | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Garlic | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Unmilled Rice | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Taro Root | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Kale | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Rhubarb | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
 | Strawberry | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Self (Strawberry; same species/Schema) | all 4 copies Ch (value 1) |
-| Melon | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Tomato | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Self (Tomato; same species/Schema) | all 2 copies Ch (value 1) |
-| Blueberry | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Hot Pepper | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Wheat | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Radish | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Red Cabbage | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Starfruit | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Pineapple | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Coffee Bean | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Cactus Fruit | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Corn | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Hops | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
+| Melon | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Tomato | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Blueberry | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Hot Pepper | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Wheat | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Radish | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Red Cabbage | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Starfruit | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Pineapple | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Coffee Bean | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Cactus Fruit | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Corn | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Hops | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
 | Grape | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Self (Grape; same species/Schema) | all 3 copies Ch (value 1) |
-| Amaranth | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Eggplant | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Artichoke | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Pumpkin | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Bok Choy | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Yam | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Cranberries | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Beet | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Ancient Fruit | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Tulip | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Blue Jazz | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Poppy | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Summer Spangle | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Sunflower | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Fairy Rose | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Sweet Gem Berry | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Fiber | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Qi Fruit | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Carrot | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Summer Squash | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Broccoli | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
-| Powdermelon | No | No | No | No (locus absent) | Yes | Yes | Tomato (same Schema) | all 2 copies Ch (value 1) |
+| Amaranth | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Eggplant | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Artichoke | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Pumpkin | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Bok Choy | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Yam | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Cranberries | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Beet | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Ancient Fruit | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Tulip | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Blue Jazz | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Poppy | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Summer Spangle | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Sunflower | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Fairy Rose | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Sweet Gem Berry | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Fiber | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Qi Fruit | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Carrot | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Summer Squash | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Broccoli | Yes | Yes | Yes | No (no mutation rule) | Present | Present | Green Bean (same Schema) | all 2 copies Ch (value 1) |
+| Powdermelon | No | No | No | No (locus absent) | Yes | Yes | Green Bean (same Schema) | all 2 copies Ch (value 1) |
 
 
 ##### Gameplay threshold and structural limit
@@ -689,7 +689,7 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Crop | Threshold / needed copies | Schema / genetic-structure limit |
 | --- | --- | --- |
 | Parsnip | After engineering introduction: All 2 copies must be Ch. New period: no R = 4 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Green Bean | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 3 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Green Bean | All 2 copies must be Ch; when expressed, native repeat crop uses base 3 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Cauliflower | After engineering introduction: All 2 copies must be Ch. New period: no R = 12 d; with max R ×1.45 = 9 d; lower bound 9 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Potato | After engineering introduction: All 2 copies must be Ch. New period: no R = 6 d; with max R ×1.45 = 5 d; lower bound 5 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Garlic | After engineering introduction: All 2 copies must be Ch. New period: no R = 4 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Spiciness, Yield). Final child must be complete and viable (ploidy 2–2). |
@@ -697,30 +697,30 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Taro Root | After engineering introduction: All 2 copies must be Ch. New period: no R = 10 d; with max R ×1.45 = 8 d; lower bound 8 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Kale | After engineering introduction: All 2 copies must be Ch. New period: no R = 6 d; with max R ×1.45 = 5 d; lower bound 5 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Rhubarb | After engineering introduction: All 2 copies must be Ch. New period: no R = 13 d; with max R ×1.45 = 10 d; lower bound 10 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Strawberry | All 4 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 4 d). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 3–5). Missing copies are not auto-filled. |
+| Strawberry | All 4 copies must be Ch; when expressed, native repeat crop uses base 4 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 3–5). Missing copies are not auto-filled. |
 | Melon | After engineering introduction: All 2 copies must be Ch. New period: no R = 12 d; with max R ×1.45 = 9 d; lower bound 9 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Tomato | All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 4 d). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Blueberry | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 4 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Hot Pepper | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 3 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Spiciness, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Tomato | All 2 copies must be Ch; when expressed, native repeat crop uses base 4 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Blueberry | All 2 copies must be Ch; when expressed, native repeat crop uses base 4 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Hot Pepper | All 2 copies must be Ch; when expressed, native repeat crop uses base 3 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Wheat | After engineering introduction: All 2 copies must be Ch. New period: no R = 4 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Radish | After engineering introduction: All 2 copies must be Ch. New period: no R = 6 d; with max R ×1.45 = 5 d; lower bound 5 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Spiciness, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Red Cabbage | After engineering introduction: All 2 copies must be Ch. New period: no R = 9 d; with max R ×1.45 = 7 d; lower bound 7 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Starfruit | After engineering introduction: All 2 copies must be Ch. New period: no R = 13 d; with max R ×1.45 = 10 d; lower bound 10 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Pineapple | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 7 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Coffee Bean | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 2 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Cactus Fruit | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 3 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Corn | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 4 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Hops | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 1 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Grape | All 3 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 3 d). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–4). Missing copies are not auto-filled. |
+| Pineapple | All 2 copies must be Ch; when expressed, native repeat crop uses base 7 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Coffee Bean | All 2 copies must be Ch; when expressed, native repeat crop uses base 2 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Cactus Fruit | All 2 copies must be Ch; when expressed, native repeat crop uses base 3 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Corn | All 2 copies must be Ch; when expressed, native repeat crop uses base 4 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Hops | All 2 copies must be Ch; when expressed, native repeat crop uses base 1 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Grape | All 3 copies must be Ch; when expressed, native repeat crop uses base 3 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–4). Missing copies are not auto-filled. |
 | Amaranth | After engineering introduction: All 2 copies must be Ch. New period: no R = 7 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Eggplant | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 5 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Eggplant | All 2 copies must be Ch; when expressed, native repeat crop uses base 5 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Artichoke | After engineering introduction: All 2 copies must be Ch. New period: no R = 8 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Pumpkin | After engineering introduction: All 2 copies must be Ch. New period: no R = 13 d; with max R ×1.45 = 10 d; lower bound 10 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Bok Choy | After engineering introduction: All 2 copies must be Ch. New period: no R = 4 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Yam | After engineering introduction: All 2 copies must be Ch. New period: no R = 10 d; with max R ×1.45 = 8 d; lower bound 8 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Cranberries | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 5 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Cranberries | All 2 copies must be Ch; when expressed, native repeat crop uses base 5 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Beet | After engineering introduction: All 2 copies must be Ch. New period: no R = 6 d; with max R ×1.45 = 5 d; lower bound 5 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Ancient Fruit | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 7 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Ancient Fruit | All 2 copies must be Ch; when expressed, native repeat crop uses base 7 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Tulip | After engineering introduction: All 2 copies must be Ch. New period: no R = 6 d; with max R ×1.45 = 5 d; lower bound 5 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Blue Jazz | After engineering introduction: All 2 copies must be Ch. New period: no R = 7 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Poppy | After engineering introduction: All 2 copies must be Ch. New period: no R = 7 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
@@ -731,8 +731,8 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Fiber | After engineering introduction: All 2 copies must be Ch. New period: no R = 7 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Qi Fruit | After engineering introduction: All 2 copies must be Ch. New period: no R = 4 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 | Carrot | After engineering introduction: All 2 copies must be Ch. New period: no R = 3 d; with max R ×1.45 = 3 d; lower bound 3 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Summer Squash | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 3 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
-| Broccoli | After engineering introduction: All 2 copies must be Ch; native repeat crop keeps its existing regrowth rule (base 4 d). | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Yield). Final child must be complete and viable (ploidy 2–2). |
+| Summer Squash | All 2 copies must be Ch; when expressed, native repeat crop uses base 3 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Broccoli | All 2 copies must be Ch; when expressed, native repeat crop uses base 4 d and RegrowthRate; otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Powdermelon | After engineering introduction: All 2 copies must be Ch. New period: no R = 7 d; with max R ×1.45 = 6 d; lower bound 6 d. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 1 and may drop loci on that chromosome (other template loci on that chromosome: Growth Speed, Sweetness, Yield). Final child must be complete and viable (ploidy 2–2). |
 
 
@@ -903,7 +903,7 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Crop | Threshold / needed copies | Schema / genetic-structure limit |
 | --- | --- | --- |
 | Parsnip | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (no other template locus is on that chromosome). Final child must be complete and viable (ploidy 2–2). |
-| Green Bean | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(3 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Green Bean | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(3 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Cauliflower | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
 | Potato | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Garlic | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
@@ -911,30 +911,30 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Taro Root | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Kale | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Rhubarb | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Acidity, Market Value). Final child must be complete and viable (ploidy 2–2). |
-| Strawberry | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.3; 3 copies = ×1.5; 4 copies = ×1.5. Native repeat: period = max(1, round(4 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 3–5). Missing copies are not auto-filled. |
+| Strawberry | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.3; 3 copies = ×1.5; 4 copies = ×1.5. Native repeat when Ch is expressed: period = max(1, round(4 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 3–5). Missing copies are not auto-filled. |
 | Melon | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
-| Tomato | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(4 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Blueberry | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(4 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Hot Pepper | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(3 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Tomato | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(4 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Blueberry | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(4 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Hot Pepper | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(3 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Wheat | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Radish | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (no other template locus is on that chromosome). Final child must be complete and viable (ploidy 2–2). |
 | Red Cabbage | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
 | Starfruit | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
-| Pineapple | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(7 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Coffee Bean | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(2 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Cactus Fruit | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(3 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Corn | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(4 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Hops | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(1 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Grape | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.3; 3 copies = ×1.5. Native repeat: period = max(1, round(3 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–4). Missing copies are not auto-filled. |
+| Pineapple | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(7 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Coffee Bean | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(2 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Cactus Fruit | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(3 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Corn | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(4 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Hops | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(1 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Grape | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.3; 3 copies = ×1.5. Native repeat when Ch is expressed: period = max(1, round(3 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–4). Missing copies are not auto-filled. |
 | Amaranth | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
-| Eggplant | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(5 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Eggplant | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(5 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Artichoke | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
 | Pumpkin | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma, Market Value). Final child must be complete and viable (ploidy 2–2). |
 | Bok Choy | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Yam | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
-| Cranberries | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(5 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Cranberries | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(5 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Beet | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Market Value). Final child must be complete and viable (ploidy 2–2). |
-| Ancient Fruit | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(7 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Ancient Fruit | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(7 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Tulip | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Blue Jazz | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Poppy | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
@@ -945,8 +945,8 @@ For each crop and each of the six reference traits, the tables answer the ten ch
 | Fiber | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (no other template locus is on that chromosome). Final child must be complete and viable (ploidy 2–2). |
 | Qi Fruit | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
 | Carrot | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Aroma). Final child must be complete and viable (ploidy 2–2). |
-| Summer Squash | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(3 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
-| Broccoli | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat: period = max(1, round(4 / speed, AwayFromZero)). | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Summer Squash | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(3 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
+| Broccoli | 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. Native repeat when Ch is expressed: period = max(1, round(4 / speed, AwayFromZero)); otherwise no regrowth. | Template already carries the locus. Complete fusion requires both gametes to carry the locus set; the child must keep its real copies and pass viability/fertility (ploidy 2–2). Missing copies are not auto-filled. |
 | Powdermelon | After engineering introduction: 0 copies = ×1; 1 copy = ×1.12; 2 copies = ×1.45. On this native single-harvest crop, R alone starts no regrowth; it acts only after Continuous Harvest is fully expressed. | Template lacks this locus; founders and mutation cannot create it. Lv8 inserts into both fusion gametes (both sides must carry the same locus set); Lv5 replaces chromosome 2 and may drop loci on that chromosome (other template loci on that chromosome: Market Value). Final child must be complete and viable (ploidy 2–2). |
 
 
@@ -1102,20 +1102,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `GrowthRate` = a/a; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = B/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = B/b.
 
 
-**Template loci and available allele sets:** `Aroma` {Ar, ar}; `GrowthRate` {A, a}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Aroma` {Ar 29%/ar 71%}; `GrowthRate` {A 12%/a 88%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 55%/s 45%}; `Sweetness` {Sw 28.5%/sw 71.5%}; `Yield` {B 14%/b 86%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:72%/1:24%/2:4%].
-- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Aroma` {Ar 29%/ar 71%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 55%/s 45%}; `Sweetness` {Sw 28.5%/sw 71.5%}; `Yield` {B 14%/b 86%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:24%/2:4%].
+- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -1125,6 +1125,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
 | `Stability` (Stability) | S, s | dosage (Codominance, ChromosomeCopies): S=1, s=0; baseline 0; clamp 0–1; priority 0 |
@@ -1143,7 +1144,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -1153,15 +1154,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Aroma, Sweetness
 - **No direct game effect yet from template loci:** none
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### Cauliflower (花椰菜) — `cauliflower`
@@ -1732,7 +1733,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/Ac/ac/ac; `Aroma` = Ar/Ar/ar/ar; `BirdResistance` = br/br/br/br; `ContinuousHarvest` = ch/ch/ch/ch; `Gloss` = Gl/gl/gl/gl; `GrowthRate` = a/a/a/a; `Healing` = h/h/h/h; `MarketValue` = V/v/v/v; `Nutrition` = e/e/e/e; `Processing` = p/p/p/p; `Recombination` = Rm/rm/rm/rm; `RegrowthRate` = r/r/r/r; `Stability` = S/S/s/s; `Sweetness` = Sw/Sw/sw/sw; `Yield` = b/b/b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/Ac/ac/ac; `Aroma` = Ar/Ar/ar/ar; `BirdResistance` = br/br/br/br; `ContinuousHarvest` = Ch/Ch/Ch/Ch; `Gloss` = Gl/gl/gl/gl; `GrowthRate` = a/a/a/a; `Healing` = h/h/h/h; `MarketValue` = V/v/v/v; `Nutrition` = e/e/e/e; `Processing` = p/p/p/p; `Recombination` = Rm/rm/rm/rm; `RegrowthRate` = r/r/r/r; `Stability` = S/S/s/s; `Sweetness` = Sw/Sw/sw/sw; `Yield` = b/b/b/b.
 
 
 **Template loci and available allele sets:** `Acidity` {Ac, ac}; `Aroma` {Ar, ar}; `BirdResistance` {Br, br}; `ContinuousHarvest` {Ch, ch}; `Gloss` {Gl, gl}; `GrowthRate` {A, a}; `Healing` {H, h}; `MarketValue` {V, v}; `Nutrition` {E, e}; `Processing` {P, p}; `Recombination` {Rm, rm}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw, Sx}; `Yield` {B, b}.
@@ -1743,9 +1744,9 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 26 entries, total weight 100. Allele marginals: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 46%/ar 54%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 39%/gl 61%}; `GrowthRate` {A 9%/a 91%}; `Healing` {H 15%/h 85%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 15%/e 85%}; `Processing` {P 12%/p 88%}; `Recombination` {Rm 41%/rm 59%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 46%/sw 54%/Sx 0%}; `Yield` {B 9%/b 91%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:82%/1:16%/2:2%/3:0%/4:0%]; Continuous Harvest Ch copies [0:96%/1:4%/2:0%/3:0%/4:0%]; Regrowth Speed R copies [0:64%/1:32%/2:4%/3:0%/4:0%].
-- `wild`: allele distribution: 5 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 70%/sw 30%/Sx 0%}; `Yield` {B 0%/b 100%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; Continuous Harvest Ch copies [0:96.06%/1:3.88%/2:0.0588%/3:0.000396%/4:0.000001%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
-- `special`: allele distribution: 5 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 15%/a 85%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 58%/sw 40%/Sx 2%}; `Yield` {B 20%/b 80%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; Continuous Harvest Ch copies [0:96.06%/1:3.88%/2:0.0588%/3:0.000396%/4:0.000001%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
+- Default (`InitialPopulation`): weighted genotypes: 26 entries, total weight 100. Allele marginals: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 46%/ar 54%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 39%/gl 61%}; `GrowthRate` {A 9%/a 91%}; `Healing` {H 15%/h 85%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 15%/e 85%}; `Processing` {P 12%/p 88%}; `Recombination` {Rm 41%/rm 59%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 46%/sw 54%/Sx 0%}; `Yield` {B 9%/b 91%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:82%/1:16%/2:2%/3:0%/4:0%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; Regrowth Speed R copies [0:64%/1:32%/2:4%/3:0%/4:0%].
+- `wild`: allele distribution: 4 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 70%/sw 30%/Sx 0%}; `Yield` {B 0%/b 100%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
+- `special`: allele distribution: 4 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 15%/a 85%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 58%/sw 40%/Sx 2%}; `Yield` {B 20%/b 80%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
 
 
 ##### Expression rules for template loci
@@ -1803,7 +1804,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 - **Not available under the current Schema:** ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance).
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:Festival_EggFestival_Pierre → `special`.
-- **Favorable named-founder routes:** wild:BirdResistance=20%; wild:ContinuousHarvest=4%; special:BirdResistance=20%; special:ContinuousHarvest=4%.
+- **Favorable named-founder routes:** wild:BirdResistance=20%; wild:ContinuousHarvest=400%; special:BirdResistance=20%; special:ContinuousHarvest=400%.
 
 
 #### Melon (甜瓜) — `melon`
@@ -1905,7 +1906,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/ac; `Aroma` = ar/ar; `ContinuousHarvest` = ch/ch; `GrowthRate` = a/a; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/ac; `Aroma` = ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
 **Template loci and available allele sets:** `Acidity` {Ac, ac}; `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
@@ -1916,9 +1917,9 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 26 entries, total weight 100. Allele marginals: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 16%/a 84%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:98%/1:2%/2:0%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
-- `commercial`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:98.01%/1:1.98%/2:0.01%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:98.01%/1:1.98%/2:0.01%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 26 entries, total weight 100. Allele marginals: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 16%/a 84%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- `commercial`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -1966,7 +1967,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:ContinuousHarvest=2%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=2%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### Blueberry (蓝莓) — `blueberry`
@@ -1987,19 +1988,19 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = ac/ac; `GrowthRate` = a/a; `Heat` = T/T; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = ac/ac; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Heat` = T/T; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Acidity` {Ac, ac}; `GrowthRate` {A, a}; `Heat` {T, t}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Acidity` {Ac, ac}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Heat` {T, t}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Acidity` {Ac 32%/ac 68%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
-- `commercial`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Acidity` {Ac 32%/ac 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- `commercial`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
 
 
 ##### Expression rules for template loci
@@ -2009,6 +2010,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Acidity` (Acidity) | Ac, ac | if `Acidity` Ac ≥1 → Acidity = 0.6 (priority 0)<br>if `Acidity` Ac ≥2 → Acidity = 0.9 (priority 1) |
 | `Heat` (Heat Tolerance) | T, t | if `Heat` T =1 → Heat Resistance = 0.6 (priority 0)<br>if `Heat` T ≥2 → Heat Resistance = 1 (priority 1) |
@@ -2029,7 +2031,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2039,15 +2041,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Acidity, Sweetness
 - **No direct game effect yet from template loci:** Processing Bonus
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`.
-- **Favorable named-founder routes:** commercial:HeatTolerance=200%; commercial:RegrowthRate=20%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:HeatTolerance=200%; commercial:RegrowthRate=20%.
 
 
 #### Hot Pepper (辣椒) — `hot_pepper`
@@ -2068,20 +2070,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `GrowthRate` = a/a; `Heat` = T/T; `RegrowthRate` = r/r; `Spiciness` = Sp/Sp; `Stability` = S/s; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Heat` = T/T; `RegrowthRate` = r/r; `Spiciness` = Sp/Sp; `Stability` = S/s; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Spiciness` {Sp, sp}; `Stability` {S, s}; `Yield` {B, b}.
+**Template loci and available allele sets:** `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Spiciness` {Sp, sp}; `Stability` {S, s}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Continuous Harvest, Market Value, Acidity, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Market Value, Acidity, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Spiciness` {Sp 46%/sp 54%}; `Stability` {S 56%/s 44%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:69%/1:31%/2:0%].
-- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 10%/r 90%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `GrowthRate` {A 30%/a 70%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 30%/r 70%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Spiciness` {Sp 46%/sp 54%}; `Stability` {S 56%/s 44%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:69%/1:31%/2:0%].
+- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 10%/r 90%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 30%/r 70%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -2090,6 +2092,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | --- | --- | --- |
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `Spiciness` (Spiciness) | Sp, sp | if `Spiciness` Sp ≥1 → Spiciness = 0.6 (priority 0)<br>if `Spiciness` Sp ≥2 → Spiciness = 0.9 (priority 1) |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Heat` (Heat Tolerance) | T, t | if `Heat` T =1 → Heat Resistance = 0.6 (priority 0)<br>if `Heat` T ≥2 → Heat Resistance = 1 (priority 1) |
@@ -2109,7 +2112,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2119,15 +2122,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Spiciness
 - **No direct game effect yet from template loci:** none
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:HeatTolerance=200%; commercial:RegrowthRate=20%; efficiency:HeatTolerance=200%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:HeatTolerance=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:HeatTolerance=200%; efficiency:RegrowthRate=60%.
 
 
 #### Wheat (小麦) — `wheat`
@@ -2467,18 +2470,18 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = ac/ac; `Aroma` = ar/ar; `GrowthRate` = a/a; `Heat` = T/T; `RegrowthRate` = R/r; `Stability` = S/s; `Sweetness` = Sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = ac/ac; `Aroma` = ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Heat` = T/T; `RegrowthRate` = R/r; `Stability` = S/s; `Sweetness` = Sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Acidity` {Ac, ac}; `Aroma` {Ar, ar}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Acidity` {Ac, ac}; `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Nutrition, Healing, Cold Tolerance, Bird Resistance, Drought Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Acidity` {Ac 30%/ac 70%}; `Aroma` {Ar 28.5%/ar 71.5%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42.5%/sw 57.5%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:69%/1:31%/2:0%].
+- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Acidity` {Ac 30%/ac 70%}; `Aroma` {Ar 28.5%/ar 71.5%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42.5%/sw 57.5%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Heat Tolerance T copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:69%/1:31%/2:0%].
 
 
 ##### Expression rules for template loci
@@ -2488,6 +2491,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Acidity` (Acidity) | Ac, ac | if `Acidity` Ac ≥1 → Acidity = 0.6 (priority 0)<br>if `Acidity` Ac ≥2 → Acidity = 0.9 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
@@ -2508,7 +2512,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2518,11 +2522,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Acidity, Aroma, Sweetness
 - **No direct game effect yet from template loci:** none
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** none.
@@ -2547,19 +2551,19 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = Ar/ar; `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = Ar/ar; `ContinuousHarvest` = Ch/Ch; `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Aroma` {Ar, ar}; `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Continuous Harvest, Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:68%/1:28%/2:4%].
-- `rare`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 55%/ar 45%}; `Drought` {D 55%/d 45%}; `GrowthRate` {A 20%/a 80%}; `Heat` {T 55%/t 45%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:20.25%/1:49.5%/2:30.25%]; Heat Tolerance T copies [0:20.25%/1:49.5%/2:30.25%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:68%/1:28%/2:4%].
+- `rare`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 55%/ar 45%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 55%/d 45%}; `GrowthRate` {A 20%/a 80%}; `Heat` {T 55%/t 45%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:20.25%/1:49.5%/2:30.25%]; Heat Tolerance T copies [0:20.25%/1:49.5%/2:30.25%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -2568,6 +2572,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | --- | --- | --- |
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
 | `Heat` (Heat Tolerance) | T, t | if `Heat` T =1 → Heat Resistance = 0.6 (priority 0)<br>if `Heat` T ≥2 → Heat Resistance = 1 (priority 1) |
@@ -2588,7 +2593,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | template | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2598,15 +2603,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Aroma
 - **No direct game effect yet from template loci:** none
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `Drought` d→D (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:Traveler → `rare`.
-- **Favorable named-founder routes:** rare:DroughtTolerance=110%; rare:HeatTolerance=110%; rare:RegrowthRate=60%.
+- **Favorable named-founder routes:** rare:ContinuousHarvest=200%; rare:DroughtTolerance=110%; rare:HeatTolerance=110%; rare:RegrowthRate=60%.
 
 
 #### Cactus Fruit (仙人掌果) — `cactus_fruit`
@@ -2627,20 +2632,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Drought` = D/D; `GrowthRate` = a/a; `Healing` = h/h; `Nutrition` = E/e; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `ContinuousHarvest` = Ch/Ch; `Drought` = D/D; `GrowthRate` = a/a; `Healing` = h/h; `Nutrition` = E/e; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Drought` {D, d}; `GrowthRate` {A, a}; `Healing` {H, h}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `ContinuousHarvest` {Ch, ch}; `Drought` {D, d}; `GrowthRate` {A, a}; `Healing` {H, h}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Acidity, Aroma, Cold Tolerance, Bird Resistance, Heat Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Acidity, Aroma, Cold Tolerance, Bird Resistance, Heat Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Drought` {D 84%/d 16%}; `GrowthRate` {A 14%/a 86%}; `Healing` {H 18%/h 82%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:4%/1:24%/2:72%]; Regrowth Speed R copies [0:72%/1:24%/2:4%].
-- `wild`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Drought` {D 80%/d 20%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 20%/h 80%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:4%/1:32%/2:64%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `desert`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Drought` {D 100%/d 0%}; `GrowthRate` {A 20%/a 80%}; `Healing` {H 15%/h 85%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 20%/b 80%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 84%/d 16%}; `GrowthRate` {A 14%/a 86%}; `Healing` {H 18%/h 82%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:4%/1:24%/2:72%]; Regrowth Speed R copies [0:72%/1:24%/2:4%].
+- `wild`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 80%/d 20%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 20%/h 80%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:4%/1:32%/2:64%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `desert`: allele distribution: 8 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 100%/d 0%}; `GrowthRate` {A 20%/a 80%}; `Healing` {H 15%/h 85%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 20%/b 80%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
 
 
 ##### Expression rules for template loci
@@ -2650,6 +2655,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Nutrition` (Nutrition) | E, e | if `Nutrition` E ≥1 → Nutrition = 1.15 (priority 0)<br>if `Nutrition` E ≥2 → Nutrition = 1.3 (priority 1) |
 | `Healing` (Healing) | H, h | if `Healing` H ≥1 → Healing = 1.15 (priority 0)<br>if `Healing` H ≥2 → Healing = 1.3 (priority 1) |
@@ -2670,7 +2676,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | template | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2680,15 +2686,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Drought Resistance, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Drought Resistance, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Sweetness
 - **No direct game effect yet from template loci:** Healing, Nutrition
-- **Traditional reach from the default founders:** DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Drought` d→D (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:Sandy → `desert`; stardew.wild:any → `wild` [reserved (ordinary wild-forage runtime closed)].
-- **Favorable named-founder routes:** wild:DroughtTolerance=160%; wild:RegrowthRate=20%; desert:DroughtTolerance=200%; desert:RegrowthRate=20%.
+- **Favorable named-founder routes:** wild:ContinuousHarvest=200%; wild:DroughtTolerance=160%; wild:RegrowthRate=20%; desert:ContinuousHarvest=200%; desert:DroughtTolerance=200%; desert:RegrowthRate=20%.
 
 
 #### Corn (玉米) — `corn`
@@ -2709,20 +2715,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = Sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `ContinuousHarvest` = Ch/Ch; `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = Sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `ContinuousHarvest` {Ch, ch}; `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Acidity, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Acidity, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Drought` {D 50%/d 50%}; `GrowthRate` {A 16%/a 84%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42%/sw 58%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
-- `commercial`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Drought` {D 50%/d 50%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:25%/1:50%/2:25%]; Heat Tolerance T copies [0:25%/1:50%/2:25%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Drought` {D 50%/d 50%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:25%/1:50%/2:25%]; Heat Tolerance T copies [0:25%/1:50%/2:25%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 16%/a 84%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42%/sw 58%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- `commercial`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:25%/1:50%/2:25%]; Heat Tolerance T copies [0:25%/1:50%/2:25%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:25%/1:50%/2:25%]; Heat Tolerance T copies [0:25%/1:50%/2:25%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -2732,6 +2738,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Heat` (Heat Tolerance) | T, t | if `Heat` T =1 → Heat Resistance = 0.6 (priority 0)<br>if `Heat` T ≥2 → Heat Resistance = 1 (priority 1) |
 | `Drought` (Drought Tolerance) | D, d | if `Drought` D =1 → Drought Resistance = 0.6 (priority 0)<br>if `Drought` D ≥2 → Drought Resistance = 1 (priority 1) |
@@ -2751,7 +2758,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | template | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2761,15 +2768,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Sweetness
 - **No direct game effect yet from template loci:** none
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `Drought` d→D (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:DroughtTolerance=100%; commercial:HeatTolerance=100%; commercial:RegrowthRate=20%; efficiency:DroughtTolerance=100%; efficiency:HeatTolerance=100%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:DroughtTolerance=100%; commercial:HeatTolerance=100%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:DroughtTolerance=100%; efficiency:HeatTolerance=100%; efficiency:RegrowthRate=60%.
 
 
 #### Hops (啤酒花) — `hops`
@@ -2790,20 +2797,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = Ar/ar; `GrowthRate` = a/a; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = Ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Aroma` {Ar, ar}; `GrowthRate` {A, a}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Continuous Harvest, Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Spiciness, Market Value, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 42%/ar 58%}; `GrowthRate` {A 16%/a 84%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 54%/s 46%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:68%/1:28%/2:4%].
-- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 42%/ar 58%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 16%/a 84%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 54%/s 46%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:68%/1:28%/2:4%].
+- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -2812,6 +2819,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | --- | --- | --- |
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
 | `Stability` (Stability) | S, s | dosage (Codominance, ChromosomeCopies): S=1, s=0; baseline 0; clamp 0–1; priority 0 |
@@ -2831,7 +2839,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -2841,15 +2849,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Aroma
 - **No direct game effect yet from template loci:** Processing Bonus
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### Grape (葡萄) — `grape`
@@ -2870,7 +2878,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/ac/ac; `Aroma` = Ar/ar/ar; `BirdResistance` = br/br/br; `Cold` = C/c/c; `ContinuousHarvest` = ch/ch/ch; `Gloss` = Gl/gl/gl; `GrowthRate` = a/a/a; `MarketValue` = v/v/v; `Processing` = p/p/p; `Recombination` = Rm/rm/rm; `RegrowthRate` = r/r/r; `Stability` = S/s/s; `Sweetness` = Sg/Sg/sg; `Yield` = b/b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/ac/ac; `Aroma` = Ar/ar/ar; `BirdResistance` = br/br/br; `Cold` = C/c/c; `ContinuousHarvest` = Ch/Ch/Ch; `Gloss` = Gl/gl/gl; `GrowthRate` = a/a/a; `MarketValue` = v/v/v; `Processing` = p/p/p; `Recombination` = Rm/rm/rm; `RegrowthRate` = r/r/r; `Stability` = S/s/s; `Sweetness` = Sg/Sg/sg; `Yield` = b/b/b.
 
 
 **Template loci and available allele sets:** `Acidity` {Ac, ac}; `Aroma` {Ar, ar, Mu}; `BirdResistance` {Br, br}; `Cold` {C, c}; `ContinuousHarvest` {Ch, ch}; `Gloss` {Gl, gl}; `GrowthRate` {A, a}; `MarketValue` {V, v}; `Processing` {P, p}; `Recombination` {Rm, rm}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sg, sg}; `Yield` {B, b}.
@@ -2881,11 +2889,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 27 entries, total weight 100. Allele marginals: `Acidity` {Ac 44%/ac 56%}; `Aroma` {Ar 36%/ar 64%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 37.33%/c 62.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 38.67%/gl 61.33%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 12%/v 88%}; `Processing` {P 13.33%/p 86.67%}; `Recombination` {Rm 40%/rm 60%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 49.33%/s 50.67%}; `Sweetness` {Sg 45.33%/sg 54.67%}; `Yield` {B 8%/b 92%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:86%/1:13%/2:1%/3:0%]; Cold Tolerance C copies [0:24%/1:44%/2:28%/3:4%]; Continuous Harvest Ch copies [0:97%/1:3%/2:0%/3:0%]; Regrowth Speed R copies [0:60%/1:32%/2:8%/3:0%].
-- `wild`: allele distribution: 7 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 80%/ar 20%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 20%/a 80%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sg 70%/sg 30%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%].
-- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 20%/v 80%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; Regrowth Speed R copies [0:72.9%/1:24.3%/2:2.7%/3:0.1%].
-- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 30%/a 70%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; Regrowth Speed R copies [0:34.3%/1:44.1%/2:18.9%/3:2.7%].
-- `muscat`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 45%/ar 53%/Mu 2%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 0%/a 100%}; `MarketValue` {V 25%/v 75%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 15%/b 85%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%].
+- Default (`InitialPopulation`): weighted genotypes: 27 entries, total weight 100. Allele marginals: `Acidity` {Ac 44%/ac 56%}; `Aroma` {Ar 36%/ar 64%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 37.33%/c 62.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 38.67%/gl 61.33%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 12%/v 88%}; `Processing` {P 13.33%/p 86.67%}; `Recombination` {Rm 40%/rm 60%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 49.33%/s 50.67%}; `Sweetness` {Sg 45.33%/sg 54.67%}; `Yield` {B 8%/b 92%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:86%/1:13%/2:1%/3:0%]; Cold Tolerance C copies [0:24%/1:44%/2:28%/3:4%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:100%]; Regrowth Speed R copies [0:60%/1:32%/2:8%/3:0%].
+- `wild`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 80%/ar 20%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 20%/a 80%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sg 70%/sg 30%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:100%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%].
+- `commercial`: allele distribution: 5 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 20%/v 80%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:100%]; Regrowth Speed R copies [0:72.9%/1:24.3%/2:2.7%/3:0.1%].
+- `efficiency`: allele distribution: 5 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 30%/a 70%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:100%]; Regrowth Speed R copies [0:34.3%/1:44.1%/2:18.9%/3:2.7%].
+- `muscat`: allele distribution: 5 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 45%/ar 53%/Mu 2%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 0%/a 100%}; `MarketValue` {V 25%/v 75%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 15%/b 85%}. Favorable-copy distributions (target loci): Bird Resistance Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; Cold Tolerance C copies [0:0%/1:100%/2:0%/3:0%]; Continuous Harvest Ch copies [0:0%/1:0%/2:0%/3:100%]; Regrowth Speed R copies [0:100%/1:0%/2:0%/3:0%].
 
 
 ##### Expression rules for template loci
@@ -2943,7 +2951,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 - **Not available under the current Schema:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance).
 - **Favorable natural mutation rules:** `Cold` c→C (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Festival_NightMarket_MagicBoat_Day3 → `muscat`; stardew.shop:Joja → `efficiency`; stardew.wild:any → `wild` [reserved (ordinary wild-forage runtime closed)].
-- **Favorable named-founder routes:** wild:BirdResistance=15%; wild:ColdTolerance=100%; wild:ContinuousHarvest=3%; commercial:BirdResistance=15%; commercial:ColdTolerance=100%; commercial:ContinuousHarvest=3%; commercial:RegrowthRate=30%; efficiency:BirdResistance=15%; efficiency:ColdTolerance=100%; efficiency:ContinuousHarvest=3%; efficiency:RegrowthRate=90%; muscat:BirdResistance=15%; muscat:ColdTolerance=100%; muscat:ContinuousHarvest=3%.
+- **Favorable named-founder routes:** wild:BirdResistance=15%; wild:ColdTolerance=100%; wild:ContinuousHarvest=300%; commercial:BirdResistance=15%; commercial:ColdTolerance=100%; commercial:ContinuousHarvest=300%; commercial:RegrowthRate=30%; efficiency:BirdResistance=15%; efficiency:ColdTolerance=100%; efficiency:ContinuousHarvest=300%; efficiency:RegrowthRate=90%; muscat:BirdResistance=15%; muscat:ColdTolerance=100%; muscat:ContinuousHarvest=300%.
 
 
 #### Amaranth (苋菜) — `amaranth`
@@ -3042,18 +3050,18 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `GrowthRate` = a/a; `MarketValue` = v/v; `Nutrition` = e/e; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `MarketValue` = v/v; `Nutrition` = e/e; `RegrowthRate` = r/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `GrowthRate` {A, a}; `MarketValue` {V, v}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `MarketValue` {V, v}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Acidity, Aroma, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Acidity, Aroma, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 18%/e 82%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 18%/e 82%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
 
 
 ##### Expression rules for template loci
@@ -3063,6 +3071,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `MarketValue` (Market Value) | V, v | if `MarketValue` V ≥1 → Market Value = 1.1 (priority 0)<br>if `MarketValue` V ≥2 → Market Value = 1.35 (priority 1) |
 | `Nutrition` (Nutrition) | E, e | if `Nutrition` E ≥1 → Nutrition = 1.15 (priority 0)<br>if `Nutrition` E ≥2 → Nutrition = 1.3 (priority 1) |
@@ -3082,7 +3091,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -3092,11 +3101,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Market Value, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Market Value, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Sweetness
 - **No direct game effect yet from template loci:** Nutrition
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** none.
@@ -3440,20 +3449,20 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/Ac; `GrowthRate` = a/a; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = B/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Acidity` = Ac/Ac; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = B/b.
 
 
-**Template loci and available allele sets:** `Acidity` {Ac, ac}; `GrowthRate` {A, a}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Acidity` {Ac, ac}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Continuous Harvest, Spiciness, Market Value, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Spiciness, Market Value, Aroma, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Acidity` {Ac 44%/ac 56%}; `GrowthRate` {A 14%/a 86%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 18%/b 82%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:72%/1:28%/2:0%].
-- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:81%/1:18%/2:1%].
-- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:49%/1:42%/2:9%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Acidity` {Ac 44%/ac 56%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 14%/a 86%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 18%/b 82%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- `commercial`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:81%/1:18%/2:1%].
+- `efficiency`: allele distribution: 6 loci drawn independently per copy; other template loci stay fixed. Allele marginals: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:49%/1:42%/2:9%].
 
 
 ##### Expression rules for template loci
@@ -3462,6 +3471,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | --- | --- | --- |
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Acidity` (Acidity) | Ac, ac | if `Acidity` Ac ≥1 → Acidity = 0.6 (priority 0)<br>if `Acidity` Ac ≥2 → Acidity = 0.9 (priority 1) |
 | `Stability` (Stability) | S, s | dosage (Codominance, ChromosomeCopies): S=1, s=0; baseline 0; clamp 0–1; priority 0 |
@@ -3481,7 +3491,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -3491,15 +3501,15 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Acidity
 - **No direct game effect yet from template loci:** Processing Bonus
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** stardew.shop:any → `commercial`; stardew.shop:Joja → `efficiency`.
-- **Favorable named-founder routes:** commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **Favorable named-founder routes:** commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### Beet (甜菜) — `beet`
@@ -3598,18 +3608,18 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `GrowthRate` = a/a; `MarketValue` = V/v; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/S; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `MarketValue` = V/v; `Processing` = p/p; `RegrowthRate` = r/r; `Stability` = S/S; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Aroma` {Ar, ar}; `GrowthRate` {A, a}; `MarketValue` {V, v}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `MarketValue` {V, v}; `Processing` {P, p}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Acidity, Nutrition, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Aroma` {Ar 31%/ar 69%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 16%/v 84%}; `Processing` {P 14%/p 86%}; `RegrowthRate` {R 13.5%/r 86.5%}; `Stability` {S 100%/s 0%}; `Sweetness` {Sw 32.5%/sw 67.5%}; `Yield` {B 11%/b 89%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:73%/1:27%/2:0%].
+- Default (`InitialPopulation`): weighted genotypes: 24 entries, total weight 100. Allele marginals: `Aroma` {Ar 31%/ar 69%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 16%/v 84%}; `Processing` {P 14%/p 86%}; `RegrowthRate` {R 13.5%/r 86.5%}; `Stability` {S 100%/s 0%}; `Sweetness` {Sw 32.5%/sw 67.5%}; `Yield` {B 11%/b 89%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:73%/1:27%/2:0%].
 
 
 ##### Expression rules for template loci
@@ -3619,6 +3629,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `MarketValue` (Market Value) | V, v | if `MarketValue` V ≥1 → Market Value = 1.1 (priority 0)<br>if `MarketValue` V ≥2 → Market Value = 1.35 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
@@ -3639,7 +3650,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -3649,11 +3660,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Market Value, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Market Value, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Aroma, Sweetness
 - **No direct game effect yet from template loci:** Processing Bonus
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** none.
@@ -4452,18 +4463,18 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `Nutrition` = e/e; `RegrowthRate` = R/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `ContinuousHarvest` = Ch/Ch; `Drought` = D/d; `GrowthRate` = a/a; `Heat` = T/t; `Nutrition` = e/e; `RegrowthRate` = R/r; `Stability` = S/s; `Sweetness` = sw/sw; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
+**Template loci and available allele sets:** `ContinuousHarvest` {Ch, ch}; `Drought` {D, d}; `GrowthRate` {A, a}; `Heat` {T, t}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Sweetness` {Sw, sw}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Continuous Harvest, Spiciness, Market Value, Acidity, Aroma, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Spiciness, Market Value, Acidity, Aroma, Healing, Cold Tolerance, Bird Resistance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Drought` {D 50%/d 50%}; `GrowthRate` {A 14%/a 86%}; `Heat` {T 50%/t 50%}; `Nutrition` {E 20%/e 80%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:68%/1:28%/2:4%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 14%/a 86%}; `Heat` {T 50%/t 50%}; `Nutrition` {E 20%/e 80%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Drought Tolerance D copies [0:24%/1:52%/2:24%]; Heat Tolerance T copies [0:24%/1:52%/2:24%]; Regrowth Speed R copies [0:68%/1:28%/2:4%].
 
 
 ##### Expression rules for template loci
@@ -4473,6 +4484,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
 | `Sweetness` (Sweetness) | Sw, sw | if `Sweetness` Sw ≥1 → Sweetness = 0.6 (priority 0)<br>if `Sweetness` Sw ≥2 → Sweetness = 0.9 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Nutrition` (Nutrition) | E, e | if `Nutrition` E ≥1 → Nutrition = 1.15 (priority 0)<br>if `Nutrition` E ≥2 → Nutrition = 1.3 (priority 1) |
 | `Heat` (Heat Tolerance) | T, t | if `Heat` T =1 → Heat Resistance = 0.6 (priority 0)<br>if `Heat` T ≥2 → Heat Resistance = 1 (priority 1) |
@@ -4493,7 +4505,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | template | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | template | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -4503,11 +4515,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Drought Resistance, Genetic Stability, Growth Speed, Heat Resistance, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Sweetness
 - **No direct game effect yet from template loci:** Nutrition
-- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `Heat` t→T (stardew.maturity, weight 0.01); `Drought` d→D (stardew.maturity, weight 0.01); `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** none.
@@ -4532,18 +4544,18 @@ These values are computed by Core with exactly k favorable copies and the other 
 | Vanilla harvest method | Grab |
 
 
-**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `GrowthRate` = a/a; `Nutrition` = e/e; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
+**Template genotype** (`InitialGenes`, kept in listed copy order): `Aroma` = ar/ar; `ContinuousHarvest` = Ch/Ch; `GrowthRate` = a/a; `Nutrition` = e/e; `RegrowthRate` = r/r; `Stability` = S/s; `Yield` = b/b.
 
 
-**Template loci and available allele sets:** `Aroma` {Ar, ar}; `GrowthRate` {A, a}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
+**Template loci and available allele sets:** `Aroma` {Ar, ar}; `ContinuousHarvest` {Ch, ch}; `GrowthRate` {A, a}; `Nutrition` {E, e}; `RegrowthRate` {R, r}; `Stability` {S, s}; `Yield` {B, b}.
 
 
-**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Continuous Harvest, Spiciness, Market Value, Acidity, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
+**Schema loci not in the template (engineering targets only when a compatible donor exists, subject to legality):** Sweetness, Spiciness, Market Value, Acidity, Healing, Cold Tolerance, Bird Resistance, Heat Tolerance, Drought Tolerance, Processing, Flower Color, Recombination.
 
 
 ##### Founder populations
 
-- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 32%/ar 68%}; `GrowthRate` {A 12%/a 88%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 14%/b 86%}. Favorable-copy distributions (target loci): Regrowth Speed R copies [0:72%/1:28%/2:0%].
+- Default (`InitialPopulation`): weighted genotypes: 25 entries, total weight 100. Allele marginals: `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 14%/b 86%}. Favorable-copy distributions (target loci): Continuous Harvest Ch copies [0:0%/1:0%/2:100%]; Regrowth Speed R copies [0:72%/1:28%/2:0%].
 
 
 ##### Expression rules for template loci
@@ -4552,6 +4564,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | --- | --- | --- |
 | `GrowthRate` (Growth Speed) | A, a | if `GrowthRate` A ≥1 → Growth Speed = 1.12 (priority 0)<br>if `GrowthRate` A ≥2 → Growth Speed = 1.45 (priority 1) |
 | `Yield` (Yield) | B, b | if `Yield` B ≥1 → Yield Bonus = 0.1 (priority 0)<br>if `Yield` B ≥2 → Yield Bonus = 0.4 (priority 1) |
+| `ContinuousHarvest` (Continuous Harvest) | Ch, ch | if `ContinuousHarvest` ch ≥1 → Continuous Harvest = 0 (priority 1)<br>dosage (Codominance, ChromosomeCopies): Ch=1, ch=0; baseline 0; clamp 0–1; priority 0 |
 | `RegrowthRate` (Regrowth Speed) | R, r | if `RegrowthRate` R ≥1 → Regrowth Speed = 1.12 (priority 0)<br>if `RegrowthRate` R ≥2 → Regrowth Speed = 1.45 (priority 1) |
 | `Aroma` (Aroma) | Ar, ar | if `Aroma` Ar ≥1 → Aroma = 0.6 (priority 0)<br>if `Aroma` Ar ≥2 → Aroma = 0.9 (priority 1) |
 | `Nutrition` (Nutrition) | E, e | if `Nutrition` E ≥1 → Nutrition = 1.15 (priority 0)<br>if `Nutrition` E ≥2 → Nutrition = 1.3 (priority 1) |
@@ -4571,7 +4584,7 @@ These values are computed by Core with exactly k favorable copies and the other 
 | ColdTolerance (Cold Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | HeatTolerance (Heat Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | DroughtTolerance (Drought Tolerance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (Continuous Harvest) | Schema only (not in template) | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (Continuous Harvest) | template | 0 | 0 | 1 | — | — |
 | BirdResistance (Bird Resistance) | Schema only (not in template) | 0% | 60% | 100% | — | — |
 | RegrowthRate (Regrowth Speed) | template | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -4581,11 +4594,11 @@ These values are computed by Core with exactly k favorable copies and the other 
 
 ##### Integrated effects and acquisition routes
 
-- **Integrated game/Core path effects from template loci:** Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
+- **Integrated game/Core path effects from template loci:** Continuous Harvest, Genetic Stability, Growth Speed, Regrowth Speed, Yield Bonus
 - **Partial/indirect effects from template loci:** Aroma
 - **No direct game effect yet from template loci:** Nutrition
-- **Traditional reach from the default founders:** RegrowthRate (Regrowth Speed).
-- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), ContinuousHarvest (Continuous Harvest), BirdResistance (Bird Resistance); template-present (no introduction needed): RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
+- **Traditional reach from the default founders:** ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed).
+- **Lv5/Lv8 engineering range:** new introduction via a compatible donor: ColdTolerance (Cold Tolerance), HeatTolerance (Heat Tolerance), DroughtTolerance (Drought Tolerance), BirdResistance (Bird Resistance); template-present (no introduction needed): ContinuousHarvest (Continuous Harvest), RegrowthRate (Regrowth Speed). Lv8 is the precise single-gene route; Lv5 replaces whole chromosome copies.
 - **Not available under the current Schema:** none of the six reference traits.
 - **Favorable natural mutation rules:** `RegrowthRate` r→R (stardew.maturity, weight 0.015); the Stability gate still applies.
 - **Official founder-source mappings:** none.
@@ -4690,7 +4703,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 4 d without R and 3 d with max R ×1.45 (lower bound 3 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Tomato), or Lv5 chromosome replacement on both sides (chromosome 1).
+- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 4 d without R and 3 d with max R ×1.45 (lower bound 3 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Green Bean), or Lv5 chromosome replacement on both sides (chromosome 1).
 
 ##### Bird resistance
 
@@ -4717,7 +4730,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 6 d without R and 5 d with max R ×1.45 (lower bound 5 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Tomato), or Lv5 chromosome replacement on both sides (chromosome 1).
+- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 6 d without R and 5 d with max R ×1.45 (lower bound 5 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Green Bean), or Lv5 chromosome replacement on both sides (chromosome 1).
 
 ##### Bird resistance
 
@@ -4744,7 +4757,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 12 d without R and 9 d with max R ×1.45 (lower bound 9 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Tomato), or Lv5 chromosome replacement on both sides (chromosome 1).
+- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: originally single-harvest; when all copies Ch are expressed, the new period is 12 d without R and 9 d with max R ×1.45 (lower bound 9 d). Route: not in the template or founder pools; engineering only. Use Lv8 single-gene insertion into both fusion gametes with an authorized donor (Green Bean), or Lv5 chromosome replacement on both sides (chromosome 1).
 
 ##### Bird resistance
 
@@ -4772,7 +4785,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 4 copies must be Ch; any ch/missing copy suppresses. Cycle: native repeat has base 4 d; R shortens it by max(1, round(days / speed, AwayFromZero)); Ch does not change that rule. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
+- ContinuousHarvest (Continuous Harvest): all 4 copies must be Ch; any ch/missing copy suppresses. Cycle: when all copies are Ch, native repeat uses base 4 d and R shortens it by max(1, round(days / speed, AwayFromZero)); without full expression it is single-harvest. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
 
 ##### Bird resistance
 
@@ -4799,7 +4812,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: native repeat has base 4 d; R shortens it by max(1, round(days / speed, AwayFromZero)); Ch does not change that rule. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
+- ContinuousHarvest (Continuous Harvest): all 2 copies must be Ch; any ch/missing copy suppresses. Cycle: when all copies are Ch, native repeat uses base 4 d and R shortens it by max(1, round(days / speed, AwayFromZero)); without full expression it is single-harvest. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
 
 ##### Bird resistance
 
@@ -4826,7 +4839,7 @@ The six examples use the same crop models, Core phenotypes and official threshol
 
 ##### Continuous harvest
 
-- ContinuousHarvest (Continuous Harvest): all 3 copies must be Ch; any ch/missing copy suppresses. Cycle: native repeat has base 3 d; R shortens it by max(1, round(days / speed, AwayFromZero)); Ch does not change that rule. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
+- ContinuousHarvest (Continuous Harvest): all 3 copies must be Ch; any ch/missing copy suppresses. Cycle: when all copies are Ch, native repeat uses base 3 d and R shortens it by max(1, round(days / speed, AwayFromZero)); without full expression it is single-harvest. Route: the template carries it and the default founder pool includes the favorable allele. Select carriers from the default/named pools and self/cross to the required copies; do not expect mutation to create extra copies at an absent locus.
 
 ##### Bird resistance
 
@@ -5055,10 +5068,10 @@ Lv5 供体必须带有显式 `core.ignore_species_restriction` 权限，操作�
 #### ContinuousHarvest
 
 
-持续收获是全应有副本隐性条件。真实染色体结构上每个应有副本都必须携带有利等位基因 `Ch`；任何不利 `ch`、缺失副本、被抑制或剂量不足都会阻止表达。只携带部分 `Ch` 但未完整表达的材料会显示为“携带但未表达”，并保持原版行为。不能因为 Schema/模板知道某位点就把缺失副本算作有利纯合。
+持续收获是全应有副本隐性条件。真实染色体结构上每个应有副本都必须携带有利等位基因 `Ch`；任何不利 `ch`、缺失副本、被抑制或剂量不足都会阻止表达。只携带部分 `Ch` 但未完整表达的材料会显示为“携带但未表达”，并按一次性收获处理。不能因为 Schema/模板知道某位点就把缺失副本算作有利纯合。官方 16 种原版重复收获作物的模板均固定为全部副本 `Ch`；原本一次性收获作物的官方模板不含该位点。
 
 
-原版重复收获作物继续使用既有再生规则；持续收获不替换它。对原本一次性收获的作物，只有完整表达且原版成熟数据可靠时，收获后才会保留植株并进入再生。令 `M` 为原版 `DaysInPhase` 总和（不应用遗传初速和肥料二次修正），`lower = max(2, ceil(0.75 × M))`：若存在有效 RegrowthRate 速度，`period = max(lower, ceil(M / speed))`；没有有效速度时候选值保持为 `M`，因此结果是 `M`，而不是把 75% 下限当默认值。成熟数据缺失、负数、全零、求和溢出或结果溢出时回退为原版一次性收获。原本重复收获的作物不会套用该新公式。
+只有完整表达才在收获后保留植株。原版重复收获作物采用原版再生天数作为基础周期；原本一次性收获作物改为使用可靠的原版成熟天数。令 `M` 为原版 `DaysInPhase` 总和（不应用遗传初速和肥料二次修正），`lower = max(2, ceil(0.75 × M))`：若存在有效 RegrowthRate 速度，`period = max(lower, ceil(M / speed))`；没有有效速度时候选值保持为 `M`，因此结果是 `M`，而不是把 75% 下限当默认值。成熟数据缺失、负数、全零、求和溢出或结果溢出时回退为一次性收获。未表达时，原版重复收获作物也会在收获后移除。
 
 
 新周期仅在成功收获后经既有收获事务初始化一次；它不是首次生长修改、不会新增生长阶段，也不会逐日重算。当前官方定义没有该位点的自然突变方向；它只能通过初始模板/始祖材料，或在 Schema 与供体允许时通过工程进入家系。
@@ -5124,7 +5137,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 耐寒 | 已接入（自动化候选；实机待验收） | 按上文影响真实跨季生长/存活、播种或确定性连续缺水保护；不写土壤/天气。 |
 | 耐暑 | 已接入（自动化候选；实机待验收） | 按上文影响真实跨季生长/存活、播种或确定性连续缺水保护；不写土壤/天气。 |
 | 抗旱 | 已接入（自动化候选；实机待验收） | 按上文影响真实跨季生长/存活、播种或确定性连续缺水保护；不写土壤/天气。 |
-| 持续收获 | 已接入（自动化候选；实机待验收） | 作为原本一次性作物新再生行为的完整表达触发器；原版重复收获作物保留既有规则。 |
+| 持续收获 | 已接入（自动化候选；实机待验收） | 所有作物再生的完整表达触发器；原版重复收获作物采用原版再生天数，原本一次性作物采用新周期公式，任一 ch 抑制表达且不进入再生。 |
 | 抗鸟害 | 已接入（自动化候选；实机待验收） | 仅最终乌鸦销毁分支；0/60/100% 阈值；不新增乌鸦、重选目标或攻击次数。 |
 | 遗传稳定性 | 已接入（自动化候选；实机待验收） | 由 Stability 决定的成熟突变门槛；不会消除分离，也不保证不稳定基因型不会产生不同后代。 |
 | 重组倾向 | 已接入（自动化候选；实机待验收） | Core 分离/重组率逻辑；表型展示值，不是 Host 售价或外观挂钩。 |
@@ -5157,7 +5170,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 6 | 6 | 6 | 6 | 39 | 39 | 45 | 1 |
 | HeatTolerance (耐暑) | 10 | 10 | 10 | 10 | 34 | 34 | 44 | 2 |
 | DroughtTolerance (抗旱) | 6 | 6 | 6 | 6 | 38 | 38 | 44 | 2 |
-| ContinuousHarvest (持续收获) | 3 | 3 | 3 | 0 | 43 | 43 | 46 | 0 |
+| ContinuousHarvest (持续收获) | 16 | 16 | 16 | 0 | 30 | 30 | 46 | 0 |
 | BirdResistance (抗鸟害) | 3 | 3 | 3 | 0 | 43 | 43 | 46 | 0 |
 | RegrowthRate (再生速度) | 16 | 16 | 16 | 16 | 30 | 30 | 46 | 0 |
 
@@ -5490,52 +5503,52 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 | 作物 | 模板 | 默认始祖 | 传统 | 突变 | Lv5 | Lv8 | 兼容供体 | 理论上限 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 防风草 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 青豆 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 花椰菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 土豆 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 大蒜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 未碾米 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 芋头 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 甘蓝菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 大黄 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 防风草 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 青豆 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 花椰菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 土豆 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 大蒜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 未碾米 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 芋头 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 甘蓝菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 大黄 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
 | 草莓 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 自身（草莓；同物种/Schema） | 全部 4 个副本为 Ch（数值 1） |
-| 甜瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 西红柿 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 自身（西红柿；同物种/Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 蓝莓 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 辣椒 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 小麦 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 萝卜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 红叶卷心菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 杨桃 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 菠萝 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 咖啡豆 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 仙人掌果 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 玉米 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 啤酒花 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 甜瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 西红柿 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 蓝莓 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 辣椒 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 小麦 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 萝卜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 红叶卷心菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 杨桃 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 菠萝 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 咖啡豆 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 仙人掌果 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 玉米 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 啤酒花 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
 | 葡萄 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 自身（葡萄；同物种/Schema） | 全部 3 个副本为 Ch（数值 1） |
-| 苋菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 茄子 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 洋蓟 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 南瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 小白菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 山药 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 蔓越莓 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 甜菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 远古水果 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 郁金香 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 蓝爵 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 虞美人 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 夏季亮片 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 向日葵 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 玫瑰仙子 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 宝石甜莓 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 纤维 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 齐瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 胡萝卜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 夏季南瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 西兰花 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
-| 霜瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 西红柿（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 苋菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 茄子 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 洋蓟 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 南瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 小白菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 山药 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 蔓越莓 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 甜菜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 远古水果 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 郁金香 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 蓝爵 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 虞美人 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 夏季亮片 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 向日葵 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 玫瑰仙子 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 宝石甜莓 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 纤维 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 齐瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 胡萝卜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 夏季南瓜 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 西兰花 | 是 | 是 | 是 | 否（无突变规则） | 模板已有 | 模板已有 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
+| 霜瓜 | 否 | 否 | 否 | 否（位点缺失） | 是 | 是 | 青豆（同 Schema） | 全部 2 个副本为 Ch（数值 1） |
 
 
 ##### 游戏效果阈值与结构限制
@@ -5543,7 +5556,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 作物 | 阈值与所需副本 | Schema / 遗传结构限制 |
 | --- | --- | --- |
 | 防风草 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 4 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 青豆 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 3 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 青豆 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 3 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 花椰菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 12 天；最大 R ×1.45 = 9 天；下限 9 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 土豆 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 6 天；最大 R ×1.45 = 5 天；下限 5 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 大蒜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 4 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、辣度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
@@ -5551,30 +5564,30 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 芋头 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 10 天；最大 R ×1.45 = 8 天；下限 8 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 甘蓝菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 6 天；最大 R ×1.45 = 5 天；下限 5 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 大黄 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 13 天；最大 R ×1.45 = 10 天；下限 10 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 草莓 | 全部 4 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 4 天）。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 3–5）。缺失副本不会自动补齐。 |
+| 草莓 | 全部 4 个副本为 Ch；表达时原版重复收获作物采用基础 4 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 3–5）。缺失副本不会自动补齐。 |
 | 甜瓜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 12 天；最大 R ×1.45 = 9 天；下限 9 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 西红柿 | 全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 4 天）。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 蓝莓 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 4 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 辣椒 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 3 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、辣度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 西红柿 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 4 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 蓝莓 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 4 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 辣椒 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 3 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 小麦 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 4 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 萝卜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 6 天；最大 R ×1.45 = 5 天；下限 5 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、辣度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 红叶卷心菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 9 天；最大 R ×1.45 = 7 天；下限 7 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 杨桃 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 13 天；最大 R ×1.45 = 10 天；下限 10 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 菠萝 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 7 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 咖啡豆 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 2 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 仙人掌果 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 3 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 玉米 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 4 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 啤酒花 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 1 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 葡萄 | 全部 3 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 3 天）。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–4）。缺失副本不会自动补齐。 |
+| 菠萝 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 7 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 咖啡豆 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 2 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 仙人掌果 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 3 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 玉米 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 4 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 啤酒花 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 1 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 葡萄 | 全部 3 个副本为 Ch；表达时原版重复收获作物采用基础 3 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–4）。缺失副本不会自动补齐。 |
 | 苋菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 7 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 茄子 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 5 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 茄子 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 5 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 洋蓟 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 8 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 南瓜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 13 天；最大 R ×1.45 = 10 天；下限 10 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 小白菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 4 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 山药 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 10 天；最大 R ×1.45 = 8 天；下限 8 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 蔓越莓 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 5 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 蔓越莓 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 5 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 甜菜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 6 天；最大 R ×1.45 = 5 天；下限 5 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 远古水果 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 7 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 远古水果 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 7 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 郁金香 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 6 天；最大 R ×1.45 = 5 天；下限 5 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 蓝爵 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 7 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 虞美人 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 7 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
@@ -5585,8 +5598,8 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 纤维 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 7 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 齐瓜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 4 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 胡萝卜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 3 天；最大 R ×1.45 = 3 天；下限 3 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 夏季南瓜 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 3 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 西兰花 | 工程引入后：全部 2 个副本为 Ch；原版重复收获作物保持既有再生规则（基础 4 天）。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
+| 夏季南瓜 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 3 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 西兰花 | 全部 2 个副本为 Ch；表达时原版重复收获作物采用基础 4 天并受 RegrowthRate 影响；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 霜瓜 | 工程引入后：全部 2 个副本为 Ch。新周期：无 R = 7 天；最大 R ×1.45 = 6 天；下限 6 天。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 1 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：生长速度、甜度、产量）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 
 
@@ -5757,7 +5770,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 作物 | 阈值与所需副本 | Schema / 遗传结构限制 |
 | --- | --- | --- |
 | 防风草 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上没有其他模板位点）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 青豆 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(3 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 青豆 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(3 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 花椰菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 土豆 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 大蒜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
@@ -5765,30 +5778,30 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 芋头 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 甘蓝菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 大黄 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：酸度、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 草莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.3; 3 副本 = ×1.5; 4 副本 = ×1.5. 原版重复收获：周期 = max(1, round(4 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 3–5）。缺失副本不会自动补齐。 |
+| 草莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.3; 3 副本 = ×1.5; 4 副本 = ×1.5. 原版重复收获在 Ch 表达时：周期 = max(1, round(4 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 3–5）。缺失副本不会自动补齐。 |
 | 甜瓜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 西红柿 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(4 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 蓝莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(4 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 辣椒 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(3 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 西红柿 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(4 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 蓝莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(4 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 辣椒 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(3 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 小麦 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 萝卜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上没有其他模板位点）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 红叶卷心菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 杨桃 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 菠萝 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(7 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 咖啡豆 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(2 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 仙人掌果 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(3 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 玉米 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(4 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 啤酒花 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(1 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 葡萄 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.3; 3 副本 = ×1.5. 原版重复收获：周期 = max(1, round(3 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–4）。缺失副本不会自动补齐。 |
+| 菠萝 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(7 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 咖啡豆 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(2 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 仙人掌果 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(3 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 玉米 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(4 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 啤酒花 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(1 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 葡萄 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.3; 3 副本 = ×1.5. 原版重复收获在 Ch 表达时：周期 = max(1, round(3 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–4）。缺失副本不会自动补齐。 |
 | 苋菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 茄子 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(5 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 茄子 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(5 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 洋蓟 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 南瓜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气、市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 小白菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 山药 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 蔓越莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(5 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 蔓越莓 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(5 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 甜菜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 远古水果 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(7 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 远古水果 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(7 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 郁金香 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 蓝爵 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 虞美人 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
@@ -5799,8 +5812,8 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 纤维 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上没有其他模板位点）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 齐瓜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 | 胡萝卜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：香气）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
-| 夏季南瓜 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(3 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
-| 西兰花 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获：周期 = max(1, round(4 / speed, AwayFromZero))。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 夏季南瓜 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(3 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
+| 西兰花 | 0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 原版重复收获在 Ch 表达时：周期 = max(1, round(4 / speed, AwayFromZero))；未表达则不进入再生。 | 模板已携带该位点。完整融合要求两枚配子都携带该位点集合；子代必须保留其真实副本并通过存活/可育检查（倍性 2–2）。缺失副本不会自动补齐。 |
 | 霜瓜 | 工程引入后：0 副本 = ×1; 1 副本 = ×1.12; 2 副本 = ×1.45. 本作物原本一次性收获，单独 R 不会启动再生；仅在持续收获完整表达后生效。 | 模板不含该位点；始祖群与突变不能创建它。Lv8 需向两枚融合配子插入（两侧位点集合必须一致）；Lv5 会替换 2 号染色体，可能丢失该染色体上的其他位点（该染色体上的其他模板位点：市场价值）。最终子代必须完整且可存活/可育（倍性 2–2）。 |
 
 
@@ -5956,20 +5969,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`GrowthRate` = a/a；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = B/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = B/b。
 
 
-**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`GrowthRate` {A, a}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 29%/ar 71%}; `GrowthRate` {A 12%/a 88%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 55%/s 45%}; `Sweetness` {Sw 28.5%/sw 71.5%}; `Yield` {B 14%/b 86%}. 目标位点有利副本数分布：再生速度 R copies [0:72%/1:24%/2:4%].
-- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 29%/ar 71%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 55%/s 45%}; `Sweetness` {Sw 28.5%/sw 71.5%}; `Yield` {B 14%/b 86%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:24%/2:4%].
+- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -5979,6 +5992,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
 | `Stability` (稳定性) | S, s | 剂量（Codominance，ChromosomeCopies）：S=1, s=0；基线 0；夹取 0–1；优先级 0 |
@@ -5997,7 +6011,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -6007,15 +6021,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**香气、甜度
 - **模板位点中尚无直接游戏效果的效果：**无
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### 花椰菜 (Cauliflower) — `cauliflower`
@@ -6586,7 +6600,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/Ac/ac/ac；`Aroma` = Ar/Ar/ar/ar；`BirdResistance` = br/br/br/br；`ContinuousHarvest` = ch/ch/ch/ch；`Gloss` = Gl/gl/gl/gl；`GrowthRate` = a/a/a/a；`Healing` = h/h/h/h；`MarketValue` = V/v/v/v；`Nutrition` = e/e/e/e；`Processing` = p/p/p/p；`Recombination` = Rm/rm/rm/rm；`RegrowthRate` = r/r/r/r；`Stability` = S/S/s/s；`Sweetness` = Sw/Sw/sw/sw；`Yield` = b/b/b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/Ac/ac/ac；`Aroma` = Ar/Ar/ar/ar；`BirdResistance` = br/br/br/br；`ContinuousHarvest` = Ch/Ch/Ch/Ch；`Gloss` = Gl/gl/gl/gl；`GrowthRate` = a/a/a/a；`Healing` = h/h/h/h；`MarketValue` = V/v/v/v；`Nutrition` = e/e/e/e；`Processing` = p/p/p/p；`Recombination` = Rm/rm/rm/rm；`RegrowthRate` = r/r/r/r；`Stability` = S/S/s/s；`Sweetness` = Sw/Sw/sw/sw；`Yield` = b/b/b/b。
 
 
 **模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`Aroma` {Ar, ar}；`BirdResistance` {Br, br}；`ContinuousHarvest` {Ch, ch}；`Gloss` {Gl, gl}；`GrowthRate` {A, a}；`Healing` {H, h}；`MarketValue` {V, v}；`Nutrition` {E, e}；`Processing` {P, p}；`Recombination` {Rm, rm}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw, Sx}；`Yield` {B, b}。
@@ -6597,9 +6611,9 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：26 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 46%/ar 54%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 39%/gl 61%}; `GrowthRate` {A 9%/a 91%}; `Healing` {H 15%/h 85%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 15%/e 85%}; `Processing` {P 12%/p 88%}; `Recombination` {Rm 41%/rm 59%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 46%/sw 54%/Sx 0%}; `Yield` {B 9%/b 91%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:82%/1:16%/2:2%/3:0%/4:0%]; 持续收获 Ch copies [0:96%/1:4%/2:0%/3:0%/4:0%]; 再生速度 R copies [0:64%/1:32%/2:4%/3:0%/4:0%].
-- `wild`: 等位基因分布：5 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 70%/sw 30%/Sx 0%}; `Yield` {B 0%/b 100%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; 持续收获 Ch copies [0:96.06%/1:3.88%/2:0.0588%/3:0.000396%/4:0.000001%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
-- `special`: 等位基因分布：5 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 15%/a 85%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 58%/sw 40%/Sx 2%}; `Yield` {B 20%/b 80%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; 持续收获 Ch copies [0:96.06%/1:3.88%/2:0.0588%/3:0.000396%/4:0.000001%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
+- 默认（`InitialPopulation`）: 加权基因型：26 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 46%/ar 54%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 39%/gl 61%}; `GrowthRate` {A 9%/a 91%}; `Healing` {H 15%/h 85%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 15%/e 85%}; `Processing` {P 12%/p 88%}; `Recombination` {Rm 41%/rm 59%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 46%/sw 54%/Sx 0%}; `Yield` {B 9%/b 91%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:82%/1:16%/2:2%/3:0%/4:0%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; 再生速度 R copies [0:64%/1:32%/2:4%/3:0%/4:0%].
+- `wild`: 等位基因分布：4 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 70%/sw 30%/Sx 0%}; `Yield` {B 0%/b 100%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
+- `special`: 等位基因分布：4 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 50%/ac 50%}; `Aroma` {Ar 50%/ar 50%}; `BirdResistance` {Br 5%/br 95%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 25%/gl 75%}; `GrowthRate` {A 15%/a 85%}; `Healing` {H 0%/h 100%}; `MarketValue` {V 25%/v 75%}; `Nutrition` {E 0%/e 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 25%/rm 75%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 58%/sw 40%/Sx 2%}; `Yield` {B 20%/b 80%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:81.45%/1:17.15%/2:1.35%/3:0.0475%/4:0.000625%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:0%/4:100%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%/4:0%].
 
 
 ##### 模板位点的表达规则
@@ -6657,7 +6671,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 - **当前 Schema 下不可用：**ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:Festival_EggFestival_Pierre → `special`。
-- **命名始祖群中的有利路线：**wild:BirdResistance=20%; wild:ContinuousHarvest=4%; special:BirdResistance=20%; special:ContinuousHarvest=4%.
+- **命名始祖群中的有利路线：**wild:BirdResistance=20%; wild:ContinuousHarvest=400%; special:BirdResistance=20%; special:ContinuousHarvest=400%.
 
 
 #### 甜瓜 (Melon) — `melon`
@@ -6759,7 +6773,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/ac；`Aroma` = ar/ar；`ContinuousHarvest` = ch/ch；`GrowthRate` = a/a；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/ac；`Aroma` = ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
 **模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
@@ -6770,9 +6784,9 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：26 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 16%/a 84%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:98%/1:2%/2:0%]; 再生速度 R copies [0:72%/1:28%/2:0%].
-- `commercial`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:98.01%/1:1.98%/2:0.01%]; 再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:98.01%/1:1.98%/2:0.01%]; 再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：26 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 46%/ac 54%}; `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 16%/a 84%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
+- `commercial`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 45%/ac 55%}; `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -6820,7 +6834,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=2%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=2%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### 蓝莓 (Blueberry) — `blueberry`
@@ -6841,19 +6855,19 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = ac/ac；`GrowthRate` = a/a；`Heat` = T/T；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = ac/ac；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Heat` = T/T；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`GrowthRate` {A, a}；`Heat` {T, t}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Heat` {T, t}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、香气、营养、恢复、耐寒、抗鸟害、抗旱、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、香气、营养、恢复、耐寒、抗鸟害、抗旱、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 32%/ac 68%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
-- `commercial`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 32%/ac 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
+- `commercial`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
 
 
 ##### 模板位点的表达规则
@@ -6863,6 +6877,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Acidity` (酸度) | Ac, ac | 若 `Acidity` Ac ≥1 → 酸度 = 0.6（优先级 0）<br>若 `Acidity` Ac ≥2 → 酸度 = 0.9（优先级 1） |
 | `Heat` (耐暑) | T, t | 若 `Heat` T =1 → 耐暑 = 0.6（优先级 0）<br>若 `Heat` T ≥2 → 耐暑 = 1（优先级 1） |
@@ -6883,7 +6898,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -6893,15 +6908,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**酸度、甜度
 - **模板位点中尚无直接游戏效果的效果：**加工加成
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`。
-- **命名始祖群中的有利路线：**commercial:HeatTolerance=200%; commercial:RegrowthRate=20%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:HeatTolerance=200%; commercial:RegrowthRate=20%.
 
 
 #### 辣椒 (Hot Pepper) — `hot_pepper`
@@ -6922,20 +6937,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`GrowthRate` = a/a；`Heat` = T/T；`RegrowthRate` = r/r；`Spiciness` = Sp/Sp；`Stability` = S/s；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Heat` = T/T；`RegrowthRate` = r/r；`Spiciness` = Sp/Sp；`Stability` = S/s；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Spiciness` {Sp, sp}；`Stability` {S, s}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Spiciness` {Sp, sp}；`Stability` {S, s}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、持续收获、市场价值、酸度、香气、营养、恢复、耐寒、抗鸟害、抗旱、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、市场价值、酸度、香气、营养、恢复、耐寒、抗鸟害、抗旱、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Spiciness` {Sp 46%/sp 54%}; `Stability` {S 56%/s 44%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:69%/1:31%/2:0%].
-- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 10%/r 90%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `GrowthRate` {A 30%/a 70%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 30%/r 70%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Spiciness` {Sp 46%/sp 54%}; `Stability` {S 56%/s 44%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:69%/1:31%/2:0%].
+- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 10%/r 90%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 30%/r 70%}; `Spiciness` {Sp 50%/sp 50%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -6944,6 +6959,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | --- | --- | --- |
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `Spiciness` (辣度) | Sp, sp | 若 `Spiciness` Sp ≥1 → 辣度 = 0.6（优先级 0）<br>若 `Spiciness` Sp ≥2 → 辣度 = 0.9（优先级 1） |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Heat` (耐暑) | T, t | 若 `Heat` T =1 → 耐暑 = 0.6（优先级 0）<br>若 `Heat` T ≥2 → 耐暑 = 1（优先级 1） |
@@ -6963,7 +6979,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -6973,15 +6989,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**辣度
 - **模板位点中尚无直接游戏效果的效果：**无
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:HeatTolerance=200%; commercial:RegrowthRate=20%; efficiency:HeatTolerance=200%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:HeatTolerance=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:HeatTolerance=200%; efficiency:RegrowthRate=60%.
 
 
 #### 小麦 (Wheat) — `wheat`
@@ -7321,18 +7337,18 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = ac/ac；`Aroma` = ar/ar；`GrowthRate` = a/a；`Heat` = T/T；`RegrowthRate` = R/r；`Stability` = S/s；`Sweetness` = Sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = ac/ac；`Aroma` = ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Heat` = T/T；`RegrowthRate` = R/r；`Stability` = S/s；`Sweetness` = Sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`Aroma` {Ar, ar}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、营养、恢复、耐寒、抗鸟害、抗旱、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、营养、恢复、耐寒、抗鸟害、抗旱、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 30%/ac 70%}; `Aroma` {Ar 28.5%/ar 71.5%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42.5%/sw 57.5%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:69%/1:31%/2:0%].
+- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 30%/ac 70%}; `Aroma` {Ar 28.5%/ar 71.5%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 100%/t 0%}; `RegrowthRate` {R 15.5%/r 84.5%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42.5%/sw 57.5%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 耐暑 T copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:69%/1:31%/2:0%].
 
 
 ##### 模板位点的表达规则
@@ -7342,6 +7358,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Acidity` (酸度) | Ac, ac | 若 `Acidity` Ac ≥1 → 酸度 = 0.6（优先级 0）<br>若 `Acidity` Ac ≥2 → 酸度 = 0.9（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
@@ -7362,7 +7379,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7372,11 +7389,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**酸度、香气、甜度
 - **模板位点中尚无直接游戏效果的效果：**无
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**无。
@@ -7401,19 +7418,19 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = Ar/ar；`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = Ar/ar；`ContinuousHarvest` = Ch/Ch；`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、持续收获、辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:68%/1:28%/2:4%].
-- `rare`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 55%/ar 45%}; `Drought` {D 55%/d 45%}; `GrowthRate` {A 20%/a 80%}; `Heat` {T 55%/t 45%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗旱 D copies [0:20.25%/1:49.5%/2:30.25%]; 耐暑 T copies [0:20.25%/1:49.5%/2:30.25%]; 再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 12%/a 88%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:68%/1:28%/2:4%].
+- `rare`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 55%/ar 45%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 55%/d 45%}; `GrowthRate` {A 20%/a 80%}; `Heat` {T 55%/t 45%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:20.25%/1:49.5%/2:30.25%]; 耐暑 T copies [0:20.25%/1:49.5%/2:30.25%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -7422,6 +7439,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | --- | --- | --- |
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
 | `Heat` (耐暑) | T, t | 若 `Heat` T =1 → 耐暑 = 0.6（优先级 0）<br>若 `Heat` T ≥2 → 耐暑 = 1（优先级 1） |
@@ -7442,7 +7460,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 模板 | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7452,15 +7470,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**香气
 - **模板位点中尚无直接游戏效果的效果：**无
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`Drought` d→D (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:Traveler → `rare`。
-- **命名始祖群中的有利路线：**rare:DroughtTolerance=110%; rare:HeatTolerance=110%; rare:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**rare:ContinuousHarvest=200%; rare:DroughtTolerance=110%; rare:HeatTolerance=110%; rare:RegrowthRate=60%.
 
 
 #### 仙人掌果 (Cactus Fruit) — `cactus_fruit`
@@ -7481,20 +7499,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Drought` = D/D；`GrowthRate` = a/a；`Healing` = h/h；`Nutrition` = E/e；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`ContinuousHarvest` = Ch/Ch；`Drought` = D/D；`GrowthRate` = a/a；`Healing` = h/h；`Nutrition` = E/e；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Drought` {D, d}；`GrowthRate` {A, a}；`Healing` {H, h}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`ContinuousHarvest` {Ch, ch}；`Drought` {D, d}；`GrowthRate` {A, a}；`Healing` {H, h}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、酸度、香气、耐寒、抗鸟害、耐暑、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、酸度、香气、耐寒、抗鸟害、耐暑、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Drought` {D 84%/d 16%}; `GrowthRate` {A 14%/a 86%}; `Healing` {H 18%/h 82%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：抗旱 D copies [0:4%/1:24%/2:72%]; 再生速度 R copies [0:72%/1:24%/2:4%].
-- `wild`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Drought` {D 80%/d 20%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 20%/h 80%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗旱 D copies [0:4%/1:32%/2:64%]; 再生速度 R copies [0:81%/1:18%/2:1%].
-- `desert`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Drought` {D 100%/d 0%}; `GrowthRate` {A 20%/a 80%}; `Healing` {H 15%/h 85%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 20%/b 80%}. 目标位点有利副本数分布：抗旱 D copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 84%/d 16%}; `GrowthRate` {A 14%/a 86%}; `Healing` {H 18%/h 82%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:4%/1:24%/2:72%]; 再生速度 R copies [0:72%/1:24%/2:4%].
+- `wild`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 80%/d 20%}; `GrowthRate` {A 10%/a 90%}; `Healing` {H 20%/h 80%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:4%/1:32%/2:64%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `desert`: 等位基因分布：8 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 100%/d 0%}; `GrowthRate` {A 20%/a 80%}; `Healing` {H 15%/h 85%}; `Nutrition` {E 25%/e 75%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 20%/b 80%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
 
 
 ##### 模板位点的表达规则
@@ -7504,6 +7522,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Nutrition` (营养) | E, e | 若 `Nutrition` E ≥1 → 营养 = 1.15（优先级 0）<br>若 `Nutrition` E ≥2 → 营养 = 1.3（优先级 1） |
 | `Healing` (恢复) | H, h | 若 `Healing` H ≥1 → 恢复 = 1.15（优先级 0）<br>若 `Healing` H ≥2 → 恢复 = 1.3（优先级 1） |
@@ -7524,7 +7543,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 模板 | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7534,15 +7553,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**抗旱、遗传稳定性、生长速度、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、抗旱、遗传稳定性、生长速度、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**甜度
 - **模板位点中尚无直接游戏效果的效果：**恢复、营养
-- **自默认始祖的普通育种可达：**DroughtTolerance (抗旱)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：DroughtTolerance (抗旱)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、BirdResistance (抗鸟害)；模板已有（无需引入）：DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Drought` d→D (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:Sandy → `desert`；stardew.wild:任意 → `wild` [预留（普通野外采集运行时关闭）]。
-- **命名始祖群中的有利路线：**wild:DroughtTolerance=160%; wild:RegrowthRate=20%; desert:DroughtTolerance=200%; desert:RegrowthRate=20%.
+- **命名始祖群中的有利路线：**wild:ContinuousHarvest=200%; wild:DroughtTolerance=160%; wild:RegrowthRate=20%; desert:ContinuousHarvest=200%; desert:DroughtTolerance=200%; desert:RegrowthRate=20%.
 
 
 #### 玉米 (Corn) — `corn`
@@ -7563,20 +7582,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = Sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`ContinuousHarvest` = Ch/Ch；`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = Sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`ContinuousHarvest` {Ch, ch}；`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、酸度、香气、营养、恢复、耐寒、抗鸟害、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、酸度、香气、营养、恢复、耐寒、抗鸟害、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Drought` {D 50%/d 50%}; `GrowthRate` {A 16%/a 84%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42%/sw 58%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:72%/1:28%/2:0%].
-- `commercial`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Drought` {D 50%/d 50%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗旱 D copies [0:25%/1:50%/2:25%]; 耐暑 T copies [0:25%/1:50%/2:25%]; 再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Drought` {D 50%/d 50%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：抗旱 D copies [0:25%/1:50%/2:25%]; 耐暑 T copies [0:25%/1:50%/2:25%]; 再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 16%/a 84%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 42%/sw 58%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:72%/1:28%/2:0%].
+- `commercial`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 10%/a 90%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:25%/1:50%/2:25%]; 耐暑 T copies [0:25%/1:50%/2:25%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 30%/a 70%}; `Heat` {T 50%/t 50%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sw 40%/sw 60%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:25%/1:50%/2:25%]; 耐暑 T copies [0:25%/1:50%/2:25%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -7586,6 +7605,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Heat` (耐暑) | T, t | 若 `Heat` T =1 → 耐暑 = 0.6（优先级 0）<br>若 `Heat` T ≥2 → 耐暑 = 1（优先级 1） |
 | `Drought` (抗旱) | D, d | 若 `Drought` D =1 → 抗旱 = 0.6（优先级 0）<br>若 `Drought` D ≥2 → 抗旱 = 1（优先级 1） |
@@ -7605,7 +7625,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 模板 | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7615,15 +7635,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**甜度
 - **模板位点中尚无直接游戏效果的效果：**无
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`Drought` d→D (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:DroughtTolerance=100%; commercial:HeatTolerance=100%; commercial:RegrowthRate=20%; efficiency:DroughtTolerance=100%; efficiency:HeatTolerance=100%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:DroughtTolerance=100%; commercial:HeatTolerance=100%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:DroughtTolerance=100%; efficiency:HeatTolerance=100%; efficiency:RegrowthRate=60%.
 
 
 #### 啤酒花 (Hops) — `hops`
@@ -7644,20 +7664,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = Ar/ar；`GrowthRate` = a/a；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = Ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`GrowthRate` {A, a}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、持续收获、辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、辣度、市场价值、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 42%/ar 58%}; `GrowthRate` {A 16%/a 84%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 54%/s 46%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：再生速度 R copies [0:68%/1:28%/2:4%].
-- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 42%/ar 58%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 16%/a 84%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 54%/s 46%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:68%/1:28%/2:4%].
+- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Aroma` {Ar 40%/ar 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -7666,6 +7686,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | --- | --- | --- |
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
 | `Stability` (稳定性) | S, s | 剂量（Codominance，ChromosomeCopies）：S=1, s=0；基线 0；夹取 0–1；优先级 0 |
@@ -7685,7 +7706,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7695,15 +7716,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**香气
 - **模板位点中尚无直接游戏效果的效果：**加工加成
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### 葡萄 (Grape) — `grape`
@@ -7724,7 +7745,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/ac/ac；`Aroma` = Ar/ar/ar；`BirdResistance` = br/br/br；`Cold` = C/c/c；`ContinuousHarvest` = ch/ch/ch；`Gloss` = Gl/gl/gl；`GrowthRate` = a/a/a；`MarketValue` = v/v/v；`Processing` = p/p/p；`Recombination` = Rm/rm/rm；`RegrowthRate` = r/r/r；`Stability` = S/s/s；`Sweetness` = Sg/Sg/sg；`Yield` = b/b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/ac/ac；`Aroma` = Ar/ar/ar；`BirdResistance` = br/br/br；`Cold` = C/c/c；`ContinuousHarvest` = Ch/Ch/Ch；`Gloss` = Gl/gl/gl；`GrowthRate` = a/a/a；`MarketValue` = v/v/v；`Processing` = p/p/p；`Recombination` = Rm/rm/rm；`RegrowthRate` = r/r/r；`Stability` = S/s/s；`Sweetness` = Sg/Sg/sg；`Yield` = b/b/b。
 
 
 **模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`Aroma` {Ar, ar, Mu}；`BirdResistance` {Br, br}；`Cold` {C, c}；`ContinuousHarvest` {Ch, ch}；`Gloss` {Gl, gl}；`GrowthRate` {A, a}；`MarketValue` {V, v}；`Processing` {P, p}；`Recombination` {Rm, rm}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sg, sg}；`Yield` {B, b}。
@@ -7735,11 +7756,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：27 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 44%/ac 56%}; `Aroma` {Ar 36%/ar 64%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 37.33%/c 62.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 38.67%/gl 61.33%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 12%/v 88%}; `Processing` {P 13.33%/p 86.67%}; `Recombination` {Rm 40%/rm 60%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 49.33%/s 50.67%}; `Sweetness` {Sg 45.33%/sg 54.67%}; `Yield` {B 8%/b 92%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:86%/1:13%/2:1%/3:0%]; 耐寒 C copies [0:24%/1:44%/2:28%/3:4%]; 持续收获 Ch copies [0:97%/1:3%/2:0%/3:0%]; 再生速度 R copies [0:60%/1:32%/2:8%/3:0%].
-- `wild`: 等位基因分布：7 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 80%/ar 20%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 20%/a 80%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sg 70%/sg 30%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%].
-- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 20%/v 80%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; 再生速度 R copies [0:72.9%/1:24.3%/2:2.7%/3:0.1%].
-- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 30%/a 70%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; 再生速度 R copies [0:34.3%/1:44.1%/2:18.9%/3:2.7%].
-- `muscat`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 45%/ar 53%/Mu 2%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 1%/ch 99%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 0%/a 100%}; `MarketValue` {V 25%/v 75%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 15%/b 85%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:97.03%/1:2.94%/2:0.0297%/3:0.0001%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%].
+- 默认（`InitialPopulation`）: 加权基因型：27 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 44%/ac 56%}; `Aroma` {Ar 36%/ar 64%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 37.33%/c 62.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 38.67%/gl 61.33%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 12%/v 88%}; `Processing` {P 13.33%/p 86.67%}; `Recombination` {Rm 40%/rm 60%}; `RegrowthRate` {R 16%/r 84%}; `Stability` {S 49.33%/s 50.67%}; `Sweetness` {Sg 45.33%/sg 54.67%}; `Yield` {B 8%/b 92%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:86%/1:13%/2:1%/3:0%]; 耐寒 C copies [0:24%/1:44%/2:28%/3:4%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:100%]; 再生速度 R copies [0:60%/1:32%/2:8%/3:0%].
+- `wild`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 80%/ar 20%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 20%/a 80%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 50%/s 50%}; `Sweetness` {Sg 70%/sg 30%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:100%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%].
+- `commercial`: 等位基因分布：5 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 20%/v 80%}; `Processing` {P 0%/p 100%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:100%]; 再生速度 R copies [0:72.9%/1:24.3%/2:2.7%/3:0.1%].
+- `efficiency`: 等位基因分布：5 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 33.33%/ar 66.67%/Mu 0%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 30%/a 70%}; `MarketValue` {V 0%/v 100%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:100%]; 再生速度 R copies [0:34.3%/1:44.1%/2:18.9%/3:2.7%].
+- `muscat`: 等位基因分布：5 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 33.33%/ac 66.67%}; `Aroma` {Ar 45%/ar 53%/Mu 2%}; `BirdResistance` {Br 5%/br 95%}; `Cold` {C 33.33%/c 66.67%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `Gloss` {Gl 33.33%/gl 66.67%}; `GrowthRate` {A 0%/a 100%}; `MarketValue` {V 25%/v 75%}; `Processing` {P 20%/p 80%}; `Recombination` {Rm 33.33%/rm 66.67%}; `RegrowthRate` {R 0%/r 100%}; `Stability` {S 33.33%/s 66.67%}; `Sweetness` {Sg 66.67%/sg 33.33%}; `Yield` {B 15%/b 85%}. 目标位点有利副本数分布：抗鸟害 Br copies [0:85.74%/1:13.54%/2:0.7125%/3:0.0125%]; 耐寒 C copies [0:0%/1:100%/2:0%/3:0%]; 持续收获 Ch copies [0:0%/1:0%/2:0%/3:100%]; 再生速度 R copies [0:100%/1:0%/2:0%/3:0%].
 
 
 ##### 模板位点的表达规则
@@ -7797,7 +7818,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 - **当前 Schema 下不可用：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)。
 - **有利自然突变规则：**`Cold` c→C (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Festival_NightMarket_MagicBoat_Day3 → `muscat`；stardew.shop:Joja → `efficiency`；stardew.wild:任意 → `wild` [预留（普通野外采集运行时关闭）]。
-- **命名始祖群中的有利路线：**wild:BirdResistance=15%; wild:ColdTolerance=100%; wild:ContinuousHarvest=3%; commercial:BirdResistance=15%; commercial:ColdTolerance=100%; commercial:ContinuousHarvest=3%; commercial:RegrowthRate=30%; efficiency:BirdResistance=15%; efficiency:ColdTolerance=100%; efficiency:ContinuousHarvest=3%; efficiency:RegrowthRate=90%; muscat:BirdResistance=15%; muscat:ColdTolerance=100%; muscat:ContinuousHarvest=3%.
+- **命名始祖群中的有利路线：**wild:BirdResistance=15%; wild:ColdTolerance=100%; wild:ContinuousHarvest=300%; commercial:BirdResistance=15%; commercial:ColdTolerance=100%; commercial:ContinuousHarvest=300%; commercial:RegrowthRate=30%; efficiency:BirdResistance=15%; efficiency:ColdTolerance=100%; efficiency:ContinuousHarvest=300%; efficiency:RegrowthRate=90%; muscat:BirdResistance=15%; muscat:ColdTolerance=100%; muscat:ContinuousHarvest=300%.
 
 
 #### 苋菜 (Amaranth) — `amaranth`
@@ -7896,18 +7917,18 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`GrowthRate` = a/a；`MarketValue` = v/v；`Nutrition` = e/e；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`MarketValue` = v/v；`Nutrition` = e/e；`RegrowthRate` = r/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`GrowthRate` {A, a}；`MarketValue` {V, v}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`MarketValue` {V, v}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、酸度、香气、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、酸度、香气、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 18%/e 82%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：再生速度 R copies [0:72%/1:28%/2:0%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `MarketValue` {V 14%/v 86%}; `Nutrition` {E 18%/e 82%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 16%/b 84%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
 
 
 ##### 模板位点的表达规则
@@ -7917,6 +7938,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `MarketValue` (市场价值) | V, v | 若 `MarketValue` V ≥1 → 市场价值 = 1.1（优先级 0）<br>若 `MarketValue` V ≥2 → 市场价值 = 1.35（优先级 1） |
 | `Nutrition` (营养) | E, e | 若 `Nutrition` E ≥1 → 营养 = 1.15（优先级 0）<br>若 `Nutrition` E ≥2 → 营养 = 1.3（优先级 1） |
@@ -7936,7 +7958,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -7946,11 +7968,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、市场价值、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、市场价值、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**甜度
 - **模板位点中尚无直接游戏效果的效果：**营养
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**无。
@@ -8294,20 +8316,20 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/Ac；`GrowthRate` = a/a；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = B/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Acidity` = Ac/Ac；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = B/b。
 
 
-**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`GrowthRate` {A, a}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Acidity` {Ac, ac}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、持续收获、辣度、市场价值、香气、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、辣度、市场价值、香气、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 44%/ac 56%}; `GrowthRate` {A 14%/a 86%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 18%/b 82%}. 目标位点有利副本数分布：再生速度 R copies [0:72%/1:28%/2:0%].
-- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：再生速度 R copies [0:81%/1:18%/2:1%].
-- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：再生速度 R copies [0:49%/1:42%/2:9%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Acidity` {Ac 44%/ac 56%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 14%/a 86%}; `Processing` {P 12%/p 88%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 18%/b 82%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
+- `commercial`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 10%/r 90%}; `Stability` {S 60%/s 40%}; `Yield` {B 10%/b 90%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:81%/1:18%/2:1%].
+- `efficiency`: 等位基因分布：6 个位点按每个副本独立抽取；其他模板位点保持固定. 等位基因边际频率: `Acidity` {Ac 40%/ac 60%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 30%/a 70%}; `Processing` {P 20%/p 80%}; `RegrowthRate` {R 30%/r 70%}; `Stability` {S 50%/s 50%}; `Yield` {B 30%/b 70%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:49%/1:42%/2:9%].
 
 
 ##### 模板位点的表达规则
@@ -8316,6 +8338,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | --- | --- | --- |
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Acidity` (酸度) | Ac, ac | 若 `Acidity` Ac ≥1 → 酸度 = 0.6（优先级 0）<br>若 `Acidity` Ac ≥2 → 酸度 = 0.9（优先级 1） |
 | `Stability` (稳定性) | S, s | 剂量（Codominance，ChromosomeCopies）：S=1, s=0；基线 0；夹取 0–1；优先级 0 |
@@ -8335,7 +8358,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -8345,15 +8368,15 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**酸度
 - **模板位点中尚无直接游戏效果的效果：**加工加成
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**stardew.shop:任意 → `commercial`；stardew.shop:Joja → `efficiency`。
-- **命名始祖群中的有利路线：**commercial:RegrowthRate=20%; efficiency:RegrowthRate=60%.
+- **命名始祖群中的有利路线：**commercial:ContinuousHarvest=200%; commercial:RegrowthRate=20%; efficiency:ContinuousHarvest=200%; efficiency:RegrowthRate=60%.
 
 
 #### 甜菜 (Beet) — `beet`
@@ -8452,18 +8475,18 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`GrowthRate` = a/a；`MarketValue` = V/v；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/S；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`MarketValue` = V/v；`Processing` = p/p；`RegrowthRate` = r/r；`Stability` = S/S；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`GrowthRate` {A, a}；`MarketValue` {V, v}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`MarketValue` {V, v}；`Processing` {P, p}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、酸度、营养、恢复、耐寒、抗鸟害、耐暑、抗旱、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 31%/ar 69%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 16%/v 84%}; `Processing` {P 14%/p 86%}; `RegrowthRate` {R 13.5%/r 86.5%}; `Stability` {S 100%/s 0%}; `Sweetness` {Sw 32.5%/sw 67.5%}; `Yield` {B 11%/b 89%}. 目标位点有利副本数分布：再生速度 R copies [0:73%/1:27%/2:0%].
+- 默认（`InitialPopulation`）: 加权基因型：24 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 31%/ar 69%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 10%/a 90%}; `MarketValue` {V 16%/v 84%}; `Processing` {P 14%/p 86%}; `RegrowthRate` {R 13.5%/r 86.5%}; `Stability` {S 100%/s 0%}; `Sweetness` {Sw 32.5%/sw 67.5%}; `Yield` {B 11%/b 89%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:73%/1:27%/2:0%].
 
 
 ##### 模板位点的表达规则
@@ -8473,6 +8496,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `MarketValue` (市场价值) | V, v | 若 `MarketValue` V ≥1 → 市场价值 = 1.1（优先级 0）<br>若 `MarketValue` V ≥2 → 市场价值 = 1.35（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
@@ -8493,7 +8517,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -8503,11 +8527,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、市场价值、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、市场价值、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**香气、甜度
 - **模板位点中尚无直接游戏效果的效果：**加工加成
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**无。
@@ -9306,18 +9330,18 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`Nutrition` = e/e；`RegrowthRate` = R/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`ContinuousHarvest` = Ch/Ch；`Drought` = D/d；`GrowthRate` = a/a；`Heat` = T/t；`Nutrition` = e/e；`RegrowthRate` = R/r；`Stability` = S/s；`Sweetness` = sw/sw；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`ContinuousHarvest` {Ch, ch}；`Drought` {D, d}；`GrowthRate` {A, a}；`Heat` {T, t}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Sweetness` {Sw, sw}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**持续收获、辣度、市场价值、酸度、香气、恢复、耐寒、抗鸟害、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**辣度、市场价值、酸度、香气、恢复、耐寒、抗鸟害、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Drought` {D 50%/d 50%}; `GrowthRate` {A 14%/a 86%}; `Heat` {T 50%/t 50%}; `Nutrition` {E 20%/e 80%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:68%/1:28%/2:4%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `ContinuousHarvest` {Ch 100%/ch 0%}; `Drought` {D 50%/d 50%}; `GrowthRate` {A 14%/a 86%}; `Heat` {T 50%/t 50%}; `Nutrition` {E 20%/e 80%}; `RegrowthRate` {R 18%/r 82%}; `Stability` {S 58%/s 42%}; `Sweetness` {Sw 32%/sw 68%}; `Yield` {B 12%/b 88%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 抗旱 D copies [0:24%/1:52%/2:24%]; 耐暑 T copies [0:24%/1:52%/2:24%]; 再生速度 R copies [0:68%/1:28%/2:4%].
 
 
 ##### 模板位点的表达规则
@@ -9327,6 +9351,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
 | `Sweetness` (甜度) | Sw, sw | 若 `Sweetness` Sw ≥1 → 甜度 = 0.6（优先级 0）<br>若 `Sweetness` Sw ≥2 → 甜度 = 0.9（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Nutrition` (营养) | E, e | 若 `Nutrition` E ≥1 → 营养 = 1.15（优先级 0）<br>若 `Nutrition` E ≥2 → 营养 = 1.3（优先级 1） |
 | `Heat` (耐暑) | T, t | 若 `Heat` T =1 → 耐暑 = 0.6（优先级 0）<br>若 `Heat` T ≥2 → 耐暑 = 1（优先级 1） |
@@ -9347,7 +9372,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 模板 | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 模板 | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -9357,11 +9382,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、抗旱、遗传稳定性、生长速度、耐暑、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**甜度
 - **模板位点中尚无直接游戏效果的效果：**营养
-- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、BirdResistance (抗鸟害)；模板已有（无需引入）：HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`Heat` t→T (stardew.maturity, weight 0.01)；`Drought` d→D (stardew.maturity, weight 0.01)；`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**无。
@@ -9386,18 +9411,18 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | 原版收获方式 | 手摘 |
 
 
-**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`GrowthRate` = a/a；`Nutrition` = e/e；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
+**默认模板基因型**（`InitialGenes`，保留列出的副本顺序）：`Aroma` = ar/ar；`ContinuousHarvest` = Ch/Ch；`GrowthRate` = a/a；`Nutrition` = e/e；`RegrowthRate` = r/r；`Stability` = S/s；`Yield` = b/b。
 
 
-**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`GrowthRate` {A, a}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
+**模板位点与可用等位基因集合：**`Aroma` {Ar, ar}；`ContinuousHarvest` {Ch, ch}；`GrowthRate` {A, a}；`Nutrition` {E, e}；`RegrowthRate` {R, r}；`Stability` {S, s}；`Yield` {B, b}。
 
 
-**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、持续收获、辣度、市场价值、酸度、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
+**Schema 中但不在模板的位点（仅当存在兼容供体且合法时可作为工程目标）：**甜度、辣度、市场价值、酸度、恢复、耐寒、抗鸟害、耐暑、抗旱、加工、花色、重组。
 
 
 ##### 始祖群分布
 
-- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 32%/ar 68%}; `GrowthRate` {A 12%/a 88%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 14%/b 86%}. 目标位点有利副本数分布：再生速度 R copies [0:72%/1:28%/2:0%].
+- 默认（`InitialPopulation`）: 加权基因型：25 条，总权重 100. 等位基因边际频率: `Aroma` {Ar 32%/ar 68%}; `ContinuousHarvest` {Ch 100%/ch 0%}; `GrowthRate` {A 12%/a 88%}; `Nutrition` {E 22%/e 78%}; `RegrowthRate` {R 14%/r 86%}; `Stability` {S 54%/s 46%}; `Yield` {B 14%/b 86%}. 目标位点有利副本数分布：持续收获 Ch copies [0:0%/1:0%/2:100%]; 再生速度 R copies [0:72%/1:28%/2:0%].
 
 
 ##### 模板位点的表达规则
@@ -9406,6 +9431,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | --- | --- | --- |
 | `GrowthRate` (生长速度) | A, a | 若 `GrowthRate` A ≥1 → 生长速度 = 1.12（优先级 0）<br>若 `GrowthRate` A ≥2 → 生长速度 = 1.45（优先级 1） |
 | `Yield` (产量) | B, b | 若 `Yield` B ≥1 → 额外产量 = 0.1（优先级 0）<br>若 `Yield` B ≥2 → 额外产量 = 0.4（优先级 1） |
+| `ContinuousHarvest` (持续收获) | Ch, ch | 若 `ContinuousHarvest` ch ≥1 → 持续收获 = 0（优先级 1）<br>剂量（Codominance，ChromosomeCopies）：Ch=1, ch=0；基线 0；夹取 0–1；优先级 0 |
 | `RegrowthRate` (再生速度) | R, r | 若 `RegrowthRate` R ≥1 → 再生速度 = 1.12（优先级 0）<br>若 `RegrowthRate` R ≥2 → 再生速度 = 1.45（优先级 1） |
 | `Aroma` (香气) | Ar, ar | 若 `Aroma` Ar ≥1 → 香气 = 0.6（优先级 0）<br>若 `Aroma` Ar ≥2 → 香气 = 0.9（优先级 1） |
 | `Nutrition` (营养) | E, e | 若 `Nutrition` E ≥1 → 营养 = 1.15（优先级 0）<br>若 `Nutrition` E ≥2 → 营养 = 1.3（优先级 1） |
@@ -9425,7 +9451,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 | ColdTolerance (耐寒) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | HeatTolerance (耐暑) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | DroughtTolerance (抗旱) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
-| ContinuousHarvest (持续收获) | 仅 Schema（不在模板） | 0 | 0 | 1 | — | — |
+| ContinuousHarvest (持续收获) | 模板 | 0 | 0 | 1 | — | — |
 | BirdResistance (抗鸟害) | 仅 Schema（不在模板） | 0% | 60% | 100% | — | — |
 | RegrowthRate (再生速度) | 模板 | ×1 | ×1.12 | ×1.45 | — | — |
 
@@ -9435,11 +9461,11 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 已接入效果与获取途径
 
-- **模板位点中已接入游戏/Core 路径的效果：**遗传稳定性、生长速度、再生速度、额外产量
+- **模板位点中已接入游戏/Core 路径的效果：**持续收获、遗传稳定性、生长速度、再生速度、额外产量
 - **模板位点中部分/间接接入的效果：**香气
 - **模板位点中尚无直接游戏效果的效果：**营养
-- **自默认始祖的普通育种可达：**RegrowthRate (再生速度)。
-- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、ContinuousHarvest (持续收获)、BirdResistance (抗鸟害)；模板已有（无需引入）：RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
+- **自默认始祖的普通育种可达：**ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。
+- **Lv5/Lv8 工程范围：** 经兼容供体新引入：ColdTolerance (耐寒)、HeatTolerance (耐暑)、DroughtTolerance (抗旱)、BirdResistance (抗鸟害)；模板已有（无需引入）：ContinuousHarvest (持续收获)、RegrowthRate (再生速度)。Lv8 为精准单基因路线；Lv5 替换整条染色体副本。
 - **当前 Schema 下不可用：**六个参考性状均无。
 - **有利自然突变规则：**`RegrowthRate` r→R (stardew.maturity, weight 0.015)；仍受稳定性门槛约束。
 - **官方始祖来源映射：**无。
@@ -9544,7 +9570,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 4 天；最大 R ×1.45 时为 3 天（下限 3 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：西红柿）；或 Lv5 在两侧替换 1 号染色体。
+- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 4 天；最大 R ×1.45 时为 3 天（下限 3 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：青豆）；或 Lv5 在两侧替换 1 号染色体。
 
 ##### 抗鸟害
 
@@ -9571,7 +9597,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 6 天；最大 R ×1.45 时为 5 天（下限 5 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：西红柿）；或 Lv5 在两侧替换 1 号染色体。
+- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 6 天；最大 R ×1.45 时为 5 天（下限 5 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：青豆）；或 Lv5 在两侧替换 1 号染色体。
 
 ##### 抗鸟害
 
@@ -9598,7 +9624,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 12 天；最大 R ×1.45 时为 9 天（下限 9 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：西红柿）；或 Lv5 在两侧替换 1 号染色体。
+- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原本一次性收获；全部副本 Ch 完整表达后，无 R 时新周期为 12 天；最大 R ×1.45 时为 9 天（下限 9 天）。 路线：模板与始祖群均没有，仅工程可得。使用 Lv8，把供体位点插入两枚融合配子（需已授权供体：青豆）；或 Lv5 在两侧替换 1 号染色体。
 
 ##### 抗鸟害
 
@@ -9626,7 +9652,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 4 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原版重复收获基础 4 天；R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；Ch 不改变该规则。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
+- ContinuousHarvest (持续收获): 全部 4 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：全部副本为 Ch 时，原版重复收获采用基础 4 天，R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；未完整表达时按一次性收获处理。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
 
 ##### 抗鸟害
 
@@ -9653,7 +9679,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原版重复收获基础 4 天；R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；Ch 不改变该规则。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
+- ContinuousHarvest (持续收获): 全部 2 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：全部副本为 Ch 时，原版重复收获采用基础 4 天，R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；未完整表达时按一次性收获处理。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
 
 ##### 抗鸟害
 
@@ -9680,7 +9706,7 @@ RegrowthRate 缩短收获后的再生周期，不改变首次生长。对原版�
 
 ##### 持续收获
 
-- ContinuousHarvest (持续收获): 全部 3 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：原版重复收获基础 3 天；R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；Ch 不改变该规则。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
+- ContinuousHarvest (持续收获): 全部 3 个真实副本必须为 Ch；任一 ch/缺失副本都会抑制。 周期：全部副本为 Ch 时，原版重复收获采用基础 3 天，R 按 max(1, round(天数 / 速度, AwayFromZero)) 缩短；未完整表达时按一次性收获处理。 路线：模板已携带，默认始祖群包含有利等位基因。从默认/命名群体选择携带者并自交/杂交到所需副本数；不要指望突变在缺失位点处创建额外副本。
 
 ##### 抗鸟害
 

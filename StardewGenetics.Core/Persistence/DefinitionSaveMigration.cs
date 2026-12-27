@@ -152,30 +152,63 @@ internal static class DefinitionSaveMigration
         var genes=material.Genes.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
         var copyIndices=material.CopyIndices.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
         int added=0;
-        foreach(var locusId in rule.AddedLoci)
+        if(rule.PreviousDefaults is { Count: >0 } previous)
         {
-            if(!species.InitialGenes.TryGetValue(locusId,out var template)||template==null||template.Count==0)
-                continue;
-            if(genes.ContainsKey(locusId))
+            foreach(var (locusId,legacy) in previous.OrderBy(pair=>pair.Key,StringComparer.Ordinal))
             {
-                // 已知旧指纹只描述尚未包含新增位点的旧定义；夹带新增位点说明记录并非该旧模型。
-                reason=$"Legacy record unexpectedly contains added locus '{locusId}'.";
-                return false;
+                if(!species.InitialGenes.TryGetValue(locusId,out var template)||template==null||template.Count==0)
+                    continue;
+                var locus=schema.Loci.FirstOrDefault(item=>
+                    string.Equals(item.Id,locusId,StringComparison.Ordinal));
+                if(locus==null||template.Any(allele=>!string.Equals(allele,template[0],StringComparison.Ordinal))||
+                    !locus.Alleles.Any(allele=>string.Equals(allele.Id,template[0],StringComparison.Ordinal)))
+                {
+                    reason=$"Normalized locus '{locusId}' has no deterministic current default template.";
+                    return false;
+                }
+                if(legacy!=null&&!locus.Alleles.Any(allele=>
+                        string.Equals(allele.Id,legacy,StringComparison.Ordinal)))
+                {
+                    reason=$"Historical default allele '{legacy}' for locus '{locusId}' is unavailable.";
+                    return false;
+                }
+                int copies=material.Chromosomes.TryGetValue(locus.Chromosome,out int chromosomeCopies)
+                    ?chromosomeCopies:material.Ploidy;
+                if(copies<=0)continue;
+                bool existed=genes.ContainsKey(locusId);
+                genes[locusId]=Array.AsReadOnly(Enumerable.Repeat(template[0],copies).ToArray());
+                if(!copyIndices.TryGetValue(locusId,out var indices)||indices.Count!=copies)
+                    copyIndices[locusId]=Array.AsReadOnly(Enumerable.Range(0,copies).ToArray());
+                if(!existed)added++;
             }
-            var locus=schema.Loci.FirstOrDefault(item=>
-                string.Equals(item.Id,locusId,StringComparison.Ordinal));
-            if(locus==null||template.Any(allele=>!string.Equals(allele,template[0],StringComparison.Ordinal))||
-                !locus.Alleles.Any(allele=>string.Equals(allele.Id,template[0],StringComparison.Ordinal)))
+        }
+        else
+        {
+            foreach(var locusId in rule.AddedLoci)
             {
-                reason=$"New locus '{locusId}' has no deterministic recessive default template.";
-                return false;
+                if(!species.InitialGenes.TryGetValue(locusId,out var template)||template==null||template.Count==0)
+                    continue;
+                if(genes.ContainsKey(locusId))
+                {
+                    // 已知旧指纹只描述尚未包含新增位点的旧定义；夹带新增位点说明记录并非该旧模型。
+                    reason=$"Legacy record unexpectedly contains added locus '{locusId}'.";
+                    return false;
+                }
+                var locus=schema.Loci.FirstOrDefault(item=>
+                    string.Equals(item.Id,locusId,StringComparison.Ordinal));
+                if(locus==null||template.Any(allele=>!string.Equals(allele,template[0],StringComparison.Ordinal))||
+                    !locus.Alleles.Any(allele=>string.Equals(allele.Id,template[0],StringComparison.Ordinal)))
+                {
+                    reason=$"New locus '{locusId}' has no deterministic default template.";
+                    return false;
+                }
+                int copies=material.Chromosomes.TryGetValue(locus.Chromosome,out int chromosomeCopies)
+                    ?chromosomeCopies:material.Ploidy;
+                if(copies<=0)continue;
+                genes.Add(locusId,Array.AsReadOnly(Enumerable.Repeat(template[0],copies).ToArray()));
+                copyIndices.Add(locusId,Array.AsReadOnly(Enumerable.Range(0,copies).ToArray()));
+                added++;
             }
-            int copies=material.Chromosomes.TryGetValue(locus.Chromosome,out int chromosomeCopies)
-                ?chromosomeCopies:material.Ploidy;
-            if(copies<=0)continue;
-            genes.Add(locusId,Array.AsReadOnly(Enumerable.Repeat(template[0],copies).ToArray()));
-            copyIndices.Add(locusId,Array.AsReadOnly(Enumerable.Range(0,copies).ToArray()));
-            added++;
         }
 
         var migratedMaterial=material with

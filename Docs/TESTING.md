@@ -1,5 +1,11 @@
 # 测试与验收
 
+> **2026-12-28 原版持续收获表型与基因型对齐修正验收记录（自动化/文档/构建候选；实机未验收；未暂存/提交/推送/发布）**
+>
+> - **范围**：16 种原版重复收获作物模板/初始与命名群体固定全 `Ch`；Host 统一持续收获再生判定，未表达时原版重复收获作物也移除；Base 展示、亲本/预测/工程行同步；中英文新增/更新 2 个键（各 1794 键且对称）。`CROPS.md` 重新生成（9,750 行 / 958,126 字节，SHA-256 `4E4D7EE45BA84934B9F42A257FDB4D8373F532A8EECD92780CB6DDB742DE4E41`）。`DefinitionMigrationRule` 新增可选 `PreviousDefaults`，`AddedLoci` 允许统一当前默认等位基因；官方新增两条 Alpha.5-D 迁移规则，旧材料规范为全 `Ch`。
+> - **自动化**：Production Tests **1380/1380 通过**（新增 `NativeHarvestDefinitionMigrationTests` 4 项并更新既有收获/性状测试），Base Tests **570/570 通过**（更新 16 物种 Ch 模板/群体分布、展示文案和迁移计数断言及 3 处物种基因上限）；均为 0 失败/0 跳过。Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告；`git diff --check` 结果见最终交付报告。
+> - **未实机验收与高风险**：必须先在真实游戏加载前备份存档；旧存档 `ContinuousHarvest` 基因型会由 Host 内存候选规范为全 `Ch`，下一次正常保存才写入，当前指纹材料/玩家当前版本主动删除的位点不恢复，未知/损坏/迁移校验失败仍关闭。Base 图鉴/品种旧键逻辑未改，旧知识不删除。真实游戏的 16 种作物再生/不表达移除、旧存档/QuickSave 迁移、StardewUI 细节/覆盖、第三方作物与长期平衡均待用户按 TESTING.md 原有清单复验；自动化不替代实机验收。
+
 > **Alpha.5-F 参考文档、自动生成与候选验收记录（2026-12-27，自动化/文档/构建/打包候选；实机未验收；未暂存/提交/推送/发布）**
 >
 > - **基线与范围**：分支 `feature/core-extraction-opencode`，基线 HEAD `6edfb3e6bb3f3bf6e59c155a60817aac8ac83183`（Alpha.5-E），开始工作区干净；保持 `1.0.0-alpha.5`、公共 API `0.3.0-alpha`、单人目标、`RealRemoteWritesEnabled=false`、既有遗传规则/数值、46 种正式作物与旧 0.8.x 边界。本阶段只新增独立文档工具与文档，不修改 Core/Host/Base 生产玩法代码、测试用例、存档格式、CI、master 或版本。

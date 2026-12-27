@@ -298,7 +298,7 @@ internal sealed class BreedingPredictionEngine
                 :text.Format("breeding.resistance.drought.many",days.ToString(CultureInfo.InvariantCulture));
             rows.Add(new($"resistance-drought-{days}",label,probability,-1,"offspring"));
         }
-        if(timing!=null&&!timing.HasNativeRegrowth)
+        if(timing!=null)
         {
             double expressed=readings.Where(item=>CropTraitRules.ContinuousHarvestActive(item.Effects))
                 .Sum(item=>item.Probability);

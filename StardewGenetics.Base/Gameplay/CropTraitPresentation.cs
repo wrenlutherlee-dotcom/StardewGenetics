@@ -93,16 +93,19 @@ internal static class CropTraitPresentation
         double? continuous=EngineeringValue(effects,BaseOfficialContent.ContinuousHarvestEffectId);
         double? regrowth=EngineeringValue(effects,BaseOfficialContent.RegrowthSpeedEffectId);
         bool continuousActive=continuous is >=1d;
+        bool nativeRepeat=timing?.HasNativeRegrowth==true;
         int? period=CropTraitRules.EffectiveRegrowthDays(timing,continuousActive,
             regrowth is >0?regrowth:null,out _);
         if(continuous.HasValue)
         {
-            string status=continuousActive
-                ?text.Text("material.continuous.ability-inherited")
-                :timing?.HasNativeRegrowth==true
-                    ?text.Text("material.continuous.ability-native")
+            string status=nativeRepeat
+                ?text.Text(continuousActive
+                    ?"material.continuous.ability-native"
+                    :"material.continuous.ability-native-inactive")
+                :continuousActive
+                    ?text.Text("material.continuous.ability-inherited")
                     :text.Text("material.continuous.ability-none");
-            string value=period is int days&&(continuousActive||timing?.HasNativeRegrowth==true)
+            string value=period is int days&&continuousActive
                 ?text.Format("material.continuous.preview-line",status,
                     days.ToString(CultureInfo.InvariantCulture))
                 :status;
@@ -133,7 +136,9 @@ internal static class CropTraitPresentation
                     :text.Text("material.continuous.original-once")));
         rows.Add(new(text.Text("material.continuous.ability-label"),
             nativeRepeat
-                ?text.Text("material.continuous.ability-native")
+                ?text.Text(active
+                    ?"material.continuous.ability-native"
+                    :"material.continuous.ability-native-inactive")
                 :active
                     ?text.Text("material.continuous.ability-inherited")
                     :text.Text("material.continuous.ability-none")));
@@ -163,7 +168,7 @@ internal static class CropTraitPresentation
             carrierText=text.Text("codex.state.restricted");
         else if(copies==null)
             carrierText=text.Text("material.continuous.carrier-missing");
-        else if(active&&!nativeRepeat)
+        else if(active)
             carrierText=text.Format("material.continuous.carrier-expressed",
                 (favorable??0).ToString(CultureInfo.InvariantCulture),
                 expectedText);
@@ -177,7 +182,7 @@ internal static class CropTraitPresentation
         rows.Add(new(text.Text("material.continuous.carrier-label"),carrierText));
 
         double? speed=CropTraitRules.RegrowthSpeed(effects);
-        int? period=CropTraitRules.EffectiveRegrowthDays(timing,nativeRepeat||active,speed,
+        int? period=CropTraitRules.EffectiveRegrowthDays(timing,active,speed,
             out string? unavailable);
         rows.Add(new(text.Text("material.continuous.period-label"),PeriodText(period,timing,active,
             nativeRepeat,unavailable,text)));
@@ -219,13 +224,15 @@ internal static class CropTraitPresentation
     {
         bool active=CropTraitRules.ContinuousHarvestActive(effects);
         bool nativeRepeat=timing?.HasNativeRegrowth==true;
-        int? period=CropTraitRules.EffectiveRegrowthDays(timing,nativeRepeat||active,
+        int? period=CropTraitRules.EffectiveRegrowthDays(timing,active,
             CropTraitRules.RegrowthSpeed(effects),out string? unavailable);
         return new[]
         {
             new PresentationRow(text.Text("material.continuous.ability-label"),
                 nativeRepeat
-                    ?text.Text("material.continuous.ability-native")
+                    ?text.Text(active
+                        ?"material.continuous.ability-native"
+                        :"material.continuous.ability-native-inactive")
                     :active
                         ?text.Text("material.continuous.ability-inherited")
                         :text.Text("material.continuous.ability-none")),
@@ -246,8 +253,8 @@ internal static class CropTraitPresentation
             return text.Format(nativeRepeat
                 ?"material.continuous.period-native"
                 :"material.continuous.period-inherited",days.ToString(CultureInfo.InvariantCulture));
+        if(!active)return text.Text("material.continuous.period-not-applicable");
         if(timing==null)return text.Text("material.continuous.period-unknown");
-        if(!nativeRepeat&&!active)return text.Text("material.continuous.period-not-applicable");
         return text.Format("material.continuous.period-unavailable",
             text.Text(unavailable switch
             {
@@ -260,7 +267,8 @@ internal static class CropTraitPresentation
     private static string RegrowthImpactText(CropNativeTiming? timing,bool active,bool nativeRepeat,
         int? period,double? speed,GeneticsBrowserText text)
     {
-        if(timing==null||(!nativeRepeat&&!active)||period is not int days)
+        if(!active)return text.Text("material.continuous.regrowth-inactive");
+        if(timing==null||period is not int days)
             return text.Text("material.continuous.regrowth-unknown");
         int? baseDays=nativeRepeat?timing.VanillaRegrowDays:timing.VanillaMatureDays;
         if(speed is not double value||baseDays is not int baseline)
@@ -276,8 +284,9 @@ internal static class CropTraitPresentation
         if(!access.HasFlag(GeneticInfoAccess.ActualGenotype)||
             !access.HasFlag(GeneticInfoAccess.ActualAlleles))
             return text.Text("codex.state.restricted");
-        if(nativeRepeat)return text.Text("material.continuous.potential-native");
-        if(active)return text.Text("material.potential.expressed");
+        if(active)return text.Text(nativeRepeat
+            ?"material.continuous.potential-native"
+            :"material.potential.expressed");
         if(copies!=null&&favorable>0)
             return text.Text("material.continuous.potential-carrier");
         if(copies!=null)

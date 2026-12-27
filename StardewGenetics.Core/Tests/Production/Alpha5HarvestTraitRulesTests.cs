@@ -54,28 +54,43 @@ public sealed class Alpha5HarvestTraitRulesTests
     }
 
     [Fact]
-    public void RegrowthResolutionKeepsNativeRuleAndFailsClosedOnMissingOrInvalidMatureDays()
+    public void RegrowthResolutionRequiresExpressedContinuousHarvestAndFailsClosedOnInvalidMatureDays()
     {
-        var native=HostHarvestTraits.ResolveRegrowthDays(4,null,new HostHarvestTraitValues(null,2d,true),
+        var native=HostHarvestTraits.ResolveRegrowthDays(4,null,new HostHarvestTraitValues(null,2d,true,true,true),
             out bool nativeApplied,out var nativeReason);
         Assert.Equal(2,native);
         Assert.False(nativeApplied);
         Assert.Null(nativeReason);
 
+        var suppressed=HostHarvestTraits.ResolveRegrowthDays(4,null,
+            new HostHarvestTraitValues(null,2d,false,true,true),out _,out var suppressedReason);
+        Assert.Equal(0,suppressed);
+        Assert.Null(suppressedReason);
+
+        var notApplicable=HostHarvestTraits.ResolveRegrowthDays(4,null,
+            new HostHarvestTraitValues(null,2d,false,true,false),out _,out var notApplicableReason);
+        Assert.Equal(2,notApplicable);
+        Assert.Null(notApplicableReason);
+
+        var noRule=HostHarvestTraits.ResolveRegrowthDays(4,null,
+            new HostHarvestTraitValues(null,2d,false,false),out _,out var noRuleReason);
+        Assert.Equal(2,noRule);
+        Assert.Null(noRuleReason);
+
         var inactive=HostHarvestTraits.ResolveRegrowthDays(-1,new[]{2,3},
-            new HostHarvestTraitValues(null,2d,false),out bool inactiveApplied,out var inactiveReason);
+            new HostHarvestTraitValues(null,2d,false,true,true),out bool inactiveApplied,out var inactiveReason);
         Assert.Equal(-1,inactive);
         Assert.False(inactiveApplied);
         Assert.Null(inactiveReason);
 
         var continuous=HostHarvestTraits.ResolveRegrowthDays(-1,new[]{2,3,4},
-            new HostHarvestTraitValues(null,2d,true),out bool applied,out var reason);
+            new HostHarvestTraitValues(null,2d,true,true,true),out bool applied,out var reason);
         Assert.Equal(7,continuous);
         Assert.True(applied);
         Assert.Null(reason);
 
         var missing=HostHarvestTraits.ResolveRegrowthDays(-1,new[]{0,0},
-            new HostHarvestTraitValues(null,null,true),out bool missingApplied,out var missingReason);
+            new HostHarvestTraitValues(null,null,true,true,true),out bool missingApplied,out var missingReason);
         Assert.Equal(-1,missing);
         Assert.False(missingApplied);
         Assert.NotNull(missingReason);
@@ -157,19 +172,19 @@ public sealed class Alpha5HarvestTraitRulesTests
     }
 
     [Fact]
-    public void HarvestPreparationAppliesNativeAndInheritedRegrowthThroughSeparatePaths()
+    public void HarvestPreparationUsesTheUnifiedContinuousHarvestRegrowthPath()
     {
         string preparation=ReadHost("SmapiHarvestSlotPreparation.cs");
-        Assert.Contains("traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)",preparation,
+        Assert.Contains("HostHarvestTraits.ResolveRegrowthDays(vanillaRegrowDays",preparation,
             StringComparison.Ordinal);
-        Assert.Contains("if(vanillaRegrowDays<=0)",preparation,StringComparison.Ordinal);
-        Assert.Contains("HostHarvestTraits.ResolveRegrowthDays",preparation,StringComparison.Ordinal);
+        Assert.Contains("cropData?.DaysInPhase,traitValues",preparation,StringComparison.Ordinal);
+        Assert.DoesNotContain("traitPlanner?.ApplyRegrowth",preparation,StringComparison.Ordinal);
         Assert.Contains("ReportContinuousHarvestUnavailable",preparation,StringComparison.Ordinal);
         Assert.Contains("resistance>=1d?0d:CreateCrowResistanceRoll",ReadHost("ModEntry.cs"),
             StringComparison.Ordinal);
         string traits=ReadHost("HostHarvestTraits.cs");
         Assert.Contains("value>=1d",traits,StringComparison.Ordinal);
-        Assert.Contains("if(vanillaRegrowDays>0)",traits,StringComparison.Ordinal);
+        Assert.Contains("ContinuousHarvestPresent==true",traits,StringComparison.Ordinal);
         Assert.Contains("Math.Ceiling(requested)",traits,StringComparison.Ordinal);
         Assert.Contains("lower=(3L*vanillaMatureDays+3)/4",traits,StringComparison.Ordinal);
     }

@@ -18,7 +18,7 @@ Build a breeding project on your farm: compare crop lines, select suitable paren
 [*]Genetics research and practice progression, professions, use evaluation, tasting feedback, NPC preferences and breeding commissions.
 [*]Complete gamete engineering at Lv5 and single-gene gamete engineering at Lv8: extract complete gametes, edit chromosomes or one gene copy, authorize donors, and fuse two complete gametes into a viable seed. Legitimate donors need explicit permission and both fusion sides must carry the same locus set.
 [*]Cold Tolerance, Heat Resistance and Drought Tolerance extend real growing, survival and planting seasons and provide deterministic consecutive dry-day protection.
-[*]Continuous Harvest and Bird Resistance: all-copy Ch drives regrowth for native single-harvest crops; Br gives 0%/60%/100% protection at the final crow-destruction check. Both are shown with copy thresholds and reachability in the crop reference.
+[*]Continuous Harvest and Bird Resistance: all-copy Ch drives regrowth for every crop; the 16 native repeat-harvest crops start fully Ch and keep vanilla regrow days when expressed, while single-harvest crops use vanilla mature days when expressed. Any ch suppresses regrowth. Br gives 0%/60%/100% protection at the final crow-destruction check. Both are shown with copy thresholds and reachability in the crop reference.
 [/list]
 
 [b]Requirements[/b]
@@ -45,7 +45,7 @@ Multiplayer and split-screen are not supported. Ordinary wild forage, seasonal w
 [*]科研与实践经验、技能职业、用途评价、品鉴反馈、NPC 偏好及育种委托。
 [*]Lv5 完整配子工程、Lv8 配子单基因工程：提取完整配子、编辑染色体或单个基因副本、授权供体，并融合两枚完整配子形成可存活种子。合法供体须有显式授权，两侧融合配子必须携带相同位点集合。
 [*]耐寒、耐暑、耐旱影响真实生长、存活与播种季节，并提供确定性的连续缺水保护。
-[*]持续收获与抗鸟害：全部副本 Ch 为原本一次性收获的作物开启再生；Br 在最终乌鸦销毁判定中提供 0%/60%/100% 保护。作物参考中列出两者的副本阈值与可达性。
+[*]持续收获与抗鸟害：全部副本 Ch 决定所有作物的再生——16 种原版重复收获作物初始全 Ch，表达时沿用原版再生天数；原本一次性作物表达时使用原版成熟天数公式；任一 ch 都会抑制。Br 在最终乌鸦销毁判定中提供 0%/60%/100% 保护。作物参考中列出两者的副本阈值与可达性。
 [/list]
 
 [b]安装要求[/b]

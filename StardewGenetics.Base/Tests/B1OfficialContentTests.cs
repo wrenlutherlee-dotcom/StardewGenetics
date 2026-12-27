@@ -206,7 +206,7 @@ public sealed class B1OfficialContentTests
             var schema=schemaById[expectedSchema];
             var loci=schema.Loci.ToDictionary(locus=>locus.Id,StringComparer.Ordinal);
             Assert.True(definition.InitialGenes.Count>=(isWild?4:3),definition.Id);
-            Assert.True(definition.InitialGenes.Count<=(isStrawberry||isGrape?20:8),definition.Id);
+            Assert.True(definition.InitialGenes.Count<=(isStrawberry||isGrape?20:9),definition.Id);
             var initial=core.InitialMaterials.Create(definition.Id);
             Assert.Empty(core.Query.Validate(initial));
             var development=core.Query.AssessDevelopment(initial);

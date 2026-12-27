@@ -102,9 +102,9 @@ internal static class CropTraitRules
             unavailableReason="missing-crop-timing";
             return null;
         }
+        if(!continuousHarvestActive)return null;
         if(timing.HasNativeRegrowth)
             return NativeRegrowthDays(timing.VanillaRegrowDays,regrowthSpeed);
-        if(!continuousHarvestActive)return null;
         if(timing.VanillaMatureDays is not int mature||mature<=0)
         {
             unavailableReason="unreliable-mature-days";

@@ -7,7 +7,7 @@ namespace StardewGenetics.Host;
 
 /// <summary>单次收获读取到的遗传产量、再生速度与持续收获状态；仅用于当前收获预检，不持久化。</summary>
 internal sealed record HostHarvestTraitValues(double? YieldBonus,double? RegrowthSpeed,
-    bool ContinuousHarvest=false);
+    bool ContinuousHarvest=false,bool ContinuousHarvestRegistered=false,bool ContinuousHarvestPresent=false);
 
 /// <summary>
 /// B9.5 遗传产量与再生周期唯一纯逻辑计算入口：
@@ -58,10 +58,13 @@ internal static class HostHarvestTraits
         IReadOnlyList<PhenotypeEffect> effects;
         try{effects=phenotypes.Evaluate(record);}
         catch(Exception){return null;}
+        bool hasContinuousEffect=hasContinuous&&effects.Any(effect=>effect!=null&&
+            continuousHarvestEffectIds!.Contains(effect.EffectId));
         return new HostHarvestTraitValues(
             hasYield?SelectYieldBonus(effects,yieldEffectIds):null,
             hasRegrowth?SelectRegrowthSpeed(effects,regrowthEffectIds):null,
-            hasContinuous&&SelectContinuousHarvest(effects,continuousHarvestEffectIds));
+            hasContinuous&&SelectContinuousHarvest(effects,continuousHarvestEffectIds),
+            hasContinuous,hasContinuousEffect);
     }
 
     internal static double? SelectBirdResistance(IReadOnlyList<PhenotypeEffect>? effects,
@@ -193,16 +196,21 @@ internal static class HostHarvestTraits
     }
 
     /// <summary>
-    /// 统一解析本次有效再生天数：原版再生作物继续既有规则；一次性作物仅在持续收获有效表达且
-    /// 原版成熟周期可靠时进入再生，否则保持原版非再生。不可靠原因通过 out 参数报告，不猜测天数。
+    /// 统一解析本次有效再生天数：注册了持续收获规则时，只有完整表达才进入再生；
+    /// 原版重复收获作物表达时沿用原版再生天数并应用速度，未表达时返回 0 表示不再生；
+    /// 一次性作物仅在表达且原版成熟周期可靠时进入再生，否则保持原版非再生。
+    /// 未注册持续收获规则时保留旧的原版再生回退。不可靠原因通过 out 参数报告，不猜测天数。
     /// </summary>
     internal static int ResolveRegrowthDays(int vanillaRegrowDays,IReadOnlyList<int>? vanillaDaysInPhase,
         HostHarvestTraitValues? values,out bool continuousHarvestApplied,out string? unavailableReason)
     {
         continuousHarvestApplied=false;unavailableReason=null;
+        bool continuousRule=values?.ContinuousHarvestPresent==true||values?.ContinuousHarvest==true;
+        if(continuousRule&&values!.ContinuousHarvest!=true)
+            return vanillaRegrowDays>0?0:vanillaRegrowDays;
         if(vanillaRegrowDays>0)
             return CalculateRegrowthDays(vanillaRegrowDays,values?.RegrowthSpeed);
-        if(values?.ContinuousHarvest!=true)return vanillaRegrowDays;
+        if(!continuousRule||values!.ContinuousHarvest!=true)return vanillaRegrowDays;
         if(!TryVanillaMatureDays(vanillaDaysInPhase,out int matureDays,out unavailableReason))
             return vanillaRegrowDays;
         int? calculated=CalculateContinuousHarvestRegrowthDays(matureDays,values.RegrowthSpeed);
@@ -274,7 +282,9 @@ internal sealed class HostHarvestTraitPlanner
     }
 
     internal int ApplyRegrowth(int vanillaRegrowDays,HostHarvestTraitValues? values)
-        =>HostHarvestTraits.CalculateRegrowthDays(vanillaRegrowDays,values?.RegrowthSpeed);
+        =>(values?.ContinuousHarvestPresent==true||values?.ContinuousHarvest==true)&&values?.ContinuousHarvest!=true
+            ?vanillaRegrowDays>0?0:vanillaRegrowDays
+            :HostHarvestTraits.CalculateRegrowthDays(vanillaRegrowDays,values?.RegrowthSpeed);
 
     internal void ReportContinuousHarvestUnavailable(string seedId,string reason)
     {

@@ -263,7 +263,7 @@ public sealed class Alpha5DefinitionKeyMigrationTests
         }
         foreach(var detection in migrated.Detections)
             Assert.Equal(expectedKeys[detection.SpeciesId],detection.GenotypeKey);
-        Assert.Equal(7,migrated.Alleles.Count);
+        Assert.Equal(20,migrated.Alleles.Count);
         Assert.Equal(60,state.Genotypes.Count);
         Assert.Equal(oldKeys[BaseOfficialContent.StrawberrySpeciesId],
             state.Genotypes.Single(entry=>entry.SpeciesId==BaseOfficialContent.StrawberrySpeciesId).GenotypeKey);

@@ -18,6 +18,13 @@ public sealed class Alpha5CropTraitTests
     private static string Strawberry=>BaseOfficialContent.StrawberrySpeciesId;
     private static string Grape=>BaseOfficialContent.GrapeSpeciesId;
     private static readonly string[] TargetSpecies={Tomato,Potato,Strawberry,Grape};
+    private static readonly HashSet<string> NativeRepeatSlugs=new(StringComparer.Ordinal)
+    {
+        "ancient_fruit","blueberry","broccoli","cactus_fruit","coffee_bean","corn","cranberry",
+        "eggplant","grape","green_bean","hops","hot_pepper","pineapple","strawberry","summer_squash","tomato"
+    };
+    private static readonly HashSet<string> NativeRepeatSpecies=
+        NativeRepeatSlugs.Select(BaseOfficialContent.SpeciesIdFor).ToHashSet(StringComparer.Ordinal);
 
     private static GeneticRecord WithGenes(GeneticRecord source,
         params (string Locus,string[]? Alleles)[] overrides)
@@ -153,25 +160,25 @@ public sealed class Alpha5CropTraitTests
             Assert.Equal(1d,major.NumericValue);
         }
 
-        var expected=new Dictionary<string,(bool Continuous,bool Bird)>(StringComparer.Ordinal)
+        var expectedBird=new Dictionary<string,bool>(StringComparer.Ordinal)
         {
-            [Tomato]=(true,false),[Potato]=(false,true),[Strawberry]=(true,true),[Grape]=(true,true)
+            [Tomato]=false,[Potato]=true,[Strawberry]=true,[Grape]=true
         };
         foreach(var species in catalog.Species)
         {
-            bool expectedContinuous=expected.TryGetValue(species.Id,out var target)&&target.Continuous;
-            bool expectedBird=expected.TryGetValue(species.Id,out target)&&target.Bird;
+            bool expectedContinuous=NativeRepeatSpecies.Contains(species.Id);
+            bool expectsBird=expectedBird.TryGetValue(species.Id,out var bird)&&bird;
             Assert.Equal(expectedContinuous,species.InitialGenes.ContainsKey(
                 BaseOfficialContent.ContinuousHarvestLocusId));
-            Assert.Equal(expectedBird,species.InitialGenes.ContainsKey(BaseOfficialContent.BirdResistanceLocusId));
+            Assert.Equal(expectsBird,species.InitialGenes.ContainsKey(BaseOfficialContent.BirdResistanceLocusId));
             if(expectedContinuous)
             {
                 Assert.All(species.InitialGenes[BaseOfficialContent.ContinuousHarvestLocusId],allele=>
-                    Assert.Equal(BaseOfficialContent.ContinuousHarvestUnfavorableAlleleId,allele));
+                    Assert.Equal(BaseOfficialContent.ContinuousHarvestAlleleId,allele));
                 Assert.Equal(species.InitialPloidy,
                     species.InitialGenes[BaseOfficialContent.ContinuousHarvestLocusId].Count);
             }
-            if(expectedBird)
+            if(expectsBird)
             {
                 Assert.All(species.InitialGenes[BaseOfficialContent.BirdResistanceLocusId],allele=>
                     Assert.Equal(BaseOfficialContent.BirdResistanceUnfavorableAlleleId,allele));
@@ -182,30 +189,46 @@ public sealed class Alpha5CropTraitTests
             {
                 Assert.Equal(expectedContinuous,entry.Genes.ContainsKey(
                     BaseOfficialContent.ContinuousHarvestLocusId));
-                Assert.Equal(expectedBird,entry.Genes.ContainsKey(BaseOfficialContent.BirdResistanceLocusId));
+                Assert.Equal(expectsBird,entry.Genes.ContainsKey(BaseOfficialContent.BirdResistanceLocusId));
+                if(expectedContinuous)
+                {
+                    Assert.All(entry.Genes[BaseOfficialContent.ContinuousHarvestLocusId],allele=>
+                        Assert.Equal(BaseOfficialContent.ContinuousHarvestAlleleId,allele));
+                    Assert.Equal(species.InitialPloidy,
+                        entry.Genes[BaseOfficialContent.ContinuousHarvestLocusId].Count);
+                }
             }
         }
-        Assert.Equal(56,catalog.Species.Count(species=>!expected.ContainsKey(species.Id)));
+        Assert.Equal(60,catalog.Species.Count);
+        Assert.Equal(16,catalog.Species.Count(species=>NativeRepeatSpecies.Contains(species.Id)));
     }
 
     [Fact]
-    public void InitialPoolsMatchConfirmedFrequenciesAndTheoreticalDiploidExpression()
+    public void NativeRepeatPoolsStartFullyChAndBirdPoolsMatchConfirmedFrequencies()
     {
-        var (_,catalog)=B2TestSupport.LoadOfficial();
-        var continuous=new[]{
-            (Tomato,new Dictionary<int,double>{{0,98},{1,2}}),
-            (Strawberry,new Dictionary<int,double>{{0,96},{1,4}}),
-            (Grape,new Dictionary<int,double>{{0,97},{1,3}})
-        };
-        foreach(var (speciesId,distribution) in continuous)
+        var (core,catalog)=B2TestSupport.LoadOfficial();
+        foreach(string speciesId in NativeRepeatSpecies)
         {
             var species=catalog.Species.Single(item=>item.Id==speciesId);
             Assert.Equal(100,species.InitialPopulation.Sum(entry=>entry.Weight));
             var actual=CopyDistribution(species,BaseOfficialContent.ContinuousHarvestLocusId,
                 BaseOfficialContent.ContinuousHarvestAlleleId);
-            AssertWeights(actual,distribution.Select(item=>((int)item.Key,item.Value)).ToArray());
-            Assert.Equal(0.01d,FavorableFrequency(species,BaseOfficialContent.ContinuousHarvestLocusId,
+            AssertWeights(actual,(species.InitialPloidy,100));
+            Assert.Equal(1d,FavorableFrequency(species,BaseOfficialContent.ContinuousHarvestLocusId,
                 BaseOfficialContent.ContinuousHarvestAlleleId),12);
+            foreach(var population in species.FounderPopulations??Array.Empty<FounderPopulationDefinition>())
+            {
+                if(population.AlleleDistribution!=null)
+                    Assert.False(population.AlleleDistribution.ContainsKey(
+                        BaseOfficialContent.ContinuousHarvestLocusId));
+                for(int seed=0;seed<8;seed++)
+                {
+                    var selected=core.InitialMaterials.Select(species.Id,new Random(seed),null,population.Name);
+                    if(selected==null)throw new InvalidOperationException("Native repeat population sample missing: "+population.Name);
+                    Assert.All(selected.Material.Genes[BaseOfficialContent.ContinuousHarvestLocusId],allele=>
+                        Assert.Equal(BaseOfficialContent.ContinuousHarvestAlleleId,allele));
+                }
+            }
         }
         var bird=new[]{
             (Potato,new Dictionary<int,double>{{0,90},{1,10}}),
@@ -222,12 +245,6 @@ public sealed class Alpha5CropTraitTests
                 BaseOfficialContent.BirdResistanceAlleleId),12);
         }
 
-        // 标准二倍体的理论随机交配纯合表达率：p=1%，ChCh=p²=0.0001=0.01%。
-        double tomatoFrequency=FavorableFrequency(catalog.Species.Single(species=>species.Id==Tomato),
-            BaseOfficialContent.ContinuousHarvestLocusId,BaseOfficialContent.ContinuousHarvestAlleleId);
-        Assert.Equal(0.0001d,tomatoFrequency*tomatoFrequency,12);
-        Assert.Equal(0.01d,tomatoFrequency*tomatoFrequency*100d,10);
-
         foreach(var speciesId in TargetSpecies)
         {
             var species=catalog.Species.Single(item=>item.Id==speciesId);
@@ -236,23 +253,22 @@ public sealed class Alpha5CropTraitTests
             {
                 Assert.Null(population.WeightedGenotypes);
                 Assert.NotNull(population.AlleleDistribution);
-                AssertPopulation(species,population,BaseOfficialContent.ContinuousHarvestLocusId,"Ch");
-                AssertPopulation(species,population,BaseOfficialContent.BirdResistanceLocusId,"Br");
+                AssertBirdPopulation(species,population);
             }
         }
 
-        static void AssertPopulation(SpeciesDefinition species,FounderPopulationDefinition population,
-            string locus,string favorable)
+        static void AssertBirdPopulation(SpeciesDefinition species,FounderPopulationDefinition population)
         {
+            string locus=BaseOfficialContent.BirdResistanceLocusId;
             bool expected=species.InitialGenes.ContainsKey(locus);
             Assert.Equal(expected,population.AlleleDistribution!.ContainsKey(locus));
             if(!expected)return;
             var entries=population.AlleleDistribution[locus];
-            Assert.Equal(new[]{favorable,locus==BaseOfficialContent.BirdResistanceLocusId?"br":"ch"},
+            Assert.Equal(new[]{"Br","br"},
                 entries.Select(entry=>entry.Allele).OrderBy(value=>value,StringComparer.Ordinal).ToArray());
             Assert.Equal(100,entries.Sum(entry=>entry.Weight));
-            Assert.True((favorable=="Ch"?1:5)==entries.Single(entry=>entry.Allele==favorable).Weight);
-            Assert.True((favorable=="Ch"?99:95)==entries.Single(entry=>entry.Allele!=favorable).Weight);
+            Assert.True(5==entries.Single(entry=>entry.Allele=="Br").Weight);
+            Assert.True(95==entries.Single(entry=>entry.Allele!="Br").Weight);
         }
     }
 
@@ -379,8 +395,10 @@ public sealed class Alpha5CropTraitTests
             Row(nativeContinuous,text.Text("material.continuous.original-label")).Value);
         Assert.Equal(text.Text("material.continuous.ability-native"),
             Row(nativeContinuous,text.Text("material.continuous.ability-label")).Value);
-        Assert.Equal("2 days (existing regrowth rule)",
+        Assert.Equal("2 days (native regrowth rule)",
             Row(nativeContinuous,text.Text("material.continuous.period-label")).Value);
+        Assert.Equal("Native repeat crop; Ch is expressed",
+            Row(nativeContinuous,text.Text("material.continuous.ability-label")).Value);
         Assert.Equal("60%: resists an actual crow attack with a 60% chance",
             Row(Assert.Single(native,section=>section.Header==text.Text("material.section.bird-resistance")),
                 text.Text("material.bird.status-label")).Value);
@@ -395,6 +413,12 @@ public sealed class Alpha5CropTraitTests
             section.Header==text.Text("material.section.continuous-harvest"));
         Assert.Equal("Carried but not expressed: Ch 3/4",
             Row(missingContinuous,text.Text("material.continuous.carrier-label")).Value);
+        Assert.Equal("Native repeat crop; Ch is not expressed (no regrowth)",
+            Row(missingContinuous,text.Text("material.continuous.ability-label")).Value);
+        Assert.Equal("No regrowth: continuous harvest is not expressed",
+            Row(missingContinuous,text.Text("material.continuous.period-label")).Value);
+        Assert.Equal("No regrowth: continuous harvest is not expressed, so the plant is removed after harvest",
+            Row(missingContinuous,text.Text("material.continuous.regrowth-label")).Value);
     }
 
     [Fact]
@@ -579,6 +603,7 @@ public sealed class Alpha5CropTraitTests
             "material.continuous.original-label","material.continuous.original-repeat",
             "material.continuous.original-once","material.continuous.original-unknown",
             "material.continuous.ability-label","material.continuous.ability-native",
+            "material.continuous.ability-native-inactive",
             "material.continuous.ability-inherited","material.continuous.ability-none",
             "material.continuous.carrier-label","material.continuous.carrier-missing",
             "material.continuous.carrier-expressed","material.continuous.carrier-not-expressed",
@@ -588,6 +613,7 @@ public sealed class Alpha5CropTraitTests
             "material.continuous.period-unavailable","material.continuous.unavailable-mature",
             "material.continuous.unavailable-period","material.continuous.unavailable-timing",
             "material.continuous.regrowth-label","material.continuous.regrowth-unknown",
+            "material.continuous.regrowth-inactive",
             "material.continuous.regrowth-none","material.continuous.regrowth-impact",
             "material.continuous.base-label","material.continuous.base-value",
             "material.continuous.potential-label","material.continuous.potential-native",
