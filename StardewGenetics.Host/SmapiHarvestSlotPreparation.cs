@@ -165,8 +165,16 @@ internal static class SmapiHarvestSlotPreparation
         int quantity=traitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,traitValues,
             saveId,materialId,cycle)??harvest.Quantity;
         if(quantity<1||quantity>harvest.MaximumStackSize)return null;
-        int vanillaRegrowDays=crop.GetData()?.RegrowDays??-1;
+        var cropData=crop.GetData();
+        int vanillaRegrowDays=cropData?.RegrowDays??-1;
         int regrowDays=traitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)??vanillaRegrowDays;
+        if(vanillaRegrowDays<=0)
+        {
+            regrowDays=HostHarvestTraits.ResolveRegrowthDays(vanillaRegrowDays,
+                cropData?.DaysInPhase,traitValues,out _,out var regrowthUnavailableReason);
+            if(regrowthUnavailableReason!=null)
+                traitPlanner?.ReportContinuousHarvestUnavailable(seedId,regrowthUnavailableReason);
+        }
 
         bool scythe=isForcedScytheHarvest||crop.GetHarvestMethod()==HarvestMethod.Scythe;
         bool groundRoute=scythe&&!junimo;
@@ -410,8 +418,12 @@ internal static class SmapiHarvestSlotPreparation
         var traitValues=proof.TraitValues;
         int quantity=proof.TraitPlanner?.ApplyYield(harvest.Quantity,harvest.MaximumStackSize,
             traitValues,saveId,proof.Evidence.MaterialId,cycle)??harvest.Quantity;
-        int vanillaRegrowDays=proof.Crop.GetData()?.RegrowDays??-1;
+        var cropData=proof.Crop.GetData();
+        int vanillaRegrowDays=cropData?.RegrowDays??-1;
         int regrowDays=proof.TraitPlanner?.ApplyRegrowth(vanillaRegrowDays,traitValues)??vanillaRegrowDays;
+        if(vanillaRegrowDays<=0)
+            regrowDays=HostHarvestTraits.ResolveRegrowthDays(vanillaRegrowDays,
+                cropData?.DaysInPhase,traitValues,out _,out _);
         if(quantity!=proof.OutputQuantity||regrowDays!=proof.RegrowDays||(regrowDays>0)!=proof.Regrows)
             return false;
 

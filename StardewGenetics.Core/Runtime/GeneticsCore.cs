@@ -33,6 +33,7 @@ public sealed class GeneticsCore
         Permissions.Freeze();
         Engineering.Freeze();
         InheritanceDefinitions.Freeze();
+        DefinitionMigrations.Freeze();
         Carriers.Freeze();
         Recipes.Freeze();
         Mutations.Freeze();
@@ -66,6 +67,8 @@ public sealed class GeneticsCore
     public GametePermissions Permissions {get;}=new();
     public GeneInteractions Interactions {get;}
     public MutationService Mutations {get;}
+    /// <summary>明确支持的旧定义指纹与本次新增位点；仅用于加载兼容边界和领域验证。</summary>
+    internal DefinitionMigrationRegistry DefinitionMigrations {get;}
     public TraitExpression Traits {get;}
     public DosageTraits Dosage {get;}
     public PhenotypeService Phenotypes {get;}
@@ -87,6 +90,7 @@ public sealed class GeneticsCore
         this.calculationRandom=calculationRandom;
         Logger=logger??NullGeneticsLogger.Instance;
         InheritanceDefinitions=new(Definitions);
+        DefinitionMigrations=new(Definitions);
         Carriers=new(Definitions);
         Bindings=new(Definitions,Carriers);
         Effects=new(EffectHandlers,Logger);

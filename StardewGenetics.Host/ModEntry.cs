@@ -29,6 +29,7 @@ public sealed class ModEntry : Mod
     private const string EmbeddedCheckpointKey="StardewGenetics.Host/CheckpointV1";
     private const string SaveConfirmationKey="StardewGenetics.Host/SaveConfirmationV1";
     private const string GroundSaveOmissionsKey="StardewGenetics.Host/GroundSaveOmissionsV1";
+    private const string OfficialBaseModId="StardewGenetics.Base";
     private (string Checkpoint,string Confirmation,string? Omissions)? pendingJournalConfirmation;
     private GeneticsCore? core;
     private StartupApi? startup;
@@ -97,6 +98,8 @@ public sealed class ModEntry : Mod
     private Func<long>? seedValueRevisionProvider;
     private IReadOnlySet<string>? yieldBonusEffectIds;
     private IReadOnlySet<string>? regrowthSpeedEffectIds;
+    private IReadOnlySet<string>? continuousHarvestEffectIds;
+    private IReadOnlySet<string>? birdResistanceEffectIds;
     private IReadOnlyList<HostCropEnvironmentPolicyDefinition> cropEnvironmentPolicies=
         Array.Empty<HostCropEnvironmentPolicyDefinition>();
     private HostNaturalPollinationSettings naturalPollinationSettings=HostNaturalPollinationSettings.Default;
@@ -395,6 +398,7 @@ public sealed class ModEntry : Mod
                         seedId=>core.Bindings.Find("stardew",seedId.StartsWith("(O)",StringComparison.Ordinal)
                             ?seedId:"(O)"+seedId,MaterialRoles.Seed)!=null);
                     SmapiPlantRemovalHook.Install(harmony,InterceptManagedCropRemoval,InterceptManagedCropHarvest,Monitor,EnsureMappedCropBeforeHarvest);
+                    SmapiCrowHook.Install(harmony,InterceptCrowCropDestruction,Monitor);
                     SmapiMachineHook.Install(harmony,InterceptManagedMachineConsumption,
                         message=>Monitor.Log(message,LogLevel.Warn),IsMappedHarvestInput,
                         ()=>{save?.BlockTransactions();},
@@ -425,6 +429,8 @@ public sealed class ModEntry : Mod
                     seedValueRevisionProvider=startup.SeedValueRevisionProvider;
                     yieldBonusEffectIds=startup.YieldBonusEffectIds;
                     regrowthSpeedEffectIds=startup.RegrowthSpeedEffectIds;
+                    continuousHarvestEffectIds=startup.ContinuousHarvestEffectIds;
+                    birdResistanceEffectIds=startup.BirdResistanceEffectIds;
                     naturalPollinationSettings=startup.NaturalPollinationSettings;
                     if(marketValueEffectIds.Count>0||seedValueResolver!=null)
                         SmapiMarketPricingHook.Install(harmony,AdjustGeneticSalePrice);
@@ -1068,7 +1074,72 @@ public sealed class ModEntry : Mod
                     throw new InvalidDataException("Ground omission projection requires a reconciled save boundary.");
                 saved=projectedOmissionsCheckpoint;
             }
-            save=recoveredSession??HostSaveSession.Open(core,saveId,saved);
+            string? sessionSaved=saved;
+            bool preparedDefinitionMigration=false;
+            if(saved!=null)
+            {
+                if(!TransactionCheckpointCodec.TryDecode(saved,out var loadedDefinitionCheckpoint)||
+                    loadedDefinitionCheckpoint==null)
+                {
+                    Monitor.Log($"Genetics definition migration cannot decode the selected checkpoint: {saveId}.",LogLevel.Error);
+                    return;
+                }
+                var definitionMigration=DefinitionSaveMigration.Apply(core,saveId,loadedDefinitionCheckpoint.State);
+                if(!definitionMigration.CanOpen)
+                {
+                    Monitor.Log(
+                        $"Genetics definition migration refused the selected checkpoint: {saveId} / {definitionMigration.Status} / {definitionMigration.Reason}. Original data and recovery evidence are preserved.",
+                        LogLevel.Error);
+                    return;
+                }
+                if(definitionMigration.Status==DefinitionMigrationStatus.Prepared)
+                {
+                    if(recoveredSession!=null||awaitingForwardCheckpoint||awaitingRecoveryCheckpoint||journal.Read()!=null||
+                        SmapiHarvestMarkerRecovery.HasMarkers())
+                    {
+                        Monitor.Log(
+                            $"Genetics definition migration deferred because recovery evidence is still pending: {saveId}. Original data and recovery evidence are preserved.",
+                            LogLevel.Error);
+                        return;
+                    }
+                    var migratedCheckpoint=loadedDefinitionCheckpoint with { State=definitionMigration.Snapshot };
+                    sessionSaved=TransactionCheckpointCodec.Encode(migratedCheckpoint);
+                    preparedDefinitionMigration=true;
+                    Monitor.Log(
+                        $"Genetics definition migration prepared in memory: {saveId}; records={definitionMigration.MigratedRecords}, added loci={definitionMigration.AddedLoci}. It will persist with the next normal save.",
+                        LogLevel.Info);
+                }
+            }
+            save=recoveredSession??HostSaveSession.Open(core,saveId,sessionSaved);
+            if(preparedDefinitionMigration)
+            {
+                // Host 可独立于 Base 使用；只有官方 Base 已加载且当前确为单人主机时才等待其
+                // 品种/图鉴键迁移。否则 Host 材料迁移独立完成，不因缺少 Base 永久冻结会话。
+                bool waitForBase=Context.IsMainPlayer&&!Context.IsMultiplayer&&
+                    Helper.ModRegistry.IsLoaded(OfficialBaseModId);
+                if(waitForBase)
+                {
+                    var activeMigrationSave=save;
+                    save.BeginDefinitionMigrationPending();
+                    HostDefinitionMigrationGate.Begin(saveId,success=>
+                    {
+                        if(!ReferenceEquals(save,activeMigrationSave))return;
+                        if(!success)
+                        {
+                            Monitor.Log("Base definition key migration failed; Host definition migration was discarded and the save session closed.",
+                                LogLevel.Error);
+                            CloseSave();
+                            return;
+                        }
+                        save.ConfirmDefinitionMigration();
+                        Monitor.Log("Host and Base definition migrations completed in memory; persistence awaits the next normal save.",
+                            LogLevel.Info);
+                    });
+                }
+                else Monitor.Log(
+                    $"Host definition migration completed in memory without a Base definition-key migration gate: {saveId}.",
+                    LogLevel.Info);
+            }
             // Legacy recovery remains durable until completely reconciled. New clean
             // single-player sessions use memory until the next actual save boundary.
             if(!Context.IsMultiplayer&&!awaitingForwardCheckpoint&&!awaitingRecoveryCheckpoint&&
@@ -1106,7 +1177,8 @@ public sealed class ModEntry : Mod
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
                 receipt=>PublishCommitted(receipt));
             harvest=new SmapiHarvestTransaction(core,save,transactionExecutor,hostSecret,
-                yieldBonusEffectIds,regrowthSpeedEffectIds);
+                yieldBonusEffectIds,regrowthSpeedEffectIds,continuousHarvestEffectIds,
+                message=>Monitor.Log(message,LogLevel.Warn));
             plantingBlocked=false;
             plantRemovalBlocked=false;
             founderBootstrapBlocked=false;
@@ -1556,6 +1628,76 @@ public sealed class ModEntry : Mod
             Monitor.Log($"Managed crop removal failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
             return SmapiPlantRemovalDecision.Blocked;
         }
+    }
+
+    /// <summary>
+    /// 原版乌鸦已完成目标选择且不在稻草人范围内时调用：先按绑定材料表型判定抗性；
+    /// 抵抗成功不写入事务，失败才复用受管理植株移除联合事务，始终阻止原版孤立删除。
+    /// </summary>
+    private bool InterceptCrowCropDestruction(HoeDirt dirt)
+    {
+        var crop=dirt?.crop;
+        if(dirt==null||crop==null||!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var binding))
+            return false;
+        if(!Context.IsMainPlayer||blocked||core==null||save==null||plantRemoval==null||hostSecret==null)
+        {
+            Monitor.Log("Crow resistance could not inspect the managed crop; vanilla destruction was blocked.",LogLevel.Warn);
+            return true;
+        }
+        try
+        {
+            var snapshot=save.Store.Read();
+            var state=save.Restore(snapshot);
+            string saveId=snapshot.SaveId;
+            if(state==null||string.IsNullOrWhiteSpace(saveId))
+                return true;
+            long tileX=(long)dirt.Tile.X,tileY=(long)dirt.Tile.Y;
+            if(tileX<0||tileY<0)return true;
+            var resolved=PlantBinding.Resolve(binding,saveId,"stardew",crop.netSeedIndex.Value,
+                core.Bindings,state.Lifecycle.Find);
+            if(resolved.Status!=PlantBindingStatus.Resolved||
+                resolved.Binding?.Material?.Record?.Material.Kind!=GeneticMaterialKind.Individual||
+                resolved.Binding.Material.State!="core.active")
+            {
+                Monitor.Log("Crow resistance found an unavailable crop binding; vanilla destruction was blocked.",LogLevel.Warn);
+                return true;
+            }
+            var record=resolved.Binding.Material.Record;
+            string materialId=record.MaterialId!;
+            double resistance=HostHarvestTraits.ResolveBirdResistance(record,core.Phenotypes,
+                birdResistanceEffectIds)??0d;
+            if(resistance>0d&&HostHarvestTraits.ResistsBirdAttack(resistance,
+                    resistance>=1d?0d:CreateCrowResistanceRoll(saveId,materialId,tileX,tileY).NextDouble()))
+            {
+                Monitor.Log($"Crow attack resisted at {dirt.Location?.NameOrUniqueName} ({tileX},{tileY}); the selected crop was preserved.",
+                    LogLevel.Trace);
+                return true;
+            }
+            var reason=crop.dead.Value?PlantRemovalReason.Death:PlantRemovalReason.Destruction;
+            var decision=plantRemoval.TryRemove(dirt,dirt.Tile,reason,showAnimation:false,
+                backgroundLocation:dirt.Location);
+            if(decision==SmapiPlantRemovalDecision.Removed)
+                Monitor.Log($"Crow destruction committed with crop lifecycle at {dirt.Location?.NameOrUniqueName} ({tileX},{tileY}).",
+                    LogLevel.Trace);
+            else if(decision==SmapiPlantRemovalDecision.Blocked)
+                Monitor.Log($"Crow destruction was blocked because the managed crop removal could not be committed safely at {dirt.Location?.NameOrUniqueName} ({tileX},{tileY}).",
+                    LogLevel.Warn);
+            return true;
+        }
+        catch(Exception ex)
+        {
+            save?.BlockTransactions();
+            Monitor.Log($"Crow resistance or managed crop removal failed; Host writes suspended for recovery: {ex}",LogLevel.Error);
+            return true;
+        }
+    }
+
+    private Random CreateCrowResistanceRoll(string saveId,string materialId,long tileX,long tileY)
+    {
+        if(hostSecret==null||hostSecret.Length<32)throw new InvalidOperationException("Host identity secret unavailable.");
+        string identity=materialId+":"+tileX.ToString(CultureInfo.InvariantCulture)+":"+
+            tileY.ToString(CultureInfo.InvariantCulture)+":"+Game1.stats.DaysPlayed.ToString(CultureInfo.InvariantCulture);
+        return new CalculationRandom(hostSecret).Create(saveId,"crow-resistance",materialId,identity);
     }
 
     // Third-party and older planting paths may bypass the normal planting hook.
@@ -3522,6 +3664,7 @@ public sealed class ModEntry : Mod
 
     private void CloseSave()
     {
+        HostDefinitionMigrationGate.Clear();
         network?.Close();
         Helper.Events.GameLoop.UpdateTicked-=OnFounderBootstrapTick;
         SmapiShopSeedGestureHook.Reset();

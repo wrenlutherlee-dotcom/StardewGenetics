@@ -29,7 +29,8 @@ internal sealed class SmapiHarvestTransaction
 
     internal SmapiHarvestTransaction(GeneticsCore core,HostSaveSession session,
         HostJointTransactionExecutor transactions,byte[] secret,
-        IReadOnlySet<string>? yieldBonusEffectIds=null,IReadOnlySet<string>? regrowthSpeedEffectIds=null)
+        IReadOnlySet<string>? yieldBonusEffectIds=null,IReadOnlySet<string>? regrowthSpeedEffectIds=null,
+        IReadOnlySet<string>? continuousHarvestEffectIds=null,Action<string>? diagnostic=null)
     {
         this.core=core??throw new ArgumentNullException(nameof(core));
         this.session=session??throw new ArgumentNullException(nameof(session));
@@ -39,9 +40,10 @@ internal sealed class SmapiHarvestTransaction
         bonusRandom=new CalculationRandom(this.secret);
         bool hasYield=yieldBonusEffectIds!=null&&yieldBonusEffectIds.Count>0;
         bool hasRegrowth=regrowthSpeedEffectIds!=null&&regrowthSpeedEffectIds.Count>0;
-        if(hasYield||hasRegrowth)
+        bool hasContinuous=continuousHarvestEffectIds!=null&&continuousHarvestEffectIds.Count>0;
+        if(hasYield||hasRegrowth||hasContinuous)
             traitPlanner=new HostHarvestTraitPlanner(core.Phenotypes,yieldBonusEffectIds,
-                regrowthSpeedEffectIds,bonusRandom);
+                regrowthSpeedEffectIds,bonusRandom,continuousHarvestEffectIds,diagnostic);
         supplementSpecies=new Dictionary<string,string>(StringComparer.Ordinal);
         try
         {

@@ -260,6 +260,10 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     internal IReadOnlySet<string> YieldBonusEffectIds=>harvestTraits.YieldEffectIds;
     /// <summary>冻结后的再生速度效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
     internal IReadOnlySet<string> RegrowthSpeedEffectIds=>harvestTraits.RegrowthEffectIds;
+    /// <summary>冻结后的持续收获效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
+    internal IReadOnlySet<string> ContinuousHarvestEffectIds=>harvestTraits.ContinuousHarvestEffectIds;
+    /// <summary>冻结后的抗鸟害效果 ID 集合；供 Host 乌鸦侵害分支单次解析使用。</summary>
+    internal IReadOnlySet<string> BirdResistanceEffectIds=>harvestTraits.BirdResistanceEffectIds;
     /// <summary>Alpha.5-C 注册作物环境策略；仅启动冻结前有效，每所有者单策略且效果 ID 全局唯一。</summary>
     public HostCropEnvironmentRegistrationStatus RegisterCropEnvironmentPolicy(string ownerId,
         HostCropEnvironmentPolicyDefinition? policy)=>

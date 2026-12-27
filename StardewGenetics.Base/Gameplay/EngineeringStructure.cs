@@ -658,7 +658,8 @@ internal static class EngineeringStructureBuilder
     /// </summary>
     internal static IReadOnlyList<EngineeringTraitRow> BuildPredictedTraits(GeneticRecord? reference,
         HostEngineeringPhenotypePrediction? prediction, GeneticsCatalog? catalog, ResearchDifficulty difficulty,
-        GeneticsBrowserText text, IReadOnlyList<HostCropSeason>? nativeSeasons = null)
+        GeneticsBrowserText text, IReadOnlyList<HostCropSeason>? nativeSeasons = null,
+        Func<string,CropNativeTiming?>? cropTimingResolver=null)
     {
         if (prediction == null || prediction.Status != HostEngineeringPhenotypePredictionStatus.Known ||
             prediction.Effects == null || catalog == null)
@@ -680,12 +681,31 @@ internal static class EngineeringStructureBuilder
             ? CropResistancePresentation.BuildEngineeringSummary(prediction.Effects,
                 nativeSeasons ?? CropSeasonSource.Resolve(species?.Id), text)
             : string.Empty;
+        CropNativeTiming? cropTiming = showResistanceBenefit && species != null
+            ? (cropTimingResolver??CropTraitSource.Resolve)(species.Id)
+            : null;
+        string cropTraitSummary = showResistanceBenefit
+            ? CropTraitPresentation.BuildEngineeringSummary(prediction.Effects,cropTiming, text)
+            : string.Empty;
         bool resistanceSummaryAdded = false;
+        bool cropTraitSummaryAdded = false;
         string? resistanceGuideEffectId = string.IsNullOrWhiteSpace(resistanceSummary)
             ? null
             : prediction.Effects
                 .Where(effect => effect != null && effect.After != null &&
                     CropResistanceRules.IsResistanceEffect(effect.EffectId))
+                .OrderByDescending(effect => effect.Changed)
+                .ThenBy(effect => text.EffectName(effect.EffectId), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(effect => effect.EffectId, StringComparer.Ordinal)
+                .Select(effect => effect.EffectId).FirstOrDefault();
+        string? cropTraitGuideEffectId = string.IsNullOrWhiteSpace(cropTraitSummary)
+            ? null
+            : prediction.Effects
+                .Where(effect => effect != null && effect.After != null &&
+                    (string.Equals(effect.EffectId, BaseOfficialContent.ContinuousHarvestEffectId,
+                        StringComparison.Ordinal) ||
+                     string.Equals(effect.EffectId, BaseOfficialContent.BirdResistanceEffectId,
+                        StringComparison.Ordinal)))
                 .OrderByDescending(effect => effect.Changed)
                 .ThenBy(effect => text.EffectName(effect.EffectId), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(effect => effect.EffectId, StringComparer.Ordinal)
@@ -700,6 +720,13 @@ internal static class EngineeringStructureBuilder
             if (sample == null) continue;
             string name = text.EffectName(effect.EffectId);
             string description = text.EffectDescription(effect.EffectId);
+            if (!cropTraitSummaryAdded && !string.IsNullOrWhiteSpace(cropTraitSummary) &&
+                string.Equals(effect.EffectId, cropTraitGuideEffectId, StringComparison.Ordinal))
+            {
+                description = string.Concat(description, string.IsNullOrWhiteSpace(description) ? "" : "\n",
+                    cropTraitSummary);
+                cropTraitSummaryAdded = true;
+            }
             if (!resistanceSummaryAdded && !string.IsNullOrWhiteSpace(resistanceSummary) &&
                 string.Equals(effect.EffectId, resistanceGuideEffectId, StringComparison.Ordinal))
             {

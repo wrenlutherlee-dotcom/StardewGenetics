@@ -62,6 +62,11 @@
     <Compile Include="../Gameplay/CropResistanceRules.cs" Link="Base/Gameplay/CropResistanceRules.cs" />
     <Compile Include="../Gameplay/CropSeasonSource.cs" Link="Base/Gameplay/CropSeasonSource.cs" />
     <Compile Include="../Gameplay/CropResistancePresentation.cs" Link="Base/Gameplay/CropResistancePresentation.cs" />
+    <Compile Include="../Gameplay/CropTraitRules.cs" Link="Base/Gameplay/CropTraitRules.cs" />
+    <Compile Include="../Gameplay/CropTraitPresentation.cs" Link="Base/Gameplay/CropTraitPresentation.cs" />
+    <Compile Include="../Gameplay/DefinitionKeyMigration.cs" Link="Base/Gameplay/DefinitionKeyMigration.cs" />
+    <Compile Include="../Gameplay/BaseDefinitionKeyMigrationCoordinator.cs" Link="Base/Gameplay/BaseDefinitionKeyMigrationCoordinator.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostDefinitionMigrationGate.cs" Link="Host/HostDefinitionMigrationGate.cs" />
     <Compile Include="../Gameplay/WorldCropTooltipRules.cs" Link="Base/Gameplay/WorldCropTooltipRules.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyContracts.cs" Link="Base/Gameplay/Varieties/VarietyContracts.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyGenotypeIdentity.cs" Link="Base/Gameplay/Varieties/VarietyGenotypeIdentity.cs" />

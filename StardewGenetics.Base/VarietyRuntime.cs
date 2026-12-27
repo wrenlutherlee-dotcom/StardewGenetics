@@ -120,14 +120,15 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
 
     internal void OnDayStarted()
     {
-        if(!saveLoaded)return;
+        if(!saveLoaded||BaseDefinitionKeyMigrationCoordinator.WritesDeferred||
+            BaseDefinitionKeyMigrationCoordinator.MigrationFailed)return;
         try{controller.OnDayStarted();}
         catch(Exception ex){MonitorLog($"Base variety day-start persistence failed safely: {ex.GetType().Name}.",LogLevel.Trace);}
     }
 
     internal void OnSaving()
     {
-        if(!saveLoaded)return;
+        if(!saveLoaded||BaseDefinitionKeyMigrationCoordinator.MigrationFailed)return;
         try{controller.OnSaving();}
         catch(Exception ex){MonitorLog($"Base variety saving persistence failed safely: {ex.GetType().Name}.",LogLevel.Trace);}
     }
@@ -137,7 +138,8 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
         try
         {
             tickCounter++;
-            controller.OnUpdateTicked();
+            if(!BaseDefinitionKeyMigrationCoordinator.WritesDeferred&&
+                !BaseDefinitionKeyMigrationCoordinator.MigrationFailed)controller.OnUpdateTicked();
             if(saveLoaded&&awaitingHostSave&&Context.IsMainPlayer&&tickCounter%60==0)
                 TryAttachHostSave();
             if(pendingUiRefresh)
@@ -203,6 +205,29 @@ internal sealed class VarietyRuntime : IVarietyPageOperations
             ()=>helper.Data.ReadSaveData<string>(VarietyContract.SaveDataKey),
             encoded=>helper.Data.WriteSaveData(VarietyContract.SaveDataKey,encoded),
             out var diagnostic);
+        bool migrationSucceeded=load is VarietyLoadStatus.Loaded or VarietyLoadStatus.Fresh;
+        bool migrationChanged=false;
+        if(migrationSucceeded)
+        {
+            var migration=DefinitionKeyMigration.MigrateVariety(controller.State,catalog,out var migratedState);
+            if(!migration.Success)
+            {
+                migrationSucceeded=false;
+                monitor.Log(migration.Error??"Base variety key migration failed.",LogLevel.Error);
+            }
+            else if(migration.Changed)
+            {
+                if(!controller.TryReplaceStateForDefinitionMigration(migratedState))
+                {
+                    migrationSucceeded=false;
+                    monitor.Log("Base variety key migration could not be installed safely; variety writes are disabled.",
+                        LogLevel.Error);
+                }
+                else migrationChanged=true;
+            }
+        }
+        if(!migrationSucceeded)controller.BlockDefinitionMigration();
+        BaseDefinitionKeyMigrationCoordinator.ReportVariety(migrationSucceeded,migrationChanged);
         awaitingHostSave=false;
         pendingUiRefresh=true;
         ClearDetailCache();

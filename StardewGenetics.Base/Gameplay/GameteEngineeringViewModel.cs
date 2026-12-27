@@ -914,6 +914,9 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         var resistanceSummary=CropResistancePresentation.BuildEngineeringSummary(
             previewResult.PredictedPhenotype?.Effects,CropSeasonSource.Resolve(previewSpeciesId),text);
         if(!string.IsNullOrWhiteSpace(resistanceSummary))lines.Add(resistanceSummary);
+        var cropTraitSummary=CropTraitPresentation.BuildEngineeringSummary(
+            previewResult.PredictedPhenotype?.Effects,CropTraitSource.Resolve(previewSpeciesId),text);
+        if(!string.IsNullOrWhiteSpace(cropTraitSummary))lines.Add(cropTraitSummary);
         if(previewResult.Viability is { } viability&&viability.Status!=HostGameteViabilityStatus.NotApplicable)
             lines.Add(ViabilityText(viability));
         return string.Join("\n",lines);

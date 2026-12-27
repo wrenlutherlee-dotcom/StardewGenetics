@@ -4,9 +4,10 @@ using StardewGenetics.Core.Contracts;
 namespace StardewGenetics.Core.Definitions;
 
 /// <summary>
-/// 内容演进兼容补全：仅对完全缺失的物种初始模板位点补齐物种默认隐性纯合等位基因，
-/// 返回独立副本，不写回原记录，不修改倍性、染色体结构、副本索引、相位、注释与家系。
-/// 部分缺失、非法结构、非隐性默认模板或超出模板副本数的位点均保持原样。
+/// 旧定义内容的非持久化兼容补全：仅在直接领域操作中为旧定义指纹补齐完全缺失的默认隐性模板位点，
+/// 返回独立副本，不写回原记录，不修改倍性、染色体结构、保存相位、注释与家系。
+/// Host 官方存档在加载边界完成一次性显式迁移并更新为当前指纹，因此当前版本中玩家主动删除的位点
+/// 不会再经本机制恢复；未知或损坏材料仍由领域校验拒绝。
 /// </summary>
 internal sealed class MaterialCompatibilityCompletion
 {
@@ -32,7 +33,7 @@ internal sealed class MaterialCompatibilityCompletion
             !definitions.TryGetSchema(material.Identity.Schema, out var schema) ||
             species == null || schema == null || species.Schema != schema.Identity)
             return false;
-        // 仅旧定义指纹的材料视为内容演进遗留；当前定义指纹却缺少模板位点属于结构不完整，不静默补齐。
+        // 当前定义指纹却缺少模板位点属于玩家工程结果或结构不完整，不静默补齐。
         if (string.Equals(material.Identity.RuleFingerprint, DefinitionFingerprint.Compute(schema, species),
             StringComparison.Ordinal))
         {

@@ -52,6 +52,7 @@ internal sealed class CodexRuntime
     private IGeneticsQuery? query;
     private bool saveLoaded;
     private bool awaitingHostSave;
+    private bool definitionKeyMigrationReported;
     private bool pendingUiRefresh;
     private bool guestRequestLogged;
     private long cacheVersion;
@@ -129,6 +130,7 @@ internal sealed class CodexRuntime
         if(hostApi==null||inspection==null||catalog==null||query==null)return;
         saveLoaded=true;
         awaitingHostSave=false;
+        definitionKeyMigrationReported=false;
         saveRetry.Abandon();
         pendingUiRefresh=false;
         guestRequestLogged=false;
@@ -225,6 +227,7 @@ internal sealed class CodexRuntime
     internal void OnSaving()
     {
         if(!saveLoaded||session.Role!=CodexSessionRole.Host||!session.CanWriteSharedState)return;
+        if(BaseDefinitionKeyMigrationCoordinator.MigrationFailed)return;
         // 有界队列最多 128 条；超过单批 32 条时循环排空，并为无进展/异常路径设置硬上限，
         // 既不遗留合法事件到已持久化边界之后，也不因重复调用陷入死循环。
         int batches=0;
@@ -277,7 +280,8 @@ internal sealed class CodexRuntime
             }
             if(pendingKnowledgeEvents.Count>0)ProcessPendingKnowledgeEvents();
             if(tickCounter>=nextProgressionBackfillTick)ProcessProgressionBackfill();
-            if(saveRetry.Dirty&&saveRetry.ShouldAttempt(tickCounter))FlushSharedState();
+            if(!BaseDefinitionKeyMigrationCoordinator.WritesDeferred&&
+                saveRetry.Dirty&&saveRetry.ShouldAttempt(tickCounter))FlushSharedState();
         }
         if(saveLoaded&&awaitingHostSave&&session.Role==CodexSessionRole.None&&tickCounter%60==0)
             TryAttachHostSave();
@@ -1186,6 +1190,7 @@ internal sealed class CodexRuntime
     {
         if(session.Role!=CodexSessionRole.Host||session.State==null||!session.CanWriteSharedState)
             return false;
+        if(BaseDefinitionKeyMigrationCoordinator.MigrationFailed)return false;
         try
         {
             var encoded=CodexSaveStateCodec.Encode(session.State);
@@ -1453,8 +1458,32 @@ internal sealed class CodexRuntime
             state=new CodexSaveState();
             writable=false;
         }
+        bool migrationSucceeded=false;
+        bool migrationChanged=false;
+        if(writable)
+        {
+            var migration=DefinitionKeyMigration.MigrateCodex(state,catalog,out var migratedState);
+            if(migration.Success&&migratedState!=null)
+            {
+                state=migratedState;
+                migrationChanged=migration.Changed;
+                migrationSucceeded=true;
+            }
+            else
+            {
+                writable=false;
+                monitor.Log(migration.Error??"Base codex genotype key migration failed.",LogLevel.Error);
+            }
+        }
         session.LoadHost(state,writable&&singlePlayer,Guid.NewGuid().ToString("N"));
         session.SetRuntimeWriteSuspended(!singlePlayer);
+        if(migrationChanged)MarkSharedDirty();
+        if(!definitionKeyMigrationReported)
+        {
+            definitionKeyMigrationReported=true;
+            BaseDefinitionKeyMigrationCoordinator.ReportCodex(migrationSucceeded&&singlePlayer,
+                migrationChanged&&singlePlayer);
+        }
         awaitingHostSave=false;
         ClearCaches();
         if(unsupported||!singlePlayer)
@@ -1536,6 +1565,8 @@ internal sealed class CodexRuntime
     {
         if(session.Role!=CodexSessionRole.Host||session.State==null)return;
         if(!saveRetry.Dirty)return;
+        if(BaseDefinitionKeyMigrationCoordinator.MigrationFailed)return;
+        if(BaseDefinitionKeyMigrationCoordinator.WritesDeferred&&!forceAttempt)return;
         if(!session.CanWriteSharedState||!LocalKnowledgeWritable())
         {
             saveRetry.Abandon();

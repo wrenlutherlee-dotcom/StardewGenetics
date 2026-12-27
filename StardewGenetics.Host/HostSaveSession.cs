@@ -15,6 +15,7 @@ internal sealed class HostSaveSession : IDisposable
     private bool saving;
     private bool writeBlocked;
     private bool recoveryCheckpointPending;
+    private bool definitionMigrationPending;
     private Func<bool>? externalGate;
 
     /// <summary>
@@ -106,13 +107,26 @@ internal sealed class HostSaveSession : IDisposable
     internal bool SessionUsable=>SessionReadable&&!saving&&!writeBlocked&&!recoveryCheckpointPending;
 
     /// <summary>只允许在存档已加载、没有保存/恢复故障且外部在途门禁放行时发起本地或自动事务。</summary>
-    internal bool CanBeginTransaction=>SessionUsable&&(externalGate?.Invoke()??true);
+    internal bool CanBeginTransaction=>SessionUsable&&!definitionMigrationPending&&(externalGate?.Invoke()??true);
 
     /// <summary>由 Host 远端事务协调器注册在途串行门禁；协调器自身裁决使用 SessionUsable。</summary>
     internal void SetExternalGate(Func<bool>? gate)=>externalGate=gate;
 
     /// <summary>事务期间出现不确定状态时禁止继续写入，直到重新加载并核验存档。</summary>
     internal void BlockTransactions()=>writeBlocked=true;
+
+    /// <summary>加载期定义迁移候选尚未获得所有关联数据层确认时禁止写入与保存暂存。</summary>
+    internal void BeginDefinitionMigrationPending()
+    {
+        if(disposed||saving||writeBlocked)throw new InvalidOperationException("Save session unavailable for definition migration.");
+        definitionMigrationPending=true;
+    }
+
+    /// <summary>全部关联迁移完成且验证通过后解除加载期迁移写入门禁。</summary>
+    internal void ConfirmDefinitionMigration()
+    {
+        if(!disposed&&!writeBlocked)definitionMigrationPending=false;
+    }
 
     /// <summary>前向恢复已提交内存候选；仅允许将该候选写入下一次游戏检查点。</summary>
     internal void BlockForRecoveryCheckpoint()
@@ -139,7 +153,8 @@ internal sealed class HostSaveSession : IDisposable
     /// <summary>进入保存阶段时冻结新的事务；保存回调只创建内存快照，不宣称落盘成功。</summary>
     internal string CaptureForSaving()
     {
-        if(disposed||saving||writeBlocked)throw new InvalidOperationException("Save session unavailable.");
+        if(disposed||saving||writeBlocked||definitionMigrationPending)
+            throw new InvalidOperationException("Save session unavailable.");
         saving=true;
         try{return tracked.EncodeCheckpoint();}
         catch{writeBlocked=true;throw;}

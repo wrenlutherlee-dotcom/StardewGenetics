@@ -11,13 +11,17 @@ public enum HostHarvestTraitRegistrationStatus
     LimitReached
 }
 
-/// <summary>B9.5 收获遗传性状类别：额外产量期望与再生速度倍率。</summary>
+/// <summary>作物遗传性状效果类别：产量、再生速度、持续收获与抗鸟害。</summary>
 public enum HostHarvestTraitKind
 {
     /// <summary>额外产量期望：整数部分固定获得，小数部分为一次概率抽取。</summary>
     YieldBonus,
     /// <summary>再生速度倍率：按原版再生天数除以倍率计算整数天，最低 1 天。</summary>
-    RegrowthSpeed
+    RegrowthSpeed,
+    /// <summary>持续收获：一次性作物表达后保留原植株并进入再生状态。</summary>
+    ContinuousHarvest,
+    /// <summary>抗鸟害：表型值 0–1 表示乌鸦侵害时的抵抗概率。</summary>
+    BirdResistance
 }
 
 /// <summary>
@@ -62,6 +66,8 @@ internal sealed class HostHarvestTraitRegistry
     private readonly Dictionary<string,HostHarvestTraitPolicyDefinition> byEffect=new(StringComparer.Ordinal);
     private IReadOnlySet<string> yieldEffectIds=new HashSet<string>(StringComparer.Ordinal);
     private IReadOnlySet<string> regrowthEffectIds=new HashSet<string>(StringComparer.Ordinal);
+    private IReadOnlySet<string> continuousHarvestEffectIds=new HashSet<string>(StringComparer.Ordinal);
+    private IReadOnlySet<string> birdResistanceEffectIds=new HashSet<string>(StringComparer.Ordinal);
     private bool frozen;
     private bool closed;
 
@@ -110,6 +116,12 @@ internal sealed class HostHarvestTraitRegistry
             regrowthEffectIds=new HashSet<string>(entries
                 .Where(item=>item.Kind==HostHarvestTraitKind.RegrowthSpeed)
                 .Select(item=>item.EffectId),StringComparer.Ordinal);
+            continuousHarvestEffectIds=new HashSet<string>(entries
+                .Where(item=>item.Kind==HostHarvestTraitKind.ContinuousHarvest)
+                .Select(item=>item.EffectId),StringComparer.Ordinal);
+            birdResistanceEffectIds=new HashSet<string>(entries
+                .Where(item=>item.Kind==HostHarvestTraitKind.BirdResistance)
+                .Select(item=>item.EffectId),StringComparer.Ordinal);
         }
     }
 
@@ -123,6 +135,8 @@ internal sealed class HostHarvestTraitRegistry
             byEffect.Clear();
             yieldEffectIds=new HashSet<string>(StringComparer.Ordinal);
             regrowthEffectIds=new HashSet<string>(StringComparer.Ordinal);
+            continuousHarvestEffectIds=new HashSet<string>(StringComparer.Ordinal);
+            birdResistanceEffectIds=new HashSet<string>(StringComparer.Ordinal);
         }
     }
 
@@ -134,6 +148,16 @@ internal sealed class HostHarvestTraitRegistry
     internal IReadOnlySet<string> RegrowthEffectIds
     {
         get{lock(sync)return regrowthEffectIds;}
+    }
+
+    internal IReadOnlySet<string> ContinuousHarvestEffectIds
+    {
+        get{lock(sync)return continuousHarvestEffectIds;}
+    }
+
+    internal IReadOnlySet<string> BirdResistanceEffectIds
+    {
+        get{lock(sync)return birdResistanceEffectIds;}
     }
 
     internal HostHarvestTraitPolicySnapshot Snapshot()

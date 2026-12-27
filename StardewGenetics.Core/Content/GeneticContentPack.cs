@@ -34,6 +34,8 @@ public sealed record GeneticContentPack
     public IReadOnlyList<GeneInteractionRule> Interactions {get;init;}=Array.Empty<GeneInteractionRule>();
     public IReadOnlyList<TraitRule> Traits {get;init;}=Array.Empty<TraitRule>();
     public IReadOnlyList<DosageTraitRule> Dosage {get;init;}=Array.Empty<DosageTraitRule>();
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DefinitionMigrationRule>? DefinitionMigrations {get;init;}
     public IReadOnlyList<CarrierDefinition> Carriers {get;init;}=Array.Empty<CarrierDefinition>();
     public IReadOnlyList<OperationRecipe> Recipes {get;init;}=Array.Empty<OperationRecipe>();
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
@@ -151,6 +153,19 @@ public static class ContentPackLoader
             Stage("Schemas",p=>p.Schemas,(r,v)=>r.RegisterSchema(v));
             if(errors.Count!=0)return Fail();
             Stage("Species",p=>p.Species,(r,v)=>r.RegisterSpecies(v));
+            if(errors.Count!=0)return Fail();
+            foreach(var pack in ordered)
+            {
+                var migrations=pack.DefinitionMigrations??Array.Empty<DefinitionMigrationRule>();
+                for(int i=0;i<migrations.Count;i++)
+                {
+                    if(core.DefinitionMigrations.Register(pack.OwnerId,migrations[i]))continue;
+                    errors.Add(new(pack.OwnerId,"DefinitionMigrations",i,"invalid_definition")
+                    {
+                        ResourceId=migrations[i]?.Id
+                    });
+                }
+            }
             if(errors.Count!=0)return Fail();
             Stage("Effects",p=>p.Effects,(r,v)=>r.RegisterEffect(v));
             if(errors.Count!=0)return Fail();

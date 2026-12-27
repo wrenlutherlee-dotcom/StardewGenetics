@@ -78,6 +78,21 @@
           ]
         },
         {
+          "Id": "ContinuousHarvest",
+          "Chromosome": 1,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Ch",
+              "Dominance": 1
+            },
+            {
+              "Id": "ch",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
           "Id": "Spiciness",
           "Chromosome": 1,
           "Position": 1600,
@@ -193,6 +208,21 @@
             },
             {
               "Id": "c",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
+          "Id": "BirdResistance",
+          "Chromosome": 3,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Br",
+              "Dominance": 1
+            },
+            {
+              "Id": "br",
               "Dominance": 0
             }
           ]
@@ -378,6 +408,21 @@
           ]
         },
         {
+          "Id": "ContinuousHarvest",
+          "Chromosome": 1,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Ch",
+              "Dominance": 1
+            },
+            {
+              "Id": "ch",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
           "Id": "Acidity",
           "Chromosome": 2,
           "Position": 100,
@@ -478,6 +523,21 @@
             },
             {
               "Id": "gl",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
+          "Id": "BirdResistance",
+          "Chromosome": 3,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Br",
+              "Dominance": 1
+            },
+            {
+              "Id": "br",
               "Dominance": 0
             }
           ]
@@ -599,6 +659,21 @@
           ]
         },
         {
+          "Id": "ContinuousHarvest",
+          "Chromosome": 1,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Ch",
+              "Dominance": 1
+            },
+            {
+              "Id": "ch",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
           "Id": "GrowthRate",
           "Chromosome": 2,
           "Position": 100,
@@ -699,6 +774,21 @@
             },
             {
               "Id": "rm",
+              "Dominance": 0
+            }
+          ]
+        },
+        {
+          "Id": "BirdResistance",
+          "Chromosome": 3,
+          "Position": 1300,
+          "Alleles": [
+            {
+              "Id": "Br",
+              "Dominance": 1
+            },
+            {
+              "Id": "br",
               "Dominance": 0
             }
           ]
@@ -3186,6 +3276,10 @@
           "ar",
           "ar"
         ],
+        "BirdResistance": [
+          "br",
+          "br"
+        ],
         "GrowthRate": [
           "A",
           "a"
@@ -3211,6 +3305,10 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3236,30 +3334,9 @@
               "Ar",
               "ar"
             ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw"
-            ],
-            "Yield": [
-              "B",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 5,
-          "Genes": {
-            "Aroma": [
-              "ar",
-              "ar"
+            "BirdResistance": [
+              "Br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3286,6 +3363,39 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "B",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 5,
+          "Genes": {
+            "Aroma": [
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3311,6 +3421,10 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3335,6 +3449,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3361,6 +3479,10 @@
               "Ar",
               "Ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3386,6 +3508,10 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3410,6 +3536,10 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3436,30 +3566,9 @@
               "Ar",
               "ar"
             ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "Stability": [
-              "S",
-              "S"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Aroma": [
-              "ar",
-              "ar"
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3486,6 +3595,10 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -3510,6 +3623,39 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "Stability": [
+              "S",
+              "S"
+            ],
+            "Sweetness": [
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Aroma": [
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3535,6 +3681,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3561,30 +3711,9 @@
               "Ar",
               "Ar"
             ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "Stability": [
-              "S",
-              "S"
-            ],
-            "Sweetness": [
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Aroma": [
-              "Ar",
-              "ar"
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3610,6 +3739,39 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "Stability": [
+              "S",
+              "S"
+            ],
+            "Sweetness": [
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Aroma": [
+              "Ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "a",
@@ -3636,30 +3798,9 @@
               "Ar",
               "ar"
             ],
-            "GrowthRate": [
-              "A",
-              "a"
-            ],
-            "Stability": [
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Aroma": [
-              "ar",
-              "ar"
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "A",
@@ -3686,6 +3827,39 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
+            "GrowthRate": [
+              "A",
+              "a"
+            ],
+            "Stability": [
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Aroma": [
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "A",
               "a"
@@ -3711,6 +3885,10 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "A",
               "a"
@@ -3735,6 +3913,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "A",
@@ -3761,6 +3943,10 @@
               "Ar",
               "Ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br"
+            ],
             "GrowthRate": [
               "A",
               "a"
@@ -3785,6 +3971,10 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br"
             ],
             "GrowthRate": [
               "A",
@@ -3858,6 +4048,16 @@
                 "Allele": "b",
                 "Weight": 18
               }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
+              }
             ]
           }
         },
@@ -3912,6 +4112,16 @@
               {
                 "Allele": "b",
                 "Weight": 14
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
               }
             ]
           }
@@ -7667,6 +7877,18 @@
           "ar",
           "ar"
         ],
+        "BirdResistance": [
+          "br",
+          "br",
+          "br",
+          "br"
+        ],
+        "ContinuousHarvest": [
+          "ch",
+          "ch",
+          "ch",
+          "ch"
+        ],
         "Gloss": [
           "Gl",
           "gl",
@@ -7750,6 +7972,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -7833,6 +8067,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -7916,6 +8162,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "gl",
               "gl",
@@ -7999,6 +8257,113 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "gl",
+              "gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "H",
+              "H",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "E",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "p",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "Rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw",
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 2,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "Ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "gl",
               "gl",
@@ -8082,88 +8447,17 @@
               "ar",
               "ar"
             ],
-            "Gloss": [
-              "gl",
-              "gl",
-              "gl",
-              "gl"
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
             ],
-            "GrowthRate": [
-              "a",
-              "a",
-              "a",
-              "a"
-            ],
-            "Healing": [
-              "H",
-              "H",
-              "h",
-              "h"
-            ],
-            "MarketValue": [
-              "v",
-              "v",
-              "v",
-              "v"
-            ],
-            "Nutrition": [
-              "E",
-              "e",
-              "e",
-              "e"
-            ],
-            "Processing": [
-              "p",
-              "p",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "Rm",
-              "Rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "S",
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "Sw",
-              "Sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "Ar",
-              "ar",
-              "ar"
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -8247,6 +8541,18 @@
               "Ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -8331,6 +8637,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -8414,6 +8732,18 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -8497,6 +8827,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -8580,171 +8922,17 @@
               "ar",
               "ar"
             ],
-            "Gloss": [
-              "Gl",
-              "Gl",
-              "gl",
-              "gl"
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
             ],
-            "GrowthRate": [
-              "A",
-              "a",
-              "a",
-              "a"
-            ],
-            "Healing": [
-              "h",
-              "h",
-              "h",
-              "h"
-            ],
-            "MarketValue": [
-              "V",
-              "v",
-              "v",
-              "v"
-            ],
-            "Nutrition": [
-              "e",
-              "e",
-              "e",
-              "e"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "rm",
-              "rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "S",
-              "S",
-              "S"
-            ],
-            "Sweetness": [
-              "Sw",
-              "sw",
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "B",
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar",
-              "ar",
-              "ar"
-            ],
-            "Gloss": [
-              "Gl",
-              "Gl",
-              "gl",
-              "gl"
-            ],
-            "GrowthRate": [
-              "a",
-              "a",
-              "a",
-              "a"
-            ],
-            "Healing": [
-              "h",
-              "h",
-              "h",
-              "h"
-            ],
-            "MarketValue": [
-              "V",
-              "v",
-              "v",
-              "v"
-            ],
-            "Nutrition": [
-              "e",
-              "e",
-              "e",
-              "e"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "Rm",
-              "rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "s",
-              "s",
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "Sw",
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "B",
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar",
-              "ar",
-              "ar"
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -8754,7 +8942,7 @@
             ],
             "GrowthRate": [
               "A",
-              "A",
+              "a",
               "a",
               "a"
             ],
@@ -8802,6 +8990,196 @@
             ],
             "Sweetness": [
               "Sw",
+              "sw",
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "B",
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "h",
+              "h",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "V",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "e",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "s",
+              "s",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw",
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "B",
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "A",
+              "A",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "h",
+              "h",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "V",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "e",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "rm",
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S",
+              "S",
+              "S"
+            ],
+            "Sweetness": [
+              "Sw",
               "Sw",
               "sw",
               "sw"
@@ -8828,6 +9206,18 @@
               "Ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -8912,6 +9302,18 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -8995,6 +9397,18 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -9077,6 +9491,18 @@
               "Ar",
               "Ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -9160,6 +9586,18 @@
               "Ar",
               "Ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -9244,6 +9682,18 @@
               "Ar",
               "Ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -9326,6 +9776,18 @@
               "ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -9410,6 +9872,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -9492,6 +9966,18 @@
               "ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -9576,6 +10062,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -9658,6 +10156,18 @@
               "ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -9742,6 +10252,18 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "Gl",
@@ -9809,6 +10331,101 @@
               "b"
             ]
           }
+        },
+        {
+          "Weight": 2,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "Ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "Br",
+              "Br",
+              "br",
+              "br"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "gl",
+              "gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a",
+              "a"
+            ],
+            "Healing": [
+              "H",
+              "H",
+              "h",
+              "h"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v",
+              "v"
+            ],
+            "Nutrition": [
+              "E",
+              "e",
+              "e",
+              "e"
+            ],
+            "Processing": [
+              "p",
+              "p",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "Rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw",
+              "Sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b",
+              "b",
+              "b"
+            ]
+          }
         }
       ],
       "FounderPopulations": [
@@ -9843,6 +10460,26 @@
               {
                 "Allele": "sw",
                 "Weight": 3
+              }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
               }
             ]
           }
@@ -9882,6 +10519,26 @@
               {
                 "Allele": "Sx",
                 "Weight": 2
+              }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
               }
             ]
           }
@@ -10880,6 +11537,10 @@
           "ar",
           "ar"
         ],
+        "ContinuousHarvest": [
+          "ch",
+          "ch"
+        ],
         "GrowthRate": [
           "a",
           "a"
@@ -10903,7 +11564,7 @@
       },
       "InitialPopulation": [
         {
-          "Weight": 4,
+          "Weight": 2,
           "Genes": {
             "Acidity": [
               "ac",
@@ -10913,38 +11574,9 @@
               "Ar",
               "Ar"
             ],
-            "GrowthRate": [
-              "a",
-              "a"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Sweetness": [
-              "Sw",
-              "Sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar"
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -10979,6 +11611,10 @@
               "Ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11011,6 +11647,47 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11044,6 +11721,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11078,6 +11759,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11110,6 +11795,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11143,6 +11832,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11177,6 +11870,10 @@
               "Ar",
               "Ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11210,6 +11907,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11243,6 +11944,10 @@
               "Ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11275,6 +11980,10 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11309,6 +12018,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11342,38 +12055,9 @@
               "ar",
               "ar"
             ],
-            "GrowthRate": [
-              "A",
-              "a"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "s"
-            ],
-            "Sweetness": [
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac"
-            ],
-            "Aroma": [
-              "ar",
-              "ar"
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "A",
@@ -11407,6 +12091,47 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
+            "GrowthRate": [
+              "A",
+              "a"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Sweetness": [
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac"
+            ],
+            "Aroma": [
+              "ar",
+              "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "A",
@@ -11441,38 +12166,9 @@
               "Ar",
               "Ar"
             ],
-            "GrowthRate": [
-              "A",
-              "a"
-            ],
-            "RegrowthRate": [
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "S"
-            ],
-            "Sweetness": [
-              "sw",
-              "sw"
-            ],
-            "Yield": [
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "ar"
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "A",
@@ -11507,6 +12203,10 @@
               "Ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "A",
               "a"
@@ -11539,6 +12239,47 @@
             "Aroma": [
               "Ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
+            "GrowthRate": [
+              "A",
+              "a"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "S"
+            ],
+            "Sweetness": [
+              "sw",
+              "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "A",
@@ -11573,6 +12314,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11606,6 +12351,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11638,6 +12387,10 @@
             "Aroma": [
               "ar",
               "ar"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
             ],
             "GrowthRate": [
               "a",
@@ -11672,6 +12425,10 @@
               "ar",
               "ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11705,6 +12462,10 @@
               "Ar",
               "Ar"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch"
+            ],
             "GrowthRate": [
               "a",
               "a"
@@ -11720,6 +12481,43 @@
             "Sweetness": [
               "Sw",
               "sw"
+            ],
+            "Yield": [
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 2,
+          "Genes": {
+            "Acidity": [
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "Ar"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "ch"
+            ],
+            "GrowthRate": [
+              "a",
+              "a"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s"
+            ],
+            "Sweetness": [
+              "Sw",
+              "Sw"
             ],
             "Yield": [
               "b",
@@ -11801,6 +12599,16 @@
                 "Allele": "b",
                 "Weight": 18
               }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
             ]
           }
         },
@@ -11875,6 +12683,16 @@
               {
                 "Allele": "b",
                 "Weight": 14
+              }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
               }
             ]
           }
@@ -22341,10 +23159,20 @@
           "ar",
           "ar"
         ],
+        "BirdResistance": [
+          "br",
+          "br",
+          "br"
+        ],
         "Cold": [
           "C",
           "c",
           "c"
+        ],
+        "ContinuousHarvest": [
+          "ch",
+          "ch",
+          "ch"
         ],
         "Gloss": [
           "Gl",
@@ -22394,7 +23222,7 @@
       },
       "InitialPopulation": [
         {
-          "Weight": 4,
+          "Weight": 1,
           "Genes": {
             "Acidity": [
               "ac",
@@ -22406,10 +23234,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "c",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22471,10 +23309,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22536,10 +23384,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22600,12 +23458,22 @@
               "Ar",
               "ar",
               "ar"
+            ],
+            "BirdResistance": [
+              "Br",
+              "br",
+              "br"
             ],
             "Cold": [
               "C",
               "C",
               "C"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -22654,7 +23522,7 @@
           }
         },
         {
-          "Weight": 4,
+          "Weight": 3,
           "Genes": {
             "Acidity": [
               "Ac",
@@ -22666,10 +23534,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "c",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22731,10 +23609,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "c",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22796,10 +23684,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "c",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -22861,11 +23759,21 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
             ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
+            ],
             "Gloss": [
               "Gl",
               "gl",
@@ -22926,75 +23834,20 @@
               "Ar",
               "ar"
             ],
-            "Cold": [
-              "c",
-              "c",
-              "c"
-            ],
-            "Gloss": [
-              "Gl",
-              "gl",
-              "gl"
-            ],
-            "GrowthRate": [
-              "a",
-              "a",
-              "a"
-            ],
-            "MarketValue": [
-              "v",
-              "v",
-              "v"
-            ],
-            "Processing": [
-              "P",
-              "p",
-              "p"
-            ],
-            "Recombination": [
-              "Rm",
-              "rm",
-              "rm"
-            ],
-            "RegrowthRate": [
-              "R",
-              "r",
-              "r"
-            ],
-            "Stability": [
-              "S",
-              "s",
-              "s"
-            ],
-            "Sweetness": [
-              "Sg",
-              "Sg",
-              "sg"
-            ],
-            "Yield": [
-              "b",
-              "b",
-              "b"
-            ]
-          }
-        },
-        {
-          "Weight": 4,
-          "Genes": {
-            "Acidity": [
-              "Ac",
-              "ac",
-              "ac"
-            ],
-            "Aroma": [
-              "Ar",
-              "Ar",
-              "ar"
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
             ],
             "Cold": [
               "c",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23056,10 +23909,95 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
+            "Cold": [
+              "c",
+              "c",
+              "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "a",
+              "a",
+              "a"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "Rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "S",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sg",
+              "Sg",
+              "sg"
+            ],
+            "Yield": [
+              "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 4,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "Ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23121,10 +24059,20 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23186,10 +24134,20 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23251,10 +24209,20 @@
               "Ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23316,10 +24284,20 @@
               "Ar",
               "Ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23381,10 +24359,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "gl",
@@ -23446,10 +24434,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "gl",
@@ -23511,10 +24509,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23576,10 +24584,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23641,10 +24659,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "c",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23706,10 +24734,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "gl",
@@ -23771,10 +24809,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "gl",
@@ -23836,10 +24884,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "gl",
@@ -23901,10 +24959,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -23966,10 +25034,20 @@
               "ar",
               "ar"
             ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
             "Cold": [
               "C",
               "C",
               "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
             ],
             "Gloss": [
               "Gl",
@@ -24013,6 +25091,156 @@
             ],
             "Yield": [
               "b",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 3,
+          "Genes": {
+            "Acidity": [
+              "ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "br",
+              "br",
+              "br"
+            ],
+            "Cold": [
+              "c",
+              "c",
+              "c"
+            ],
+            "ContinuousHarvest": [
+              "Ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "A",
+              "a",
+              "a"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "r",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "s",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sg",
+              "sg",
+              "sg"
+            ],
+            "Yield": [
+              "B",
+              "b",
+              "b"
+            ]
+          }
+        },
+        {
+          "Weight": 1,
+          "Genes": {
+            "Acidity": [
+              "Ac",
+              "ac",
+              "ac"
+            ],
+            "Aroma": [
+              "Ar",
+              "ar",
+              "ar"
+            ],
+            "BirdResistance": [
+              "Br",
+              "Br",
+              "br"
+            ],
+            "Cold": [
+              "c",
+              "c",
+              "c"
+            ],
+            "ContinuousHarvest": [
+              "ch",
+              "ch",
+              "ch"
+            ],
+            "Gloss": [
+              "Gl",
+              "gl",
+              "gl"
+            ],
+            "GrowthRate": [
+              "A",
+              "a",
+              "a"
+            ],
+            "MarketValue": [
+              "v",
+              "v",
+              "v"
+            ],
+            "Processing": [
+              "P",
+              "p",
+              "p"
+            ],
+            "Recombination": [
+              "rm",
+              "rm",
+              "rm"
+            ],
+            "RegrowthRate": [
+              "R",
+              "r",
+              "r"
+            ],
+            "Stability": [
+              "s",
+              "s",
+              "s"
+            ],
+            "Sweetness": [
+              "Sg",
+              "sg",
+              "sg"
+            ],
+            "Yield": [
+              "B",
               "b",
               "b"
             ]
@@ -24072,6 +25300,26 @@
                 "Allele": "b",
                 "Weight": 9
               }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
+              }
             ]
           }
         },
@@ -24117,6 +25365,26 @@
                 "Allele": "r",
                 "Weight": 18
               }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
+              }
             ]
           }
         },
@@ -24161,6 +25429,26 @@
               {
                 "Allele": "p",
                 "Weight": 16
+              }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
               }
             ]
           }
@@ -24210,6 +25498,26 @@
               {
                 "Allele": "b",
                 "Weight": 17
+              }
+            ],
+            "ContinuousHarvest": [
+              {
+                "Allele": "Ch",
+                "Weight": 1
+              },
+              {
+                "Allele": "ch",
+                "Weight": 99
+              }
+            ],
+            "BirdResistance": [
+              {
+                "Allele": "Br",
+                "Weight": 5
+              },
+              {
+                "Allele": "br",
+                "Weight": 95
               }
             ]
           }
@@ -54486,6 +55794,18 @@
       "Aggregation": "Priority",
       "Minimum": 0,
       "Maximum": 1
+    },
+    {
+      "Id": "StardewGenetics.Base.effect.continuous_harvest",
+      "Aggregation": "Priority",
+      "Minimum": 0,
+      "Maximum": 1
+    },
+    {
+      "Id": "StardewGenetics.Base.effect.bird_resistance",
+      "Aggregation": "Priority",
+      "Minimum": 0,
+      "Maximum": 1
     }
   ],
   "Development": [
@@ -59348,6 +60668,168 @@
       "Priority": 1,
       "NumericValue": 0.75,
       "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.standard.continuous_harvest_suppressed",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.standard.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Conditions": [
+        {
+          "LocusId": "ContinuousHarvest",
+          "AlleleId": "ch",
+          "Minimum": 1
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 0
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.standard.bird_resistance_minor",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.standard.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 1,
+          "Maximum": 1
+        }
+      ],
+      "Priority": 0,
+      "NumericValue": 0.6
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.standard.bird_resistance_major",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.standard.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 2
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 1.0
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.strawberry.continuous_harvest_suppressed",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.strawberry.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Conditions": [
+        {
+          "LocusId": "ContinuousHarvest",
+          "AlleleId": "ch",
+          "Minimum": 1
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.strawberry.bird_resistance_minor",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.strawberry.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 1,
+          "Maximum": 1
+        }
+      ],
+      "Priority": 0,
+      "NumericValue": 0.6,
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.strawberry.bird_resistance_major",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.strawberry.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 2
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 1.0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.grape.continuous_harvest_suppressed",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.grape.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Conditions": [
+        {
+          "LocusId": "ContinuousHarvest",
+          "AlleleId": "ch",
+          "Minimum": 1
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.grape.bird_resistance_minor",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.grape.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 1,
+          "Maximum": 1
+        }
+      ],
+      "Priority": 0,
+      "NumericValue": 0.6,
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "Id": "StardewGenetics.Base.trait.grape.bird_resistance_major",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.grape.v1",
+        "Version": 1
+      },
+      "EffectId": "StardewGenetics.Base.effect.bird_resistance",
+      "Conditions": [
+        {
+          "LocusId": "BirdResistance",
+          "AlleleId": "Br",
+          "Minimum": 2
+        }
+      ],
+      "Priority": 1,
+      "NumericValue": 1.0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
     }
   ],
   "Dosage": [
@@ -59565,6 +61047,65 @@
       "AlleleValues": {
         "C": 1.2,
         "c": 0
+      },
+      "Baseline": 0,
+      "Minimum": 0,
+      "Maximum": 1,
+      "Priority": 0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "Id": "StardewGenetics.Base.dosage.standard.continuous_harvest",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.standard.v1",
+        "Version": 1
+      },
+      "LocusId": "ContinuousHarvest",
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Mode": "Codominance",
+      "Basis": "ChromosomeCopies",
+      "AlleleValues": {
+        "Ch": 1,
+        "ch": 0
+      },
+      "Baseline": 0,
+      "Minimum": 0,
+      "Maximum": 1,
+      "Priority": 0
+    },
+    {
+      "Id": "StardewGenetics.Base.dosage.strawberry.continuous_harvest",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.strawberry.v1",
+        "Version": 1
+      },
+      "LocusId": "ContinuousHarvest",
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Mode": "Codominance",
+      "Basis": "ChromosomeCopies",
+      "AlleleValues": {
+        "Ch": 1,
+        "ch": 0
+      },
+      "Baseline": 0,
+      "Minimum": 0,
+      "Maximum": 1,
+      "Priority": 0,
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "Id": "StardewGenetics.Base.dosage.grape.continuous_harvest",
+      "Schema": {
+        "Id": "StardewGenetics.Base.schema.crop.grape.v1",
+        "Version": 1
+      },
+      "LocusId": "ContinuousHarvest",
+      "EffectId": "StardewGenetics.Base.effect.continuous_harvest",
+      "Mode": "Codominance",
+      "Basis": "ChromosomeCopies",
+      "AlleleValues": {
+        "Ch": 1,
+        "ch": 0
       },
       "Baseline": 0,
       "Minimum": 0,
@@ -60140,6 +61681,16 @@
         "item"
       ],
       "EditableRoles": []
+    }
+  ],
+  "DefinitionMigrations": [
+    {
+      "Id": "StardewGenetics.Base.migration.alpha5c-definition-v1",
+      "FromVersion": "1.0.0-alpha.5",
+      "AddedLoci": [
+        "ContinuousHarvest",
+        "BirdResistance"
+      ]
     }
   ]
 }

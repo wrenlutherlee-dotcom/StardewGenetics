@@ -232,6 +232,8 @@ internal static class CodexPresentation
             var seasons=nativeSeasons??CropSeasonSource.Resolve(species.Id);
             sections.AddRange(CropResistancePresentation.BuildMaterialSections(record,schema,species,catalog,
                 resolvedEffects,difficulty,text,seasons));
+            sections.AddRange(CropTraitPresentation.BuildMaterialSections(record,schema,species,catalog,
+                resolvedEffects,difficulty,text,CropTraitSource.Resolve(species.Id)));
         }
 
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
@@ -351,6 +353,9 @@ internal static class CodexPresentation
             var resistanceSummary=CropResistancePresentation.BuildHoverResistanceSummary(phenotype.Details,text);
             if(!string.IsNullOrWhiteSpace(resistanceSummary))
                 tooltipLines.Add(text.Format("tooltip.resistances",resistanceSummary));
+            var cropTraitSummary=CropTraitPresentation.BuildHoverSummary(phenotype.Details,text);
+            if(!string.IsNullOrWhiteSpace(cropTraitSummary))
+                tooltipLines.Add(text.Format("tooltip.crop-traits",cropTraitSummary));
         }
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
             tooltipLines.Add(text.Format("tooltip.ploidy",text.PloidyText(genetic.Ploidy)));
@@ -455,6 +460,11 @@ internal static class CodexPresentation
     {
         if(effect.Blocked)return text.Text("phenotype.blocked");
         var shortId=GeneticsBrowserText.ShortId(effect.EffectId);
+        if(string.Equals(shortId,"continuous_harvest",StringComparison.Ordinal)&&
+            effect.NumericValue is double continuous)
+            return text.Text(continuous>=1d
+                ?"phenotype.continuous_harvest.active"
+                :"phenotype.continuous_harvest.inactive");
         if(effect.DiscreteValues.Count>0)
         {
             if(string.Equals(shortId,"flower_color",StringComparison.Ordinal))
@@ -594,6 +604,8 @@ internal static class CodexPresentation
         var resistanceRules=CropResistancePresentation.BuildCodexRuleSection(species,
             CropResistanceRules.OfficialPolicy,access,text,nativeSeasons);
         if(resistanceRules!=null)sections.Add(resistanceRules);
+        var cropTraitRules=CropTraitPresentation.BuildCodexRuleSection(schema,access,text);
+        if(cropTraitRules!=null)sections.Add(cropTraitRules);
         if(access.HasFlag(GeneticInfoAccess.MaterialPloidy))
         {
             var values=entry.ObservedPloidies.Count==0
@@ -688,6 +700,8 @@ internal static class CodexPresentation
         var resistanceRules=CropResistancePresentation.BuildCodexRuleSection(species,
             CropResistanceRules.OfficialPolicy,access,text,nativeSeasons);
         if(resistanceRules!=null)sections.Add(resistanceRules);
+        var cropTraitRules=CropTraitPresentation.BuildCodexRuleSection(schema,access,text);
+        if(cropTraitRules!=null)sections.Add(cropTraitRules);
         sections.Insert(0,new(text.Text("material.section.overview"),overview));
         var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
         return CreateEntry($"trait|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.EffectId}",

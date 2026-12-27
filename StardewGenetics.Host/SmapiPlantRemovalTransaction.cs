@@ -34,20 +34,23 @@ internal sealed class SmapiPlantRemovalTransaction
 
     /// <summary>仅处理有明确遗传绑定且原因可确认的普通田间 Crop 移除。</summary>
     internal SmapiPlantRemovalDecision TryRemove(HoeDirt dirt,Vector2 tile,
-        PlantRemovalReason reason,bool showAnimation)
+        PlantRemovalReason reason,bool showAnimation,GameLocation? backgroundLocation=null)
     {
         if(dirt?.crop is not Crop crop)return SmapiPlantRemovalDecision.NotManaged;
         if(!crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))
             return SmapiPlantRemovalDecision.NotManaged;
 
-        if(!Context.IsMainPlayer||!ReferenceEquals(Game1.player.currentLocation,Game1.currentLocation)||
+        bool background=backgroundLocation!=null;
+        GameLocation? location=backgroundLocation??Game1.currentLocation;
+        if(!Context.IsMainPlayer||location==null||!HostPlantSite.IsLoaded(location)||
+            (background&&!ReferenceEquals(dirt.Location,location))||
+            (!background&&!ReferenceEquals(Game1.player.currentLocation,Game1.currentLocation))||
             !session.CanBeginTransaction||!core.RulesFrozen||
             string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))
             return SmapiPlantRemovalDecision.Blocked;
 
         try
         {
-            GameLocation location=Game1.currentLocation;
             bool pot=HostPlantSite.IsPotDirt(location,tile,dirt);
             if(!HostPlantSite.Matches(location,tile,dirt,pot)||!ReferenceEquals(dirt.crop,crop))
                 return SmapiPlantRemovalDecision.Blocked;
@@ -104,7 +107,7 @@ internal sealed class SmapiPlantRemovalTransaction
             var guard=PhysicalInventoryGuard.ForPlan(scan.Snapshot,prepared.Inventory,observations);
             if(guard==null)return SmapiPlantRemovalDecision.Blocked;
             var proof=new SmapiPlantRemovalProof(Game1.player,location,tile,dirt,crop,
-                saveId,materialId,mapping.SpeciesId,seedObjectId,raw,eventId,reason,showAnimation);
+                saveId,materialId,mapping.SpeciesId,seedObjectId,raw,eventId,reason,showAnimation,background);
 
             var status=transactions.Execute(Game1.player,prepared.Core,scan.Snapshot,
                 prepared.Inventory,guard,_=>null,_=>true,

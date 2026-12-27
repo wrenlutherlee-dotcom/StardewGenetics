@@ -39,6 +39,32 @@ internal sealed class VarietyPersistenceController
     internal VarietyRecord? FindByGenotype(string? speciesId,string? genotypeKey)=>
         registry?.FindByGenotype(speciesId,genotypeKey);
 
+    /// <summary>
+    /// 安装一次性定义键迁移后的权威品种状态；仅在完整编码和注册校验通过后替换内存状态并标记待保存。
+    /// 不在加载期直接写盘，由正常保存边界统一持久化。
+    /// </summary>
+    internal bool TryReplaceStateForDefinitionMigration(VarietySaveState? migrated)
+    {
+        if(!IsLoaded||Role!=VarietySessionRole.Host||!IsWritable||registry==null||migrated==null)return false;
+        try
+        {
+            var candidate=new VarietyRegistry(migrated);
+            if(VarietySaveStateCodec.TryEncode(candidate.State,out _)!=VarietyEncodeStatus.Ok)return false;
+            registry=candidate;
+            lastLoadStatus=VarietyLoadStatus.Loaded;
+            saveRetry.MarkDirty(tickCounter);
+            Revision++;
+            return true;
+        }
+        catch(Exception){return false;}
+    }
+
+    /// <summary>加载迁移尚未通过完整一致性确认时阻止品种写入。</summary>
+    internal void BlockDefinitionMigration()
+    {
+        IsWritable=false;
+    }
+
     /// <summary>主机权威加载存档资料；读取异常/损坏/未知版本时保持只读并保留原始数据。</summary>
     internal VarietyLoadStatus LoadHost(Func<string?>? readSaveData,Action<string>? writeSaveData,
         out string diagnostic)

@@ -82,8 +82,12 @@ internal static class SmapiPlantRemovalHook
         if(__instance.crop is not Crop crop||
             !crop.modData.ContainsKey(SmapiMaterialBinding.Key))
             return true;
-        return ReferenceEquals(authorizedDirt,__instance)&&
-            ReferenceEquals(authorizedCrop,crop);
+        if(ReferenceEquals(authorizedDirt,__instance)&&
+            ReferenceEquals(authorizedCrop,crop))
+            return true;
+        if(SmapiCrowHook.TryHandleBoundCrop(__instance))
+            return false;
+        return false;
     }
 
     /// <summary>所有已绑定 Crop.harvest 调用均由 Host 事务接管；失败时阻止原版先产出再移除。</summary>

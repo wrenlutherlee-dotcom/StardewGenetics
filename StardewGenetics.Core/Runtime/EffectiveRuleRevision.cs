@@ -59,6 +59,8 @@ public static class EffectiveRuleRevision
                         .Select(p=>new{p.Key,p.Value}).ToArray()
                 }).ToArray());
         }
+        if(core.DefinitionMigrations.HasAny)
+            Node()["DefinitionMigrations"]=JsonSerializer.SerializeToNode(core.DefinitionMigrations.Export());
         if(node!=null)element=JsonSerializer.SerializeToElement(node);
         using var stream=new MemoryStream();
         using(var writer=new Utf8JsonWriter(stream))

@@ -77,7 +77,7 @@ public sealed class B72TastingBoundaryTests
         Assert.DoesNotContain("Automate",baseProject,StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("GenericModConfigMenu",baseProject,StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ContentPatcher",baseProject,StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(16,BaseOfficialContent.BaseEffectNames.Length);
+        Assert.Equal(18,BaseOfficialContent.BaseEffectNames.Length);
         Assert.Equal(46,BaseOfficialContent.SpeciesSlugs.Length);
         var asset=BaseEvaluationContent.LoadAsset(baseDir);
         Assert.Equal(new[]

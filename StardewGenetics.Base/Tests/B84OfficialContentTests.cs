@@ -91,7 +91,7 @@ public sealed class B84OfficialContentTests
         Assert.Equal(46,BaseOfficialContent.SpeciesSlugs.Length);
         Assert.Equal(14,BaseOfficialContent.WildSpeciesSlugs.Length);
         Assert.Equal(3,catalog.Schemas.Count);
-        Assert.Equal(16,catalog.Effects.Count(effect=>effect.Id.StartsWith(Owner+".effect.",StringComparison.Ordinal)));
+        Assert.Equal(18,catalog.Effects.Count(effect=>effect.Id.StartsWith(Owner+".effect.",StringComparison.Ordinal)));
         Assert.Equal(catalog.Species.Count,BaseOfficialContent.AllSpeciesSlugs.Length);
 
         var speciesIds=catalog.Species.Select(species=>species.Id).ToArray();
@@ -494,7 +494,7 @@ public sealed class B84OfficialContentTests
     {
         var (core,catalog)=B2TestSupport.LoadOfficial();
         var effectsById=catalog.Effects.ToDictionary(effect=>effect.Id,StringComparer.Ordinal);
-        Assert.Equal(18,effectsById.Count); // 16 Base + 2 Host
+        Assert.Equal(20,effectsById.Count); // 18 Base + 2 Host
         Assert.DoesNotContain(effectsById.Keys,key=>key.Contains("quality",StringComparison.OrdinalIgnoreCase)||
             key.Contains("size",StringComparison.OrdinalIgnoreCase)||key.Contains("yield_potential",StringComparison.OrdinalIgnoreCase));
         foreach(var trait in catalog.Traits)

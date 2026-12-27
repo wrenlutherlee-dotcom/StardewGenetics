@@ -43,6 +43,16 @@ internal static class BaseOfficialContent
     internal const string ColdResistanceEffectId=OwnerId+".effect.cold_resistance";
     internal const string HeatResistanceEffectId=OwnerId+".effect.heat_resistance";
     internal const string DroughtResistanceEffectId=OwnerId+".effect.drought_resistance";
+    /// <summary>Alpha.5-D 持续收获与抗鸟害效果 ID；由 Base 在启动注册窗口交给 Host 运行时读取。</summary>
+    internal const string ContinuousHarvestEffectId=OwnerId+".effect.continuous_harvest";
+    internal const string BirdResistanceEffectId=OwnerId+".effect.bird_resistance";
+    internal const string ContinuousHarvestLocusId="ContinuousHarvest";
+    internal const string BirdResistanceLocusId="BirdResistance";
+    internal const string ContinuousHarvestAlleleId="Ch";
+    internal const string ContinuousHarvestUnfavorableAlleleId="ch";
+    internal const string BirdResistanceAlleleId="Br";
+    internal const string BirdResistanceUnfavorableAlleleId="br";
+    internal const string DefinitionMigrationId=OwnerId+".migration.alpha5c-definition-v1";
     internal const string SeedlingRole="seedling";
     internal const string SeedlingItemPrefix="StardewGenetics.Base_Seedling_";
     internal const string WorkbenchId="StardewGenetics.Base_Workbench";
@@ -109,7 +119,8 @@ internal static class BaseOfficialContent
     {
         "regrowth_speed","yield_bonus","market_value_multiplier","nutrition_multiplier","healing_multiplier",
         "cold_resistance","heat_resistance","drought_resistance","processing_bonus","sweetness","acidity",
-        "aroma","spiciness","recombination_tendency","genetic_stability","fruit_gloss"
+        "aroma","spiciness","recombination_tendency","genetic_stability","fruit_gloss",
+        "continuous_harvest","bird_resistance"
     };
 
     internal static readonly string[] FlowerSpeciesSlugs=new[]

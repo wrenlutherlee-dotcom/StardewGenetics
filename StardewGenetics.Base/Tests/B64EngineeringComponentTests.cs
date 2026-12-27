@@ -360,8 +360,9 @@ public sealed class B64EngineeringComponentTests
             Assert.Equal("Restricted by research difficulty", row.RelatedLociLabel);
             Assert.False(row.CanLocateLoci);
         });
+        // 用不与其他可见性状说明冲突的位点名验证 Hard 下隐藏位点不可被搜索。
         Assert.Empty(Build(env, record, EngineeringStructureViewMode.Traits, ResearchDifficulty.Hard,
-            search: "GrowthRate").Traits);
+            search: "FlowerColor").Traits);
 
         // Hardcore: only species identity and observable/qualitative phenotype; no ploidy/alleles/loci/percent/multiplier.
         var hardcoreLoci = Build(env, record, EngineeringStructureViewMode.Loci, ResearchDifficulty.Hardcore,
@@ -388,7 +389,7 @@ public sealed class B64EngineeringComponentTests
             Assert.DoesNotContain("×", row.ValueLabel, StringComparison.Ordinal);
         });
         Assert.Empty(Build(env, record, EngineeringStructureViewMode.Traits, ResearchDifficulty.Hardcore,
-            search: "GrowthRate").Traits);
+            search: "FlowerColor").Traits);
 
         // Restricted gene-bank carrier: search/summary never expose hidden locus/allele; default hidden, reason when toggled.
         var context = new EngineeringCarrierMatchContext(BaseOfficialContent.ParsnipSpeciesId,

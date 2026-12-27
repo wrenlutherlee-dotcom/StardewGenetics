@@ -32,6 +32,12 @@ Genetically managed crops can keep growing and survive outside their native seas
 
 Drought Tolerance is deterministic, not a daily chance: below 60% you keep the vanilla dry-soil behavior; 60% to below 100% allows growth through 1 consecutive dry day; 100% allows 2 consecutive dry days; beyond the protection the vanilla dry-soil behavior returns. Real water from rain, sprinklers or manual watering resets the consecutive-dry count. A dry-day protection never changes soil wetness, watering devices or weather, and does not give extra harvests or growth stages. Open genetic details (Left Shift) to see native seasons, allowed growth/planting seasons, the next threshold increase, actual dry-day protection and whether a missing resistance locus can be introduced with current gamete engineering and Schema rules. Information still follows the save's research difficulty.
 
+### Continuous harvest and bird resistance
+
+Continuous Harvest (`Ch`) is recessive: every expected chromosome copy of a crop must carry `Ch`, and missing copies never count as favorable homozygosity. A crop that carries `Ch` without expressing the full all-copy condition is shown as carried but not expressed and behaves like its vanilla counterpart. Natively repeat-harvesting crops keep their existing regrowth rule. A natively single-harvest crop that expresses Continuous Harvest keeps the plant after harvest and regrows using its vanilla mature days (the sum of `DaysInPhase`), only the existing Regrowth Speed effect, rounded up, with a minimum of 2 days and at least 75% of the vanilla mature time. Missing or unreliable vanilla timing falls back to the vanilla single-harvest behavior. Tomato, Strawberry and Grape start with the locus in their official starting pools; the locus is registered in all three official Schemas, so other crops with a compatible Schema can acquire it through same-species breeding or existing gamete engineering where the game permits.
+
+Bird Resistance uses the number of favorable `Br` copies: 0 copies gives 0% protection, exactly 1 copy gives 60%, and 2 or more copies give 100%. A check occurs only when a vanilla crow has already selected a managed crop and would destroy it after scarecrow protection has been checked. Resistance never creates extra crows, re-rolls target selection, or affects scarecrows and unmanaged crops. A resisted attack only cancels that selected destruction; a failed resistance check uses the normal managed crop removal and lifecycle path. Initial official templates include the bird locus for Potato, Strawberry and Grape; no other species template is padded with it. Open genetic details (Left Shift) to see the expected copies, expression, estimated period, Regrowth Speed impact and engineering potential allowed by research difficulty. Old Alpha.5-C definition data is migrated once at load; a locus you deliberately removed in the current version stays removed. A save using unknown or inconsistent legacy data is refused rather than partially rewritten.
+
 ## 简体中文
 
 ### 安装
@@ -61,3 +67,9 @@ Drought Tolerance is deterministic, not a daily chance: below 60% you keep the v
 受遗传管理的作物可通过耐寒与耐暑在原版适宜季节之外继续生长、存活和播种。普通跨季扩展要求生长/存活至少 50%、播种至少 75%；夏季与冬季之间的极端跨季要求生长/存活至少 75%、播种 100%。春季与秋季互相扩展时取耐寒与耐暑的较高值。原版具有多个适宜季节的作物会逐个原版季节检查，任一合法路径达到阈值即可；原版适宜季节始终允许。温室、姜岛与室内花盆维持原版季节规则，抗性不会绕过土地、地块占用、特殊作物限制或其他模组的独立限制。
 
 耐旱为确定性连续保护，不是每日概率：低于 60% 保持原版缺水行为；60% 至低于 100% 时连续缺水 1 天仍可生长；100% 时连续缺水 2 天仍可生长；超过保护天数后恢复原版缺水行为。降雨、洒水器或手动浇水的实际供水会重置连续缺水记录。耐旱保护不会改变地块湿润状态、浇水设备或天气，也不会产生额外收获或额外生长阶段。按左 Shift 打开遗传详情可查看原版适宜季节、可生长/存活与可播种季节、下一次阈值提升、实际缺水保护，以及缺少的抗性位点能否按当前 Schema 与配子工程规则引入；所有说明仍遵循当前存档的科研难度。
+
+### 持续收获与抗鸟害
+
+持续收获（`Ch`）为全应有副本隐性：作物的每一条应有染色体副本都必须携带 `Ch`，缺失副本不会计作有利纯合。只携带 `Ch` 但未满足全部副本条件时会显示为“携带但未表达”，并保持原版行为。原版本来就会重复收获的作物继续使用既有再生规则。原本一次性收获的作物在持续收获完整表达后，收获时保留植株并进入再生：以原版成熟天数（`DaysInPhase` 总和）为基数，只应用既有的再生速度效果，向上取整，且周期至少为 2 天和不低于原版成熟天数的 75%。原版成熟数据缺失或不可靠时回退为原版一次性收获。番茄、草莓、葡萄的官方初始池包含该位点；三套官方 Schema 均已登记该位点，因此 Schema 兼容的其他作物可在游戏规则允许时通过同物种育种或既有配子工程获得。
+
+抗鸟害按有利 `Br` 副本数计算：0 个为 0% 保护，恰好 1 个为 60%，2 个及以上为 100%。只有原版乌鸦已经选中受管理作物、且稻草人保护检查后确实准备销毁时才会判定；抗性不会新增乌鸦、重选目标，也不会改变稻草人或未管理作物的原版行为。抵抗成功只取消这次已选中的销毁；未抵抗时沿用正常的受管理作物移除与生命周期路径。官方初始模板中，马铃薯、草莓和葡萄包含抗鸟害位点，其余物种模板不会补入该位点。按左 Shift 打开遗传详情，可查看应有副本数、表达状态、预计再生周期、再生速度的影响及当前科研难度允许显示的工程潜力。旧 Alpha.5-C 定义数据会在读档时一次性迁移；进入当前版本后你主动删除的位点不会被恢复。未知或不一致的旧数据会被拒绝，而不会部分改写存档。

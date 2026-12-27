@@ -102,10 +102,10 @@ internal sealed class GeneticsBrowserText
     /// <summary>取得性状/效果所属大类的稳定分类键。</summary>
     internal static string EffectCategory(string? effectId)=>ShortId(effectId) switch
     {
-        "growth_speed" or "regrowth_speed"=>"growth",
+        "growth_speed" or "regrowth_speed" or "continuous_harvest"=>"growth",
         "yield_bonus" or "market_value_multiplier"=>"production",
         "recombination_tendency"=>"reproduction",
-        "cold_resistance" or "heat_resistance" or "drought_resistance"=>"resistance",
+        "cold_resistance" or "heat_resistance" or "drought_resistance" or "bird_resistance"=>"resistance",
         "sweetness" or "acidity" or "aroma" or "spiciness"=>"sensory",
         "nutrition_multiplier" or "healing_multiplier"=>"nutrition",
         "flower_color" or "fruit_gloss"=>"appearance",

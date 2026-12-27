@@ -181,6 +181,8 @@ internal static class VarietyPresentation
         var resolvedSeasons=nativeSeasons??CropSeasonSource.Resolve(species.Id);
         sections.AddRange(CropResistancePresentation.BuildMaterialSections(record,schema,species,catalog,
             effects,difficulty,text,resolvedSeasons));
+        sections.AddRange(CropTraitPresentation.BuildMaterialSections(record,schema,species,catalog,
+            effects,difficulty,text,CropTraitSource.Resolve(species.Id)));
 
         var specialRows=new List<PresentationRow>();
         AddHighlightRow(specialRows,phenotype.Details,"genetic_stability",text);

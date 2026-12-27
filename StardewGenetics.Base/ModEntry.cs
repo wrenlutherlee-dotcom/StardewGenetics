@@ -527,6 +527,49 @@ public sealed class ModEntry : Mod
             }
             return null;
         });
+        CropTraitSource.Configure(speciesId=>
+        {
+            try
+            {
+                var catalog=hostApi?.GetQuery()?.GetCatalog();
+                if(catalog==null||string.IsNullOrWhiteSpace(speciesId))return null;
+                var crops=Helper.GameContent.Load<Dictionary<string,StardewValley.GameData.Crops.CropData>>(
+                    "Data/Crops");
+                if(crops==null)return null;
+                foreach(var role in new[]{"seed","plant"})
+                {
+                    foreach(var binding in catalog.Bindings.Where(binding=>binding!=null&&
+                        binding.AdapterId=="stardew"&&binding.Role==role&&
+                        binding.CarrierDefinitionId==null&&
+                        string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal)))
+                    {
+                        string key=binding.ObjectId;
+                        int qualifier=key.LastIndexOf(')');
+                        if(qualifier>=0&&qualifier+1<key.Length)key=key[(qualifier+1)..];
+                        if(!crops.TryGetValue(key,out var data)||data==null)continue;
+                        int? mature=null;
+                        if(data.DaysInPhase is {Count:>0} days)
+                        {
+                            long total=0;
+                            bool valid=true;
+                            foreach(int day in days)
+                            {
+                                if(day<0){valid=false;break;}
+                                total+=day;
+                                if(total>int.MaxValue){valid=false;break;}
+                            }
+                            if(valid&&total>0)mature=(int)total;
+                        }
+                        return new CropNativeTiming(data.RegrowDays,mature);
+                    }
+                }
+            }
+            catch(Exception ex)
+            {
+                Monitor.Log($"Base crop timing lookup failed; continuous harvest period details omitted: {ex.GetType().Name}",LogLevel.Trace);
+            }
+            return null;
+        });
     }
 
     private void OnStartupRegistration(IGeneticsRegistry registry)
@@ -619,11 +662,21 @@ public sealed class ModEntry : Mod
                 new HostHarvestTraitPolicyDefinition(BaseOfficialContent.RegrowthSpeedEffectId,
                     HostHarvestTraitKind.RegrowthSpeed,"Official regrowth speed",1,
                     "Applies the official regrowth_speed phenotype once when initializing regrowth after a successful harvest."));
+            var continuousStatus=harvestTraitsApi.RegisterHarvestTraitPolicy(BaseOfficialContent.OwnerId,
+                new HostHarvestTraitPolicyDefinition(BaseOfficialContent.ContinuousHarvestEffectId,
+                    HostHarvestTraitKind.ContinuousHarvest,"Official continuous harvest",1,
+                    "Preserves a harvested single-harvest plant and starts its supported regrowth cycle when the official phenotype is fully expressed."));
+            var birdStatus=harvestTraitsApi.RegisterHarvestTraitPolicy(BaseOfficialContent.OwnerId,
+                new HostHarvestTraitPolicyDefinition(BaseOfficialContent.BirdResistanceEffectId,
+                    HostHarvestTraitKind.BirdResistance,"Official bird resistance",1,
+                    "Applies the official bird_resistance phenotype only when vanilla crows already selected and would destroy a managed crop."));
             if(yieldStatus!=HostHarvestTraitRegistrationStatus.Registered||
-                regrowthStatus!=HostHarvestTraitRegistrationStatus.Registered)
+                regrowthStatus!=HostHarvestTraitRegistrationStatus.Registered||
+                continuousStatus!=HostHarvestTraitRegistrationStatus.Registered||
+                birdStatus!=HostHarvestTraitRegistrationStatus.Registered)
             {
                 policyRegistrationFailed=true;
-                Monitor.Log($"Base harvest trait policy registration returned yield={yieldStatus}, regrowth={regrowthStatus}; Base will not become ready.",LogLevel.Error);
+                Monitor.Log($"Base harvest trait policy registration returned yield={yieldStatus}, regrowth={regrowthStatus}, continuous={continuousStatus}, bird={birdStatus}; Base will not become ready.",LogLevel.Error);
             }
             if(cropEnvironmentApi==null)
             {
@@ -723,7 +776,13 @@ public sealed class ModEntry : Mod
                     policy.Kind==HostHarvestTraitKind.YieldBonus)||
                 !harvestPolicies.Policies.Any(policy=>
                     string.Equals(policy.EffectId,BaseOfficialContent.RegrowthSpeedEffectId,StringComparison.Ordinal)&&
-                    policy.Kind==HostHarvestTraitKind.RegrowthSpeed))
+                    policy.Kind==HostHarvestTraitKind.RegrowthSpeed)||
+                !harvestPolicies.Policies.Any(policy=>
+                    string.Equals(policy.EffectId,BaseOfficialContent.ContinuousHarvestEffectId,StringComparison.Ordinal)&&
+                    policy.Kind==HostHarvestTraitKind.ContinuousHarvest)||
+                !harvestPolicies.Policies.Any(policy=>
+                    string.Equals(policy.EffectId,BaseOfficialContent.BirdResistanceEffectId,StringComparison.Ordinal)&&
+                    policy.Kind==HostHarvestTraitKind.BirdResistance))
             {
                 FailInitialization("Base initialization failed: Host harvest trait policies are unavailable or incompatible.");
                 return;
@@ -846,6 +905,7 @@ public sealed class ModEntry : Mod
             saveLevelReady=false;
         }
         codexRuntime?.OnHostSaveSessionChanged(state);
+        BaseDefinitionKeyMigrationCoordinator.OnHostState(state);
         worldCropTooltip?.OnHostSaveSessionChanged();
         tastingRuntime?.OnHostSaveSessionChanged(state);
         geneBankRuntime?.OnHostSaveSessionChanged(state);
@@ -861,23 +921,33 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
         saveLevelReady=false;
+        BaseDefinitionKeyMigrationCoordinator.Begin(Constants.SaveFolderName??string.Empty);
         geneRecipeSyncInitialized=false;
         lastGeneRecipeSkillLevel=null;
         lastGeneRecipePolicySnapshot=null;
         if(initializationFailed||hostApi==null)
         {
+            BaseDefinitionKeyMigrationCoordinator.Fail();
             Monitor.Log("Base save-level features disabled: Host API unavailable or initialization failed.",LogLevel.Trace);
             return;
         }
-        codexRuntime?.OnSaveLoaded();
-        commissionRuntime?.OnSaveLoaded();
-        worldCropTooltip?.OnSaveLoaded();
-        tastingRuntime?.OnSaveLoaded();
-        geneBankRuntime?.OnSaveLoaded();
-        breedingRuntime?.OnSaveLoaded();
-        engineeringRuntime?.OnSaveLoaded();
-        varietyRuntime?.OnSaveLoaded();
-        evaluationService?.NotifySaveChanged(Constants.SaveFolderName);
+        try
+        {
+            codexRuntime?.OnSaveLoaded();
+            commissionRuntime?.OnSaveLoaded();
+            worldCropTooltip?.OnSaveLoaded();
+            tastingRuntime?.OnSaveLoaded();
+            geneBankRuntime?.OnSaveLoaded();
+            breedingRuntime?.OnSaveLoaded();
+            engineeringRuntime?.OnSaveLoaded();
+            varietyRuntime?.OnSaveLoaded();
+            evaluationService?.NotifySaveChanged(Constants.SaveFolderName);
+        }
+        catch(Exception ex)
+        {
+            FailInitialization($"Base save-level runtime initialization failed: {ex}");
+            return;
+        }
         try
         {
             var check=BaseHostApiContract.Evaluate(hostApi);
@@ -889,6 +959,7 @@ public sealed class ModEntry : Mod
             var status=check.Status;
             if(!runtimeReady)
             {
+                BaseDefinitionKeyMigrationCoordinator.Fail();
                 Monitor.Log("Base save-level foundation not ready: startup registration is not confirmed.",LogLevel.Warn);
                 return;
             }
@@ -902,6 +973,7 @@ public sealed class ModEntry : Mod
             }
             if(!BaseHostApiContract.IsSaveSessionReady(status))
             {
+                BaseDefinitionKeyMigrationCoordinator.Fail();
                 Monitor.Log(
                     $"Base save-level foundation not ready (hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}).",
                     LogLevel.Warn);
@@ -987,6 +1059,7 @@ public sealed class ModEntry : Mod
         engineeringRuntime?.OnReturnedToTitle();
         varietyRuntime?.DetachHost();
         evaluationService?.NotifySaveChanged(null);
+        BaseDefinitionKeyMigrationCoordinator.Fail();
         if(api!=null)
         {
             try{api.RegistrationCompleted-=OnHostRegistrationCompleted;}catch{}
@@ -1107,6 +1180,7 @@ public sealed class ModEntry : Mod
 
     private void OnReturnedToTitle(object? sender,ReturnedToTitleEventArgs e)
     {
+        BaseDefinitionKeyMigrationCoordinator.Reset();
         codexRuntime?.OnReturnedToTitle();
         commissionRuntime?.OnReturnedToTitle();
         worldCropTooltip?.OnReturnedToTitle();
@@ -1141,6 +1215,7 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender,SavingEventArgs e)
     {
+        BaseDefinitionKeyMigrationCoordinator.OnHostState(HostSaveSessionState.Saving);
         codexRuntime?.OnSaving();
         // Codex 保存前可能刚完成经验结算；在玩家配方被序列化前补齐两组技术配方。
         skillRegistrar.TakeRecipeSyncRequest();

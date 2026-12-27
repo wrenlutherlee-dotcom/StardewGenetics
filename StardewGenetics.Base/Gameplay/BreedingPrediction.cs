@@ -161,13 +161,15 @@ internal sealed class BreedingPredictionEngine
     private readonly Func<string>? saveScopeProvider;
     private readonly int evaluationDisplayDecimals;
     private readonly Func<string,IReadOnlyList<HostCropSeason>?> seasonResolver;
+    private readonly Func<string,CropNativeTiming?> timingResolver;
 
     internal BreedingPredictionEngine(IGeneticsQuery query,GeneticsCatalog catalog,
         BreedingContentPack config,GeneticsBrowserText text,EvaluationService? evaluationService=null,
         Func<EvaluationRuleSet?>? ruleSetProvider=null,
         EvaluationAuthority evaluationAuthority=EvaluationAuthority.LocalAuthoritative,
         Func<string>? saveScopeProvider=null,int evaluationDisplayDecimals=1,
-        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver=null)
+        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver=null,
+        Func<string,CropNativeTiming?>? timingResolver=null)
     {
         this.query=query??throw new ArgumentNullException(nameof(query));
         this.catalog=catalog??throw new ArgumentNullException(nameof(catalog));
@@ -179,6 +181,7 @@ internal sealed class BreedingPredictionEngine
         this.saveScopeProvider=saveScopeProvider;
         this.evaluationDisplayDecimals=Math.Clamp(evaluationDisplayDecimals,0,2);
         this.seasonResolver=seasonResolver??CropSeasonSource.Resolve;
+        this.timingResolver=timingResolver??CropTraitSource.Resolve;
     }
 
     internal static string CacheKey(BreedingPredictionInput input,GeneticsCatalog catalog,
@@ -236,6 +239,9 @@ internal sealed class BreedingPredictionEngine
         catch(Exception){return null;}
     }
 
+    private CropNativeTiming? ResolveTiming(string? speciesId)=>
+        string.IsNullOrWhiteSpace(speciesId)?null:timingResolver(speciesId);
+
     /// <summary>
     /// 基于已可见的权威表型，将可行后代按实际季节能力与缺水保护分组为概率行；
     /// 每行均表示“可存活后代中的概率”，绝不把潜在能力描述为已确定结果。
@@ -245,10 +251,12 @@ internal sealed class BreedingPredictionEngine
     {
         if(candidates==null||candidates.Count==0)return Array.Empty<BreedingPredictionRow>();
         var native=ResolveSeasons(speciesId);
+        var timing=ResolveTiming(speciesId);
         if(native==null||native.Count==0)return Array.Empty<BreedingPredictionRow>();
         var policy=CropResistanceRules.OfficialPolicy;
         var nativeMask=HostCropEnvironmentRules.NativeMask(native);
-        var readings=new List<(double Probability,HostCropToleranceValues Values)>(candidates.Count);
+        var readings=new List<(double Probability,HostCropToleranceValues Values,
+            IReadOnlyList<PhenotypeEffect> Effects,GeneticRecord Record)>(candidates.Count);
         var cache=new Dictionary<string,IReadOnlyList<PhenotypeEffect>>(StringComparer.Ordinal);
         foreach(var candidate in candidates)
         {
@@ -259,7 +267,7 @@ internal sealed class BreedingPredictionEngine
                 catch(Exception){effects=Array.Empty<PhenotypeEffect>();}
                 cache[candidate.Signature]=effects;
             }
-            readings.Add((candidate.Probability,CropResistanceRules.ReadValues(effects)));
+            readings.Add((candidate.Probability,CropResistanceRules.ReadValues(effects),effects,candidate.Record));
         }
         if(readings.Count==0)return Array.Empty<BreedingPredictionRow>();
         var rows=new List<BreedingPredictionRow>();
@@ -290,6 +298,31 @@ internal sealed class BreedingPredictionEngine
                 :text.Format("breeding.resistance.drought.many",days.ToString(CultureInfo.InvariantCulture));
             rows.Add(new($"resistance-drought-{days}",label,probability,-1,"offspring"));
         }
+        if(timing!=null&&!timing.HasNativeRegrowth)
+        {
+            double expressed=readings.Where(item=>CropTraitRules.ContinuousHarvestActive(item.Effects))
+                .Sum(item=>item.Probability);
+            double carrierNotExpressed=readings.Where(item=>!CropTraitRules.ContinuousHarvestActive(item.Effects)&&
+                    item.Record.Material.Genes.TryGetValue(BaseOfficialContent.ContinuousHarvestLocusId,
+                        out var alleles)&&alleles.Contains(BaseOfficialContent.ContinuousHarvestAlleleId))
+                .Sum(item=>item.Probability);
+            if(expressed>0)
+                rows.Add(new("continuous-harvest-expressed",
+                    text.Text("breeding.continuous.expressed"),expressed,-1,"offspring"));
+            if(carrierNotExpressed>0)
+                rows.Add(new("continuous-harvest-carrier",
+                    text.Text("breeding.continuous.carrier"),carrierNotExpressed,-1,"offspring"));
+        }
+        double birdNone=readings.Where(item=>CropTraitRules.BirdResistanceValue(item.Effects)<=0d)
+            .Sum(item=>item.Probability);
+        double birdPartial=readings.Where(item=>CropTraitRules.BirdResistanceValue(item.Effects) is >0d and <1d)
+            .Sum(item=>item.Probability);
+        double birdFull=readings.Where(item=>CropTraitRules.BirdResistanceValue(item.Effects)>=1d)
+            .Sum(item=>item.Probability);
+        if(birdNone>0)rows.Add(new("bird-resistance-none",text.Text("material.bird.none"),birdNone,-1,"offspring"));
+        if(birdPartial>0)rows.Add(new("bird-resistance-partial",
+            text.Format("material.bird.partial","60%","60%"),birdPartial,-1,"offspring"));
+        if(birdFull>0)rows.Add(new("bird-resistance-immune",text.Text("material.bird.immune"),birdFull,-1,"offspring"));
         return rows.AsReadOnly();
     }
 
@@ -315,6 +348,9 @@ internal sealed class BreedingPredictionEngine
                 var seasons=ResolveSeasons(parent.Record.Material?.Identity.SpeciesId);
                 foreach(var row in CropResistancePresentation.BuildParentSummaryRows(parent.Record,effects,
                     difficulty,text,seasons))
+                    rows.Add(new PresentationRow(prefix+": "+row.Label,row.Value));
+                foreach(var row in CropTraitPresentation.BuildParentSummaryRows(parent.Record,effects,
+                    difficulty,text,ResolveTiming(parent.Record.Material?.Identity.SpeciesId)))
                     rows.Add(new PresentationRow(prefix+": "+row.Label,row.Value));
             }
             catch(Exception)
