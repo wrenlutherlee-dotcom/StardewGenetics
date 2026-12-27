@@ -731,6 +731,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public bool HasPredictionOutcomes=>PredictionOutcomeRows.Count>0;
     public bool HasPredictionGenotypes=>PredictionGenotypeRows.Count>0;
     public bool HasPredictionPhenotypes=>PredictionPhenotypeRows.Count>0;
+    public bool HasPredictionResistance=>PredictionResistanceRows.Count>0;
     public bool HasPredictionPloidies=>PredictionPloidyRows.Count>0;
     public bool HasPredictionChromosomes=>PredictionChromosomeRows.Count>0;
     public bool HasPredictionLinkages=>PredictionLinkageRows.Count>0;
@@ -761,6 +762,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public string PredictionOutcomeHeader=>text.Text("workbench.prediction.outcomes");
     public string PredictionGenotypeHeader=>text.Text("workbench.prediction.genotypes");
     public string PredictionPhenotypeHeader=>text.Text("workbench.prediction.phenotypes");
+    public string PredictionResistanceHeader=>text.Text("workbench.prediction.resistance");
     public string PredictionPloidyHeader=>text.Text("workbench.prediction.ploidy");
     public string PredictionChromosomeHeader=>text.Text("workbench.prediction.chromosomes");
     public string PredictionLinkageHeader=>text.Text("workbench.prediction.linkage");
@@ -768,6 +770,7 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionOutcomeRows=>Rows(prediction?.OutcomeRows);
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionGenotypeRows=>Rows(prediction?.GenotypeRows);
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionPhenotypeRows=>Rows(prediction?.PhenotypeRows);
+    public IReadOnlyList<BreedingProbabilityRowItem> PredictionResistanceRows=>Rows(prediction?.ResistanceRows);
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionPloidyRows=>Rows(prediction?.PloidyRows);
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionChromosomeRows=>Rows(prediction?.ChromosomeRows);
     public IReadOnlyList<BreedingProbabilityRowItem> PredictionLinkageRows=>Rows(prediction?.LinkageRows);
@@ -1304,9 +1307,9 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
             nameof(PredictionSampleLabel),nameof(PredictionUncertaintyLabel),nameof(PredictionDenominatorLabel),
             nameof(PredictionViableRateLabel),nameof(PredictionFertilityRateLabel),nameof(PredictionTargetLabel),
             nameof(PredictionParentSummary),nameof(HasPredictionOutcomes),nameof(HasPredictionGenotypes),
-            nameof(HasPredictionPhenotypes),nameof(HasPredictionPloidies),nameof(HasPredictionChromosomes),
+            nameof(HasPredictionPhenotypes),nameof(HasPredictionResistance),nameof(HasPredictionPloidies),nameof(HasPredictionChromosomes),
             nameof(HasPredictionLinkages),nameof(HasPredictionTargets),nameof(PredictionOutcomeRows),
-            nameof(PredictionGenotypeRows),nameof(PredictionPhenotypeRows),nameof(PredictionPloidyRows),
+            nameof(PredictionGenotypeRows),nameof(PredictionPhenotypeRows),nameof(PredictionResistanceRows),nameof(PredictionPloidyRows),
             nameof(PredictionChromosomeRows),nameof(PredictionLinkageRows),nameof(PredictionTargetRows),
             nameof(PredictionUsesHeader),nameof(HasPredictionUses),nameof(ShowPredictionUsesNotice),
             nameof(PredictionUsesNotice),nameof(PredictionUseRows),
@@ -2293,6 +2296,5 @@ internal static class BreedingRuleSelector
         return null;
     }
 }
-
 
 

@@ -787,6 +787,11 @@ internal sealed class HostGameteEngineeringPlanner
         string planTokenFinal=JsonSerializer.Deserialize<HostGameteEventPayload>(payloadJson)?.PlanToken??planToken;
         var primary=outputPlans[0];
         var primaryDetails=BuildResultDetails(primary.Payload.Kind,primary.Draft,primary.Payload.QualifiedItemId);
+        var phenotype=request.Operation==HostEngineeringOperation.GameteFusion
+            ?HostEngineeringPhenotypeProjection.Build(core,HostEngineeringOperation.GameteFusion,null,
+                primary.Draft,request.Visibility)
+            :new HostEngineeringPhenotypePrediction(HostEngineeringPhenotypePredictionStatus.Unknown,
+                HostEngineeringPhenotypeProjection.ExtractionRequiresRecipient);
         return new HostEngineeringPlan
         {
             Prepared=true,Blocked=false,Unlocked=true,Operation=request.Operation,CoreRevision=raw.Revision,
@@ -808,7 +813,7 @@ internal sealed class HostGameteEngineeringPlanner
             MoneyBefore=moneyBefore,MoneyAfter=moneyAfter,Time=time,PlainChanges=Array.Empty<HostEngineeringPlainChange>(),
             PhysicalWrites=physicalWrites.AsReadOnly(),CarrierConsumptions=Array.Empty<HostEngineeringCarrierConsumptionPayload>(),
             BeforeBank=HostGeneBankState.Empty,AfterBank=HostGeneBankState.Empty,BankChanged=false,
-            BeforeView=view,AfterView=view,Request=request,Gamete=newViability
+            BeforeView=view,AfterView=view,Request=request,Gamete=newViability,PhenotypePrediction=phenotype
         };
     }
 

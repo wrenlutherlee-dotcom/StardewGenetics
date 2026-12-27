@@ -48,7 +48,8 @@ public sealed class BaseHostApiContractTests
         HostApiCapabilities.HarvestTraits,
         HostApiCapabilities.MaterialEligibility,
         HostApiCapabilities.SeedPricing,
-        HostApiCapabilities.GameteEngineering
+        HostApiCapabilities.GameteEngineering,
+        HostApiCapabilities.CropEnvironment
     };
 
     [Fact]

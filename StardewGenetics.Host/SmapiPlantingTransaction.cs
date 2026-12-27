@@ -19,16 +19,19 @@ internal sealed class SmapiPlantingTransaction
     private readonly HostJointTransactionExecutor transactions;
     private readonly byte[] secret;
     private readonly HostGameplayPolicyEngine? gameplayPolicies;
+    private readonly IReadOnlyList<HostCropEnvironmentPolicyDefinition> cropEnvironmentPolicies;
     private readonly HostCropFingerprintCache cropFingerprints=new();
 
     internal SmapiPlantingTransaction(GeneticsCore core,HostSaveSession session,
-        HostJointTransactionExecutor transactions,byte[] secret,HostGameplayPolicyEngine? gameplayPolicies=null)
+        HostJointTransactionExecutor transactions,byte[] secret,HostGameplayPolicyEngine? gameplayPolicies=null,
+        IReadOnlyList<HostCropEnvironmentPolicyDefinition>? cropEnvironmentPolicies=null)
     {
         this.core=core??throw new ArgumentNullException(nameof(core));
         this.session=session??throw new ArgumentNullException(nameof(session));
         this.transactions=transactions??throw new ArgumentNullException(nameof(transactions));
         this.secret=secret?.ToArray()??throw new ArgumentNullException(nameof(secret));
         this.gameplayPolicies=gameplayPolicies;
+        this.cropEnvironmentPolicies=cropEnvironmentPolicies??Array.Empty<HostCropEnvironmentPolicyDefinition>();
         if(this.secret.Length<32)throw new ArgumentException("Host secret is too short.",nameof(secret));
     }
 
@@ -107,6 +110,12 @@ internal sealed class SmapiPlantingTransaction
             tracked.Record.Material.Kind!=GeneticMaterialKind.Individual||
             tracked.Record.Material.Identity.SpeciesId!=proof.Evidence.SpeciesId)
             return JointCommitStatus.Rejected;
+        bool requiresSeasonExtension=SmapiCropEnvironment.RequiresSeasonExtension(location,seed.ItemId,pot);
+        if(requiresSeasonExtension&&!SmapiCropEnvironment.CanExtendPlanting(core,tracked.Record,location,
+            seed.ItemId,pot,cropEnvironmentPolicies))
+            return JointCommitStatus.Rejected;
+        if(requiresSeasonExtension)
+            proof=proof with {AllowSeasonExtension=true};
 
         // Alpha.2 仅对显式 seedling 角色的实验植株应用已注册玩法解锁规则；普通种子/第三方独立 Host 不受影响。
         if(gameplayPolicies!=null&&

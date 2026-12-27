@@ -909,6 +909,11 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
             var genetics=DescribePreviewResult(previewResult.ExpectedResult);
             if(!string.IsNullOrWhiteSpace(genetics))lines.Add(genetics);
         }
+        string? previewSpeciesId=previewResult.ExpectedResult?.SpeciesId ??
+            previewResult.Results?.FirstOrDefault(item=>item!=null)?.SpeciesId;
+        var resistanceSummary=CropResistancePresentation.BuildEngineeringSummary(
+            previewResult.PredictedPhenotype?.Effects,CropSeasonSource.Resolve(previewSpeciesId),text);
+        if(!string.IsNullOrWhiteSpace(resistanceSummary))lines.Add(resistanceSummary);
         if(previewResult.Viability is { } viability&&viability.Status!=HostGameteViabilityStatus.NotApplicable)
             lines.Add(ViabilityText(viability));
         return string.Join("\n",lines);

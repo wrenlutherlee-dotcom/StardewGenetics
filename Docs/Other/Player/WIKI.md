@@ -1,6 +1,6 @@
 # Stardew Genetics — Player guide / 玩家指南
 
-**1.0.0-alpha.4 · Single-player Alpha**
+**1.0.0-alpha.5 · Single-player Alpha**
 
 ## English guide
 
@@ -26,6 +26,12 @@ Default workbench fees are 20g per nursery unit and 10g per artificial breeding 
 
 Growth, regrowth, extra yield, market price and other supported features depend on the actual expressed traits and the integrated game path. Some traits are evaluation/reference data only; not every phenotype has a direct vanilla gameplay effect. The 46 official crop profiles are listed in [Crops](CROPS.md). Existing genetic wild material is kept compatible, but no ordinary wild forage genetics or domestication gameplay is enabled. Giant crop conversion is blocked for managed plants; unsupported third-party containers or machines may reject genetic operations. Automate integration is not provided. Save regularly and report reproducible bugs with the SMAPI log, game/mod versions and reproduction steps.
 
+### Crop resistance and growing seasons
+
+Genetically managed crops can keep growing and survive outside their native seasons through Cold Tolerance and Heat Resistance. Normal cross-season growth/survival requires at least 50% tolerance and planting requires at least 75%; Summer-to-Winter and Winter-to-Summer extreme crossings require at least 75% to grow/survive and 100% to plant. Spring and Fall can extend into each other using the higher of Cold Tolerance and Heat Resistance. Crops with multiple native seasons check every native season, and any legal path that meets the threshold works. Native seasons always work. Greenhouses, Ginger Island and indoor pots keep their vanilla season rules, and resistance never bypasses land, placement, special-crop or other mod restrictions.
+
+Drought Tolerance is deterministic, not a daily chance: below 60% you keep the vanilla dry-soil behavior; 60% to below 100% allows growth through 1 consecutive dry day; 100% allows 2 consecutive dry days; beyond the protection the vanilla dry-soil behavior returns. Real water from rain, sprinklers or manual watering resets the consecutive-dry count. A dry-day protection never changes soil wetness, watering devices or weather, and does not give extra harvests or growth stages. Open genetic details (Left Shift) to see native seasons, allowed growth/planting seasons, the next threshold increase, actual dry-day protection and whether a missing resistance locus can be introduced with current gamete engineering and Schema rules. Information still follows the save's research difficulty.
+
 ## 简体中文
 
 ### 安装
@@ -49,3 +55,9 @@ Growth, regrowth, extra yield, market price and other supported features depend 
 ### 功能边界
 
 生长、再生、额外产量、售价等实际效果取决于表达性状与已接入游戏路径；部分性状仅用于评价或参考，并非所有性状均直接影响原版机制。正式支持的 46 种常规作物见[作物表](CROPS.md)。野生遗传材料保留兼容，但野外采集遗传与驯化暂缓；受管理植株巨型化暂时阻止。部分第三方机器、容器或未验证入口拒绝遗传操作，不提供 Automate 自动化接入。建议备份存档；报告问题时附 SMAPI 日志、版本和复现步骤。
+
+### 抗逆与季节适应性
+
+受遗传管理的作物可通过耐寒与耐暑在原版适宜季节之外继续生长、存活和播种。普通跨季扩展要求生长/存活至少 50%、播种至少 75%；夏季与冬季之间的极端跨季要求生长/存活至少 75%、播种 100%。春季与秋季互相扩展时取耐寒与耐暑的较高值。原版具有多个适宜季节的作物会逐个原版季节检查，任一合法路径达到阈值即可；原版适宜季节始终允许。温室、姜岛与室内花盆维持原版季节规则，抗性不会绕过土地、地块占用、特殊作物限制或其他模组的独立限制。
+
+耐旱为确定性连续保护，不是每日概率：低于 60% 保持原版缺水行为；60% 至低于 100% 时连续缺水 1 天仍可生长；100% 时连续缺水 2 天仍可生长；超过保护天数后恢复原版缺水行为。降雨、洒水器或手动浇水的实际供水会重置连续缺水记录。耐旱保护不会改变地块湿润状态、浇水设备或天气，也不会产生额外收获或额外生长阶段。按左 Shift 打开遗传详情可查看原版适宜季节、可生长/存活与可播种季节、下一次阈值提升、实际缺水保护，以及缺少的抗性位点能否按当前 Schema 与配子工程规则引入；所有说明仍遵循当前存档的科研难度。

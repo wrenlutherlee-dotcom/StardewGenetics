@@ -658,7 +658,7 @@ internal static class EngineeringStructureBuilder
     /// </summary>
     internal static IReadOnlyList<EngineeringTraitRow> BuildPredictedTraits(GeneticRecord? reference,
         HostEngineeringPhenotypePrediction? prediction, GeneticsCatalog? catalog, ResearchDifficulty difficulty,
-        GeneticsBrowserText text)
+        GeneticsBrowserText text, IReadOnlyList<HostCropSeason>? nativeSeasons = null)
     {
         if (prediction == null || prediction.Status != HostEngineeringPhenotypePredictionStatus.Known ||
             prediction.Effects == null || catalog == null)
@@ -675,6 +675,21 @@ internal static class EngineeringStructureBuilder
             reference.Material.Kind != GeneticMaterialKind.Individual))
             return Array.Empty<EngineeringTraitRow>();
         bool showConditions = GeneticsVisibility.Allows(difficulty, GeneticInfoAccess.TraitConditions);
+        bool showResistanceBenefit = GeneticsVisibility.Allows(difficulty, GeneticInfoAccess.PhenotypeValues);
+        string resistanceSummary = showResistanceBenefit
+            ? CropResistancePresentation.BuildEngineeringSummary(prediction.Effects,
+                nativeSeasons ?? CropSeasonSource.Resolve(species?.Id), text)
+            : string.Empty;
+        bool resistanceSummaryAdded = false;
+        string? resistanceGuideEffectId = string.IsNullOrWhiteSpace(resistanceSummary)
+            ? null
+            : prediction.Effects
+                .Where(effect => effect != null && effect.After != null &&
+                    CropResistanceRules.IsResistanceEffect(effect.EffectId))
+                .OrderByDescending(effect => effect.Changed)
+                .ThenBy(effect => text.EffectName(effect.EffectId), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(effect => effect.EffectId, StringComparer.Ordinal)
+                .Select(effect => effect.EffectId).FirstOrDefault();
         var rows = new List<EngineeringTraitRow>();
         foreach (var effect in prediction.Effects
             .Where(item => item != null && !string.IsNullOrWhiteSpace(item.EffectId))
@@ -685,6 +700,13 @@ internal static class EngineeringStructureBuilder
             if (sample == null) continue;
             string name = text.EffectName(effect.EffectId);
             string description = text.EffectDescription(effect.EffectId);
+            if (!resistanceSummaryAdded && !string.IsNullOrWhiteSpace(resistanceSummary) &&
+                string.Equals(effect.EffectId, resistanceGuideEffectId, StringComparison.Ordinal))
+            {
+                description = string.Concat(description, string.IsNullOrWhiteSpace(description) ? "" : "\n",
+                    resistanceSummary);
+                resistanceSummaryAdded = true;
+            }
             string typeLabel = sample.DiscreteValues != null && sample.DiscreteValues.Count > 0
                 ? text.Text("engineering.structure.trait.type.discrete")
                 : sample.NumericValue.HasValue

@@ -24,6 +24,8 @@ internal sealed record SmapiPlantingSlotProof(
     InventoryAddress SeedAddress)
 {
     internal bool IsPot {get;init;}
+    /// <summary>仅在 Host 已验证目标季节与表型满足播种阈值时为 true；默认关闭。</summary>
+    internal bool AllowSeasonExtension {get;init;}
 }
 
 internal static class SmapiPlantingSlotPreparation

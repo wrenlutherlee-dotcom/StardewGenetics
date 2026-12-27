@@ -39,6 +39,10 @@ internal static class BaseOfficialContent
     /// <summary>B9.5 官方额外产量与再生速度效果 ID；由 Base 在启动注册窗口声明给 Host 收获预检使用。</summary>
     internal const string YieldBonusEffectId=OwnerId+".effect.yield_bonus";
     internal const string RegrowthSpeedEffectId=OwnerId+".effect.regrowth_speed";
+    /// <summary>Alpha.5-C 官方抗逆效果 ID；由 Base 在启动注册窗口声明给 Host 环境判定使用。</summary>
+    internal const string ColdResistanceEffectId=OwnerId+".effect.cold_resistance";
+    internal const string HeatResistanceEffectId=OwnerId+".effect.heat_resistance";
+    internal const string DroughtResistanceEffectId=OwnerId+".effect.drought_resistance";
     internal const string SeedlingRole="seedling";
     internal const string SeedlingItemPrefix="StardewGenetics.Base_Seedling_";
     internal const string WorkbenchId="StardewGenetics.Base_Workbench";

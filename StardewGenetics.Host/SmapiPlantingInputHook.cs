@@ -1,4 +1,5 @@
 using HarmonyLib;
+using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Objects;
 using StardewValley.TerrainFeatures;
@@ -16,7 +17,7 @@ internal static class SmapiPlantingInputHook
     private static Func<SObject,GameLocation,int,int,Farmer?,bool>? intercept;
     private static PotHandler? potIntercept;
     private static Func<string,bool>? mappedSeed;
-    [ThreadStatic] private static (HoeDirt Dirt,string Seed,Farmer Player)? authorizedPlanting;
+    [ThreadStatic] private static (HoeDirt Dirt,string Seed,Farmer Player,bool AllowSeasonExtension)? authorizedPlanting;
     [ThreadStatic] private static int vanillaPlantingDepth;
     [ThreadStatic] private static int mixedSeedPlantingDepth;
 
@@ -53,15 +54,20 @@ internal static class SmapiPlantingInputHook
     }
 
     /// <summary>仅 Host 原版种植适配器可授权精确耕地、种子及玩家进行受管种植。</summary>
-    internal static IDisposable AuthorizePlanting(HoeDirt dirt,string seed,Farmer player)
-        =>new PlantingAuthorization(dirt,seed,player);
+    internal static IDisposable AuthorizePlanting(HoeDirt dirt,string seed,Farmer player,
+        bool allowSeasonExtension=false)
+        =>new PlantingAuthorization(dirt,seed,player,allowSeasonExtension);
+
+    /// <summary>仅由 Host 已校验表型的精确种植调用临时允许跨季播种；其他原版调用保持原约束。</summary>
+    internal static bool IsSeasonExtensionAuthorized()=>
+        Context.IsMainPlayer&&authorizedPlanting is {AllowSeasonExtension:true};
 
     private sealed class PlantingAuthorization:IDisposable
     {
-        private readonly (HoeDirt Dirt,string Seed,Farmer Player)? previous=authorizedPlanting;
+        private readonly (HoeDirt Dirt,string Seed,Farmer Player,bool AllowSeasonExtension)? previous=authorizedPlanting;
         private bool disposed;
-        internal PlantingAuthorization(HoeDirt dirt,string seed,Farmer player)
-            =>authorizedPlanting=(dirt,seed,player);
+        internal PlantingAuthorization(HoeDirt dirt,string seed,Farmer player,bool allowSeasonExtension)
+            =>authorizedPlanting=(dirt,seed,player,allowSeasonExtension);
         public void Dispose()
         {
             if(disposed)return;

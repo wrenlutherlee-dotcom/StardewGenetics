@@ -118,6 +118,7 @@ internal static class BreedingPredictionPresentation
             OutcomeRows=raw.OutcomeRows,
             GenotypeRows=policy.ShowGenotype?raw.GenotypeRows:Array.Empty<BreedingPredictionRow>(),
             PhenotypeRows=policy.ShowPhenotype?raw.PhenotypeRows:Array.Empty<BreedingPredictionRow>(),
+            ResistanceRows=policy.ShowPhenotype?raw.ResistanceRows:Array.Empty<BreedingPredictionRow>(),
             PloidyRows=policy.ShowPloidy?raw.PloidyRows:Array.Empty<BreedingPredictionRow>(),
             ChromosomeRows=policy.ShowChromosome?raw.ChromosomeRows:Array.Empty<BreedingPredictionRow>(),
             LinkageRows=policy.ShowChromosome?raw.LinkageRows:Array.Empty<BreedingPredictionRow>(),

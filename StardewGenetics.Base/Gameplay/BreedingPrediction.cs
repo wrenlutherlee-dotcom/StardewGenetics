@@ -7,6 +7,7 @@ using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Expression;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Reproduction;
+using StardewGenetics.Host;
 
 namespace StardewGenetics.Base;
 
@@ -83,6 +84,7 @@ internal sealed class BreedingPredictionResult
     internal IReadOnlyList<BreedingPredictionRow> OutcomeRows {get;init;}=Array.Empty<BreedingPredictionRow>();
     internal IReadOnlyList<BreedingPredictionRow> GenotypeRows {get;init;}=Array.Empty<BreedingPredictionRow>();
     internal IReadOnlyList<BreedingPredictionRow> PhenotypeRows {get;init;}=Array.Empty<BreedingPredictionRow>();
+    internal IReadOnlyList<BreedingPredictionRow> ResistanceRows {get;init;}=Array.Empty<BreedingPredictionRow>();
     internal IReadOnlyList<BreedingPredictionRow> PloidyRows {get;init;}=Array.Empty<BreedingPredictionRow>();
     internal IReadOnlyList<BreedingPredictionRow> ChromosomeRows {get;init;}=Array.Empty<BreedingPredictionRow>();
     internal IReadOnlyList<BreedingPredictionRow> LinkageRows {get;init;}=Array.Empty<BreedingPredictionRow>();
@@ -158,12 +160,14 @@ internal sealed class BreedingPredictionEngine
     private readonly EvaluationAuthority evaluationAuthority;
     private readonly Func<string>? saveScopeProvider;
     private readonly int evaluationDisplayDecimals;
+    private readonly Func<string,IReadOnlyList<HostCropSeason>?> seasonResolver;
 
     internal BreedingPredictionEngine(IGeneticsQuery query,GeneticsCatalog catalog,
         BreedingContentPack config,GeneticsBrowserText text,EvaluationService? evaluationService=null,
         Func<EvaluationRuleSet?>? ruleSetProvider=null,
         EvaluationAuthority evaluationAuthority=EvaluationAuthority.LocalAuthoritative,
-        Func<string>? saveScopeProvider=null,int evaluationDisplayDecimals=1)
+        Func<string>? saveScopeProvider=null,int evaluationDisplayDecimals=1,
+        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver=null)
     {
         this.query=query??throw new ArgumentNullException(nameof(query));
         this.catalog=catalog??throw new ArgumentNullException(nameof(catalog));
@@ -174,6 +178,7 @@ internal sealed class BreedingPredictionEngine
         this.evaluationAuthority=evaluationAuthority;
         this.saveScopeProvider=saveScopeProvider;
         this.evaluationDisplayDecimals=Math.Clamp(evaluationDisplayDecimals,0,2);
+        this.seasonResolver=seasonResolver??CropSeasonSource.Resolve;
     }
 
     internal static string CacheKey(BreedingPredictionInput input,GeneticsCatalog catalog,
@@ -224,6 +229,78 @@ internal sealed class BreedingPredictionEngine
         return second;
     }
 
+    private IReadOnlyList<HostCropSeason>? ResolveSeasons(string? speciesId)
+    {
+        if(string.IsNullOrWhiteSpace(speciesId))return null;
+        try{return seasonResolver(speciesId!);}
+        catch(Exception){return null;}
+    }
+
+    /// <summary>
+    /// 基于已可见的权威表型，将可行后代按实际季节能力与缺水保护分组为概率行；
+    /// 每行均表示“可存活后代中的概率”，绝不把潜在能力描述为已确定结果。
+    /// </summary>
+    private IReadOnlyList<BreedingPredictionRow> BuildResistanceRows(
+        IReadOnlyList<BreedingPredictionCandidate>? candidates,string? speciesId)
+    {
+        if(candidates==null||candidates.Count==0)return Array.Empty<BreedingPredictionRow>();
+        var native=ResolveSeasons(speciesId);
+        if(native==null||native.Count==0)return Array.Empty<BreedingPredictionRow>();
+        var policy=CropResistanceRules.OfficialPolicy;
+        var nativeMask=HostCropEnvironmentRules.NativeMask(native);
+        var readings=new List<(double Probability,HostCropToleranceValues Values)>(candidates.Count);
+        var cache=new Dictionary<string,IReadOnlyList<PhenotypeEffect>>(StringComparer.Ordinal);
+        foreach(var candidate in candidates)
+        {
+            if(candidate?.Record==null||!double.IsFinite(candidate.Probability)||candidate.Probability<=0)continue;
+            if(!cache.TryGetValue(candidate.Signature,out var effects))
+            {
+                try{effects=query.EvaluatePhenotype(candidate.Record);}
+                catch(Exception){effects=Array.Empty<PhenotypeEffect>();}
+                cache[candidate.Signature]=effects;
+            }
+            readings.Add((candidate.Probability,CropResistanceRules.ReadValues(effects)));
+        }
+        if(readings.Count==0)return Array.Empty<BreedingPredictionRow>();
+        var rows=new List<BreedingPredictionRow>();
+        foreach(var season in new[]{
+                    HostCropSeason.Spring,HostCropSeason.Summer,HostCropSeason.Fall,HostCropSeason.Winter})
+        {
+            var target=HostCropEnvironmentRules.MaskFor(season);
+            if((nativeMask&target)!=HostCropSeasonMask.None)continue;
+            double grow=readings.Where(item=>HostCropEnvironmentRules.AllowsSeason(policy,native,season,
+                item.Values,forPlanting:false,ignoreSeasons:false)).Sum(item=>item.Probability);
+            double plant=readings.Where(item=>HostCropEnvironmentRules.AllowsSeason(policy,native,season,
+                item.Values,forPlanting:true,ignoreSeasons:false)).Sum(item=>item.Probability);
+            if(grow>0)
+                rows.Add(new($"resistance-grow-{season}",text.Format("breeding.resistance.grow",SeasonName(season)),
+                    grow,-1,"offspring"));
+            if(plant>0)
+                rows.Add(new($"resistance-plant-{season}",text.Format("breeding.resistance.plant",SeasonName(season)),
+                    plant,-1,"offspring"));
+        }
+        foreach(int days in policy.DroughtProtectionRules.Select(rule=>rule.ProtectedDays).Distinct().OrderBy(value=>value))
+        {
+            double probability=readings.Where(item=>
+                HostCropEnvironmentRules.DroughtProtectionDays(policy,item.Values)>=days)
+                .Sum(item=>item.Probability);
+            if(probability<=0)continue;
+            string label=days==1
+                ?text.Text("breeding.resistance.drought.one")
+                :text.Format("breeding.resistance.drought.many",days.ToString(CultureInfo.InvariantCulture));
+            rows.Add(new($"resistance-drought-{days}",label,probability,-1,"offspring"));
+        }
+        return rows.AsReadOnly();
+    }
+
+    private string SeasonName(HostCropSeason season)=>text.Text(season switch
+    {
+        HostCropSeason.Spring=>"season.spring",
+        HostCropSeason.Summer=>"season.summer",
+        HostCropSeason.Fall=>"season.fall",
+        _=>"season.winter"
+    });
+
     private IReadOnlyList<PresentationRow> BuildParentSummary(ReproductionParent first,ReproductionParent? second,
         ResearchDifficulty difficulty)
     {
@@ -233,6 +310,11 @@ internal sealed class BreedingPredictionEngine
             try
             {
                 foreach(var row in CodexPresentation.BuildPhenotypePresentation(parent.Record,query,difficulty,text).Rows)
+                    rows.Add(new PresentationRow(prefix+": "+row.Label,row.Value));
+                var effects=query.EvaluatePhenotype(parent.Record);
+                var seasons=ResolveSeasons(parent.Record.Material?.Identity.SpeciesId);
+                foreach(var row in CropResistancePresentation.BuildParentSummaryRows(parent.Record,effects,
+                    difficulty,text,seasons))
                     rows.Add(new PresentationRow(prefix+": "+row.Label,row.Value));
             }
             catch(Exception)
@@ -499,6 +581,11 @@ internal sealed class BreedingPredictionEngine
         }
         string viableText=FormatPercent(viableMass);
         string? fertilityText=viableMass>0?FormatPercent(fertileMass/viableMass):null;
+        var candidates=viableMass<=0
+            ?Array.Empty<BreedingPredictionCandidate>()
+            :genotypeMass.Select(pair=>new BreedingPredictionCandidate(pair.Value.Record,
+                pair.Value.Probability/viableMass,pair.Key)).ToArray();
+        var resistanceRows=BuildResistanceRows(candidates,input.First.Record.Material?.Identity.SpeciesId);
         var raw=new BreedingPredictionResult
         {
             Mode=BreedingPredictionMode.Exact,
@@ -530,6 +617,7 @@ internal sealed class BreedingPredictionEngine
             OutcomeRows=outcomeRows,
             GenotypeRows=genotypeRows,
             PhenotypeRows=phenotypeRows,
+            ResistanceRows=resistanceRows,
             PloidyRows=ploidyRows,
             ChromosomeRows=chromosomeRows,
             LinkageRows=linkageRows,
@@ -537,10 +625,7 @@ internal sealed class BreedingPredictionEngine
             ParentSummary=parentSummary,
             DenominatorAttemptsLabel=text.Text("breeding.denominator.attempts"),
             DenominatorOffspringLabel=text.Text("breeding.denominator.offspring"),
-            Candidates=viableMass<=0
-                ?Array.Empty<BreedingPredictionCandidate>()
-                :genotypeMass.Select(pair=>new BreedingPredictionCandidate(pair.Value.Record,
-                    pair.Value.Probability/viableMass,pair.Key)).ToArray()
+            Candidates=candidates
         };
         var applied=BreedingPredictionPresentation.Apply(raw,policy);
         AttachUsePredictions(applied,input);
@@ -769,6 +854,13 @@ internal sealed class BreedingPredictionEngine
                 "core.prediction.random_development"=>"breeding.prediction.reason.random_development",
                 _=>"breeding.prediction.reason.approximate"
             };
+            var candidates=viable<=0
+                ?Array.Empty<BreedingPredictionCandidate>()
+                :genotypeCounts.Where(pair=>genotypeRecords.ContainsKey(pair.Key))
+                    .Select(pair=>new BreedingPredictionCandidate(genotypeRecords[pair.Key],
+                        pair.Value.Count/(double)viable,pair.Key)).ToArray();
+            var resistanceRows=engine.BuildResistanceRows(candidates,
+                input.First.Record.Material?.Identity.SpeciesId);
             var raw=new BreedingPredictionResult
             {
                 Mode=BreedingPredictionMode.Approximate,
@@ -803,6 +895,7 @@ internal sealed class BreedingPredictionEngine
                 OutcomeRows=outcomeRows,
                 GenotypeRows=genotypeRows,
                 PhenotypeRows=phenotypeRows,
+                ResistanceRows=resistanceRows,
                 PloidyRows=ploidyRows,
                 ChromosomeRows=chromosomeRows,
                 LinkageRows=linkageRows,
@@ -810,11 +903,7 @@ internal sealed class BreedingPredictionEngine
                 ParentSummary=parentSummary,
                 DenominatorAttemptsLabel=engine.text.Text("breeding.denominator.attempts"),
                 DenominatorOffspringLabel=engine.text.Text("breeding.denominator.offspring"),
-                Candidates=viable<=0
-                    ?Array.Empty<BreedingPredictionCandidate>()
-                    :genotypeCounts.Where(pair=>genotypeRecords.ContainsKey(pair.Key))
-                        .Select(pair=>new BreedingPredictionCandidate(genotypeRecords[pair.Key],
-                            pair.Value.Count/(double)viable,pair.Key)).ToArray()
+                Candidates=candidates
             };
             var applied=BreedingPredictionPresentation.Apply(raw,policy);
             engine.AttachUsePredictions(applied,input);

@@ -10,7 +10,7 @@ namespace StardewGenetics.Host;
 public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection, IGeneticsHostMaterialEligibility,
     IGeneticsHostGeneBank, IGeneticsHostBreeding,
     IGeneticsHostGameplayPolicies, IGeneticsHostEngineering, IGeneticsHostFounderSources, IGeneticsHostMarketPricing,
-    IGeneticsHostHarvestTraits, IGeneticsHostSeedPricing, IGeneticsHostCommissions
+    IGeneticsHostHarvestTraits, IGeneticsHostSeedPricing, IGeneticsHostCommissions, IGeneticsHostCropEnvironment
 {
     private const HostApiCapabilities SupportedCapabilities=
         HostApiCapabilities.Query|HostApiCapabilities.Definitions|HostApiCapabilities.StartupRegistration|
@@ -21,7 +21,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
         HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits|
         HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing|HostApiCapabilities.Commissions|
-        HostApiCapabilities.GameteEngineering;
+        HostApiCapabilities.GameteEngineering|HostApiCapabilities.CropEnvironment;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;
@@ -53,6 +53,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     private readonly HostFounderSourceRegistry founderSources=new();
     private readonly HostMarketPricingRegistry marketPricing=new();
     private readonly HostHarvestTraitRegistry harvestTraits=new();
+    private readonly HostCropEnvironmentRegistry cropEnvironment=new();
     private readonly HostSeedValueRegistry seedPricing=new();
     private readonly HostNaturalPollinationSettingsRegistry naturalPollination=new();
     private readonly Action<string>? policyLog;
@@ -259,6 +260,18 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     internal IReadOnlySet<string> YieldBonusEffectIds=>harvestTraits.YieldEffectIds;
     /// <summary>冻结后的再生速度效果 ID 集合；供 Host 收获预检单次解析使用。</summary>
     internal IReadOnlySet<string> RegrowthSpeedEffectIds=>harvestTraits.RegrowthEffectIds;
+    /// <summary>Alpha.5-C 注册作物环境策略；仅启动冻结前有效，每所有者单策略且效果 ID 全局唯一。</summary>
+    public HostCropEnvironmentRegistrationStatus RegisterCropEnvironmentPolicy(string ownerId,
+        HostCropEnvironmentPolicyDefinition? policy)=>
+        cropEnvironment.Register(ownerId,policy,installed);
+    /// <summary>Alpha.5-C 读取已注册作物环境策略快照；未安装所有者返回 null。</summary>
+    public HostCropEnvironmentPolicySnapshot? GetCropEnvironmentPolicies(string ownerId)
+    {
+        if(string.IsNullOrWhiteSpace(ownerId)||!installed(ownerId))return null;
+        return cropEnvironment.Snapshot();
+    }
+    /// <summary>冻结后的作物环境策略集合；供 Host 季节、种植与每日水分路径复用同一规则来源。</summary>
+    internal IReadOnlyList<HostCropEnvironmentPolicyDefinition> CropEnvironmentPolicies=>cropEnvironment.Policies;
     /// <summary>Alpha R2 注册自然授粉基础成功率与最终上限；仅启动冻结前有效，不覆盖既有设置。</summary>
     public HostNaturalPollinationSettingsRegistrationStatus RegisterNaturalPollinationSettings(string ownerId,
         HostNaturalPollinationSettings? settings)=>
@@ -818,6 +831,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             var frozenEngine=policies.TryFreeze(policyLog);
             marketPricing.Freeze();
             harvestTraits.Freeze();
+            cropEnvironment.Freeze();
             seedPricing.Freeze();
             naturalPollination.Freeze();
             candidate.FreezeRules();
@@ -833,6 +847,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
             policies.Close();
             marketPricing.Close();
             harvestTraits.Close();
+            cropEnvironment.Close();
             seedPricing.Close();
             naturalPollination.Close();
             gameplayEngine=null;
@@ -845,7 +860,7 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
     }
     internal void Abort()
     {
-        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();seedPricing.Close();naturalPollination.Close();callbacks.Clear();CloseEvents();
+        closed=true;query=null;gameplayEngine=null;policies.Close();founderSources.Close();marketPricing.Close();harvestTraits.Close();cropEnvironment.Close();seedPricing.Close();naturalPollination.Close();callbacks.Clear();CloseEvents();
         registrationCompleted=null;
         saveSessionChanged=null;
         authorizedInventoryViewChanged=null;

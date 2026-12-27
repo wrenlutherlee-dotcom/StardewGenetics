@@ -129,7 +129,8 @@ internal sealed class HostGameteEngineeringRuntime
             plan.Fee?.Multiplier??1m,plan.Fee?.Policies,plan.Target,true,null,
             HostEngineeringPreviewProjection.FilterResult(plan.ResultDetails,request.Visibility),plan.PlanToken)
         {
-            Results=results,Viability=viability,FailureReasons=plan.Gamete?.FailureReasons
+            Results=results,Viability=viability,FailureReasons=plan.Gamete?.FailureReasons,
+            PredictedPhenotype=plan.PhenotypePrediction
         };
     }
 

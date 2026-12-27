@@ -119,7 +119,8 @@ internal static class VarietyPresentation
         string? itemId,string? category,GeneticsCatalog? catalog,IGeneticsQuery? query,CodexSaveState? codexState,
         ResearchDifficulty difficulty,GeneticsBrowserText text,EvaluationService? evaluationService,
         EvaluationRuleSet? ruleSet,EvaluationAuthority authority,string saveScopeId,
-        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1)
+        IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
+        IReadOnlyList<HostCropSeason>? nativeSeasons=null)
     {
         ArgumentNullException.ThrowIfNull(variety);
         ArgumentNullException.ThrowIfNull(text);
@@ -177,6 +178,9 @@ internal static class VarietyPresentation
                 phenotypeRows.Add(new(text.Text("material.field.traits"),text.Text("material.value.no-phenotype")));
         }
         sections.Add(new(text.Text("material.section.phenotype"),phenotypeRows));
+        var resolvedSeasons=nativeSeasons??CropSeasonSource.Resolve(species.Id);
+        sections.AddRange(CropResistancePresentation.BuildMaterialSections(record,schema,species,catalog,
+            effects,difficulty,text,resolvedSeasons));
 
         var specialRows=new List<PresentationRow>();
         AddHighlightRow(specialRows,phenotype.Details,"genetic_stability",text);

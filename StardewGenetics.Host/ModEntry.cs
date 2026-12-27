@@ -97,6 +97,8 @@ public sealed class ModEntry : Mod
     private Func<long>? seedValueRevisionProvider;
     private IReadOnlySet<string>? yieldBonusEffectIds;
     private IReadOnlySet<string>? regrowthSpeedEffectIds;
+    private IReadOnlyList<HostCropEnvironmentPolicyDefinition> cropEnvironmentPolicies=
+        Array.Empty<HostCropEnvironmentPolicyDefinition>();
     private HostNaturalPollinationSettings naturalPollinationSettings=HostNaturalPollinationSettings.Default;
 
     /// <summary>注册生命周期事件。</summary>
@@ -384,6 +386,8 @@ public sealed class ModEntry : Mod
                 {
                     SmapiGrowthHook.Install(harmony,ApplyGrowth);
                     SmapiFlowerColorHook.Install(harmony,ApplyFlowerColor);
+                    SmapiCropEnvironmentHook.Install(harmony,AllowCropEnvironmentGrowth,
+                        AdjustCropEnvironmentWater);
                     SmapiGiantCropHook.Install(harmony,crop=>Monitor.Log(
                         $"Giant crop formation blocked for genetically managed crop at {crop.Dirt?.Location?.NameOrUniqueName} ({crop.tilePosition.X},{crop.tilePosition.Y}).",
                         LogLevel.Trace));
@@ -431,6 +435,7 @@ public sealed class ModEntry : Mod
                     throw;
                 }
             },session=>RegisterDefaultCropTemplates(candidate,session));
+            cropEnvironmentPolicies=startup.CropEnvironmentPolicies;
             hostRuntimeReady=true;
             Monitor.Log(
                 $"Independent genetics host initialized. Content revision: {contentRevision}; rules fingerprint: {candidate.EffectiveRuleFingerprint}.",
@@ -1096,7 +1101,7 @@ public sealed class ModEntry : Mod
             founderBootstrap=new SmapiFounderBootstrap(core,save,transactionExecutor,hostSecret,
                 startup==null?null:startup.ResolveFounderSource);
             planting=new SmapiPlantingTransaction(core,save,transactionExecutor,hostSecret,
-                startup?.GameplayPolicyEngine);
+                startup?.GameplayPolicyEngine,cropEnvironmentPolicies);
             plantRemoval=new SmapiPlantRemovalTransaction(core,save,transactionExecutor,hostSecret);
             maturity=new SmapiMaturityTransaction(core,save,hostSecret,
                 receipt=>PublishCommitted(receipt));
@@ -2762,6 +2767,105 @@ public sealed class ModEntry : Mod
             SmapiGrowthHook.Apply(dirt,core,save,state,save.CoreRevision);
         }
         catch(Exception ex){growthBlocked=true;Monitor.Log($"Growth writes suspended for reconciliation: {ex}",LogLevel.Error);}
+    }
+
+    /// <summary>原版季节检查拒绝后，仅对已绑定且有有效表型的个体应用已注册的生长/存活扩展规则。</summary>
+    private bool AllowCropEnvironmentGrowth(Crop crop,GameLocation location)
+    {
+        if(blocked||core==null||save==null||cropEnvironmentPolicies.Count==0||!Context.IsMainPlayer||
+            crop==null||location==null||location.SeedsIgnoreSeasonsHere()||crop.dead.Value||
+            crop.forageCrop.Value||crop.isWildSeedCrop()||!HostPlantSite.TryGetRegularSeedId(crop,out _)||
+            !crop.modData.ContainsKey(SmapiMaterialBinding.Key))return false;
+        if(!TryResolveCropEnvironment(crop,out _,out _,out var record,out _)||record==null)return false;
+        return SmapiCropEnvironment.AllowsGrowth(core,record,crop,location,cropEnvironmentPolicies);
+    }
+
+    /// <summary>
+    /// 在原版 Crop.newDay 前仅调整传入的水分参数并维护最小连续缺水状态；
+    /// 不写 HoeDirt 水分、天气或洒水器，不自行调用生长，也不改变无需浇水作物。
+    /// </summary>
+    private int AdjustCropEnvironmentWater(Crop crop,int waterState)
+    {
+        if(blocked||core==null||save==null||cropEnvironmentPolicies.Count==0||!Context.IsMainPlayer||
+            crop==null||crop.dead.Value||crop.forageCrop.Value||crop.isWildSeedCrop()||
+            !HostPlantSite.TryGetRegularSeedId(crop,out _)||
+            !crop.modData.ContainsKey(SmapiMaterialBinding.Key))return waterState;
+        if(!TryResolveCropEnvironment(crop,out var state,out string materialId,out var record,out var rawState)||
+            state==null||record==null)
+        {
+            RemoveCropDroughtState(crop);
+            return waterState;
+        }
+        var data=crop.GetData();
+        bool needsWatering=data?.NeedsWatering==true&&(crop.Dirt==null||crop.Dirt.needsWatering());
+        if(!needsWatering)
+        {
+            RemoveCropDroughtState(crop);
+            return waterState;
+        }
+        var readings=HostCropEnvironment.ReadValues(core.Phenotypes,record,cropEnvironmentPolicies);
+        if(readings.Count==0)
+        {
+            RemoveCropDroughtState(crop);
+            return waterState;
+        }
+        HostCropDroughtState? previous=null;
+        bool valid=rawState!=null&&HostCropDroughtStateCodec.TryDecode(rawState,state.SaveId,materialId,
+            out previous);
+        bool invalid=rawState!=null&&!valid;
+        var advance=HostCropEnvironment.AdvanceDrought(valid?previous:null,invalid,state.SaveId,materialId,
+            Game1.stats.DaysPlayed,needsWatering,waterState==1,
+            HostCropEnvironment.DroughtProtectionDays(readings));
+        if(advance.NextState==null)
+        {
+            RemoveCropDroughtState(crop);
+        }
+        else
+        {
+            try
+            {
+                string encoded=HostCropDroughtStateCodec.Encode(advance.NextState);
+                if(!string.Equals(rawState,encoded,StringComparison.Ordinal))
+                    crop.modData[HostCropEnvironment.StateKey]=encoded;
+                if(!crop.modData.TryGetValue(HostCropEnvironment.StateKey,out var saved)||
+                    !string.Equals(saved,encoded,StringComparison.Ordinal))
+                    return waterState;
+            }
+            catch(Exception)
+            {
+                return waterState;
+            }
+        }
+        return advance.AllowGrowth&&waterState!=1?1:waterState;
+    }
+
+    private bool TryResolveCropEnvironment(Crop crop,out CoreSaveState? state,out string materialId,
+        out GeneticRecord? record,out string? droughtRaw)
+    {
+        state=null;materialId=string.Empty;record=null;droughtRaw=null;
+        if(!TryGetCachedCoreState(out state)||state==null||
+            !crop.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw))return false;
+        var resolved=PlantBinding.Resolve(raw,state.SaveId,"stardew",crop.netSeedIndex.Value,
+            core!.Bindings,state.Lifecycle.Find);
+        if(resolved.Status!=PlantBindingStatus.Resolved||resolved.Binding?.Material?.Record is not { } found||
+            string.IsNullOrWhiteSpace(found.MaterialId)||
+            found.Material.Kind!=GeneticMaterialKind.Individual)return false;
+        materialId=found.MaterialId!;
+        record=found;
+        crop.modData.TryGetValue(HostCropEnvironment.StateKey,out droughtRaw);
+        return true;
+    }
+
+    private static void RemoveCropDroughtState(Crop crop)
+    {
+        try
+        {
+            if(crop.modData.ContainsKey(HostCropEnvironment.StateKey))
+                crop.modData.Remove(HostCropEnvironment.StateKey);
+        }
+        catch(Exception)
+        {
+        }
     }
 
     /// <summary>提交原版日更新确认的成熟周期，并在遗传突变后刷新花色。</summary>

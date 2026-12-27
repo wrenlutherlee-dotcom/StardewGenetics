@@ -59,6 +59,9 @@
     <Compile Include="../Gameplay/MaterialInspectEntry.cs" Link="Base/Gameplay/MaterialInspectEntry.cs" />
     <Compile Include="../Gameplay/GeneticEntityIdentity.cs" Link="Base/Gameplay/GeneticEntityIdentity.cs" />
     <Compile Include="../Gameplay/GeneticTooltipRules.cs" Link="Base/Gameplay/GeneticTooltipRules.cs" />
+    <Compile Include="../Gameplay/CropResistanceRules.cs" Link="Base/Gameplay/CropResistanceRules.cs" />
+    <Compile Include="../Gameplay/CropSeasonSource.cs" Link="Base/Gameplay/CropSeasonSource.cs" />
+    <Compile Include="../Gameplay/CropResistancePresentation.cs" Link="Base/Gameplay/CropResistancePresentation.cs" />
     <Compile Include="../Gameplay/WorldCropTooltipRules.cs" Link="Base/Gameplay/WorldCropTooltipRules.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyContracts.cs" Link="Base/Gameplay/Varieties/VarietyContracts.cs" />
     <Compile Include="../Gameplay/Varieties/VarietyGenotypeIdentity.cs" Link="Base/Gameplay/Varieties/VarietyGenotypeIdentity.cs" />
@@ -115,6 +118,7 @@
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostSeedPricing.cs" Link="Host/IGeneticsHostSeedPricing.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostHarvestTraits.cs" Link="Host/IGeneticsHostHarvestTraits.cs" />
     <Compile Include="../../StardewGenetics.Host/HostHarvestTraits.cs" Link="Host/HostHarvestTraits.cs" />
+    <Compile Include="../../StardewGenetics.Host/IGeneticsHostCropEnvironment.cs" Link="Host/IGeneticsHostCropEnvironment.cs" />
     <Compile Include="../../StardewGenetics.Host/HostMaterialEntityLookupLogic.cs" Link="Host/HostMaterialEntityLookupLogic.cs" />
     <Compile Include="../../StardewGenetics.Host/HostBreeding.cs" Link="Host/HostBreeding.cs" />
     <Compile Include="../../StardewGenetics.Host/HostGeneBank.cs" Link="Host/HostGeneBank.cs" />

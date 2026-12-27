@@ -125,7 +125,8 @@ internal static class CodexPresentation
         bool includeTastingSection=false,bool phenotypePreEvaluated=false,
         IReadOnlyList<PhenotypeEffect>? phenotypeEffects=null,
         EvaluationPhenotypeInput? phenotypeInputOverride=null,
-        MaterialVarietyPresentation? variety=null,VarietyMaterialPanel? varietyPanel=null)
+        MaterialVarietyPresentation? variety=null,VarietyMaterialPanel? varietyPanel=null,
+        IReadOnlyList<HostCropSeason>? nativeSeasons=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         var title=text.Text("material.title");
@@ -225,6 +226,13 @@ internal static class CodexPresentation
                 ?new[]{new PresentationRow(text.Text("material.field.traits"),text.Text("material.value.no-phenotype"))}
                 :phenotype.Rows.ToArray();
         sections.Add(new(text.Text("material.section.phenotype"),phenotypeSectionRows));
+        if(individual&&resolvedEffects!=null)
+        {
+            var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==genetic.Identity.Schema);
+            var seasons=nativeSeasons??CropSeasonSource.Resolve(species.Id);
+            sections.AddRange(CropResistancePresentation.BuildMaterialSections(record,schema,species,catalog,
+                resolvedEffects,difficulty,text,seasons));
+        }
 
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
             sections.Add(new(text.Text("material.section.ploidy"),new[]
@@ -338,6 +346,12 @@ internal static class CodexPresentation
         else
             tooltipLines.Add(text.Format("tooltip.traits",string.Join(text.Text("tooltip.separator"),
                 SelectHoverTraitParts(phenotype))));
+        if(individual&&resolvedEffects!=null)
+        {
+            var resistanceSummary=CropResistancePresentation.BuildHoverResistanceSummary(phenotype.Details,text);
+            if(!string.IsNullOrWhiteSpace(resistanceSummary))
+                tooltipLines.Add(text.Format("tooltip.resistances",resistanceSummary));
+        }
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.MaterialPloidy))
             tooltipLines.Add(text.Format("tooltip.ploidy",text.PloidyText(genetic.Ploidy)));
         if(GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.LineageAndGeneration)&&
@@ -470,8 +484,17 @@ internal static class CodexPresentation
         return text.Format("phenotype.value.percent",percent.ToString("0",CultureInfo.InvariantCulture));
     }
 
+    private static IReadOnlyList<HostCropSeason>? ResolveSeasons(
+        Func<string,IReadOnlyList<HostCropSeason>?> resolver,string speciesId)
+    {
+        if(resolver==null||string.IsNullOrWhiteSpace(speciesId))return null;
+        try{return resolver(speciesId);}
+        catch(Exception){return null;}
+    }
+
     internal static IReadOnlyList<CodexEntryData> BuildCodexEntries(GeneticsCatalog? catalog,IGeneticsQuery? query,
-        CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text)
+        CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
+        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if(catalog==null||!catalog.RulesFrozen||state==null)return Array.Empty<CodexEntryData>();
@@ -481,6 +504,7 @@ internal static class CodexPresentation
         var speciesById=catalog.Species.ToDictionary(species=>species.Id,StringComparer.Ordinal);
         var effectIds=catalog.Effects.Select(effect=>effect.Id).ToHashSet(StringComparer.Ordinal);
         var validSpecies=new Dictionary<(string,string,int),(SpeciesKnowledgeEntry,SpeciesDefinition,GenomeSchema)>();
+        var resolveSeasons=seasonResolver??CropSeasonSource.Resolve;
         foreach(var entry in state.Species)
         {
             if(!speciesById.TryGetValue(entry.SpeciesId,out var species))continue;
@@ -491,13 +515,15 @@ internal static class CodexPresentation
         foreach(var value in validSpecies.Values
             .OrderBy(item=>text.DisplaySpeciesName(item.Item2.Id),StringComparer.Ordinal)
             .ThenBy(item=>item.Item2.Id,StringComparer.Ordinal))
-            entries.Add(BuildSpeciesEntry(value.Item1,value.Item2,value.Item3,state,catalog,access,text));
+            entries.Add(BuildSpeciesEntry(value.Item1,value.Item2,value.Item3,state,catalog,access,text,
+                ResolveSeasons(resolveSeasons,value.Item2.Id)));
         foreach(var entry in state.Traits)
         {
             if(!validSpecies.TryGetValue((entry.SpeciesId,entry.SchemaId,entry.SchemaVersion),out var speciesInfo))
                 continue;
             if(!effectIds.Contains(entry.EffectId))continue;
-            entries.Add(BuildTraitEntry(entry,speciesInfo.Item2,speciesInfo.Item3,catalog,access,text));
+            entries.Add(BuildTraitEntry(entry,speciesInfo.Item2,speciesInfo.Item3,catalog,access,text,
+                ResolveSeasons(resolveSeasons,speciesInfo.Item2.Id)));
         }
         foreach(var value in validSpecies.Values)
         {
@@ -541,7 +567,7 @@ internal static class CodexPresentation
 
     private static CodexEntryData BuildSpeciesEntry(SpeciesKnowledgeEntry entry,SpeciesDefinition species,
         GenomeSchema schema,CodexSaveState state,GeneticsCatalog catalog,GeneticInfoAccess access,
-        GeneticsBrowserText text)
+        GeneticsBrowserText text,IReadOnlyList<HostCropSeason>? nativeSeasons)
     {
         var speciesName=text.DisplaySpeciesName(species.Id);
         var statusLabel=text.KnowledgeLevelName(entry.Level);
@@ -565,6 +591,9 @@ internal static class CodexPresentation
             traitRows.Length==0
                 ?new[]{new PresentationRow(text.Text("codex.value.none"),string.Empty)}
                 :traitRows));
+        var resistanceRules=CropResistancePresentation.BuildCodexRuleSection(species,
+            CropResistanceRules.OfficialPolicy,access,text,nativeSeasons);
+        if(resistanceRules!=null)sections.Add(resistanceRules);
         if(access.HasFlag(GeneticInfoAccess.MaterialPloidy))
         {
             var values=entry.ObservedPloidies.Count==0
@@ -613,7 +642,8 @@ internal static class CodexPresentation
     }
 
     private static CodexEntryData BuildTraitEntry(TraitKnowledgeEntry entry,SpeciesDefinition species,
-        GenomeSchema schema,GeneticsCatalog catalog,GeneticInfoAccess access,GeneticsBrowserText text)
+        GenomeSchema schema,GeneticsCatalog catalog,GeneticInfoAccess access,GeneticsBrowserText text,
+        IReadOnlyList<HostCropSeason>? nativeSeasons)
     {
         var speciesName=text.DisplaySpeciesName(species.Id);
         var effectName=text.EffectName(entry.EffectId);
@@ -655,6 +685,9 @@ internal static class CodexPresentation
         {
             overview.Add(new(text.Text("codex.field.genetic-basis"),text.Text("codex.state.restricted")));
         }
+        var resistanceRules=CropResistancePresentation.BuildCodexRuleSection(species,
+            CropResistanceRules.OfficialPolicy,access,text,nativeSeasons);
+        if(resistanceRules!=null)sections.Add(resistanceRules);
         sections.Insert(0,new(text.Text("material.section.overview"),overview));
         var subtitle=text.Format("codex.entry.trait-subtitle",speciesName);
         return CreateEntry($"trait|{entry.SpeciesId}|{entry.SchemaId}|{entry.SchemaVersion}|{entry.EffectId}",

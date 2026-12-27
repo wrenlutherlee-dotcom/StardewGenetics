@@ -90,7 +90,8 @@ internal static class GeneBankPresentation
         EvaluationService? evaluationService=null,EvaluationRuleSet? ruleSet=null,
         EvaluationAuthority authority=EvaluationAuthority.HostAuthoritative,string saveScopeId="default",
         IReadOnlyDictionary<string,TastingEffectRange>? effectRanges=null,int evaluationDisplayDecimals=1,
-        Func<string,string?>? categoryResolver=null,VarietyGenotypeLookup? varietyLookup=null)
+        Func<string,string?>? categoryResolver=null,VarietyGenotypeLookup? varietyLookup=null,
+        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver=null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if(records==null||records.Count==0)return Array.Empty<GeneBankRecordView>();
@@ -105,7 +106,8 @@ internal static class GeneBankPresentation
             result.Add(record.IsCarrier
                 ?BuildCarrierOne(record,carriers.GetValueOrDefault(record.RecordId),text)
                 :BuildOne(record,catalog,query,state,difficulty,text,evaluationService,ruleSet,authority,
-                    saveScopeId,effectRanges,evaluationDisplayDecimals,categoryResolver,varietyLookup));
+                    saveScopeId,effectRanges,evaluationDisplayDecimals,categoryResolver,varietyLookup,
+                    seasonResolver));
         }
         return result.AsReadOnly();
     }
@@ -230,7 +232,8 @@ internal static class GeneBankPresentation
         IGeneticsQuery? query,CodexSaveState? state,ResearchDifficulty difficulty,GeneticsBrowserText text,
         EvaluationService? evaluationService,EvaluationRuleSet? ruleSet,EvaluationAuthority authority,
         string saveScopeId,IReadOnlyDictionary<string,TastingEffectRange>? effectRanges,int evaluationDisplayDecimals,
-        Func<string,string?>? categoryResolver,VarietyGenotypeLookup? varietyLookup)
+        Func<string,string?>? categoryResolver,VarietyGenotypeLookup? varietyLookup,
+        Func<string,IReadOnlyList<HostCropSeason>?>? seasonResolver)
     {
         string itemName=string.IsNullOrWhiteSpace(record.DisplayName)
             ?text.Text("bank.item.unnamed")
@@ -275,7 +278,8 @@ internal static class GeneBankPresentation
             }
         }
         var detail=CodexPresentation.BuildMaterial(record.Lookup,itemName,catalog,query,state,difficulty,text,null,
-            evaluationOptions,null,false,phenotypeEvaluated,phenotypeEffects,phenotypeInput,varietyPresentation);
+            evaluationOptions,null,false,phenotypeEvaluated,phenotypeEffects,phenotypeInput,varietyPresentation,
+            nativeSeasons: speciesId.Length==0?null:(seasonResolver??CropSeasonSource.Resolve).Invoke(speciesId));
         var useEvaluations=BuildUseEvaluations(record,speciesId,record.QualifiedItemId,category,phenotypeInput,
             difficulty,evaluationService,ruleSet,authority,saveScopeId,effectRanges,evaluationDisplayDecimals,
             text);

@@ -3,7 +3,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.0.0-aplha.4</Version>
+    <Version>1.0.0-alpha.5</Version>
     <IncludeLegacyReference Condition="'$(IncludeLegacyReference)' == ''">false</IncludeLegacyReference>
   </PropertyGroup>
   <ItemGroup>

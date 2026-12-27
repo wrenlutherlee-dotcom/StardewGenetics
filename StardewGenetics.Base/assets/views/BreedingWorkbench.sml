@@ -252,6 +252,8 @@
                                 <label *repeat={PredictionGenotypeRows} color="#4a2c10" scale="0.78" layout="100% content" text={DisplayLine} />
                                 <label *if={HasPredictionPhenotypes} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionPhenotypeHeader} />
                                 <label *repeat={PredictionPhenotypeRows} color="#4a2c10" scale="0.78" layout="100% content" text={DisplayLine} />
+                                <label *if={HasPredictionResistance} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionResistanceHeader} />
+                                <label *repeat={PredictionResistanceRows} color="#4a2c10" scale="0.78" layout="100% content" text={DisplayLine} />
                                 <label *if={HasPredictionPloidies} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionPloidyHeader} />
                                 <label *repeat={PredictionPloidyRows} color="#4a2c10" scale="0.78" layout="100% content" text={DisplayLine} />
                                 <label *if={HasPredictionChromosomes} font="dialogue" color="#6b3f19" margin="0, 4, 0, 2" text={PredictionChromosomeHeader} />

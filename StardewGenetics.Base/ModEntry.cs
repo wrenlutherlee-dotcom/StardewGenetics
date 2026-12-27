@@ -21,6 +21,7 @@ public sealed class ModEntry : Mod
     private IGeneticsHostMarketPricing? marketPricingApi;
     private IGeneticsHostSeedPricing? seedPricingApi;
     private IGeneticsHostHarvestTraits? harvestTraitsApi;
+    private IGeneticsHostCropEnvironment? cropEnvironmentApi;
     private IGeneticsHostCommissions? commissionApi;
     private bool policyRegistrationFailed;
     private bool founderSourceRegistered;
@@ -434,6 +435,12 @@ public sealed class ModEntry : Mod
                 FailInitialization("Base initialization failed: Host harvest traits API is unavailable.");
                 return;
             }
+            var cropEnvironment=Helper.ModRegistry.GetApi<IGeneticsHostCropEnvironment>(BaseHostApiContract.HostModId);
+            if(cropEnvironment==null)
+            {
+                FailInitialization("Base initialization failed: Host crop environment API is unavailable.");
+                return;
+            }
             var commissions=Helper.ModRegistry.GetApi<IGeneticsHostCommissions>(BaseHostApiContract.HostModId);
             if(commissions==null)
             {
@@ -450,8 +457,10 @@ public sealed class ModEntry : Mod
             marketPricingApi=marketPricing;
             seedPricingApi=seedPricingHost;
             harvestTraitsApi=harvestTraits;
+            cropEnvironmentApi=cropEnvironment;
             commissionApi=commissions;
             var status=check.Status!;
+            ConfigureCropSeasonSource();
             Monitor.Log(
                 $"Host API acquired: version={status.ApiVersion}, capabilities={status.Capabilities}, hostInitialized={status.IsInitialized}, saveAvailable={status.IsSaveSessionAvailable}, role={status.Role}, remoteWrites={status.RemoteWritesEnabled}.",
                 LogLevel.Info);
@@ -474,6 +483,50 @@ public sealed class ModEntry : Mod
         {
             FailInitialization($"Base initialization failed while acquiring Host API: {ex}");
         }
+    }
+
+    /// <summary>运行时用最终 Data/Crops 与冻结目录映射解析原版适宜季节；纯逻辑测试显式传入季节，不依赖此静态回调。</summary>
+    private void ConfigureCropSeasonSource()
+    {
+        CropSeasonSource.Configure(speciesId=>
+        {
+            try
+            {
+                var catalog=hostApi?.GetQuery()?.GetCatalog();
+                if(catalog==null||string.IsNullOrWhiteSpace(speciesId))return null;
+                var cropOrder=new[]{"seed","plant"};
+                var crops=Helper.GameContent.Load<Dictionary<string,StardewValley.GameData.Crops.CropData>>(
+                    "Data/Crops");
+                if(crops==null)return null;
+                foreach(var role in cropOrder)
+                {
+                    foreach(var binding in catalog.Bindings.Where(binding=>binding!=null&&
+                        binding.AdapterId=="stardew"&&binding.Role==role&&
+                        binding.CarrierDefinitionId==null&&
+                        string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal)))
+                    {
+                        string key=binding.ObjectId;
+                        int qualifier=key.LastIndexOf(')');
+                        if(qualifier>=0&&qualifier+1<key.Length)key=key[(qualifier+1)..];
+                        if(!crops.TryGetValue(key,out var data)||data?.Seasons==null||data.Seasons.Count==0)
+                            continue;
+                        return data.Seasons.Select(season=>season switch
+                        {
+                            StardewValley.Season.Spring=>HostCropSeason.Spring,
+                            StardewValley.Season.Summer=>HostCropSeason.Summer,
+                            StardewValley.Season.Fall=>HostCropSeason.Fall,
+                            StardewValley.Season.Winter=>HostCropSeason.Winter,
+                            _=>HostCropSeason.Spring
+                        }).Distinct().OrderBy(season=>(int)season).ToArray();
+                    }
+                }
+            }
+            catch(Exception ex)
+            {
+                Monitor.Log($"Base crop season lookup failed; resistance details omitted: {ex.GetType().Name}",LogLevel.Trace);
+            }
+            return null;
+        });
     }
 
     private void OnStartupRegistration(IGeneticsRegistry registry)
@@ -572,6 +625,19 @@ public sealed class ModEntry : Mod
                 policyRegistrationFailed=true;
                 Monitor.Log($"Base harvest trait policy registration returned yield={yieldStatus}, regrowth={regrowthStatus}; Base will not become ready.",LogLevel.Error);
             }
+            if(cropEnvironmentApi==null)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log("Base crop environment policy registration failed: Host crop environment API is unavailable.",LogLevel.Error);
+                return;
+            }
+            var cropEnvironmentStatus=cropEnvironmentApi.RegisterCropEnvironmentPolicy(
+                BaseOfficialContent.OwnerId,CropResistanceRules.OfficialPolicy);
+            if(cropEnvironmentStatus!=HostCropEnvironmentRegistrationStatus.Registered)
+            {
+                policyRegistrationFailed=true;
+                Monitor.Log($"Base crop environment policy registration returned {cropEnvironmentStatus}; Base will not become ready.",LogLevel.Error);
+            }
             var naturalPollinationStatus=gameplayPoliciesApi.RegisterNaturalPollinationSettings(
                 BaseOfficialContent.OwnerId,
                 new HostNaturalPollinationSettings(breedingConfig.NaturalPollinationBaseSuccessRate,
@@ -631,7 +697,7 @@ public sealed class ModEntry : Mod
             }
             if(policyRegistrationFailed)
             {
-                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies, natural pollination settings, market value policy or harvest trait policies.");
+                FailInitialization("Base initialization failed: Host rejected Base gameplay base rules, profession policies, natural pollination settings, market value policy, harvest trait policies or crop environment policy.");
                 return;
             }
             var marketPolicies=marketPricingApi?.GetMarketValuePolicies(BaseOfficialContent.OwnerId);
@@ -660,6 +726,14 @@ public sealed class ModEntry : Mod
                     policy.Kind==HostHarvestTraitKind.RegrowthSpeed))
             {
                 FailInitialization("Base initialization failed: Host harvest trait policies are unavailable or incompatible.");
+                return;
+            }
+            var cropEnvironmentPolicies=cropEnvironmentApi?.GetCropEnvironmentPolicies(BaseOfficialContent.OwnerId);
+            if(cropEnvironmentPolicies==null||!cropEnvironmentPolicies.Frozen||
+                !cropEnvironmentPolicies.Policies.Any(policy=>
+                    CropResistanceRules.SamePolicy(policy,CropResistanceRules.OfficialPolicy)))
+            {
+                FailInitialization("Base initialization failed: Host crop environment policies are unavailable or incompatible.");
                 return;
             }
             var naturalPollinationSettings=gameplayPoliciesApi?.GetNaturalPollinationSettings(
@@ -898,6 +972,7 @@ public sealed class ModEntry : Mod
         marketPricingApi=null;
         seedPricingApi=null;
         harvestTraitsApi=null;
+        cropEnvironmentApi=null;
         commissionApi=null;
         commissionRuntime?.DetachHost();
         policyRegistrationFailed=false;
