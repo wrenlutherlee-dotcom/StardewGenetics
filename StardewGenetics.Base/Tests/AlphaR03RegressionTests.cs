@@ -525,7 +525,8 @@ public sealed class AlphaR03RegressionTests
             StringComparison.Ordinal);
         var docs=ReadFile("Docs","BASE_DESIGN.md");
         Assert.Contains("不新增种质资源库实体终端",docs,StringComparison.Ordinal);
-        Assert.Contains("种质库 F9 保持不限使用的公共设施",docs,StringComparison.Ordinal);
+        Assert.Contains("不设置设施建设、配方、金币或科研等级门槛",docs,StringComparison.Ordinal);
+        Assert.Contains("种质库 F9 公共设施不限使用",docs,StringComparison.Ordinal);
     }
 
     [Fact]

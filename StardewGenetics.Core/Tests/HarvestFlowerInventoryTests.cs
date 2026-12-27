@@ -38,11 +38,18 @@ public sealed class HarvestFlowerInventoryTests
         }
         var modified=plan with {Changes=new[]{change with
         {
-            Before=new(address,"old",1),After=new(address,"fruit",2)
+            Before=new(address,"old",1),After=new(address,"fruit",1)
         }}};
         Assert.False(GeneticInventoryValidation.TryProject(
             new GeneticInventorySnapshot("game",1,new[]{new GeneticInventorySlot(address,"old",1)}),
             modified,out _));
+        var increased=plan with {Changes=new[]{change with
+        {
+            Before=new(address,"old",1),After=new(address,"old",2)
+        }}};
+        Assert.True(GeneticInventoryValidation.TryProject(
+            new GeneticInventorySnapshot("game",1,new[]{new GeneticInventorySlot(address,"old",1)}),
+            increased,out _));
     }
 
     [Fact]

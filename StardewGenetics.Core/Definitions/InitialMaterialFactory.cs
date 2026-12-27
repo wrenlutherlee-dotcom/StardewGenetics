@@ -104,6 +104,60 @@ public sealed class InitialMaterialFactory
         return save.Lifecycle.Track(founder, materialId, quantity, time, eventId, historyLevel);
     }
 
+    /// <summary>
+    /// 在候选存档状态中登记已经由当前内容选中、尚未绑定身份的始祖；不重新抽样、不枚举条件分布，
+    /// 仅复现有普通始祖登记的结构、身份与生命周期校验。用于已先按既有随机路径确定基因型的渠道，
+    /// 避免再次以完整基因型谓词枚举高倍性/多位点命名群体时触及有界候选上限。
+    /// </summary>
+    internal GeneticRecord CreateTrackedFounder(
+        CoreSaveState save,
+        GeneticRecord selected,
+        string speciesId,
+        string materialId,
+        int quantity,
+        GeneticTime time,
+        string eventId,
+        string nodeId,
+        string familyId,
+        HistoryLevel historyLevel = HistoryLevel.Basic)
+    {
+        ArgumentNullException.ThrowIfNull(save);
+        ArgumentNullException.ThrowIfNull(selected);
+        if (string.IsNullOrWhiteSpace(materialId) || quantity <= 0 ||
+            string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(familyId) ||
+            string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(speciesId))
+            throw new ArgumentException("Invalid founder registration identity.");
+        if (!definitions.TryGetSpecies(speciesId, out var species) || species == null ||
+            !definitions.TryGetSchema(species.Schema, out var schema) || schema == null)
+            throw new ArgumentException("Unknown species or schema.", nameof(speciesId));
+        var material = selected.Material;
+        if (selected.MaterialId != null || selected.Lineage != null || material?.Identity == null ||
+            material.Kind != GeneticMaterialKind.Individual ||
+            !string.Equals(material.Identity.SpeciesId, speciesId, StringComparison.Ordinal) ||
+            material.Identity.Schema != schema.Identity)
+            throw new ArgumentException("Selected founder does not match the requested species.", nameof(selected));
+        string currentFingerprint;
+        try { currentFingerprint = DefinitionFingerprint.Compute(schema, species); }
+        catch (ArgumentException) { throw new ArgumentException("Invalid species definition.", nameof(speciesId)); }
+        if (!string.Equals(material.Identity.RuleFingerprint, currentFingerprint, StringComparison.Ordinal) ||
+            validation.Validate(selected, RuleCompatibility.Strict).Count != 0)
+            throw new ArgumentException("Selected founder is not valid current content.", nameof(selected));
+        var existing = save.Lifecycle.Find(materialId);
+        if (existing != null)
+        {
+            var reference = existing.Record.Lineage;
+            if (existing.State == "core.active" && existing.Quantity == quantity &&
+                existing.Record.Material.Identity.SpeciesId == speciesId &&
+                reference?.NodeId == nodeId && reference.FamilyId == familyId)
+                return existing.Record;
+            throw new InvalidOperationException("Material ID is already registered with different founder data.");
+        }
+        if (save.Lineage.TryGet(nodeId, out _))
+            throw new InvalidOperationException("Founder lineage node is already registered.");
+        var founder = save.Lineage.Found(selected, nodeId, familyId);
+        return save.Lifecycle.Track(founder, materialId, quantity, time, eventId, historyLevel);
+    }
+
 
 
     /// <summary>Choose an untracked founder using relative weights after optional filtering.</summary>

@@ -390,7 +390,7 @@ public sealed class B4HostBreedingTests
         env.Commit(outcome);
 
         var after=env.Current();
-        Assert.Equal("core.active",after.Lifecycle.Find("parent-1")!.State);
+        Assert.Equal("core.consumed",after.Lifecycle.Find("parent-1")!.State);
         Assert.Equal(1,after.Lifecycle.Find("parent-1")!.Quantity);
         var breeding=env.Breeding();
         var batch=breeding.Find(ids.BatchId)!;
@@ -464,7 +464,7 @@ public sealed class B4HostBreedingTests
         Assert.Equal(HostBreedingPlanStatus.Prepared,outcome.Status);
         env.Commit(outcome);
         var after=env.Current();
-        Assert.Equal("core.active",after.Lifecycle.Find("parent-1")!.State);
+        Assert.Equal("core.consumed",after.Lifecycle.Find("parent-1")!.State);
         Assert.Equal(1,after.Lifecycle.Find("parent-1")!.Quantity);
         var batch=env.Breeding().Find(ids.BatchId)!;
         Assert.Equal(2,batch.Parents.Count);

@@ -18,7 +18,7 @@ public sealed class B72TastingR1Tests
     }
 
     [Fact]
-    public void StackCompatibilityProbeRejectsMissingHostPatchForeignOwnersAndInvalidCloneProbe()
+    public void StackCompatibilityProbeAcceptsNonHostOwnersButRejectsMissingHostPatchAndInvalidCloneProbe()
     {
         var validPatch=new TastingStackPatchInfo(true,Array.Empty<string>());
         var validClone=new TastingStackCloneProbe(true,true,true,true);
@@ -33,12 +33,12 @@ public sealed class B72TastingR1Tests
         Assert.False(TastingStackCompatibilityProbe.CanConfirmStaticContract(
             new TastingStackPatchInfo(false,Array.Empty<string>()),validClone,out reason));
         Assert.Equal("stack.host_patch_missing",reason);
-        Assert.False(TastingStackCompatibilityProbe.CanConfirmStaticContract(
+        Assert.True(TastingStackCompatibilityProbe.CanConfirmStaticContract(
             new TastingStackPatchInfo(true,new[]{"ThirdParty.Mod"}),validClone,out reason));
-        Assert.Equal("stack.foreign_canstack_patch",reason);
-        Assert.False(TastingStackCompatibilityProbe.CanConfirmStaticContract(
+        Assert.Null(reason);
+        Assert.True(TastingStackCompatibilityProbe.CanConfirmStaticContract(
             new TastingStackPatchInfo(true,new String[] {null!}),validClone,out reason));
-        Assert.Equal("stack.foreign_canstack_patch",reason);
+        Assert.Null(reason);
         Assert.False(TastingStackCompatibilityProbe.CanConfirmStaticContract(
             new TastingStackPatchInfo(true,null!),validClone,out reason));
         Assert.Equal("stack.patch_owners_untrusted",reason);

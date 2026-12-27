@@ -254,8 +254,9 @@ public sealed class AlphaR05R2BaseTests
         Assert.Contains("Claimed or HostBreedingPersistedStatus.Failed)continue;",service,StringComparison.Ordinal);
         string planner=File.ReadAllText(Path.Combine(B2TestSupport.RepoRoot(),"StardewGenetics.Host","HostBreedingPlanner.cs"));
         Assert.Contains("最终育种产物仅为尚待领取的子代种子",planner,StringComparison.Ordinal);
-        Assert.Contains("foreach(var output in claimedOutputs)",planner,StringComparison.Ordinal);
-        Assert.Contains("if(complete)",planner,StringComparison.Ordinal);
+        Assert.Contains("foreach(var (output,allocation) in claimed)",planner,StringComparison.Ordinal);
+        Assert.Contains("complete=true;",planner,StringComparison.Ordinal);
+        Assert.Contains("complete=false;",planner,StringComparison.Ordinal);
         Assert.Contains("complete?HostBreedingPersistedStatus.Claimed:HostBreedingPersistedStatus.InProgress",planner,StringComparison.Ordinal);
     }
 }

@@ -122,7 +122,7 @@ public sealed class B4AssetsAndSyncTests
                 usedKeys.Add(match.Groups[1].Value);
         }
         usedKeys.RemoveWhere(key=>key.EndsWith(".",StringComparison.Ordinal)||
-            key=="breeding.json");
+            key=="breeding.json"||key.StartsWith("breeding.unlock.",StringComparison.Ordinal));
         foreach(var key in usedKeys)
         {
             Assert.True(english.ContainsKey(key),$"Missing English key '{key}'.");

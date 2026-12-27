@@ -31,15 +31,30 @@ internal static class GenotypeSignature
         var material=record.Material;
         if(material.Identity.Schema!=schema.Identity)return null;
         if(material.Ploidy<0)return null;
+        return ComputeLayout(material.Identity.SpeciesId,schema,material.Kind,material.Ploidy,
+            material.Chromosomes,material.Genes,material.CopyIndices);
+    }
+
+    /// <summary>
+    /// 以已分离的基因、染色体副本数与副本位置直接计算同一规范化签名，避免迁移布局搜索为每次尝试
+    /// 构造完整材料对象与包装字典；不写材料、不改规则。
+    /// </summary>
+    internal static string? ComputeLayout(string? speciesId,GenomeSchema? schema,GeneticMaterialKind kind,
+        int ploidy,IReadOnlyDictionary<int,int>? chromosomes,
+        IReadOnlyDictionary<string,IReadOnlyList<string>>? genes,
+        IReadOnlyDictionary<string,IReadOnlyList<int>>? copyIndices)
+    {
+        if(string.IsNullOrWhiteSpace(speciesId)||schema==null||schema.Identity==null||
+            chromosomes==null||genes==null||copyIndices==null||ploidy<0)return null;
         var builder=new StringBuilder();
-        builder.Append(material.Identity.SpeciesId).Append('|')
-            .Append(material.Identity.Schema.Id).Append('|')
-            .Append(material.Identity.Schema.Version).Append('|')
-            .Append((int)material.Kind).Append('|')
-            .Append(material.Ploidy);
+        builder.Append(speciesId).Append('|')
+            .Append(schema.Identity.Id).Append('|')
+            .Append(schema.Identity.Version).Append('|')
+            .Append((int)kind).Append('|')
+            .Append(ploidy);
         foreach(var chromosome in schema.Chromosomes.OrderBy(item=>item.Number))
         {
-            int copies=material.Chromosomes.GetValueOrDefault(chromosome.Number,material.Ploidy);
+            int copies=chromosomes.GetValueOrDefault(chromosome.Number,ploidy);
             if(copies<0)return null;
             var loci=schema.Loci.Where(locus=>locus.Chromosome==chromosome.Number)
                 .OrderBy(locus=>locus.Id,StringComparer.Ordinal).ToArray();
@@ -47,8 +62,12 @@ internal static class GenotypeSignature
             for(int j=0;j<loci.Length;j++)
             {
                 var locus=loci[j];
-                if(!CopyPositions.TryGet(material,locus.Id,chromosome.Number,out var indices))return null;
-                if(!material.Genes.TryGetValue(locus.Id,out var alleles))continue;
+                if(!genes.TryGetValue(locus.Id,out var alleles))continue;
+                if(!copyIndices.TryGetValue(locus.Id,out var indices)||indices==null)
+                {
+                    if(alleles.Count!=copies)return null;
+                    indices=Enumerable.Range(0,copies).ToArray();
+                }
                 for(int k=0;k<indices.Count;k++)
                 {
                     if(k>=alleles.Count)return null;
@@ -120,6 +139,10 @@ internal static class CodexDiscovery
         {
             return DiscoveryChange.Invalid;
         }
+        var genotypeSchema=catalog.Schemas.FirstOrDefault(item=>item!=null&&item.Identity==species.Schema);
+        if(genotypeSchema==null)return DiscoveryChange.Invalid;
+        bool legacyChanged=mode==ObserveMode.Observe&&
+            DefinitionKeyMigration.TryResolveObservedLegacy(state,record,species,genotypeSchema);
         var phenotype=new List<string>();
         if(mode==ObserveMode.Observe&&genetic.Kind==GeneticMaterialKind.Individual)
         {
@@ -138,7 +161,7 @@ internal static class CodexDiscovery
                 return DiscoveryChange.Invalid;
             }
         }
-        bool changed=false;
+        bool changed=legacyChanged;
         bool speciesDiscovered=false;
         var traitsAdded=new List<string>();
         var entry=state.Species.FirstOrDefault(item=>
@@ -179,17 +202,13 @@ internal static class CodexDiscovery
                 GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype)&&
                 GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles))
             {
-                var genotypeSchema=catalog.Schemas.FirstOrDefault(item=>item!=null&&item.Identity==species.Schema);
-                if(genotypeSchema!=null)
-                {
-                    var genotypeKey=GenotypeSignature.Compute(record,genotypeSchema);
-                    if(!string.IsNullOrWhiteSpace(genotypeKey)&&
-                        RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,
-                            genetic.Ploidy,genotypeKey!,genetic.Genes))
-                        changed=true;
-                    if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))
-                        changed=true;
-                }
+                var genotypeKey=GenotypeSignature.Compute(record,genotypeSchema);
+                if(!string.IsNullOrWhiteSpace(genotypeKey)&&
+                    RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,
+                        genetic.Ploidy,genotypeKey!,genetic.Genes))
+                    changed=true;
+                if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))
+                    changed=true;
             }
             foreach(var effectId in phenotype)
             {
@@ -237,6 +256,7 @@ internal static class CodexDiscovery
         if(species==null||species.Schema!=genetic.Identity.Schema)return false;
         var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==species.Schema);
         if(schema==null)return false;
+        bool legacyChanged=DefinitionKeyMigration.TryResolveObservedLegacy(state,record,species,schema);
         string? key;
         try
         {
@@ -248,7 +268,7 @@ internal static class CodexDiscovery
             return false;
         }
         if(string.IsNullOrWhiteSpace(key))return false;
-        bool changed=false;
+        bool changed=legacyChanged;
         if(RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Ploidy,key,
             genetic.Genes))
             changed=true;
@@ -299,8 +319,12 @@ internal static class CodexDiscovery
             !string.Equals(genetic.Identity.SpeciesId,parent.SpeciesId,StringComparison.Ordinal)||
             !string.Equals(genetic.Identity.Schema.Id,parent.SchemaId,StringComparison.Ordinal)||
             genetic.Identity.Schema.Version!=parent.SchemaVersion)return false;
+        var species=catalog.Species.FirstOrDefault(item=>item!=null&&
+            string.Equals(item.Id,genetic.Identity.SpeciesId,StringComparison.Ordinal));
+        if(species==null||species.Schema!=genetic.Identity.Schema)return false;
         var schema=catalog.Schemas.FirstOrDefault(item=>item.Identity==genetic.Identity.Schema);
         if(schema==null)return false;
+        bool legacyChanged=DefinitionKeyMigration.TryResolveObservedLegacy(state,record,species,schema);
         string? key;
         try
         {
@@ -313,7 +337,7 @@ internal static class CodexDiscovery
         }
         if(string.IsNullOrWhiteSpace(key)||!string.Equals(key,parent.GenotypeKey,StringComparison.Ordinal))
             return false;
-        bool changed=false;
+        bool changed=legacyChanged;
         if(RecordGenotypeKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Ploidy,key,
             genetic.Genes))changed=true;
         if(RecordAlleleKnowledge(state,genetic.Identity.SpeciesId,genetic.Identity.Schema,genetic.Genes))

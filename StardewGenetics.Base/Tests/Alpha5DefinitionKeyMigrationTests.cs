@@ -64,6 +64,60 @@ public sealed class Alpha5DefinitionKeyMigrationTests
     private static GenomeSchema Schema(GeneticsCatalog catalog,SpeciesDefinition species)=>
         catalog.Schemas.Single(schema=>schema.Identity==species.Schema);
 
+    private static GeneticRecord SparseHighCopyStrawberry(GeneticsCore core,SpeciesDefinition strawberry,
+        GenomeSchema currentSchema,GenomeSchema oldSchema)
+    {
+        var current=core.InitialMaterials.Create(strawberry.Id);
+        var old=WithoutLoci(current,Added);
+        var copies=old.Material.Chromosomes.ToDictionary(pair=>pair.Key,_=>8);
+        var genes=old.Material.Genes.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        var indices=new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal);
+        foreach(string locus in genes.Keys)
+            indices[locus]=Array.AsReadOnly(new[]{0,1,2,3});
+        var material=old.Material with
+        {
+            Identity=old.Material.Identity with { Schema=oldSchema.Identity },
+            Ploidy=4,
+            Chromosomes=new System.Collections.ObjectModel.ReadOnlyDictionary<int,int>(copies),
+            Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes),
+            CopyIndices=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<int>>(indices)
+        };
+        return new GeneticRecord(1,material);
+    }
+
+    private static GeneticRecord ExtendLegacySparse(GeneticRecord oldRecord,
+        GeneticsCore core,SpeciesDefinition strawberry,GenomeSchema currentSchema)
+    {
+        var currentFingerprint=core.InitialMaterials.Create(strawberry.Id).Material.Identity.RuleFingerprint!;
+        var genes=oldRecord.Material.Genes.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        var indices=oldRecord.Material.CopyIndices.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<int>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        foreach(string added in Added)
+        {
+            var locus=currentSchema.Loci.Single(item=>item.Id==added);
+            int copies=oldRecord.Material.Chromosomes.GetValueOrDefault(locus.Chromosome,
+                oldRecord.Material.Ploidy);
+            string allele=strawberry.InitialGenes[added][0];
+            genes[added]=Array.AsReadOnly(Enumerable.Repeat(allele,copies).ToArray());
+            indices[added]=Array.AsReadOnly(Enumerable.Range(0,copies).ToArray());
+        }
+        return oldRecord with
+        {
+            Material=oldRecord.Material with
+            {
+                Identity=oldRecord.Material.Identity with
+                {
+                    Schema=currentSchema.Identity,
+                    RuleFingerprint=currentFingerprint
+                },
+                Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(genes),
+                CopyIndices=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<int>>(indices)
+            }
+        };
+    }
+
     [Fact]
     public void VarietyKeysMigrateForEverySpeciesWithoutAddingLociAbsentFromTheirTemplate()
     {
@@ -382,5 +436,173 @@ public sealed class Alpha5DefinitionKeyMigrationTests
             BaseDefinitionKeyMigrationCoordinator.Reset();
             HostDefinitionMigrationGate.Clear();
         }
+    }
+
+    [Fact]
+    public void SparseHighCopyLegacyHashesArePreservedAndResolvedOnlyFromEquivalentEvidence()
+    {
+        var (core,catalog)=B2TestSupport.LoadOfficial();
+        var strawberry=Species(catalog,BaseOfficialContent.StrawberrySpeciesId);
+        var currentSchema=Schema(catalog,strawberry);
+        var oldSchema=OldSchema(currentSchema);
+        var oldRecord=SparseHighCopyStrawberry(core,strawberry,currentSchema,oldSchema);
+        string? oldKey=GenotypeSignature.Compute(oldRecord,oldSchema);
+        Assert.NotNull(oldKey);
+        var state=new CodexSaveState();
+        state.Genotypes.Add(new GenotypeKnowledgeEntry
+        {
+            SpeciesId=strawberry.Id,
+            SchemaId=currentSchema.Identity.Id,
+            SchemaVersion=currentSchema.Identity.Version,
+            Ploidy=oldRecord.Material.Ploidy,
+            Level=KnowledgeLevel.Observed,
+            GenotypeKey=oldKey!,
+            Genes=GeneEntries(oldRecord)
+        });
+        state.Detections.Add(new MaterialDetectionEntry
+        {
+            MaterialId="legacy-sparse-material",
+            SpeciesId=strawberry.Id,
+            SchemaId=currentSchema.Identity.Id,
+            SchemaVersion=currentSchema.Identity.Version,
+            GenotypeKey=oldKey!,
+            Level=KnowledgeLevel.Mastered
+        });
+
+        var preserved=DefinitionKeyMigration.MigrateCodex(state,catalog,out var unchanged);
+        Assert.True(preserved.Success,preserved.Error);
+        Assert.False(preserved.Changed);
+        Assert.Equal(1,preserved.PreservedLegacy);
+        Assert.Same(state,unchanged);
+        Assert.Equal(oldKey,Assert.Single(state.Genotypes).GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Observed,Assert.Single(state.Genotypes).Level);
+        Assert.Equal(oldKey,Assert.Single(state.Detections).GenotypeKey);
+
+        var defaultExtension=ExtendLegacySparse(oldRecord,core,strawberry,currentSchema);
+        string expectedKey=GenotypeSignature.Compute(defaultExtension,currentSchema)!;
+        var viaMaterial=DefinitionKeyMigration.MigrateCodex(state,catalog,new[]{defaultExtension},null,
+            out var migratedMaterial);
+        Assert.True(viaMaterial.Success,viaMaterial.Error);
+        Assert.True(viaMaterial.Changed);
+        Assert.Equal(0,viaMaterial.PreservedLegacy);
+        var materialEntry=Assert.Single(migratedMaterial!.Genotypes);
+        Assert.Equal(expectedKey,materialEntry.GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Observed,materialEntry.Level);
+        Assert.Equal(expectedKey,Assert.Single(migratedMaterial.Detections).GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Mastered,Assert.Single(migratedMaterial.Detections).Level);
+
+        var favorableGenes=defaultExtension.Material.Genes.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        var favorableCopies=oldRecord.Material.Chromosomes.GetValueOrDefault(
+            currentSchema.Loci.Single(locus=>locus.Id==BaseOfficialContent.ContinuousHarvestLocusId).Chromosome);
+        var favorableAlleles=Enumerable.Repeat(BaseOfficialContent.ContinuousHarvestUnfavorableAlleleId,
+            favorableCopies).ToArray();
+        favorableAlleles[0]=BaseOfficialContent.ContinuousHarvestAlleleId;
+        favorableGenes[BaseOfficialContent.ContinuousHarvestLocusId]=Array.AsReadOnly(favorableAlleles);
+        var favorable=defaultExtension with
+        {
+            Material=defaultExtension.Material with
+            {
+                Genes=new System.Collections.ObjectModel.ReadOnlyDictionary<string,IReadOnlyList<string>>(
+                    favorableGenes)
+            }
+        };
+        string favorableKey=GenotypeSignature.Compute(favorable,currentSchema)!;
+        Assert.NotEqual(favorableKey,expectedKey);
+        var viaFavorable=DefinitionKeyMigration.MigrateCodex(state,catalog,new[]{favorable},null,
+            out var migratedFavorable);
+        Assert.True(viaFavorable.Success,viaFavorable.Error);
+        Assert.Equal(expectedKey,Assert.Single(migratedFavorable!.Genotypes).GenotypeKey);
+        Assert.NotEqual(favorableKey,Assert.Single(migratedFavorable.Genotypes).GenotypeKey);
+
+        var varieties=new VarietySaveState();
+        Assert.True(VarietyGenotypeIdentity.TryCreate(oldRecord,oldSchema,out string? oldVarietyKey));
+        varieties.Varieties.Add(new VarietyRecord("var-000000000000000000000000000001",strawberry.Id,
+            oldVarietyKey!,"Legacy Sparse",3));
+        var viaVariety=DefinitionKeyMigration.MigrateCodex(state,catalog,null,varieties,out var migratedVariety);
+        Assert.True(viaVariety.Success,viaVariety.Error);
+        Assert.Equal(expectedKey,Assert.Single(migratedVariety!.Genotypes).GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Observed,Assert.Single(migratedVariety.Genotypes).Level);
+
+        var tracked=B2TestSupport.TrackMaterial(core,defaultExtension,"legacy-sparse-material");
+        var liveState=new CodexSaveState();
+        liveState.Genotypes.Add(new GenotypeKnowledgeEntry
+        {
+            SpeciesId=strawberry.Id,
+            SchemaId=currentSchema.Identity.Id,
+            SchemaVersion=currentSchema.Identity.Version,
+            Ploidy=oldRecord.Material.Ploidy,
+            Level=KnowledgeLevel.Observed,
+            GenotypeKey=oldKey!,
+            Genes=GeneEntries(oldRecord)
+        });
+        liveState.Detections.Add(new MaterialDetectionEntry
+        {
+            MaterialId="legacy-sparse-material",
+            SpeciesId=strawberry.Id,
+            SchemaId=currentSchema.Identity.Id,
+            SchemaVersion=currentSchema.Identity.Version,
+            GenotypeKey=oldKey!,
+            Level=KnowledgeLevel.Mastered
+        });
+        var observed=CodexDiscovery.Observe(liveState,tracked,ObserveMode.Observe,ResearchDifficulty.Casual,
+            catalog,core.Query);
+        Assert.Equal(DiscoveryOutcome.Changed,observed);
+        var liveEntry=Assert.Single(liveState.Genotypes);
+        Assert.Equal(expectedKey,liveEntry.GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Observed,liveEntry.Level);
+        Assert.Equal(expectedKey,Assert.Single(liveState.Detections).GenotypeKey);
+        _=CodexDiscovery.Observe(liveState,tracked,ObserveMode.Observe,ResearchDifficulty.Casual,
+            catalog,core.Query);
+        Assert.Single(liveState.Genotypes);
+        Assert.Equal(expectedKey,Assert.Single(liveState.Genotypes).GenotypeKey);
+
+        var favorableTracked=B2TestSupport.TrackMaterial(core,favorable,"legacy-favorable-material");
+        var favorableState=new CodexSaveState();
+        favorableState.Genotypes.Add(new GenotypeKnowledgeEntry
+        {
+            SpeciesId=strawberry.Id,
+            SchemaId=currentSchema.Identity.Id,
+            SchemaVersion=currentSchema.Identity.Version,
+            Ploidy=oldRecord.Material.Ploidy,
+            Level=KnowledgeLevel.Observed,
+            GenotypeKey=oldKey!,
+            Genes=GeneEntries(oldRecord)
+        });
+        var favorableObserved=CodexDiscovery.Observe(favorableState,favorableTracked,ObserveMode.Observe,
+            ResearchDifficulty.Hard,catalog,core.Query);
+        Assert.Equal(DiscoveryOutcome.Changed,favorableObserved);
+        Assert.Equal(expectedKey,Assert.Single(favorableState.Genotypes).GenotypeKey);
+        Assert.Equal(KnowledgeLevel.Observed,Assert.Single(favorableState.Genotypes).Level);
+        Assert.DoesNotContain(favorableState.Genotypes,entry=>entry.GenotypeKey==favorableKey);
+    }
+
+    [Fact]
+    public void RuntimeMigrationUsesScopedHostEvidenceAndReadsVarietyEvidenceReadOnly()
+    {
+        var (core,catalog)=B2TestSupport.LoadOfficial();
+        var strawberry=Species(catalog,BaseOfficialContent.StrawberrySpeciesId);
+        var record=WithoutLoci(core.InitialMaterials.Create(strawberry.Id),Added);
+        HostDefinitionMigrationGate.Clear();
+        try
+        {
+            HostDefinitionMigrationGate.SetEvidence("save-evidence",new[]{record});
+            Assert.Single(HostDefinitionMigrationGate.GetEvidence("save-evidence"));
+            Assert.Empty(HostDefinitionMigrationGate.GetEvidence("other-save"));
+            Assert.Empty(HostDefinitionMigrationGate.GetEvidence(null));
+            HostDefinitionMigrationGate.Clear();
+            Assert.Empty(HostDefinitionMigrationGate.GetEvidence("save-evidence"));
+        }
+        finally
+        {
+            HostDefinitionMigrationGate.Clear();
+        }
+        string runtime=File.ReadAllText(Path.Combine(B2TestSupport.RepoRoot(),
+            "StardewGenetics.Base","CodexRuntime.cs"));
+        Assert.Contains("HostDefinitionMigrationGate.GetEvidence(Constants.SaveFolderName",runtime,
+            StringComparison.Ordinal);
+        Assert.Contains("ReadVarietyEvidenceForMigration()",runtime,StringComparison.Ordinal);
+        Assert.Contains("migration.PreservedLegacy",runtime,StringComparison.Ordinal);
+        Assert.Contains("VarietySaveStateCodec.TryDecode(raw,out var state)",runtime,StringComparison.Ordinal);
     }
 }

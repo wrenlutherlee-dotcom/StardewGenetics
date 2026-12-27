@@ -736,7 +736,9 @@ public sealed class AlphaR04R2AGeneticsVisibilityTests
 
         // Host 公共契约与能力位未新增/未变化；BaseHostApiContract 仍要求既有能力集合。
         Assert.Equal("0.3.0-alpha",GeneticsApiVersion.Current);
-        Assert.False(BaseHostApiContract.RequiredCapabilities.HasFlag((HostApiCapabilities)(1<<19)));
+        Assert.True(BaseHostApiContract.RequiredCapabilities.HasFlag(HostApiCapabilities.SeedPricing));
+        Assert.True(BaseHostApiContract.RequiredCapabilities.HasFlag(HostApiCapabilities.GameteEngineering));
+        Assert.True(BaseHostApiContract.RequiredCapabilities.HasFlag(HostApiCapabilities.CropEnvironment));
         Assert.Equal(HostApiCapabilities.MaterialEligibility,BaseHostApiContract.RequiredCapabilities&
             HostApiCapabilities.MaterialEligibility);
 

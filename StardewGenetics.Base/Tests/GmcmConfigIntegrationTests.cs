@@ -77,11 +77,11 @@ public sealed class GmcmConfigIntegrationTests
             Assert.Contains($"\"{key}\"",bindings,StringComparison.Ordinal);
         }
         Assert.Equal(5,Regex.Matches(adapter,@"api\.AddKeybind\(").Count);
-        Assert.Equal(3,Regex.Matches(adapter,@"api\.AddBoolOption\(").Count);
+        Assert.Equal(4,Regex.Matches(adapter,@"api\.AddBoolOption\(").Count);
         Assert.Single(Regex.Matches(adapter,@"api\.AddTextOption\(").Cast<System.Text.RegularExpressions.Match>());
         foreach(var option in new[]
                 {
-                    "ShowGeneticTooltips","ShowInspectHints","ShowTastingFeedback"
+                    "ShowGeneticTooltips","ShowInspectHints","ShowTastingFeedback","ShowExperienceFeedback"
                 })
         {
             Assert.Contains($"\"{option}\"",bindings,StringComparison.Ordinal);
@@ -102,7 +102,8 @@ public sealed class GmcmConfigIntegrationTests
             "gmcm.uproot-modifier.name","gmcm.uproot-modifier.tooltip",
             "gmcm.show-tooltips.name","gmcm.show-tooltips.tooltip",
             "gmcm.show-inspect-hints.name","gmcm.show-inspect-hints.tooltip",
-            "gmcm.show-tasting-feedback.name","gmcm.show-tasting-feedback.tooltip"
+            "gmcm.show-tasting-feedback.name","gmcm.show-tasting-feedback.tooltip",
+            "gmcm.show-experience-feedback.name","gmcm.show-experience-feedback.tooltip"
         };
         var english=LoadTranslations("default.json");
         var chinese=LoadTranslations("zh.json");

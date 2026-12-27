@@ -1462,12 +1462,18 @@ internal sealed class CodexRuntime
         bool migrationChanged=false;
         if(writable)
         {
-            var migration=DefinitionKeyMigration.MigrateCodex(state,catalog,out var migratedState);
+            var migration=DefinitionKeyMigration.MigrateCodex(state,catalog,
+                HostDefinitionMigrationGate.GetEvidence(Constants.SaveFolderName??string.Empty),
+                ReadVarietyEvidenceForMigration(),out var migratedState);
             if(migration.Success&&migratedState!=null)
             {
                 state=migratedState;
                 migrationChanged=migration.Changed;
                 migrationSucceeded=true;
+                if(migration.PreservedLegacy>0)
+                    monitor.Log(
+                        $"Base codex key migration preserved {migration.PreservedLegacy} historical genotype key(s) whose chromosome layout needs later material or variety evidence; no knowledge was deleted.",
+                        LogLevel.Info);
             }
             else
             {
@@ -1497,6 +1503,20 @@ internal sealed class CodexRuntime
         nextProgressionBackfillTick=tickCounter;
         if(Context.IsMultiplayer&&status.Role==HostMultiplayerRole.Host)SendHostSnapshot();
         monitor.Log($"Base codex session loaded (writable={writable}).",LogLevel.Info);
+    }
+
+    /// <summary>只读解码既有品种记录作为图鉴旧哈希的布局旁证；失败时不阻断图鉴迁移或改写品种数据。</summary>
+    private VarietySaveState? ReadVarietyEvidenceForMigration()
+    {
+        try
+        {
+            string? raw=helper.Data.ReadSaveData<string>(VarietyContract.SaveDataKey);
+            return VarietySaveStateCodec.TryDecode(raw,out var state)?state:null;
+        }
+        catch(Exception)
+        {
+            return null;
+        }
     }
 
     private void ObserveInventoryEncounter()

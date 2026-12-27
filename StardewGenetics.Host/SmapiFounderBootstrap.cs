@@ -349,7 +349,7 @@ internal sealed class SmapiFounderBootstrap
 
     private sealed record BindingCandidate(BindingTarget Target,string MaterialId,string Fingerprint,
         string? Population,TrackedMaterial? Parent,SmapiHarvestSupplementHook.Source? Source,
-        Func<GeneticRecord,bool>? Predicate);
+        GeneticRecord? Selected);
 
     /// <summary>判断现有普通植株是否具有明确的植物及对应收获物映射；野种与非作物仍沿用原版。</summary>
     internal bool IsEligibleUnboundPlant(Crop crop)=>
@@ -529,7 +529,7 @@ internal sealed class SmapiFounderBootstrap
             }
             if(current.Lifecycle.Find(materialId)!=null||current.Lifecycle.FindCarrier(materialId)!=null)return Reject();
 
-            Func<GeneticRecord,bool>? predicate=null;
+            GeneticRecord? selected=null;
             // 优先匹配已观察花色；不存在匹配默认基因型时保留物品原色，按默认群体登记。
             if(parent==null)
             {
@@ -548,15 +548,11 @@ internal sealed class SmapiFounderBootstrap
                 {
                     var founderRandom=random.Create(saveId,"founder",materialId,fingerprint);
                     var selection=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects);
-                    var selected=selection.Select(core.InitialMaterials,species,color,founderRandom,population);
+                    selected=selection.Select(core.InitialMaterials,species,color,founderRandom,population);
                     // Unknown third-party color is not evidence of a particular genotype; keep the physical color and use the default founder.
-                    if(selected!=null)predicate=record=>record.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
-                        record.Material.Genes.Count==selected.Material.Genes.Count&&
-                        record.Material.Genes.All(pair=>selected.Material.Genes.TryGetValue(pair.Key,out var alleles)&&
-                            pair.Value.SequenceEqual(alleles));
                 }
             }
-            candidates.Add(new(target,materialId,fingerprint,population,parent,source,predicate));
+            candidates.Add(new(target,materialId,fingerprint,population,parent,source,selected));
         }
         if(candidates.Count==0)
         {
@@ -597,13 +593,19 @@ internal sealed class SmapiFounderBootstrap
                                 observed.Quantity,time,transactionId+":"+candidate.MaterialId,parent.Level);
                         else
                         {
-                            var founderRandom=random.Create(saveId,"founder",candidate.MaterialId,candidate.Fingerprint);
-                            var founder=core.InitialMaterials.CreateTrackedFounder(state,observed.SpeciesId!,
-                                candidate.MaterialId,observed.Quantity,time,
-                                HostStableIdentity.Derive(secret,"founder-event",candidate.MaterialId),
-                                HostStableIdentity.Derive(secret,"founder-node",candidate.MaterialId),
-                                HostStableIdentity.Derive(secret,"founder-family",candidate.MaterialId),
-                                founderRandom,candidate.Population,HistoryLevel.Basic,candidate.Predicate);
+                            var founder=candidate.Selected!=null
+                                ?core.InitialMaterials.CreateTrackedFounder(state,candidate.Selected,observed.SpeciesId!,
+                                    candidate.MaterialId,observed.Quantity,time,
+                                    HostStableIdentity.Derive(secret,"founder-event",candidate.MaterialId),
+                                    HostStableIdentity.Derive(secret,"founder-node",candidate.MaterialId),
+                                    HostStableIdentity.Derive(secret,"founder-family",candidate.MaterialId))
+                                :core.InitialMaterials.CreateTrackedFounder(state,observed.SpeciesId!,
+                                    candidate.MaterialId,observed.Quantity,time,
+                                    HostStableIdentity.Derive(secret,"founder-event",candidate.MaterialId),
+                                    HostStableIdentity.Derive(secret,"founder-node",candidate.MaterialId),
+                                    HostStableIdentity.Derive(secret,"founder-family",candidate.MaterialId),
+                                    random.Create(saveId,"founder",candidate.MaterialId,candidate.Fingerprint),
+                                    candidate.Population,HistoryLevel.Basic,null);
                             if(founder.Material.Kind!=GeneticMaterialKind.Individual||
                                 founder.Material.Identity.SpeciesId!=observed.SpeciesId)return false;
                         }

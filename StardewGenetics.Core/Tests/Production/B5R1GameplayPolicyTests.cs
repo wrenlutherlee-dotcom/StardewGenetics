@@ -914,7 +914,7 @@ public sealed class B5R1GameplayPolicyTests
             Assert.Equal(23,doc.RootElement.GetProperty("GoldCost").GetInt32());
             Assert.Equal(30,doc.RootElement.GetProperty("BaseGoldCost").GetInt32());
         }
-        Assert.Equal("core.active",env.Current().Lifecycle.Find("parent-1")!.State);
+        Assert.Equal("core.consumed",env.Current().Lifecycle.Find("parent-1")!.State);
         Assert.True(HostGameplayRemainderCodec.TryReadExtension(env.Current(),out var afterRem,out int remRev,out _));
         Assert.Equal(0,remRev);
         Assert.Empty(afterRem.Entries);

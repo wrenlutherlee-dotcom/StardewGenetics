@@ -389,7 +389,7 @@ public sealed class AlphaR05R1BreedingRecoveryTests:IDisposable
         var selfBatch=Assert.Single(selfState.Batches);
         Assert.Equal(HostBreedingPersistedStatus.InProgress,selfBatch.Status);
         Assert.Equal("p1",selfBatch.Parents.Single().MaterialId);
-        Assert.Equal("core.active",env.Restore(session.Store.Read())!.Lifecycle.Find("p1")!.State);
+        Assert.Equal("core.consumed",env.Restore(session.Store.Read())!.Lifecycle.Find("p1")!.State);
 
         // 连续执行杂交批次：使用同一 Host 库存、会话与日志链。
         var crossRecord=env.Restore(session.Store.Read())!.Lifecycle;

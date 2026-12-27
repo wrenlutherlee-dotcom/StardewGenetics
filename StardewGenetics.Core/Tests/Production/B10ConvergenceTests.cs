@@ -111,11 +111,14 @@ public sealed class B10ConvergenceTests
         Assert.Contains("GrowthActionSelection.Select(plan)",growth,StringComparison.Ordinal);
 
         string founder=Read("StardewGenetics.Host","SmapiFounderBootstrap.cs");
-        int prefilter=founder.IndexOf("MayContainMappedBootstrapCandidate(player,allowMappedHarvest,onlyIndex)",
+        int prefilter=founder.IndexOf(
+            "var targets=CollectUnboundBindingTargets(player,allowMappedHarvest,onlyIndex,includeWorld);",
             StringComparison.Ordinal);
-        int initialRead=founder.IndexOf("var initialSnapshot=session.Store.Read();",StringComparison.Ordinal);
+        int initialRead=founder.IndexOf("var snapshot=session.Store.Read();",prefilter,
+            StringComparison.Ordinal);
         Assert.True(prefilter>=0&&initialRead>prefilter);
-        Assert.Contains("private bool MayContainMappedBootstrapCandidate",founder,StringComparison.Ordinal);
+        Assert.Contains("private string? ResolveItemSpecies(Item? item,bool explicitHarvestInput)",founder,
+            StringComparison.Ordinal);
         Assert.Contains("SmapiBatchHook.IsManaged(item)",founder,StringComparison.Ordinal);
 
         string plantSite=Read("StardewGenetics.Host","HostPlantSite.cs");

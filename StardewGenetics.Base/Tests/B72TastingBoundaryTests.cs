@@ -227,7 +227,7 @@ public sealed class B72TastingBoundaryTests
     public void FeedbackDisabledStillRecordsAndSaveLifecycleClearsSnapshots()
     {
         string runtime=ReadProduction("StardewGenetics.Base/TastingRuntime.cs");
-        int recordIndex=runtime.IndexOf("var result=controller.TryRecord(",StringComparison.Ordinal);
+        int recordIndex=runtime.IndexOf("result=controller.TryRecord(",StringComparison.Ordinal);
         int feedbackIndex=runtime.IndexOf("if(config.ShowTastingFeedback)",StringComparison.Ordinal);
         Assert.True(recordIndex>0);
         Assert.True(feedbackIndex>recordIndex);

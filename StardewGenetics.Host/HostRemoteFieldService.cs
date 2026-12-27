@@ -185,28 +185,25 @@ internal sealed class HostRemoteFieldService
         var geneticTime=time();
         if(geneticTime==null)return new(RemoteTransactionStatus.Rejected);
         var founderRandom=random.Create(saveId,"founder",materialId,transactionFingerprint);
-        Func<GeneticRecord,bool>? founderPredicate=null;
+        GeneticRecord? selected=null;
         if(slot.PackedColor is { } packed)
         {
             var flowerColor=new FlowerColor((byte)(packed&0xFF),(byte)((packed>>8)&0xFF),(byte)((packed>>16)&0xFF));
-            var selected=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects)
+            selected=new FlowerFounderSelection(core.Validation,core.Phenotypes,core.Effects)
                 .Select(core.InitialMaterials,speciesId,flowerColor,founderRandom);
             if(selected==null)return new(RemoteTransactionStatus.Rejected);
-            founderPredicate=candidate=>
-                candidate.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
-                candidate.Material.Genes.Count==selected.Material.Genes.Count&&
-                candidate.Material.Genes.All(pair=>
-                    selected.Material.Genes.TryGetValue(pair.Key,out var alleles)&&
-                    pair.Value.SequenceEqual(alleles));
         }
         var preparedResult=new CoreTransactions(store,restore).Prepare(
             coreTransactionId,transactionFingerprint,current.Revision,restoreState=>
             {
                 try
                 {
-                    var founder=core.InitialMaterials.CreateTrackedFounder(restoreState,
-                        speciesId,materialId,slot.Quantity,geneticTime,eventId,nodeId,familyId,
-                        founderRandom,HistoryLevel.Basic,founderPredicate);
+                    var founder=selected!=null
+                        ? core.InitialMaterials.CreateTrackedFounder(restoreState,selected,speciesId,materialId,
+                            slot.Quantity,geneticTime,eventId,nodeId,familyId)
+                        : core.InitialMaterials.CreateTrackedFounder(restoreState,
+                            speciesId,materialId,slot.Quantity,geneticTime,eventId,nodeId,familyId,
+                            founderRandom,HistoryLevel.Basic,null);
                     return founder.Material.Kind==GeneticMaterialKind.Individual&&
                         founder.Material.Identity.SpeciesId==speciesId;
                 }
@@ -794,4 +791,3 @@ internal sealed class HostRemoteFieldService
     private static uint PackColor(FlowerColor color)
         =>(uint)(color.Red|(color.Green<<8)|(color.Blue<<16)|(255<<24));
 }
-

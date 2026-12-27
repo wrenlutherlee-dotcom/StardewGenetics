@@ -670,8 +670,8 @@ public sealed class B5R2KnowledgeAndPredictionTests
             .Select(property=>property.Name).OrderBy(name=>name,StringComparer.Ordinal).ToArray();
         Assert.Equal(new[]
         {
-            "Alleles","Contributions","Detections","Difficulty","Genotypes","PracticeStates",
-            "RecentPracticeEvents","ResearchAwards","Species","Traits","Version"
+            "Alleles","Contributions","Detections","Difficulty","Genotypes","NpcPreferenceDiscoveries",
+            "PracticeStates","RecentPracticeEvents","ResearchAwards","Species","Traits","Version"
         },properties);
         Assert.Equal(2,CodexSaveState.CurrentVersion);
 

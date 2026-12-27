@@ -1111,6 +1111,9 @@ public sealed class ModEntry : Mod
                 }
             }
             save=recoveredSession??HostSaveSession.Open(core,saveId,sessionSaved);
+            HostDefinitionMigrationGate.SetEvidence(saveId,
+                save.Store.Read().Lifecycle.Materials.Select(item=>item?.Record)
+                    .Where(record=>record!=null).Select(record=>record!));
             if(preparedDefinitionMigration)
             {
                 // Host 可独立于 Base 使用；只有官方 Base 已加载且当前确为单人主机时才等待其

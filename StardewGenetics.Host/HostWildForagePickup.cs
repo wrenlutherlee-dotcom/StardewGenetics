@@ -653,13 +653,6 @@ internal static class HostWildForagePickupPlanner
             selected=core.InitialMaterials.Select(speciesId,selectionRandom,null,population);
             if(selected==null)return HostWildForagePickupPlan.Rejected("wild-core-prepare-failed");
         }
-        Func<GeneticRecord,bool> founderPredicate=candidate=>
-            candidate.Material.Identity.SpeciesId==selected.Material.Identity.SpeciesId&&
-            candidate.Material.Genes.Count==selected.Material.Genes.Count&&
-            candidate.Material.Genes.All(pair=>
-                selected.Material.Genes.TryGetValue(pair.Key,out var alleles)&&
-                pair.Value.SequenceEqual(alleles));
-
         var skeletons=new List<AllocationSkeleton>();
         int remaining=request.DesiredQuantity;
         foreach(var slot in orderedSlots)
@@ -802,15 +795,13 @@ internal static class HostWildForagePickupPlanner
         string familyId=HostStableIdentity.Derive(secret,"founder-family",materialId);
         string eventId=HostStableIdentity.Derive(secret,"founder-event",materialId);
         string payload=HostWildForagePickupEvidenceCodec.SerializeEvent(evidence);
-        var creationRandom=HostWildForageIdentity.CreateRandom(secret,request.SaveId,batchKey);
         var preparedResult=new CoreTransactions(store,Restore).Prepare(transactionId,transactionFingerprint,
             snapshot.Revision,state=>
             {
                 try
                 {
-                    var founder=core.InitialMaterials.CreateTrackedFounder(state,speciesId,materialId,
-                        actualQuantity,request.Time,eventId,nodeId,familyId,creationRandom,population,
-                        HistoryLevel.Basic,founderPredicate);
+                    var founder=core.InitialMaterials.CreateTrackedFounder(state,selected,speciesId,materialId,
+                        actualQuantity,request.Time,eventId,nodeId,familyId);
                     if(founder.Material.Kind!=GeneticMaterialKind.Individual||
                         founder.Material.Identity.SpeciesId!=speciesId)return false;
                     foreach(var operation in mergeOperations)
