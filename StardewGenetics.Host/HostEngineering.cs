@@ -23,32 +23,32 @@ internal static class HostEngineeringKeys
 }
 
 /// <summary>B6.2 即时工程稳定错误代码；所有预览/执行失败均不产生部分资源或身份变化</summary>
-internal static class HostEngineeringErrors
+public static class HostEngineeringErrors
 {
-    internal const string InvalidRequest="host.engineering.invalid_request";
-    internal const string InvalidState="host.engineering.invalid_state";
-    internal const string InventoryInvalid="host.engineering.inventory_invalid";
-    internal const string SourceChanged="host.engineering.source_changed";
-    internal const string TargetChanged="host.engineering.target_changed";
-    internal const string RoleInvalid="host.engineering.role_invalid";
-    internal const string CarrierChanged="host.engineering.carrier_changed";
-    internal const string CarrierInsufficient="host.engineering.carrier_insufficient";
-    internal const string BlankCarrierInsufficient="host.engineering.blank_carrier_insufficient";
-    internal const string InvalidStackBinding="host.engineering.invalid_stack_binding";
-    internal const string ContainerUnsupported="host.engineering.container_unsupported";
-    internal const string ContainerForbidden="host.engineering.container_forbidden";
-    internal const string ContainerUnavailable="host.engineering.container_unavailable";
-    internal const string TargetInvalid="host.engineering.target_invalid";
-    internal const string NoOutputSpace="host.engineering.no_output_space";
-    internal const string GoldInsufficient="host.engineering.gold_insufficient";
-    internal const string Locked="host.engineering.locked";
-    internal const string FeePolicyUnavailable="host.engineering.policy_unavailable";
-    internal const string PlanChanged="host.engineering.plan_changed";
-    internal const string RequestConflict="host.request.conflict";
-    internal const string StaleRevision="host.engineering.stale_revision";
-    internal const string TransactionRejected="host.engineering.transaction_rejected";
-    internal const string PreviewStale="host.engineering.preview_stale";
-    internal const string Internal="host.engineering.internal";
+    public const string InvalidRequest="host.engineering.invalid_request";
+    public const string InvalidState="host.engineering.invalid_state";
+    public const string InventoryInvalid="host.engineering.inventory_invalid";
+    public const string SourceChanged="host.engineering.source_changed";
+    public const string TargetChanged="host.engineering.target_changed";
+    public const string RoleInvalid="host.engineering.role_invalid";
+    public const string CarrierChanged="host.engineering.carrier_changed";
+    public const string CarrierInsufficient="host.engineering.carrier_insufficient";
+    public const string BlankCarrierInsufficient="host.engineering.blank_carrier_insufficient";
+    public const string InvalidStackBinding="host.engineering.invalid_stack_binding";
+    public const string ContainerUnsupported="host.engineering.container_unsupported";
+    public const string ContainerForbidden="host.engineering.container_forbidden";
+    public const string ContainerUnavailable="host.engineering.container_unavailable";
+    public const string TargetInvalid="host.engineering.target_invalid";
+    public const string NoOutputSpace="host.engineering.no_output_space";
+    public const string GoldInsufficient="host.engineering.gold_insufficient";
+    public const string Locked="host.engineering.locked";
+    public const string FeePolicyUnavailable="host.engineering.policy_unavailable";
+    public const string PlanChanged="host.engineering.plan_changed";
+    public const string RequestConflict="host.request.conflict";
+    public const string StaleRevision="host.engineering.stale_revision";
+    public const string TransactionRejected="host.engineering.transaction_rejected";
+    public const string PreviewStale="host.engineering.preview_stale";
+    public const string Internal="host.engineering.internal";
 }
 
 /// <summary>工程容器与槽位的规范地址解析；不接受其他玩家、共享、冰箱、特殊或自动化容器</summary>
@@ -284,7 +284,11 @@ internal sealed record HostEngineeringPhysicalWrite(
     HostGeneBankTemplate? AfterTemplate,
     bool AfterCarrier,
     string? AfterTrackedId,
-    string? AfterCarrierResourceId);
+    string? AfterCarrierResourceId)
+{
+    /// <summary>新建产物所对应的遗传材料类型；旧工程默认个体，完整配子工程可指定配子。</summary>
+    internal GeneticMaterialKind AfterKind {get;init;} = GeneticMaterialKind.Individual;
+}
 
 internal sealed record HostEngineeringResultDetails(
     string Kind,
@@ -370,6 +374,7 @@ internal sealed class HostEngineeringPlan
     internal HostEngineeringInventoryView? AfterView {get;init;}
     internal HostEngineeringRequest? Request {get;init;}
     internal HostEngineeringPhenotypePrediction? PhenotypePrediction {get;init;}
+    internal HostGametePlanDetails? Gamete {get;init;}
     internal HostGeneBankState? Bank=>BeforeBank;
 }
 

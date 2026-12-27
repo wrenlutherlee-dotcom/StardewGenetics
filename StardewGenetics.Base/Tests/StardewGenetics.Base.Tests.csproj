@@ -77,6 +77,7 @@
     <Compile Include="../Gameplay/EngineeringStructure.cs" Link="Base/Gameplay/EngineeringStructure.cs" />
     <Compile Include="../Gameplay/EngineeringMaterialSelection.cs" Link="Base/Gameplay/EngineeringMaterialSelection.cs" />
     <Compile Include="../Gameplay/EngineeringWorkbenchViewModel.cs" Link="Base/Gameplay/EngineeringWorkbenchViewModel.cs" />
+    <Compile Include="../Gameplay/GameteEngineeringViewModel.cs" Link="Base/Gameplay/GameteEngineeringViewModel.cs" />
     <Compile Include="../Gameplay/GeneticsSkillRegistration.cs" Link="Base/Gameplay/GeneticsSkillRegistration.cs" />
     <Compile Include="../Gameplay/ProgressionConfig.cs" Link="Base/Gameplay/ProgressionConfig.cs" />
     <Compile Include="../Gameplay/ProgressionState.cs" Link="Base/Gameplay/ProgressionState.cs" />
@@ -118,6 +119,7 @@
     <Compile Include="../../StardewGenetics.Host/HostBreeding.cs" Link="Host/HostBreeding.cs" />
     <Compile Include="../../StardewGenetics.Host/HostGeneBank.cs" Link="Host/HostGeneBank.cs" />
     <Compile Include="../../StardewGenetics.Host/HostEngineering.cs" Link="Host/HostEngineering.cs" />
+    <Compile Include="../../StardewGenetics.Host/HostGameteEngineering.cs" Link="Host/HostGameteEngineering.cs" />
     <Compile Include="../../StardewGenetics.Host/HostPlantSlotAddress.cs" Link="Host/HostPlantSlotAddress.cs" />
     <Compile Include="../../StardewGenetics.Host/HostInventoryAddressEvidence.cs" Link="Host/HostInventoryAddressEvidence.cs" />
     <Compile Include="../../StardewGenetics.Host/HostMaterialEligibilityLogic.cs" Link="Host/HostMaterialEligibilityLogic.cs" />

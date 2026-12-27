@@ -1,4 +1,5 @@
 using StardewValley;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Integration;
 using System.Globalization;
 
@@ -30,6 +31,8 @@ internal sealed class SmapiItemContainer : IInventoryContainer
         var raw=item.modData.TryGetValue(SmapiMaterialBinding.Key,out var value)?value:null;
         var carrierRaw=item.modData.TryGetValue(SmapiInheritanceCarrierBinding.Key,out var carrierValue)?carrierValue:null;
         var mapping=bindings?.Find("stardew",item.QualifiedItemId,"item");
+        var gameteMapping=mapping==null
+            ?bindings?.Find("stardew",item.QualifiedItemId,MaterialRoles.Gamete):null;
         string? speciesId=carrierRaw!=null
             ?null
             :mapping?.CarrierDefinitionId==null
@@ -40,6 +43,8 @@ internal sealed class SmapiItemContainer : IInventoryContainer
             speciesId=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,item.QualifiedItemId);
         return new(address,raw,item.Stack,
             SpeciesId:speciesId,
+            Kind:gameteMapping!=null&&gameteMapping.CarrierDefinitionId==null
+                ?GeneticMaterialKind.Gamete:null,
             PhysicalFingerprint:SmapiItemFingerprint.Compute(item),
             RequireSpeciesMapping:bindings!=null&&carrierRaw==null,CarrierDefinitionId:mapping?.CarrierDefinitionId)
         {

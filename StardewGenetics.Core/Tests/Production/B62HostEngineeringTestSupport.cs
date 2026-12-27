@@ -9,6 +9,7 @@ using StardewGenetics.Core.History;
 using StardewGenetics.Core.Inheritance;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Persistence;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Core.Transactions;
 using StardewGenetics.Host;
@@ -30,6 +31,8 @@ internal sealed class HostEngineeringTestEnv
     internal const string VegItem="(O)102";
     internal const string LoadedCarrierItem="(O)200";
     internal const string BlankCarrierItem="(O)201";
+    internal const string GameteItem="(O)301";
+    internal const string GameteAltItem="(O)302";
     internal const string UnrelatedItem="(O)999";
     internal static readonly GeneticTime Time=new("stardew:"+SaveId,100);
     private static readonly JsonSerializerOptions JsonOptions=new()
@@ -51,12 +54,33 @@ internal sealed class HostEngineeringTestEnv
 
     internal HostEngineeringTestEnv(Action<GeneticsCore,CoreSaveState>? seed=null,
         Action<IGeneticsHostPolicyRegistry>? configurePolicies=null,int extractionFee=200,
-        int editingFee=500,int surcharge=100)
+        int editingFee=500,int surcharge=100,bool includeHeat=false,bool includeGameteItems=false)
     {
         this.extractionFee=extractionFee;
         this.editingFee=editingFee;
         this.surcharge=surcharge;
         var schema=new SchemaReference(SchemaId,1);
+        var loci=new List<LocusSpec>
+        {
+            new("Growth",1,10,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)}),
+            new("Color",1,40,new[]{new AlleleSpec("R",1),new AlleleSpec("r",0)}),
+            new("Flavor",2,20,new[]{new AlleleSpec("F",1),new AlleleSpec("f",0)})
+        };
+        if(includeHeat)loci.Add(new LocusSpec("Heat",1,70,new[]{new AlleleSpec("T",1),new AlleleSpec("t",0)}));
+        var bindings=new List<SpeciesBinding>
+        {
+            new("stardew",SeedItem,MaterialRoles.Seed,SpeciesId),
+            new("stardew",SeedItem,MaterialRoles.Item,SpeciesId),
+            new("stardew",HarvestItem,MaterialRoles.Harvest,SpeciesId),
+            new("stardew",HarvestItem,MaterialRoles.Item,SpeciesId),
+            new("stardew",VegItem,MaterialRoles.Vegetative,SpeciesId),
+            new("stardew",VegItem,MaterialRoles.Item,SpeciesId)
+        };
+        if(includeGameteItems)
+        {
+            bindings.Add(new("stardew",GameteItem,MaterialRoles.Gamete,SpeciesId));
+            bindings.Add(new("stardew",GameteAltItem,MaterialRoles.Gamete,SpeciesAlt));
+        }
         var pack=new GeneticContentPack
         {
             FormatVersion=1,
@@ -65,11 +89,7 @@ internal sealed class HostEngineeringTestEnv
             Schemas=new[]
             {
                 new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100),new ChromosomeSpec(2,100)},
-                    new[]{
-                        new LocusSpec("Growth",1,10,new[]{new AlleleSpec("A",1),new AlleleSpec("a",0)}),
-                        new LocusSpec("Color",1,40,new[]{new AlleleSpec("R",1),new AlleleSpec("r",0)}),
-                        new LocusSpec("Flavor",2,20,new[]{new AlleleSpec("F",1),new AlleleSpec("f",0)})
-                    })
+                    loci.ToArray())
             },
             Species=new[]
             {
@@ -78,15 +98,7 @@ internal sealed class HostEngineeringTestEnv
                 new SpeciesDefinition(SpeciesAlt,schema,2,new Dictionary<string,IReadOnlyList<string>>{
                     ["Growth"]=new[]{"A","a"},["Color"]=new[]{"R","r"},["Flavor"]=new[]{"F","f"}})
             },
-            Bindings=new[]
-            {
-                new SpeciesBinding("stardew",SeedItem,MaterialRoles.Seed,SpeciesId),
-                new SpeciesBinding("stardew",SeedItem,MaterialRoles.Item,SpeciesId),
-                new SpeciesBinding("stardew",HarvestItem,MaterialRoles.Harvest,SpeciesId),
-                new SpeciesBinding("stardew",HarvestItem,MaterialRoles.Item,SpeciesId),
-                new SpeciesBinding("stardew",VegItem,MaterialRoles.Vegetative,SpeciesId),
-                new SpeciesBinding("stardew",VegItem,MaterialRoles.Item,SpeciesId)
-            },
+            Bindings=bindings.ToArray(),
             Effects=new[]
             {
                 new EffectDefinition(Owner+".effect.growth",EffectAggregation.Sum,0,100),
@@ -104,9 +116,17 @@ internal sealed class HostEngineeringTestEnv
                     new[]{new AlleleCondition("Color","R",0,0)},10,DiscreteValue:"White")
             },
             InheritanceCarriers=new[]{new InheritanceCarrierDefinition(CarrierId,LoadedCarrierItem,BlankCarrierItem)},
+            Development=includeGameteItems?new[]
+            {
+                new DevelopmentRule(SpeciesId,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>()),
+                new DevelopmentRule(SpeciesAlt,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>())
+            }:Array.Empty<DevelopmentRule>(),
             InheritanceCapabilities=new[]
             {
                 new SpeciesInheritanceCapability(SpeciesId,
+                    new[]{MaterialRoles.Seed,MaterialRoles.Harvest,MaterialRoles.Vegetative},
+                    new[]{MaterialRoles.Seed,MaterialRoles.Vegetative}),
+                new SpeciesInheritanceCapability(SpeciesAlt,
                     new[]{MaterialRoles.Seed,MaterialRoles.Harvest,MaterialRoles.Vegetative},
                     new[]{MaterialRoles.Seed,MaterialRoles.Vegetative})
             }
@@ -192,6 +212,15 @@ internal sealed class HostEngineeringTestEnv
         var planner=new HostEngineeringPlanner(Core,SaveId,PlayerContainer,engine??Engine(),Secret);
         return planner.Plan(raw,state,request,view,bank??HostGeneBankState.Empty,bankRevision,money,
             environment??Environment);
+    }
+
+    internal HostEngineeringPlan GametePlan(HostEngineeringRequest request,HostEngineeringInventoryView view,
+        int money=10000,HostGameplayPolicyEngine? engine=null,HostEngineeringEnvironment? environment=null)
+    {
+        var raw=Raw();
+        var state=Restore(raw)!;
+        var planner=new HostGameteEngineeringPlanner(Core,SaveId,PlayerContainer,engine??Engine(),Secret);
+        return planner.Plan(raw,state,request,view,money,environment??Environment);
     }
 
     internal PreparedTransaction CommitCore(HostEngineeringPlan plan)

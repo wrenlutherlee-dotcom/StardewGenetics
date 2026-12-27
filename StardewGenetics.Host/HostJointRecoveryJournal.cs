@@ -1678,6 +1678,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         if(HostGeneBankIntentValidation.IsGeneBankInventoryOnly(intent))return true;
         if(HostBreedingIntentValidation.IsBreedingInventoryOnly(intent))return true;
         if(HostEngineeringIntentValidation.IsEngineeringInventoryOnly(intent))return true;
+        if(HostGameteIntentValidation.IsGameteEngineeringInventoryOnly(intent))return true;
         if(intent?.Core?.Events is not {Count:1} events||events[0] is not { } evt||
             intent.Inventory is not { } plan||
             plan.AdapterId!="stardew.inventory"||plan.TransactionId!=intent.Core.Id)return false;
@@ -2010,11 +2011,21 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             evidence.TransactionId!=intent.Core.Id||evidence.MoneyBefore<0||evidence.MoneyAfter<0||
             evidence.MoneyAfter>evidence.MoneyBefore||evidence.PlainChanges==null||
             intent.Core.Events is not {Count:1} events||events[0] is not { } evt||
-            evt.Type is not ("core.engineering.extract" or "core.engineering.edit")||
+            evt.Type is not ("core.engineering.extract" or "core.engineering.edit" or
+                HostGameteEvents.Engineering)||
             string.IsNullOrWhiteSpace(evt.Payload))
             return false;
         try
         {
+            if(evt.Type==HostGameteEvents.Engineering)
+            {
+                var gamete=JsonSerializer.Deserialize<HostGameteEventPayload>(evt.Payload);
+                return gamete!=null&&gamete.MoneyBefore==evidence.MoneyBefore&&
+                    gamete.MoneyAfter==evidence.MoneyAfter&&
+                    gamete.MoneyBefore-gamete.MoneyAfter==gamete.GoldCost&&
+                    gamete.GoldCost>=0&&gamete.PlainChanges!=null&&gamete.PlainChanges.Count==0&&
+                    evidence.PlainChanges.Count==0;
+            }
             var payload=JsonSerializer.Deserialize<HostEngineeringEventPayload>(evt.Payload);
             if(payload==null||payload.MoneyBefore!=evidence.MoneyBefore||
                 payload.MoneyAfter!=evidence.MoneyAfter||

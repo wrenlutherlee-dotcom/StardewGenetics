@@ -28,9 +28,21 @@ public sealed class ChromosomeEditing
     private static OperationResult Reject(string error)=>new(false,Array.Empty<GeneticRecord>(),error);
     private static int Count(GeneticMaterial m,int chromosome)=>m.Chromosomes.GetValueOrDefault(chromosome,m.Ploidy);
 
-    private bool Whole(GeneticRecord r,GenomeSchema schema)=>
-        validation.Validate(r).Count==0 && r.Material.Kind==GeneticMaterialKind.Gamete &&
-        schema.Loci.All(l=> (r.Material.Genes.TryGetValue(l.Id,out var copies)?copies.Count:0)==Count(r.Material,l.Chromosome));
+    // 完整只表示实际携带位点的相位和副本位置明确，不要求 Schema 或物种模板中的全部可选位点出现。
+    private bool Whole(GeneticRecord r,GenomeSchema schema)
+    {
+        if(validation.Validate(r).Count!=0 || r.Material.Kind!=GeneticMaterialKind.Gamete)return false;
+        var m=r.Material;
+        foreach(var pair in m.Genes)
+        {
+            var locus=schema.Loci.FirstOrDefault(l=>l.Id==pair.Key);
+            if(locus==null || !CopyPositions.TryGet(m,pair.Key,locus.Chromosome,out var positions) ||
+                positions.Count!=pair.Value.Count)return false;
+            int copies=Count(m,locus.Chromosome);
+            if(positions.Any(i=>i<0 || i>=copies))return false;
+        }
+        return true;
+    }
 
     private OperationResult Select(OperationRequest request,bool cut)
     {
@@ -46,15 +58,33 @@ public sealed class ChromosomeEditing
             return Reject("core.engineering.invalid_selection");
         var counts=new Dictionary<int,int>();
         var genes=new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal);
+        var positions=new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal);
         foreach(var chr in schema.Chromosomes)
         {
-            var indices=Enumerable.Range(0,Count(m,chr.Number))
-                .Where(j=>(chr.Number==number && j==index)==cut).ToArray();
-            counts[chr.Number]=indices.Length;
-            foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chr.Number))
-                if(indices.Length>0) genes[locus.Id]=indices.Select(j=>m.Genes[locus.Id][j]).ToArray();
+            int original=Count(m,chr.Number);
+            var kept=Enumerable.Range(0,original)
+                .Where(j=>cut?(chr.Number==number && j==index):!(chr.Number==number && j==index)).ToArray();
+            counts[chr.Number]=kept.Length;
+            var mapped=kept.Select((oldPosition,newPosition)=>(oldPosition,newPosition))
+                .ToDictionary(p=>p.oldPosition,p=>p.newPosition);
+            foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chr.Number && m.Genes.ContainsKey(l.Id)))
+            {
+                if(!CopyPositions.TryGet(m,locus.Id,chr.Number,out var oldPositions))continue;
+                var alleles=m.Genes[locus.Id];
+                var selected=new List<(int Position,string Allele)>();
+                for(int alleleIndex=0;alleleIndex<oldPositions.Count;alleleIndex++)
+                    if(mapped.TryGetValue(oldPositions[alleleIndex],out int position))
+                        selected.Add((position,alleles[alleleIndex]));
+                if(selected.Count==0)continue;
+                selected.Sort((a,b)=>a.Position.CompareTo(b.Position));
+                genes[locus.Id]=selected.Select(p=>p.Allele).ToArray();
+                var explicitPositions=selected.Select(p=>p.Position).ToArray();
+                if(explicitPositions.Length!=kept.Length ||
+                    !explicitPositions.SequenceEqual(Enumerable.Range(0,explicitPositions.Length)))
+                    positions[locus.Id]=explicitPositions;
+            }
         }
-        return Product(source,counts,genes,request.OperationId);
+        return Product(source,counts,genes,positions,request.OperationId);
     }
 
     private OperationResult Merge(OperationRequest request)
@@ -68,24 +98,47 @@ public sealed class ChromosomeEditing
         if(request.Parameters is { Count:>0 }) return Reject("core.operation.invalid_parameter");
         var counts=new Dictionary<int,int>();
         var genes=new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal);
+        var positions=new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal);
         foreach(var chr in schema!.Chromosomes)
         {
             long total=(long)Count(a,chr.Number)+Count(b,chr.Number);
             if(total>int.MaxValue) return Reject("core.engineering.capacity");
             counts[chr.Number]=(int)total;
             foreach(var locus in schema.Loci.Where(l=>l.Chromosome==chr.Number))
-                if(total>0) genes[locus.Id]=(a.Genes.GetValueOrDefault(locus.Id)??Array.Empty<string>())
-                    .Concat(b.Genes.GetValueOrDefault(locus.Id)??Array.Empty<string>()).ToArray();
+            {
+                var combined=new List<(int Position,string Allele)>();
+                if(a.Genes.TryGetValue(locus.Id,out var left))
+                {
+                    CopyPositions.TryGet(a,locus.Id,chr.Number,out var leftPositions);
+                    combined.AddRange(left.Select((allele,i)=>(leftPositions[i],allele)));
+                }
+                if(b.Genes.TryGetValue(locus.Id,out var right))
+                {
+                    CopyPositions.TryGet(b,locus.Id,chr.Number,out var rightPositions);
+                    int offset=Count(a,chr.Number);
+                    combined.AddRange(right.Select((allele,i)=>(offset+rightPositions[i],allele)));
+                }
+                if(combined.Count==0)continue;
+                combined.Sort((x,y)=>x.Position.CompareTo(y.Position));
+                genes[locus.Id]=combined.Select(p=>p.Allele).ToArray();
+                var explicitPositions=combined.Select(p=>p.Position).ToArray();
+                if(explicitPositions.Length!=total ||
+                    !explicitPositions.SequenceEqual(Enumerable.Range(0,explicitPositions.Length)))
+                    positions[locus.Id]=explicitPositions;
+            }
         }
-        return Product(target,counts,genes,request.OperationId);
+        return Product(target,counts,genes,positions,request.OperationId);
     }
 
     private OperationResult Product(GeneticRecord source,Dictionary<int,int> counts,
-        Dictionary<string,IReadOnlyList<string>> genes,string operation)
+        Dictionary<string,IReadOnlyList<string>> genes,
+        Dictionary<string,IReadOnlyList<int>> positions,string operation)
     {
+        bool empty=genes.Count==0;
         var result=source with { Material=source.Material with {
-            Ploidy=counts.Values.DefaultIfEmpty(0).Max(), Chromosomes=counts, Genes=genes,
-            CopyIndices=new Dictionary<string,IReadOnlyList<int>>()
+            Ploidy=empty?0:counts.Values.DefaultIfEmpty(0).Max(),
+            Chromosomes=empty?new Dictionary<int,int>():counts, Genes=genes,
+            CopyIndices=positions
         }, Annotations=source.Annotations with {
             Modifications=source.Annotations.Modifications.Append(new GeneticModification(operation)).ToArray()
         }};

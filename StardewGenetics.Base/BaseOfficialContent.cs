@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Content;
+using StardewGenetics.Core.Integration;
 
 namespace StardewGenetics.Base;
 
@@ -56,6 +58,8 @@ internal static class BaseOfficialContent
     internal const string LoadedCarrierItemId="StardewGenetics.Base_LoadedCarrier";
     internal const string LoadedCarrierQualifiedItemId="(O)StardewGenetics.Base_LoadedCarrier";
     internal const string CarrierTextureAsset="Mods/StardewGenetics.Base/Sprites/carriers";
+    /// <summary>完整配子物品前缀；每种官方常规作物拥有独立物种映射，避免跨物种配子错误堆叠或映射。</summary>
+    internal const string GameteItemPrefix="StardewGenetics.Base_Gamete_";
     /// <summary>B6.3 官方默认遗传承载物定义（资源/空白资源 + 物种能力）</summary>
     internal const string InheritanceCarrierId=OwnerId+".carrier.generic";
     internal const string SeedlingTextureAsset="Mods/StardewGenetics.Base/Sprites/seedlings";
@@ -131,7 +135,7 @@ internal static class BaseOfficialContent
         if(!string.Equals(pack.OwnerId,OwnerId,StringComparison.Ordinal))
             throw new InvalidDataException(
                 $"Base official genetic content owner '{pack.OwnerId}' does not match '{OwnerId}'.");
-        return new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal){[OwnerId]=pack};
+        return new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal){[OwnerId]=WithGameteBindings(pack)};
     }
 
     internal static string SpeciesIdFor(string slug)=>OwnerId+".species.crop."+slug;
@@ -140,6 +144,26 @@ internal static class BaseOfficialContent
     internal static string WildPopulationIdFor(string slug)=>OwnerId+".population."+slug+".wild";
     internal static string SeedlingItemId(string slug)=>SeedlingItemPrefix+slug;
     internal static string SeedlingQualifiedItemId(string slug)=>"(O)"+SeedlingItemId(slug);
+    internal static string GameteItemId(string slug)=>GameteItemPrefix+slug;
+    internal static string GameteQualifiedItemId(string slug)=>"(O)"+GameteItemId(slug);
+
+    /// <summary>
+    /// 为官方 46 种常规作物补全完整配子物品的显式角色映射；野生预留物种不新增渠道或可操作入口。
+    /// 映射由内容加载期合成，兼容既有声明式内容，不改变物种模板、Schema、位点或倍性。
+    /// </summary>
+    private static GeneticContentPack WithGameteBindings(GeneticContentPack pack)
+    {
+        var bindings=pack.Bindings.ToList();
+        foreach(var slug in SpeciesSlugs)
+        {
+            string itemId=GameteQualifiedItemId(slug);
+            string speciesId=SpeciesIdFor(slug);
+            if(bindings.Any(binding=>binding!=null&&binding.AdapterId=="stardew"&&
+                binding.ObjectId==itemId&&binding.Role=="gamete"))continue;
+            bindings.Add(new SpeciesBinding("stardew",itemId,"gamete",speciesId));
+        }
+        return pack with {Bindings=bindings.AsReadOnly()};
+    }
 
     /// <summary>校验冻结后的公共目录包含完整 Base 官方资源；缺失时返回诊断信息。</summary>
     internal static string? ValidateCatalog(GeneticsCatalog? catalog)
@@ -204,6 +228,11 @@ internal static class BaseOfficialContent
             item.ResourceId==LoadedCarrierQualifiedItemId&&
             item.BlankResourceId==BlankCarrierQualifiedItemId))
             missing.Add($"inheritance carrier '{InheritanceCarrierId}'");
+        foreach(var slug in SpeciesSlugs)
+            if(!catalog.Bindings.Any(item=>item!=null&&item.AdapterId=="stardew"&&
+                item.ObjectId==GameteQualifiedItemId(slug)&&item.Role=="gamete"&&
+                item.SpeciesId==SpeciesIdFor(slug)&&item.CarrierDefinitionId==null))
+                missing.Add($"gamete mapping '{slug}'");
         var capabilityIds=new HashSet<string>(
             catalog.InheritanceCapabilities.Where(item=>item!=null).Select(item=>item.SpeciesId),
             StringComparer.Ordinal);

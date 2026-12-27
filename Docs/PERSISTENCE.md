@@ -1,5 +1,7 @@
 # 事务、存档与恢复
 
+> **Alpha.5-B 完整配子持久化范围（2026-12-27，自动化候选；待实机验收）**：未新增或迁移 Core 存档字段/版本，也未建立独立配子存储。完整配子直接使用既有 `GeneticRecord`（`GeneticMaterialKind.Gamete`、`Ploidy`、`Chromosomes`、`Genes`、`CopyIndices`、`Lineage`、`Annotations.Permissions`）与 `TrackedMaterial`/`LifecycleService` 保存；背包物品仍只保存既有版本化 `MaterialBinding` 引用，实际材料身份与家系由 Core 快照持有。新增 46 个物种专属完整配子物品映射（`gamete` 角色）及 Host 新事件类型 `core.engineering.gamete` 的恢复载荷/白名单；事件随既有 Core 事务回执持久化，库存/金币使用既有 `HostJointRecoveryJournal` 与 `HostEngineeringResourceEvidence` 路径，无第二套事务系统。成功操作的身份由确定性回执派生，重复请求返回原回执；预览不写存档。旧 `InheritanceCarrier` 载体绑定、生命周期载体历史、旧工程回执/恢复日志保持原格式读取；不会把旧单等位基因载体转换成配子，也不新增一次性存档迁移（持续收获/抗鸟害迁移仍留待后续阶段）。新 gamete 物品在支持的普通游戏物品扫描中可识别，但当前新配子工程输入/输出只使用主玩家背包，未接入种质库/普通箱输入输出。
+
 > **Alpha.3 育种委托期限快照（2026-12-26，自动化候选；待实机验收）**：`CommissionInstanceMetadata.DeadlineDays` 随既有 `Quest.modData` 普通委托实例快照保存；旧记录和特别订单缺省为 0，显示及期限回退原版 2 天，新普通模板生成时写入已解析的 1..28 天值。接受时仅在原版 Billboard 接受完成当次按快照覆盖 `daysLeft`，其后仍由原版 `Farmer.dayupdate` 每晚递减并在到期时删除；不新增 Base 存档字段/文件/版本或迁移。节日放行不改变 `NetWorldState.netQuestOfTheDay` 不进入本地存档、读档重建的原版事实；历史接受快照不被改写。
 
 > **Alpha.3 读档后普通公告栏育种委托恢复（2026-12-26，自动化候选；待实机验收）**：更正 Alpha R6“普通公告栏候选（`Game1.questOfTheDay`）由原版保存”的表述：候选位于 `NetWorldState.netQuestOfTheDay`，不进入本地存档 XML；读档时由 `SaveGame.getLoadEnumerator` 调用 `Game1.RefreshQuestOfTheDay()` 重建。Base 在 `OnSaveLoaded` 挂起并在 `OnUpdateTicked` 世界与 Host 单人状态就绪后重调同一刷新，以同一日期确定性 RNG 在内存恢复本应生成的普通委托，不新增 Base 存档键或字段，不改变已接受普通任务的 `Quest.modData` 快照/剩余进度与特别订单 `preSelectedItems`/`donatedItems`/归还列表的原版序列化与对账；未命中或非单人保持原版重建结果。

@@ -686,8 +686,9 @@ internal sealed class HostGameplayPolicyEngine
             error=HostGameplayPolicyErrors.InvalidContext;
             return false;
         }
-        HostGameplayOperationKind operation=context.Operation==HostEngineeringOperation.Extraction
-            ?HostGameplayOperationKind.Extraction:HostGameplayOperationKind.GeneEditing;
+        HostGameplayOperationKind operation=HostEngineeringOperationTaxonomy.IsAdvancedGamete(context.Operation)||
+            context.Operation==HostEngineeringOperation.GeneEditing
+            ?HostGameplayOperationKind.GeneEditing:HostGameplayOperationKind.Extraction;
         foreach(var rule in unlocks)
         {
             if(rule.Scope==null||rule.Scope.Operation!=operation)continue;

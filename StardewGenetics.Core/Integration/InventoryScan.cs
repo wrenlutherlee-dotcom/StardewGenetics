@@ -63,6 +63,7 @@ public static class InventoryScan
 
             // 已绑定对象由常规扫描器负责解析及验证；通用配子承载物也不是始祖。
             if(item.Binding!=null||item.InheritanceCarrierBinding!=null||item.CarrierDefinitionId!=null||
+                item.Kind==GeneticMaterialKind.Gamete||
                 !item.RequireSpeciesMapping||string.IsNullOrWhiteSpace(item.SpeciesId))
                 continue;
 

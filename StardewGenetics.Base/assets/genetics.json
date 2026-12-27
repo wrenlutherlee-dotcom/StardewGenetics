@@ -54112,6 +54112,282 @@
       "ObjectId": "(O)88",
       "Role": "item",
       "SpeciesId": "StardewGenetics.Base.species.wild.coconut"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_parsnip",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.parsnip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_green_bean",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.green_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_cauliflower",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cauliflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_potato",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.potato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_garlic",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.garlic"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_rice",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rice"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_taro",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.taro"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_kale",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.kale"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_rhubarb",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.rhubarb"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_strawberry",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.strawberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_melon",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.melon"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_tomato",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tomato"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_blueberry",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blueberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_hot_pepper",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hot_pepper"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_wheat",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.wheat"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_radish",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.radish"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_red_cabbage",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.red_cabbage"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_starfruit",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.starfruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_pineapple",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pineapple"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_coffee_bean",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.coffee_bean"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_cactus_fruit",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cactus_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_corn",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.corn"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_hops",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.hops"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_grape",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.grape"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_amaranth",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.amaranth"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_eggplant",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.eggplant"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_artichoke",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.artichoke"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_pumpkin",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.pumpkin"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_bok_choy",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.bok_choy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_yam",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.yam"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_cranberry",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.cranberry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_beet",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.beet"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_ancient_fruit",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.ancient_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_tulip",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.tulip"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_blue_jazz",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.blue_jazz"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_poppy",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.poppy"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_summer_spangle",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_spangle"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_sunflower",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sunflower"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_fairy_rose",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fairy_rose"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_sweet_gem_berry",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.sweet_gem_berry"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_fiber",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.fiber"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_qi_fruit",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.qi_fruit"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_carrot",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.carrot"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_summer_squash",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.summer_squash"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_broccoli",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.broccoli"
+    },
+    {
+      "AdapterId": "stardew",
+      "ObjectId": "(O)StardewGenetics.Base_Gamete_powdermelon",
+      "Role": "gamete",
+      "SpeciesId": "StardewGenetics.Base.species.crop.powdermelon"
     }
   ],
   "Effects": [

@@ -12,7 +12,7 @@ internal static class HostMaterialEntityLookupLogic
     private static readonly string[] ItemRoles =
     {
         HostBreeding.SeedlingRole,MaterialRoles.Seed,MaterialRoles.Harvest,MaterialRoles.Vegetative,
-        MaterialRoles.Spore,MaterialRoles.Item
+        MaterialRoles.Spore,MaterialRoles.Gamete,MaterialRoles.Item
     };
 
     /// <summary>

@@ -211,6 +211,24 @@ internal sealed class WorkbenchContent
             Edibility=-300,
             CanBeGivenAsGift=false
         };
+        foreach(var slug in BaseOfficialContent.SpeciesSlugs)
+        {
+            objects[BaseOfficialContent.GameteItemId(slug)]=new ObjectData
+            {
+                Name=BaseOfficialContent.GameteItemId(slug),
+                DisplayName=LocalizedRecipeText.Token(EngineeringContent.GameteNameKey,
+                    "Complete Genetic Gamete"),
+                Description=LocalizedRecipeText.Token(EngineeringContent.GameteDescriptionKey,
+                    "A complete gamete preserving its real chromosomes, copy positions, alleles and genetic origin."),
+                Type="Basic",
+                Category=0,
+                Price=0,
+                Texture=BaseOfficialContent.CarrierTextureAsset,
+                SpriteIndex=EngineeringContent.GameteTextureIndex,
+                Edibility=-300,
+                CanBeGivenAsGift=false
+            };
+        }
     }
 
     private void EditSpecialOrders(IAssetData asset)
@@ -350,7 +368,7 @@ internal sealed class WorkbenchContent
             DisplayName=LocalizedRecipeText.Token(EngineeringContent.GeneWorkbenchNameKey,
                 "Gene Engineering Workbench"),
             Description=LocalizedRecipeText.Token(EngineeringContent.GeneWorkbenchDescriptionKey,
-                "A placeable workbench for genetic extraction and precision allele editing."),
+                "A placeable workbench for complete gamete engineering and single-gene gamete editing."),
             Texture=BaseOfficialContent.GeneWorkbenchTextureAsset,
             SpriteIndex=EngineeringContent.GeneWorkbenchTextureIndex,
             CanBePlacedIndoors=true,

@@ -15,7 +15,7 @@ Build a breeding project on your farm: compare crop lines, select suitable paren
 [*]Genetic codex (F7), automatic genetic hover summaries for bound items and crops, material inspection (default Left Shift, including chest slots), Gene Bank (F9) and variety registration.
 [*]Breeding workbench and experimental seedlings at Genetics Lv1; controlled clonal propagation through the Seed Maker.
 [*]Genetics research and practice progression, professions, use evaluation, tasting feedback, NPC preferences and breeding commissions.
-[*]Basic genetic engineering at Lv5, precision allele editing at Lv8.
+[*]Complete gamete engineering at Lv5, single-gene gamete engineering at Lv8.
 [/list]
 
 [b]Requirements[/b]
@@ -39,7 +39,7 @@ Multiplayer and split-screen are not supported. Ordinary wild forage, seasonal w
 [*]遗传图鉴（F7）、带遗传绑定物品与作物的自动悬停摘要、遗传详情（默认左 Shift，支持箱子物品）、种质资源库（F9）及品种登记。
 [*]遗传学 Lv1 解锁育种工作台、实验植株相关操作；种子制造机可进行受控无性繁殖。
 [*]科研与实践经验、技能职业、用途评价、品鉴反馈、NPC 偏好及育种委托。
-[*]Lv5 基础工程、Lv8 精准等位基因编辑。
+[*]Lv5 完整配子工程、Lv8 配子单基因工程。
 [/list]
 
 [b]安装要求[/b]

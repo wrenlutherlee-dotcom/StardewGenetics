@@ -157,6 +157,11 @@ public sealed class GeneticsCore
     internal SegregationOptions SegregationOptionsFor(string species)=>
         FrozenReproductionSettings?.GetSegregation(species)??segregationOptions(species);
 
+    /// <summary>只读取得物种当前冻结的天然分离参数；未知物种返回 null，不修改规则或随机状态。</summary>
+    public SegregationOptions? GetSegregationOptions(string speciesId)=>
+        !string.IsNullOrWhiteSpace(speciesId)&&Definitions.TryGetSpecies(speciesId,out _)
+            ?SegregationOptionsFor(speciesId):null;
+
     internal string? BirthTriggerFor(string ruleId)=>
         RulesFrozen?FrozenReproductionSettings!.GetBirthTrigger(ruleId):birthMutationTrigger?.Invoke(ruleId);
 

@@ -249,6 +249,13 @@ internal sealed class EngineeringRuntime : IEngineeringOperations
             liveConfigProvider: ()=>Config);
     }
 
+    /// <summary>创建完整配子工程工作台视图模型；与旧单等位基因工作台共享只读来源和 Host 权威入口。</summary>
+    internal GameteEngineeringViewModel CreateGameteViewModel()
+    {
+        var text=Text;
+        return new GameteEngineeringViewModel(BuildViewSource,query,catalog,Config,text,this,()=>Config);
+    }
+
     private void PlaySound(string cue)
     {
         try

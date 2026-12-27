@@ -29,6 +29,7 @@ internal sealed class HostEngineeringService
     private readonly string playerContainer;
     private readonly HostGameplayPolicyEngine? policies;
     private readonly Action<string>? log;
+    private readonly HostGameteEngineeringRuntime gamete;
     private bool blocked;
 
     internal HostEngineeringService(GeneticsCore core,HostSaveSession session,HostJointRecoveryJournal journal,
@@ -44,6 +45,7 @@ internal sealed class HostEngineeringService
         this.policies=policies;this.log=log;
         saveId=session.Store.Read().SaveId;
         playerContainer="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
+        gamete=new HostGameteEngineeringRuntime(core,session,journal,executor,secret,player,policies,log);
         if(secret.Length<32||!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
             string.IsNullOrWhiteSpace(saveId))blocked=true;
     }
@@ -188,6 +190,11 @@ internal sealed class HostEngineeringService
         if(!session.SessionReadable)
             return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Unavailable,
                 "host.save.unavailable");
+        if(HostEngineeringOperationTaxonomy.IsGameteEngineering(request.Operation))
+            return gamete.Preview(request);
+        if(HostEngineeringOperationTaxonomy.IsLegacy(request.Operation))
+            return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Blocked,
+                HostGameteErrors.LegacyClosed,request.Operation);
         try
         {
             if(!LoadCurrent(out var raw,out var current,out var bank,out int bankRevision,out string? error))
@@ -274,6 +281,8 @@ internal sealed class HostEngineeringService
             !Enum.IsDefined(typeof(HostEngineeringInfoVisibility),request.Visibility))
             return new HostEngineeringOperationResult(HostOperationStatus.InvalidRequest,
                 HostEngineeringErrors.InvalidRequest);
+        if(HostEngineeringOperationTaxonomy.IsGameteEngineering(request.Operation))
+            return gamete.Execute(request);
         string transactionId;
         try
         {
@@ -287,6 +296,9 @@ internal sealed class HostEngineeringService
         }
         var existing=session.Store.Find(transactionId);
         if(existing!=null)return TryReplayReceipt(existing,request)!;
+        if(HostEngineeringOperationTaxonomy.IsLegacy(request.Operation))
+            return new HostEngineeringOperationResult(HostOperationStatus.Unsupported,
+                HostGameteErrors.LegacyClosed);
         try
         {
             if(!LoadCurrent(out var raw,out var current,out var bank,out int bankRevision,out string? error))
@@ -528,7 +540,7 @@ internal sealed class HostEngineeringRuntimeAdapter : IRecoverableGeneticInvento
         var template=write.AfterTemplate;
         var output=new GeneticInventorySlot(write.Address,write.AfterTrackedId,1);
         return SmapiGeneticItemFactory.CreateFromTemplate(template,context.SaveId,output,
-            context.Bindings,context.Candidate);
+            context.Bindings,context.Candidate,write.AfterKind);
     }
 
     private IReadOnlyList<HostSlotMutation>? BuildMutations()

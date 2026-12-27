@@ -300,6 +300,7 @@ $baseFiles = @(
     'assets/views/GeneBank.sml',
     'assets/views/BreedingWorkbench.sml',
     'assets/views/EngineeringWorkbench.sml',
+    'assets/views/GameteEngineeringWorkbench.sml',
     'assets/sprites/codex.png',
     'assets/sprites/codex.json',
     'assets/sprites/workbench.png',

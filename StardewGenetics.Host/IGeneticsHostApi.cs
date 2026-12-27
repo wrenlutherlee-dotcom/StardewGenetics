@@ -119,7 +119,9 @@ public enum HostApiCapabilities
     /// <summary>Alpha R5 种子繁育价值策略注册与只读快照</summary>
     SeedPricing=1<<19,
     /// <summary>Alpha R6 育种委托遗传材料交付与托管消耗</summary>
-    Commissions=1<<20
+    Commissions=1<<20,
+    /// <summary>Alpha.5-B 完整配子工程：配子/染色体/稀疏位点操作、授权供体与人工融合</summary>
+    GameteEngineering=1<<21
 }
 
 /// <summary>Alpha R6 育种委托普通交付（从主玩家背包精确消耗遗传材料）请求；仅包含槽位与预期身份，不提交物品模板或基因型</summary>

@@ -20,7 +20,8 @@ public sealed class StartupApi : IGeneticsHostApi, IGeneticsHostEntityInspection
         HostApiCapabilities.GameplayPolicies|HostApiCapabilities.Engineering|
         HostApiCapabilities.EngineeringCarrierProjection|HostApiCapabilities.EngineeringPhenotypePrediction|
         HostApiCapabilities.FounderSources|HostApiCapabilities.MarketPricing|HostApiCapabilities.HarvestTraits|
-        HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing|HostApiCapabilities.Commissions;
+        HostApiCapabilities.MaterialEligibility|HostApiCapabilities.SeedPricing|HostApiCapabilities.Commissions|
+        HostApiCapabilities.GameteEngineering;
     private readonly Func<string,bool> installed;
     private readonly Func<HostAuthorizedInventoryView?>? authorizedView;
     private readonly Func<bool>? requestViewRefresh;

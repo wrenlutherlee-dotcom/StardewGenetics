@@ -90,6 +90,8 @@ internal sealed class HostEngineeringContainerSet
         var refs=new List<HostEngineeringSlotRef?>{request.Source,request.BlankCarrier,request.Output};
         if(request.Replacements!=null)
             foreach(var replacement in request.Replacements)refs.Add(replacement?.Carrier);
+        refs.Add(request.Donor);
+        refs.Add(request.Partner);
         foreach(var reference in refs)
         {
             if(reference==null)continue;

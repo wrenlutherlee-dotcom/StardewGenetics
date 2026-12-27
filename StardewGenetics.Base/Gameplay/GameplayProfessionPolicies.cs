@@ -114,9 +114,10 @@ internal static class GameplayProfessionPolicies
     {
         var config=breeding!=null&&breeding.Valid()?breeding:BaseBreedingConfig.Default();
         return TechnologyUnlockResolver.ConfiguredLevel(config.Progression,
-            operation==HostEngineeringOperation.Extraction
-                ?TechnologyKey.GeneEngineeringBasic
-                :TechnologyKey.GeneEngineeringAdvanced);
+            HostEngineeringOperationTaxonomy.IsAdvancedGamete(operation)||
+            operation==HostEngineeringOperation.GeneEditing
+                ?TechnologyKey.GeneEngineeringAdvanced
+                :TechnologyKey.GeneEngineeringBasic);
     }
 
     internal static bool Register(IGeneticsHostPolicyRegistry? registry,BreedingContentPack? breeding,
@@ -280,8 +281,13 @@ internal static class GameplayProfessionPolicies
         HostEngineeringOperation operation,int requiredLevel,Func<HostEngineeringUnlockContext,int?>? skillLevelProvider)
     {
         if(context==null||!Enum.IsDefined(typeof(HostEngineeringOperation),context.Operation)||
-            context.Operation!=operation||string.IsNullOrWhiteSpace(context.SaveId)||
+            !Enum.IsDefined(typeof(HostEngineeringOperation),operation)||string.IsNullOrWhiteSpace(context.SaveId)||
             requiredLevel<0||requiredLevel>GeneticsSkillConfig.MaximumLevel||skillLevelProvider==null)return false;
+        bool wantsAdvanced=operation==HostEngineeringOperation.GeneEditing||
+            HostEngineeringOperationTaxonomy.IsAdvancedGamete(operation);
+        bool actualAdvanced=context.Operation==HostEngineeringOperation.GeneEditing||
+            HostEngineeringOperationTaxonomy.IsAdvancedGamete(context.Operation);
+        if(wantsAdvanced!=actualAdvanced)return false;
         int? level;
         try{level=skillLevelProvider(context);}
         catch(Exception){return false;}

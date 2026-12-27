@@ -731,7 +731,8 @@ public sealed class B64EngineeringWorkbenchTests
         Assert.Contains("IGeneticsHostEngineering", entry, StringComparison.Ordinal);
         Assert.Contains("EngineeringRuntime", entry, StringComparison.Ordinal);
         Assert.Contains("TryOpenGeneWorkbench", entry, StringComparison.Ordinal);
-        Assert.Contains("OpenEngineeringWorkbench", entry, StringComparison.Ordinal);
+        Assert.Contains("CreateGameteViewModel", entry, StringComparison.Ordinal);
+        Assert.Contains("OpenGameteEngineeringWorkbench", entry, StringComparison.Ordinal);
         Assert.Contains("EngineeringContent.GeneWorkbenchPendingNoticeKey", entry, StringComparison.Ordinal);
         Assert.Contains("AdvanceEngineeringWorkbenchWork", entry, StringComparison.Ordinal);
         Assert.DoesNotContain("AddCustomSkillExperience", entry, StringComparison.Ordinal);
@@ -740,7 +741,8 @@ public sealed class B64EngineeringWorkbenchTests
         foreach (var expected in new[]
                 {
                     "EngineeringWorkbenchViewAssetName", "OpenEngineeringWorkbench", "RefreshActiveEngineeringWorkbench",
-                    "AdvanceEngineeringWorkbenchWork", "ReleaseEngineeringWorkbench", "OnClosed"
+                    "AdvanceEngineeringWorkbenchWork", "ReleaseEngineeringWorkbench", "OnClosed",
+                    "GameteEngineeringWorkbenchViewAssetName", "OpenGameteEngineeringWorkbench"
                 })
             Assert.Contains(expected, ui, StringComparison.Ordinal);
         var runtime = ReadFile("StardewGenetics.Base", "EngineeringRuntime.cs");

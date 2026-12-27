@@ -44,7 +44,8 @@ internal static class SmapiGeneticItemFactory
 
     /// <summary>从权威种质库模板创建独立物品实例，保留品质、花色与非遗传 ModData 并绑定材料身份。</summary>
     internal static Item? CreateFromTemplate(HostGeneBankTemplate template,string saveId,
-        GeneticInventorySlot output,SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+        GeneticInventorySlot output,SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        GeneticMaterialKind kind=GeneticMaterialKind.Individual)
     {
         if(!Context.IsMainPlayer||template==null||!template.Valid()||output==null||output.Quantity<=0||
             string.IsNullOrWhiteSpace(saveId)||string.IsNullOrWhiteSpace(output.MaterialId)||
@@ -54,7 +55,7 @@ internal static class SmapiGeneticItemFactory
         if(string.IsNullOrWhiteSpace(species)||material==null||
             material.State!="core.active"||material.Quantity!=output.Quantity||
             material.Record.MaterialId!=output.MaterialId||
-            material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            material.Record.Material.Kind!=kind||
             material.Record.Material.Identity.SpeciesId!=species)return null;
         Item? item=null;
         try{item=ItemRegistry.Create(template.QualifiedItemId,output.Quantity,template.Quality);}
@@ -83,9 +84,9 @@ internal static class SmapiGeneticItemFactory
         }
         if(item.modData.ContainsKey(SmapiMaterialBinding.Key)||
             !SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
-                SmapiItemFingerprint.Compute(item),null,find,species,GeneticMaterialKind.Individual))
+                SmapiItemFingerprint.Compute(item),null,find,species,kind))
             return null;
-        return SmapiMaterialBinding.Resolve(item,saveId,find,species,GeneticMaterialKind.Individual)
+        return SmapiMaterialBinding.Resolve(item,saveId,find,species,kind)
             .Status==MaterialBindingStatus.Resolved?item:null;
     }
 

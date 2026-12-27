@@ -105,7 +105,7 @@ public sealed class B84OfficialContentTests
             Assert.Equal("stardew",binding.AdapterId);
             Assert.Contains(binding.SpeciesId,catalog.Species.Select(species=>species.Id));
         });
-        Assert.Equal(381,catalog.Bindings.Count);
+        Assert.Equal(427,catalog.Bindings.Count);
 
         var wildItemIds=new Dictionary<string,string>(StringComparer.Ordinal)
         {

@@ -35,8 +35,9 @@ public sealed class SparseLocusEditing
         var spec=schema!.Loci.FirstOrDefault(l=>l.Id==locus);
         if(spec==null) return false;
         chromosome=spec.Chromosome;
+        if(!m.Genes.TryGetValue(locus,out var copies)||copies==null||copies.Count==0)
+            return true;
         if(!CopyPositions.TryGet(m,locus,chromosome,out var positions)) return false;
-        var copies=m.Genes.GetValueOrDefault(locus)??Array.Empty<string>();
         if(positions.Count!=copies.Count) return false;
         for(int i=0;i<copies.Count;i++) slots.Add(positions[i],copies[i]);
         return true;
@@ -90,7 +91,7 @@ public sealed class SparseLocusEditing
             !permissions.Has(donor,GametePermissions.IgnoreSpeciesRestriction) ||
             !Read(target,locus,out int chromosome,out var slots) ||
             !Read(donor,locus,out _,out var donorSlots) || !donorSlots.TryGetValue(donorIndex,out var allele) ||
-            index>=target.Material.Chromosomes.GetValueOrDefault(chromosome,target.Material.Ploidy) ||
+            index<0 || index>=target.Material.Chromosomes.GetValueOrDefault(chromosome,target.Material.Ploidy) ||
             slots.ContainsKey(index)) return Reject();
         slots.Add(index,allele);
         return new(true,new[]{Write(target,locus,chromosome,slots,Insert)});

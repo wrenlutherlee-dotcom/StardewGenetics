@@ -41,6 +41,8 @@ internal sealed class GeneticsBrowserUi
     internal const string BreedingWorkbenchViewAssetName=ViewAssetPrefix+"/BreedingWorkbench";
     /// <summary>正式基因工程工作台视图资产名。</summary>
     internal const string EngineeringWorkbenchViewAssetName=ViewAssetPrefix+"/EngineeringWorkbench";
+    /// <summary>完整配子工程工作台视图资产名。</summary>
+    internal const string GameteEngineeringWorkbenchViewAssetName=ViewAssetPrefix+"/GameteEngineeringWorkbench";
     /// <summary>模组内相对视图目录。</summary>
     internal const string ViewDirectory="assets/views";
     /// <summary>关闭按钮相对根视图左上角的偏移：固定在菜单面板右上角内侧，避免与主体界面分离。</summary>
@@ -58,6 +60,7 @@ internal sealed class GeneticsBrowserUi
         internal GeneBankViewModel? GeneBank;
         internal BreedingWorkbenchViewModel? Workbench;
         internal EngineeringWorkbenchViewModel? EngineeringWorkbench;
+        internal GameteEngineeringViewModel? GameteWorkbench;
         internal IClickableMenu? ReturnMenu;
         internal bool ReturnMenuDependency;
     }
@@ -79,7 +82,8 @@ internal sealed class GeneticsBrowserUi
     /// <summary>当前屏幕是否已有打开的育种工作台视图。</summary>
     internal bool HasBreedingWorkbenchOpen=>screens.Value?.Workbench!=null;
     /// <summary>当前屏幕是否已有打开的基因工程工作台视图。</summary>
-    internal bool HasEngineeringWorkbenchOpen=>screens.Value?.EngineeringWorkbench!=null;
+    internal bool HasEngineeringWorkbenchOpen=>screens.Value?.EngineeringWorkbench!=null||
+        screens.Value?.GameteWorkbench!=null;
     /// <summary>当前屏幕是否存在任一需要遗传状态刷新的界面。</summary>
     internal bool HasAnyGeneticsViewOpen=>HasCodexOpen||HasGeneBankOpen||HasBreedingWorkbenchOpen||
         HasEngineeringWorkbenchOpen;
@@ -173,6 +177,7 @@ internal sealed class GeneticsBrowserUi
             screen.GeneBank=null;
             screen.Workbench=null;
             screen.EngineeringWorkbench=null;
+            screen.GameteWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return new(GeneticsBrowserAvailability.Ready,
                 "Genetics browser menu created.",viewModel.Species.Count,viewModel.RuleFingerprint);
@@ -251,6 +256,7 @@ internal sealed class GeneticsBrowserUi
             screen.GeneBank=null;
             screen.Workbench=null;
             screen.EngineeringWorkbench=null;
+            screen.GameteWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Genetics codex menu created.");
         }
@@ -309,6 +315,7 @@ internal sealed class GeneticsBrowserUi
             screen.GeneBank=null;
             screen.Workbench=null;
             screen.EngineeringWorkbench=null;
+            screen.GameteWorkbench=null;
             screen.ReturnMenu=detached;
             screen.ReturnMenuDependency=detached!=null;
             Game1.activeClickableMenu=created.Menu;
@@ -363,6 +370,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.Workbench=null;
             screen.EngineeringWorkbench=null;
+            screen.GameteWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Germplasm bank menu created.");
         }
@@ -409,6 +417,7 @@ internal sealed class GeneticsBrowserUi
             screen.Detail=null;
             screen.GeneBank=null;
             screen.EngineeringWorkbench=null;
+            screen.GameteWorkbench=null;
             Game1.activeClickableMenu=created.Menu;
             return (true,"Breeding workbench menu created.");
         }
@@ -472,17 +481,65 @@ internal sealed class GeneticsBrowserUi
         }
     }
 
+    /// <summary>打开完整配子工程工作台；复用 Lv5 已解锁的基因工程工作台入口与 StardewUI 菜单框架。</summary>
+    internal (bool Success,string Message) OpenGameteEngineeringWorkbench(GameteEngineeringViewModel viewModel,bool worldReady)
+    {
+        if(!IsReady)return (false,"StardewUI Continued UI is not initialized.");
+        if(!worldReady)return (false,"Open the gene engineering workbench after a save has been loaded.");
+        var screen=CurrentScreen();
+        if(screen.Controller!=null||Game1.activeClickableMenu!=null)
+            return (false,"Another menu is already open.");
+        IMenuController? controller=null;
+        try
+        {
+            controller=viewEngine!.CreateMenuControllerFromAsset(GameteEngineeringWorkbenchViewAssetName,viewModel);
+            ConfigureMenuChrome(controller);
+            var created=controller;
+            created.Closed+=()=>OnControllerClosed(screen,created);
+            screen.Controller=created;
+            screen.Codex=null;
+            screen.Detail=null;
+            screen.GeneBank=null;
+            screen.Workbench=null;
+            ReleaseEngineeringWorkbench(screen);
+            screen.GameteWorkbench=viewModel;
+            Game1.activeClickableMenu=created.Menu;
+            return (true,"Gamete engineering workbench menu created.");
+        }
+        catch(Exception ex)
+        {
+            DisposeFailedController(controller,screen);
+            return (false,$"Opening the gamete engineering workbench menu failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
     /// <summary>刷新当前屏幕打开的基因工程工作台视图模型；不重建菜单控制器。</summary>
     internal void RefreshActiveEngineeringWorkbench()
     {
         try
         {
             var view=screens.Value?.EngineeringWorkbench;
-            if(view==null)return;
-            if(!PerformanceDiagnostics.Enabled){view.Refresh();return;}
-            long started=PerformanceDiagnostics.Start();
-            try{view.Refresh();}
-            finally{PerformanceDiagnostics.Stop("base.ui.refresh.engineering.ms",started);}
+            if(view!=null)
+            {
+                if(!PerformanceDiagnostics.Enabled)view.Refresh();
+                else
+                {
+                    long started=PerformanceDiagnostics.Start();
+                    try{view.Refresh();}
+                    finally{PerformanceDiagnostics.Stop("base.ui.refresh.engineering.ms",started);}
+                }
+            }
+            var gamete=screens.Value?.GameteWorkbench;
+            if(gamete!=null)
+            {
+                if(!PerformanceDiagnostics.Enabled)gamete.Refresh();
+                else
+                {
+                    long started=PerformanceDiagnostics.Start();
+                    try{gamete.Refresh();}
+                    finally{PerformanceDiagnostics.Stop("base.ui.refresh.gamete-engineering.ms",started);}
+                }
+            }
         }
         catch(Exception ex){monitor.Log($"Base gene engineering workbench refresh failed: {ex.GetType().Name}",LogLevel.Warn);}
     }
@@ -502,10 +559,19 @@ internal sealed class GeneticsBrowserUi
 
     private static void ReleaseEngineeringWorkbench(ScreenState? screen)
     {
-        if(screen?.EngineeringWorkbench==null)return;
-        try{screen.EngineeringWorkbench.OnClosed();}
-        catch(Exception){}
-        screen.EngineeringWorkbench=null;
+        if(screen==null)return;
+        if(screen.EngineeringWorkbench!=null)
+        {
+            try{screen.EngineeringWorkbench.OnClosed();}
+            catch(Exception){}
+            screen.EngineeringWorkbench=null;
+        }
+        if(screen.GameteWorkbench!=null)
+        {
+            try{screen.GameteWorkbench.OnClosed();}
+            catch(Exception){}
+            screen.GameteWorkbench=null;
+        }
     }
 
     private void DisposeFailedController(IMenuController? controller,ScreenState screen)

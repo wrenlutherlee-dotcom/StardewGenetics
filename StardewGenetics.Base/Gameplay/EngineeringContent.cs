@@ -12,6 +12,8 @@ internal static class EngineeringContent
     internal const string BlankCarrierDescriptionKey="item.blank_carrier.description";
     internal const string LoadedCarrierNameKey="item.loaded_carrier.name";
     internal const string LoadedCarrierDescriptionKey="item.loaded_carrier.description";
+    internal const string GameteNameKey="item.gamete.name";
+    internal const string GameteDescriptionKey="item.gamete.description";
     internal const string GeneWorkbenchNameKey="gene_workbench.title";
     internal const string GeneWorkbenchDescriptionKey="gene_workbench.description";
     internal const string GeneWorkbenchPendingNoticeKey="gene_workbench.interaction.pending";
@@ -20,6 +22,7 @@ internal static class EngineeringContent
     internal const int BlankCarrierMaximumStack=999;
     internal const int BlankCarrierTextureIndex=0;
     internal const int LoadedCarrierTextureIndex=1;
+    internal const int GameteTextureIndex=2;
     internal const int GeneWorkbenchTextureIndex=0;
 
     internal static BreedingContentPack Effective(BreedingContentPack? config)=>

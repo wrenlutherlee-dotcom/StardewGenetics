@@ -42,18 +42,41 @@ public sealed class LocusEditing
     private OperationResult ReplaceCopy(OperationRequest request)
     {
         var target=request.Inputs[0]; var donor=request.Inputs[1]; var p=request.Parameters;
-        if(p==null || p.Count!=3 || !Select(target,p,out var locus,out int index) ||
+        if(p==null || p.Count!=3 || !SelectReplacement(target,p,out var locus,out int index) ||
             !Index(p,"donorIndex",out int donorIndex) ||
             target.Material.Identity.Schema!=donor.Material.Identity.Schema ||
             !permissions.Has(donor,GametePermissions.IgnoreSpeciesRestriction) ||
-            !donor.Material.Genes.TryGetValue(locus,out var source) || donorIndex>=source.Count)
+            !definitions.TryGetSchema(target.Material.Identity.Schema,out var schema))
             return Reject("core.engineering.invalid_selection");
+        var locusSpec=schema!.Loci.FirstOrDefault(l=>l.Id==locus);
+        if(locusSpec==null || !donor.Material.Genes.TryGetValue(locus,out var source) ||
+            !CopyPositions.TryGet(donor.Material,locus,locusSpec.Chromosome,out var donorPositions))
+            return Reject("core.engineering.invalid_selection");
+        int donorArrayIndex=-1;
+        for(int i=0;i<donorPositions.Count;i++)
+            if(donorPositions[i]==donorIndex){donorArrayIndex=i;break;}
+        if(donorArrayIndex<0) return Reject("core.engineering.invalid_selection");
         var copies=target.Material.Genes[locus].ToArray();
-        if(copies[index]==source[donorIndex]) return Reject("core.engineering.no_change");
-        copies[index]=source[donorIndex];
+        if(copies[index]==source[donorArrayIndex]) return Reject("core.engineering.no_change");
+        copies[index]=source[donorArrayIndex];
         var genes=target.Material.Genes.ToDictionary(x=>x.Key,x=>x.Value,StringComparer.Ordinal);
         genes[locus]=Array.AsReadOnly(copies);
         return Product(target with { Material=target.Material with { Genes=genes }},Replace);
+    }
+
+    private bool SelectReplacement(GeneticRecord record,IReadOnlyDictionary<string,string>? p,
+        out string locus,out int index)
+    {
+        locus=""; index=-1;
+        if(p==null || !p.TryGetValue("locus",out var id) || !Index(p,"index",out int copyPosition) ||
+            !definitions.TryGetSchema(record.Material.Identity.Schema,out var schema))return false;
+        var spec=schema!.Loci.FirstOrDefault(l=>l.Id==id);
+        if(spec==null || !record.Material.Genes.TryGetValue(id,out var copies) ||
+            !CopyPositions.TryGet(record.Material,id,spec.Chromosome,out var positions) ||
+            positions.Count!=copies.Count)return false;
+        for(int i=0;i<positions.Count;i++)
+            if(positions[i]==copyPosition){locus=id;index=i;return true;}
+        return false;
     }
 
     private OperationResult InduceCopy(OperationRequest request,Random random)

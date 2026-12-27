@@ -1300,8 +1300,8 @@ public sealed class ModEntry : Mod
             return false;
         }
         EnsureGeneEngineeringRecipesUnlocked(force:true);
-        var viewModel=engineeringRuntime.CreateViewModel();
-        var opened=browserUi.OpenEngineeringWorkbench(viewModel,Context.IsWorldReady);
+        var viewModel=engineeringRuntime.CreateGameteViewModel();
+        var opened=browserUi.OpenGameteEngineeringWorkbench(viewModel,Context.IsWorldReady);
         message=opened.Message;
         return opened.Success;
     }

@@ -420,7 +420,7 @@ public sealed class B63EngineeringBaseTests
         string baseDir=B2TestSupport.BaseDirectory();
         foreach(var (name,width,height) in new[]
                 {
-                    ("carriers.png",32,16),("gene_engineering_workbench.png",16,32)
+                    ("carriers.png",48,16),("gene_engineering_workbench.png",16,32)
                 })
         {
             string path=Path.Combine(baseDir,"assets","sprites",name);
